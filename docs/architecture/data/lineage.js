@@ -1,4 +1,4 @@
-// The data behind lineage.html and fields.md: every message the proxy sends, field by field,
+// The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
  "commit": "70fc9c3",

@@ -1,6 +1,6 @@
 ---
 name: data-lineage
-description: Make or update the report of what hotline-proxy produces: every OpenTelemetry message and field it sends, with an example and where each field comes from (docs/architecture/data/lineage.html, lineage.js, fields.md). Use when asked for the lineage page or report, or when a change adds, removes or renames a record, span or batch field.
+description: Make or update the report of what hotline-proxy produces: every OpenTelemetry message and field it sends, with an example and where each field comes from (docs/architecture/data/lineage.html and lineage.js). Use when asked for the lineage page or report, or when a change adds, removes or renames a record, span or batch field.
 ---
 
 # The data lineage report
@@ -9,7 +9,6 @@ The report lives in `docs/architecture/data/`. Lineage here means, for each fiel
 
 - `lineage.js` is the data, and the only file you edit by hand.
 - `lineage.html` is the page. It reads `lineage.js` with a plain script tag, so it opens from disk (`open docs/architecture/data/lineage.html`) with no server. Buttons pick one message; a click on a field lights up its path. Change the page only when its layout must change.
-- `fields.md` is the same data as tables, for GitHub, which does not run HTML. Write it from `lineage.js` every time `lineage.js` changes.
 
 No build code: no scripts, no Python (Peter, 2026-11-29). You read the code and write the files.
 
@@ -49,15 +48,8 @@ Naming rules for rows (Peter, 2026-11-27):
 
 `window.LINEAGE = { commit, groups, sources, parts, messages, contentNote }`. Each message is `{ id, label, event, fileOnly?, fields }`; each field is `{ id, name, ex, part, from, how }`. Give each field an `id` unique in the file, `f:<message id>:<n>`. Sort each message's fields by `name`, in plain character order. Set `commit` to `git rev-parse --short HEAD` of the code you read.
 
-## 4. Write fields.md
-
-Rewrite it whole from `lineage.js`, in this shape:
-
-- the title, a line saying it is written from `lineage.js` by the `data-lineage` skill and read at commit `<commit>`, a link to `lineage.html`, and a line of links to each message (`[Call record](#call)`, ...);
-- per message: `<a id="<message id>"></a>`, `## <label>`, `Event: \`<event>\`. <n> fields.`, then a table `| Field | Example | Made by | Comes from | How |`, one row per field in the same order, the part as `<label> (\`<files>\`)` and the sources by their labels. Escape `|` in cells.
-
-## 5. Check before you push
+## 4. Check before you push
 
 - Open the page and click through every message button and a few fields; the browser console shows no errors. With Playwright, open `file://<repo>/docs/architecture/data/lineage.html`, click each `.tb` button, and listen for `pageerror`.
 - The step 1 list and `lineage.js` agree, both ways.
-- If a part of the proxy or the way data moves changed, update `flow.md` (its steps and Mermaid diagram) and `data-flow.c4`, keeping the app on the left and the vendor on the right, then run `npx likec4@1.60.0 validate docs/architecture`.
+- If a part of the proxy or the way data moves changed, update `data-flow.c4`, keeping the app on the left and the vendor on the right, then run `npx likec4@1.60.0 validate docs/architecture`.

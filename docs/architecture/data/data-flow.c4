@@ -1,6 +1,6 @@
 // How one call's data moves through hotline-proxy, and every change made to it on the way.
 // Drawn by reading the code of src/hotline-proxy at commit 70fc9c3, 2026-11-29.
-// Each element names the file that does the work. Field by field: ../fields.md.
+// Each element names the file that does the work. Field by field: lineage.html.
 // Rule (Peter, 2026-11-27): the app is always the entry point of every chart.
 // Part of the LikeC4 project in docs/architecture. Views: dataFlow = the call, from your app through the proxy to the vendor;
 // dataRecords = how a record is made and sent; dataFields = which part writes which fields.
@@ -86,7 +86,7 @@ model {
     }
   }
 
-  flowCallRecord = flowData 'Call record' 'One OpenTelemetry log record per call. Field by field: fields.md'
+  flowCallRecord = flowData 'Call record' 'One OpenTelemetry log record per call. Field by field: lineage.html'
   flowCallTrace = flowData 'Call trace' 'The call span and its steps'
   flowBatchRecord = flowData 'Batch record' 'One per batch, signed by each exporter'
 
@@ -162,7 +162,7 @@ views {
     autoLayout LeftRight
   }
 
-  // Which part of the proxy writes which fields, and from what. Detail: fields.md.
+  // Which part of the proxy writes which fields, and from what. Detail: lineage.html.
   dynamic view dataFields {
     title 'Where record fields come from'
     include flowProxy
