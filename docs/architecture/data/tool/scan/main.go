@@ -1,11 +1,11 @@
-// Command field-scan lists every field the proxy sets on a record or a span:
+// Command scan lists every field the proxy sets on a record or a span:
 // each call to attribute.String, Int, Bool, Float, Slice or Map with a fixed
 // name, and each OpenTelemetry semantic convention (semconv) it uses. It
 // prints one line per place: the name, the file and line, and the function.
 // Names built at run time show the variable in angle brackets, such as
 // <name>. Tests, verify.go's readers and the fuzz log are left out.
 //
-//	GOWORK=off go run . ../../../../src/hotline-proxy
+//	GOWORK=off go run ./scan ../../../../src/hotline-proxy
 package main
 
 import (

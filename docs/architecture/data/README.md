@@ -21,11 +21,18 @@ From a clone:
 
 ## Keeping it true
 
-- [lineage.json](lineage.json) is the one place the lineage is written. Change it, then run `python3 docs/architecture/data/build.py`, which remakes `lineage.html`, `fields.md` and [openlineage.json](openlineage.json) (the same data as an [OpenLineage](https://openlineage.io) run event, with its column lineage facet, for lineage tools).
-- [field-scan/](field-scan) reads the proxy's Go code and lists every field it sets, with the file, line and function. Run it after a change to the records and compare its list with `lineage.json`:
+- [lineage.json](lineage.json) is the one place the lineage is written. Change it, then remake `lineage.html`, `fields.md` and [openlineage.json](openlineage.json) (the same data as an [OpenLineage](https://openlineage.io) run event, with its column lineage facet, for lineage tools):
 
   ```
-  cd docs/architecture/data/field-scan && GOWORK=off go run . ../../../../src/hotline-proxy
+  cd docs/architecture/data/tool && GOWORK=off go run ./build
+  ```
+
+- `tool/scan` reads the proxy's Go code and lists every field it sets, with the file, line and function. Run it after a change to the records and compare its list with `lineage.json`:
+
+  ```
+  cd docs/architecture/data/tool && GOWORK=off go run ./scan ../../../../src/hotline-proxy
   ```
 
   The field names come from that scan. Where each field comes from, and the examples, are written by hand from reading the code.
+
+`tool` is its own Go module, outside `go.work`, so it never becomes part of the proxy's build; hence `GOWORK=off`.
