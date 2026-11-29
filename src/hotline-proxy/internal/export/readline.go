@@ -44,14 +44,12 @@ var (
 // ledger batch record. Its attribute values are as JSON gives them,
 // numbers kept as written. A field the line does not hold is empty.
 type Line struct {
-	Time     time.Time
-	Observed time.Time
-	Severity string
-	Event    string
-	TraceID  string
-	SpanID   string
-	// Flags are the record's trace flags, from two hex digits.
-	Flags      uint32
+	Time       time.Time
+	Observed   time.Time
+	Severity   string
+	Event      string
+	TraceID    string
+	SpanID     string
 	Body       string
 	Resource   map[string]any
 	Attributes map[string]any
@@ -83,7 +81,6 @@ type rawLine struct {
 	Event      string         `json:"event"`
 	TraceID    string         `json:"trace_id"`
 	SpanID     string         `json:"span_id"`
-	Flags      string         `json:"flags"`
 	Body       string         `json:"body"`
 	Resource   map[string]any `json:"resource"`
 	Attributes map[string]any `json:"attributes"`
@@ -106,9 +103,7 @@ func ReadLine(data []byte) (Line, error) {
 		Body: raw.Body, Resource: raw.Resource, Attributes: raw.Attributes,
 	}
 	// A field that cannot be read is read as nothing, which the record's
-	// hash does not match. A batch record has no flags.
-	flags, _ := strconv.ParseUint(raw.Flags, 16, 8)
-	line.Flags = uint32(flags)
+	// hash does not match.
 	line.Observed, _ = time.Parse(time.RFC3339Nano, raw.Observed)
 	spans, _ := raw.Attributes[TraceSpans].([]any)
 	for _, item := range spans {

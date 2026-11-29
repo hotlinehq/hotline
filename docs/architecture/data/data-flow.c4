@@ -1,0 +1,185 @@
+// How one call's data moves through hotline-proxy, and every change made to it on the way.
+// Drawn by reading the code of src/hotline-proxy at commit 70fc9c3, 2026-11-29.
+// Each element names the file that does the work. Field by field: lineage.html.
+// Rule (Peter, 2026-11-27): the app is always the entry point of every chart.
+// Part of the LikeC4 project in docs/architecture. Views: dataFlow = the call, from your app through the proxy to the vendor;
+// dataRecords = how a record is made and sent; dataFields = which part writes which fields.
+
+specification {
+  // The colours come from ../hotline.c4, the same LikeC4 project.
+  element flowOutside {
+    style { color customer; size small }
+  }
+  element flowVendor {
+    style { color vendor; size small }
+  }
+  element flowStep {
+    style { color hotline; size small }
+  }
+  element flowData {
+    style { shape storage; color people; size small }
+  }
+}
+
+model {
+  flowApp = flowOutside 'Your app' 'Sends a vendor call through one of the six ingresses'
+  flowVendor = flowVendor 'Vendor API' 'Gets the call with its bytes unchanged'
+  flowOtlp = flowOutside 'OTLP backend' 'Gets records and traces over OpenTelemetry'
+  flowFiles = flowOutside 'Record files' 'One JSON line per record, on disk'
+  flowTerminal = flowOutside 'Terminal' 'Console lines on standard output'
+
+  flowProxy = flowStep 'hotline-proxy' {
+    ingress = flowStep 'Ingress finder' {
+      technology 'handler.go ServeHTTP, findIngress'
+      description 'Reads which ingress and vendor address. Takes the integration id from Proxy-Authorization, an unknown id becomes not-passed. Makes the trace context: the app traceparent or a new one'
+    }
+    rewrite = flowStep 'Request rewrite' {
+      technology 'handler.go rewrite'
+      description 'The only change to what the vendor gets: vendor address and Host, no offer to switch to HTTP/2, and traceparent when the integration says so'
+    }
+    tap = flowStep 'Body tap, one per side' {
+      technology 'body.go tap'
+      description 'Passes every byte on unchanged and hands each piece to four parts: a byte count, a salted hash, a copy for the files, a copy for the checks'
+    }
+    split = flowStep 'Stream and WebSocket splitter' {
+      technology 'stream.go, wsframes.go, wsmessages.go, parts.go'
+      description 'Cuts streamed responses, WebSocket messages and multipart uploads into items as they pass. Each item is checked and recorded on its own'
+    }
+    checks = flowStep 'Spec checks' {
+      technology 'speccheck.go, internal/spec, internal/santhosh'
+      description 'Check each side against the vendor spec on a worker queue. Out: findings, the route, and body fields marked x-hotline-record. The copy is given back after'
+    }
+    records = flowStep 'Record pipeline' {
+      description 'Builds the record from the copies, redacts it, hashes it into the ledger and sends it to every exporter. Its own view: records'
+      build = flowStep 'Record builder' {
+        technology 'record.go record, full, checked'
+        description 'Turns the call into attributes. Full record when the api has a spec, minimal otherwise'
+      }
+      redact = flowStep 'Redaction' {
+        technology 'internal/spec redact.go Redact and Hide'
+        description 'Path and query values become REDACTED unless marked safe. Only allowed headers kept, secrets never. Upload file names hidden'
+      }
+      content = flowStep 'Full content' {
+        technology 'record.go content, withBodies'
+        description 'Only with content full, for file exporters: address as sent and every header, secrets REDACTED, bodies cut at maxBody, its own content hash'
+      }
+      clean = flowStep 'Text cleaner' {
+        technology 'record.go validText'
+        description 'Every byte that is not valid UTF-8 becomes the replacement character, before any hash'
+      }
+      ledger = flowStep 'Evidence ledger' {
+        technology 'ledger.go book, internal/ledger'
+        description 'Cuts times to whole microseconds, hashes the trace, places the record in its integration batch, then hashes the whole record with the resource labels'
+      }
+      batches = flowData 'Batches and keys' {
+        technology 'internal/ledger, internal/vault'
+        description 'A tree of record hashes per batch, each batch pointing to the one before. A new signing key every hour'
+      }
+      exporters = flowStep 'Exporters' {
+        technology 'internal/export'
+        description 'Adds the resource labels from records.transform labels. Writes each record once, then queues it per exporter. Each exporter signs its own batch record'
+      }
+      numbers = flowStep 'Own numbers' {
+        technology 'own.go'
+        description 'Counts and durations by ingress, status and error type, from the record attributes'
+      }
+    }
+  }
+
+  flowCallRecord = flowData 'Call record' 'One OpenTelemetry log record per call. Field by field: lineage.html'
+  flowCallTrace = flowData 'Call trace' 'The call span and its steps'
+  flowBatchRecord = flowData 'Batch record' 'One per batch, signed by each exporter'
+
+  flowApp -> flowProxy.ingress 'request: line, headers, body'
+  flowProxy.ingress -> flowProxy.rewrite 'request, integration, trace context'
+  flowProxy.rewrite -> flowVendor 'same body, new address and Host, traceparent'
+  flowProxy.rewrite -> flowProxy.tap 'request body'
+  flowVendor -> flowProxy.tap 'response headers and body'
+  flowProxy.tap -> flowApp 'response bytes, unchanged'
+  flowProxy.tap -> flowProxy.split 'streams, WebSocket, multipart'
+  flowProxy.tap -> flowProxy.checks 'copy up to 2 MiB'
+  flowProxy.split -> flowProxy.checks 'items one by one'
+  flowProxy.tap -> flowProxy.records.build 'sizes and body hashes'
+  flowProxy.checks -> flowProxy.records.build 'findings, at most 20 per side; body fields; status'
+  flowProxy.records.build -> flowProxy.records.redact 'address, headers, file names'
+  flowProxy.records.redact -> flowProxy.records.build 'redacted address, kept headers'
+  flowProxy.tap -> flowProxy.records.content 'body copies up to maxBody'
+  flowProxy.records.content -> flowProxy.records.clean 'content beside the record'
+  flowProxy.records.build -> flowProxy.records.clean 'record attributes and spans'
+  flowProxy.records.clean -> flowProxy.records.ledger 'clean record'
+  flowProxy.records.ledger -> flowProxy.records.batches 'record hash'
+  flowProxy.records.ledger -> flowProxy.records.exporters 'record with hashes and batch place'
+  flowProxy.records.batches -> flowProxy.records.exporters 'closed batch and key'
+  flowProxy.records.ledger -> flowProxy.records.numbers 'record attributes'
+  flowProxy.records.exporters -> flowOtlp 'record, trace, batch record; no content'
+  flowProxy.records.exporters -> flowFiles 'JSON line with content'
+  flowProxy.records.exporters -> flowTerminal 'lines, made safe for a terminal; no content'
+}
+
+views {
+  // Rule (Peter, 2026-11-27): the app is always the entry point, on the left, and the vendor
+  // on the right, with the proxy in between.
+  // A step written "a <- b" carries data from b to a, but is laid out as if a came first.
+  // That keeps what the proxy keeps for itself under the call, so the vendor stays on the right.
+
+  dynamic view dataFlow {
+    title 'Data flow through hotline-proxy'
+    include flowProxy
+    flowApp -> flowProxy.ingress 'request: line, headers, body'
+    flowProxy.ingress -> flowProxy.rewrite 'integration and trace context found'
+    flowProxy.rewrite -> flowProxy.tap 'new address and Host, traceparent'
+    flowProxy.tap -> flowVendor 'request body, bytes unchanged'
+    flowProxy.tap <- flowVendor 'response headers and body'
+    flowApp <- flowProxy.tap 'response, bytes unchanged'
+    flowProxy.split <- flowProxy.tap 'streams, WebSocket, multipart'
+    flowProxy.checks <- flowProxy.tap 'copy up to 2 MiB'
+    flowProxy.checks <- flowProxy.split 'items one by one'
+    flowProxy.records <- flowProxy.checks 'findings and body fields'
+    flowProxy.records <- flowProxy.tap 'sizes, body hashes, copies for files'
+    autoLayout LeftRight
+  }
+
+  dynamic view dataRecords {
+    title 'How a record is made and sent'
+    include flowProxy.records
+    flowApp -> flowProxy.tap 'bodies pass through'
+    flowProxy.tap -> flowProxy.checks 'copy up to 2 MiB'
+    flowProxy.checks -> flowProxy.records.build 'findings, at most 20 per side; body fields'
+    flowProxy.tap -> flowProxy.records.build 'sizes and body hashes'
+    flowProxy.records.build -> flowProxy.records.redact 'address, headers, file names'
+    flowProxy.records.redact -> flowProxy.records.build 'redacted address, kept headers'
+    flowProxy.tap -> flowProxy.records.content 'only with content full: body copies'
+    flowProxy.records.build -> flowProxy.records.clean 'record and spans'
+    flowProxy.records.content -> flowProxy.records.clean 'content beside the record'
+    flowProxy.records.clean -> flowProxy.records.ledger 'valid text only'
+    flowProxy.records.ledger -> flowProxy.records.batches 'record hash'
+    flowProxy.records.ledger -> flowProxy.records.exporters 'record with hashes and batch place'
+    flowProxy.records.batches -> flowProxy.records.exporters 'every 10 seconds: batch to sign'
+    flowProxy.records.ledger -> flowProxy.records.numbers 'record attributes'
+    flowProxy.records.exporters -> flowOtlp 'record, trace, batch record; no content'
+    flowProxy.records.exporters -> flowFiles 'JSON line with content'
+    flowProxy.records.exporters -> flowTerminal 'lines safe for a terminal; no content'
+    autoLayout LeftRight
+  }
+
+  // Which part of the proxy writes which fields, and from what. Detail: lineage.html.
+  dynamic view dataFields {
+    title 'Where record fields come from'
+    include flowProxy
+    flowApp -> flowProxy.ingress 'Proxy-Authorization, request line, connection IP'
+    flowProxy.ingress -> flowCallRecord 'integration.id, ingress, client.address, server.address, method, process.*'
+    flowProxy.tap <- flowVendor 'status, headers, TLS certificate'
+    flowProxy.tap -> flowCallRecord 'body sizes, body hashes'
+    flowProxy.rewrite -> flowCallTrace 'vendor call, DNS, connect, TLS steps; network.peer.address; error.type'
+    flowProxy.checks -> flowCallRecord 'schema.status, schema errors, body fields, request.files'
+    flowProxy.checks -> flowCallTrace 'spec check spans'
+    flowProxy.records.redact -> flowCallRecord 'url.full, url.template, kept headers'
+    flowProxy.records.content -> flowCallRecord 'hotline.content.*, bodies, content.hash'
+    flowProxy.records.build -> flowCallRecord 'status, protocol, TLS, timing.total_us, config.version'
+    flowProxy.records.ledger -> flowCallRecord 'trace.hash, batch.id, batch.index, record.hash'
+    flowProxy.records.ledger -> flowBatchRecord 'hotline.batch.*: root, previous, sequence'
+    flowProxy.records.exporters -> flowCallRecord 'resource and records.transform labels, time, level'
+    flowProxy.records.exporters -> flowBatchRecord 'exporter name, signature'
+    autoLayout LeftRight
+  }
+}

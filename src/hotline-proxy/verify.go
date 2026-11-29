@@ -93,10 +93,7 @@ type verifier struct {
 	roots   *x509.CertPool
 	records []*lineRecord
 	batches []*lineBatch
-	// exporter is the exporter this copy is from: the one most of its
-	// batch records name.
-	exporter string
-	runs     []*verifiedRun
+	runs    []*verifiedRun
 	// problems and notes are what the checks found; matched and cut count
 	// the kept bodies checked and those cut short.
 	problems []finding
@@ -349,8 +346,7 @@ func (v *verifier) readLine(at place, data []byte) error {
 // check runs every check, in the order a reader takes them in: records,
 // batches, then chains.
 func (v *verifier) check() {
-	v.exporter = v.copyExporter()
-	v.batches = v.withoutSecondBatchRecords(v.withoutRepeatedBatchRecords())
+	v.batches = v.withoutRepeatedBatchRecords()
 	byID := map[string]*lineBatch{}
 	for _, b := range v.batches {
 		byID[b.id] = b
@@ -511,13 +507,6 @@ func (v *verifier) about(f finding, b *lineBatch) finding {
 func (v *verifier) checkBatch(b *lineBatch) {
 	name := "batch " + b.sequenceText()
 	v.checkCertificate(b, name)
-	// A copy is one exporter's, and each exporter signs its own batch
-	// records, so a batch record that names another exporter is another
-	// copy's (Peter, 2026-11-26).
-	if exporter := b.text("hotline.exporter"); exporter != v.exporter {
-		v.problem(finding{Code: "batch_record_foreign",
-			Message: fmt.Sprintf("the batch record of %s is from the exporter %s, and this copy's other batch records from %s", name, safe(exporter), safe(v.exporter))}, b)
-	}
 	count, _ := b.number("hotline.batch.records")
 	if dropped, _ := b.number("hotline.batch.dropped_count"); dropped > 0 {
 		v.problem(finding{Code: "batch_unprovable", Message: fmt.Sprintf("%s cannot be proven from this copy: %s records were dropped by this exporter", name, thousands(dropped))}, b)
@@ -566,7 +555,7 @@ func (v *verifier) checkBatch(b *lineBatch) {
 	if len(droppedAt) > 0 {
 		slices.Sort(droppedAt)
 		v.notes = append(v.notes, v.about(finding{Code: "records_dropped", Indexes: droppedAt,
-			Message: fmt.Sprintf("%s rebuilds from %d records and %d dropped hash, at index %s, dropped by the exporter %s", name, count-int64(len(droppedAt)), len(droppedAt), joinInts(droppedAt), safe(b.text("hotline.exporter")))}, b))
+			Message: fmt.Sprintf("%s rebuilds from %d records and %d dropped hash, at index %s, dropped by its exporter", name, count-int64(len(droppedAt)), len(droppedAt), joinInts(droppedAt))}, b))
 	}
 	if ledger.Text(ledger.Root(leaves)) != b.text("hotline.batch.root") {
 		v.problem(finding{Code: "batch_root_mismatch", Message: name + " of that run does not rebuild its root from its records"}, b)
@@ -645,44 +634,6 @@ func (v *verifier) checkAuthorities(b *lineBatch, name string, signed ledger.Sig
 	b.signing = rootAuthority
 	verified := chains[0]
 	b.root = verified[len(verified)-1].Subject.CommonName
-}
-
-// copyExporter is the exporter this copy is from: the one most of its
-// batch records name, the first named when two are named as often.
-func (v *verifier) copyExporter() string {
-	named := map[string]int{}
-	most := ""
-	for _, b := range v.batches {
-		exporter := b.text("hotline.exporter")
-		named[exporter]++
-		if named[exporter] > named[most] {
-			most = exporter
-		}
-	}
-	return most
-}
-
-// withoutSecondBatchRecords are the batch records, less each one that
-// names another exporter for a batch the copy's own exporter has a batch
-// record of. A copy holds one batch record per batch, so that one is taken
-// from another copy, and is reported, not checked.
-func (v *verifier) withoutSecondBatchRecords(batches []*lineBatch) []*lineBatch {
-	own := map[string]bool{}
-	for _, b := range batches {
-		if b.text("hotline.exporter") == v.exporter {
-			own[b.id] = true
-		}
-	}
-	kept := batches[:0:0]
-	for _, b := range batches {
-		if exporter := b.text("hotline.exporter"); exporter != v.exporter && own[b.id] {
-			v.problem(finding{Code: "batch_record_foreign",
-				Message: fmt.Sprintf("batch %s has more than one batch record in this copy: one is from the exporter %s", b.sequenceText(), safe(exporter))}, b)
-			continue
-		}
-		kept = append(kept, b)
-	}
-	return kept
 }
 
 // withoutRepeatedBatchRecords are the batch records, less each one sent
@@ -820,9 +771,6 @@ func (v *verifier) printText(out io.Writer) {
 			w.printf("%s's batches lead to the root authority %s", safe(run.Integration), strings.Join(roots, ", "))
 		}
 	}
-	if v.exporter != "" {
-		w.printf("the folder is the copy of the exporter %s", safe(v.exporter))
-	}
 	if v.matched > 0 {
 		w.printf("%d kept bodies match their hash", v.matched)
 	}
@@ -876,7 +824,6 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 		Format  string `json:"format"`
 		OK      bool   `json:"ok"`
 		Summary struct {
-			Exporter        string   `json:"exporter,omitempty"`
 			Records         int      `json:"records"`
 			Batches         int      `json:"batches"`
 			Runs            int      `json:"runs"`
@@ -891,7 +838,6 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 		Notes    []finding      `json:"notes"`
 		Body     *bodyResult    `json:"body,omitempty"`
 	}{Format: "hotline.verify.v1", OK: code == verifyOK, Runs: runs, Problems: problems, Notes: notes, Body: v.body}
-	report.Summary.Exporter = v.exporter
 	report.Summary.Records, report.Summary.Batches, report.Summary.Runs = len(v.records), len(v.batches), len(v.runs)
 	report.Summary.Problems = len(problems)
 	report.Summary.KeptBodies, report.Summary.BodiesCutOff = v.matched, v.cut
@@ -945,7 +891,7 @@ func oldBatchFormat(format string) bool {
 // attributes the hash covers: every field the line holds.
 func recordOf(line export.Line, attrs []attribute.KeyValue) ledger.Record {
 	return ledger.Record{
-		Attrs: attrs, At: line.Time, Observed: line.Observed, TraceID: line.TraceID, SpanID: line.SpanID, Flags: line.Flags,
+		Attrs: attrs, At: line.Time, Observed: line.Observed, TraceID: line.TraceID, SpanID: line.SpanID,
 		SeverityNumber: severityNumber(line.Severity), SeverityText: line.Severity, Event: line.Event, Body: line.Body,
 		Resource: attributes(line.Resource),
 	}

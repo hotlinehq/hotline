@@ -130,7 +130,6 @@ var _ = Describe("Hashing a record", func() {
 		Entry("the observed time", func(r *ledger.Record) { r.Observed = r.Observed.Add(time.Microsecond) }),
 		Entry("the trace id", func(r *ledger.Record) { r.TraceID = "00000000000000000000000000000001" }),
 		Entry("the span id", func(r *ledger.Record) { r.SpanID = "0000000000000001" }),
-		Entry("the flags", func(r *ledger.Record) { r.Flags = 0 }),
 		Entry("the level", func(r *ledger.Record) { r.SeverityNumber = 17 }),
 		Entry("the level's text", func(r *ledger.Record) { r.SeverityText = "ERROR" }),
 		Entry("the event", func(r *ledger.Record) { r.Event = "hotline.probe" }),
@@ -311,7 +310,7 @@ func (s *recordHashSUT) forRecord() {
 	s.record = ledger.Record{
 		Attrs: []attribute.KeyValue{attribute.Int("http.response.status_code", 200)},
 		At:    time.UnixMicro(1_700_000_000_000_001), Observed: time.UnixMicro(1_700_000_000_000_002),
-		TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Flags: 1,
+		TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7",
 		SeverityNumber: 9, SeverityText: "INFO", Event: "hotline.request",
 		Resource: []attribute.KeyValue{attribute.String("service.name", "hotline-proxy")},
 	}

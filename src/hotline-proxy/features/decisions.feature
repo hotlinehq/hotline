@@ -150,7 +150,7 @@ Feature: The code still follows the decision log
     Scenario: trace-context. The app's trace is in the record's own trace fields
       Given the shop spec
       When the app sends GET /orders with "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its trace's flags are 01
 
     Scenario: disk-queue. A busy collector loses nothing, the disk keeps the order, and no call waits
       Given a fake OTLP receiver

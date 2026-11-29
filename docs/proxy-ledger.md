@@ -30,7 +30,6 @@ The hash covers every field the proxy sends on the record, not only its attribut
 | `log.record.timestamp` | The record's time, in microseconds since 1970 (a whole number). |
 | `log.record.observed_time` | When the record was written, the same way. For a WebSocket session or a stream, that is its end. |
 | `log.record.trace_id`, `log.record.span_id` | The trace id and span id in hex. |
-| `log.record.flags` | The trace's flags, a whole number (1 when the app sampled the trace). |
 | `log.record.severity_number`, `log.record.severity_text` | The level, as OTLP numbers it (9 for `INFO`, 13 for `WARN`, 17 for `ERROR`) and its name. |
 | `log.record.event_name` | The event, such as `hotline.request`. |
 | `log.record.body` | The record's text: a probe's sentence, empty for every other record. |
@@ -74,7 +73,6 @@ A batch leaves as one OTLP log record per exporter, `event.name = hotline.ledger
 | `hotline.batch.records`, `hotline.batch.root` | How many records, and the root of their tree. |
 | `hotline.batch.version`, `hotline.batch.config` | The proxy's version, and the hash of the config as loaded (`sha256:` and the hex). Secrets read from files or the environment are not part of it. |
 | `hotline.batch.last` | `true` on the last batch of a clean stop. |
-| `hotline.exporter` | The exporter that sent this batch record: its endpoint, or a file exporter's path. |
 | `hotline.batch.dropped_records` | The index and hash of each record of the batch this exporter dropped because its queue was full, up to 1,024. An empty list when it dropped none. |
 | `hotline.batch.dropped_count` | In place of the list, when it dropped more than 1,024. That copy cannot rebuild the root. |
 | `hotline.batch.certificate` | The certificate of the key that signed the batch record: base64 of its DER bytes (the standard binary form of a certificate). |
@@ -123,7 +121,7 @@ It reads a file exporter's folder (`calls.jsonl` and the rotated files, compress
 
 It reads only the formats of this build: a folder written by an older edge build, with `hotline.batch.v1` or `hotline.batch.v2`, is refused as unreadable, with a message that says so.
 
-It exits with 0 when everything checks out, 1 when it found a problem, and 2 when it could not read its input. With `--format json` it prints one object, `format: hotline.verify.v1`, with `ok`, `summary` (with `exporter`, whose copy the folder is), `runs`, `problems` and `notes`, each with a fixed `code` and a plain `message`.
+It exits with 0 when everything checks out, 1 when it found a problem, and 2 when it could not read its input. With `--format json` it prints one object, `format: hotline.verify.v1`, with `ok`, `summary`, `runs`, `problems` and `notes`, each with a fixed `code` and a plain `message`.
 
 - Problems: `batch_certificate_invalid` (a certificate that cannot be read, is not signed by its own key with no authority named, claims to be an authority, or names another service than the batch record), `batch_authority_unlinked` (a certificate not signed by the authority after it, or an authority that is not one), `batch_authority_untrusted` (authorities that lead to no root it trusts), `batch_outside_authority` (a batch closed outside the time an authority is valid), `batch_outside_certificate` (a batch closed outside its certificate's hour), `record_hash_mismatch`, `trace_hash_mismatch`, `content_hash_mismatch`, `body_hash_mismatch`, `record_extra`, `record_missing`, `batch_signature_invalid`, `batch_root_mismatch`, `batch_unprovable`, `batch_record_foreign`, `batch_missing`, `chain_broken`, `body_mismatch`, `body_record_missing`, `body_unreadable`, `input_unreadable`.
 - Notes, which leave the exit code at 0: `key_self_certified` (on a run with self-signed batches: nothing outside the folder vouches for the key), `records_dropped`, `records_unbatched`, `no_last_batch`, `body_not_checked`, `records_repeated` and `batch_record_repeated` (a record or a batch record sent twice, the same in every field, as a send to a collector that was tried again can leave: it is counted once, and one that differs in anything stays `record_extra` or `chain_broken`; Peter, 2026-11-27).

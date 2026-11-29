@@ -51,7 +51,7 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^the queue has room again$`, func() error { return nil })
-	sc.Step(`^each exporter got one batch record, at level INFO, naming itself in hotline.exporter$`, func() error {
+	sc.Step(`^each exporter got one batch record, at level INFO, with no hotline.exporter$`, func() error {
 		file, err := sut.fileBatches()
 		if err != nil {
 			return err
@@ -68,8 +68,8 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			if b.got.severityText != "INFO" {
 				return failf("the batch record of %s is at level %s", b.name, b.got.severityText)
 			}
-			if err := has(b.got.attrs, "hotline.exporter", b.name); err != nil {
-				return err
+			if v, ok := b.got.attrs["hotline.exporter"]; ok {
+				return failf("the batch record of %s names the exporter %v", b.name, v)
 			}
 		}
 		return nil
@@ -630,7 +630,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter$`, func() error {
 		return result.prints("batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter")
 	})
-	sc.Step(`^the (time|observed_time|severity|event|trace_id|span_id|flags|body|resource's service.name) of the second record's line is changed$`, func(field string) error {
+	sc.Step(`^the (time|observed_time|severity|event|trace_id|span_id|body|resource's service.name) of the second record's line is changed$`, func(field string) error {
 		return sut.changeLine(2, func(line map[string]any) {
 			changeField(line, field)
 			changedSpan = sprint(line["span_id"])
@@ -659,11 +659,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return sut.writeLines(append(lines, theirs))
 	})
-	sc.Step(`^it prints that the batch record of batch 0 is from the exporter calls2, and this copy's other batch records from calls$`, func() error {
-		return result.prints(fmt.Sprintf("the batch record of batch 0 is from the exporter %s, and this copy's other batch records from %s", sut.fileExport.folder(1), sut.fileExport.folder(0)))
-	})
-	sc.Step(`^it prints that batch 0 has more than one batch record in this copy: one is from the exporter calls2$`, func() error {
-		return result.prints("batch 0 has more than one batch record in this copy: one is from the exporter " + sut.fileExport.folder(1))
+	sc.Step(`^it prints that batch 0 has its batch record sent twice$`, func() error {
+		return result.prints("batch 0 has its batch record sent twice")
 	})
 	sc.Step(`^it prints that 1 problem was found$`, func() error {
 		return result.prints("1 problem found")
@@ -671,17 +668,14 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that the batch record of batch 0 lists index 2, which this copy holds$`, func() error {
 		return result.prints("the batch record of batch 0 lists index 2, which this copy holds")
 	})
-	sc.Step(`^it prints that the folder is the copy of the exporter calls$`, func() error {
-		return result.prints("the folder is the copy of the exporter " + sut.fileExport.folder(0))
-	})
-	sc.Step(`^its summary names the exporter calls$`, func() error {
+	sc.Step(`^its summary names no exporter$`, func() error {
 		report, err := result.json()
 		if err != nil {
 			return err
 		}
 		summary, _ := report["summary"].(map[string]any)
-		if summary["exporter"] != sut.fileExport.folder(0) {
-			return failf("the summary names the exporter %v", summary["exporter"])
+		if v, ok := summary["exporter"]; ok {
+			return failf("the summary names the exporter %v", v)
 		}
 		return nil
 	})
@@ -1254,11 +1248,10 @@ func lineAsReceived(line map[string]any) receivedRecord {
 		t, _ := time.Parse(time.RFC3339Nano, sprint(line[field]))
 		return uint64(t.UnixMicro()) * 1000
 	}
-	flags, _ := strconv.ParseUint(text(line["flags"]), 16, 32)
 	resource, _ := typed(line["resource"]).(map[string]any)
 	return receivedRecord{
 		attrs: attrs, timestamp: micros("time"), observed: micros("observed_time"),
-		traceID: text(line["trace_id"]), spanID: text(line["span_id"]), flags: uint32(flags),
+		traceID: text(line["trace_id"]), spanID: text(line["span_id"]),
 		severityText: text(line["severity"]), severityNumber: severityNumber(text(line["severity"])),
 		eventName: text(line["event"]), body: text(line["body"]), resource: resource,
 	}
@@ -1285,12 +1278,8 @@ func changeField(line map[string]any, field string) {
 		line[field] = strings.Repeat("ab", 16)
 	case "span_id":
 		line[field] = "00000000000000ab"
-	case "hotline.exporter":
-		line["attributes"].(map[string]any)[field] = "another-exporter"
 	case "hotline.batch.dropped_records":
 		line["attributes"].(map[string]any)[field] = []any{}
-	case "flags":
-		line[field] = map[bool]string{true: "00", false: "01"}[line[field] == "01"]
 	case "body":
 		line[field] = "a note"
 	case "resource's service.name":

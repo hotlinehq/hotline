@@ -35,7 +35,6 @@ A line looks like this, spread out here to read:
   "event": "hotline.request",
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "span_id": "00f067aa0ba902b7",
-  "flags": "01",
   "resource": { "service.name": "hotline-proxy", "service.version": "…", "service.instance.id": "…" },
   "attributes": {
     "hotline.integration.id": "checkout",
@@ -52,7 +51,7 @@ A line looks like this, spread out here to read:
 ```
 
 - The attributes are the record every exporter gets, with the same names ([otel-export.md](otel-export.md)): numbers are numbers, header values are lists of text.
-- The line holds every field the proxy sends on the record, so `hotline-proxy verify` rebuilds the record's hash from the line alone ([proxy-ledger.md](proxy-ledger.md)): `observed_time` is when the record was written, `flags` the trace's flags as two hex digits, as the trace header writes them, and each span's `flags` its flags as OTLP sends them, a whole number (257 is sampled, with a parent in this program; 769 adds that the parent is the app's span, in another program).
+- The line holds every field the proxy sends on the record, so `hotline-proxy verify` rebuilds the record's hash from the line alone ([proxy-ledger.md](proxy-ledger.md)): `observed_time` is when the record was written, and each span's `flags` its flags as OTLP sends them, a whole number (257 is sampled, with a parent in this program; 769 adds that the parent is the app's span, in another program).
 - The names of the line's own fields follow OpenTelemetry's data model for logs and spans. The line is not OTLP's own JSON (`resourceLogs` and so on), so the OpenTelemetry Collector cannot read the file back; the `otlp` exporters are the way to a collector.
 - A probe's line (`hotline.probe`) also has `body`, the verdict as a sentence, and its root span has `links`, each with `trace_id`, `span_id` and `flags`: the failed call that made the probe due ([decisions/probe.md](decisions/probe.md)).
 - A line shows up at most 100 ms after the call's record is made, or sooner once 512 wait. The record is made once the response has gone back to the app and the spec checks have ended, as for every exporter.

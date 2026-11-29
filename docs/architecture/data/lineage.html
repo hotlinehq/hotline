@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proxy field lineage</title>
+<style>
+:root{--bg:#F8FAFC;--card:#fff;--line:#CBD5E1;--ink:#0F172A;--soft:#64748B;--app:#F97316;--vendor:#C2582B;--proxy:#0E7490;--part:#7C3AED;--rec:#2563EB;--hi:#DC2626}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px Inter,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:18px 24px 6px}h1{margin:0;font-size:24px}header p{margin:6px 0 0;color:var(--soft);max-width:70em}
+#bar{padding:8px 24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}#msgs{display:flex;gap:8px;flex-wrap:wrap}#q{padding:7px 10px;border:1px solid var(--line);border-radius:8px;width:260px;font:inherit}
+#info{color:var(--soft)}#info b{color:var(--ink)}
+#wrap{position:relative;display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,1fr) minmax(320px,1.4fr);gap:120px;padding:12px 24px 40px}
+svg#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.col h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin:0 0 8px}
+.box{background:var(--card);border:2px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
+.box .t{font-weight:700;padding:8px 12px;border-bottom:1px solid var(--line)}
+.row{padding:5px 12px;border-top:1px solid #F1F5F9;cursor:pointer;line-height:1.3}.row:hover{background:#F1F5F9}
+.row small{display:block;color:var(--soft);font-size:12px}.ex{display:block;margin-top:2px;color:#155E75;font-family:"SF Mono",Menlo,Consolas,monospace;font-size:11.5px;word-break:break-all}.ex:before{content:"e.g. ";color:var(--soft);font-family:Inter,-apple-system,sans-serif}
+.mono{font-family:"SF Mono",Menlo,Consolas,monospace;font-size:12.5px}
+.g-app{border-color:var(--app)}.g-vendor{border-color:var(--vendor)}.g-proxy{border-color:var(--proxy)}.g-conn{border-color:#64748B}.hide{display:none}.tb{padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;font:inherit}.tb.sel{background:var(--ink);color:#fff;border-color:var(--ink)}.part{border-color:var(--part)}.rec{border-color:var(--rec)}
+.dim{opacity:.25}.on{background:#FEF2F2!important;outline:2px solid var(--hi);outline-offset:-2px}
+path{fill:none;stroke:#94A3B8;stroke-width:1;opacity:.35}path.on{stroke:var(--hi);stroke-width:2.2;opacity:1}path.dim{opacity:.05}
+</style></head><body>
+<header><h1>Where each OpenTelemetry field comes from</h1>
+<p>Hotline proxy read as a data pipeline. Pick one message the proxy sends over OpenTelemetry. On the right, that whole message, field by field, with an example. In the middle, the part of the proxy that writes each field. On the left, the data it comes from: the request from your app, the response from the vendor, the connections, and the proxy itself. Click any row to see only its path; click it again to see all. Read from the code at commit <span class="mono" id="commit"></span>.</p></header>
+<div id="bar"><span id="msgs"></span></div>
+<div id="bar2" style="padding:0 24px 4px"><input id="q" placeholder="Find a field in this message"> <span id="info">Click a field to follow its lineage.</span></div>
+<div id="wrap"><svg id="lines"></svg><div class="col" id="c1"><h2>Comes from</h2></div><div class="col" id="c2"><h2>Made by</h2></div><div class="col" id="c3"><h2>The message</h2></div></div>
+<p id="note" style="padding:0 24px 32px;color:var(--soft)"></p>
+<script src="lineage.js"></script>
+<script>
+const D=window.LINEAGE;
+document.getElementById('commit').textContent=D.commit;note.textContent=D.contentNote;
+const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!==undefined)e.innerHTML=h;return e};
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const cls=['g-app','g-vendor','g-conn','g-proxy'];
+let rows={},edges=[],fields=[],pick=null;
+const svg=document.getElementById('lines');
+function show(m){pick=null;q.value='';fields=m.fields;rows={};edges=[];
+  document.querySelectorAll('.tb').forEach(b=>b.classList.toggle('sel',b.dataset.m===m.id));
+  for(const c of [c1,c2,c3])c.querySelectorAll('.box').forEach(b=>b.remove());
+  const usedS=new Set(),usedP=new Set();fields.forEach(f=>{usedP.add(f.part);f.from.forEach(x=>usedS.add(x))});
+  for(const[gi,g]of D.groups.entries()){const ss=D.sources.filter(s=>s.group===g&&usedS.has(s.id));if(!ss.length)continue;
+    const b=el('div','box '+cls[gi]);b.appendChild(el('div','t',esc(g)));
+    for(const s of ss){const r=el('div','row',esc(s.label));r.dataset.k='s:'+s.id;b.appendChild(r);rows['s:'+s.id]=r}c1.appendChild(b)}
+  for(const p of D.parts.filter(p=>usedP.has(p.id))){const b=el('div','box part');const r=el('div','row','<b>'+esc(p.label)+'</b><small class="mono">'+esc(p.file)+'</small>');r.dataset.k='p:'+p.id;b.appendChild(r);rows['p:'+p.id]=r;c2.appendChild(b)}
+  const b=el('div','box rec');b.appendChild(el('div','t',esc(m.label)+' <small class="mono" style="font-weight:400;color:var(--soft)">'+esc(m.event)+'</small>'));
+  for(const f of fields){const r=el('div','row','<span class="mono">'+esc(f.name)+'</span>'+(f.ex?'<span class="ex">'+esc(f.ex)+'</span>':'')+'<small>'+esc(f.how)+'</small>');r.dataset.k=f.id;b.appendChild(r);rows[f.id]=r}
+  c3.appendChild(b);
+  const seen=new Set();for(const f of fields){for(const s of f.from){const k=s+'>'+f.part;if(!seen.has(k)){seen.add(k);edges.push({a:'s:'+s,b:'p:'+f.part})}}edges.push({a:'p:'+f.part,b:f.id,f:f.id})}
+  draw()}
+function draw(){const W=wrap.getBoundingClientRect();svg.innerHTML='';
+  for(const e of edges){const a=rows[e.a].getBoundingClientRect(),b=rows[e.b].getBoundingClientRect();
+    const x1=a.right-W.left,y1=a.top+a.height/2-W.top,x2=b.left-W.left,y2=b.top+b.height/2-W.top,m=(x1+x2)/2;
+    const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',`M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`);e.el=p;svg.appendChild(p)}
+  paint()}
+function lineage(k){const on=new Set([k]),eon=new Set();
+  if(k.startsWith('f:')){const f=fields.find(f=>f.id===k);on.add('p:'+f.part);f.from.forEach(s=>on.add('s:'+s));
+    edges.forEach(e=>{if(e.b===k||(e.b==='p:'+f.part&&f.from.includes(e.a.slice(2))))eon.add(e)})}
+  else{const fs=fields.filter(f=>k.startsWith('p:')?'p:'+f.part===k:f.from.includes(k.slice(2)));
+    for(const f of fs){on.add(f.id);on.add('p:'+f.part);if(k.startsWith('p:'))f.from.forEach(s=>on.add('s:'+s))}
+    edges.forEach(e=>{if(e.f&&fs.some(x=>x.id===e.f))eon.add(e);if(!e.f&&on.has(e.a)&&on.has(e.b)&&(k.startsWith('p:')?e.b===k:e.a===k))eon.add(e)})}
+  return{on,eon}}
+function paint(){const L=pick&&lineage(pick);
+  for(const[k,r]of Object.entries(rows)){r.classList.toggle('on',!!L&&L.on.has(k));r.classList.toggle('dim',!!L&&!L.on.has(k))}
+  for(const e of edges){e.el.classList.toggle('on',!!L&&L.eon.has(e));e.el.classList.toggle('dim',!!L&&!L.eon.has(e))}
+  if(L&&pick.startsWith('f:')){const f=fields.find(f=>f.id===pick),p=D.parts.find(p=>p.id===f.part);
+    info.innerHTML='<b class="mono">'+esc(f.name)+'</b>'+(f.ex?' (for example <span class="mono">'+esc(f.ex)+'</span>)':'')+' is written by <b>'+esc(p.label)+'</b> ('+esc(p.file)+'), '+esc(f.how)+', from '+f.from.map(s=>esc(D.sources.find(x=>x.id===s).label)).join(', ')+'.'}
+  else if(L){info.textContent=(L.on.size-1)+' rows linked. Click again to see all.'}else info.textContent='Click a field to follow its lineage.'}
+wrap.addEventListener('click',ev=>{const r=ev.target.closest('.row');if(!r)return;pick=pick===r.dataset.k?null:r.dataset.k;paint()});
+q.addEventListener('input',()=>{const t=q.value.trim().toLowerCase();if(!t){pick=null;paint();return}const f=fields.find(f=>f.name.toLowerCase().includes(t));if(f){pick=f.id;paint();rows[f.id].scrollIntoView({block:'center',behavior:'smooth'})}});
+for(const m of D.messages.filter(m=>!m.fileOnly)){const b=el('button','tb',esc(m.label));b.dataset.m=m.id;b.onclick=()=>show(m);msgs.appendChild(b)}
+addEventListener('resize',draw);show(D.messages[0]);
+</script></body></html>

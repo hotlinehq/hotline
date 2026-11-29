@@ -182,8 +182,8 @@ Feature: Checking records with hotline-proxy verify
   Rule: Every field the proxy writes is covered
 
     A record's hash covers every field of its line, not only its
-    attributes: its time and observed time, its level, its event, its trace
-    flags, its body and its resource (Peter, 2026-11-25). A batch record's
+    attributes: its time and observed time, its level, its event, its body
+    and its resource (Peter, 2026-11-25). A batch record's
     signature covers the same fields of its own line.
 
     Scenario Outline: A change to any field of a record shows
@@ -201,7 +201,6 @@ Feature: Checking records with hotline-proxy verify
         | event                |
         | trace_id             |
         | span_id              |
-        | flags                |
         | body                 |
         | resource's service.name |
 
@@ -273,25 +272,26 @@ Feature: Checking records with hotline-proxy verify
         | with the signature left as it was                        |
         | signed with a key of its own, keeping the batch's key    |
 
-    Scenario: A record deleted with another exporter's batch record in place of this copy's shows
-      Each copy is one exporter's, and each of its batch records names that
-      exporter. The second exporter really dropped record 2 of batch 0; the
-      first held it. Deleting record 2 from the first copy and swapping in
-      the second exporter's batch record no longer passes as a drop (Peter,
-      2026-11-26).
+    Scenario: A record deleted with another exporter's batch record in place of this copy's passes as a drop
+      A batch record does not name its exporter. The second exporter really
+      dropped record 2 of batch 0; the first held it. Deleting record 2 from
+      the first copy and swapping in the second exporter's batch record is
+      reported as a record the exporter dropped, with its hash: an accepted
+      cost (Peter, 2026-11-29).
       Given two file exporters, only the second of them dropped one record of batch 0, of batch 1 and of batch 2
       When the first folder's record 2 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's
       And I run hotline-proxy verify calls
-      Then it exits with 1
-      And it prints that the batch record of batch 0 is from the exporter calls2, and this copy's other batch records from calls
+      Then it exits with 0
+      And it prints that batch 0 rebuilds from 2 records and 1 dropped hash
 
-    Scenario: Another exporter's batch record added to a copy shows
+    Scenario: Another exporter's batch record of the same drops added to a copy is a repeat
+      Two exporters that dropped the same records sign the same batch
+      record, so a copy holding both holds one batch record twice.
       Given two file exporters, both of them dropped one record of batch 0
       When the second folder's batch record is added to the first folder
       And I run hotline-proxy verify calls
-      Then it exits with 1
-      And it prints that batch 0 has more than one batch record in this copy: one is from the exporter calls2
-      And it prints that 1 problem was found
+      Then it exits with 0
+      And it prints that batch 0 has its batch record sent twice
 
     Scenario: A batch record listing a record this copy holds is another copy's
       Given two file exporters, only the second of them dropped one record of batch 0
@@ -299,12 +299,6 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls
       Then it exits with 1
       And it prints that the batch record of batch 0 lists index 2, which this copy holds
-
-    Scenario: A clean folder says whose copy it is
-      Given the folder calls from a stopped proxy
-      When I run hotline-proxy verify calls
-      Then it exits with 0
-      And it prints that the folder is the copy of the exporter calls
 
     Scenario Outline: A change to the exporter's part of a batch record shows
       Given the file exporter's queue was full for one record of batch 0
@@ -315,7 +309,6 @@ Feature: Checking records with hotline-proxy verify
 
       Examples:
         | field                         |
-        | hotline.exporter              |
         | hotline.batch.dropped_records |
 
   Rule: Each batch's certificate is checked, and said to be the proxy's own
@@ -533,7 +526,7 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 0
       And standard output is one JSON object with format hotline.verify.v1 and ok true
       And its summary counts 5 records, 1 run and 0 problems
-      And its summary names the exporter calls
+      And its summary names no exporter
 
     Scenario Outline: Each problem has its own code
       Given the folder calls from a stopped proxy, with calls in 3 batch windows

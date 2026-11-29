@@ -41,8 +41,8 @@ func closeField(b []byte, start int) []byte {
 	return b
 }
 
-// Only appendFixed32 leaves out a zero, the flags of a call the app did not
-// sample; every other value the proxy writes is set.
+// Every value the proxy writes is set: a span's and a link's flags always
+// say whether the parent is remote, so they are never zero.
 
 func appendText(b []byte, field protowire.Number, s string) []byte {
 	b = protowire.AppendTag(b, field, protowire.BytesType)
@@ -60,9 +60,6 @@ func appendFixed64(b []byte, field protowire.Number, v uint64) []byte {
 }
 
 func appendFixed32(b []byte, field protowire.Number, v uint32) []byte {
-	if v == 0 {
-		return b
-	}
 	b = protowire.AppendTag(b, field, protowire.Fixed32Type)
 	return protowire.AppendFixed32(b, v)
 }
@@ -141,7 +138,6 @@ func appendRecord(b []byte, event string, at, observed time.Time, severity log.S
 	for _, kv := range attrs {
 		b = appendKeyValue(b, 6, kv)
 	}
-	b = appendFixed32(b, 8, recordFlags(sc))
 	if id := sc.TraceID(); id.IsValid() {
 		b = appendBytes(b, 9, id[:])
 	}

@@ -134,6 +134,8 @@ views {
   view index {
     title 'System context'
     include *
+    // The data flow views in data/data-flow.c4 share this project; keep their parts out of here.
+    exclude element.kind = flowOutside, element.kind = flowVendor, element.kind = flowStep, element.kind = flowData
   }
   view containers of hotline {
     title 'Containers'

@@ -21,13 +21,23 @@ func traceSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		sut.apis.addIntegration("  - id: not-passed\n    traceFormat: " + format + "\n")
 		return nil
 	})
-	sc.Step(`^the record's trace_id is (\w+) and its flags are (\d+)$`, func(traceID, flags string) error {
+	sc.Step(`^the record's trace_id is (\w+) and its trace's flags are (\d+)$`, func(traceID, flags string) error {
 		r, err := sut.lastReceived()
 		if err != nil {
 			return err
 		}
-		if r.traceID != traceID || fmt.Sprintf("%02x", r.flags) != flags {
-			return failf("the record has trace_id %q and flags %02x, want %s and %s", r.traceID, r.flags, traceID, flags)
+		if r.traceID != traceID {
+			return failf("the record has trace_id %q, want %s", r.traceID, traceID)
+		}
+		return sut.traceFlagsAre(flags)
+	})
+	sc.Step(`^the record has no trace flags$`, func() error {
+		r, err := sut.lastReceived()
+		if err != nil {
+			return err
+		}
+		if r.flags != 0 {
+			return failf("the record has the trace flags %02x", r.flags)
 		}
 		return nil
 	})
@@ -41,16 +51,16 @@ func traceSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the record has a new trace_id, with flags 01$`, func() error {
+	sc.Step(`^the record has a new trace_id, and its trace's flags are 01$`, func() error {
 		r, err := sut.lastReceived()
 		if err != nil {
 			return err
 		}
-		if len(r.traceID) != 32 || r.traceID == strings.Repeat("0", 32) || r.flags != 1 ||
+		if len(r.traceID) != 32 || r.traceID == strings.Repeat("0", 32) ||
 			strings.Contains(sut.sentHeaders(), r.traceID) || strings.Contains(sut.sentHeaders(), r.traceID[16:]) {
-			return failf("the record has trace_id %q and flags %02x, want a new one with flags 01", r.traceID, r.flags)
+			return failf("the record has trace_id %q, want a new one", r.traceID)
 		}
-		return nil
+		return sut.traceFlagsAre("01")
 	})
 	sc.Step(`^the app sends GET /orders with the trace headers "([^"]*)"$`, func(headers string) error {
 		return sut.app.shopCall("GET", "/orders", true, headers, "", "")
@@ -151,4 +161,19 @@ func (sut *otlpSUT) shopVendorCall() vendorCall {
 // to tell new ids from the app's own.
 func (sut *otlpSUT) sentHeaders() string {
 	return strings.ToLower(strings.Join(sut.app.lastSent, "\n"))
+}
+
+// traceFlagsAre checks the trace flags, as two hex digits, on every span
+// of the last record's trace: the low byte of each span's flags.
+func (sut *otlpSUT) traceFlagsAre(flags string) error {
+	t, err := sut.lastTrace()
+	if err != nil {
+		return err
+	}
+	for _, s := range t.spans {
+		if got := fmt.Sprintf("%02x", s.flags&0xff); got != flags {
+			return failf("the span %q has the trace flags %s, want %s", s.name, got, flags)
+		}
+	}
+	return nil
 }
