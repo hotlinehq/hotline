@@ -259,15 +259,13 @@ func Parse(text string) ([sha256.Size]byte, error) {
 // Record is a record as its hash covers it: every field the proxy sends
 // on it (Peter, 2026-11-25). Attrs are its attributes, without the hash
 // itself. Times are to the microsecond, as the proxy sends them. A batch
-// record has no trace, flags or body: they are empty.
+// record has no trace or body: they are empty.
 type Record struct {
 	Attrs []attribute.KeyValue
 	// At is the record's time, and Observed when it was written.
 	At, Observed time.Time
-	// TraceID and SpanID are hex, as the file exporter writes them, and
-	// Flags the trace's flags.
+	// TraceID and SpanID are hex, as the file exporter writes them.
 	TraceID, SpanID string
-	Flags           uint32
 	// SeverityNumber and SeverityText are the record's level, as OTLP
 	// numbers and names it.
 	SeverityNumber int
@@ -295,14 +293,13 @@ func (h *Hasher) Record(r Record) [sha256.Size]byte {
 
 // fields writes a record's fields besides its attributes, each as an entry
 // with OTLP's name for it: the time and observed time in microseconds
-// since 1970, the trace id, span id, flags, level number and text, event
+// since 1970, the trace id, span id, level number and text, event
 // name, body, and the resource as one map, sorted by name.
 func (w *writer) fields(r Record) {
 	w.entry(attribute.Int64("log.record.timestamp", r.At.UnixMicro()))
 	w.entry(attribute.Int64("log.record.observed_time", r.Observed.UnixMicro()))
 	w.entry(attribute.String("log.record.trace_id", r.TraceID))
 	w.entry(attribute.String("log.record.span_id", r.SpanID))
-	w.entry(attribute.Int64("log.record.flags", int64(r.Flags)))
 	w.entry(attribute.Int("log.record.severity_number", r.SeverityNumber))
 	w.entry(attribute.String("log.record.severity_text", r.SeverityText))
 	w.entry(attribute.String("log.record.event_name", r.Event))

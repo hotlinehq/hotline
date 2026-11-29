@@ -319,16 +319,6 @@ window.LINEAGE = {
      "id": "f:call:6"
     },
     {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:call:4"
-    },
-    {
      "name": "hotline.batch.id",
      "part": "ledger",
      "from": [
@@ -1068,16 +1058,6 @@ window.LINEAGE = {
      "id": "f:stream:6"
     },
     {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:stream:4"
-    },
-    {
      "name": "hotline.batch.id",
      "part": "ledger",
      "from": [
@@ -1326,16 +1306,6 @@ window.LINEAGE = {
      "id": "f:item:6"
     },
     {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:item:4"
-    },
-    {
      "name": "hotline.batch.id",
      "part": "ledger",
      "from": [
@@ -1559,16 +1529,6 @@ window.LINEAGE = {
      "how": "fixed for each kind of message",
      "ex": "\"hotline.websocket.session\"",
      "id": "f:session:6"
-    },
-    {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:session:4"
     },
     {
      "name": "hotline.batch.id",
@@ -1912,16 +1872,6 @@ window.LINEAGE = {
      "id": "f:message:6"
     },
     {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:message:4"
-    },
-    {
      "name": "hotline.batch.id",
      "part": "ledger",
      "from": [
@@ -2183,16 +2133,6 @@ window.LINEAGE = {
      "how": "fixed for each kind of message",
      "ex": "\"hotline.probe\"",
      "id": "f:probe:6"
-    },
-    {
-     "name": "flags",
-     "part": "ingress",
-     "from": [
-      "app.trace"
-     ],
-     "how": "copied from traceparent, or new",
-     "ex": "\"01\"",
-     "id": "f:probe:4"
     },
     {
      "name": "hotline.batch.id",
@@ -2808,16 +2748,6 @@ window.LINEAGE = {
      "how": "tree of record hashes, chained",
      "ex": "\"0.9.0\"",
      "id": "f:batch:14"
-    },
-    {
-     "name": "hotline.exporter",
-     "part": "exporters",
-     "from": [
-      "p.ledger"
-     ],
-     "how": "signed with the hourly key",
-     "ex": "\"https://otel-collector:4318\" or \"calls/\"",
-     "id": "f:batch:21"
     },
     {
      "name": "observed_time",

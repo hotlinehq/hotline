@@ -5,12 +5,13 @@ Feature: Records carry the app's trace context
   it on the call's record, so Grafana can show the record next to the
   app's own logs and traces.
 
-  The ids go in the log record's own fields, not in attributes:
-  trace_id, span_id and flags, as OpenTelemetry defines them. A span is one
-  step of a trace; the proxy's step gets a new span id of its own. The
-  app's span id is not on the record; it is the parent of the call's
-  trace (timing.feature). The flags say whether
-  the trace is sampled, that is kept by whoever records traces.
+  The ids go in the log record's own fields, not in attributes: trace_id
+  and span_id, as OpenTelemetry defines them. A span is one step of a
+  trace; the proxy's step gets a new span id of its own. The app's span id
+  is not on the record; it is the parent of the call's trace
+  (timing.feature). The trace flags say whether the trace is sampled, that
+  is kept by whoever records traces. They go on the call's spans, not on
+  the record (Peter, 2026-11-29).
 
   Each integration picks the format its app sends with traceFormat: w3c,
   the default, b3, xray or jaeger. When there is no trace id, or the proxy
@@ -31,7 +32,7 @@ Feature: Records carry the app's trace context
     Scenario Outline: Each format is read
       Given the integration's traceFormat is <format>
       When the app sends GET /orders with "<headers>"
-      Then the record's trace_id is <trace id> and its flags are <flags>
+      Then the record's trace_id is <trace id> and its trace's flags are <flags>
       And the record's span_id is new
 
       Examples:
@@ -55,29 +56,29 @@ Feature: Records carry the app's trace context
 
     Scenario: With no traceFormat, the app's traceparent is read
       When the app sends GET /orders with "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its trace's flags are 01
 
     Scenario: A call without an integration ID is read as w3c
       Given the app sends no integration ID
       When the app sends GET /orders with "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its trace's flags are 01
 
     Scenario: The not-passed entry may pick the format for calls without an integration ID
       Given a not-passed entry with traceFormat b3
       And the app sends no integration ID
       When the app sends GET /orders with "b3: 4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1"
-      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its trace's flags are 01
 
     Scenario: A call the proxy refuses carries the app's trace id too
       When an app sends "GET /v2/x" with "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+      Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its trace's flags are 01
 
   Rule: Without a trace id the proxy can read, it makes a new one
 
     Scenario Outline: A missing or broken trace context gets a new trace id
       Given the integration's traceFormat is <format>
       When the app sends GET /orders with the trace headers "<headers>"
-      Then the record has a new trace_id, with flags 01
+      Then the record has a new trace_id, and its trace's flags are 01
       And the record's span_id is new
 
       Examples:

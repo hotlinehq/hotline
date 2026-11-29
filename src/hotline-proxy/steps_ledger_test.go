@@ -160,8 +160,6 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			changed.severityNumber, changed.severityText = 13, "WARN"
 		case "the event name is changed":
 			changed.eventName = "hotline.probe"
-		case "the flags are changed":
-			changed.flags ^= 1
 		case "a body is added":
 			changed.body = "a note"
 		case "a resource label is changed":
@@ -1175,7 +1173,6 @@ func (b *hashBytes) recordFields(r receivedRecord) {
 	b.entry("log.record.observed_time", int64(r.observed/1000)) //nolint:gosec // as above
 	b.entry("log.record.trace_id", r.traceID)
 	b.entry("log.record.span_id", r.spanID)
-	b.entry("log.record.flags", int64(r.flags))
 	b.entry("log.record.severity_number", int64(r.severityNumber))
 	b.entry("log.record.severity_text", r.severityText)
 	b.entry("log.record.event_name", r.eventName)

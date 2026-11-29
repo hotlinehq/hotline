@@ -2,7 +2,6 @@ package export
 
 import (
 	"bytes"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +40,6 @@ func appendLine(buf *bytes.Buffer, resource []attribute.KeyValue, c Call, withCo
 		jsontext.String("event"), jsontext.String(c.event()),
 		jsontext.String("trace_id"), jsontext.String(c.Trace.TraceID().String()),
 		jsontext.String("span_id"), jsontext.String(c.Trace.SpanID().String()),
-		jsontext.String("flags"), jsontext.String(flagsText(recordFlags(c.Trace))),
 	)
 	if c.Body != "" {
 		w.put(jsontext.String("body"), jsontext.String(c.Body))
@@ -79,10 +77,6 @@ func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) 
 	w.object(b.Attrs)
 	w.put(jsontext.EndObject)
 }
-
-// flagsText is a record's trace flags as two hex digits, as the trace
-// header writes them.
-func flagsText(flags uint32) string { return fmt.Sprintf("%02x", flags) }
 
 // span writes one step of the call, in the trace sc, which is the line's
 // own.

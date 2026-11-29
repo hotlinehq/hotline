@@ -84,7 +84,7 @@ A streamed response whose spec gives its media type an `itemSchema` (OpenAPI 3.2
 
 - Event name: `hotline.request`.
 - Timestamp: when the call reached the proxy.
-- Trace id, span id and flags, in the log record's own OpenTelemetry fields, not in attributes. The trace id and flags are the app's, read from its call in the integration's `traceFormat` (`w3c` by default, or `b3`, `xray`, `jaeger`); when the app sent none, the proxy makes a new trace id. The span id is always a new one for the proxy's step. Detail: [proxy-trace-context.md](proxy-trace-context.md).
+- Trace id and span id, in the log record's own OpenTelemetry fields, not in attributes. The record carries no trace flags; the call's spans do (Peter, 2026-11-29). The trace id and the spans' trace flags are the app's, read from its call in the integration's `traceFormat` (`w3c` by default, or `b3`, `xray`, `jaeger`); when the app sent none, the proxy makes a new trace id. The span id is always a new one for the proxy's step. Detail: [proxy-trace-context.md](proxy-trace-context.md).
 - A level (the OpenTelemetry severity, its text and number): `INFO` (9) for a normal call; `WARN` (13) when the call or the response broke the spec (`hotline.schema.request.errors` or `hotline.schema.response.errors`), or the vendor answered with a 4xx; `ERROR` (17) when the vendor answered with a 5xx or the call failed in the proxy (`error.type`). ERROR wins over WARN. Log tools such as Grafana show it as the record's level (Peter, 2026-10-30).
 - No body text: everything else is in the attributes. A log tool can build a line from them, for example Grafana's `| line_format "{{.http_request_method}} {{.url_template}} {{.http_response_status_code}}"`.
 - Standard names come from the OpenTelemetry semantic conventions (the official list of field names), Go package `semconv` v1.43.0. Hotline-only fields start with `hotline.`.
@@ -186,7 +186,7 @@ A WebSocket, after its `101`, gets one more log record when it ends, whichever s
 
 - Event name: `hotline.websocket.session`.
 - Timestamp: when the `101` reached the app.
-- Trace id and flags: the opening call's. Span id: the `websocket session` span's (see [Signal 2](#signal-2-the-trace-of-each-call)).
+- Trace id: the opening call's. Span id: the `websocket session` span's (see [Signal 2](#signal-2-the-trace-of-each-call)).
 - Level: `INFO`.
 - It goes into the ledger like a call's record, with `hotline.record.hash`, `hotline.trace.hash` and its place in a batch, and `hotline-proxy verify` checks it.
 - A session still open when the proxy stops keeps running until it ends on its own; four fifths into the time left once the drain delay ends, one still open is cut and recorded.
@@ -216,7 +216,7 @@ Each message of a session whose route lists its messages gets one log record, se
 
 - Event name: `hotline.websocket.message`.
 - Timestamp: when the message's first byte passed.
-- Trace id and flags: the opening call's. Span id: the message's own `websocket message` span.
+- Trace id: the opening call's. Span id: the message's own `websocket message` span.
 - It goes into the ledger like a call's record, and `hotline-proxy verify` checks it. The console shows no line for it.
 
 | Attribute | Type | What it holds |
@@ -239,7 +239,7 @@ A streamed response whose media type has an `itemSchema` in the spec gets one mo
 
 - Event name: `hotline.stream`.
 - Timestamp: when the response's headers reached the app.
-- Trace id and flags: the call's. Span id: the `stream` span's.
+- Trace id: the call's. Span id: the `stream` span's.
 - It goes into the ledger like a call's record, and `hotline-proxy verify` checks it.
 - A stream still open when the proxy stops keeps running until it ends on its own; four fifths into the time left once the drain delay ends, one still open is cut and recorded as `cut`.
 - The console shows it in two lines, like a WebSocket session: who and where, then `<< ended`, its items, how many broke the spec, its size and how long it was open (Q5).
@@ -262,7 +262,7 @@ Each stream item of a streamed response (an event, a JSON line or a JSON sequenc
 
 - Event name: `hotline.stream.item`.
 - Timestamp: when the event's first byte passed.
-- Trace id and flags: the call's. Span id: the item's own `stream item` span.
+- Trace id: the call's. Span id: the item's own `stream item` span.
 - It goes into the ledger like a call's record, and `hotline-proxy verify` checks it. The console shows no line for it.
 
 | Attribute | Type | What it holds |

@@ -6,13 +6,13 @@ A trace is all the steps of one request, across services, tied together by one t
 
 ## Where it goes
 
-The ids go in the log record's own OpenTelemetry fields, not in attributes, so no names of our own are needed (Peter, 2026-10-31). Grafana Cloud shows them as `trace_id`, `span_id` and `flags`, and links logs to traces by `trace_id`.
+The ids go in the log record's own OpenTelemetry fields, not in attributes, so no names of our own are needed (Peter, 2026-10-31). Grafana Cloud shows them as `trace_id` and `span_id`, and links logs to traces by `trace_id`. The record carries no trace flags: they go on the call's spans (Peter, 2026-11-29).
 
 | Field | Holds |
 |---|---|
 | `TraceId` | The app's trace id, or a new one when the app sent none the proxy can read. |
 | `SpanId` | A new span id for the proxy's own step, one per call: the id of the call's `hotline call` span. |
-| `TraceFlags` | The app's flags. The flags say whether the trace is sampled, that is kept by whoever records traces. A new trace id is sampled. |
+| `TraceFlags` | Not on the record: on the call's spans. The app's flags. The flags say whether the trace is sampled, that is kept by whoever records traces. A new trace id is sampled. |
 
 The app's own span id is not on the record: there is no standard name for it on a log record (Peter, 2026-10-31). It is the parent of the call's trace instead, so the proxy's steps show inside the app's own trace ([proxy-traces.md](proxy-traces.md)). In Grafana the record's span id opens that trace.
 

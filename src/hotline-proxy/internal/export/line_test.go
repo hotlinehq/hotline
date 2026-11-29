@@ -25,7 +25,8 @@ var _ = Describe("Reading back a call's line", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(line.Time).To(BeTemporally("==", sut.CallTime()))
 		Expect(line.Observed).To(BeTemporally("==", sut.CallTime().Add(time.Second)))
-		Expect(line.Flags).To(Equal(uint32(trace.FlagsSampled)))
+		// A record carries no trace flags; its spans do (Peter, 2026-11-29).
+		Expect(string(sut.WrittenLine())).NotTo(ContainSubstring(`"flags":"`))
 		Expect(line.Severity).To(Equal("INFO"))
 		Expect(line.Body).To(Equal("a note"))
 		Expect(line.Resource).To(HaveKeyWithValue("service.name", "hotline-proxy"))

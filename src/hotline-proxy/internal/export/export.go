@@ -433,25 +433,17 @@ func (c Call) event() string { return cmp.Or(c.Event, CallEvent) }
 // exporters send, as they send it. c.Attrs must not hold the hash yet.
 //
 // The hash and the two writers, appendRecord and appendLine, read the same
-// Call, and the same helpers for what they work out: event, recordFlags
-// and the level in c.Severity.
+// Call, and the same helpers for what they work out: event and the level
+// in c.Severity. A record carries no trace flags: they are on the call's
+// spans (Peter, 2026-11-29).
 func (s *Exporters) LedgerRecord(c Call) ledger.Record {
 	severity := c.Severity
 	return ledger.Record{
 		Attrs: c.Attrs, At: c.At, Observed: c.Observed,
-		TraceID: c.Trace.TraceID().String(), SpanID: c.Trace.SpanID().String(), Flags: recordFlags(c.Trace),
+		TraceID: c.Trace.TraceID().String(), SpanID: c.Trace.SpanID().String(),
 		SeverityNumber: int(severity), SeverityText: severity.String(), Event: c.event(), Body: c.Body,
 		Resource: s.resource,
 	}
-}
-
-// recordFlags are a record's trace flags, as OTLP sends them: none for a
-// record with no trace.
-func recordFlags(sc trace.SpanContext) uint32 {
-	if !sc.IsValid() {
-		return 0
-	}
-	return uint32(sc.TraceFlags())
 }
 
 // record queues one log record for every OTLP exporter. It never

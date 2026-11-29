@@ -172,9 +172,8 @@ func (l *batchLine) add(b Batch, signer vault.Signer) (uint64, [sha256.Size]byte
 	if d.count > 0 {
 		mine.Severity = log.SeverityWarn
 	}
-	// The exporter is named, so verify can tell one exporter's copy from
-	// another's.
-	mine.Attrs = append(slices.Clip(b.Attrs), attribute.String("hotline.exporter", l.name), d.list())
+	// The batch record does not name its exporter (Peter, 2026-11-29).
+	mine.Attrs = append(slices.Clip(b.Attrs), d.list())
 	var digest [sha256.Size]byte
 	mine.Attrs, digest = ledger.WithCertificate(ledger.BatchFormat, signedRecord(mine, l.resource), signer)
 	delete(l.drops, b.ID)

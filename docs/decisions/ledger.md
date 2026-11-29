@@ -21,7 +21,7 @@ Full wording in [docs/proxy-ledger.md](../proxy-ledger.md). Requirements, with t
 
 From the ADR check: the record hash left out some fields the proxy sends, such as the level, so a failed call's ERROR could become INFO unseen. Requirements, reviewed with decomplect: `decision-tripwires/record-hash-v2-requirements.md` in the project files. Breaking changes are allowed, since only edge builds exist.
 
-15. The record hash covers every field the proxy writes, a closed list by OTLP field number: the attributes, time, trace id, span id, trace flags, level, event name, body, observed time and the full resource as sent (Q5). `verify` reads only the new format.
+15. The record hash covers every field the proxy writes, a closed list by OTLP field number: the attributes, time, trace id, span id, trace flags, level, event name, body, observed time and the full resource as sent (Q5). `verify` reads only the new format. *Changed by 34 (2026-11-29): no trace flags.*
 16. The observed time is read once from the proxy's clock before the hash, and that value is both hashed and sent. It still says when the record was written, such as a WebSocket session's end (Q6).
 17. The resource labels are no longer per exporter. A top-level `records.transform` list holds steps run on every record before the hash; the only kind for now is `labels`. A `resource` under an exporter refuses the config (Q7, Q8).
 18. The trace hash covers span links and span flags, and every time is cut to whole microseconds before it is hashed and sent.
@@ -33,7 +33,7 @@ From the ADR check: the record hash left out some fields the proxy sends, such a
 `verify` could not tell that a drop record came from the folder's own exporter: an exporter that dropped nothing sent none, so a record deleted from one copy and covered by another exporter's real drop record passed as a drop. Requirements: `evidence-ledger/verify-own-exporter-requirements.md` in the project files.
 
 21. Every exporter sends its own signed record for every batch, also when it dropped nothing, so `verify` can tell whose copy a folder is (Q1, over a flag naming the exporter).
-22. One record per batch per exporter: the ledger builds the batch and signs nothing; each exporter adds `hotline.exporter` and `hotline.batch.dropped_records` (empty when none) or `hotline.batch.dropped_count`, and signs the whole batch record, `hotline.batch.v3`, at `WARN` when it dropped records. The drop record and `hotline.ledger.dropped` are gone (Q2). `verify` takes the exporter most batch records name as the copy's, refuses others as `batch_record_foreign`, and says whose copy it is (`summary.exporter`).
+22. One record per batch per exporter: the ledger builds the batch and signs nothing; each exporter adds `hotline.exporter` and `hotline.batch.dropped_records` (empty when none) or `hotline.batch.dropped_count`, and signs the whole batch record, `hotline.batch.v3`, at `WARN` when it dropped records. The drop record and `hotline.ledger.dropped` are gone (Q2). `verify` takes the exporter most batch records name as the copy's, refuses others as `batch_record_foreign`, and says whose copy it is (`summary.exporter`). *Changed by 33 (2026-11-29): no `hotline.exporter`, and verify names no copy.*
 23. The vault, the proxy's in-memory place for the key, makes a new key at start and every hour. The ledger asks it once per batch and hands the key to every exporter beside the batch; exporters never ask it, so a batch is never split across two keys (Q3). It lives in its own package, `internal/vault`, which knows nothing of the ledger; how a signature is written into a batch record stays in the ledger (Peter, 2026-11-26).
 
 24. Each hourly key comes with an X.509 certificate the vault makes and the key signs itself, valid for the key's hour, carried as `hotline.batch.certificate` in place of `hotline.batch.key` (Q4: in the same pull request, since `hotline.batch.v3` was not released). A certificate from a trusted source is the next step. *Done by 28 (2026-11-26): a file authority can sign it.*
@@ -66,6 +66,11 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 
 33. `hotline.exporter` is gone from the batch record. It was the exporter's endpoint or path, which two exporters may share, so it was a weak id anyway. `verify` no longer refuses a batch record as another exporter's. The accepted cost: a record deleted from one copy, with another exporter's batch record swapped in that truly lists it as dropped, is reported as dropped by the exporter, not as tampering. Its hash still shows it existed.
 - Revisit if a copy must prove which exporter wrote it, or records are deleted and passed off as drops.
+
+## Records carry no trace flags (Peter, 2026-11-29)
+
+34. No record carries `flags`, in OTLP or the file line, and the record hash no longer covers `log.record.flags`. The word stays `hotline.record.v2`, as no release holds the old one. Spans keep their flags, and the trace hash covers them as before.
+- Revisit if a vendor needs the sampled bit on the log record itself.
 
 ## Tripwires (2026-11-25)
 

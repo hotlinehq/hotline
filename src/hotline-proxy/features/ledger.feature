@@ -22,14 +22,16 @@ Feature: Records a third party can trust
     The hash covers every field the proxy sends on the record (Peter,
     2026-11-25): the word hotline.record.v2, then every attribute but the
     hash itself, in name order, then the time, the observed time, the trace
-    id, the span id, the trace flags, the level as a number and as text, the
-    event name, the body and the resource.
+    id, the span id, the level as a number and as text, the event name, the
+    body and the resource. A record carries no trace flags (Peter,
+    2026-11-29).
 
     Scenario: A full record carries a hash and no signature
       Given the vendor answers 201 with "X-Request-Id: r1"
       When the app sends POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":2}
       Then the record has hotline.record.hash
       And the record has no hotline.signature or hotline.signature_key_id
+      And the record has no trace flags
       And the hash checks out when rebuilt from the record alone
 
     Scenario: A minimal record carries a hash and a place in a batch too
@@ -53,7 +55,6 @@ Feature: Records a third party can trust
         | the observed time is changed         |
         | the level is changed                 |
         | the event name is changed            |
-        | the flags are changed                |
         | a body is added                      |
         | a resource label is changed          |
         | hotline.request.body.hash is changed |
@@ -496,20 +497,20 @@ Feature: Records a third party can trust
       And hotline-proxy is killed
       Then no batch record has hotline.batch.last
 
-  Rule: Each exporter signs its own batch record, naming itself and what it dropped
+  Rule: Each exporter signs its own batch record, with what it dropped
 
-    The ledger builds each batch and signs nothing. Every exporter adds its
-    own name, hotline.exporter, and the records of the batch it dropped,
-    hotline.batch.dropped_records (empty when it dropped none), and signs
-    the whole batch record with the batch's key. So each copy holds one
-    batch record per batch, and a copy mixed from two exporters shows
-    (Peter, 2026-11-26).
+    The ledger builds each batch and signs nothing. Every exporter adds the
+    records of the batch it dropped, hotline.batch.dropped_records (empty
+    when it dropped none), and signs the whole batch record with the
+    batch's key. So each copy holds one batch record per batch (Peter,
+    2026-11-26). The batch record does not name its exporter (Peter,
+    2026-11-29).
 
     Scenario: Every exporter sends its own batch record of the same batch
       Given an OTLP exporter and a file exporter
       When the app sends GET /orders 3 times
       And 10 seconds pass
-      Then each exporter got one batch record, at level INFO, naming itself in hotline.exporter
+      Then each exporter got one batch record, at level INFO, with no hotline.exporter
       And both batch records have an empty hotline.batch.dropped_records
       And both batch records have the same hotline.batch.id, hotline.batch.root and hotline.batch.certificate
       And each batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate
