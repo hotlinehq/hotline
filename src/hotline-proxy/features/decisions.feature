@@ -74,7 +74,7 @@ Feature: The code still follows the decision log
 
     Scenario: program. No context kept in a struct, and long-lived signals close once
       Then the linter containedctx is on in .golangci.yaml
-      And the proxy code in onetimeevent.go holds "oneTimeEvent"
+      And the proxy code in internal/onetime/event.go holds "type Event struct"
 
   Rule: Rules about the repository's other files
 
@@ -102,6 +102,9 @@ Feature: The code still follows the decision log
 
     Scenario: tests-in-ci. make test runs nothing under the race detector
       Then the Makefile's test target does not hold "-race"
+
+    Scenario: sut-tests. Tests are shaped around a SUT struct named after its area
+      Then the file .claude/skills/sut-tests/SKILL.md holds "The type is always named `<area>SUT`"
 
     Scenario: sqs-example. The SQS spec is made from AWS's model
       Then the file tools/aws-openapi/smithy/convert_test.go holds "made the committed SQS spec from the committed SQS model"
@@ -148,6 +151,15 @@ Feature: The code still follows the decision log
       Given the shop spec
       When the app sends GET /orders with "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
       Then the record's trace_id is 4bf92f3577b34da6a3ce929d0e0e4736 and its flags are 01
+
+    Scenario: disk-queue. A busy collector loses nothing, the disk keeps the order, and no call waits
+      Given a fake OTLP receiver
+      And an exporter with queueSize 3 and a disk queue, whose collector is busy
+      When 10 calls end one after another
+      And the collector is back, and 1 more call ends at once
+      Then the collector gets records 1 to 11 in the order of the calls
+      And the proxy logs no warning about dropped records
+      And no call was blocked or slowed
 
     Scenario: ledger. Every field of a record is covered by its hash
       The list of covered fields is closed: a field the proxy starts to send

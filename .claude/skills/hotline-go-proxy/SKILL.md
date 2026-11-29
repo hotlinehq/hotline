@@ -25,6 +25,7 @@ The approach follows [Unit testing: values and principles](https://medium.com/co
 - **Small solitary tests only when they pay.** A part with a stable interface and many cases of its own (for example matching a path to a route template) may get its own small Ginkgo test as well. Do this only when driving every case through the whole proxy would be slow or awkward.
 - **Tests must pay their cost.** They are deterministic, fast enough that nobody skips them, and free to survive any refactoring that keeps the behaviour. A test that breaks when the inside changes but the behaviour does not is a bad test: rewrite it.
 - **Tests are the documentation.** Anyone should be able to read the feature files and know what the proxy does.
+- **Every test is shaped around a SUT struct** (Peter, 2026-11-28): one `sut` per `Describe` or `Context`, and one small sut per area for the godog steps. How: the [`sut-tests` skill](../sut-tests/SKILL.md).
 
 ### Tests do not mirror the code
 
@@ -49,6 +50,8 @@ From [Decoupling tests from implementation details](https://medium.com/codex/dec
 - a "test mode" flag that changes how the proxy behaves.
 
 The exception is passing in what the proxy needs from the world anyway: the clock, randomness, environment variables, DNS and the vendor transport come in through the constructor (section 3). That makes the code clearer as well as testable.
+
+**No test-only bridge (Peter, 2026-11-28).** A file such as `export_test.go` in the package itself, that exports inner parts for tests under names like `TestQueue` or `NewTestQueue`, is not allowed. When a small solitary test needs to build a part, give that part one broad constructor that production uses too, named for what it builds (`export.NewQueue(export.QueueSetup{...})`, not a test constructor), and let the test pass its own fakes through it. Tests stay in the `<pkg>_test` package. Existing bridges go when their tests are reworked into the SUT pattern.
 
 **No other link between tests and code.**
 - Never redo the code's logic in a test ("I'll just recompute it here"). Write the expected value out in full.

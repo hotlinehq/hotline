@@ -1,6 +1,6 @@
 # How data flows through the proxy
 
-What happens to one call's data on its way through `hotline-proxy`, read from the code at commit `a8b3845`. Every field this produces, with an example and where it comes from: [fields.md](fields.md).
+What happens to one call's data on its way through `hotline-proxy`, read from the code at commit `70fc9c3`. Every field this produces, with an example and where it comes from: [fields.md](fields.md).
 
 ## The one rule that shapes everything
 
