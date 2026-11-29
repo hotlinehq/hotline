@@ -62,6 +62,11 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 
 32. `ledger.instance` is gone: it named the same thing as the `service.instance.id` label in `records.transform`, and the two could disagree. A batch's `hotline.batch.instance` is the resource's `service.instance.id`, the label or a random id per run. Every batch also carries when its run started, `hotline.batch.run_started`, in place of the random run id `hotline.batch.run`, so two runs of the same instance are told apart; `verify` groups a run by integration, instance and start, and reports `run_started` (Peter, 2026-11-27). Nothing special is done for an old config that still has it.
 
+## The batch record names no exporter (Peter, 2026-11-29)
+
+33. `hotline.exporter` is gone from the batch record. It was the exporter's endpoint or path, which two exporters may share, so it was a weak id anyway. `verify` no longer refuses a batch record as another exporter's. The accepted cost: a record deleted from one copy, with another exporter's batch record swapped in that truly lists it as dropped, is reported as dropped by the exporter, not as tampering. Its hash still shows it existed.
+- Revisit if a copy must prove which exporter wrote it, or records are deleted and passed off as drops.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.
