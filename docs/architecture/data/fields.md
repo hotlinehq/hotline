@@ -1,6 +1,6 @@
 # Every field the proxy sends, and where it comes from
 
-Made by `tool/build` from [lineage.json](lineage.json); do not edit by hand. Read from the code at commit `70fc9c3`.
+Written from [lineage.js](lineage.js) by the `data-lineage` skill; do not edit by hand. Read from the code at commit `70fc9c3`.
 The interactive version, where a click on a field lights up its path: [lineage.html](lineage.html), opened from a clone.
 
 For each field: an example value, the part of the proxy that writes it (file and function), and the data it comes from. Examples are made up but follow the formats in [otel-export.md](../../otel-export.md) and [proxy-ledger.md](../../proxy-ledger.md).

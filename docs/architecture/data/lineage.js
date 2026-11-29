@@ -1,4 +1,6 @@
-{
+// The data behind lineage.html and fields.md: every message the proxy sends, field by field,
+// with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
+window.LINEAGE = {
  "commit": "70fc9c3",
  "sources": [
   {
@@ -395,7 +397,7 @@
       "p.probe"
      ],
      "how": "copied from the latest probe of the endpoint",
-     "ex": "\"sha256:91a7\u2026\"",
+     "ex": "\"sha256:91a7…\"",
      "id": "f:call:26"
     },
     {
@@ -425,7 +427,7 @@
       "p.probe"
      ],
      "how": "copied from the latest probe of the endpoint",
-     "ex": "\"7c2e\u2026\"",
+     "ex": "\"7c2e…\"",
      "id": "f:call:27"
     },
     {
@@ -445,7 +447,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:call:62"
     },
     {
@@ -470,7 +472,7 @@
       "app.trace"
      ],
      "how": "hashed, salted with trace and span id",
-     "ex": "\"sha256:9f86d081884c7d65\u2026\"",
+     "ex": "\"sha256:9f86d081884c7d65…\"",
      "id": "f:call:24"
     },
     {
@@ -492,7 +494,7 @@
       "app.trace"
      ],
      "how": "hashed, salted with trace and span id",
-     "ex": "\"sha256:2c26b46b68ffc68f\u2026\"",
+     "ex": "\"sha256:2c26b46b68ffc68f…\"",
      "id": "f:call:25"
     },
     {
@@ -599,7 +601,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:call:59"
     },
     {
@@ -1124,7 +1126,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:stream:23"
     },
     {
@@ -1157,7 +1159,7 @@
       "app.trace"
      ],
      "how": "counted and hashed as the stream passed",
-     "ex": "\"sha256:b5bb\u2026\"",
+     "ex": "\"sha256:b5bb…\"",
      "id": "f:stream:17"
     },
     {
@@ -1201,7 +1203,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:stream:20"
     },
     {
@@ -1382,7 +1384,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:item:21"
     },
     {
@@ -1447,7 +1449,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:item:18"
     },
     {
@@ -1617,7 +1619,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:session:31"
     },
     {
@@ -1628,7 +1630,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:session:28"
     },
     {
@@ -1695,7 +1697,7 @@
       "app.trace"
      ],
      "how": "counted and hashed as it passed",
-     "ex": "\"sha256:d473\u2026\"",
+     "ex": "\"sha256:d473…\"",
      "id": "f:session:15"
     },
     {
@@ -1741,7 +1743,7 @@
       "app.trace"
      ],
      "how": "counted and hashed as it passed",
-     "ex": "\"sha256:4b22\u2026\"",
+     "ex": "\"sha256:4b22…\"",
      "id": "f:session:17"
     },
     {
@@ -1968,7 +1970,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:message:24"
     },
     {
@@ -1979,7 +1981,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:message:21"
     },
     {
@@ -2351,7 +2353,7 @@
       "p.ledger"
      ],
      "how": "hashed over every other field and the resource",
-     "ex": "\"sha256:e3b0c44298fc1c14\u2026\"",
+     "ex": "\"sha256:e3b0c44298fc1c14…\"",
      "id": "f:probe:28"
     },
     {
@@ -2362,7 +2364,7 @@
       "app.trace"
      ],
      "how": "hashed over the spans",
-     "ex": "\"sha256:ef2d127de37b942b\u2026\"",
+     "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:probe:25"
     },
     {
@@ -2652,7 +2654,7 @@
       "p.ledger"
      ],
      "how": "signed with the hourly key",
-     "ex": "[\"MIIC\u2026\"] (only under an authority)",
+     "ex": "[\"MIIC…\"] (only under an authority)",
      "id": "f:batch:23"
     },
     {
@@ -2662,7 +2664,7 @@
       "p.ledger"
      ],
      "how": "signed with the hourly key",
-     "ex": "\"MIIB\u2026\" (base64 DER)",
+     "ex": "\"MIIB…\" (base64 DER)",
      "id": "f:batch:22"
     },
     {
@@ -2673,7 +2675,7 @@
       "p.config"
      ],
      "how": "copied",
-     "ex": "\"sha256:5e88\u2026\"",
+     "ex": "\"sha256:5e88…\"",
      "id": "f:batch:18"
     },
     {
@@ -2693,7 +2695,7 @@
       "p.ledger"
      ],
      "how": "counted: records this exporter dropped",
-     "ex": "[{index 3, hash \"sha256:\u2026\"}] or []",
+     "ex": "[{index 3, hash \"sha256:…\"}] or []",
      "id": "f:batch:19"
     },
     {
@@ -2744,7 +2746,7 @@
       "p.ledger"
      ],
      "how": "tree of record hashes, chained",
-     "ex": "\"sha256:a1b2\u2026\" (not on sequence 0)",
+     "ex": "\"sha256:a1b2…\" (not on sequence 0)",
      "id": "f:batch:9"
     },
     {
@@ -2764,7 +2766,7 @@
       "p.ledger"
      ],
      "how": "tree of record hashes, chained",
-     "ex": "\"sha256:7d86\u2026\"",
+     "ex": "\"sha256:7d86…\"",
      "id": "f:batch:8"
     },
     {
@@ -2794,7 +2796,7 @@
       "p.ledger"
      ],
      "how": "signed with the hourly key",
-     "ex": "\"ed25519:MEUCIQ\u2026\"",
+     "ex": "\"ed25519:MEUCIQ…\"",
      "id": "f:batch:24"
     },
     {
@@ -2889,7 +2891,7 @@
     {
      "id": "f:filecontent:0",
      "name": "hotline.content.hash",
-     "ex": "\"sha256:4e07408562bedb8b\u2026\"",
+     "ex": "\"sha256:4e07408562bedb8b…\"",
      "part": "build",
      "from": [
       "app.headers",
@@ -2912,7 +2914,7 @@
     {
      "id": "f:filecontent:2",
      "name": "hotline.content.request.body.hash",
-     "ex": "\"sha256:6b86\u2026\" (only when the copy was rewritten)",
+     "ex": "\"sha256:6b86…\" (only when the copy was rewritten)",
      "part": "content",
      "from": [
       "app.parts"
@@ -2955,7 +2957,7 @@
     {
      "id": "f:filecontent:6",
      "name": "hotline.content.response.body",
-     "ex": "{\"id\":\"cus_Q2x8\",\u2026} (base64 in the file)",
+     "ex": "{\"id\":\"cus_Q2x8\",…} (base64 in the file)",
      "part": "content",
      "from": [
       "v.body"
@@ -3010,4 +3012,4 @@
   }
  ],
  "contentNote": "content: full adds hotline.content.* fields and the bodies, but only to the file exporters, never to OpenTelemetry, so they are not shown here."
-}
+};

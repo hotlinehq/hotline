@@ -21,18 +21,6 @@ From a clone:
 
 ## Keeping it true
 
-- [lineage.json](lineage.json) is the one place the lineage is written. Change it, then remake `lineage.html`, `fields.md` and [openlineage.json](openlineage.json) (the same data as an [OpenLineage](https://openlineage.io) run event, with its column lineage facet, for lineage tools):
+[lineage.js](lineage.js) is the one place the lineage is written: every message, every field, its example, the part of the proxy that writes it and the data it comes from. The `data-lineage` skill ([.claude/skills/data-lineage](../../../.claude/skills/data-lineage/SKILL.md)) says how to bring it up to date after a change to the records: list every field the code sets, place each one, then rewrite `lineage.js` and `fields.md`. There is no build code; the page reads `lineage.js` as it is.
 
-  ```
-  cd docs/architecture/data/tool && GOWORK=off go run ./build
-  ```
-
-- `tool/scan` reads the proxy's Go code and lists every field it sets, with the file, line and function. Run it after a change to the records and compare its list with `lineage.json`:
-
-  ```
-  cd docs/architecture/data/tool && GOWORK=off go run ./scan ../../../../src/hotline-proxy
-  ```
-
-  The field names come from that scan. Where each field comes from, and the examples, are written by hand from reading the code.
-
-`tool` is its own Go module, outside `go.work`, so it never becomes part of the proxy's build; hence `GOWORK=off`.
+The field names come from the code; where each field comes from, and the examples, are written from reading it.
