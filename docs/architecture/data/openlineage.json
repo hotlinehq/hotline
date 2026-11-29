@@ -1,0 +1,5470 @@
+{
+ "eventType": "COMPLETE",
+ "eventTime": "2026-11-27T00:00:00Z",
+ "producer": "hotline-proxy",
+ "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+ "run": {
+  "runId": "bcd81e4b-d259-5df3-b810-5bcc678e49a4"
+ },
+ "job": {
+  "namespace": "hotline-proxy",
+  "name": "hotline-proxy@a8b3845"
+ },
+ "inputs": [
+  {
+   "namespace": "hotline-proxy",
+   "name": "Request from your app",
+   "facets": {
+    "schema": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+     "fields": [
+      {
+       "name": "app.auth",
+       "description": "Proxy-Authorization user name"
+      },
+      {
+       "name": "app.line",
+       "description": "Request line: method, vendor address"
+      },
+      {
+       "name": "app.headers",
+       "description": "Request headers"
+      },
+      {
+       "name": "app.trace",
+       "description": "traceparent header"
+      },
+      {
+       "name": "app.body",
+       "description": "Request body: JSON, XML, form"
+      },
+      {
+       "name": "app.parts",
+       "description": "Multipart upload: text and file parts"
+      },
+      {
+       "name": "app.ws",
+       "description": "WebSocket messages from the app"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Response from the vendor",
+   "facets": {
+    "schema": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+     "fields": [
+      {
+       "name": "v.status",
+       "description": "Status and protocol"
+      },
+      {
+       "name": "v.headers",
+       "description": "Response headers"
+      },
+      {
+       "name": "v.body",
+       "description": "Response body: JSON, XML"
+      },
+      {
+       "name": "v.items",
+       "description": "Streamed items: Server-Sent Events, JSON Lines, JSON sequences"
+      },
+      {
+       "name": "v.ws",
+       "description": "WebSocket messages and close from the vendor"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Connections",
+   "facets": {
+    "schema": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+     "fields": [
+      {
+       "name": "app.conn",
+       "description": "App connection: IP, TLS, tunnel"
+      },
+      {
+       "name": "app.process",
+       "description": "Mac program (capture ingress)"
+      },
+      {
+       "name": "v.net",
+       "description": "Vendor: DNS, connect, IP reached"
+      },
+      {
+       "name": "v.tls",
+       "description": "Vendor TLS certificate"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Proxy itself",
+   "facets": {
+    "schema": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json",
+     "fields": [
+      {
+       "name": "p.clock",
+       "description": "Clock"
+      },
+      {
+       "name": "p.config",
+       "description": "Config and vendor spec"
+      },
+      {
+       "name": "p.ledger",
+       "description": "Ledger state: batches, keys"
+      },
+      {
+       "name": "p.probe",
+       "description": "Latest probe of the vendor"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "outputs": [
+  {
+   "namespace": "hotline-proxy",
+   "name": "Call record (hotline.request)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "client.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the connection, never a header (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "error.type": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: the step that failed and why (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: the step that failed and why (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.client.cancelled": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: the app left before the end (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.config.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.ingress": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.auth",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.record_hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.probe",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the latest probe of the endpoint (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.side": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.probe",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the latest probe of the endpoint (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.probe",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the latest probe of the endpoint (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.probe",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the latest probe of the endpoint (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.verdict": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.probe",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the latest probe of the endpoint (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.recorded.*": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.request.body.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed, salted with trace and span id (Body tap, body.go tap)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed, salted with trace and span id (Body tap, body.go tap)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.request.files": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "read part by part; file name REDACTED unless marked (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "read part by part; file name REDACTED unless marked (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.response.body.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed, salted with trace and span id (Body tap, body.go tap)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed, salted with trace and span id (Body tap, body.go tap)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.request.errors": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.request.errors_total": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.response.errors": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.response.errors_total": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.headers",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked; at most 20 per side (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.skipped": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.status": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.parts",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the spec (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.timing.total_us": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: start to end, whole microseconds (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.request.body.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted as it passed (Body tap, body.go tap)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.request.header.*": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the request headers, only these names: content-type, content-length, date, retry-after, request-id, x-request-id, ratelimit-*, and any the spec marks x-hotline-redact false; secrets never (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the request headers, only these names: content-type, content-length, date, retry-after, request-id, x-request-id, ratelimit-*, and any the spec marks x-hotline-redact false; secrets never (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.request.method": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.response.body.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.body",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted as it passed (Body tap, body.go tap)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.response.header.*": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the response headers, only these names: content-type, content-length, date, retry-after, request-id, x-request-id, ratelimit-*, and any the spec marks x-hotline-redact false; secrets never (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the response headers, only these names: content-type, content-length, date, retry-after, request-id, x-request-id, ratelimit-*, and any the spec marks x-hotline-redact false; secrets never (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        }
+       ]
+      },
+      "http.response.status_code": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied, or the proxy's own error status (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied, or the proxy's own error status (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "network.peer.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the IP reached (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "network.protocol.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "process.executable.path": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.process",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the capture tunnel (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "process.pid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.process",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the capture tunnel (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.port": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "tls.protocol.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.tls",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "tls.server.not_after": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.tls",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "url.full": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "redacted: values REDACTED unless marked safe (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "redacted: values REDACTED unless marked safe (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        }
+       ]
+      },
+      "url.scheme": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "url.template": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the spec route (Redaction, internal/spec redact.go Redact, Hide)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Call trace (spans of one call)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "dns.question.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.connection.reused": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: app tls handshake": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: dns lookup": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: hotline call": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: receive response": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: request spec check": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the check queue (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: response spec check": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the check queue (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: response to app": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: routing": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "under the app's span (Record builder, record.go record, full)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: send call": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: tcp connect": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: vendor call": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: vendor tls handshake": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: wait for check worker": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the check queue (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: wait for vendor": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the transport hooks (Vendor call timing, handler.go clientTrace, classify; trace.go)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Stream record (hotline.stream)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.ingress": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.auth",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.duration_us": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: how long, and how it ended (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: how long, and how it ended (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.end": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: how long, and how it ended (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out: how long, and how it ended (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as the stream passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as the stream passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.items": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted; each item checked against the spec (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted; each item checked against the spec (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.items_invalid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted; each item checked against the spec (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted; each item checked against the spec (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as the stream passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as the stream passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Stream item record (hotline.stream.item)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.ingress": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.auth",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.recorded.*": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from body values and headers the spec marks x-hotline-record, each as hotline.recorded.<name> (hotline#239) (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.response.errors (per item)": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the item schema (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the item schema (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.schema.status (per item)": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the item schema (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "checked against the item schema (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.item.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per item (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.stream.item.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.items",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per item (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "WebSocket session record (hotline.websocket.session)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.ingress": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.auth",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.close.code": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.close.from": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.close.reason": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.closed_first": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the close message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.duration_us": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_app.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_app.pings": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_app.pongs": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_app.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_vendor.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_vendor.pings": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_vendor.pongs": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and timed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.from_vendor.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted and hashed as it passed (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.unread_from_index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "where reading gave up (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "where reading gave up (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.headers",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied: the vendor host the app named (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "WebSocket message record (hotline.websocket.message)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.ingress": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.line",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "app.conn",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from how the request came (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.auth",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied; not-passed when the config does not name it (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.direction": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.role": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.message.unpacked_size": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted, one record per message (Stream, WebSocket and upload reader, stream.go, websocket.go, wsmessages.go, parts.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.websocket.operation": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "named by the spec's message list (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "messaging.message.conversation_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the field the spec pairs messages by (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.ws",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the field the spec pairs messages by (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the field the spec pairs messages by (Spec checks, speccheck.go, internal/spec)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Probe record (hotline.probe)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "flags": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.index": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "the record's place in its batch (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.host_up.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.host_up.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.name_resolves.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.name_resolves.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.path_reaches_vendor.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.path_reaches_vendor.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.port_accepts_us.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.port_accepts_us.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.side": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from the answers (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from the answers (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.tls_works.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.tls_works.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.verdict": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from the answers (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from the answers (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.record.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over every other field and the resource (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.trace.hash": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "hashed over the spans (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.address": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the failed call (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the failed call (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "server.port": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the failed call (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the failed call (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "trace_id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Request from your app",
+         "field": "app.trace",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from traceparent, or new (Ingress finder, handler.go ServeHTTP, findIngress, integrationID)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Probe trace (spans of one probe)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "hotline.probe.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "asked of the network (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.evidence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "what the probe saw (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.hop.answer": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.hop.from": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span: the router that answered (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span: the router that answered (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.hop.icmp_code": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.hop.icmp_type": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.hop.ttl": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.points_to": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "which side the question points to (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "which side the question points to (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.probe.question": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the question (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the question (on its span) (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "network.transport": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "on the hop span (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: <one per question>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "one span per question asked (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "one span per question asked (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: hop": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "one span per hop on the route to the vendor (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "one span per hop on the route to the vendor (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "span: probe": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the probe (Probes, probe.go, path.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "timed by the probe (Probes, probe.go, path.go)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "Batch record (hotline.ledger.batch)",
+   "facets": {
+    "columnLineage": {
+     "_producer": "hotline-proxy",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json",
+     "fields": {
+      "<each records.transform label>": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "event": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "fixed for each kind of message (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.authorities": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "signed with the hourly key (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.certificate": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "signed with the hourly key (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.config": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.dropped_count": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted: records this exporter dropped (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.dropped_records": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "counted: records this exporter dropped (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.format": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.instance": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the resource's service.instance.id (hotline#238) (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.integration": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.last": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.previous": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.records": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.root": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.run_started": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "when this run of the proxy started, to the microsecond, on every batch (hotline#238) (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.sequence": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.signature": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "signed with the hourly key (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.batch.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "tree of record hashes, chained (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "hotline.exporter": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.ledger",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "signed with the hourly key (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "observed_time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.instance.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "service.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.config",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "copied from the program and the config (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "severity": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Response from the vendor",
+         "field": "v.status",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "v.net",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "worked out from status and error type (Exporters, internal/export describe, appendRecord, batch.go)"
+          }
+         ]
+        }
+       ]
+      },
+      "time": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "p.clock",
+         "transformations": [
+          {
+           "type": "INDIRECT",
+           "description": "cut to whole microseconds (Evidence ledger, ledger.go book.record, book.close)"
+          }
+         ]
+        }
+       ]
+      }
+     }
+    }
+   }
+  }
+ ]
+}
