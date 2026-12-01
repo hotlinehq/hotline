@@ -169,6 +169,17 @@ Feature: The capture ingress
       Then the proxy stops within half a second
       And no record is sent
 
+    Scenario: A relay whose lookup answers as the proxy stops is recorded, not dropped
+      A name lookup can answer just as the stop begins. It is then too late
+      to connect, so the proxy closes the tunnel and records why.
+      Given pinned.example.com on port 6379 answers "+PONG" to what it gets
+      And the lookup of pinned.example.com holds its answer
+      When the extension opens a captured tunnel to pinned.example.com:6379 for process 4242 at "/usr/bin/redis-cli" and the app sends nothing yet
+      And the proxy starts stopping
+      And the lookup of pinned.example.com answers
+      Then the tunnel is closed
+      And the capture record has hotline.ingress capture, server.address pinned.example.com, hotline.intercept.reason tcp and error.type destination_unavailable
+
     Scenario Outline: An http port that is not a port is refused
       Given the capture listener has http ports <ports>
       When the proxy loads the config

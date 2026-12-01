@@ -62,6 +62,11 @@ func (d *dialer) dial(ctx context.Context, network, address string) (net.Conn, e
 		conn, err = d.dialOne(ctx, network, address, len(ips)-i)
 		trace.ConnectDone(network, address, err)
 	}
+	if conn == nil && err == nil {
+		// The wait ended before any address was tried, as when the proxy
+		// stops while a relay starts: say so, never hand on no connection.
+		err = ctx.Err()
+	}
 	return conn, err
 }
 
@@ -115,19 +120,43 @@ func (d *dialer) dialOne(ctx context.Context, network, address string, left int)
 
 // internal says whether an IP is one the proxy must not reach unless an
 // api allows it: loopback, link-local (which holds the cloud metadata
-// address), private, shared address space, unspecified and multicast, also
-// when an IPv4 address is written in IPv6 form.
+// address), private, shared address space, benchmarking, reserved,
+// unspecified and multicast. An IPv4 address written in IPv6 form (mapped,
+// IPv4-compatible, NAT64 or 6to4) is judged by the IPv4 address inside it,
+// since a gateway on the way turns it back into that address.
 func internal(ip netip.Addr) bool {
-	ip = ip.Unmap()
+	ip = embeddedIPv4(ip)
 	if ip.Is4() {
 		b := ip.As4()
-		if b[0] == 0 || b[0] == 100 && b[1]&0xc0 == 64 {
-			// 0.0.0.0/8 and the shared address space 100.64.0.0/10.
+		switch {
+		case b[0] == 0, // 0.0.0.0/8
+			b[0] == 100 && b[1]&0xc0 == 64, // shared address space 100.64.0.0/10
+			b[0] == 198 && b[1]&0xfe == 18, // benchmarking 198.18.0.0/15
+			b[0] >= 240:                    // reserved 240.0.0.0/4 and broadcast
 			return true
 		}
 	}
 	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() ||
 		ip.IsUnspecified() || ip.IsMulticast()
+}
+
+// embeddedIPv4 gives the IPv4 address an IPv6 address carries, or the
+// address unchanged when it carries none. ::1 and :: are left as they are,
+// so they stay loopback and unspecified.
+func embeddedIPv4(ip netip.Addr) netip.Addr {
+	ip = ip.Unmap()
+	if !ip.Is6() || ip.IsLoopback() || ip.IsUnspecified() {
+		return ip
+	}
+	b := ip.As16()
+	switch {
+	case b[0] == 0x20 && b[1] == 0x02: // 6to4, 2002::/16: the IPv4 address follows the prefix.
+		return netip.AddrFrom4([4]byte(b[2:6]))
+	case [12]byte(b[:12]) == [12]byte{0, 0x64, 0xff, 0x9b}, // NAT64, 64:ff9b::/96
+		[12]byte(b[:12]) == [12]byte{}: // IPv4-compatible, ::/96
+		return netip.AddrFrom4([4]byte(b[12:]))
+	}
+	return ip
 }
 
 // isCertificateError says whether a TLS handshake failed on the vendor's

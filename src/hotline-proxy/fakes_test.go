@@ -255,6 +255,9 @@ type network struct {
 	dialed []string
 	// lookupTime is how long each answered lookup takes.
 	lookupTime time.Duration
+	// heldLookups are names whose lookups wait until their channel closes,
+	// then answer, however long the proxy has waited.
+	heldLookups map[string]chan struct{}
 	// stuck runs when a lookup or a connection hangs.
 	stuck func()
 	// paths are the networks between the proxy and each vendor IP, for
@@ -292,6 +295,7 @@ func newNetwork() *network {
 		unreachable:      map[string]bool{},
 		refusalsLeft:     map[string]int{},
 		namesAfterLookup: map[string][]netip.Addr{},
+		heldLookups:      map[string]chan struct{}{},
 		paths:            map[netip.Addr]*path{},
 	}
 }
@@ -306,8 +310,12 @@ func (n *network) LookupNetIP(ctx context.Context, _, host string) ([]netip.Addr
 	}
 	hang := n.hang[host]
 	lookupTime := n.lookupTime
+	held := n.heldLookups[host]
 	n.mu.Unlock()
 	pause(lookupTime)
+	if held != nil {
+		<-held
+	}
 	if hang {
 		n.stuck()
 		<-ctx.Done()
@@ -358,6 +366,21 @@ func (n *network) name(host string, ip netip.Addr) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.names[host] = []netip.Addr{ip}
+}
+
+// holdLookups makes lookups of host wait until answerLookups.
+func (n *network) holdLookups(host string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.heldLookups[host] = make(chan struct{})
+}
+
+// answerLookups lets the held lookups of host answer.
+func (n *network) answerLookups(host string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	close(n.heldLookups[host])
+	delete(n.heldLookups, host)
 }
 
 func (n *network) setHang(target string) {

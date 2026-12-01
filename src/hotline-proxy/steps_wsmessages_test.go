@@ -43,6 +43,9 @@ type scriptedVendor struct {
 	// its parameters; empty for none.
 	deflate string
 	packer  *packer
+	// switchesTo is the protocol the vendor's 101 switches to: websocket
+	// when empty.
+	switchesTo string
 
 	mu   sync.Mutex
 	got  bytes.Buffer
@@ -116,6 +119,19 @@ actions:
 	})
 	sc.Step(`^the Kraken vendor answers each ping with a pong$`, func() error {
 		// The scripted vendor always does.
+		return nil
+	})
+	sc.Step(`^the Kraken vendor's 101 switches to (\S+)$`, func(protocol string) error {
+		sut.scripted.switchesTo = protocol
+		return nil
+	})
+	sc.Step(`^an app asks to open the Kraken WebSocket$`, func() error {
+		return sut.askForSocket("forward_proxy", sut.scripted.host, sut.scripted.path, sut.scripted.id)
+	})
+	sc.Step(`^the app's ask to switch gets (\d+)$`, func(status int) error {
+		if sut.app.resp.StatusCode != status {
+			return failf("the app got %d, want %d", sut.app.resp.StatusCode, status)
+		}
 		return nil
 	})
 	sc.Step(`^an app opens the (?:Kraken|tool) WebSocket$`, func() error {
@@ -492,7 +508,7 @@ func (v *scriptedVendor) script(list *[][]byte, messages string) error {
 func (sut *webSocketSUT) scriptedVendor(rw http.ResponseWriter, r *http.Request) {
 	v := sut.scripted
 	rw.Header().Set("Connection", "Upgrade")
-	rw.Header().Set("Upgrade", "websocket")
+	rw.Header().Set("Upgrade", cmp.Or(v.switchesTo, "websocket"))
 	if v.deflate != "" {
 		rw.Header().Set("Sec-WebSocket-Extensions", v.deflate)
 	}
