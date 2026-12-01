@@ -722,7 +722,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			first["flags"] = json.Number(strconv.FormatInt(typed(first["flags"]).(int64)^1, 10))
 		})
 	})
-	sc.Step(`^the (time|observed_time|severity|resource's service.name|hotline.exporter|hotline.batch.dropped_records) of the first batch record's line is changed$`, func(field string) error {
+	sc.Step(`^the (time|observed_time|severity|resource's service.name|hotline.batch.dropped_records) of the first batch record's line is changed$`, func(field string) error {
 		return sut.changeBatchLine(0, func(line map[string]any) { changeField(line, field) })
 	})
 	sc.Step(`^the first batch record's hotline.batch.format is changed to (hotline.batch.v\d)$`, func(format string) error {

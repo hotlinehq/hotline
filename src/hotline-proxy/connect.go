@@ -117,8 +117,16 @@ func parseTunnel(r *http.Request, cfg *config.Config) (*tunnel, bool) {
 	if port, _ := strconv.Atoi(t.port); err != nil || t.host == "" || port < 1 || port > 65535 {
 		return t, false
 	}
-	t.host = strings.ToLower(t.host)
+	t.host = siteName(t.host)
 	return t, true
+}
+
+// siteName is a host name as the proxy compares and records it: lower
+// case, and without a final dot. "example.com." names the same site as
+// "example.com", the dot being the root of DNS, so a passthrough entry
+// matches both.
+func siteName(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 // open answers 200 to a CONNECT and gives the tunnel as a connection.
@@ -329,7 +337,7 @@ func (i *interceptor) leaf(host string) (*tls.Certificate, error) {
 		i.signer, i.leaves = authority, map[uint64]leafSlot{}
 	}
 	slot := maphash.String(i.seed, host) % leafSlots
-	if kept := i.leaves[slot]; kept.host == host && now.Before(kept.cert.Leaf.NotAfter.Add(-leafRenew)) {
+	if kept := i.leaves[slot]; kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
 		return kept.cert, nil
 	}
 	cert, err := sign(authority, host, now)
@@ -337,6 +345,17 @@ func (i *interceptor) leaf(host string) (*tls.Certificate, error) {
 		i.leaves[slot] = leafSlot{host: host, cert: cert}
 	}
 	return cert, err
+}
+
+// fresh says whether a kept certificate is still used at now: until
+// leafRenew before its end, or, when it ends with its certificate
+// authority, until that end, since a new one could not last longer.
+func fresh(leaf, authority *x509.Certificate, now time.Time) bool {
+	end := leaf.NotAfter
+	if !end.Equal(authority.NotAfter) {
+		end = end.Add(-leafRenew)
+	}
+	return now.Before(end)
 }
 
 // sign makes a certificate for host, valid from an hour ago, to allow for

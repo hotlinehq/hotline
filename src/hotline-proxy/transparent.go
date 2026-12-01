@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"hotline-proxy/internal/config"
@@ -117,7 +116,7 @@ func serverName(b []byte) string {
 	if len(b) < 5+n {
 		return ""
 	}
-	return strings.ToLower(string(b[5 : 5+n]))
+	return siteName(string(b[5 : 5+n]))
 }
 
 // serveTransparent takes the connections a firewall sent to a transparent

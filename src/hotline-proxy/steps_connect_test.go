@@ -35,6 +35,10 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		sut.useInterceptionAuthority(newAuthorityValid(time.Now().Add(-time.Hour), time.Now().Add(2*365*24*time.Hour)))
 		return nil
 	})
+	sc.Step(`^an interception certificate authority that ends in 30 minutes$`, func() error {
+		sut.useInterceptionAuthority(newAuthorityValid(time.Now().Add(-time.Hour), time.Now().Add(30*time.Minute)))
+		return nil
+	})
 	sc.Step(`^an app that trusts the interception certificate authority$`, func() error {
 		sut.app.tunnelRoots = x509.NewCertPool()
 		sut.app.tunnelRoots.AddCert(sut.certs.interceptionAuthority().cert)
