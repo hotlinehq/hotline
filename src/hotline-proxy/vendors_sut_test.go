@@ -5,6 +5,7 @@ import (
 	proxy "hotline-proxy"
 	"net"
 	"net/http/httptest"
+	"strings"
 	"time"
 )
 
@@ -52,6 +53,8 @@ func (sut *vendorsSUT) Close() {
 
 // vendor returns the fake vendor for host, starting it on first use.
 func (sut *vendorsSUT) vendor(host string) *vendor {
+	// A name with a final dot is the same name, as in DNS.
+	host = strings.TrimSuffix(host, ".")
 	if v, ok := sut.vendors[host]; ok {
 		return v
 	}

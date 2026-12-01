@@ -71,6 +71,8 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 
 34. No record carries `flags`, in OTLP or the file line, and the record hash no longer covers `log.record.flags`. The word stays `hotline.record.v2`, as no release holds the old one. Spans keep their flags, and the trace hash covers them as before.
 - Revisit if a vendor needs the sampled bit on the log record itself.
+35. The batch signature no longer covers `hotline.exporter` or the empty flags, and its word stays `hotline.batch.v3` too, for the same reason: no release holds the old one, only edge builds. A folder written by an edge build from 2026-11-26 to 2026-11-29 therefore fails `verify` with `batch_signature_invalid` on every batch, rather than being refused as written by an older edge build (Peter, 2026-12-01, over raising it to `hotline.batch.v4`).
+- Revisit if someone needs to verify folders from those edge builds: raise the word to `hotline.batch.v4` and refuse v3 as an older edge build.
 
 ## Tripwires (2026-11-25)
 

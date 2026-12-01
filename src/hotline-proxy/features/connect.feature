@@ -36,6 +36,20 @@ Feature: The CONNECT ingress, with interception
     When the app opens two tunnels to api.stripe.com:443
     Then both tunnels show the same certificate
 
+  Scenario Outline: A host's certificate is reused however long its certificate authority lasts
+    A new certificate cannot outlast its certificate authority, so making
+    one for every handshake in the authority's last hour would gain
+    nothing.
+    Given an interception certificate authority <valid>
+    And an app that trusts the interception certificate authority
+    When the app opens two tunnels to api.stripe.com:443
+    Then both tunnels show the same certificate
+
+    Examples:
+      | valid                   |
+      | valid for two years     |
+      | that ends in 30 minutes |
+
   Scenario: Every host is intercepted
     When the app calls https://example.org through the proxy with no ID
     Then the test vendor for example.org got the call

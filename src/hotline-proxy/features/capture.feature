@@ -76,13 +76,28 @@ Feature: The capture ingress
       And the app sends its call
       Then the record says hotline.ingress capture and ID not-passed
 
-    Scenario: An ordinary tunnel to a host in the connect part passthrough is relayed
-      Given the connect part lists *.example.com in passthrough
+    Scenario Outline: An ordinary tunnel to a host in the connect part passthrough is relayed
+      A name may end in a dot, the root of DNS: it is the same site, and is
+      read without the dot.
+      Given the connect part lists <listed> in passthrough
       And the app also trusts the vendors' own certificate authority
-      When the app opens a tunnel to pinned.example.com:443
+      When the app opens a tunnel to <host>:443
       Then the vendor's own certificate reaches the app, not one from the interception certificate authority
       When the app closes its connections
       Then the capture record has hotline.ingress connect, server.address pinned.example.com, hotline.intercept.mode passthrough and hotline.intercept.reason passthrough
+
+      Examples:
+        | listed             | host                |
+        | *.example.com      | pinned.example.com  |
+        | pinned.example.com | pinned.example.com. |
+        | *.example.com      | pinned.example.com. |
+
+    Scenario: A captured call to a listed host written with a final dot is relayed
+      Given the capture listener lists pinned.example.com in passthrough
+      When the extension opens a captured tunnel to pinned.example.com.:443 for process 4242 at "/usr/bin/curl" and the app names no site in the handshake
+      Then the vendor's own certificate reaches the app, not one from the interception certificate authority
+      When the app closes its connections
+      Then the capture record has hotline.ingress capture, server.address pinned.example.com, hotline.intercept.mode passthrough and hotline.intercept.reason passthrough
 
     Scenario: A passthrough pattern that is not a name is refused
       Given the connect part lists a passthrough pattern that is not a name or a *. suffix
