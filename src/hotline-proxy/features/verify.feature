@@ -284,14 +284,34 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 0
       And it prints that batch 0 rebuilds from 2 records and 1 dropped hash
 
-    Scenario: Another exporter's batch record of the same drops added to a copy is a repeat
+    Scenario Outline: Another exporter's batch record of the same drops added to a copy is a repeat
       Two exporters that dropped the same records sign the same batch
-      record, so a copy holding both holds one batch record twice.
-      Given two file exporters, both of them dropped one record of batch 0
+      record, so a copy holding both holds one batch record twice. Its
+      signature may differ: an ML-DSA key signs the same thing differently
+      each time.
+      Given the config sets ledger signing hourlyKeyType <type>
+      And two file exporters, both of them dropped one record of batch 0
       When the second folder's batch record is added to the first folder
       And I run hotline-proxy verify calls
       Then it exits with 0
       And it prints that batch 0 has its batch record sent twice
+
+      Examples:
+        | type      |
+        | ed25519   |
+        | ml-dsa-44 |
+
+    Scenario: Another exporter's batch record with other drops added to a copy is the one found wrong
+      The two batch records of batch 0 differ, so the chain breaks there.
+      The records belong to the copy's own batch record, the first, so the
+      added one is reported, not the copy's own.
+      Given two file exporters, only the second of them dropped one record of batch 0
+      When the second folder's batch record is added to the first folder
+      And I run hotline-proxy verify calls
+      Then it exits with 1
+      And it prints that batch 0 is there twice
+      And it prints that the batch record of batch 0 lists index 2, which this copy holds
+      And it prints that 2 problems were found
 
     Scenario: A batch record listing a record this copy holds is another copy's
       Given two file exporters, only the second of them dropped one record of batch 0
@@ -546,6 +566,7 @@ Feature: Checking records with hotline-proxy verify
         | batch 2's hotline.batch.previous is changed        | chain_broken            |
         | a record's hotline.batch.index is changed to 99    | record_extra            |
         | a changed batch 0 is in the file twice            | chain_broken            |
+        | batch 0 is in the file twice, the copy with a changed signature | batch_signature_invalid |
         | a changed record is in the file twice             | record_extra            |
         | batch 0 names a batch before it                    | chain_broken            |
 
