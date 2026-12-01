@@ -31,9 +31,15 @@ import (
 func (c *call) finish() {
 	end := c.h.clock.Now()
 	c.mu.Lock()
-	switched := c.session != nil && !c.session.opened.IsZero()
+	session := c.session
+	switched := session != nil && !session.opened.IsZero()
 	streamed := c.stream != nil && !c.stream.opened.IsZero()
 	c.mu.Unlock()
+	if session != nil && !switched {
+		// The vendor answered 101 but the switch failed, so no session
+		// runs: its readers stop now, or they would wait forever.
+		session.endReading()
+	}
 	if streamed {
 		// The call was recorded when its headers reached the app; what
 		// ended now is the stream.

@@ -32,6 +32,14 @@ Feature: WebSocket messages checked against the spec
     And message record 1 says hotline.websocket.message.direction from_app, hotline.websocket.message.name addOrder, hotline.schema.status valid
     And message record 2 says hotline.websocket.message.direction from_vendor, hotline.websocket.message.name addOrderReply, hotline.schema.status valid
 
+  Scenario: A vendor that switches to a protocol the app did not ask for reads no messages
+    The proxy refuses the switch, so no session starts, and nothing is
+    left reading its messages.
+    Given the Kraken vendor's 101 switches to h2c
+    When an app asks to open the Kraken WebSocket
+    Then the app's ask to switch gets 502
+    And there are 0 message records
+
   Scenario: A broken message is still named, and says what broke
     An order without a side is one of the broken examples Kraken's own
     reference refuses.

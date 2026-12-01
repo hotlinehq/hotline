@@ -93,11 +93,23 @@ func captureSteps(sc *godog.ScenarioContext, sut *captureSUT) {
 	sc.Step(`^the extension opens a captured tunnel to (\S+):(\d+) for process (\d+) at "([^"]*)" and the app (closes it before sending anything|sends nothing yet)$`,
 		func(host, port, pid, path, what string) error {
 			conn, err := sut.openCaptured(host, port, captureHeaders(pid, path))
-			if err != nil || what == "sends nothing yet" {
+			if err != nil {
 				return err
+			}
+			sut.app.tunnel = conn
+			if what == "sends nothing yet" {
+				return nil
 			}
 			return conn.Close()
 		})
+	sc.Step(`^the lookup of (\S+) holds its answer$`, func(host string) error {
+		sut.vendors.network.holdLookups(host)
+		return nil
+	})
+	sc.Step(`^the lookup of (\S+) answers$`, func(host string) error {
+		sut.vendors.network.answerLookups(host)
+		return nil
+	})
 	sc.Step(`^the proxy stops within half a second$`, func() error {
 		began := time.Now()
 		sut.proxy.settle()

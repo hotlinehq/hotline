@@ -347,8 +347,15 @@ func (v *verifier) readLine(at place, data []byte) error {
 // batches, then chains.
 func (v *verifier) check() {
 	v.batches = v.withoutRepeatedBatchRecords()
+	// Records belong to the first batch record of their batch. A later one
+	// with the same id but other content is checked against the same
+	// records, so it is the one found wrong, not the first.
 	byID := map[string]*lineBatch{}
 	for _, b := range v.batches {
+		if first := byID[b.id]; first != nil {
+			b.records = first.records
+			continue
+		}
 		byID[b.id] = b
 	}
 	unbatched := map[string][]*lineRecord{}
@@ -638,13 +645,16 @@ func (v *verifier) checkAuthorities(b *lineBatch, name string, signed ledger.Sig
 
 // withoutRepeatedBatchRecords are the batch records, less each one sent
 // twice, the same in every field as one before it. A send that was tried again can leave a copy (Peter,
-// 2026-11-27); it is a note, not a problem. A copy that differs in
-// anything stays, so the chain check finds it.
+// 2026-11-27); it is a note, not a problem. Two exporters that dropped the
+// same records each sign the same batch record, and an ML-DSA key signs
+// the same thing differently each time, so the signature may differ, as
+// long as it checks out. A copy that differs in anything else stays, so
+// the chain check finds it.
 func (v *verifier) withoutRepeatedBatchRecords() []*lineBatch {
 	first := map[string]*lineBatch{}
 	kept := v.batches[:0:0]
 	for _, b := range v.batches {
-		if seen := first[b.id]; seen != nil && seen.at.Equal(b.at) && reflect.DeepEqual(seen.attrs, b.attrs) {
+		if seen := first[b.id]; seen != nil && seen.at.Equal(b.at) && sameButSignature(seen.attrs, b.attrs) && signatureChecks(b) {
 			v.notes = append(v.notes, v.about(finding{File: b.file, Line: b.line, Code: "batch_record_repeated",
 				Message: fmt.Sprintf("batch %s has its batch record sent twice, as a send that was tried again leaves it", b.sequenceText())}, b))
 			continue
@@ -655,6 +665,22 @@ func (v *verifier) withoutRepeatedBatchRecords() []*lineBatch {
 		kept = append(kept, b)
 	}
 	return kept
+}
+
+// sameButSignature says whether two batch records' attributes are the
+// same, leaving out hotline.batch.signature.
+func sameButSignature(a, b map[string]any) bool {
+	a, b = maps.Clone(a), maps.Clone(b)
+	delete(a, "hotline.batch.signature")
+	delete(b, "hotline.batch.signature")
+	return reflect.DeepEqual(a, b)
+}
+
+// signatureChecks says whether a batch record's signature checks out with
+// the key of its certificate.
+func signatureChecks(b *lineBatch) bool {
+	_, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)))
+	return err == nil
 }
 
 func parseHash(text string) [sha256.Size]byte {

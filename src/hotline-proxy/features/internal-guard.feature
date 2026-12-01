@@ -24,6 +24,12 @@ Feature: Guarding against calls to internal addresses
       | 100.64.0.1      |
       | 0.0.0.0         |
       | ::ffff:127.0.0.1 |
+      | 64:ff9b::a9fe:a9fe |
+      | ::a9fe:a9fe     |
+      | 2002:a9fe:a9fe:: |
+      | 198.18.0.1      |
+      | 240.0.0.1       |
+      | 255.255.255.255 |
 
   Scenario Outline: An internal IP in the address is refused on every ingress
     When an app sends <request>
@@ -34,6 +40,16 @@ Feature: Guarding against calls to internal addresses
       | request                                                                  |
       | "GET http://169.254.169.254/latest/meta-data/"                           |
       | "GET /http://169.254.169.254/latest/meta-data/" with "Host: localhost:8080" |
+
+  Scenario Outline: A public IPv4 address written in IPv6 form still passes
+    Given the vendor name api.talon.one resolves to <ip>
+    When an app sends "GET https://api.talon.one/v2/x"
+    Then the vendor gets the call
+
+    Examples:
+      | ip                 |
+      | 64:ff9b::808:808   |
+      | 2002:808:808::     |
 
   Scenario: A call without an ID is refused too
     Given a not-passed call with the built-in settings

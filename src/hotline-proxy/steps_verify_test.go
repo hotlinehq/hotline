@@ -662,8 +662,14 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that batch 0 has its batch record sent twice$`, func() error {
 		return result.prints("batch 0 has its batch record sent twice")
 	})
+	sc.Step(`^it prints that batch 0 is there twice$`, func() error {
+		return result.prints("batch 0 is there twice")
+	})
 	sc.Step(`^it prints that 1 problem was found$`, func() error {
 		return result.prints("1 problem found")
+	})
+	sc.Step(`^it prints that 2 problems were found$`, func() error {
+		return result.prints("2 problems found")
 	})
 	sc.Step(`^it prints that the batch record of batch 0 lists index 2, which this copy holds$`, func() error {
 		return result.prints("the batch record of batch 0 lists index 2, which this copy holds")
@@ -799,7 +805,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^(http.response.status_code is changed in a record|a span's end is changed in a record's trace|a record is changed and its hash recomputed|a record is deleted|hotline.batch.records is changed in a batch record|batch 2's hotline.batch.previous is changed|a record's hotline.batch.index is changed to 99|a changed batch 0 is in the file twice|a changed record is in the file twice|batch 0 names a batch before it)$`, func(change string) error {
+	sc.Step(`^(http.response.status_code is changed in a record|a span's end is changed in a record's trace|a record is changed and its hash recomputed|a record is deleted|hotline.batch.records is changed in a batch record|batch 2's hotline.batch.previous is changed|a record's hotline.batch.index is changed to 99|a changed batch 0 is in the file twice|batch 0 is in the file twice, the copy with a changed signature|a changed record is in the file twice|batch 0 names a batch before it)$`, func(change string) error {
 		switch change {
 		case "a record's hotline.batch.index is changed to 99":
 			return sut.changeLine(2, func(line map[string]any) {
@@ -807,6 +813,12 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			})
 		case "a changed batch 0 is in the file twice":
 			return sut.twiceBatch0(func(attrs map[string]any) { attrs["hotline.batch.records"] = json.Number("99") })
+		case "batch 0 is in the file twice, the copy with a changed signature":
+			return sut.twiceBatch0(func(attrs map[string]any) {
+				signature := []byte(sprint(attrs["hotline.batch.signature"]))
+				signature[len(signature)-2] ^= 1
+				attrs["hotline.batch.signature"] = string(signature)
+			})
 		case "a changed record is in the file twice":
 			return sut.twiceRecord(func(attrs map[string]any) { attrs["http.response.status_code"] = json.Number("599") })
 		case "batch 0 names a batch before it":

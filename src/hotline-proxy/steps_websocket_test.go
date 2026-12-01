@@ -235,6 +235,19 @@ func (sut *webSocketSUT) openWebSocket(ingress string) error {
 // openSocketTo opens a WebSocket to path on host through the given ingress,
 // as integration id, with any extra headers, and keeps it open in w.socket.
 func (sut *webSocketSUT) openSocketTo(ingress, host, path, id string, extra ...string) error {
+	if err := sut.askForSocket(ingress, host, path, id, extra...); err != nil {
+		return err
+	}
+	if sut.app.resp.StatusCode != http.StatusSwitchingProtocols {
+		return failf("the app got %d", sut.app.resp.StatusCode)
+	}
+	return nil
+}
+
+// askForSocket asks to switch to a WebSocket at path on host through the
+// given ingress, as integration id, with any extra headers. The answer is
+// kept in w.resp, and the connection in w.socket.
+func (sut *webSocketSUT) askForSocket(ingress, host, path, id string, extra ...string) error {
 	if err := sut.proxy.start(); err != nil {
 		return err
 	}
@@ -287,9 +300,7 @@ func (sut *webSocketSUT) openSocketTo(ingress, host, path, id string, extra ...s
 		return err
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return failf("the app got %d", resp.StatusCode)
-	}
+	sut.app.resp = resp
 	sut.socket = &openSocket{conn: conn, reader: reader}
 	return nil
 }
