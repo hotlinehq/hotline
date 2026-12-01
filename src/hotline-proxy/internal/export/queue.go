@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/queuefiles"
 )
 
@@ -67,6 +68,10 @@ type Queue struct {
 	full    chan struct{}
 	stop    chan struct{}
 	stopped chan struct{}
+	// stopTimeUp fires when the stop's own time ends. It cuts the
+	// sender's send still under way then, or waiting to try a busy
+	// collector again, so it never holds the stop longer.
+	stopTimeUp *onetime.Event
 }
 
 // QueueSetup is what a queue needs: where it sends, how many items it
@@ -169,11 +174,12 @@ func buildQueue(s QueueSetup) *Queue {
 		labels:     s.Counts.Labels,
 		up:         s.ExporterUp,
 		// The places past size are kept for the ledger's batch records.
-		ring:     make([][]byte, s.Size+batchRecordReserve),
-		queuedAt: make([]time.Time, s.Size+batchRecordReserve),
-		full:     make(chan struct{}, 1),
-		stop:     make(chan struct{}),
-		stopped:  make(chan struct{}),
+		ring:       make([][]byte, s.Size+batchRecordReserve),
+		queuedAt:   make([]time.Time, s.Size+batchRecordReserve),
+		full:       make(chan struct{}, 1),
+		stop:       make(chan struct{}),
+		stopped:    make(chan struct{}),
+		stopTimeUp: onetime.NewEvent(),
 	}
 }
 
@@ -293,6 +299,8 @@ func (q *Queue) remove(n int) {
 // wait instead, and the batch stays first in line.
 func (q *Queue) run() {
 	defer close(q.stopped)
+	ctx, cancel := q.stopTimeUp.Context(context.Background())
+	defer cancel()
 	ticker := time.NewTicker(q.interval)
 	defer ticker.Stop()
 	retry := time.NewTimer(time.Hour)
@@ -315,7 +323,7 @@ func (q *Queue) run() {
 				return
 			}
 		}
-		if err := q.send(context.Background(), false); busyErr(err) {
+		if err := q.send(ctx, false); busyErr(err) {
 			wait = nextWait(wait)
 		} else {
 			wait = 0
@@ -511,6 +519,7 @@ func (q *Queue) ForceFlush(ctx context.Context) error {
 // everything there, so the next start sends it first (Peter, 2026-11-27).
 func (q *Queue) Shutdown(ctx context.Context) error {
 	close(q.stop)
+	defer context.AfterFunc(ctx, q.stopTimeUp.Fire)()
 	<-q.stopped
 	if q.disk == nil {
 		err := q.flushUntil(ctx, true)

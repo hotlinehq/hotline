@@ -24,3 +24,4 @@ A flaky test is one that sometimes fails and sometimes passes on the same code. 
 | 2026-11-23 | nightly race detector | the suite passed go test's 10 minute limit | `-timeout 25m` |
 | 2026-11-24 | A vendor response that goes quiet | fake time passed before the proxy waited for the vendor | PR 218 |
 | 2026-11-25 | nightly FuzzFirstBytes, before fuzzing | fuzz workers have back-to-back process ids, so their reserved ports started one apart and two took the same port | each process starts at its own block of 100 reserved ports |
+| 2026-12-01 | export: stops trying again once its context ends | the sender's own send began before the stop and waited a second to try the gone collector again, and the stop waited for it | the sender's sends end when the stop's time does; a new test makes the stop meet a waiting send every time |

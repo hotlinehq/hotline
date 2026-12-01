@@ -44,6 +44,16 @@ var _ = Describe("sending over HTTP", func() {
 		sut.ExportCallsWithASpan(1)
 		Expect(sut.StopsAtOnceWithNoTimeLeft()).To(BeTrue())
 	})
+
+	// The send that runs between stops waits about a second before it
+	// tries a busy collector again. A stop with no time left must not wait
+	// for it (CI run of 2026-12-01, where that send began first).
+	It("stops at once while a send waits to try a busy collector again", func() {
+		sut.forBusyCollector()
+		sut.ExportCallsWithASpan(1)
+		sut.WaitUntilTheCollectorRefusedASend()
+		Expect(sut.StopsAtOnceWithNoTimeLeft()).To(BeTrue())
+	})
 })
 
 // sendSUT is an OTLP exporter that zips what it sends, in front of a
@@ -56,6 +66,8 @@ type sendSUT struct {
 	broken  int
 	records int
 	spans   int
+	// refused is how many sends a busy collector answered with 503.
+	refused int
 }
 
 // forCollector is an exporter that sends every few milliseconds to a
@@ -75,6 +87,32 @@ func (s *sendSUT) forCollectorThatIsGone() {
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
 	s.exporters.forOTLPExporterWithin(s.exporterTo(gone.URL), time.Minute)
+}
+
+// forBusyCollector is an exporter whose each send may take a minute, to
+// a collector that answers every send with 503, so it looks busy.
+func (s *sendSUT) forBusyCollector() {
+	s.mu.Lock()
+	s.refused = 0
+	s.mu.Unlock()
+	s.collector = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		s.mu.Lock()
+		s.refused++
+		s.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	DeferCleanup(s.collector.Close)
+	s.exporters.forOTLPExporterWithin(s.exporterTo(s.collector.URL), time.Minute)
+}
+
+// WaitUntilTheCollectorRefusedASend waits until the exporter has tried to
+// send and the collector said it was busy.
+func (s *sendSUT) WaitUntilTheCollectorRefusedASend() {
+	Eventually(func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.refused
+	}).WithOffset(1).Should(BeNumerically(">", 0))
 }
 
 func (*sendSUT) exporterTo(rawURL string) config.Exporter {
