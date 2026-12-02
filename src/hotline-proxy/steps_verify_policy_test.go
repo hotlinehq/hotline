@@ -17,10 +17,10 @@ import (
 	"hotline-proxy/internal/vault"
 )
 
-// verifyPurposeSteps are the steps about the purpose that marks a
+// verifyPolicySteps are the steps about the policy that marks a
 // certificate as one of Hotline's hourly batch keys.
-func verifyPurposeSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
-	sc.Step(`^every batch record's certificate holds the Hotline batch signing purpose$`, func() error {
+func verifyPolicySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
+	sc.Step(`^every batch record's certificate holds the Hotline batch signing policy$`, func() error {
 		batches, err := sut.fileBatches()
 		if err != nil {
 			return err
@@ -33,8 +33,8 @@ func verifyPurposeSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			if err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(certificate.UnknownExtKeyUsage, vault.BatchSigningPurpose().Equal) {
-				return failf("the certificate's purposes are %v", certificate.UnknownExtKeyUsage)
+			if !slices.ContainsFunc(certificate.Policies, vault.BatchSigningPolicy().Equal) {
+				return failf("the certificate's policies are %v", certificate.Policies)
 			}
 		}
 		return nil
@@ -49,7 +49,7 @@ func verifyPurposeSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return sut.changeBatchLine(0, func(line map[string]any) {
 			at, _ := time.Parse(time.RFC3339Nano, sprint(line["time"]))
 			// A website's certificate: the same name and hour, for serving
-			// a site, with no batch signing purpose.
+			// a site, with no batch signing policy.
 			template := &x509.Certificate{
 				SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "hotline-proxy"},
 				NotBefore: at.Add(-time.Minute), NotAfter: at.Add(time.Hour),

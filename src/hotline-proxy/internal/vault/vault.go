@@ -18,7 +18,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -140,17 +139,18 @@ func (Signer) String() string { return "redacted" }
 // GoString hides the key when it is printed with %#v.
 func (Signer) GoString() string { return "redacted" }
 
-// BatchSigningPurpose is the extended key usage that marks a certificate as
+// BatchSigningPolicy is the certificate policy that marks a certificate as
 // one of Hotline's hourly batch keys. The proxy puts it on every hourly
 // certificate, and verify refuses a batch certificate without it, so a
 // certificate an authority issued for something else, such as a website,
-// cannot sign batches (Peter, 2026-12-02, Q12).
-//
-// PLACEHOLDER: 1.3.6.1.4.1.32473 is the private enterprise number IANA
-// keeps for examples in documentation (RFC 5612). Replace it with an
-// identifier under Hotline's own number once Hotline owns one.
-func BatchSigningPurpose() asn1.ObjectIdentifier {
-	return asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 32473, 1, 1}
+// cannot sign batches (Peter, 2026-12-02, Q12). It is a 2.25 identifier, made
+// once from a random UUID (ca0dcefa-38d3-40b6-b8b6-ab706dd4c9d4), which needs
+// no registration (ITU-T X.667). It sits in the policies, not the extended key
+// usages, because Go reads a usage only when each part of its identifier fits
+// in 64 bits, and this one is 128.
+func BatchSigningPolicy() x509.OID {
+	policy, _ := x509.ParseOID("2.25.268575753008719489395938004073652210132")
+	return policy
 }
 
 // newSigner makes a new key of the setup's type from the system's random
@@ -173,7 +173,7 @@ func newSigner(service string, setup HourlyKeys, made time.Time, life time.Durat
 		NotBefore:             made.Truncate(time.Second),
 		NotAfter:              end.Truncate(time.Second).Add(time.Second),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
-		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{BatchSigningPurpose()},
+		Policies:              []x509.OID{BatchSigningPolicy()},
 		BasicConstraintsValid: true,
 		IsCA:                  false,
 	}

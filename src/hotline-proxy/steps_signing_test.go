@@ -10,7 +10,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
@@ -84,7 +83,7 @@ func testCert(name string, key crypto.Signer, from, to time.Time, authority bool
 		template.KeyUsage = x509.KeyUsageCertSign
 	} else {
 		// A batch key's certificate, as the proxy marks it.
-		template.UnknownExtKeyUsage = []asn1.ObjectIdentifier{vault.BatchSigningPurpose()}
+		template.Policies = []x509.OID{vault.BatchSigningPolicy()}
 	}
 	if parent == nil {
 		parent, parentKey = template, key

@@ -888,13 +888,13 @@ Feature: Checking records with hotline-proxy verify
 
     Scenario: The proxy marks a self-signed hourly certificate
       Given the folder calls from a stopped proxy
-      Then every batch record's certificate holds the Hotline batch signing purpose
+      Then every batch record's certificate holds the Hotline batch signing policy
 
     Scenario: The proxy marks an hourly certificate its authority signs
       Given an Ed25519 certificate authority named batches in certs
       And the config signs the hourly keys with the cert batches
       And the folder calls from a stopped proxy
-      Then every batch record's certificate holds the Hotline batch signing purpose
+      Then every batch record's certificate holds the Hotline batch signing policy
 
     Scenario: Another certificate under the same authority cannot sign batches
       Threat analysis, finding 3: an authority that also issues certificates
@@ -905,4 +905,4 @@ Feature: Checking records with hotline-proxy verify
       When the first batch record is signed again with a certificate the authority batches issued for a website
       And I run hotline-proxy verify calls --root-authority root.pem --format json
       Then it exits with 1
-      And the problems hold one with code batch_certificate_purpose
+      And the problems hold one with code batch_certificate_policy
