@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"time"
 )
@@ -38,7 +39,26 @@ var (
 	ErrNotALine = errors.New("not a line the file exporter writes")
 	// ErrNoTime says a line has no time that can be read.
 	ErrNoTime = errors.New("the line has no time")
+	// ErrFieldRepeated says a line holds one name twice in one object, at
+	// any depth. A reader could show either value, so the line is refused
+	// rather than read one way (Peter, 2026-12-02).
+	ErrFieldRepeated = errors.New("the line holds a field twice")
+	// ErrFieldUnknown says a line holds a top-level field the file exporter
+	// never writes, the same name in another letter case included.
+	ErrFieldUnknown = errors.New("the line holds a field the file exporter never writes")
+	// ErrTrailingText says a line holds more after its JSON object.
+	ErrTrailingText = errors.New("the line holds more after its JSON object")
 )
+
+// lineField says whether name is a top-level field the file exporter
+// writes, in its exact letter case.
+func lineField(name string) bool {
+	switch name {
+	case "time", "observed_time", "severity", "event", "trace_id", "span_id", "body", "resource", "attributes":
+		return true
+	}
+	return false
+}
 
 // Line is one line of a file exporter's file, read back: a call, or a
 // ledger batch record. Its attribute values are as JSON gives them,
@@ -87,7 +107,15 @@ type rawLine struct {
 }
 
 // ReadLine reads one line back as the file exporter wrote it.
+//
+// It reads strictly: a line whose structure the file exporter could not
+// have written is refused, so that no reader can show from it something
+// other than what was hashed (Peter, 2026-12-02). Attribute order stays
+// free, as the hashes sort attributes by name.
 func ReadLine(data []byte) (Line, error) {
+	if err := checkShape(data); err != nil {
+		return Line{}, err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var raw rawLine
@@ -140,4 +168,73 @@ func readSpan(s map[string]any) LineSpan {
 		span.Links = append(span.Links, LineLink{TraceID: text(link, "trace_id"), SpanID: text(link, "span_id"), Flags: flags(link)})
 	}
 	return span
+}
+
+// checkShape checks that data is one JSON object and nothing after it, with
+// no name twice in any object and only the exporter's own top-level fields.
+func checkShape(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if first, err := decoder.Token(); err != nil || first != json.Delim('{') {
+		return ErrNotALine
+	}
+	if err := checkObject(decoder, lineField); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return ErrTrailingText
+	}
+	return nil
+}
+
+// checkObject reads the rest of an object whose opening brace was read. Each
+// name must appear once, and be one known says yes to when known is given.
+func checkObject(decoder *json.Decoder, known func(string) bool) error {
+	names := map[string]bool{}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return ErrNotALine
+		}
+		name, _ := token.(string)
+		switch {
+		case names[name]:
+			return ErrFieldRepeated
+		case known != nil && !known(name):
+			return ErrFieldUnknown
+		}
+		names[name] = true
+		if err := checkValue(decoder); err != nil {
+			return err
+		}
+	}
+	return closing(decoder)
+}
+
+// checkValue reads one value, and every object inside it.
+func checkValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return ErrNotALine
+	}
+	switch token {
+	case json.Delim('{'):
+		return checkObject(decoder, nil)
+	case json.Delim('['):
+		for decoder.More() {
+			if err := checkValue(decoder); err != nil {
+				return err
+			}
+		}
+		return closing(decoder)
+	}
+	return nil
+}
+
+// closing reads the brace or bracket that ends an object or a list.
+func closing(decoder *json.Decoder) error {
+	if _, err := decoder.Token(); err != nil {
+		return ErrNotALine
+	}
+	return nil
 }

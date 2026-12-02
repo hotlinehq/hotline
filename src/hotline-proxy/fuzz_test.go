@@ -453,7 +453,7 @@ func FuzzVerifyChange(f *testing.F) {
 			t.Fatalf("verify found no problem after line %d's %s became %q", at+1, name, value)
 		}
 		for _, p := range report.Problems {
-			unreadable := p.Code == "input_unreadable" && regexp.MustCompile(fmt.Sprintf(`\bline %d\b`, at+1)).MatchString(p.Message)
+			unreadable := p.Code == "batch_format_unknown" && regexp.MustCompile(fmt.Sprintf(`\bline %d\b`, at+1)).MatchString(p.Message)
 			if p.Line != at+1 && !batchLine(lines, p.Line) && !unreadable {
 				t.Fatalf("after line %d's %s became %q, verify blamed line %d (%s)\n%s", at+1, name, value, p.Line, p.Code, out.String())
 			}

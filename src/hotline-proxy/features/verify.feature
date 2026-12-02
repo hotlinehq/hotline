@@ -613,21 +613,147 @@ Feature: Checking records with hotline-proxy verify
     Scenario: Input that cannot be read is still JSON
       When I run hotline-proxy verify a folder that does not exist --format json
       Then it exits with 2
-      And standard output is one JSON object with ok false and a problem with code input_unreadable
+      And standard output is one JSON object with ok false and a problem with code folder_unreadable
 
   Rule: Bad input is refused, not guessed at
 
-    Scenario Outline: Input verify cannot read
-      When I run hotline-proxy verify <input>
+    Scenario Outline: Input verify cannot open has its own code
+      When I run hotline-proxy verify <input> --format json
       Then it exits with 2
       And it prints <message>
+      And the problems hold one with code <code>
 
       Examples:
-        | input                              | message                                     |
-        | a folder that does not exist       | that the folder does not exist              |
-        | a file that is not JSON lines      | the file and line it could not read         |
-        | a batch record of format v9        | that hotline.batch.v9 is not a known format |
-        | a line with no time                | that line 1 has no time                     |
-        | a compressed file that is not gzip | that the compressed file is not gzip        |
-        | a cut-off compressed file          | that the compressed file ends too soon      |
-        | a rotated file that is a folder    | that the rotated file cannot be read        |
+        | input                              | message                                     | code                 |
+        | a folder that does not exist       | that the folder does not exist              | folder_unreadable    |
+        | a batch record of format v9        | that hotline.batch.v9 is not a known format | batch_format_unknown |
+        | a compressed file that is not gzip | that the compressed file is not gzip        | file_damaged         |
+        | a cut-off compressed file          | that the compressed file ends too soon      | file_damaged         |
+        | a rotated file that is a folder    | that the rotated file cannot be read        | file_unreadable      |
+
+
+  Rule: A line must be one the file exporter could write
+
+    Scenario Outline: A line the exporter could not write is a problem with its own code
+      Given the folder calls from a stopped proxy, with 3 calls
+      When <change>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code <code>, and the file and line where it was found
+
+      Examples:
+        | change                                                                      | code                 |
+        | the second record's line is cut off in the middle                           | line_not_json        |
+        | the second record's line gets a second severity field                       | line_field_repeated  |
+        | an attribute is written twice in the second record's line                   | line_field_repeated  |
+        | the second record's line gets a second attributes field named Attributes    | line_field_unknown   |
+        | the second record's line gets a top-level field verdict                     | line_field_unknown   |
+        | a second JSON object is added after the second record's line, on that line  | line_trailing_text   |
+        | the time of the second record's line is changed to the text soon            | line_time_unreadable |
+        | a line with the event hotline.request.v2 is added                           | line_event_unknown   |
+
+    Scenario: Decoy attributes under another letter case no longer pass
+      The genuine attributes are kept under Attributes and false ones written
+      under attributes, so a reader that matches names exactly shows the false ones.
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the second record's attributes are moved to Attributes and attributes holds http.response.status_code 200
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code line_field_unknown, and the file and line where it was found
+
+    Scenario: Verify carries on after a refused line
+      Given the folder calls from a stopped proxy, with 3 calls
+      When http.response.status_code is changed in the third record
+      And the first record's line is cut off in the middle
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code line_not_json
+      And the problems hold one with code record_hash_mismatch
+      And the problems hold one with code record_missing
+
+    Scenario: Attributes in another order still check out
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the attributes of the second record's line are written in another order
+      And I run hotline-proxy verify calls
+      Then it exits with 0
+
+  Rule: Every copy of a record is checked in full
+
+    Scenario Outline: A copy that differs from the record is a problem
+      Given the folder calls from a stopped proxy, with 3 calls
+      When a copy of the second record is added with its <change>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code <code>
+
+      Examples:
+        | change                              | code                 |
+        | severity changed                    | record_hash_mismatch |
+        | time changed                        | record_hash_mismatch |
+        | body changed                        | record_hash_mismatch |
+        | resource's service.name changed     | record_hash_mismatch |
+        | severity changed and hash recomputed | record_extra        |
+
+  Rule: What a line holds, a hash covers
+
+    Scenario Outline: Content added to a record kept without it is a problem
+      Given the folder calls from a stopped proxy, with 3 calls
+      When <added> is added to the second record
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code content_unhashed
+
+      Examples:
+        | added                              |
+        | hotline.content.url.full           |
+        | hotline.content.response.body      |
+
+    Scenario: Steps without a trace hash are a problem
+      Given the folder calls from a stopped proxy, with 3 calls
+      When hotline.trace.hash is removed from the second record and hotline.record.hash recomputed
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code trace_unhashed
+
+  Rule: Nothing to check is not a pass
+
+    Scenario: An empty folder
+      Given the folder empty holds no files
+      When I run hotline-proxy verify empty --format json
+      Then it exits with 2
+      And ok is false and the problems hold one with code folder_empty
+
+    Scenario: An integration that appears nowhere
+      Given the folder calls from a stopped proxy, with 3 calls
+      When I run hotline-proxy verify calls --integration chekout --format json
+      Then it exits with 2
+      And ok is false and the problems hold one with code integration_not_found
+
+  Rule: Verify's work follows what the folder holds
+
+    Scenario Outline: A batch record that claims an impossible count
+      Given the folder calls from a stopped proxy, with 3 calls
+      When hotline.batch.records is changed to <count> in the first batch record, signed again with a key of its own
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code <code>
+
+      Examples:
+        | count               | code                |
+        | -1                  | batch_count_invalid |
+        | 1.5                 | batch_count_invalid |
+        | 9000000000000000000 | record_missing      |
+
+    Scenario: A huge gap in the chain is one finding
+      Given the folder calls from a stopped proxy, with calls in 3 batch windows
+      When the last batch record's hotline.batch.sequence is changed to 9000000000000000000, signed again with a key of its own
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_missing, naming the first and the last missing batch
+
+    Scenario: Many findings of one code are counted, not listed
+      Given the folder calls from a stopped proxy, with 3 calls
+      When 500 lines that are not JSON are added
+      And I run hotline-proxy verify calls --format json
+      Then the problems hold 100 with code line_not_json
+      And the report says 400 more of that code were found

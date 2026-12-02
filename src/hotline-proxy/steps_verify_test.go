@@ -337,6 +337,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	// changedSpan is the span id of the record a step changed.
 	var changedSpan string
 	signingSteps(sc, sut, &result)
+	strictVerifySteps(sc, sut, &result)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
@@ -974,13 +975,13 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^standard output is one JSON object with ok false and a problem with code input_unreadable$`, func() error {
+	sc.Step(`^standard output is one JSON object with ok false and a problem with code (\S+)$`, func(code string) error {
 		report, err := result.json()
 		if err != nil {
 			return err
 		}
 		problems, _ := report["problems"].([]any)
-		if report["ok"] != false || len(problems) == 0 || problems[0].(map[string]any)["code"] != "input_unreadable" {
+		if report["ok"] != false || len(problems) == 0 || problems[0].(map[string]any)["code"] != code {
 			return failf("verify printed %s", result.out)
 		}
 		return nil

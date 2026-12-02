@@ -1,6 +1,7 @@
 package export_test
 
 import (
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -61,6 +62,33 @@ var _ = Describe("Reading back a call's line", func() {
 	It("refuses a line that is not JSON", func() {
 		_, err := export.ReadLine([]byte("not json"))
 		Expect(err).To(MatchError(export.ErrNotALine))
+	})
+
+	DescribeTable("refuses a line the file exporter could not have written, with the cause",
+		func(change func(line string) string, cause error) {
+			sut.forCallWrittenToAFile()
+			_, err := export.ReadLine([]byte(change(string(sut.WrittenLine()))))
+			Expect(err).To(MatchError(cause))
+		},
+		Entry("a line cut off", func(l string) string { return l[:len(l)/2] }, export.ErrNotALine),
+		Entry("a line that is a list", func(string) string { return "[]" }, export.ErrNotALine),
+		Entry("a top-level field twice", func(l string) string { return `{"severity":"DEBUG",` + l[1:] }, export.ErrFieldRepeated),
+		Entry("an attribute twice", func(l string) string {
+			return strings.Replace(l, `"attributes":{`, `"attributes":{"hotline.integration.id":"x",`, 1)
+		}, export.ErrFieldRepeated),
+		Entry("a field of a span twice", func(l string) string {
+			return strings.Replace(l, `"name":"vendor call"`, `"name":"vendor call","name":"other"`, 1)
+		}, export.ErrFieldRepeated),
+		Entry("a field in another letter case", func(l string) string { return `{"Attributes":{},` + l[1:] }, export.ErrFieldUnknown),
+		Entry("a field the exporter never writes", func(l string) string { return `{"verdict":"ok",` + l[1:] }, export.ErrFieldUnknown),
+		Entry("a second object on the line", func(l string) string { return l + ` {}` }, export.ErrTrailingText),
+		Entry("text after the object", func(l string) string { return l + `x` }, export.ErrTrailingText),
+	)
+
+	It("reads a line with spaces after its object", func() {
+		sut.forCallWrittenToAFile()
+		_, err := export.ReadLine(append(sut.WrittenLine(), ' ', '\r'))
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	It("refuses a line with no time", func() {

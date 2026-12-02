@@ -37,8 +37,9 @@ const (
 	verifyUnreadable = 2
 )
 
-// errUnreadable is input verify cannot read.
-var errUnreadable = errors.New("input cannot be read")
+// listedPerCode is how many problems of one code the report lists; the rest
+// are counted (Peter, 2026-12-02, Q6).
+const listedPerCode = 100
 
 // VerifyOptions say what hotline-proxy verify checks and how it prints.
 type VerifyOptions struct {
@@ -62,20 +63,25 @@ type VerifyOptions struct {
 // found and gives the exit code: 0 when everything checks out, 1 for a
 // problem, 2 when it could not read its input.
 func Verify(out io.Writer, o VerifyOptions) int {
-	v := &verifier{o: o}
-	err := v.trust()
-	if err == nil {
-		err = v.read()
+	v := &verifier{o: o, listed: map[string]int{}, notListed: map[string]int{}}
+	// A stop is input verify cannot open, or nothing to check: verify
+	// reports it with exit code 2.
+	stop := v.trust()
+	if stop == nil {
+		stop = v.read()
 	}
-	if err == nil {
+	if stop == nil {
+		stop = v.nothingToCheck()
+	}
+	if stop == nil {
 		v.check()
 	}
 	code := verifyOK
 	switch {
-	case err != nil:
+	case stop != nil:
 		code = verifyUnreadable
-		v.problems = append(v.problems, finding{Code: "input_unreadable", Message: err.Error()})
-	case len(v.problems) > 0:
+		v.add(*stop)
+	case v.problemCount() > 0:
 		code = verifyProblem
 	}
 	if o.JSON {
@@ -101,6 +107,45 @@ type verifier struct {
 	matched  int
 	cut      int
 	body     *bodyResult
+	// listed counts the problems of each code the report lists, and
+	// notListed those found past listedPerCode.
+	listed, notListed map[string]int
+	// recordsAndBatchesRead counts the record and batch record lines read,
+	// of any integration.
+	recordsAndBatchesRead int
+}
+
+// add adds a problem, or counts it when its code already has
+// listedPerCode problems listed.
+func (v *verifier) add(f finding) {
+	if v.listed[f.Code] >= listedPerCode {
+		v.notListed[f.Code]++
+		return
+	}
+	v.listed[f.Code]++
+	v.problems = append(v.problems, f)
+}
+
+// problemCount counts every problem found, listed or not.
+func (v *verifier) problemCount() int {
+	n := len(v.problems)
+	for _, more := range v.notListed {
+		n += more
+	}
+	return n
+}
+
+// nothingToCheck stops verify when the folder holds nothing it can check:
+// no record and no batch record, or none of the integration asked for. A
+// folder of lines that were all refused is not empty: those are problems.
+func (v *verifier) nothingToCheck() *finding {
+	switch {
+	case v.recordsAndBatchesRead == 0 && len(v.problems) == 0:
+		return &finding{Code: "folder_empty", Message: "the folder " + safe(v.o.Folder) + " holds no records and no batch records"}
+	case v.o.Integration != "" && v.recordsAndBatchesRead > 0 && len(v.records) == 0 && len(v.batches) == 0:
+		return &finding{Code: "integration_not_found", Message: "no record or batch record in the folder names the integration " + safe(v.o.Integration)}
+	}
+	return nil
 }
 
 // finding is one problem or note, as the JSON output holds it.
@@ -139,12 +184,6 @@ type lineRecord struct {
 	batchID         string
 	index           int64
 	hash            string
-}
-
-// sameAs says whether other is r sent twice, the same in every field, as a send that was
-// tried again leaves it.
-func (r *lineRecord) sameAs(other *lineRecord) bool {
-	return r != nil && r.traceID == other.traceID && r.spanID == other.spanID && reflect.DeepEqual(r.attrs, other.attrs)
 }
 
 func (r *lineRecord) text(name string) string {
@@ -236,7 +275,7 @@ func signingOf(batches []*lineBatch) (string, []string) {
 
 // trust reads the root authorities the person gave, beside the computer's
 // own.
-func (v *verifier) trust() error {
+func (v *verifier) trust() *finding {
 	// Without the computer's own, only the ones given are trusted.
 	roots := x509.NewCertPool()
 	if system, err := x509.SystemCertPool(); err == nil {
@@ -245,7 +284,7 @@ func (v *verifier) trust() error {
 	for _, path := range v.o.RootAuthorities {
 		data, err := os.ReadFile(filepath.Clean(path))
 		if err != nil || !roots.AppendCertsFromPEM(data) {
-			return fmt.Errorf("%w: the root authority %s cannot be read as PEM certificates", errUnreadable, path)
+			return &finding{Code: "file_unreadable", Message: "the root authority " + safe(path) + " cannot be read as PEM certificates"}
 		}
 	}
 	v.roots = roots
@@ -254,10 +293,10 @@ func (v *verifier) trust() error {
 
 // read reads every file of the folder, the rotated ones first, oldest
 // first, then the current one.
-func (v *verifier) read() error {
+func (v *verifier) read() *finding {
 	entries, err := os.ReadDir(v.o.Folder)
 	if err != nil {
-		return fmt.Errorf("%w: the folder %s does not exist or cannot be read", errUnreadable, v.o.Folder)
+		return &finding{Code: "folder_unreadable", Message: "the folder " + safe(v.o.Folder) + " does not exist or cannot be read"}
 	}
 	var rotated []string
 	current := false
@@ -275,59 +314,60 @@ func (v *verifier) read() error {
 		rotated = append(rotated, "calls.jsonl")
 	}
 	for _, name := range rotated {
-		if err := v.readFile(name); err != nil {
-			return err
+		if stop := v.readFile(name); stop != nil {
+			return stop
 		}
 	}
 	return nil
 }
 
-func (v *verifier) readFile(name string) error {
+func (v *verifier) readFile(name string) *finding {
 	path := filepath.Join(v.o.Folder, name)
 	data, err := os.ReadFile(path) //nolint:gosec // the folder the person named
 	if err != nil {
-		return fmt.Errorf("%w: %s cannot be read", errUnreadable, path)
+		return &finding{Code: "file_unreadable", Message: safe(path) + " cannot be read"}
 	}
 	if strings.HasSuffix(name, ".gz") {
 		zr, err := gzip.NewReader(bytes.NewReader(data))
 		if err != nil {
-			return fmt.Errorf("%w: %s is not gzip", errUnreadable, path)
+			return &finding{Code: "file_damaged", Message: safe(path) + " is not gzip"}
 		}
 		if data, err = io.ReadAll(zr); err != nil {
-			return fmt.Errorf("%w: %s is cut off or damaged", errUnreadable, path)
+			return &finding{Code: "file_damaged", Message: safe(path) + " is cut off or damaged"}
 		}
 	}
 	for n, line := range bytes.Split(data, []byte("\n")) {
 		// Blank lines are skipped.
 		if len(bytes.TrimSpace(line)) > 0 {
-			if err := v.readLine(place{file: path, line: n + 1}, line); err != nil {
-				return err
+			if stop := v.readLine(place{file: path, line: n + 1}, line); stop != nil {
+				return stop
 			}
 		}
 	}
 	return nil
 }
 
-func (v *verifier) readLine(at place, data []byte) error {
+// readLine reads one line. A line the file exporter could not have written
+// is a problem of its own, and verify carries on (Peter, 2026-12-02, Q2).
+func (v *verifier) readLine(at place, data []byte) *finding {
 	line, err := export.ReadLine(data)
-	switch {
-	case errors.Is(err, export.ErrNoTime):
-		return fmt.Errorf("%w: %s line %d has no time", errUnreadable, at.file, at.line)
-	case err != nil:
-		return fmt.Errorf("%w: %s line %d is not a line the file exporter writes", errUnreadable, at.file, at.line)
+	if err != nil {
+		v.add(finding{Code: lineCode(err), File: at.file, Line: at.line, Message: err.Error()})
+		return nil
 	}
 	switch line.Event {
 	case export.BatchEvent:
+		v.recordsAndBatchesRead++
 		b := &lineBatch{place: at, read: line, at: line.Time, attrs: line.Attributes, records: map[int64]*lineRecord{}}
-		switch format := b.text("hotline.batch.format"); {
-		case format != ledger.BatchFormat:
-			return fmt.Errorf("%w: %s line %d: %s is not a known format", errUnreadable, at.file, at.line, safe(format))
+		if format := b.text("hotline.batch.format"); format != ledger.BatchFormat {
+			return &finding{Code: "batch_format_unknown", File: at.file, Line: at.line, Message: fmt.Sprintf("%s line %d: %s is not a known format", safe(at.file), at.line, safe(format))}
 		}
 		b.id = b.text("hotline.batch.id")
 		if v.o.Integration == "" || b.text("hotline.batch.integration") == v.o.Integration {
 			v.batches = append(v.batches, b)
 		}
 	case export.CallEvent, export.SessionEvent, export.MessageEvent, export.StreamEvent, export.StreamItemEvent, export.ProbeEvent:
+		v.recordsAndBatchesRead++
 		r := &lineRecord{place: at, read: line, traceID: line.TraceID, spanID: line.SpanID, attrs: line.Attributes}
 		r.batchID = r.text("hotline.batch.id")
 		r.hash = r.text("hotline.record.hash")
@@ -337,8 +377,26 @@ func (v *verifier) readLine(at place, data []byte) error {
 		if v.o.Integration == "" || r.text("hotline.integration.id") == v.o.Integration {
 			v.records = append(v.records, r)
 		}
+	default:
+		v.add(finding{Code: "line_event_unknown", File: at.file, Line: at.line,
+			Message: "the line's event " + safe(line.Event) + " is not one the file exporter writes"})
 	}
 	return nil
+}
+
+// lineCode is the problem code of a line the strict reader refused.
+func lineCode(err error) string {
+	switch {
+	case errors.Is(err, export.ErrNoTime):
+		return "line_time_unreadable"
+	case errors.Is(err, export.ErrFieldRepeated):
+		return "line_field_repeated"
+	case errors.Is(err, export.ErrFieldUnknown):
+		return "line_field_unknown"
+	case errors.Is(err, export.ErrTrailingText):
+		return "line_trailing_text"
+	}
+	return "line_not_json"
 }
 
 // check runs every check, in the order a reader takes them in: records,
@@ -361,15 +419,21 @@ func (v *verifier) check() {
 	broken := map[*lineRecord]bool{}
 	kept := v.records[:0:0]
 	for _, r := range v.records {
+		// Every copy is checked in full: a repeat is a copy that checks
+		// out and has the same hash at the same place (Peter, 2026-12-02,
+		// Q3).
 		b := byID[r.batchID]
-		if b != nil && b.records[r.index].sameAs(r) {
-			repeated[b] = append(repeated[b], r.index)
-			continue
-		}
-		kept = append(kept, r)
-		if !v.checkRecord(r, b) {
+		checks := v.checkRecord(r, b)
+		if !checks {
 			broken[r] = true
 		}
+		if b != nil {
+			if taken := b.records[r.index]; checks && taken != nil && !broken[taken] && taken.hash == r.hash {
+				repeated[b] = append(repeated[b], r.index)
+				continue
+			}
+		}
+		kept = append(kept, r)
 		if b == nil {
 			unbatched[r.batchID] = append(unbatched[r.batchID], r)
 			continue
@@ -429,21 +493,43 @@ func (v *verifier) checkRecord(r *lineRecord, b *lineBatch) bool {
 	}
 	if ledger.Text(ledger.RecordHash(recordOf(r.read, attrs))) != r.hash {
 		at.Code, at.Message = "record_hash_mismatch", "the record with span id "+safe(r.spanID)+" does not match its hotline.record.hash"
-		v.problems = append(v.problems, at)
+		v.add(at)
 		return false
 	}
-	if want := r.text("hotline.trace.hash"); want != "" && !traceMatches(r.traceID, r.read.Spans, want) {
+	// What a line holds, a hash covers (Peter, 2026-12-02, Q4).
+	_, spans := r.attrs[export.TraceSpans]
+	switch want := r.text("hotline.trace.hash"); {
+	case spans && want == "":
+		at.Code, at.Message = "trace_unhashed", "the record with span id "+safe(r.spanID)+" holds steps but no hotline.trace.hash"
+		v.add(at)
+	case want != "" && !traceMatches(r.traceID, r.read.Spans, want):
 		at.Code, at.Message = "trace_hash_mismatch", "the trace of the record with span id "+safe(r.spanID)+" does not match its hotline.trace.hash"
-		v.problems = append(v.problems, at)
+		v.add(at)
+	}
+	if keepsContent(r.attrs) && r.text("hotline.content.hash") == "" {
+		at.Code, at.Message = "content_unhashed", "the record with span id "+safe(r.spanID)+" holds content but no hotline.content.hash"
+		v.add(at)
+		return true
 	}
 	if want := r.text("hotline.content.hash"); want != "" && ledger.Text(ledger.ContentHash(content)) != want {
 		at.Code, at.Message = "content_hash_mismatch", "the content kept with the record with span id "+safe(r.spanID)+" does not match its hotline.content.hash"
-		v.problems = append(v.problems, at)
+		v.add(at)
 	}
 	for _, body := range savedBodies() {
 		v.checkKeptBody(r, body, at)
 	}
 	return true
+}
+
+// keepsContent says whether a line holds content: full values, which only
+// hotline.content.hash covers.
+func keepsContent(attrs map[string]any) bool {
+	for name := range attrs {
+		if strings.HasPrefix(name, "hotline.content.") && name != "hotline.content.hash" {
+			return true
+		}
+	}
+	return false
 }
 
 // savedBody is a body content: full can save in a line, by its side, and
@@ -487,7 +573,7 @@ func (v *verifier) checkKeptBody(r *lineRecord, body savedBody, at finding) {
 		return
 	}
 	at.Code, at.Message = "body_hash_mismatch", "the "+side+" body kept with the record with span id "+safe(r.spanID)+" does not match its hash"
-	v.problems = append(v.problems, at)
+	v.add(at)
 }
 
 func bodyHashOf(side, traceID, spanID string, body []byte) string {
@@ -509,7 +595,7 @@ func (b *lineBatch) sequenceText() string {
 
 // problem adds a problem found in a batch, naming the batch.
 func (v *verifier) problem(f finding, b *lineBatch) {
-	v.problems = append(v.problems, v.about(f, b))
+	v.add(v.about(f, b))
 }
 
 func (v *verifier) about(f finding, b *lineBatch) finding {
@@ -531,19 +617,24 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		// the batch record is the one changed.
 		return
 	}
-	count, _ := b.number("hotline.batch.records")
+	// Verify's work follows what the folder holds, never a count a line
+	// claims (Peter, 2026-12-02, Q6).
+	count, whole := b.number("hotline.batch.records")
+	if !whole || count < 0 {
+		v.problem(finding{Code: "batch_count_invalid", Message: name + "'s hotline.batch.records is not a whole number of zero or more"}, b)
+		return
+	}
 	if dropped, _ := b.number("hotline.batch.dropped_count"); dropped > 0 {
 		v.problem(finding{Code: "batch_unprovable", Message: fmt.Sprintf("%s cannot be proven from this copy: %s records were dropped by this exporter", name, thousands(dropped))}, b)
 		return
 	}
-	leaves := make([][sha256.Size]byte, count)
-	have := make([]bool, count)
+	leaves := map[int64][sha256.Size]byte{}
 	for index, r := range b.records {
 		if index < 0 || index >= count {
 			v.problem(finding{Code: "record_extra", SpanID: r.spanID, File: r.file, Line: r.line, Message: name + " holds a record it does not count"}, b)
 			continue
 		}
-		leaves[index], have[index] = parseHash(r.hash), true
+		leaves[index] = parseHash(r.hash)
 	}
 	listed, _ := b.attrs["hotline.batch.dropped_records"].([]any)
 	var droppedAt []int64
@@ -554,26 +645,22 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		hash, _ := entry["hash"].(string)
 		// An entry that names no place in the batch is left out.
 		inBatch := err == nil && index >= 0 && index < count
+		_, have := leaves[index]
 		switch {
-		case inBatch && have[index]:
+		case inBatch && have:
 			// The exporter dropped the record, so its copy cannot hold it:
 			// the batch record is another copy's.
 			v.problem(finding{Code: "batch_record_foreign", Index: &index,
 				Message: fmt.Sprintf("the batch record of %s lists index %d, which this copy holds", name, index)}, b)
 		case inBatch:
-			leaves[index], have[index] = parseHash(hash), true
+			leaves[index] = parseHash(hash)
 			droppedAt = append(droppedAt, index)
 		}
 	}
-	var missing []int64
-	for i, ok := range have {
-		if !ok {
-			missing = append(missing, int64(i))
-		}
-	}
-	if len(missing) > 0 {
-		v.problem(finding{Code: "record_missing", Index: &missing[0], Indexes: missing,
-			Message: fmt.Sprintf("%s has %d of %d records and index %s is missing", name, count-int64(len(missing)), count, joinInts(missing))}, b)
+	if found := int64(len(leaves)); found < count {
+		first, gaps := missingRanges(leaves, count)
+		v.problem(finding{Code: "record_missing", Index: &first,
+			Message: fmt.Sprintf("%s has %s of %s records and %s missing", name, thousands(found), thousands(count), gaps)}, b)
 		return
 	}
 	if len(droppedAt) > 0 {
@@ -581,9 +668,46 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		v.notes = append(v.notes, v.about(finding{Code: "records_dropped", Indexes: droppedAt,
 			Message: fmt.Sprintf("%s rebuilds from %d records and %d dropped hash, at index %s, dropped by its exporter", name, count-int64(len(droppedAt)), len(droppedAt), joinInts(droppedAt))}, b))
 	}
-	if ledger.Text(ledger.Root(leaves)) != b.text("hotline.batch.root") {
+	// Every index below count is here, so count is no more than the
+	// records found.
+	ordered := make([][sha256.Size]byte, count)
+	for index, leaf := range leaves {
+		ordered[index] = leaf
+	}
+	if ledger.Text(ledger.Root(ordered)) != b.text("hotline.batch.root") {
 		v.problem(finding{Code: "batch_root_mismatch", Message: name + " of that run does not rebuild its root from its records"}, b)
 	}
+}
+
+// missingRanges are the indexes below count that leaves lacks: the first,
+// and a text of them in ranges, such as "index 1 is" or "indexes 1 to 4
+// and 7 are". It walks the indexes found, never every index up to count.
+func missingRanges(leaves map[int64][sha256.Size]byte, count int64) (int64, string) {
+	var gaps []string
+	first, next := int64(-1), int64(0)
+	single := true
+	for _, index := range append(slices.Sorted(maps.Keys(leaves)), count) {
+		if index > next {
+			if first < 0 {
+				first = next
+			}
+			gap := thousands(next)
+			if index-1 > next {
+				single = false
+				gap += " to " + thousands(index-1)
+			}
+			gaps = append(gaps, gap)
+		}
+		next = index + 1
+	}
+	if single && len(gaps) == 1 {
+		return first, "index " + gaps[0] + " is"
+	}
+	text := strings.Join(gaps[:len(gaps)-1], ", ")
+	if text != "" {
+		text += " and "
+	}
+	return first, "indexes " + text + gaps[len(gaps)-1] + " are"
 }
 
 // checkCertificate checks the batch record's certificate: that it can be
@@ -746,7 +870,7 @@ func (v *verifier) checkChains() {
 				if seq-expect > 1 {
 					message = fmt.Sprintf("the run's chain is broken: batches %d to %d are missing", expect, seq-1)
 				}
-				v.problems = append(v.problems, v.about(finding{Code: "batch_missing", Batch: &missing, Message: message}, b))
+				v.add(v.about(finding{Code: "batch_missing", Batch: &missing, Message: message}, b))
 				before = nil
 			}
 			switch {
@@ -787,7 +911,7 @@ func (v *verifier) checkChains() {
 func (v *verifier) checkBody() {
 	data, err := os.ReadFile(v.o.Body)
 	if err != nil {
-		v.problems = append(v.problems, finding{Code: "body_unreadable", Message: "the body " + safe(v.o.Body) + " cannot be read"})
+		v.add(finding{Code: "body_unreadable", Message: "the body " + safe(v.o.Body) + " cannot be read"})
 		return
 	}
 	for _, r := range v.records {
@@ -795,13 +919,13 @@ func (v *verifier) checkBody() {
 			matches := bodyHashOf(v.o.Side, r.traceID, r.spanID, data) == r.text("hotline."+v.o.Side+".body.hash")
 			v.body = &bodyResult{SpanID: r.spanID, Side: v.o.Side, Matches: matches}
 			if !matches {
-				v.problems = append(v.problems, finding{Code: "body_mismatch", SpanID: r.spanID, File: r.file, Line: r.line,
+				v.add(finding{Code: "body_mismatch", SpanID: r.spanID, File: r.file, Line: r.line,
 					Message: "the " + v.o.Side + " body does not match the record's hotline." + v.o.Side + ".body.hash"})
 			}
 			return
 		}
 	}
-	v.problems = append(v.problems, finding{Code: "body_record_missing", SpanID: safe(v.o.Span), Message: "no record has the span id " + safe(v.o.Span)})
+	v.add(finding{Code: "body_record_missing", SpanID: safe(v.o.Span), Message: "no record has the span id " + safe(v.o.Span)})
 }
 
 func (v *verifier) printText(out io.Writer) {
@@ -841,15 +965,34 @@ func (v *verifier) printText(out io.Writer) {
 		}
 		w.printf("problem: %s%s", where, p.Message)
 	}
+	for _, more := range v.problemsNotListed() {
+		w.printf("problem: %d more problems with code %s were found and are not listed", more.Count, more.Code)
+	}
 	verdict := "everything checks out"
-	switch len(v.problems) {
+	switch n := v.problemCount(); n {
 	case 0:
 	case 1:
 		verdict = "1 problem found"
 	default:
-		verdict = fmt.Sprintf("%d problems found", len(v.problems))
+		verdict = fmt.Sprintf("%d problems found", n)
 	}
 	w.printf("%d records, %d batches, %d runs: %s", len(v.records), len(v.batches), len(v.runs), verdict)
+}
+
+// notListed is how many problems of one code were found past the ones
+// listed.
+type notListed struct {
+	Code  string `json:"code"`
+	Count int    `json:"count"`
+}
+
+// problemsNotListed are the problems found past listedPerCode, by code.
+func (v *verifier) problemsNotListed() []notListed {
+	out := []notListed{}
+	for _, code := range slices.Sorted(maps.Keys(v.notListed)) {
+		out = append(out, notListed{Code: code, Count: v.notListed[code]})
+	}
+	return out
 }
 
 // lines prints plain lines, each one safe for a terminal.
@@ -884,13 +1027,14 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 			BatchSigning    string   `json:"batch_signing"`
 			RootAuthorities []string `json:"root_authorities"`
 		} `json:"summary"`
-		Runs     []*verifiedRun `json:"runs"`
-		Problems []finding      `json:"problems"`
-		Notes    []finding      `json:"notes"`
-		Body     *bodyResult    `json:"body,omitempty"`
-	}{Format: "hotline.verify.v1", OK: code == verifyOK, Runs: runs, Problems: problems, Notes: notes, Body: v.body}
+		Runs              []*verifiedRun `json:"runs"`
+		Problems          []finding      `json:"problems"`
+		ProblemsNotListed []notListed    `json:"problems_not_listed"`
+		Notes             []finding      `json:"notes"`
+		Body              *bodyResult    `json:"body,omitempty"`
+	}{Format: "hotline.verify.v1", OK: code == verifyOK, Runs: runs, Problems: problems, ProblemsNotListed: v.problemsNotListed(), Notes: notes, Body: v.body}
 	report.Summary.Records, report.Summary.Batches, report.Summary.Runs = len(v.records), len(v.batches), len(v.runs)
-	report.Summary.Problems = len(problems)
+	report.Summary.Problems = v.problemCount()
 	report.Summary.KeptBodies, report.Summary.BodiesCutOff = v.matched, v.cut
 	report.Summary.BatchSigning, report.Summary.RootAuthorities = signingOf(v.batches)
 	data, _ := json.Marshal(report) //nolint:errchkjson // plain strings, numbers and lists always encode
