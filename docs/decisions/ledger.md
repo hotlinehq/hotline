@@ -74,6 +74,9 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 35. The batch signature no longer covers `hotline.exporter` or the empty flags, and its word stays `hotline.batch.v3` too, for the same reason: no release holds the old one, only edge builds. A folder written by an edge build from 2026-11-26 to 2026-11-29 therefore fails `verify` with `batch_signature_invalid` on every batch, rather than being refused as written by an older edge build (Peter, 2026-12-01, over raising it to `hotline.batch.v4`).
 - Revisit if someone needs to verify folders from those edge builds: raise the word to `hotline.batch.v4` and refuse v3 as an older edge build.
 
+36. Every format word goes back to version 1: `hotline.record.v1`, `hotline.trace.v1`, `hotline.batch.v1` (and `hotline.verify.v1` for the report), with no later version. Only edge builds exist, so raising a word protects no one, and breaking changes are allowed (Peter, 2026-12-02). Decisions 34 and 35 said the words stay `v2` and `v3`: they now stay `v1`. Verify no longer refuses `hotline.batch.v1` or `v2` as an older edge build: any other word is simply an unknown format. Folders written by earlier edge builds fail verify.
+- Revisit if a release holds a format that a later change must tell apart: raise the word then.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

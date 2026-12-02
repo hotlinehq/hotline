@@ -728,9 +728,6 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^the first batch record's hotline.batch.format is changed to (hotline.batch.v\d)$`, func(format string) error {
 		return sut.changeBatch(0, func(attrs map[string]any) { attrs["hotline.batch.format"] = format })
 	})
-	sc.Step(`^it prints that the folder was written by an older edge build \((hotline.batch.v\d)\), which this verify cannot check$`, func(format string) error {
-		return result.prints("was written by an older edge build (" + format + "), which this verify cannot check")
-	})
 	sc.Step(`^the second record is deleted and listed in the batch record's hotline.batch.dropped_records, (with the signature left as it was|signed with a key of its own, keeping the batch's key)$`, func(how string) error {
 		return sut.fakeDrop(how != "with the signature left as it was")
 	})

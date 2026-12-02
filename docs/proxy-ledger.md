@@ -23,7 +23,7 @@ Some terms, in plain words:
 
 ### The record's hash
 
-The hash covers every field the proxy sends on the record, not only its attributes (Peter, 2026-11-25). SHA-256 over the word `hotline.record.v2` as a piece, then every attribute but `hotline.record.hash` in name order, then these fields, in this order, as if they were attributes with these names:
+The hash covers every field the proxy sends on the record, not only its attributes (Peter, 2026-11-25). SHA-256 over the word `hotline.record.v1` as a piece, then every attribute but `hotline.record.hash` in name order, then these fields, in this order, as if they were attributes with these names:
 
 | Name | What it holds |
 |---|---|
@@ -47,7 +47,7 @@ The lengths say where each piece ends, so no two different records give the same
 
 ### The trace's hash
 
-SHA-256 over the word `hotline.trace.v2`, the trace id, then each span in start order (ties by span id). A span gives its id, parent id (empty for none), name, kind, start and end in microseconds, status (`unset`, `ok` or `error`), its flags as OTLP sends them (the trace's flags, and whether its parent is in another program), its count of links, then each link's trace id, span id and flags, then its count of attributes, then its attributes in name order. A link is a span of another trace that this one follows from, such as the failed call that made a probe due.
+SHA-256 over the word `hotline.trace.v1`, the trace id, then each span in start order (ties by span id). A span gives its id, parent id (empty for none), name, kind, start and end in microseconds, status (`unset`, `ok` or `error`), its flags as OTLP sends them (the trace's flags, and whether its parent is in another program), its count of links, then each link's trace id, span id and flags, then its count of attributes, then its attributes in name order. A link is a span of another trace that this one follows from, such as the failed call that made a probe due.
 
 ### The body hashes
 
@@ -63,7 +63,7 @@ A batch leaves as one OTLP log record per exporter, `event.name = hotline.ledger
 
 | Attribute | What it holds |
 |---|---|
-| `hotline.batch.format` | `hotline.batch.v3`. |
+| `hotline.batch.format` | `hotline.batch.v1`. |
 | `hotline.batch.id` | A UUID version 7, new for each batch. |
 | `hotline.batch.integration` | The integration the chain is for, or `not-passed`. |
 | `hotline.batch.instance` | The run's `service.instance.id`: the one the `records.transform` labels set, or a random id per run. |
@@ -85,7 +85,7 @@ The certificate is an X.509 certificate for the hourly key (Ed25519 unless `ledg
 
 The tree is the one from Certificate Transparency (RFC 6962): a leaf is SHA-256 of `0x00` and the record's hash, an inner node SHA-256 of `0x01`, left and right, and the split is the largest power of two below the count.
 
-The signature is over the SHA-256 of the word `hotline.batch.v3`, every attribute but the signature in name order, then the record's other fields as a record's hash covers them: its time, observed time, level, event name and resource (with an empty trace and body). Ed25519 and ML-DSA sign that 32-byte digest as it is; ECDSA and RSA sign it as an already hashed SHA-256 value. An exporter fixes the batch record when it queues it, once its drops for the batch are final, signs it right after, and keeps no key: a retry sends the same bytes. A batch record that cannot be signed is let go with a warning, and the chain shows it missing.
+The signature is over the SHA-256 of the word `hotline.batch.v1`, every attribute but the signature in name order, then the record's other fields as a record's hash covers them: its time, observed time, level, event name and resource (with an empty trace and body). Ed25519 and ML-DSA sign that 32-byte digest as it is; ECDSA and RSA sign it as an already hashed SHA-256 value. An exporter fixes the batch record when it queues it, once its drops for the batch are final, signs it right after, and keeps no key: a retry sends the same bytes. A batch record that cannot be signed is let go with a warning, and the chain shows it missing.
 
 `verify` takes the dropped records' hashes in place of the records, so a copy with drops still rebuilds the root. A record deleted and listed as dropped fails the signature. `verify` refuses a batch record that lists as dropped a record the folder still holds (`batch_record_foreign`): it was taken from another copy. A batch record swapped in from another exporter that really dropped the deleted record passes as a drop, an accepted cost (Peter, 2026-11-29).
 
@@ -119,7 +119,7 @@ hotline-proxy verify <folder> [--integration id] [--body file --span id --side r
 
 It reads a file exporter's folder (`calls.jsonl` and the rotated files, compressed or not) and checks each record's hash, each trace's hash from the spans kept in the line, the content hash and kept bodies, each batch's signature and root, and each run's chain. With `--body` it checks a body someone kept against the hash in the record with that span id. A batch certificate signed by its own key passes as self-signed. Any other must link up, through the batch's authorities, to a root authority it trusts: the computer's public ones, or one in a PEM file given with `--root-authority`, which may repeat. Each run and the summary say `batch_signing` (`self_signed`, `root_authority`, or `both` when a reload brought an authority in the middle of a run) and `root_authorities`, the names of the roots its batches lead to.
 
-It reads only the formats of this build: a folder written by an older edge build, with `hotline.batch.v1` or `hotline.batch.v2`, is refused as unreadable, with a message that says so.
+It reads only the format of this build: a batch record with another `hotline.batch.format` is refused as unreadable, with a message that says so.
 
 It exits with 0 when everything checks out, 1 when it found a problem, and 2 when it could not read its input. With `--format json` it prints one object, `format: hotline.verify.v1`, with `ok`, `summary`, `runs`, `problems` and `notes`, each with a fixed `code` and a plain `message`.
 

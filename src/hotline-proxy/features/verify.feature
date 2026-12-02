@@ -225,24 +225,6 @@ Feature: Checking records with hotline-proxy verify
         | severity             |
         | resource's service.name |
 
-  Rule: Only folders written in this format are read
-
-    Scenario Outline: A folder written by an older edge build is refused
-      The hashes changed with hotline.record.v2 and hotline.batch.v2, and
-      exporters sign their own batch records since hotline.batch.v3. Only
-      edge builds wrote the old ones, so no old format is kept (Peter,
-      2026-11-25 and 2026-11-26).
-      Given the folder calls from a stopped proxy
-      When the first batch record's hotline.batch.format is changed to <format>
-      And I run hotline-proxy verify calls
-      Then it exits with 2
-      And it prints that the folder was written by an older edge build (<format>), which this verify cannot check
-
-      Examples:
-        | format           |
-        | hotline.batch.v1 |
-        | hotline.batch.v2 |
-
   Rule: Dropped records are explained, not counted as changes
 
     Scenario: A dropped record listed by the exporter

@@ -320,8 +320,6 @@ func (v *verifier) readLine(at place, data []byte) error {
 	case export.BatchEvent:
 		b := &lineBatch{place: at, read: line, at: line.Time, attrs: line.Attributes, records: map[int64]*lineRecord{}}
 		switch format := b.text("hotline.batch.format"); {
-		case oldBatchFormat(format):
-			return fmt.Errorf("%w: %s line %d: the folder was written by an older edge build (%s), which this verify cannot check", errUnreadable, at.file, at.line, format)
 		case format != ledger.BatchFormat:
 			return fmt.Errorf("%w: %s line %d: %s is not a known format", errUnreadable, at.file, at.line, safe(format))
 		}
@@ -930,14 +928,6 @@ func valueOf(v any) attribute.Value {
 		entries = append(entries, attribute.KeyValue{Key: attribute.Key(name), Value: valueOf(item)})
 	}
 	return attribute.MapValue(entries...)
-}
-
-// oldBatchFormat says whether format is the batch format of an older edge
-// build: from before every field was covered (Peter, 2026-11-25), or before
-// each exporter signed its own batch records (Peter, 2026-11-26). Their
-// folders are refused by name.
-func oldBatchFormat(format string) bool {
-	return format == "hotline.batch.v1" || format == "hotline.batch.v2"
 }
 
 // recordOf is a line as its hash or signature covers it, with the
