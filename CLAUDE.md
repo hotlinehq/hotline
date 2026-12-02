@@ -14,6 +14,10 @@ Whenever you ask Peter to decide something (requirements, design, which option),
   - when the call is close (the runner-up loses on only one or two rows), end with a "Flips if" line: the fact you could observe that would make the runner-up win, such as a number crossing a limit or a use case arriving.
 - Record each answer where the topic's decisions live, and turn its "Flips if" line into a "Revisit if" line there.
 
+## Code review
+
+Every pull request that changes proxy code outside tests (Go files under `src/hotline-proxy` other than `*_test.go`) gets an independent code review before it merges, next to the decomplect review (Peter, 2026-12-02). Run the [`proxy-reviewer` agent](.claude/agents/proxy-reviewer.md): it reviews in a fresh context, so it does not share the assumptions of the session that wrote the code. Fix or answer each finding before pushing, and say in the pull request what it found. Docs, diagrams and test-only changes skip it. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
+
 ## Development Approach
 
 This project uses **Test-Driven Development (TDD)**. Write tests before writing implementation code.

@@ -86,6 +86,10 @@ Feature: The code still follows the decision log
       Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.6.0"
       And the file .github/workflows/fuzz.yml holds ".github/scripts/mutation.sh"
 
+    Scenario: code-review. An independent reviewer checks every change to proxy code
+      Then the file CLAUDE.md holds "proxy-reviewer"
+      And the file .claude/agents/proxy-reviewer.md exists
+
     Scenario: lint. Stale skips fail lint
       Then the linter nolintlint is on in .golangci.yaml
 

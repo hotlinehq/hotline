@@ -95,5 +95,6 @@ Open only the file for the topic at hand.
 - Tests in CI (no race detector; ports picked again when taken): [docs/decisions/tests-in-ci.md](docs/decisions/tests-in-ci.md)
 - Fuzzing (nightly `fuzz.yml`; rules about the answer, mostly at the unit level, a little through the ingresses; shared unusual inputs in `internal/tricky`): [docs/decisions/fuzzing.md](docs/decisions/fuzzing.md)
 - Mutation testing (nightly Gremlins on the core files; a planted bug no test catches fails the job): [docs/decisions/mutation.md](docs/decisions/mutation.md)
+- Code review (an independent `proxy-reviewer` agent on every pull request that changes proxy code outside tests): [docs/decisions/code-review.md](docs/decisions/code-review.md)
 - Evidence ledger (record hashes, signed batches per integration, `hotline-proxy verify`; no more `fingerprintKey`): [docs/decisions/ledger.md](docs/decisions/ledger.md)
 - Disk queue of an OTLP exporter (`queueFolder`, `queueDisk`; a busy collector never loses a batch; a call never waits): [docs/decisions/disk-queue.md](docs/decisions/disk-queue.md)
