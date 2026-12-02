@@ -751,6 +751,20 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 1
       And the problems hold one with code batch_missing, naming the first and the last missing batch
 
+    Scenario: Missing records are given as ranges
+      Given the folder calls from a stopped proxy, with 4 calls
+      When the second and the fourth records are deleted
+      And I run hotline-proxy verify calls
+      Then it exits with 1
+      And it prints that batch 0 has 2 of 4 records and indexes 1 and 3 are missing
+
+    Scenario: Many findings of one code are counted, not listed, in the text too
+      Given the folder calls from a stopped proxy, with 3 calls
+      When 500 lines that are not JSON are added
+      And I run hotline-proxy verify calls
+      Then it exits with 1
+      And it prints that 400 more problems with code line_not_json were found and are not listed
+
     Scenario: Many findings of one code are counted, not listed
       Given the folder calls from a stopped proxy, with 3 calls
       When 500 lines that are not JSON are added

@@ -72,6 +72,12 @@ var _ = Describe("Reading back a call's line", func() {
 		},
 		Entry("a line cut off", func(l string) string { return l[:len(l)/2] }, export.ErrNotALine),
 		Entry("a line that is a list", func(string) string { return "[]" }, export.ErrNotALine),
+		Entry("a line cut off after a field", func(string) string { return `{"time":"x"` }, export.ErrNotALine),
+		Entry("an object closed by a bracket", func(string) string { return `{"time":"x"]` }, export.ErrNotALine),
+		Entry("a field with no value", func(string) string { return `{"time":}` }, export.ErrNotALine),
+		Entry("a line whose attributes are not an object", func(string) string {
+			return `{"time":"2026-11-16T12:00:00Z","attributes":"x"}`
+		}, export.ErrNotALine),
 		Entry("a top-level field twice", func(l string) string { return `{"severity":"DEBUG",` + l[1:] }, export.ErrFieldRepeated),
 		Entry("an attribute twice", func(l string) string {
 			return strings.Replace(l, `"attributes":{`, `"attributes":{"hotline.integration.id":"x",`, 1)
