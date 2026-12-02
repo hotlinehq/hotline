@@ -1,0 +1,14 @@
+# Mutation testing
+
+Mutation testing plants a small bug in the code, such as a flipped condition or a changed number, runs the tests, and checks that some test fails. A bug that no test notices "lives": it marks a case nobody tests. Coverage cannot show that: the code was at 100% coverage while the review of 2026-12-01 found nine bugs (`docs/decisions/fuzzing.md`, decision 6).
+
+1. **Nightly, on the core files only (Peter, 2026-12-02, Q3).** The `mutation` jobs in `.github/workflows/fuzz.yml` run every night after the fuzz targets, on the files where a missed case does the most harm: the address guard (`dial.go`), `verify.go`, the export queue (`internal/export/queue.go`) and site names (`internal/config/transparent.go`). Everything else is left out, to keep the run short and its report small.
+2. **The tool is Gremlins, v0.6.0** (`github.com/go-gremlins/gremlins`), installed by `go install` at that version. v0.7.0 came out on 2026-12-01; a new version gets a few weeks before we take it.
+3. **Each target runs its package's tests with only the feature files that drive its file** (`HOTLINE_FEATURES`), since each planted bug runs the tests again. `.github/scripts/mutation.sh` takes the package, the feature files and the files to plant bugs in, and leaves every other file out. The export queue is the exception: the proxy's scenarios test it more than its package's tests do, so its planted bugs run the whole module's tests with the export feature files (`MUTATION_WHOLE_MODULE=1`, Gremlins' integration mode). That takes about 40 minutes.
+4. **A living bug fails the job**, and the job's summary lists each with its file and line. The fix is a test that catches it, at the unit level when it is a wrong input (`docs/decisions/fuzzing.md`). A planted bug no test should catch, such as a changed log text, is left out of the file list or its line rewritten; there is no list of accepted survivors.
+5. **First measurement (2026-12-02, 2 workers, a 4-core machine):** the address guard 15 of 15 planted bugs caught in 2 minutes, `verify.go` 163 of 163 in 12 minutes (one by timing out, which counts as caught), site names 4 of 4 once the fuzz test checked "*." entries (2 had lived), and the export queue 1 living bug of the 51 measured within 30 minutes: `queue.go:457`, the once-a-minute warning about dropped records, which no test checks while the proxy runs. Testing it needs a clock the tests control in the export queue; that is for Peter to decide, and the nightly job fails until then.
+
+## Tripwires (2026-12-02)
+
+- Confirmation: `.github/workflows/fuzz.yml` installs `gremlins@v0.6.0` and runs `.github/scripts/mutation.sh`.
+- Revisit if: a target takes longer than 50 minutes, or its report keeps listing planted bugs no test should catch; or the four files stay at 100% for a month, so widening to more files costs little.

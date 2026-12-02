@@ -82,6 +82,10 @@ Feature: The code still follows the decision log
       Then every package with a fuzz test calls fuzzlog.Capture()
       And the file .github/workflows/fuzz.yml holds "0 1 * * *"
 
+    Scenario: mutation. The nightly run plants bugs in the core files
+      Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.6.0"
+      And the file .github/workflows/fuzz.yml holds ".github/scripts/mutation.sh"
+
     Scenario: lint. Stale skips fail lint
       Then the linter nolintlint is on in .golangci.yaml
 
