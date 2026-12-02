@@ -18,6 +18,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -139,6 +140,19 @@ func (Signer) String() string { return "redacted" }
 // GoString hides the key when it is printed with %#v.
 func (Signer) GoString() string { return "redacted" }
 
+// BatchSigningPurpose is the extended key usage that marks a certificate as
+// one of Hotline's hourly batch keys. The proxy puts it on every hourly
+// certificate, and verify refuses a batch certificate without it, so a
+// certificate an authority issued for something else, such as a website,
+// cannot sign batches (Peter, 2026-12-02, Q12).
+//
+// PLACEHOLDER: 1.3.6.1.4.1.32473 is the private enterprise number IANA
+// keeps for examples in documentation (RFC 5612). Replace it with an
+// identifier under Hotline's own number once Hotline owns one.
+func BatchSigningPurpose() asn1.ObjectIdentifier {
+	return asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 32473, 1, 1}
+}
+
 // newSigner makes a new key of the setup's type from the system's random
 // source, with a certificate naming the service, valid from made for life,
 // and not an authority itself. The authority signs it, or the key itself.
@@ -159,6 +173,7 @@ func newSigner(service string, setup HourlyKeys, made time.Time, life time.Durat
 		NotBefore:             made.Truncate(time.Second),
 		NotAfter:              end.Truncate(time.Second).Add(time.Second),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
+		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{BatchSigningPurpose()},
 		BasicConstraintsValid: true,
 		IsCA:                  false,
 	}

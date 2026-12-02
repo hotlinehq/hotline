@@ -797,6 +797,8 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 		v.problem(finding{Code: "batch_signature_invalid", Message: "the signature of " + name + " does not check out with its key"}, b)
 	case certificate.IsCA:
 		v.problem(finding{Code: "batch_certificate_invalid", Message: "the certificate of " + name + " is a certificate authority, which a batch's own certificate never is"}, b)
+	case !slices.ContainsFunc(certificate.UnknownExtKeyUsage, vault.BatchSigningPurpose().Equal):
+		v.problem(finding{Code: "batch_certificate_purpose", Message: "the certificate of " + name + " does not hold the purpose that marks Hotline's hourly batch keys, so it was made for something else"}, b)
 	case service == "" || certificate.Subject.CommonName == "":
 		// The proxy always names its service, so a batch that names none is
 		// not the proxy's (Peter, 2026-12-02, Q11).

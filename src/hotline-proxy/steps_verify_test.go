@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/cucumber/godog"
 
 	proxy "hotline-proxy"
+	"hotline-proxy/internal/vault"
 )
 
 // verified is what one run of hotline-proxy verify gave.
@@ -340,6 +342,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	strictVerifySteps(sc, sut, &result)
 	verifyFactsSteps(sc, sut, &result)
 	verifyExpectationsSteps(sc, sut)
+	verifyPurposeSteps(sc, sut)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
@@ -1381,7 +1384,12 @@ func testCertificate(name string, from, to time.Time, self bool) (string, ed2551
 	if !self {
 		_, signer, _ = ed25519.GenerateKey(rand.Reader)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, NotBefore: from, NotAfter: to}
+	// It holds the batch signing purpose, which anyone can put on a
+	// certificate of their own.
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, NotBefore: from, NotAfter: to,
+		UnknownExtKeyUsage: []asn1.ObjectIdentifier{vault.BatchSigningPurpose()},
+	}
 	der, _ := x509.CreateCertificate(rand.Reader, template, template, public, signer)
 	return base64.StdEncoding.EncodeToString(der), private
 }
