@@ -108,6 +108,13 @@ From `evidence-ledger/verify-expectations-requirements.md` in the project files,
 47. An optional `--service` names the service the batches must come from: a batch naming another is `batch_service_unexpected`. A batch with no service name, in its certificate or its `service.name`, is `batch_service_missing`, flag or no flag, as the proxy always writes one. Verify still runs with nothing but the folder (decision 10). No `--instance` flag for now (Q11).
 - Revisit if someone needs to pin the instance as well.
 
+## Hourly certificates carry a Hotline-only purpose (2026-12-02)
+
+From `evidence-ledger/verify-expectations-requirements.md` in the project files, Q12; why: `evidence-ledger/threat-analysis.md`, finding 3.
+
+48. The proxy marks every hourly certificate it makes, self-signed or signed by the file authority, with a certificate policy of Hotline's own, and verify refuses a batch certificate without it as `batch_certificate_policy`. The policy is `2.25.268575753008719489395938004073652210132`, made once from a random UUID (no registration needed), in `vault.BatchSigningPolicy` (Peter, 2026-12-02). It is a policy, not an extended key usage, because Go reads a usage only when each part of its number fits in 64 bits, and a 2.25 number does not. Peter chose it over an IANA private enterprise number (a registration) and over a fixed organisation unit text (which whoever asks for a certificate can usually type in). The batch word stays `hotline.batch.v1` (decision 36), so a folder from before the mark fails on its certificates, not by its word.
+- Revisit if a key source to be supported (cert-manager is not confirmed) cannot issue a certificate with that policy.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.
