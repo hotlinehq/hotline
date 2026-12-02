@@ -251,7 +251,9 @@ func verify(args []string, stdout, stderr io.Writer) int {
 	side := flags.String("side", "", "which body --body is: request or response")
 	require := flags.String("require", "", "facts that must hold, separated by commas: authority, clean-stop, no-drops, all-batched")
 	var roots rootAuthorities
-	flags.Var(&roots, "root-authority", "a file of root authority certificates in PEM to trust, beside the computer's own; may be given again")
+	flags.Var(&roots, "root-authority", "a file of root authority certificates in PEM to trust; may be given again")
+	public := flags.Bool("public-root-authorities", false, "also trust the computer's own public root authorities")
+	service := flags.String("service", "", "the service the batches must name")
 	f := formatFlag(flags)
 	folder := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -274,6 +276,7 @@ func verify(args []string, stdout, stderr io.Writer) int {
 		Folder: folder, Integration: *integration,
 		Body: *body, Span: *span, Side: *side,
 		JSON: *f == "json", RootAuthorities: roots, Require: requiredFacts(*require),
+		PublicRootAuthorities: *public, Service: *service,
 	})
 }
 

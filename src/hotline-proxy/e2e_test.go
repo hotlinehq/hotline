@@ -91,6 +91,9 @@ type program struct {
 	tls bool
 	// pprof turns on telemetry.pprof, the profile pages on the admin port.
 	pprof bool
+	// env is added to the program's environment, such as SSL_CERT_FILE,
+	// which names the roots the computer trusts.
+	env []string
 	// interception, when set, is the certificate authority in the certs section, which
 	// the connect part names, or the transparent listener when redirect is set.
 	interception  *authority
@@ -149,6 +152,27 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 	// Running the program.
 	sc.Step(`^hotline-proxy is run with "([^"]*)"$`, func(args string) error {
 		if err := p.startProcess(strings.Fields(args)...); err != nil {
+			return err
+		}
+		return p.waitForExit(10 * time.Second)
+	})
+	sc.Step(`^hotline-proxy is run with "([^"]*)" while the computer trusts only the root in (\S+)$`, func(args, root string) error {
+		// The folder and the root are the repository's own, from testdata.
+		here, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		p.env = []string{"SSL_CERT_FILE=" + filepath.Join(here, root), "SSL_CERT_DIR=" + filepath.Join(p.dir, "no-roots")}
+		words := strings.Fields(args)
+		for i, word := range words {
+			if strings.HasPrefix(word, "testdata/") {
+				words[i] = filepath.Join(here, word)
+			}
+		}
+		// Each run is read on its own.
+		p.stdout.Reset()
+		p.stderr.Reset()
+		if err := p.startProcess(words...); err != nil {
 			return err
 		}
 		return p.waitForExit(10 * time.Second)
@@ -808,6 +832,9 @@ func (p *program) writeConfig(content string) {
 func (p *program) startProcess(args ...string) error {
 	p.process = exec.CommandContext(context.Background(), p.binary, args...) //nolint:gosec // the program under test
 	p.process.Dir = p.dir
+	if p.env != nil {
+		p.process.Env = append(os.Environ(), p.env...)
+	}
 	p.process.Stdout = &p.stdout
 	if p.terminal != nil {
 		p.process.Stdout = p.terminal.program

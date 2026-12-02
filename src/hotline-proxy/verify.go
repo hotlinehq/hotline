@@ -59,6 +59,13 @@ type VerifyOptions struct {
 	// or clean-stop: one that does not hold is a problem (Peter,
 	// 2026-12-02, Q7).
 	Require []string
+	// Service, when set, is the service the batches must name (Peter,
+	// 2026-12-02, Q11).
+	Service string
+	// PublicRootAuthorities trusts the computer's own public root
+	// authorities beside RootAuthorities, which alone are trusted without
+	// it (Peter, 2026-12-02, Q10).
+	PublicRootAuthorities bool
 }
 
 // Verify checks the records a file exporter wrote, with nothing but the
@@ -326,12 +333,13 @@ func signingOf(batches []*lineBatch) (string, []string) {
 	return "", roots
 }
 
-// trust reads the root authorities the person gave, beside the computer's
-// own.
+// trust reads the root authorities the person gave. Only those are
+// trusted, unless the person also asks for the computer's own public ones:
+// a root the computer trusts is no root the person chose (Peter,
+// 2026-12-02, Q10).
 func (v *verifier) trust() *finding {
-	// Without the computer's own, only the ones given are trusted.
 	roots := x509.NewCertPool()
-	if system, err := x509.SystemCertPool(); err == nil {
+	if system, err := x509.SystemCertPool(); err == nil && v.o.PublicRootAuthorities {
 		roots = system
 	}
 	for _, path := range v.o.RootAuthorities {
@@ -789,6 +797,13 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 		v.problem(finding{Code: "batch_signature_invalid", Message: "the signature of " + name + " does not check out with its key"}, b)
 	case certificate.IsCA:
 		v.problem(finding{Code: "batch_certificate_invalid", Message: "the certificate of " + name + " is a certificate authority, which a batch's own certificate never is"}, b)
+	case service == "" || certificate.Subject.CommonName == "":
+		// The proxy always names its service, so a batch that names none is
+		// not the proxy's (Peter, 2026-12-02, Q11).
+		v.problem(finding{Code: "batch_service_missing", Message: name + " names no service, in its certificate or its service.name"}, b)
+	case v.o.Service != "" && service != v.o.Service:
+		v.problem(finding{Code: "batch_service_unexpected",
+			Message: fmt.Sprintf("%s names the service %s, and verify was told to expect %s", name, safe(service), safe(v.o.Service))}, b)
 	case certificate.Subject.CommonName != service:
 		v.problem(finding{Code: "batch_certificate_invalid",
 			Message: fmt.Sprintf("the certificate of %s names the service %s, and the batch record %s", name, safe(certificate.Subject.CommonName), safe(service))}, b)
