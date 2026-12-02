@@ -3,7 +3,13 @@ package proxy
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,6 +72,11 @@ type chain struct {
 	// integration (Peter, 2026-11-17, from the decomplect review).
 	config string
 	open   *openBatch
+	// kept are the fingerprints of the vendor certificates a batch record
+	// of this chain kept, since the key keptUnder: each is kept again after
+	// a new hourly key (Peter, 2026-12-02, Q13).
+	kept      map[string]bool
+	keptUnder string
 }
 
 // openBatch is a batch still taking records, all of calls that started
@@ -76,6 +87,37 @@ type openBatch struct {
 	// maxRecords is that config's ledger.maxRecords.
 	maxRecords int
 	leaves     [][sha256.Size]byte
+	// vendor are the certificates the batch's records name, by fingerprint.
+	vendor map[string][][]byte
+}
+
+// vendorCertificatePrefix starts the name of each batch record attribute
+// that keeps a vendor's certificates; the fingerprint follows it.
+const vendorCertificatePrefix = "hotline.batch.vendor_certificates."
+
+// vendorCertificate is the certificate a vendor showed, with the ones above
+// it as the vendor sent them, and its fingerprint: SHA-256, hexadecimal in
+// capitals, as OpenTelemetry writes tls.server.hash.sha256.
+type vendorCertificate struct {
+	fingerprint string
+	chain       [][]byte
+}
+
+// vendorCertificateOf is the certificate a secure connection's vendor
+// showed, its own first. A client's handshake always has one.
+func vendorCertificateOf(state tls.ConnectionState) *vendorCertificate {
+	chain := make([][]byte, len(state.PeerCertificates))
+	for i, certificate := range state.PeerCertificates {
+		chain[i] = certificate.Raw
+	}
+	return &vendorCertificate{fingerprint: fingerprintOf(chain[0]), chain: chain}
+}
+
+// fingerprintOf is a certificate's fingerprint: the SHA-256 of its bytes,
+// hexadecimal in capitals.
+func fingerprintOf(der []byte) string {
+	sum := sha256.Sum256(der)
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
 
 func newBook(clock Clock, exporters *export.Exporters, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *book {
@@ -148,6 +190,12 @@ func (b *book) record(ctx context.Context, f finished) string {
 	call.Ledger = export.LedgerEntry{Batch: open.id, Index: len(open.leaves), Hash: hash}
 	b.exporters.Call(ctx, call)
 	open.leaves = append(open.leaves, sum)
+	if f.vendor != nil {
+		if open.vendor == nil {
+			open.vendor = map[string][][]byte{}
+		}
+		open.vendor[f.vendor.fingerprint] = f.vendor.chain
+	}
 	if len(open.leaves) >= open.maxRecords {
 		b.close(ch, false)
 	}
@@ -215,6 +263,19 @@ func (b *book) close(ch *chain, last bool) {
 	}
 	root := ledger.Text(ledger.Root(open.leaves))
 	now := wholeMicros(b.clock.Now())
+	// The signer is asked for once, so every exporter's batch record is
+	// signed with the same key.
+	signing := b.config().Ledger.Signing
+	signer := b.vault.Signer(hourlyKeys(signing), now)
+	if signer.Certificate != b.certificate {
+		b.certificate = signer.Certificate
+		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
+			// It still signs, as Envoy and HAProxy keep an expired
+			// certificate; verify refuses these batches (Peter, 2026-11-26).
+			b.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
+				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
+		}
+	}
 	attrs := []attribute.KeyValue{
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
 		attribute.String("hotline.batch.id", open.id),
@@ -233,23 +294,34 @@ func (b *book) close(ch *chain, last bool) {
 	if last {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
+	attrs = ch.keepVendorCertificates(attrs, open.vendor, signer.Certificate)
 	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
-	// The signer is asked for once, so every exporter's batch record is
-	// signed with the same key.
-	signing := b.config().Ledger.Signing
-	signer := b.vault.Signer(hourlyKeys(signing), now)
-	if signer.Certificate != b.certificate {
-		b.certificate = signer.Certificate
-		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
-			// It still signs, as Envoy and HAProxy keep an expired
-			// certificate; verify refuses these batches (Peter, 2026-11-26).
-			b.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
-				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
-		}
-	}
 	b.exporters.Batch(batch, signer)
 	ch.previous = root
 	ch.sequence++
+}
+
+// keepVendorCertificates adds to a batch record the vendor certificates its
+// records name that no batch record of the chain kept since the key
+// certificate, its own key's: the first batch with a record naming one keeps
+// it, and the first after each new hourly key keeps it again, so it is still
+// found after older files are removed (Peter, 2026-12-02, Q13).
+func (ch *chain) keepVendorCertificates(attrs []attribute.KeyValue, vendor map[string][][]byte, certificate string) []attribute.KeyValue {
+	if ch.keptUnder != certificate {
+		ch.kept, ch.keptUnder = map[string]bool{}, certificate
+	}
+	for _, fingerprint := range slices.Sorted(maps.Keys(vendor)) {
+		if ch.kept[fingerprint] {
+			continue
+		}
+		ch.kept[fingerprint] = true
+		chain := make([]string, len(vendor[fingerprint]))
+		for i, der := range vendor[fingerprint] {
+			chain[i] = base64.StdEncoding.EncodeToString(der)
+		}
+		attrs = append(attrs, attribute.StringSlice(vendorCertificatePrefix+fingerprint, chain))
+	}
+	return attrs
 }
 
 // hourlyKeys is how the vault makes keys under the config's signing

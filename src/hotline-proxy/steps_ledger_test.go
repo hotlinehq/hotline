@@ -326,10 +326,10 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		// Hashes and ids are random-looking hex, which can hold any short
-		// text by chance, so they are left out of the search.
+		// Hashes, fingerprints and ids are random-looking hex, which can
+		// hold any short text by chance, so they are left out of the search.
 		for name, value := range record {
-			if !strings.HasSuffix(name, "hash") && name != "hotline.batch.id" && strings.Contains(fmt.Sprint(value), secret) {
+			if !strings.HasSuffix(name, "hash") && name != "tls.server.hash.sha256" && name != "hotline.batch.id" && strings.Contains(fmt.Sprint(value), secret) {
 				return failf("the record holds %s in %s: %v", secret, name, record)
 			}
 		}
@@ -1082,11 +1082,12 @@ func (sut *ledgerSUT) bodyHashIs(side string, body []byte) error {
 }
 
 // ledgerField says whether a record attribute is the ledger's own: its
-// hashes and its place in a batch, which every record has.
+// hashes, its place in a batch, which every record has, and the vendor
+// certificate's fingerprint, which every record of a secure call has.
 func ledgerField(name string) bool {
 	switch name {
 	case "hotline.record.hash", "hotline.trace.hash", "hotline.batch.id", "hotline.batch.index",
-		"hotline.request.body.hash", "hotline.response.body.hash":
+		"hotline.request.body.hash", "hotline.response.body.hash", "tls.server.hash.sha256":
 		return true
 	}
 	return false

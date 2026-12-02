@@ -65,7 +65,7 @@ func (c *call) finish() {
 
 // recordRoom is the room made for a full record's attributes: the call's own,
 // what the spec check found, and the ledger's hashes and place.
-const recordRoom = 44
+const recordRoom = 45
 
 // failure is what went wrong with a call, if anything: the RFC 9209 error
 // name, and the step it went wrong in.
@@ -112,6 +112,11 @@ func (c *call) record(end time.Time) finished {
 		// The IP the proxy connected to, after DNS and any try at a
 		// second address. Every record has it, minimal ones too.
 		attrs = append(attrs, semconv.NetworkPeerAddress(c.peer))
+	}
+	if c.vendor != nil {
+		// Every record names the certificate the vendor showed, minimal
+		// ones and failed calls too (Peter, 2026-12-02, Q13).
+		attrs = append(attrs, semconv.TLSServerHashSha256(c.vendor.fingerprint))
 	}
 	opened := c.opened()
 	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(opened, end)))
@@ -160,7 +165,7 @@ func (c *call) record(end time.Time) finished {
 		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(c.h.hashes.Content(content))))
 		content = c.withBodies(content, request)
 	}
-	return finished{cfg: c.cfg, chain: c.integration.Name, sc: c.trace, at: c.start, attrs: attrs, spans: spans, content: content}
+	return finished{cfg: c.cfg, chain: c.integration.Name, sc: c.trace, at: c.start, attrs: attrs, spans: spans, content: content, vendor: c.vendor}
 }
 
 // probeTarget is the call's vendor endpoint, as a probe of it needs it.
@@ -444,6 +449,9 @@ type finished struct {
 	// content, under content: full, is what file exporters get besides the
 	// record.
 	content []attribute.KeyValue
+	// vendor is the certificate the vendor showed, which the record names
+	// and the batch record keeps; nil when the call was not secure.
+	vendor *vendorCertificate
 }
 
 // recordLater is the one way every call is recorded: in the background,

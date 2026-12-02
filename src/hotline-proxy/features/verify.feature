@@ -906,3 +906,37 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls --root-authority root.pem --format json
       Then it exits with 1
       And the problems hold one with code batch_certificate_policy
+
+  Rule: Verify checks the vendor certificates a batch record keeps
+
+    Verify does not judge whether a vendor's certificate is trusted or
+    valid: the proxy did when it connected (Peter, 2026-12-02, Q13).
+
+    Scenario Outline: A vendor certificate that is not the one its fingerprint names is a problem
+      Given the folder calls from a stopped proxy
+      When the first batch record's vendor certificate is <changed>, and the batch record signed again
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code vendor_certificate_mismatch
+
+      Examples:
+        | changed                 |
+        | swapped for another     |
+        | an empty list           |
+        | text that is not base64 |
+
+    Scenario: A record whose vendor certificate no batch record of its run keeps gets a note
+      Older files may have been removed, so it is a note, not a problem.
+      Given the folder calls from a stopped proxy
+      When the first batch record's vendor certificates are taken out, and the batch record signed again
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 0
+      And the run or batch has the note vendor_certificate_not_found
+
+    Scenario: A batch record whose signature fails keeps no vendor certificate
+      Given the folder calls from a stopped proxy
+      When the first batch record's vendor certificates are kept, but its signature no longer checks out
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_signature_invalid
+      And the run or batch has the note vendor_certificate_not_found
