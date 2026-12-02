@@ -451,13 +451,13 @@ type drops struct {
 	warned time.Time
 }
 
-// due says a warning about the drops is due: at most once a minute, and
-// always on the last send.
-func (d *drops) due(last bool) bool {
-	if d.count == 0 || !last && time.Since(d.warned) < time.Minute {
+// due says a warning about the drops is due at now: at most once a
+// minute, and always on the last send.
+func (d *drops) due(last bool, now time.Time) bool {
+	if d.count == 0 || !last && now.Sub(d.warned) < time.Minute {
 		return false
 	}
-	d.warned = time.Now()
+	d.warned = now
 	return true
 }
 
@@ -466,7 +466,8 @@ func (d *drops) due(last bool) bool {
 func (q *Queue) warnDropped(last bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.crowded.due(last) {
+	now := time.Now()
+	if q.crowded.due(last, now) {
 		full := "export queue full"
 		if q.disk != nil {
 			full = "export queue and its disk queue full"
@@ -475,9 +476,9 @@ func (q *Queue) warnDropped(last bool) {
 		q.crowded.count, q.crowded.groups = 0, 0
 	}
 	if q.disk != nil {
-		q.disk.warn(last)
+		q.disk.warn(last, now)
 	}
-	if q.failed.due(last) {
+	if q.failed.due(last, now) {
 		q.logger.Warn("export failed, dropped the "+q.signalName+" it held", "endpoint", q.endpoint, "dropped", q.failed.count, "error", q.lastErr.Error())
 		q.failed.count = 0
 	}

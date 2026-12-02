@@ -249,14 +249,14 @@ func (o *diskQueue) countUnreadable(n int) {
 // warn writes how often the disk started being used, as the memory queue
 // was full, and how many items on disk could not be read: each at most
 // once a minute, and always on the last send.
-func (o *diskQueue) warn(last bool) {
+func (o *diskQueue) warn(last bool, now time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.started.due(last) {
+	if o.started.due(last, now) {
 		o.logger.Warn("the export queue was full, new items go to the disk queue until it is empty", "endpoint", o.name, "folder", o.files.Path(), "times", o.started.count)
 		o.started.count = 0
 	}
-	if o.unreadable.due(last) {
+	if o.unreadable.due(last, now) {
 		o.logger.Warn("the disk queue held items that could not be read, they were skipped", "endpoint", o.name, "folder", o.files.Path(), "dropped", o.unreadable.count)
 		o.unreadable.count = 0
 	}
@@ -275,6 +275,6 @@ func (o *diskQueue) close(front [][]byte, queued []time.Time) error {
 		batch[i] = queuefiles.Item{Kind: o.kind, Parts: [][]byte{item}, Queued: queued[i]}
 	}
 	err := o.files.WriteFront(batch)
-	o.warn(true)
+	o.warn(true, time.Now())
 	return errors.Join(err, o.files.Close())
 }
