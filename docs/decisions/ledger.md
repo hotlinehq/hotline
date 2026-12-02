@@ -51,7 +51,7 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 28. With `ledger.signing.cert`, the certificate authority the config names in `certs` signs each hourly key's certificate; the proxy still makes the keys in memory (Q4). Any authorities above it are accepted, with no path length limit. The hourly certificate is marked "not an authority". A new authority at a reload makes a new hourly key at once; a refused one keeps the old.
 29. An authority that expires while the proxy runs still signs; the proxy warns on each hourly key made under it and reports its expiry in `hotline.certificate.not_after` with use `ledger.signing`, and `verify` refuses those batches (`batch_outside_authority`) (Q7).
 30. The proxy's own keys are Ed25519 by default; `ledger.signing.hourlyKeyType` can choose ML-DSA-44, ML-DSA-65 or ML-DSA-87 (Q8). `verify` checks Ed25519, ECDSA, RSA and ML-DSA, named in front of each signature (`ed25519:`, `ecdsa-sha256:`, `rsa-pss-sha256:`, `rsa-pkcs1-sha256:`, `ml-dsa-44:` and so on) (Q6).
-31. `verify` trusts the computer's public root authorities and the ones given with `--root-authority` (Q5). It reports no levels: each run and the summary say `batch_signing`, `self_signed`, `root_authority` or `both`, with the `root_authorities` its batches lead to (Q10, which replaced Q2 and dropped the policy numbers of Q9). The target is a dispute with a vendor; the qualified time-stamp it needs is a control plane topic.
+31. `verify` trusts the computer's public root authorities and the ones given with `--root-authority` (Q5). It reports no levels: each run and the summary say `batch_signing`, `self_signed`, `root_authority` or `both`, with the `root_authorities` its batches lead to (Q10, which replaced Q2 and dropped the policy numbers of Q9). The target is a dispute with a vendor; the qualified time-stamp it needs is a control plane topic. *Changed in part by 43: verify now names facts, and `--require` makes them a must; still no levels.*
 
 - Revisit if users can only get plain certificates (for example from cert-manager), not an authority certificate (Q4).
 - Revisit if ML-DSA certificates turn out not to verify with the standard library (Q6).
@@ -89,6 +89,15 @@ From `evidence-ledger/verify-strict-reading-requirements.md` in the project file
 41. Nothing to check is exit 2: `folder_empty` (no records and no batch records) and `integration_not_found` (Q5). A folder whose every line was refused is not empty: its lines are the problems, exit 1.
 - Revisit if scripts need exit 2 to mean only "broken files, try again later". Then an empty folder moves to exit 1.
 42. Verify's work follows what the folder holds, never a number a line claims, and there are no fixed limits: a count below zero or not whole is `batch_count_invalid`; missing records are given as ranges; a gap in a chain is one `batch_missing` with the first and last batch; after 100 problems of one code the rest are counted in `problems_not_listed` (Q6).
+
+## Verify names what it established (2026-12-02)
+
+From `evidence-ledger/verify-facts-requirements.md` in the project files, Q7 to Q9; why: `evidence-ledger/threat-analysis.md`, findings 1, 5, 6, 9 and 10.
+
+43. Named facts per run, and `--require` lists the ones that must hold; still no verdict levels (decision 31). A required fact that does not hold is a problem with the code of its note, exit 1. Without the flag the exit codes stay, but the closing line never says "everything checks out" while a fact does not hold. A later part adds a fact with a new name; no name changes meaning (Q7).
+- Revisit if one fixed rule for every user is wanted, and renaming the verdict when the witness arrives is accepted.
+44. Records with no batch record are kept apart and are never proof: still the note `records_unbatched`, counted in the summary's `records_unbatched` and left out of `records`; `--body` against one is `body_record_unbatched` (Q8).
+45. Four facts, each named on its own, and no `all`: `authority`, `clean-stop`, `no-drops`, `all-batched`. A name verify does not know is `fact_unknown`, exit 2. A body cut short stays the note `body_not_checked` and cannot be required (Q9).
 
 ## Tripwires (2026-11-25)
 

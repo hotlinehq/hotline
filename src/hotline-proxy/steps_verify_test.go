@@ -338,6 +338,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	var changedSpan string
 	signingSteps(sc, sut, &result)
 	strictVerifySteps(sc, sut, &result)
+	verifyFactsSteps(sc, sut, &result)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
@@ -441,7 +442,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if gz < 2 {
 			return failf("the folder has %d compressed files", gz)
 		}
-		return result.prints("checkout's 50 records", "everything checks out")
+		return result.prints("checkout's 50 records", "no problems found")
 	})
 	sc.Step(`^it prints 2 runs, each with its own instance, from sequence 0, ending with a clean stop$`, func() error {
 		lines := result.lines("instance ")
@@ -1046,6 +1047,8 @@ func (sut *ledgerSUT) verifyOptions(command string) (proxy.VerifyOptions, error)
 			}
 		case "--side":
 			o.Side, i = next, i+1
+		case "--require":
+			o.Require, i = strings.Split(next, ","), i+1
 		case "--root-authority":
 			o.RootAuthorities, i = append(o.RootAuthorities, filepath.Join(sut.proxy.dir, next)), i+1
 		}

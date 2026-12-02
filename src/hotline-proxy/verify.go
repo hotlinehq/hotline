@@ -55,6 +55,10 @@ type VerifyOptions struct {
 	// RootAuthorities are files of root authority certificates, in PEM,
 	// trusted beside the computer's own (Peter, 2026-11-26).
 	RootAuthorities []string
+	// Require names facts that must hold for each run, such as authority
+	// or clean-stop: one that does not hold is a problem (Peter,
+	// 2026-12-02, Q7).
+	Require []string
 }
 
 // Verify checks the records a file exporter wrote, with nothing but the
@@ -64,9 +68,12 @@ type VerifyOptions struct {
 // problem, 2 when it could not read its input.
 func Verify(out io.Writer, o VerifyOptions) int {
 	v := &verifier{o: o, listed: map[string]int{}, notListed: map[string]int{}}
-	// A stop is input verify cannot open, or nothing to check: verify
-	// reports it with exit code 2.
-	stop := v.trust()
+	// A stop is input verify cannot open, a fact it does not know, or
+	// nothing to check: verify reports it with exit code 2.
+	stop := v.knowsRequiredFacts()
+	if stop == nil {
+		stop = v.trust()
+	}
 	if stop == nil {
 		stop = v.read()
 	}
@@ -75,6 +82,7 @@ func Verify(out io.Writer, o VerifyOptions) int {
 	}
 	if stop == nil {
 		v.check()
+		v.requireFacts()
 	}
 	code := verifyOK
 	switch {
@@ -110,6 +118,8 @@ type verifier struct {
 	// listed counts the problems of each code the report lists, and
 	// notListed those found past listedPerCode.
 	listed, notListed map[string]int
+	// unbatched counts the records whose batch has no batch record.
+	unbatched int
 	// recordsAndBatchesRead counts the record and batch record lines read,
 	// of any integration.
 	recordsAndBatchesRead int
@@ -184,6 +194,9 @@ type lineRecord struct {
 	batchID         string
 	index           int64
 	hash            string
+	// unbatched says the folder holds no batch record for the record's
+	// batch: it is never proof (Peter, 2026-12-02, Q8).
+	unbatched bool
 }
 
 func (r *lineRecord) text(name string) string {
@@ -203,6 +216,8 @@ type lineBatch struct {
 	// signing is how the batch was signed, selfSigned or rootAuthority, and
 	// root names the root authority its authorities lead to.
 	signing, root string
+	// dropped says the exporter dropped records of the batch.
+	dropped bool
 }
 
 func (b *lineBatch) text(name string) string {
@@ -236,8 +251,46 @@ type verifiedRun struct {
 	// RootAuthorities names the roots they lead to (Peter, 2026-11-26).
 	BatchSigning    string   `json:"batch_signing"`
 	RootAuthorities []string `json:"root_authorities"`
-	Notes           []string `json:"notes"`
-	batches         []*lineBatch
+	// Facts says whether each of the run's facts holds: authority,
+	// clean-stop and no-drops (Peter, 2026-12-02, Q7 and Q9).
+	Facts   map[string]bool `json:"facts"`
+	Notes   []string        `json:"notes"`
+	batches []*lineBatch
+}
+
+// The facts verify names. Each holds or not, and the note that says it
+// does not hold is the problem when the fact is required. No name ever
+// changes its meaning; a later part adds a fact with a new name (Peter,
+// 2026-12-02, Q7 and Q9).
+const (
+	// factAuthority holds when every batch of a run is signed under an
+	// authority that leads to a trusted root.
+	factAuthority = "authority"
+	// factCleanStop holds when a run ends with its last batch.
+	factCleanStop = "clean-stop"
+	// factNoDrops holds when the exporter dropped no record of a run.
+	factNoDrops = "no-drops"
+	// factAllBatched holds when the folder holds no record without a
+	// batch record. It is the folder's, not a run's.
+	factAllBatched = "all-batched"
+)
+
+// knownFacts are the facts verify names, in the order it lists them.
+func knownFacts() []string {
+	return []string{factAuthority, factCleanStop, factNoDrops, factAllBatched}
+}
+
+// factNote is the code of the note that says a fact does not hold.
+func factNote(fact string) string {
+	switch fact {
+	case factAuthority:
+		return "key_self_certified"
+	case factCleanStop:
+		return "no_last_batch"
+	case factNoDrops:
+		return "records_dropped"
+	}
+	return "records_unbatched"
 }
 
 // How a batch was signed, as the report says it.
@@ -435,6 +488,8 @@ func (v *verifier) check() {
 		}
 		kept = append(kept, r)
 		if b == nil {
+			r.unbatched = true
+			v.unbatched++
 			unbatched[r.batchID] = append(unbatched[r.batchID], r)
 			continue
 		}
@@ -625,6 +680,7 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		return
 	}
 	if dropped, _ := b.number("hotline.batch.dropped_count"); dropped > 0 {
+		b.dropped = true
 		v.problem(finding{Code: "batch_unprovable", Message: fmt.Sprintf("%s cannot be proven from this copy: %s records were dropped by this exporter", name, thousands(dropped))}, b)
 		return
 	}
@@ -664,6 +720,7 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		return
 	}
 	if len(droppedAt) > 0 {
+		b.dropped = true
 		slices.Sort(droppedAt)
 		v.notes = append(v.notes, v.about(finding{Code: "records_dropped", Indexes: droppedAt,
 			Message: fmt.Sprintf("%s rebuilds from %d records and %d dropped hash, at index %s, dropped by its exporter", name, count-int64(len(droppedAt)), len(droppedAt), joinInts(droppedAt))}, b))
@@ -896,6 +953,11 @@ func (v *verifier) checkChains() {
 			v.notes = append(v.notes, v.about(finding{Code: "no_last_batch", Message: "the run has no last batch: it crashed, or its end is missing"}, last))
 		}
 		run.BatchSigning, run.RootAuthorities = signingOf(run.batches)
+		run.Facts = map[string]bool{
+			factAuthority: run.BatchSigning == rootAuthority,
+			factCleanStop: run.CleanStop,
+			factNoDrops:   !slices.ContainsFunc(run.batches, func(b *lineBatch) bool { return b.dropped }),
+		}
 		// A self-signed key is vouched for by nothing outside the folder.
 		if run.BatchSigning == selfSigned || run.BatchSigning == bothSignings {
 			run.Notes = append(run.Notes, "key_self_certified")
@@ -915,6 +977,11 @@ func (v *verifier) checkBody() {
 		return
 	}
 	for _, r := range v.records {
+		if r.spanID == v.o.Span && r.unbatched {
+			v.add(finding{Code: "body_record_unbatched", SpanID: r.spanID, File: r.file, Line: r.line,
+				Message: "the record with span id " + safe(r.spanID) + " has no batch record, so a body is not checked against it"})
+			return
+		}
 		if r.spanID == v.o.Span {
 			matches := bodyHashOf(v.o.Side, r.traceID, r.spanID, data) == r.text("hotline."+v.o.Side+".body.hash")
 			v.body = &bodyResult{SpanID: r.spanID, Side: v.o.Side, Matches: matches}
@@ -969,14 +1036,68 @@ func (v *verifier) printText(out io.Writer) {
 		w.printf("problem: %d more problems with code %s were found and are not listed", more.Count, more.Code)
 	}
 	verdict := "everything checks out"
-	switch n := v.problemCount(); n {
-	case 0:
-	case 1:
+	switch n := v.problemCount(); {
+	case n == 1:
 		verdict = "1 problem found"
-	default:
+	case n > 1:
 		verdict = fmt.Sprintf("%d problems found", n)
+	case len(v.factsNotHolding()) == 1:
+		verdict = "no problems found, but " + v.factsNotHolding()[0] + " does not hold"
+	case len(v.factsNotHolding()) > 1:
+		missing := v.factsNotHolding()
+		verdict = "no problems found, but " + strings.Join(missing[:len(missing)-1], ", ") + " and " + missing[len(missing)-1] + " do not hold"
 	}
-	w.printf("%d records, %d batches, %d runs: %s", len(v.records), len(v.batches), len(v.runs), verdict)
+	w.printf("%d records, %d batches, %d runs: %s", v.batchedRecords(), len(v.batches), len(v.runs), verdict)
+	if v.unbatched > 0 {
+		w.printf("%d records have no batch record, and are not proof", v.unbatched)
+	}
+}
+
+// batchedRecords counts the records whose batch has a batch record.
+func (v *verifier) batchedRecords() int { return len(v.records) - v.unbatched }
+
+// factsNotHolding are the facts that do not hold for a run or for the
+// folder, in the order verify lists them.
+func (v *verifier) factsNotHolding() []string {
+	var missing []string
+	for _, fact := range knownFacts() {
+		holds := fact != factAllBatched || v.unbatched == 0
+		for _, run := range v.runs {
+			if fact != factAllBatched && !run.Facts[fact] {
+				holds = false
+			}
+		}
+		if !holds {
+			missing = append(missing, fact)
+		}
+	}
+	return missing
+}
+
+// knowsRequiredFacts refuses a fact name verify does not know, so a typing
+// mistake never requires nothing (Peter, 2026-12-02, Q9).
+func (v *verifier) knowsRequiredFacts() *finding {
+	for _, name := range v.o.Require {
+		if !slices.Contains(knownFacts(), name) {
+			return &finding{Code: "fact_unknown", Message: safe(name) + " is not a fact verify knows: " + strings.Join(knownFacts(), ", ")}
+		}
+	}
+	return nil
+}
+
+// requireFacts turns the note of each required fact that does not hold
+// into a problem with the note's code.
+func (v *verifier) requireFacts() {
+	notes := v.notes[:0:0]
+	for _, n := range v.notes {
+		required := slices.ContainsFunc(v.o.Require, func(fact string) bool { return factNote(fact) == n.Code })
+		if required {
+			v.add(n)
+			continue
+		}
+		notes = append(notes, n)
+	}
+	v.notes = notes
 }
 
 // notListed is how many problems of one code were found past the ones
@@ -1019,6 +1140,7 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 		OK      bool   `json:"ok"`
 		Summary struct {
 			Records         int      `json:"records"`
+			Unbatched       int      `json:"records_unbatched"`
 			Batches         int      `json:"batches"`
 			Runs            int      `json:"runs"`
 			Problems        int      `json:"problems"`
@@ -1026,6 +1148,8 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 			BodiesCutOff    int      `json:"kept_bodies_cut_short"`
 			BatchSigning    string   `json:"batch_signing"`
 			RootAuthorities []string `json:"root_authorities"`
+			// Facts holds the folder's own fact: all-batched.
+			Facts map[string]bool `json:"facts"`
 		} `json:"summary"`
 		Runs              []*verifiedRun `json:"runs"`
 		Problems          []finding      `json:"problems"`
@@ -1033,7 +1157,9 @@ func (v *verifier) printJSON(out io.Writer, code int) {
 		Notes             []finding      `json:"notes"`
 		Body              *bodyResult    `json:"body,omitempty"`
 	}{Format: "hotline.verify.v1", OK: code == verifyOK, Runs: runs, Problems: problems, ProblemsNotListed: v.problemsNotListed(), Notes: notes, Body: v.body}
-	report.Summary.Records, report.Summary.Batches, report.Summary.Runs = len(v.records), len(v.batches), len(v.runs)
+	report.Summary.Records, report.Summary.Batches, report.Summary.Runs = v.batchedRecords(), len(v.batches), len(v.runs)
+	report.Summary.Unbatched = v.unbatched
+	report.Summary.Facts = map[string]bool{factAllBatched: v.unbatched == 0}
 	report.Summary.Problems = v.problemCount()
 	report.Summary.KeptBodies, report.Summary.BodiesCutOff = v.matched, v.cut
 	report.Summary.BatchSigning, report.Summary.RootAuthorities = signingOf(v.batches)
