@@ -2,11 +2,12 @@ package proxy_test
 
 import (
 	"crypto/tls"
-	proxy "hotline-proxy"
 	"net"
 	"net/http/httptest"
-	"strings"
 	"time"
+
+	proxy "hotline-proxy"
+	"hotline-proxy/internal/config"
 )
 
 // vendorsSUT is the world outside the proxy: the fake vendors, the fake
@@ -53,8 +54,9 @@ func (sut *vendorsSUT) Close() {
 
 // vendor returns the fake vendor for host, starting it on first use.
 func (sut *vendorsSUT) vendor(host string) *vendor {
-	// A name with a final dot is the same name, as in DNS.
-	host = strings.TrimSuffix(host, ".")
+	// A name in other case, or with a final dot, is the same name, as in
+	// DNS.
+	host = config.SiteName(host)
 	if v, ok := sut.vendors[host]; ok {
 		return v
 	}

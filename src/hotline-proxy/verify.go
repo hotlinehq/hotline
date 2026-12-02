@@ -360,6 +360,7 @@ func (v *verifier) check() {
 	}
 	unbatched := map[string][]*lineRecord{}
 	repeated := map[*lineBatch][]int64{}
+	broken := map[*lineRecord]bool{}
 	kept := v.records[:0:0]
 	for _, r := range v.records {
 		b := byID[r.batchID]
@@ -368,13 +369,23 @@ func (v *verifier) check() {
 			continue
 		}
 		kept = append(kept, r)
-		v.checkRecord(r, b)
+		if !v.checkRecord(r, b) {
+			broken[r] = true
+		}
 		if b == nil {
 			unbatched[r.batchID] = append(unbatched[r.batchID], r)
 			continue
 		}
-		if _, taken := b.records[r.index]; taken {
-			v.problem(finding{Code: "record_extra", SpanID: r.spanID, File: r.file, Line: r.line,
+		// Of two records at one index, the one whose own hash checks out
+		// is the batch's, and the other is extra, whichever line comes
+		// first: a changed index must not make the record it copies look
+		// extra.
+		extra := r
+		if taken := b.records[r.index]; taken != nil {
+			if broken[taken] && !broken[r] {
+				extra, b.records[r.index] = taken, r
+			}
+			v.problem(finding{Code: "record_extra", SpanID: extra.spanID, File: extra.file, Line: extra.line,
 				Message: "batch " + b.sequenceText() + " holds a record it does not count"}, b)
 			continue
 		}
@@ -399,7 +410,9 @@ func (v *verifier) check() {
 	}
 }
 
-func (v *verifier) checkRecord(r *lineRecord, b *lineBatch) {
+// checkRecord checks a record's own hashes, and says whether its record
+// hash checks out.
+func (v *verifier) checkRecord(r *lineRecord, b *lineBatch) bool {
 	var attrs, content []attribute.KeyValue
 	for name, value := range r.attrs {
 		switch {
@@ -419,7 +432,7 @@ func (v *verifier) checkRecord(r *lineRecord, b *lineBatch) {
 	if ledger.Text(ledger.RecordHash(recordOf(r.read, attrs))) != r.hash {
 		at.Code, at.Message = "record_hash_mismatch", "the record with span id "+safe(r.spanID)+" does not match its hotline.record.hash"
 		v.problems = append(v.problems, at)
-		return
+		return false
 	}
 	if want := r.text("hotline.trace.hash"); want != "" && !traceMatches(r.traceID, r.read.Spans, want) {
 		at.Code, at.Message = "trace_hash_mismatch", "the trace of the record with span id "+safe(r.spanID)+" does not match its hotline.trace.hash"
@@ -432,6 +445,7 @@ func (v *verifier) checkRecord(r *lineRecord, b *lineBatch) {
 	for _, body := range savedBodies() {
 		v.checkKeptBody(r, body, at)
 	}
+	return true
 }
 
 // savedBody is a body content: full can save in a line, by its side, and
@@ -513,7 +527,12 @@ func (v *verifier) about(f finding, b *lineBatch) finding {
 
 func (v *verifier) checkBatch(b *lineBatch) {
 	name := "batch " + b.sequenceText()
-	v.checkCertificate(b, name)
+	if !v.checkCertificate(b, name) {
+		// A batch record whose signature fails cannot be trusted for its
+		// count or its root, so its records are not judged against them:
+		// the batch record is the one changed.
+		return
+	}
 	count, _ := b.number("hotline.batch.records")
 	if dropped, _ := b.number("hotline.batch.dropped_count"); dropped > 0 {
 		v.problem(finding{Code: "batch_unprovable", Message: fmt.Sprintf("%s cannot be proven from this copy: %s records were dropped by this exporter", name, thousands(dropped))}, b)
@@ -535,15 +554,15 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		n, _ := entry["index"].(json.Number)
 		index, err := n.Int64()
 		hash, _ := entry["hash"].(string)
+		// An entry that names no place in the batch is left out.
+		inBatch := err == nil && index >= 0 && index < count
 		switch {
-		case err != nil || index < 0 || index >= count:
-			// An entry that names no place in the batch is left out.
-		case have[index]:
+		case inBatch && have[index]:
 			// The exporter dropped the record, so its copy cannot hold it:
 			// the batch record is another copy's.
 			v.problem(finding{Code: "batch_record_foreign", Index: &index,
 				Message: fmt.Sprintf("the batch record of %s lists index %d, which this copy holds", name, index)}, b)
-		default:
+		case inBatch:
 			leaves[index], have[index] = parseHash(hash), true
 			droppedAt = append(droppedAt, index)
 		}
@@ -575,8 +594,10 @@ func (v *verifier) checkBatch(b *lineBatch) {
 // does, and that the batch was closed within the key's hour (Peter,
 // 2026-11-26). A certificate signed by its own key is self-signed; any
 // other must lead, through the batch's authorities, to a trusted root
-// authority (Peter, 2026-11-26).
-func (v *verifier) checkCertificate(b *lineBatch, name string) {
+// authority (Peter, 2026-11-26). It says whether the signature checks
+// out: when it does not, the batch record's count and root are not to be
+// trusted.
+func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 	signed, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)))
 	certificate := signed.Certificate
 	service, _ := b.read.Resource["service.name"].(string)
@@ -601,6 +622,7 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) {
 	default:
 		v.checkAuthorities(b, name, signed)
 	}
+	return err == nil
 }
 
 // checkAuthorities checks that each certificate of a batch is signed by
@@ -718,10 +740,15 @@ func (v *verifier) checkChains() {
 		for _, b := range run.batches {
 			seq, _ := b.number("hotline.batch.sequence")
 			run.Records += len(b.records)
-			for ; expect < seq; expect++ {
-				missing := expect
-				v.problems = append(v.problems, v.about(finding{Code: "batch_missing", Batch: &missing,
-					Message: fmt.Sprintf("the run's chain is broken: batch %d is missing", missing)}, b))
+			if expect < seq {
+				// One problem names the whole gap: a sequence number that
+				// was changed to a huge one must not make a problem for each
+				// batch in between.
+				missing, message := expect, fmt.Sprintf("the run's chain is broken: batch %d is missing", expect)
+				if seq-expect > 1 {
+					message = fmt.Sprintf("the run's chain is broken: batches %d to %d are missing", expect, seq-1)
+				}
+				v.problems = append(v.problems, v.about(finding{Code: "batch_missing", Batch: &missing, Message: message}, b))
 				before = nil
 			}
 			switch {

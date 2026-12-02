@@ -378,15 +378,23 @@ func (l *loader) transparent(label string, f transparentFile, listenerCert strin
 		Integration: f.Integration,
 		Authority:   l.use(label, f.Cert, listenerCert, true, certs),
 		Passthrough: l.passthrough(label, f.Passthrough),
+		ECHRelay:    l.echRelay(label, f.ECH.Relay),
 	}
-	for _, name := range f.ECH.Relay {
+	return i
+}
+
+// echRelay reads the ECH outer names a transparent ingress relays
+// untouched, each a host name.
+func (l *loader) echRelay(label string, names []string) []string {
+	var relay []string
+	for _, name := range names {
 		if validPattern(name, false) {
-			i.ECHRelay = append(i.ECHRelay, strings.ToLower(name))
+			relay = append(relay, SiteName(name))
 		} else {
 			l.problem("%s: ech.relay %q must be a host name", label, name)
 		}
 	}
-	return i
+	return relay
 }
 
 // capture reads a capture part: the ports read as calls, 80 and 443 when

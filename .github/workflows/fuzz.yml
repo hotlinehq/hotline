@@ -4,11 +4,12 @@
 # too slowly or stop answering. See docs/decisions/fuzzing.md.
 #
 # Each target runs for 5 minutes on its own GitHub machine, all side by
-# side. The six through the proxy's ways in are in fuzz_test.go; the nine
-# straight at the parsers are built only with the fuzz tag. When a target
-# finds an input, the job fails and saves the input as the artifact
-# fuzz-<target>. Nothing is pushed: a person adds the input to
-# testdata/fuzz/<target>/ with its fix and a behaviour test.
+# side. The eight through the proxy's ways in are in fuzz_test.go; the nine
+# straight at the parsers are built only with the fuzz tag; the two that
+# check an inner function's answer are in fuzz_internal_test.go files.
+# When a target finds an input, the job fails and saves the input as the
+# artifact fuzz-<target>. Nothing is pushed: a person fixes the code and
+# keeps the input as a named seed of the target.
 #
 # Go sends a fuzz worker's output nowhere, so a crash left only "fuzzing
 # process hung or terminated unexpectedly". The fuzz tests now write each
@@ -58,6 +59,10 @@ jobs:
           - { target: FuzzXML, package: ./internal/spec/read, tags: fuzz }
           - { target: FuzzDecodeJSON, package: ./internal/santhosh, tags: fuzz }
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
+          - { target: FuzzSiteNames, package: ./internal/config, tags: '' }
+          - { target: FuzzAddressGuard, package: ., tags: '' }
+          - { target: FuzzVerifyChange, package: ., tags: '' }
+          - { target: FuzzPassthroughSpellings, package: ., tags: '' }
     defaults:
       run:
         working-directory: src/hotline-proxy

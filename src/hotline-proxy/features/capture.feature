@@ -78,7 +78,7 @@ Feature: The capture ingress
 
     Scenario Outline: An ordinary tunnel to a host in the connect part passthrough is relayed
       A name may end in a dot, the root of DNS: it is the same site, and is
-      read without the dot.
+      read without the dot, in the tunnel and in the list alike.
       Given the connect part lists <listed> in passthrough
       And the app also trusts the vendors' own certificate authority
       When the app opens a tunnel to <host>:443
@@ -87,10 +87,11 @@ Feature: The capture ingress
       Then the capture record has hotline.ingress connect, server.address pinned.example.com, hotline.intercept.mode passthrough and hotline.intercept.reason passthrough
 
       Examples:
-        | listed             | host                |
-        | *.example.com      | pinned.example.com  |
-        | pinned.example.com | pinned.example.com. |
-        | *.example.com      | pinned.example.com. |
+        | listed              | host                |
+        | *.example.com       | pinned.example.com  |
+        | pinned.example.com  | pinned.example.com. |
+        | *.example.com       | pinned.example.com. |
+        | pinned.example.com. | pinned.example.com  |
 
     Scenario: A captured call to a listed host written with a final dot is relayed
       Given the capture listener lists pinned.example.com in passthrough

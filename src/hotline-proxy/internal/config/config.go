@@ -947,7 +947,7 @@ func (l *loader) passthrough(label string, names []string) Passthrough {
 	var p Passthrough
 	for _, name := range names {
 		if validPattern(name, true) {
-			p = append(p, strings.ToLower(name))
+			p = append(p, SiteName(name))
 		} else {
 			l.problem("%s: passthrough %q must be a host name or %q and a suffix", label, name, "*.")
 		}

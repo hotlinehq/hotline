@@ -287,3 +287,12 @@ func (sut *appSUT) post(target, contentType, body string, headers ...string) err
 		headers: append([]string{basic("talon-shop-a:x"), "Content-Type: " + contentType}, headers...), body: strings.NewReader(body)}
 	return sut.send(r)
 }
+
+// closeTunnels closes the app's tunnels and forgets them, so a fuzz input
+// starts with none.
+func (sut *appSUT) closeTunnels() {
+	for _, c := range sut.tunnels {
+		_ = c.Close()
+	}
+	sut.tunnels, sut.tunnelCerts, sut.tunnelErr = nil, nil, nil
+}
