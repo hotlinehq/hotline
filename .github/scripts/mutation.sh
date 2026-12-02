@@ -14,8 +14,9 @@
 # module, not only the package's own: for a file the proxy's scenarios
 # test more than its package's tests do, such as the export queue.
 #
-# It fails when a planted bug lives, and lists each one, with its file and
-# line, in the job summary when it runs on GitHub.
+# It fails when a planted bug lives, or sits on a line no test runs, and
+# lists each one, with its file and line, in the job summary when it runs
+# on GitHub.
 set -euo pipefail
 package=$1 features=$2
 shift 2
@@ -40,12 +41,13 @@ HOTLINE_FEATURES=$features gremlins unleash "${skip[@]}" "${whole[@]}" --workers
   --threshold-efficacy 100 "$package" | tee "$out/mutation.txt" || status=$?
 # Gremlins v0.6.0 exits 0 even below the threshold, so a living bug is
 # found in its output.
-if grep -qE '^ *LIVED' "$out/mutation.txt"; then status=1; fi
+missed='^ *(LIVED|NOT COVERED) '
+if grep -qE "$missed" "$out/mutation.txt"; then status=1; fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Planted bugs in $* that no test noticed"
-    grep -E '^ *LIVED' "$out/mutation.txt" || echo "None: every planted bug made a test fail."
+    grep -E "$missed" "$out/mutation.txt" || echo "None: every planted bug made a test fail."
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 exit "$status"

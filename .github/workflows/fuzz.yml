@@ -164,9 +164,9 @@ jobs:
     # docs/decisions/mutation.md). Each target runs its package's tests
     # with only the feature files that drive its file, to stay short.
     runs-on: ubuntu-24.04
-    # The export queue's 67 planted bugs, each run with the whole module's
-    # tests, took about 40 minutes on a 4-core machine.
-    timeout-minutes: 60
+    # The export queue's 69 planted bugs, each run with the whole module's
+    # tests, took 83 minutes on a 4-core machine.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
