@@ -19,6 +19,15 @@ Run 97 was started to judge a fix against `main`, waited two and a half hours in
 - `info.txt` and `compare.txt` name both commits.
 - Side-by-side runs also measure small calls past what the proxy can handle: `small-json` at 5000, 10000 and 20000 a second (Q2: all three, about 15 more minutes a run). The cost of the stop change (#216) showed most there. Processor time per call is steady there; the slowest 1 in 100 jumps from run to run.
 
+## Three jobs a run (Peter, 2026-12-02)
+
+The disk queue change (#240) added the outage line, about 7 minutes, and `make load` grew from about 83 to about 93 minutes. From run 115 on, every run was cut off at the job's 90-minute limit on its last line, kraken-context.
+
+- The Makefile's load lines come in three parts, `load-small`, `load-bodies` and `load-live`, about 33, 28 and 27 minutes. `make load` runs all three. (Q1: three jobs, over two jobs of about 55 and 36 minutes, and over one job per line, which would add about 70 minutes of setup to the queue.)
+- The workflow runs each part as a job of its own, on the same single runner, so they wait their turn and never run at the same time. One part failing does not cancel the others. Each saves its results as `load-results-<run number>-<part>`.
+- Each job's limit is 60 minutes, so a part that grows shows long before the old 90. A side-by-side run (`compare_with`) stays one job, about 30 minutes.
+- Revisit if a part passes about 50 minutes: move lines to another part, or add a fourth. Revisit the split into one job per line if many slow lines, like the 12-minute long line, get added.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `load-test.yml` starts only on a push to `main` or by hand, has no concurrency group, and is the only workflow that uses `hotline-load`. It refuses a `compare_with` that is not a commit id and a build compared with itself, and the Makefile's side-by-side lines include `small-json` at 20000 a second.

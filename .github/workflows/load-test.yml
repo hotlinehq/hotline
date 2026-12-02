@@ -16,9 +16,17 @@
 # only someone who can write to the repository can do) and workflow_dispatch
 # (started by hand by such a person) may use that runner.
 #
-# Every repeat is kept as it came, nothing averaged: the whole load/results
-# folder is saved as the artifact load-results-<run number>, for the
-# comparison with earlier runs that comes later.
+# make load runs for about 93 minutes, past what one job may take, so a run
+# is three jobs, one for each part of the Makefile's load lines (load-small,
+# load-bodies, load-live), about 30 minutes each (Peter, 2026-12-02). They
+# still share the one runner: the three wait their turn like any other job,
+# and the limit of each is 60 minutes, so a part that grows near the old
+# 90 shows well before it is cut off. A side-by-side run (compare_with) is
+# one job, as it takes about 30 minutes.
+#
+# Every repeat is kept as it came, nothing averaged: each job saves its whole
+# load/results folder as the artifact load-results-<run number>-<part>, for
+# the comparison with earlier runs that comes later.
 name: load test
 on:
   push:
@@ -45,7 +53,16 @@ env:
 jobs:
   load:
     runs-on: [self-hosted, linux, arm64, hotline-load]
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      # A part that fails or runs out of time does not cancel the others:
+      # their numbers are still worth keeping.
+      fail-fast: false
+      # The parts are the Makefile's load-small, load-bodies and load-live;
+      # a new part goes in both places, or CI never runs it.
+      matrix:
+        part: ${{ fromJSON(inputs.compare_with != '' && '["compare"]' || '["small", "bodies", "live"]') }}
+    name: load ${{ matrix.part }}
     steps:
       # A run can wait hours in the queue for the one load machine, and a
       # branch name would be read only when the job starts, after the branch
@@ -106,7 +123,8 @@ jobs:
           GRAFANA_PYROSCOPE_USERNAME: ${{ secrets.GRAFANA_PYROSCOPE_USERNAME }}
           GRAFANA_PYROSCOPE_PASSWORD: ${{ secrets.K6_PROMETHEUS_RW_PASSWORD }}
           HOTLINE_LOAD_PROXY_CPUS: ${{ env.LOAD_PROXY_CPUS }}
-        run: taskset -c "${LOAD_OTHER_CPUS}" make load
+          PART: ${{ matrix.part }}
+        run: taskset -c "${LOAD_OTHER_CPUS}" make "load-${PART}"
 
       # The other build is checked out next to this one and built from its
       # own source; the two take turns, see "load-compare" in the Makefile.
@@ -152,11 +170,13 @@ jobs:
         if: always()
         env:
           COMPARE_WITH: ${{ inputs.compare_with }}
+          PART: ${{ matrix.part }}
         run: |
           mkdir -p load/results
           {
             echo "commit: ${GITHUB_SHA}"
             echo "ref: ${GITHUB_REF}"
+            echo "part: ${PART}"
             if [ -n "$COMPARE_WITH" ]; then echo "compare with: ${COMPARE_WITH}"; fi
             echo "run: ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}"
             echo "processor cores: $(nproc)"
@@ -170,7 +190,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: load-results-${{ github.run_number }}
+          name: load-results-${{ github.run_number }}-${{ matrix.part }}
           path: load/results
           if-no-files-found: error
           retention-days: 90
