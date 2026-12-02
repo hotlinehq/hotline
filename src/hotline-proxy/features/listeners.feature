@@ -172,11 +172,11 @@ Feature: Listeners
         | apps: { address: "127.0.0.1:{apps}" }                                               | listener apps: address 127.0.0.1                                                |
         | apps: { address: "tcp://127.0.0.1" }                                                | listener apps: address tcp://127.0.0.1 must be tcp://host:port                  |
         | apps:                                                                               | listener apps needs an address                                                  |
-        | apps: { address: "tcp://{apps}", protocol: udp }                                    | listener apps: protocol must be http or tcp                                     |
+        | apps: { address: "tcp://{apps}", protocol: udp }                                    | listener apps: protocol udp must be http or tcp                                     |
         | apps: { address: "tcp://{apps}", protocol: tcp }                                    | listener apps: protocol tcp is only for transparent and capture listeners       |
         | apps: { address: "tcp://{apps}", tls: { cert: shop } }                              | listener apps: tls: cert shop is a certificate authority; write mode: sign      |
         | apps: { address: "tcp://{apps}", tls: { cert: team, mode: sign } }                  | listener apps: tls: cert team is not a certificate authority, so it cannot sign |
-        | apps: { address: "tcp://{apps}", tls: { cert: team, mode: show } }                  | listener apps: tls: mode must be serve or sign                                  |
+        | apps: { address: "tcp://{apps}", tls: { cert: team, mode: show } }                  | listener apps: tls: mode show must be serve or sign                                  |
         | apps: { address: "tcp://{apps}", connect: { cert: shop, mode: serve } }             | listener apps: connect always signs a certificate for each site                 |
         | apps: { address: "tcp://{apps}", connect: { cert: shop, mode: copy } }              | listener apps: connect: mode must be sign                                       |
         | apps: { address: "tcp://{apps}", connect: yes }                                     | listener apps: connect: write its settings as key: value                        |

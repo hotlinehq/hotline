@@ -204,7 +204,7 @@ Feature: Writing every call to a local file
 
     Examples:
       | setting            | problem                         |
-      | content everything | content must be records or full |
+      | content everything | content everything must be records or full |
       | maxBodySize lots   | maxBodySize must be a size      |
 
   Scenario Outline: Wrong file exporter settings
@@ -215,7 +215,7 @@ Feature: Writing every call to a local file
     Examples:
       | setting                  | problem                                          |
       | maxFiles 0               | maxFiles must be at least 1                      |
-      | compression zip          | compression must be gzip or none                 |
+      | compression zip          | compression zip must be gzip or none             |
       | no path                  | a file exporter needs a path                     |
       | an otlp endpoint as well | an exporter is only one of otlp, file or console |
       | nothing in it            | an exporter must be otlp, file or console        |

@@ -569,7 +569,12 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 			continue
 		}
 		t := Trace{Format: tracectx.W3C, Forward: in.TraceForward}
-		if in.TraceFormat != nil {
+		switch {
+		case in.TraceFormat == nil:
+		case *in.TraceFormat == "":
+			// Written but empty is a mistake, not the default.
+			l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
+		default:
 			t.Format = tracectx.Format(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
 		}
 		traces[in.ID] = t

@@ -66,16 +66,13 @@ func (l *loader) choose(label string, c choice, value string) string {
 		return c.values[0]
 	}
 	if !slices.Contains(c.values, value) {
-		l.problem("%s: %s must be %s", label, c.key, joinWords(c.values, "or"))
+		l.problem("%s: %s %s must be %s", label, c.key, value, joinWords(c.values, "or"))
 		return c.values[0]
 	}
 	return value
 }
 
-// joinWords lists words as a sentence does: "a, b or c".
+// joinWords lists two words or more as a sentence does: "a, b or c".
 func joinWords(words []string, last string) string {
-	if len(words) < 2 {
-		return strings.Join(words, "")
-	}
 	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
 }
