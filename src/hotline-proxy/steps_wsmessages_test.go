@@ -105,6 +105,10 @@ actions:
 	sc.Step(`^the (?:Kraken|tool) vendor sends (.+)$`, func(messages string) error {
 		return sut.scripted.script(&sut.scripted.send, messages)
 	})
+	sc.Step(`^the vendor's answer reaches the proxy before the proxy has finished passing the app's message on$`, func() error {
+		sut.vendors.network.answerBeforeNextWrite()
+		return nil
+	})
 	sc.Step(`^the Kraken vendor answers the app's first message with (.+)$`, func(messages string) error {
 		return sut.scripted.script(&sut.scripted.answer, messages)
 	})

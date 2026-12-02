@@ -266,6 +266,8 @@ type network struct {
 	paths map[netip.Addr]*path
 	// packets are the path packets the proxy sent.
 	packets []pathprobe.Packet
+	// conns are the connections the proxy opened to vendors.
+	conns []*fakeConn
 }
 
 // path is the network between the proxy and one vendor IP.
@@ -353,7 +355,22 @@ func (n *network) DialContext(ctx context.Context, network, address string) (net
 		return nil, err
 	}
 	remote, _ := net.ResolveTCPAddr("tcp", address)
-	return &fakeConn{Conn: conn, remote: remote}, nil
+	c := &fakeConn{Conn: conn, remote: remote}
+	n.mu.Lock()
+	n.conns = append(n.conns, c)
+	n.mu.Unlock()
+	return c, nil
+}
+
+// answerBeforeNextWrite makes the next write on each open connection to a
+// vendor return only once the proxy has read the vendor's answer, as when
+// the vendor answers before the proxy's write has finished.
+func (n *network) answerBeforeNextWrite() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, c := range n.conns {
+		c.holdNextWrite()
+	}
 }
 
 func (n *network) route(address, local string) {
@@ -409,13 +426,58 @@ func (n *network) counts() (int, int) {
 }
 
 // fakeConn reports the address the proxy asked for, not the local test
-// server it really reached.
+// server it really reached. Its next write can be held until a read has
+// brought the vendor's answer.
 type fakeConn struct {
 	net.Conn
 	remote net.Addr
+
+	mu sync.Mutex
+	// holdWrite is set when the next write waits for answered.
+	holdWrite bool
+	// answered closes when a read brings bytes after the held write began.
+	answered chan struct{}
 }
 
 func (c *fakeConn) RemoteAddr() net.Addr { return c.remote }
+
+// holdNextWrite makes the next write wait until a read brings bytes.
+func (c *fakeConn) holdNextWrite() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.holdWrite = true
+}
+
+func (c *fakeConn) Write(b []byte) (int, error) {
+	c.mu.Lock()
+	hold := c.holdWrite
+	if hold {
+		c.holdWrite, c.answered = false, make(chan struct{})
+	}
+	answered := c.answered
+	c.mu.Unlock()
+	n, err := c.Conn.Write(b)
+	if hold {
+		select {
+		case <-answered:
+		case <-time.After(waitLimit):
+		}
+	}
+	return n, err
+}
+
+func (c *fakeConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		c.mu.Lock()
+		if c.answered != nil {
+			close(c.answered)
+			c.answered = nil
+		}
+		c.mu.Unlock()
+	}
+	return n, err
+}
 
 // CloseWrite stops sending and keeps reading, as a real TCP connection to
 // a vendor can.

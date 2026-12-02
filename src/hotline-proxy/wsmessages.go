@@ -245,15 +245,17 @@ func (v *vendorSideTap) Close() error {
 	return v.ReadCloser.Close()
 }
 
-// appSideTap passes the app's bytes to its session side as they are written to the
-// vendor.
+// appSideTap passes the app's bytes to its session side just before they
+// are written to the vendor. Passing them first numbers the app's message
+// before the vendor can answer it: passed after the write, a quick answer
+// could be numbered first. Bytes a failed write leaves unsent are passed
+// too; the session ends with that error.
 type appSideTap struct {
 	io.Writer
 	r *messageReader
 }
 
 func (a appSideTap) Write(p []byte) (int, error) {
-	n, err := a.Writer.Write(p)
-	a.r.app.pass(p[:n])
-	return n, err
+	a.r.app.pass(p)
+	return a.Writer.Write(p)
 }

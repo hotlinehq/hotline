@@ -358,6 +358,18 @@ Feature: WebSocket messages checked against the spec
     Then message record 2 says hotline.recorded.kraken.order.id OQCLML-BW3P3-BUCMWZ
     And message record 1 has no hotline.recorded.kraken.order.id
 
+  Scenario: The app's message is numbered before the vendor's answer to it
+    The vendor can answer before the proxy has finished passing the app's
+    message on. The records still follow the order the messages passed in.
+    Given the Kraken vendor answers the app's first message with add_order's reply with req_id 7 for "OQCLML-BW3P3-BUCMWZ"
+    When an app opens the Kraken WebSocket
+    And the vendor's answer reaches the proxy before the proxy has finished passing the app's message on
+    And the app sends add_order with req_id 7
+    And the app reads a message
+    And the app closes the Kraken WebSocket
+    Then message record 1 says hotline.websocket.message.direction from_app
+    And message record 2 says hotline.websocket.message.direction from_vendor
+
   Scenario: hotline-proxy verify checks the message records too
     Given a file exporter writing to the folder calls
     When an app opens the Kraken WebSocket
