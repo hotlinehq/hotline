@@ -218,13 +218,7 @@ func (l *loader) use(label, own, listener string, sign bool, certs map[string]*T
 // listenerTLS reads a tls part: shown as it is unless mode is sign.
 func (l *loader) listenerTLS(label string, f tlsFile, listenerCert string, certs map[string]*TLS) *ListenerTLS {
 	t := &ListenerTLS{}
-	switch f.Mode {
-	case "", "serve":
-	case "sign":
-		t.Sign = true
-	default:
-		l.problem("%s: mode must be serve or sign", label)
-	}
+	t.Sign = l.choose(label, tlsModeChoice(), f.Mode) == "sign"
 	t.Cert = l.use(label, f.Cert, listenerCert, t.Sign, certs)
 	return t
 }
@@ -312,13 +306,7 @@ func (l *loader) listeners(written map[string]*listenerFile, certs map[string]*T
 func (l *loader) listener(label, name string, f *listenerFile, certs map[string]*TLS) *Listener {
 	li := &Listener{Name: name}
 	li.Network, li.Address = l.address(label, f.Address)
-	switch f.Protocol {
-	case "", "http":
-	case "tcp":
-		li.TCP = true
-	default:
-		l.problem("%s: protocol must be http or tcp", label)
-	}
+	li.TCP = l.choose(label, protocolChoice(), f.Protocol) == "tcp"
 	var tlsF tlsFile
 	var connectF connectFile
 	var transparentF transparentFile

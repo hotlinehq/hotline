@@ -376,7 +376,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig, sut.proxy.problem = start, "there are no exporters"
 	case "the telemetry section's temporality is neither cumulative nor delta":
 		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    temporality: weekly\n"
-		sut.proxy.problem = "temporality must be cumulative or delta"
+		sut.proxy.problem = "temporality weekly must be cumulative or delta"
 	case "an exporter's endpoint is not a valid address":
 		sut.proxy.rawConfig = start + exporters + "  - otlp:\n      endpoint: \"http://col%zz:4318\"\n"
 		sut.proxy.problem = "endpoint http://col%zz:4318"
@@ -422,7 +422,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.problem = "h2c"
 	case "an exporter's compression is neither gzip nor none":
 		sut.proxy.rawConfig = start + exporters + "      compression: zstd\n"
-		sut.proxy.problem = "compression must be gzip or none"
+		sut.proxy.problem = "compression zstd must be gzip or none"
 	case "an exporter sets a resource":
 		sut.proxy.rawConfig = start + exporters + "      resource:\n        deployment.environment.name: staging\n"
 		sut.proxy.problem = "resource is no longer set per exporter: use records.transform labels"
@@ -549,6 +549,9 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "an integration's traceFormat is zipkin":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", ""))+"    traceFormat: zipkin\n")
 		sut.proxy.problem = "integration shop: traceFormat zipkin must be w3c, b3, xray or jaeger"
+	case "an integration's traceFormat is empty":
+		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", ""))+"    traceFormat: \"\"\n")
+		sut.proxy.problem = "integration shop: traceFormat is empty; it must be w3c, b3, xray or jaeger"
 	case "an x-hotline-redact mark is not true or false":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.specAPI("api.x.com",
 			"openapi: 3.2.0\npaths:\n  /a:\n    get:\n      parameters:\n        - { name: q, in: query, x-hotline-redact: maybe }\n", "")))

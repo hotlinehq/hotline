@@ -30,9 +30,10 @@ func TestFeatures(t *testing.T) {
 	}
 	app := &exampleApp{dir: t.TempDir()}
 	ports := newReservedPorts()
+	settings := newSettingValues()
 	suite := godog.TestSuite{
 		Name:                "hotline-proxy",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializeScenario(sc, app, ports) },
+		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializeScenario(sc, app, ports, settings) },
 		Options: &godog.Options{
 			Format:   "progress",
 			Paths:    paths,
@@ -44,10 +45,16 @@ func TestFeatures(t *testing.T) {
 	if suite.Run() != 0 {
 		t.Fatal("feature files failed")
 	}
+	// Only the whole run can say a value is unused.
+	if os.Getenv("HOTLINE_FEATURES") == "" {
+		for _, value := range settings.unused() {
+			t.Errorf("no scenario's config gives %s", value)
+		}
+	}
 }
 
-func initializeScenario(sc *godog.ScenarioContext, app *exampleApp, ports *reservedPorts) {
-	s := newScenario(ports, app)
+func initializeScenario(sc *godog.ScenarioContext, app *exampleApp, ports *reservedPorts, settings *settingValues) {
+	s := newScenario(ports, app, settings)
 	var before goleak.Option
 	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
 		before = goleak.IgnoreCurrent()
@@ -112,6 +119,7 @@ type scenario struct {
 	probe             *probeSUT
 	configFile        *configFileSUT
 	reload            *reloadSUT
+	midCall           *midCallSUT
 }
 
 // area is a sut with steps of its own.
@@ -119,8 +127,8 @@ type area interface {
 	AddSteps(sc *godog.ScenarioContext)
 }
 
-func newScenario(ports *reservedPorts, example *exampleApp) *scenario {
-	s := &scenario{proxy: newProxySUT(ports)}
+func newScenario(ports *reservedPorts, example *exampleApp, settings *settingValues) *scenario {
+	s := &scenario{proxy: newProxySUT(ports, settings)}
 	s.vendors = newVendorsSUT(s.proxy)
 	s.certs = newCertsSUT(s.proxy)
 	s.app = newAppSUT(s.proxy, s.vendors)
@@ -146,6 +154,7 @@ func newScenario(ports *reservedPorts, example *exampleApp) *scenario {
 	s.configFile = newConfigFileSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp, s.listeners, s.ledger)
 	s.reload = newReloadSUT(s.proxy, s.vendors, s.certs, s.app, s.apis, s.otlp, s.tlsIngress, s.connect,
 		s.telemetry, s.capture, s.transparent, s.listeners)
+	s.midCall = newMidCallSUT(s.proxy, s.vendors, s.app, s.otlp, s.webSocket)
 	return s
 }
 
@@ -154,7 +163,7 @@ func (s *scenario) areas() []area {
 	return []area{
 		s.otlp, s.fileExport, s.console, s.tlsIngress, s.aws, s.connect, s.telemetry, s.capture, s.transparent,
 		s.ledger, s.listeners, s.forward, s.requestChecks, s.recordContent, s.checkQueue,
-		s.streamedResponses, s.webSocket, s.probe, s.configFile, s.reload,
+		s.streamedResponses, s.webSocket, s.probe, s.configFile, s.reload, s.midCall,
 	}
 }
 

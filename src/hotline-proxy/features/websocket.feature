@@ -86,6 +86,27 @@ Feature: WebSocket sessions
     And the proxy stops, with 1 second to stop
     Then there is one call record and one session record
 
+  Scenario Outline: A stop lets a session at any step run to its end
+    The fakes hold the session at each step: the name lookup, the
+    connection, the vendor's answer to the TLS handshake, the vendor's 101,
+    the vendor's answer to the app's message, and the vendor's close
+    (Peter, 2026-12-02, docs/decisions/held-steps.md).
+    Given the shop vendor accepts a WebSocket upgrade, reads 5 bytes, sends "ok" and closes
+    And calls to the vendor hold at <step>
+    When the app's WebSocket session to the shop reaches the held step
+    And the proxy starts stopping
+    And the held step goes on
+    Then there is one call record and one session record
+
+    Examples:
+      | step    |
+      | lookup  |
+      | connect |
+      | TLS     |
+      | switch  |
+      | message |
+      | close   |
+
   Scenario: The console shows the session's end in two lines of its own
     Given a console exporter
     And the shop vendor accepts a WebSocket upgrade, reads 5 bytes, sends "ok" and closes

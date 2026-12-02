@@ -24,14 +24,18 @@ type openSocket struct {
 func websocketSteps(sc *godog.ScenarioContext, sut *webSocketSUT) {
 	sc.Step(`^(the shop vendor|Gemini Live) accepts a WebSocket upgrade, reads (\d+) bytes, sends "(\w+)" and closes$`, func(who string, n int, answer string) error {
 		host := map[string]string{"the shop vendor": "api.shop.test", "Gemini Live": geminiHost}[who]
+		network := sut.vendors.network
 		sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
+			network.waitAt("switch")
 			conn, buf := switchToWebSocket(rw)
 			if conn == nil {
 				return
 			}
 			defer func() { _ = conn.Close() }()
 			if _, err := io.ReadFull(buf, make([]byte, n)); err == nil {
+				network.waitAt("message")
 				_, _ = io.WriteString(conn, answer)
+				network.waitAt("close")
 			}
 		})
 		return nil

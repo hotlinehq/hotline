@@ -249,7 +249,7 @@ Feature: Printing every call to the console
 
     Examples:
       | setting                    | problem                                                                          |
-      | color loud                 | color must be auto, always or never                                              |
+      | color loud                 | color loud must be auto, always or never                                             |
       | a second one               | there may be only one console exporter                                           |
       | a word instead of settings | console exporter: write its settings as color: auto, or nothing for the defaults |
       | a file path as well        | an exporter is only one of otlp, file or console                                 |

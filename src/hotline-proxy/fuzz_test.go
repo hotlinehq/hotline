@@ -48,7 +48,7 @@ const fuzzWait = 2 * time.Second
 // fuzzWorld starts the proxy for one fuzz test, with what setup adds.
 func fuzzWorld(f *testing.F, setup func(s *scenario)) *scenario {
 	f.Helper()
-	s := newScenario(newReservedPorts(), nil)
+	s := newScenario(newReservedPorts(), nil, newSettingValues())
 	f.Cleanup(s.close)
 	if err := s.open(); err != nil {
 		setupFailed(f, err)

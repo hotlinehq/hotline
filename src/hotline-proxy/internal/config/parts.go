@@ -26,29 +26,45 @@ const (
 	ResponseParts = PartStatus | PartResponseHeaders | PartResponseBody
 )
 
+// namedPart is a part a checks entry may name.
+type namedPart struct {
+	name string
+	part Parts
+}
+
+// namedParts are the parts a checks entry may name, in the order the
+// config's reference lists them.
+func namedParts() []namedPart {
+	return []namedPart{
+		{"path", PartPath},
+		{"query", PartQuery},
+		{"headers", PartHeaders},
+		{"cookies", PartCookies},
+		{"body", PartBody},
+		{"status", PartStatus},
+		{"response-headers", PartResponseHeaders},
+		{"response-body", PartResponseBody},
+		{"messages", PartMessages},
+	}
+}
+
 // partNamed finds the part a checks entry names.
 func partNamed(name string) (Parts, bool) {
-	switch name {
-	case "path":
-		return PartPath, true
-	case "query":
-		return PartQuery, true
-	case "headers":
-		return PartHeaders, true
-	case "cookies":
-		return PartCookies, true
-	case "body":
-		return PartBody, true
-	case "status":
-		return PartStatus, true
-	case "response-headers":
-		return PartResponseHeaders, true
-	case "response-body":
-		return PartResponseBody, true
-	case "messages":
-		return PartMessages, true
+	for _, n := range namedParts() {
+		if n.name == name {
+			return n.part, true
+		}
 	}
 	return 0, false
+}
+
+// checkNames are the names a checks entry may use.
+func checkNames() []string {
+	names := make([]string, len(namedParts()))
+	for i, n := range namedParts() {
+		names[i] = n.name
+	}
+	return names
 }
 
 // Has says whether every part of p2 is in p.

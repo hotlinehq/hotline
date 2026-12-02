@@ -569,12 +569,13 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 			continue
 		}
 		t := Trace{Format: tracectx.W3C, Forward: in.TraceForward}
-		if in.TraceFormat != nil {
-			format, known := tracectx.Parse(*in.TraceFormat)
-			if !known {
-				l.problem("integration %s: traceFormat %s must be w3c, b3, xray or jaeger", in.ID, *in.TraceFormat)
-			}
-			t.Format = format
+		switch {
+		case in.TraceFormat == nil:
+		case *in.TraceFormat == "":
+			// Written but empty is a mistake, not the default.
+			l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
+		default:
+			t.Format = tracectx.Format(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
 		}
 		traces[in.ID] = t
 		if in.URLFull != nil {
@@ -761,22 +762,9 @@ func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
 		TraceInterval: l.interval(label, "traceInterval", f.TraceInterval, 15*time.Second),
 	}
 	e.URL = l.endpoint(label, f.Endpoint)
-	switch f.Compression {
-	case "", "gzip":
-	case "none":
-		e.Gzip = false
-	default:
-		l.problem("%s: compression must be gzip or none", label)
-	}
-	switch f.H2C {
-	case "", "false":
-	case "true":
-		if e.URL != nil && e.URL.Scheme != "http" {
-			l.problem("%s: h2c needs a plain http:// endpoint", label)
-		}
-		e.H2C = true
-	default:
-		l.problem("%s: h2c must be true or false", label)
+	e.Gzip = l.choose(label, compressionChoice(), f.Compression) == "gzip"
+	if e.H2C = l.choose(label, h2cChoice(), f.H2C) == "true"; e.H2C && e.URL != nil && e.URL.Scheme != "http" {
+		l.problem("%s: h2c needs a plain http:// endpoint", label)
 	}
 	if f.QueueSize != nil {
 		e.QueueSize = *f.QueueSize
@@ -972,7 +960,7 @@ func (l *loader) checks(label string, f *[]string) Parts {
 	for _, name := range *f {
 		part, known := partNamed(name)
 		if !known {
-			l.problem("%s: unknown check %q; the checks are path, query, headers, cookies, body, status, response-headers, response-body and messages", label, name)
+			l.problem("%s: unknown check %q; the checks are %s", label, name, joinWords(checkNames(), "and"))
 		}
 		p |= part
 	}

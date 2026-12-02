@@ -41,16 +41,18 @@ Feature: Writing every call to a local file
     When a call ends
     Then calls.jsonl has the line within a second, while the proxy runs
 
-  Scenario: Rotation by size
-    Given the file exporter has maxFileSize 1KiB and maxFiles 2
+  Scenario Outline: Rotation by size
+    Rotated files are gzipped unless compression is none.
+    Given the file exporter has maxFileSize 1KiB and maxFiles 2<compression>
     When 10 calls end
     Then calls.jsonl is plain text
-    And there are 2 rotated files, each ending in .jsonl.gz and holding only whole lines
+    And there are 2 rotated files, each ending in <ending> and holding only whole lines
 
-  Scenario: Rotated files stay plain with compression none
-    Given the file exporter has maxFileSize 1KiB, maxFiles 2 and compression none
-    When 10 calls end
-    Then there are 2 rotated files, each ending in .jsonl and holding only whole lines
+    Examples:
+      | compression           | ending    |
+      |                       | .jsonl.gz |
+      | , compression gzip    | .jsonl.gz |
+      | , compression none    | .jsonl    |
 
   Scenario: A folder that cannot be written refuses the config
     Given the file exporter's path is a file, not a folder
@@ -91,6 +93,12 @@ Feature: Writing every call to a local file
     Then the call succeeds
     And calls.jsonl has no line
     And the proxy warns that the queue was full
+
+  Scenario: Records content keeps no body, as when content is left out
+    Given the integration has content records
+    When a call with a JSON body and an Authorization header ends
+    Then the line has no hotline.content.request.body
+    And the line has no hotline.content.response.body
 
   Scenario: Full content keeps the bodies and every header, with logins hidden
     Given the integration has content full
@@ -196,7 +204,7 @@ Feature: Writing every call to a local file
 
     Examples:
       | setting            | problem                         |
-      | content everything | content must be records or full |
+      | content everything | content everything must be records or full |
       | maxBodySize lots   | maxBodySize must be a size      |
 
   Scenario Outline: Wrong file exporter settings
@@ -207,7 +215,7 @@ Feature: Writing every call to a local file
     Examples:
       | setting                  | problem                                          |
       | maxFiles 0               | maxFiles must be at least 1                      |
-      | compression zip          | compression must be gzip or none                 |
+      | compression zip          | compression zip must be gzip or none             |
       | no path                  | a file exporter needs a path                     |
       | an otlp endpoint as well | an exporter is only one of otlp, file or console |
       | nothing in it            | an exporter must be otlp, file or console        |
