@@ -103,12 +103,12 @@ Feature: The hotline-proxy program
   Scenario: verify checks a folder and needs no config
     When hotline-proxy is run with "verify calls"
     Then it exits with code 2
-    And standard output starts with "problem: input cannot be read"
+    And standard output starts with "problem: the folder calls does not exist or cannot be read"
 
   Scenario: verify takes --root-authority more than once
     When hotline-proxy is run with "verify calls --root-authority root.pem --root-authority other.pem"
     Then it exits with code 2
-    And standard output starts with "problem: input cannot be read"
+    And standard output starts with "problem: the root authority root.pem cannot be read as PEM certificates"
 
   Scenario: validate accepts a valid config
     Given a valid config file
