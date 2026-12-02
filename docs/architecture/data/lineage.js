@@ -1,7 +1,7 @@
 // The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
- "commit": "d650dbb",
+ "commit": "9e537f4",
  "sources": [
   {
    "id": "app.auth",
@@ -799,6 +799,16 @@ window.LINEAGE = {
      "how": "copied",
      "ex": "\"1.3\"",
      "id": "f:call:38"
+    },
+    {
+     "name": "tls.server.hash.sha256",
+     "part": "build",
+     "from": [
+      "v.tls"
+     ],
+     "how": "hashed: SHA-256 of the vendor's certificate, in capitals",
+     "ex": "\"D434EEFC6BA0…\"",
+     "id": "f:call:63"
     },
     {
      "name": "tls.server.not_after",
@@ -2738,6 +2748,17 @@ window.LINEAGE = {
      "how": "signed with the hourly key",
      "ex": "\"ed25519:MEUCIQ…\"",
      "id": "f:batch:24"
+    },
+    {
+     "name": "hotline.batch.vendor_certificates.<fingerprint>",
+     "part": "ledger",
+     "from": [
+      "v.tls",
+      "p.ledger"
+     ],
+     "how": "copied: the vendor's certificates as sent, once per chain and hourly key",
+     "ex": "[\"MIID…\", \"MIIB…\"] (base64 DER)",
+     "id": "f:batch:25"
     },
     {
      "name": "hotline.batch.version",

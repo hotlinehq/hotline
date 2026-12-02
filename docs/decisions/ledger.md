@@ -115,6 +115,17 @@ From `evidence-ledger/verify-expectations-requirements.md` in the project files,
 48. The proxy marks every hourly certificate it makes, self-signed or signed by the file authority, with a certificate policy of Hotline's own, and verify refuses a batch certificate without it as `batch_certificate_policy`. The policy is `2.25.268575753008719489395938004073652210132`, made once from a random UUID (no registration needed), in `vault.BatchSigningPolicy` (Peter, 2026-12-02). It is a policy, not an extended key usage, because Go reads a usage only when each part of its number fits in 64 bits, and a 2.25 number does not. Peter chose it over an IANA private enterprise number (a registration) and over a fixed organisation unit text (which whoever asks for a certificate can usually type in). The batch word stays `hotline.batch.v1` (decision 36), so a folder from before the mark fails on its certificates, not by its word.
 - Revisit if a key source to be supported (cert-manager is not confirmed) cannot issue a certificate with that policy.
 
+## The vendor's certificate in the evidence (2026-12-02)
+
+From `evidence-ledger/vendor-certificate-requirements.md` in the project files, Q13 and Q14.
+
+49. Every record of a call over a secure connection, minimal ones too, carries `tls.server.hash.sha256`, the SHA-256 fingerprint of the vendor's certificate in capitals, OpenTelemetry's name; the record's hash covers it. Records carry the fingerprint only, not the certificate's subject or issuer, since the batch record keeps the whole certificate (Peter, 2026-12-02, Q14).
+- Revisit if people need to search or filter records by the certificate's name without opening the batch records.
+50. The batch record keeps each certificate a vendor showed, with the ones above it as sent, under `hotline.batch.vendor_certificates.<fingerprint>`: in the first batch of its chain with a record naming it, and again in the first after each new hourly key. The batch signature covers it. Certificates are matched to records by fingerprint, not by time, as two certificates can be in use at once (Peter, 2026-12-02, Q13).
+- Revisit if the batch record is getting too many jobs: then the certificate becomes a record of its own in the chain.
+51. Verify refuses a kept certificate whose fingerprint is not the one it is kept under, as `vendor_certificate_mismatch`, and notes a fingerprint no batch record of its run keeps as `vendor_certificate_not_found`, a note since older files may be gone. It does not judge whether the vendor's certificate is trusted or valid.
+- Revisit if a buyer of the evidence wants verify to check vendor certificates against the public lists of issued certificates.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

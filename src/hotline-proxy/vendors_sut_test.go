@@ -65,6 +65,10 @@ func (sut *vendorsSUT) vendor(host string) *vendor {
 	sut.network.name(host, v.ip)
 	v.notAfter = time.Now().Add(24 * time.Hour).Truncate(time.Second)
 	cert := sut.authority.leaf(host, v.notAfter, false)
+	// The vendor sends its authority's certificate after its own, as real
+	// vendors send the certificates above theirs.
+	cert.Certificate = append(cert.Certificate, sut.authority.cert.Raw)
+	v.chain = cert.Certificate
 	for _, port := range []string{"443", "8443", "8080"} {
 		s := httptest.NewUnstartedServer(v.record("https", port))
 		s.EnableHTTP2 = true

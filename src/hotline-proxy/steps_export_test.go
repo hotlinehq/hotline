@@ -97,7 +97,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	sc.Step(`^standard names come from the semconv constants, such as http.request.method and url.full$`, func() error {
 		return sut.lastHasAll("http.request.method", "url.full", "url.scheme", "client.address", "server.address", "server.port",
 			"network.peer.address", "network.protocol.version", "http.request.body.size", "http.response.body.size",
-			"tls.protocol.version", "tls.server.not_after")
+			"tls.protocol.version", "tls.server.not_after", "tls.server.hash.sha256")
 	})
 	sc.Step(`^every other field has the exact hotline. name from the spec$`, func() error {
 		record, err := sut.lastRecord()
@@ -107,7 +107,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		standard := []string{"http.request.method", "url.full", "url.scheme", "url.template", "client.address", "server.address",
 			"server.port", "network.peer.address", "network.protocol.version", "http.response.status_code",
 			"error.type", "http.request.body.size", "http.response.body.size", "tls.protocol.version",
-			"tls.server.not_after"}
+			"tls.server.not_after", "tls.server.hash.sha256"}
 		hotline := []string{"hotline.integration.id", "hotline.ingress", "hotline.timing.total_us",
 			"hotline.client.cancelled", "hotline.config.version", "hotline.trace.hash", "hotline.schema.request.errors",
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",

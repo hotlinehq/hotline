@@ -326,10 +326,10 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		// Hashes and ids are random-looking hex, which can hold any short
-		// text by chance, so they are left out of the search.
+		// Hashes, fingerprints and ids are random-looking hex, which can
+		// hold any short text by chance, so they are left out of the search.
 		for name, value := range record {
-			if !strings.HasSuffix(name, "hash") && name != "hotline.batch.id" && strings.Contains(fmt.Sprint(value), secret) {
+			if !strings.HasSuffix(name, "hash") && name != "tls.server.hash.sha256" && name != "hotline.batch.id" && strings.Contains(fmt.Sprint(value), secret) {
 				return failf("the record holds %s in %s: %v", secret, name, record)
 			}
 		}

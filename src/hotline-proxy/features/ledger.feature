@@ -367,6 +367,41 @@ Feature: Records a third party can trust
       Then the batches after it have a new hotline.batch.certificate
       And the chain goes on unbroken across the change
 
+  Rule: Each record names the vendor's certificate, and a batch record keeps it
+
+    Every record of a call over a secure connection carries
+    tls.server.hash.sha256, the SHA-256 fingerprint of the certificate the
+    vendor showed, in capitals, as OpenTelemetry names and writes it. The
+    batch record keeps that certificate, with the ones above it as the vendor
+    sent them, under hotline.batch.vendor_certificates. and the fingerprint:
+    in the first batch of its chain with a record naming it, and again after
+    each new hourly key, so it is still found after older files are removed
+    (Peter, 2026-12-02, Q13 and Q14).
+
+    Scenario: A record names the vendor's certificate by its fingerprint
+      When the app sends GET /orders
+      Then the record's tls.server.hash.sha256 is the fingerprint of the vendor's certificate
+
+    Scenario: A minimal record names it too
+      When the app sends POST /orders with no integration ID and a json body
+      Then the record is minimal
+      And the record's tls.server.hash.sha256 is the fingerprint of the vendor's certificate
+
+    Scenario: The batch record keeps the vendor's certificates under their fingerprint
+      When the app sends GET /orders 3 times
+      And 10 seconds pass
+      Then the batch record keeps the vendor's certificates under their fingerprint
+
+    Scenario: A certificate is kept once for each hourly key
+      When the app sends GET /orders
+      And 10 seconds pass
+      And the app sends GET /orders
+      And 10 seconds pass
+      And an hour passes on the proxy's clock
+      And the app sends GET /orders
+      And 10 seconds pass
+      Then the batch records keep the vendor's certificates in the first and the third, not the second
+
   Rule: A certificate authority from certs can vouch for the hourly keys
 
     A certificate authority is a key whose job is to vouch for other keys

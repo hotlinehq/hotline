@@ -92,8 +92,11 @@ type vendorCall struct {
 type vendor struct {
 	host     string
 	notAfter time.Time
-	ip       netip.Addr
-	servers  []*httptest.Server
+	// chain is the certificates the vendor shows on its https ports, its
+	// own first.
+	chain   [][]byte
+	ip      netip.Addr
+	servers []*httptest.Server
 	// network is the fake network the vendor is reached over, which may
 	// hold its answer at a step.
 	network *network
