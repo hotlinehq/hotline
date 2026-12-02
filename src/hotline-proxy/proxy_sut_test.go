@@ -26,6 +26,9 @@ type proxySUT struct {
 	// ports hands out the ports the proxy is given, shared by the whole test
 	// run so none is handed out twice.
 	ports *reservedPorts
+	// settings counts the setting values of every config written, shared
+	// by the whole test run.
+	settings *settingValues
 	// dir is the scenario's folder, made by Open: the config file, its specs
 	// and anything else the proxy reads.
 	dir string
@@ -80,8 +83,8 @@ type proxySUT struct {
 	prepare []func()
 }
 
-func newProxySUT(ports *reservedPorts) *proxySUT {
-	sut := &proxySUT{ports: ports, logs: &syncBuffer{}, parts: map[configPlace][]func() string{}}
+func newProxySUT(ports *reservedPorts, settings *settingValues) *proxySUT {
+	sut := &proxySUT{ports: ports, settings: settings, logs: &syncBuffer{}, parts: map[configPlace][]func() string{}}
 	sut.addConfig(configListeners, sut.proxyListener)
 	return sut
 }
@@ -237,6 +240,9 @@ func (sut *proxySUT) writeFile(name, content string) string {
 	path := filepath.Join(sut.dir, name)
 	_ = os.MkdirAll(filepath.Dir(path), 0o750)
 	_ = os.WriteFile(path, []byte(content), 0o600) //nolint:gosec // the test chooses its own files
+	if strings.Contains(name, ".yaml") {
+		sut.settings.note(content)
+	}
 	return path
 }
 

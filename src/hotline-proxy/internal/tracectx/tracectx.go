@@ -35,14 +35,9 @@ const (
 	Jaeger Format = "jaeger"
 )
 
-// Parse finds the format a config names.
-func Parse(name string) (Format, bool) {
-	switch f := Format(name); f {
-	case W3C, B3, XRay, Jaeger:
-		return f, true
-	}
-	return "", false
-}
+// Formats are the names an integration may give traceFormat, the default
+// first.
+func Formats() []string { return []string{string(W3C), string(B3), string(XRay), string(Jaeger)} }
 
 // Read finds the app's trace id, span id and flags. It says false when the
 // headers are missing or broken in any way, so the proxy makes a new trace

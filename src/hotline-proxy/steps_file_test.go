@@ -81,12 +81,11 @@ func fileSteps(sc *godog.ScenarioContext, sut *fileExportSUT) {
 		sut.otlp.removeExporters()
 		return nil
 	})
-	sc.Step(`^the file exporter has maxFileSize (\S+) and maxFiles (\d+)$`, func(size, count string) error {
+	sc.Step(`^the file exporter has maxFileSize (\S+) and maxFiles (\d+)(?:, compression (gzip|none))?$`, func(size, count, compression string) error {
 		sut.exporters[0].extra = "      maxFileSize: " + size + "\n      maxFiles: " + count + "\n"
-		return nil
-	})
-	sc.Step(`^the file exporter has maxFileSize (\S+), maxFiles (\d+) and compression none$`, func(size, count string) error {
-		sut.exporters[0].extra = "      maxFileSize: " + size + "\n      maxFiles: " + count + "\n      compression: none\n"
+		if compression != "" {
+			sut.exporters[0].extra += "      compression: " + compression + "\n"
+		}
 		return nil
 	})
 	sc.Step(`^the file exporter has queueMemory (\S+)$`, func(size string) error {

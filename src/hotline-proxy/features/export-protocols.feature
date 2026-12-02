@@ -61,6 +61,7 @@ Feature: How OpenTelemetry data is sent
     Examples:
       | sets                     | encoding |
       | does not set compression | gzipped  |
+      | sets compression to gzip | gzipped  |
       | sets compression to none | plain    |
 
   Scenario Outline: Retries
@@ -91,8 +92,9 @@ Feature: How OpenTelemetry data is sent
       | over     | offers   | sets             | version  |
       | over TLS | HTTP/2   | does not set h2c | HTTP/2.0 |
       | over TLS | HTTP/1.1 | does not set h2c | HTTP/1.1 |
-      | plain    | h2c      | does not set h2c | HTTP/1.1 |
-      | plain    | h2c      | sets h2c to true | HTTP/2.0 |
+      | plain    | h2c      | does not set h2c  | HTTP/1.1 |
+      | plain    | h2c      | sets h2c to false | HTTP/1.1 |
+      | plain    | h2c      | sets h2c to true  | HTTP/2.0 |
 
   Scenario: A collector without h2c gets nothing
     Given a receiver plain that offers HTTP/1.1

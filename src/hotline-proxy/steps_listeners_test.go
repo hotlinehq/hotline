@@ -208,9 +208,9 @@ func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
 		sut.capture.overTCPWithNoCert(sut.proxy.dir + "/capture.sock")
 		return nil
 	})
-	sc.Step(`^the admin port has tls: \{ cert: (\S+) \}$`, func(cert string) error {
+	sc.Step(`^the admin port has tls: (\{ .+ \})$`, func(tls string) error {
 		sut.adminAddr = sut.proxy.ports.take()
-		sut.adminTLS = "  tls: { cert: " + cert + " }\n"
+		sut.adminTLS = "  tls: " + tls + "\n"
 		return nil
 	})
 	sc.Step(`^the admin port has the address "([^"]*)"$`, func(address string) error {

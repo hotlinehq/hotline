@@ -168,9 +168,9 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		return nil
 	})
 
-	sc.Step(`^a receiver and an exporter that (does not set compression|sets compression to none)$`, func(sets string) error {
-		if sets == "sets compression to none" {
-			sut.exporterExtra = []string{"      compression: none\n"}
+	sc.Step(`^a receiver and an exporter that (?:does not set compression|sets compression to (gzip|none))$`, func(value string) error {
+		if value != "" {
+			sut.exporterExtra = []string{"      compression: " + value + "\n"}
 		}
 		return nil
 	})
@@ -287,9 +287,9 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		sut.exportTimeout = 300 * time.Millisecond
 		return nil
 	})
-	sc.Step(`^the exporter (does not set h2c|sets h2c to true)$`, func(sets string) error {
-		if sets == "sets h2c to true" {
-			sut.exporterExtra = []string{"      h2c: true\n"}
+	sc.Step(`^the exporter (?:does not set h2c|sets h2c to (true|false))$`, func(value string) error {
+		if value != "" {
+			sut.exporterExtra = []string{"      h2c: " + value + "\n"}
 		}
 		return nil
 	})

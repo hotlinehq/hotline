@@ -15,7 +15,7 @@ import (
 // numbers per call are for all three together; a change in the proxy shows
 // as the difference between two runs.
 func BenchmarkCall(b *testing.B) {
-	s := newScenario(newReservedPorts(), nil)
+	s := newScenario(newReservedPorts(), nil, newSettingValues())
 	defer s.close()
 	if err := s.open(); err != nil {
 		b.Fatal(err)

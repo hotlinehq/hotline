@@ -74,16 +74,34 @@ Feature: The proxy's own telemetry
 
     Examples:
       | sets                      | kind       |
-      | does not set temporality  | cumulative |
-      | sets temporality to delta | delta      |
+      | does not set temporality       | cumulative |
+      | sets temporality to cumulative | cumulative |
+      | sets temporality to delta      | delta      |
 
-  Scenario: The telemetry section speaks h2c when asked
+  Scenario Outline: The telemetry section speaks h2c when asked
     As an exporter does: with h2c true, a plain http:// endpoint gets
     HTTP/2 from the first byte (Peter, 2026-11-08).
     Given the telemetry receiver is plain and offers h2c
-    And the telemetry section sets h2c to true
+    And the telemetry section sets h2c to <h2c>
     When a call ends
-    Then every request to the telemetry receiver came over HTTP/2.0
+    Then every request to the telemetry receiver came over <protocol>
+
+    Examples:
+      | h2c   | protocol |
+      | true  | HTTP/2.0 |
+      | false | HTTP/1.1 |
+
+  Scenario Outline: Telemetry compression
+    As an exporter does: gzip unless compression is none.
+    Given the telemetry section <sets>
+    When a call ends
+    Then every request to the telemetry receiver is <encoding>
+
+    Examples:
+      | sets                     | encoding |
+      | does not set compression | gzipped  |
+      | sets compression to gzip | gzipped  |
+      | sets compression to none | plain    |
 
   Scenario: The queue of each exporter
     When a call ends

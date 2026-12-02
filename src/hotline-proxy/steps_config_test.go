@@ -548,7 +548,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig, sut.proxy.problem = one("    vendorTimeout: soon\n"), `vendorTimeout "soon"`
 	case "an integration's traceFormat is zipkin":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", ""))+"    traceFormat: zipkin\n")
-		sut.proxy.problem = "integration shop: traceFormat zipkin must be w3c, b3, xray or jaeger"
+		sut.proxy.problem = "integration shop: traceFormat must be w3c, b3, xray or jaeger"
 	case "an x-hotline-redact mark is not true or false":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.specAPI("api.x.com",
 			"openapi: 3.2.0\npaths:\n  /a:\n    get:\n      parameters:\n        - { name: q, in: query, x-hotline-redact: maybe }\n", "")))

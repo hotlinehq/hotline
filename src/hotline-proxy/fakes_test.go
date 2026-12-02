@@ -94,9 +94,12 @@ type vendor struct {
 	notAfter time.Time
 	ip       netip.Addr
 	servers  []*httptest.Server
-	mu       sync.Mutex
-	calls    []vendorCall
-	answer   http.HandlerFunc
+	// network is the fake network the vendor is reached over, which may
+	// hold its answer at a step.
+	network *network
+	mu      sync.Mutex
+	calls   []vendorCall
+	answer  http.HandlerFunc
 }
 
 func (v *vendor) record(scheme, port string) http.HandlerFunc {
@@ -118,9 +121,21 @@ func (v *vendor) record(scheme, port string) http.HandlerFunc {
 			answer(w, r)
 			return
 		}
+		v.network.waitAt("headers")
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Request-Id", "req-5521")
-		_, _ = w.Write([]byte(`{"ok":true}`))
+		if !v.network.holding() {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		// A held call gets its answer in two halves, each sent at once, so
+		// it can be held between them and before the end.
+		_, _ = w.Write([]byte(`{"ok":`))
+		_ = http.NewResponseController(w).Flush()
+		v.network.waitAt("body")
+		_, _ = w.Write([]byte(`true}`))
+		_ = http.NewResponseController(w).Flush()
+		v.network.waitAt("close")
 	}
 }
 
@@ -268,6 +283,71 @@ type network struct {
 	packets []pathprobe.Packet
 	// conns are the connections the proxy opened to vendors.
 	conns []*fakeConn
+	// held stops calls at one step of their way to a vendor; nil when
+	// none is held.
+	held *stepHold
+}
+
+// stepHold stops calls to vendors at one step of their way, until the
+// scenario lets them go on: a slow lookup, connection, handshake or
+// answer, at the moment the scenario picks. The steps are lookup,
+// connect, TLS (the vendor's answer to the handshake), headers (the
+// vendor's answer), body (half of it sent) and close (all of it sent, its
+// end not yet).
+type stepHold struct {
+	step string
+	// reached closes when a call first reaches the step.
+	reached chan struct{}
+	once    sync.Once
+	// release closes when the calls may go on.
+	release chan struct{}
+}
+
+// holdAt makes calls wait at step until goOn.
+func (n *network) holdAt(step string) *stepHold {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.held = &stepHold{step: step, reached: make(chan struct{}), release: make(chan struct{})}
+	return n.held
+}
+
+// goOn lets the held calls go on, and holds no more.
+func (n *network) goOn() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.held != nil {
+		close(n.held.release)
+		n.held = nil
+	}
+}
+
+// waitAt holds a call that reaches step while it is held. A vendor
+// outside the fake network, as the end-to-end tests run, has none.
+func (n *network) waitAt(step string) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	h := n.held
+	n.mu.Unlock()
+	if h == nil || h.step != step {
+		return
+	}
+	h.once.Do(func() { close(h.reached) })
+	select {
+	case <-h.release:
+	case <-time.After(waitLimit):
+	}
+}
+
+// holding says whether calls are held at some step.
+func (n *network) holding() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.held != nil
 }
 
 // path is the network between the proxy and one vendor IP.
@@ -315,6 +395,7 @@ func (n *network) LookupNetIP(ctx context.Context, _, host string) ([]netip.Addr
 	held := n.heldLookups[host]
 	n.mu.Unlock()
 	pause(lookupTime)
+	n.waitAt("lookup")
 	if held != nil {
 		<-held
 	}
@@ -350,12 +431,13 @@ func (n *network) DialContext(ctx context.Context, network, address string) (net
 	case unreachable || !found:
 		return nil, &net.OpError{Op: "dial", Net: network, Err: errUnreachable}
 	}
+	n.waitAt("connect")
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, local)
 	if err != nil {
 		return nil, err
 	}
 	remote, _ := net.ResolveTCPAddr("tcp", address)
-	c := &fakeConn{Conn: conn, remote: remote}
+	c := &fakeConn{Conn: conn, remote: remote, network: n}
 	n.mu.Lock()
 	n.conns = append(n.conns, c)
 	n.mu.Unlock()
@@ -437,6 +519,10 @@ type fakeConn struct {
 	holdWrite bool
 	// answered closes when a read brings bytes after the held write began.
 	answered chan struct{}
+	// network holds the first read, the vendor's answer to the handshake,
+	// when the scenario holds calls at TLS; read says one happened.
+	network *network
+	read    bool
 }
 
 func (c *fakeConn) RemoteAddr() net.Addr { return c.remote }
@@ -467,6 +553,13 @@ func (c *fakeConn) Write(b []byte) (int, error) {
 }
 
 func (c *fakeConn) Read(b []byte) (int, error) {
+	c.mu.Lock()
+	first := !c.read
+	c.read = true
+	c.mu.Unlock()
+	if first {
+		c.network.waitAt("TLS")
+	}
 	n, err := c.Conn.Read(b)
 	if n > 0 {
 		c.mu.Lock()

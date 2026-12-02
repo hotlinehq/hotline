@@ -34,13 +34,7 @@ func (l *loader) fileExporter(f fileExporterFile, before []FileExporter) FileExp
 	if e.MaxFiles < 1 {
 		l.problem("%s: maxFiles must be at least 1", label)
 	}
-	switch f.Compression {
-	case "", "gzip":
-	case "none":
-		e.Gzip = false
-	default:
-		l.problem("%s: compression must be gzip or none", label)
-	}
+	e.Gzip = l.choose(label, compressionChoice(), f.Compression) == "gzip"
 	if f.Path == "" {
 		l.problem("a file exporter needs a path, the folder it writes to")
 		return e
@@ -74,14 +68,7 @@ func writable(dir string) error {
 // integration wrote either.
 func (l *loader) content(label, content, maxBody string) (c Content, set bool) {
 	c.MaxBody = l.size(label+": maxBodySize", maxBody, defaultMaxBody)
-	switch content {
-	case "":
-	case "records":
-	case "full":
-		c.Full = true
-	default:
-		l.problem("%s: content must be records or full", label)
-	}
+	c.Full = l.choose(label, contentChoice(), content) == "full"
 	return c, content != "" || maxBody != ""
 }
 
@@ -116,15 +103,7 @@ func (l *loader) console(node yaml.Node, before *ConsoleExporter) *ConsoleExport
 			l.warnings = append(l.warnings, fmt.Sprintf("line %d: field %s is not a setting and is ignored", key.Line, key.Value))
 		}
 	}
-	e := &ConsoleExporter{Color: f.Color}
-	switch f.Color {
-	case "":
-		e.Color = "auto"
-	case "auto", "always", "never":
-	default:
-		l.problem("console exporter: color must be auto, always or never")
-	}
-	return e
+	return &ConsoleExporter{Color: l.choose("console exporter", colorChoice(), f.Color)}
 }
 
 // btoi is 1 for true and 0 for false.

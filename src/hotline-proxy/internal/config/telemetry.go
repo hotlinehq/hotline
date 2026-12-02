@@ -83,11 +83,7 @@ func (l *loader) telemetry(f *telemetryFile, now time.Time) *Telemetry {
 		t.Exporter.Resource = map[string]string{}
 		l.labels("exporter "+f.OTLP.Endpoint+": resource", f.OTLP.Resource, t.Exporter.Resource)
 	}
-	switch f.OTLP.Temporality {
-	case "", "cumulative", "delta":
-	default:
-		l.problem("%s: temporality must be cumulative or delta", label)
-	}
+	l.choose(label, temporalityChoice(), f.OTLP.Temporality)
 	// The exporter gets only metrics.
 	if f.OTLP.LogInterval != nil {
 		l.warnings = append(l.warnings, "telemetry.otlp.logInterval is ignored: the telemetry section gets only metrics")

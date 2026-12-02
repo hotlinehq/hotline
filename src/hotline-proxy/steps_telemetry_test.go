@@ -110,9 +110,9 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the telemetry section (does not set temporality|sets temporality to delta)$`, func(sets string) error {
-		if sets == "sets temporality to delta" {
-			sut.telemetryExtra = "    temporality: delta\n"
+	sc.Step(`^the telemetry section (?:does not set (?:temporality|compression)|sets (temporality|compression|h2c) to (\S+))$`, func(name, value string) error {
+		if name != "" {
+			sut.telemetryExtra = "    " + name + ": " + value + "\n"
 		}
 		return nil
 	})
@@ -121,23 +121,34 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		sut.receiver = newReceiverWith(receiverSetup{h2c: true})
 		return nil
 	})
-	sc.Step(`^the telemetry section sets h2c to true$`, func() error {
-		sut.telemetryExtra = "    h2c: true\n"
-		return nil
-	})
-	sc.Step(`^every request to the telemetry receiver came over HTTP/2.0$`, func() error {
+	sc.Step(`^every request to the telemetry receiver came over (HTTP/2.0|HTTP/1.1)$`, func(proto string) error {
 		sut.proxy.settle()
 		seen := sut.receiver.requests()
 		if len(seen) == 0 {
 			return failf("the telemetry receiver got no request")
 		}
 		for _, s := range seen {
-			if s.proto != "HTTP/2.0" {
-				return failf("a request to %s came over %s, want HTTP/2.0", s.path, s.proto)
+			if s.proto != proto {
+				return failf("a request to %s came over %s, want %s", s.path, s.proto, proto)
 			}
 		}
 		return nil
 	})
+	sc.Step(`^every request to the telemetry receiver is (gzipped|plain)$`, func(encoding string) error {
+		sut.proxy.settle()
+		want := map[string]string{"gzipped": "gzip", "plain": ""}[encoding]
+		seen := sut.receiver.requests()
+		if len(seen) == 0 {
+			return failf("the telemetry receiver got no request")
+		}
+		for _, s := range seen {
+			if s.encoding != want {
+				return failf("a request to %s was sent with encoding %q, want %q", s.path, s.encoding, want)
+			}
+		}
+		return nil
+	})
+
 	sc.Step(`^the telemetry sums are (cumulative|delta)$`, func(kind string) error {
 		sut.proxy.settle()
 		want := map[string]metrics.AggregationTemporality{

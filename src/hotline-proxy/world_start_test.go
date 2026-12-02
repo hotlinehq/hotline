@@ -36,7 +36,7 @@ type proxyStartSUT struct {
 }
 
 func (sut *proxyStartSUT) forScenario() {
-	sut.scenario = newScenario(newReservedPorts(), nil)
+	sut.scenario = newScenario(newReservedPorts(), nil, newSettingValues())
 	Expect(sut.scenario.open()).WithOffset(1).To(Succeed())
 	DeferCleanup(sut.scenario.close)
 }

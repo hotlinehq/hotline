@@ -60,7 +60,7 @@ func (sut *vendorsSUT) vendor(host string) *vendor {
 	if v, ok := sut.vendors[host]; ok {
 		return v
 	}
-	v := &vendor{host: host, ip: ipFor(len(sut.vendors) + 10)}
+	v := &vendor{host: host, ip: ipFor(len(sut.vendors) + 10), network: sut.network}
 	sut.vendors[host] = v
 	sut.network.name(host, v.ip)
 	v.notAfter = time.Now().Add(24 * time.Hour).Truncate(time.Second)
