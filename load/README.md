@@ -6,6 +6,8 @@ Measures what the proxy costs a call. Part one of the k6 pipeline: it only measu
 
 Run `make load`. It builds the proxy and k6 (`make k6`, see below), starts a fake vendor and a fake receiver, and for each line of the Makefile runs k6 three times straight to the vendor and three times through the proxy, alternating. Every repeat is kept as it came: nothing is averaged.
 
+`make load` takes about 93 minutes, so its lines come in three parts that can also run on their own: `make load-small` (the small call at each rate, with the long and the outage lines, about 33 minutes), `make load-bodies` (bigger, streamed and uploaded bodies, about 28 minutes) and `make load-live` (the WebSocket sessions, about 27 minutes). The workflow runs each part as a job of its own; see `docs/decisions/load-runner.md`.
+
 ## Sending the numbers to Grafana Cloud
 
 Only when set, so local runs are unchanged. k6's own numbers go by Prometheus remote write: `K6_PROMETHEUS_RW_SERVER_URL`, `K6_PROMETHEUS_RW_USERNAME` and `K6_PROMETHEUS_RW_PASSWORD`. The proxy's own numbers (its `telemetry` destination, not the records of the calls) are passed on by the fake receiver to Grafana's OpenTelemetry address: `GRAFANA_OTLP_ENDPOINT` (ending in `/otlp`), `GRAFANA_OTLP_USERNAME` (the instance id) and `GRAFANA_OTLP_PASSWORD`. In the workflow, the address is the repository variable `GRAFANA_OTLP_ENDPOINT`, the username a secret, and the password is the k6 secret. One load test runs at a time, so neither carries a run id; runs are told apart by time.
