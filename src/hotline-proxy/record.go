@@ -113,14 +113,10 @@ func (c *call) record(end time.Time) finished {
 		// second address. Every record has it, minimal ones too.
 		attrs = append(attrs, semconv.NetworkPeerAddress(c.peer))
 	}
-	var vendor *vendorCertificate
-	if c.resp != nil {
+	if c.vendor != nil {
 		// Every record names the certificate the vendor showed, minimal
-		// ones too (Peter, 2026-12-02, Q13).
-		vendor = vendorCertificateOf(c.resp.TLS)
-	}
-	if vendor != nil {
-		attrs = append(attrs, semconv.TLSServerHashSha256(vendor.fingerprint))
+		// ones and failed calls too (Peter, 2026-12-02, Q13).
+		attrs = append(attrs, semconv.TLSServerHashSha256(c.vendor.fingerprint))
 	}
 	opened := c.opened()
 	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(opened, end)))
@@ -169,7 +165,7 @@ func (c *call) record(end time.Time) finished {
 		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(c.h.hashes.Content(content))))
 		content = c.withBodies(content, request)
 	}
-	return finished{cfg: c.cfg, chain: c.integration.Name, sc: c.trace, at: c.start, attrs: attrs, spans: spans, content: content, vendor: vendor}
+	return finished{cfg: c.cfg, chain: c.integration.Name, sc: c.trace, at: c.start, attrs: attrs, spans: spans, content: content, vendor: c.vendor}
 }
 
 // probeTarget is the call's vendor endpoint, as a probe of it needs it.

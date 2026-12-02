@@ -225,6 +225,9 @@ type lineBatch struct {
 	signing, root string
 	// dropped says the exporter dropped records of the batch.
 	dropped bool
+	// refused says its certificate or signature failed, so nothing it
+	// holds is trusted.
+	refused bool
 }
 
 func (b *lineBatch) text(name string) string {
@@ -676,8 +679,10 @@ func (v *verifier) checkBatch(b *lineBatch) {
 	name := "batch " + b.sequenceText()
 	if !v.checkCertificate(b, name) {
 		// A batch record whose signature fails cannot be trusted for its
-		// count or its root, so its records are not judged against them:
-		// the batch record is the one changed.
+		// count, its root or the vendor certificates it keeps, so its
+		// records are not judged against them: the batch record is the one
+		// changed.
+		b.refused = true
 		return
 	}
 	v.checkVendorCertificates(b, name)
@@ -812,7 +817,7 @@ func (v *verifier) noteUnkeptVendorCertificates(run *verifiedRun) {
 	named := map[string]*lineRecord{}
 	for _, b := range run.batches {
 		for attr := range b.attrs {
-			if fingerprint, ok := strings.CutPrefix(attr, vendorCertificatePrefix); ok {
+			if fingerprint, ok := strings.CutPrefix(attr, vendorCertificatePrefix); ok && !b.refused {
 				kept[fingerprint] = true
 			}
 		}

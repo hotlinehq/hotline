@@ -506,6 +506,10 @@ type call struct {
 	connected bool
 	reused    bool
 	peer      string
+	// vendor is the certificate the vendor showed, known once the
+	// connection is set up, so a call that fails before its response still
+	// names it (Peter, 2026-12-02, Q13).
+	vendor    *vendorCertificate
 	looked    string
 	resp      *http.Response
 	status    int
@@ -686,6 +690,9 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 			c.looked = ""
 		}
 		c.peer, _, _ = net.SplitHostPort(info.Conn.RemoteAddr().String())
+		if secure, ok := info.Conn.(*tls.Conn); ok {
+			c.vendor = vendorCertificateOf(secure.ConnectionState())
+		}
 	})
 }
 

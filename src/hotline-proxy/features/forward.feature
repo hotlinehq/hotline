@@ -204,6 +204,18 @@ Feature: Forwarding a call to the vendor
       | a TLS handshake that takes too long                                | 504    | connection_timeout       |
       | a vendor that closes the connection before answering               | 502    | http_response_incomplete |
 
+  Scenario Outline: A call that fails after the TLS handshake still names the vendor's certificate
+    The certificate is known once the handshake is done, response or not
+    (Peter, 2026-12-02, Q13).
+    Given <situation>
+    When an app calls through the proxy
+    Then the record's tls.server.hash.sha256 is the fingerprint of the vendor's certificate
+
+    Examples:
+      | situation                                            |
+      | a vendor slower than vendorTimeout                   |
+      | a vendor that closes the connection before answering |
+
   Scenario: The vendor breaks off mid-response
     Given a vendor that stops after sending half of its response
     When an app calls it through the proxy

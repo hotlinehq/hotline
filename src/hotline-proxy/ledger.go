@@ -103,12 +103,9 @@ type vendorCertificate struct {
 	chain       [][]byte
 }
 
-// vendorCertificateOf is the certificate of a secure connection, or nil
-// when the connection was not secure.
-func vendorCertificateOf(state *tls.ConnectionState) *vendorCertificate {
-	if state == nil || len(state.PeerCertificates) == 0 {
-		return nil
-	}
+// vendorCertificateOf is the certificate a secure connection's vendor
+// showed, its own first. A client's handshake always has one.
+func vendorCertificateOf(state tls.ConnectionState) *vendorCertificate {
 	chain := make([][]byte, len(state.PeerCertificates))
 	for i, certificate := range state.PeerCertificates {
 		chain[i] = certificate.Raw

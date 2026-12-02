@@ -20,7 +20,7 @@ Some terms, in plain words:
 | `hotline.trace.hash` | The hash of the call's trace (its spans). |
 | `hotline.request.body.hash`, `hotline.response.body.hash` | The hash of each body as it passed, an empty body too. Only records with an HTTP exchange have them: a relayed tunnel or tcp connection, or a failed TLS handshake, has none. |
 | `hotline.content.hash` | With `content: full` on a file exporter only: the hash of the content kept beside the record (below). |
-| `tls.server.hash.sha256` | On a call over a secure connection, minimal records too: the SHA-256 fingerprint of the certificate the vendor showed, hexadecimal in capitals, as OpenTelemetry names it. The batch record keeps the certificate itself (below). It does not prove the vendor sent the response; it names which certificate answered, so it can be checked against the public lists of issued certificates (Peter, 2026-12-02). |
+| `tls.server.hash.sha256` | On a call over a secure connection, minimal records and calls that failed after the handshake too: the SHA-256 fingerprint of the certificate the vendor showed, hexadecimal in capitals, as OpenTelemetry names it. The batch record keeps the certificate itself (below). It does not prove the vendor sent the response; it names which certificate answered, so it can be checked against the public lists of issued certificates (Peter, 2026-12-02). |
 
 ### The record's hash
 

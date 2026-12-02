@@ -932,3 +932,11 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls --format json
       Then it exits with 0
       And the run or batch has the note vendor_certificate_not_found
+
+    Scenario: A batch record whose signature fails keeps no vendor certificate
+      Given the folder calls from a stopped proxy
+      When the first batch record's vendor certificates are kept, but its signature no longer checks out
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_signature_invalid
+      And the run or batch has the note vendor_certificate_not_found

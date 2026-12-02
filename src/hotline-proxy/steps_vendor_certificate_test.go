@@ -99,6 +99,11 @@ func vendorCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT) {
 			signAgain(line)
 		})
 	})
+	sc.Step(`^the first batch record's vendor certificates are kept, but its signature no longer checks out$`, func() error {
+		return ledger.changeBatchLine(0, func(line map[string]any) {
+			line["attributes"].(map[string]any)["hotline.batch.version"] = "changed"
+		})
+	})
 }
 
 // vendorChain is the certificates the vendor a record names showed.
