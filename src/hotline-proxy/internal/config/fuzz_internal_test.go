@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 // FuzzSiteNames checks that a passthrough or ECH relay entry and a host
 // name give one answer, however each is spelled: upper or lower case, with
 // or without the final dot. It also checks that an entry passes its own
-// name.
+// name, and a "*." entry a site under its suffix but not the suffix alone.
 func FuzzSiteNames(f *testing.F) {
 	names := tricky.SiteNames()
 	for _, entry := range names {
@@ -48,7 +48,13 @@ func FuzzSiteNames(f *testing.F) {
 			if len(l.problems) > 0 {
 				return
 			}
-			if name, wild := strings.CutPrefix(e, "*."); !wild && !passthrough.Passes(name) {
+			name, wild := strings.CutPrefix(e, "*.")
+			switch {
+			case wild && !passthrough.Passes("www."+name):
+				t.Fatalf("passthrough %q does not pass a site under it", e)
+			case wild && (passthrough.Passes(name) || passthrough.Passes("."+name)):
+				t.Fatalf("passthrough %q passes %q, the suffix alone", e, name)
+			case !wild && !passthrough.Passes(name):
 				t.Fatalf("passthrough %q does not pass its own name", e)
 			}
 			relay := &Transparent{ECHRelay: (&loader{}).echRelay("fuzz", []string{e})}
