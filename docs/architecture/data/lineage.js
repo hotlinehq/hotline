@@ -2645,7 +2645,7 @@ window.LINEAGE = {
       "p.ledger"
      ],
      "how": "tree of record hashes, chained",
-     "ex": "\"hotline.batch.v3\"",
+     "ex": "\"hotline.batch.v1\"",
      "id": "f:batch:12"
     },
     {

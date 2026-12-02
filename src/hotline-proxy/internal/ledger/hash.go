@@ -31,13 +31,13 @@ const hashPrefix = "sha256:"
 // The formats, each the first piece of what it covers, so bytes of one kind
 // can never pass for another.
 const (
-	recordFormat  = "hotline.record.v2"
-	traceFormat   = "hotline.trace.v2"
+	recordFormat  = "hotline.record.v1"
+	traceFormat   = "hotline.trace.v1"
 	bodyFormat    = "hotline.body.v1"
 	contentFormat = "hotline.content.v1"
 	// BatchFormat is the format of a batch record's signature. Each
 	// exporter signs its own batch record (Peter, 2026-11-26).
-	BatchFormat = "hotline.batch.v3"
+	BatchFormat = "hotline.batch.v1"
 )
 
 // writer feeds bytes into a SHA-256, through a small buffer, so a hash makes
@@ -276,7 +276,7 @@ type Record struct {
 	Resource []attribute.KeyValue
 }
 
-// RecordHash is the hash of a record: the word hotline.record.v2, every
+// RecordHash is the hash of a record: the word hotline.record.v1, every
 // attribute sorted by name, then the record's other fields, in the order
 // fields writes them. It is the one-off form, for verify; the proxy reuses
 // writers through a Hasher.
@@ -368,7 +368,7 @@ type Link struct {
 	Flags           uint32
 }
 
-// TraceHash is the hash of a call's trace: the word hotline.trace.v2, the
+// TraceHash is the hash of a call's trace: the word hotline.trace.v1, the
 // trace id, then each span in start order, a tie going by span id: its span
 // id, parent span id (empty for none), name, kind, start and end in
 // microseconds, status, flags, number of links, then each link's trace id,

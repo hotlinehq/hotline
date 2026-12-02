@@ -365,13 +365,13 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		_, err := sut.waitBatches(1)
 		return err
 	})
-	sc.Step(`^it has hotline.batch.format hotline.batch.v3, hotline.batch.records (\d+) and hotline.batch.root$`, func(n int64) error {
+	sc.Step(`^it has hotline.batch.format hotline.batch.v1, hotline.batch.records (\d+) and hotline.batch.root$`, func(n int64) error {
 		batches, err := sut.waitBatches(1)
 		if err != nil {
 			return err
 		}
 		b := batches[0].attrs
-		if err := has(b, "hotline.batch.format", "hotline.batch.v3"); err != nil {
+		if err := has(b, "hotline.batch.format", "hotline.batch.v1"); err != nil {
 			return err
 		}
 		if err := has(b, "hotline.batch.records", n); err != nil {
@@ -1147,11 +1147,11 @@ func (b *hashBytes) sum() string {
 }
 
 // recordHash rebuilds a record's hash as docs/proxy-ledger.md describes
-// it: the word hotline.record.v2, every attribute but the hash in name
+// it: the word hotline.record.v1, every attribute but the hash in name
 // order, then every other field of the record.
 func recordHash(r receivedRecord) string {
 	var b hashBytes
-	b.piece([]byte("hotline.record.v2"))
+	b.piece([]byte("hotline.record.v1"))
 	for _, name := range slices.Sorted(maps.Keys(r.attrs)) {
 		if name != "hotline.record.hash" {
 			b.entry(name, r.attrs[name])
@@ -1208,7 +1208,7 @@ func checkTraceHash(t callTrace) error {
 		return spans[i].spanID < spans[j].spanID
 	})
 	var b hashBytes
-	b.piece([]byte("hotline.trace.v2"))
+	b.piece([]byte("hotline.trace.v1"))
 	b.entry("trace.trace_id", t.record.traceID)
 	for _, s := range spans {
 		b.entry("span.span_id", s.spanID)
@@ -1296,7 +1296,7 @@ func checkRoot(batch receivedRecord, records []receivedRecord, dropped map[int64
 }
 
 // checkSigned checks a batch record's signature with the key it names:
-// SHA-256 of the word hotline.batch.v3, every attribute but the signature
+// SHA-256 of the word hotline.batch.v1, every attribute but the signature
 // in name order, and every other field of the record as a record's hash
 // covers it, signed with Ed25519.
 func checkSigned(r receivedRecord) error {
@@ -1322,7 +1322,7 @@ func certificateOf(r receivedRecord) (*x509.Certificate, error) {
 // but its own signature.
 func signedDigest(r receivedRecord) [sha256.Size]byte {
 	var b hashBytes
-	b.piece([]byte("hotline.batch.v3"))
+	b.piece([]byte("hotline.batch.v1"))
 	for _, name := range slices.Sorted(maps.Keys(r.attrs)) {
 		if name != "hotline.batch.signature" {
 			b.entry(name, r.attrs[name])

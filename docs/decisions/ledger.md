@@ -11,7 +11,7 @@ Full wording in [docs/proxy-ledger.md](../proxy-ledger.md). Requirements, with t
 7. `ledger.instance` can name the instance (for example `{ env: POD_NAME }`); the batch then also carries the random run id. *Changed by 32 (2026-11-27): the instance is the `service.instance.id` label, and the run's start time takes the place of the run id.*
 8. Body hashes are salted with the call's trace id and span id, no secret. Every record with an HTTP exchange has both, an empty body hashed as zero bytes.
 9. `content: full` keeps the real values beside the record under `hotline.content.*`, covered by `hotline.content.hash` (bodies left out: the body hashes cover them).
-10. `hotline-proxy verify <folder>` checks a file exporter's folder with no config, key or network. Exit 0, 1 or 2; `--format json` gives `hotline.verify.v1`.
+10. `hotline-proxy verify <folder>` checks a file exporter's folder with no config, key or network. Exit 0, 1 or 2; `--format json` gives `hotline.verify.v1`. *Changed in part by 37 to 41: what each exit code covers, and `input_unreadable` split into codes of their own.*
 11. Every record in a batch is of the config the batch names: the config its call started with. A record of another config closes the open batch first. A call still in flight when its integration is removed goes on that integration's chain, after the last batch (Peter, 2026-11-16, from the decomplect review). The same holds for short records: a relay, a refused request or a failed tunnel belongs to the config in use when it arrived, however long a relay lasts (Peter, 2026-11-16).
 12. Each exporter keeps the records of a batch it dropped and adds them to that batch's record itself, so the ledger never matches exporters by their place in a list (Peter, 2026-11-16, over keying by endpoint, which two exporters may share). *Still each exporter's own since 19 (2026-11-25), in its drop record rather than the batch record. Changed by 22 (2026-11-26): in the exporter's own batch record.*
 13. An empty last batch, sent when a reload removes an integration or at a clean stop, names the config of the chain's batch before it, not the config in use then (Peter, 2026-11-17, from the decomplect review).
@@ -73,6 +73,22 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 - Revisit if a vendor needs the sampled bit on the log record itself.
 35. The batch signature no longer covers `hotline.exporter` or the empty flags, and its word stays `hotline.batch.v3` too, for the same reason: no release holds the old one, only edge builds. A folder written by an edge build from 2026-11-26 to 2026-11-29 therefore fails `verify` with `batch_signature_invalid` on every batch, rather than being refused as written by an older edge build (Peter, 2026-12-01, over raising it to `hotline.batch.v4`).
 - Revisit if someone needs to verify folders from those edge builds: raise the word to `hotline.batch.v4` and refuse v3 as an older edge build.
+
+36. Every format word goes back to version 1: `hotline.record.v1`, `hotline.trace.v1`, `hotline.batch.v1` (and `hotline.verify.v1` for the report), with no later version. Only edge builds exist, so raising a word protects no one, and breaking changes are allowed (Peter, 2026-12-02). Decisions 34 and 35 said the words stay `v2` and `v3`: they now stay `v1`. Verify no longer refuses `hotline.batch.v1` or `v2` as an older edge build: any other word is simply an unknown format. Folders written by earlier edge builds fail verify.
+- Revisit if a release holds a format that a later change must tell apart: raise the word then.
+
+## Verify reads strictly (2026-12-02)
+
+From `evidence-ledger/verify-strict-reading-requirements.md` in the project files, Q1 to Q6; why: `evidence-ledger/threat-analysis.md`, findings 8 and 11 to 16.
+
+37. Verify reads strictly, not by exact bytes: field names in their exact letter case, no name twice at any depth, no unknown top-level field, nothing after the JSON object. It does not write the line again to compare bytes, as a later harmless change in how the exporter writes would fail old genuine folders. Attribute order stays free (Q1).
+- Revisit if a respelled value (a number, a time, an escaped character) is found that shows a reader something different from what was hashed. Then exact bytes, with a format word per way of writing, wins.
+38. A refused line is a problem with its own code, exit 1, with file and line, and verify carries on: `line_not_json`, `line_field_repeated`, `line_field_unknown`, `line_trailing_text`, `line_time_unreadable`, `line_event_unknown` (an unknown event was skipped in silence before). Input it cannot open is exit 2 with `folder_unreadable`, `file_unreadable`, `file_damaged` or `batch_format_unknown`, in place of the one `input_unreadable`. One code per cause, never one shared (Q2). `batch_format_old` was agreed too, and dropped with decision 36: no older format is left to name.
+39. Every copy of a record is checked in full. A copy that passes and has the same hash at the same place is a repeat, the note `records_repeated`; a changed copy fails as `record_hash_mismatch`, or as `record_extra` when its hash was rewritten too (Q3). *Changes the repeat rule of 2026-11-27, which compared ids and attributes and skipped the copy's check.*
+40. What a line holds, a hash covers: `hotline.content.*` values without `hotline.content.hash` are `content_unhashed`, and `hotline.trace.spans` without `hotline.trace.hash` is `trace_unhashed`. The proxy and the format do not change (Q4).
+41. Nothing to check is exit 2: `folder_empty` (no records and no batch records) and `integration_not_found` (Q5). A folder whose every line was refused is not empty: its lines are the problems, exit 1.
+- Revisit if scripts need exit 2 to mean only "broken files, try again later". Then an empty folder moves to exit 1.
+42. Verify's work follows what the folder holds, never a number a line claims, and there are no fixed limits: a count below zero or not whole is `batch_count_invalid`; missing records are given as ranges; a gap in a chain is one `batch_missing` with the first and last batch; after 100 problems of one code the rest are counted in `problems_not_listed` (Q6).
 
 ## Tripwires (2026-11-25)
 

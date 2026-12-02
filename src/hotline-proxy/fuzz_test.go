@@ -336,7 +336,7 @@ func (s *scenario) recordTime(start time.Time) time.Duration {
 // it is and gzipped.
 func FuzzVerify(f *testing.F) {
 	f.Add([]byte(`{"time":"2026-11-18T07:00:00Z","event":"hotline.request","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","attributes":{"hotline.integration.id":"talon-shop-a","hotline.batch.index":0}}` + "\n"))
-	f.Add([]byte(`{"time":"2026-11-18T07:00:01Z","event":"hotline.ledger.batch","attributes":{"hotline.batch.format":"hotline.batch.v3","hotline.batch.id":"b1","hotline.batch.integration":"talon-shop-a","hotline.batch.certificate":"AAAA","hotline.batch.signature":"ed25519:AAAA"}}` + "\n"))
+	f.Add([]byte(`{"time":"2026-11-18T07:00:01Z","event":"hotline.ledger.batch","attributes":{"hotline.batch.format":"hotline.batch.v1","hotline.batch.id":"b1","hotline.batch.integration":"talon-shop-a","hotline.batch.certificate":"AAAA","hotline.batch.signature":"ed25519:AAAA"}}` + "\n"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		dir := t.TempDir()
 		var zipped bytes.Buffer
@@ -453,7 +453,7 @@ func FuzzVerifyChange(f *testing.F) {
 			t.Fatalf("verify found no problem after line %d's %s became %q", at+1, name, value)
 		}
 		for _, p := range report.Problems {
-			unreadable := p.Code == "input_unreadable" && regexp.MustCompile(fmt.Sprintf(`\bline %d\b`, at+1)).MatchString(p.Message)
+			unreadable := p.Code == "batch_format_unknown" && regexp.MustCompile(fmt.Sprintf(`\bline %d\b`, at+1)).MatchString(p.Message)
 			if p.Line != at+1 && !batchLine(lines, p.Line) && !unreadable {
 				t.Fatalf("after line %d's %s became %q, verify blamed line %d (%s)\n%s", at+1, name, value, p.Line, p.Code, out.String())
 			}

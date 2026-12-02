@@ -20,7 +20,7 @@ Feature: Records a third party can trust
   Rule: Every record carries a hash, and no key is needed to check it
 
     The hash covers every field the proxy sends on the record (Peter,
-    2026-11-25): the word hotline.record.v2, then every attribute but the
+    2026-11-25): the word hotline.record.v1, then every attribute but the
     hash itself, in name order, then the time, the observed time, the trace
     id, the span id, the level as a number and as text, the event name, the
     body and the resource. A record carries no trace flags (Peter,
@@ -164,7 +164,7 @@ Feature: Records a third party can trust
     of 0x01, the left and the right. Each exporter signs its own batch
     record, with the batch's key, which the ledger hands it beside the batch
     (Peter, 2026-11-26). The signature covers the batch record as a record's
-    hash covers a record, with the word hotline.batch.v3: every attribute but
+    hash covers a record, with the word hotline.batch.v1: every attribute but
     the signature, then its time, observed time, level, event name and
     resource.
 
@@ -177,7 +177,7 @@ Feature: Records a third party can trust
       When the app sends GET /orders 3 times
       And 10 seconds pass
       Then the exporter got a log record with event.name hotline.ledger.batch
-      And it has hotline.batch.format hotline.batch.v3, hotline.batch.records 3 and hotline.batch.root
+      And it has hotline.batch.format hotline.batch.v1, hotline.batch.records 3 and hotline.batch.root
       And the root rebuilds from the 3 records' hashes
       And hotline.batch.signature checks out with the key of hotline.batch.certificate
 
