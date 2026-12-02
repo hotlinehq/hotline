@@ -110,6 +110,16 @@ Feature: The hotline-proxy program
     Then it exits with code 2
     And standard output starts with "problem: clean-stopp is not a fact verify knows"
 
+  Scenario: verify trusts the computer's own root authorities only when asked
+    Threat analysis, finding 2: a root the computer trusts is no root the
+    person chose. testdata/verify/authority holds a folder whose batches are
+    signed under the root in root.pem.
+    When hotline-proxy is run with "verify testdata/verify/authority/calls" while the computer trusts only the root in testdata/verify/authority/root.pem
+    Then it exits with code 1
+    And standard output says "is not a trusted root authority"
+    When hotline-proxy is run with "verify testdata/verify/authority/calls --public-root-authorities" while the computer trusts only the root in testdata/verify/authority/root.pem
+    Then it exits with code 0
+
   Scenario: verify takes --root-authority more than once
     When hotline-proxy is run with "verify calls --root-authority root.pem --root-authority other.pem"
     Then it exits with code 2

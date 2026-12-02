@@ -339,6 +339,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	signingSteps(sc, sut, &result)
 	strictVerifySteps(sc, sut, &result)
 	verifyFactsSteps(sc, sut, &result)
+	verifyExpectationsSteps(sc, sut)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
@@ -1047,6 +1048,8 @@ func (sut *ledgerSUT) verifyOptions(command string) (proxy.VerifyOptions, error)
 			}
 		case "--side":
 			o.Side, i = next, i+1
+		case "--service":
+			o.Service, i = next, i+1
 		case "--require":
 			o.Require, i = strings.Split(next, ","), i+1
 		case "--root-authority":

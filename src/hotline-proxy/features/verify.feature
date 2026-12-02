@@ -861,3 +861,25 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --require clean-stop,no-drops,all-batched --format json
       Then it exits with 0
       And the run or batch has the note body_not_checked
+
+  Rule: The person can say which service they expect
+
+    Scenario Outline: The expected service
+      Given the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --service <name> --format json
+      Then it exits with <exit>
+      And <result>
+
+      Examples:
+        | name          | exit | result                                                   |
+        | hotline-proxy | 0    | standard output is one JSON object with format hotline.verify.v1 and ok true |
+        | billing       | 1    | the problems hold one with code batch_service_unexpected |
+
+    Scenario: A batch with no service name is refused, with or without --service
+      Threat analysis, finding 17: a certificate with no name matched a
+      batch record with no service.name.
+      Given the folder calls from a stopped proxy
+      When the first batch record loses its service.name and is signed again with a certificate that has no name
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_service_missing

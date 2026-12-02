@@ -11,7 +11,7 @@ Full wording in [docs/proxy-ledger.md](../proxy-ledger.md). Requirements, with t
 7. `ledger.instance` can name the instance (for example `{ env: POD_NAME }`); the batch then also carries the random run id. *Changed by 32 (2026-11-27): the instance is the `service.instance.id` label, and the run's start time takes the place of the run id.*
 8. Body hashes are salted with the call's trace id and span id, no secret. Every record with an HTTP exchange has both, an empty body hashed as zero bytes.
 9. `content: full` keeps the real values beside the record under `hotline.content.*`, covered by `hotline.content.hash` (bodies left out: the body hashes cover them).
-10. `hotline-proxy verify <folder>` checks a file exporter's folder with no config, key or network. Exit 0, 1 or 2; `--format json` gives `hotline.verify.v1`. *Changed in part by 37 to 41: what each exit code covers, and `input_unreadable` split into codes of their own.*
+10. `hotline-proxy verify <folder>` checks a file exporter's folder with no config, key or network. Exit 0, 1 or 2; `--format json` gives `hotline.verify.v1`. *Changed in part by 37 to 41: what each exit code covers, and `input_unreadable` split into codes of their own. Still needs nothing but the folder after 47.*
 11. Every record in a batch is of the config the batch names: the config its call started with. A record of another config closes the open batch first. A call still in flight when its integration is removed goes on that integration's chain, after the last batch (Peter, 2026-11-16, from the decomplect review). The same holds for short records: a relay, a refused request or a failed tunnel belongs to the config in use when it arrived, however long a relay lasts (Peter, 2026-11-16).
 12. Each exporter keeps the records of a batch it dropped and adds them to that batch's record itself, so the ledger never matches exporters by their place in a list (Peter, 2026-11-16, over keying by endpoint, which two exporters may share). *Still each exporter's own since 19 (2026-11-25), in its drop record rather than the batch record. Changed by 22 (2026-11-26): in the exporter's own batch record.*
 13. An empty last batch, sent when a reload removes an integration or at a clean stop, names the config of the chain's batch before it, not the config in use then (Peter, 2026-11-17, from the decomplect review).
@@ -51,7 +51,7 @@ The batch certificate was self-signed, so nothing outside the folder vouched for
 28. With `ledger.signing.cert`, the certificate authority the config names in `certs` signs each hourly key's certificate; the proxy still makes the keys in memory (Q4). Any authorities above it are accepted, with no path length limit. The hourly certificate is marked "not an authority". A new authority at a reload makes a new hourly key at once; a refused one keeps the old.
 29. An authority that expires while the proxy runs still signs; the proxy warns on each hourly key made under it and reports its expiry in `hotline.certificate.not_after` with use `ledger.signing`, and `verify` refuses those batches (`batch_outside_authority`) (Q7).
 30. The proxy's own keys are Ed25519 by default; `ledger.signing.hourlyKeyType` can choose ML-DSA-44, ML-DSA-65 or ML-DSA-87 (Q8). `verify` checks Ed25519, ECDSA, RSA and ML-DSA, named in front of each signature (`ed25519:`, `ecdsa-sha256:`, `rsa-pss-sha256:`, `rsa-pkcs1-sha256:`, `ml-dsa-44:` and so on) (Q6).
-31. `verify` trusts the computer's public root authorities and the ones given with `--root-authority` (Q5). It reports no levels: each run and the summary say `batch_signing`, `self_signed`, `root_authority` or `both`, with the `root_authorities` its batches lead to (Q10, which replaced Q2 and dropped the policy numbers of Q9). The target is a dispute with a vendor; the qualified time-stamp it needs is a control plane topic. *Changed in part by 43: verify now names facts, and `--require` makes them a must; still no levels.*
+31. `verify` trusts the computer's public root authorities and the ones given with `--root-authority` (Q5). It reports no levels: each run and the summary say `batch_signing`, `self_signed`, `root_authority` or `both`, with the `root_authorities` its batches lead to (Q10, which replaced Q2 and dropped the policy numbers of Q9). The target is a dispute with a vendor; the qualified time-stamp it needs is a control plane topic. *Changed in part by 43: verify now names facts, and `--require` makes them a must; still no levels. Changed in part by 46: the computer's public root authorities are trusted only with `--public-root-authorities`.*
 
 - Revisit if users can only get plain certificates (for example from cert-manager), not an authority certificate (Q4).
 - Revisit if ML-DSA certificates turn out not to verify with the standard library (Q6).
@@ -98,6 +98,15 @@ From `evidence-ledger/verify-facts-requirements.md` in the project files, Q7 to 
 - Revisit if one fixed rule for every user is wanted, and renaming the verdict when the witness arrives is accepted.
 44. Records with no batch record are kept apart and are never proof: still the note `records_unbatched`, counted in the summary's `records_unbatched` and left out of `records`; `--body` against one is `body_record_unbatched` (Q8).
 45. Four facts, each named on its own, and no `all`: `authority`, `clean-stop`, `no-drops`, `all-batched`. A name verify does not know is `fact_unknown`, exit 2. A body cut short stays the note `body_not_checked` and cannot be required (Q9).
+
+## Verify knows what to expect (2026-12-02)
+
+From `evidence-ledger/verify-expectations-requirements.md` in the project files, Q10 and Q11; why: `evidence-ledger/threat-analysis.md`, findings 2 and 17.
+
+46. Verify trusts only the root authorities given with `--root-authority`. `--public-root-authorities` adds the computer's own public roots for someone who needs them. A batch signed under an authority, checked with no root given, is `batch_authority_untrusted`, so the fact `authority` means "leads to a root the person named" (Q10). Replaces the "computer's public root authorities" part of decision 31.
+- Revisit if users commonly sign under an authority that sits below a public root and find the flag a burden.
+47. An optional `--service` names the service the batches must come from: a batch naming another is `batch_service_unexpected`. A batch with no service name, in its certificate or its `service.name`, is `batch_service_missing`, flag or no flag, as the proxy always writes one. Verify still runs with nothing but the folder (decision 10). No `--instance` flag for now (Q11).
+- Revisit if someone needs to pin the instance as well.
 
 ## Tripwires (2026-11-25)
 
