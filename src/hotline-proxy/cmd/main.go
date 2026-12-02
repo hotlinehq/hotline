@@ -249,6 +249,7 @@ func verify(args []string, stdout, stderr io.Writer) int {
 	body := flags.String("body", "", "a body someone kept, to check against the hash in a record (with --span and --side)")
 	span := flags.String("span", "", "the span id of the record whose body hash --body is checked against")
 	side := flags.String("side", "", "which body --body is: request or response")
+	require := flags.String("require", "", "facts that must hold, separated by commas: authority, clean-stop, no-drops, all-batched")
 	var roots rootAuthorities
 	flags.Var(&roots, "root-authority", "a file of root authority certificates in PEM to trust, beside the computer's own; may be given again")
 	f := formatFlag(flags)
@@ -272,8 +273,17 @@ func verify(args []string, stdout, stderr io.Writer) int {
 	return proxy.Verify(stdout, proxy.VerifyOptions{
 		Folder: folder, Integration: *integration,
 		Body: *body, Span: *span, Side: *side,
-		JSON: *f == "json", RootAuthorities: roots,
+		JSON: *f == "json", RootAuthorities: roots, Require: requiredFacts(*require),
 	})
+}
+
+// requiredFacts are the fact names --require gives, none when it is not
+// given.
+func requiredFacts(list string) []string {
+	if list == "" {
+		return nil
+	}
+	return strings.Split(list, ",")
 }
 
 // asFile is standard output or error as a file, so it can be asked

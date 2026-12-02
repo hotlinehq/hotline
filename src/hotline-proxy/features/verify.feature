@@ -771,3 +771,93 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls --format json
       Then the problems hold 100 with code line_not_json
       And the report says 400 more of that code were found
+
+  Rule: Verify names the facts it established, and --require makes them a must
+
+    Scenario Outline: A required fact that does not hold is a problem
+      Given <situation>
+      When I run hotline-proxy verify calls --require <fact> --format json
+      Then it exits with 1
+      And the problems hold one with code <code>
+
+      Examples:
+        | situation                                                                  | fact        | code               |
+        | the folder calls from a stopped proxy, with 3 calls                        | authority   | key_self_certified |
+        | the folder calls from a proxy that was killed                              | clean-stop  | no_last_batch      |
+        | the file exporter's queue was full for one record of batch 0               | no-drops    | records_dropped    |
+        | the folder calls from a stopped proxy, with a record naming no batch record | all-batched | records_unbatched  |
+
+    Scenario Outline: Without --require the same folder exits with 0 and names what does not hold
+      Given <situation>
+      When I run hotline-proxy verify calls
+      Then it exits with 0
+      And it does not print that everything checks out
+      And it prints that <fact> does not hold
+
+      Examples:
+        | situation                                                                  | fact        |
+        | the folder calls from a stopped proxy, with 3 calls                        | authority   |
+        | the folder calls from a proxy that was killed                              | clean-stop  |
+        | the file exporter's queue was full for one record of batch 0               | no-drops    |
+        | the folder calls from a stopped proxy, with a record naming no batch record | all-batched |
+
+    Scenario: Every required fact holds
+      Given an Ed25519 certificate authority named batches in certs
+      And the config signs the hourly keys with the cert batches
+      And the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --root-authority root.pem --require authority,clean-stop,no-drops,all-batched
+      Then it exits with 0
+      And it prints that everything checks out
+
+    Scenario: A run carried on with a self-signed key does not hold authority
+      Threat analysis, finding 5: the run's end is cut off and made up again,
+      signed with a key of someone's own.
+      Given an Ed25519 certificate authority named batches in certs
+      And the config signs the hourly keys with the cert batches
+      And the folder calls from a stopped proxy
+      When the last batch record is signed again with a key of its own
+      And I run hotline-proxy verify calls --root-authority root.pem --require authority --format json
+      Then it exits with 1
+      And the problems hold one with code key_self_certified
+
+    Scenario Outline: A fact name verify does not know is refused
+      Given the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --require <names> --format json
+      Then it exits with 2
+      And the problems hold one with code fact_unknown
+      And it prints that <name> is not a fact verify knows: authority, clean-stop, no-drops, all-batched
+
+      Examples:
+        | names         | name        |
+        | clean-stopp   | clean-stopp |
+        | authority,all | all         |
+
+    Scenario: The report holds each run's facts
+      Given the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --format json
+      Then each run holds authority false, clean-stop true and no-drops true
+      And the summary holds all-batched true
+
+  Rule: Records with no batch record are never proof
+
+    Scenario: They are counted apart
+      Given the folder calls from a stopped proxy, with 3 calls
+      When a made-up record naming a batch that is not there is added, with a right hash
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 0
+      And its summary counts 3 records and 1 record with no batch
+      And the run or batch has the note records_unbatched
+
+    Scenario: A body is not checked against one
+      Threat analysis, finding 10.
+      Given the folder calls from a stopped proxy, with 3 calls
+      When a made-up record naming a batch that is not there is added, with the hash of fake.json as its request body hash
+      And I run hotline-proxy verify calls --body fake.json --span its --side request --format json
+      Then it exits with 1
+      And the problems hold one with code body_record_unbatched
+
+    Scenario: A cut-short body stays a note, and cannot be required
+      Given a kept body was cut short by maxBodySize
+      When I run hotline-proxy verify calls --require clean-stop,no-drops,all-batched --format json
+      Then it exits with 0
+      And the run or batch has the note body_not_checked

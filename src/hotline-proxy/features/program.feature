@@ -105,6 +105,11 @@ Feature: The hotline-proxy program
     Then it exits with code 2
     And standard output starts with "problem: the folder calls does not exist or cannot be read"
 
+  Scenario: verify refuses a fact it does not know before reading the folder
+    When hotline-proxy is run with "verify calls --require clean-stopp"
+    Then it exits with code 2
+    And standard output starts with "problem: clean-stopp is not a fact verify knows"
+
   Scenario: verify takes --root-authority more than once
     When hotline-proxy is run with "verify calls --root-authority root.pem --root-authority other.pem"
     Then it exits with code 2
