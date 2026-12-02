@@ -5,15 +5,21 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	proxy "hotline-proxy"
 	"hotline-proxy/internal/fuzzlog"
@@ -352,4 +358,220 @@ func FuzzVerify(f *testing.F) {
 			t.Fatalf("verify did not finish within %v", fuzzWait)
 		}
 	})
+}
+
+// FuzzPassthroughSpellings opens a tunnel with CONNECT to a site the
+// connect part lists in passthrough, spelled as the fuzz bytes pick: each
+// letter upper or lower case, with or without the final dot. Every
+// spelling names the same site, so the vendor's own certificate must reach
+// the app. This is the minimal fuzz through an ingress over the unit-level
+// FuzzSiteNames (Peter, 2026-12-02): it catches an ingress that reads the
+// name without config.SiteName.
+func FuzzPassthroughSpellings(f *testing.F) {
+	const site = "pinned.example.com"
+	s := fuzzWorld(f, func(s *scenario) {
+		s.certs.useAuthority(newAuthority())
+		s.connect.setPart(fmt.Sprintf("  connect: { cert: customer, passthrough: [%q] }\n", site))
+	})
+	// The app trusts both authorities, so an intercepted tunnel still
+	// sets up TLS and shows which certificate the app got.
+	s.app.tunnelRoots = x509.NewCertPool()
+	s.app.tunnelRoots.AddCert(s.certs.interceptionAuthority().cert)
+	s.app.tunnelRoots.AddCert(s.vendors.authority.cert)
+	f.Add(uint32(0), false)
+	f.Add(uint32(0), true)
+	f.Add(^uint32(0), true)
+	f.Fuzz(func(t *testing.T, upper uint32, dot bool) {
+		var host strings.Builder
+		for i, letter := range site {
+			if upper&(1<<(i%32)) != 0 {
+				letter = unicode.ToUpper(letter)
+			}
+			host.WriteRune(letter)
+		}
+		if dot {
+			host.WriteByte('.')
+		}
+		defer s.app.closeTunnels()
+		if err := s.connect.openTunnel(host.String(), "443", ""); err != nil {
+			t.Fatalf("CONNECT to %s failed: %v", host.String(), err)
+		}
+		if s.app.tunnelErr != nil {
+			t.Fatalf("TLS through the tunnel to %s failed: %v", host.String(), s.app.tunnelErr)
+		}
+		leaf := s.app.tunnelCerts[len(s.app.tunnelCerts)-1]
+		if leaf.CheckSignatureFrom(s.vendors.authority.cert) != nil {
+			t.Fatalf("a tunnel to %s was intercepted, though the connect part lists %s in passthrough", host.String(), site)
+		}
+	})
+}
+
+// FuzzVerifyChange changes one field of one line in a folder the proxy
+// wrote, and checks that hotline-proxy verify finds it: it exits with 1,
+// or with 2 when it cannot read the changed line, and every problem it
+// reports is on the changed line, or on a batch line whose root or chain
+// the change breaks. Fields no check covers are listed
+// in unchecked. The fuzz bytes pick the line, the field and its new value.
+func FuzzVerifyChange(f *testing.F) {
+	lines := proxyFolder(f)
+	// Lines 1 to 3 are batch 0's records and line 4 its batch record;
+	// lines 5 and 6 are batch 1's records and line 7 its batch record.
+	f.Add(uint8(0), "time", "2026-11-18T07:00:00Z")
+	f.Add(uint8(3), "attributes.hotline.batch.signature", "ed25519:AAAA")
+	// A record moved onto the next one's index: verify blamed the next
+	// one as extra, not the moved one (found 2026-12-02).
+	f.Add(uint8(1), "attributes.hotline.batch.index", "2")
+	// A batch record's count changed: verify blamed its records as extra,
+	// not the batch record whose signature fails (found 2026-12-02).
+	f.Add(uint8(6), "attributes.hotline.batch.records", "0")
+	// A batch record's sequence made huge: verify made a problem for each
+	// batch in the gap and ran out of memory (found 2026-12-02).
+	f.Add(uint8(3), "attributes.hotline.batch.sequence", "10000000")
+	f.Fuzz(func(t *testing.T, line uint8, field, value string) {
+		at := int(line) % len(lines)
+		changed, name, ok := changeOneField(lines[at], field, value)
+		if !ok || unchecked(name) {
+			return
+		}
+		folder := t.TempDir()
+		all := slices.Clone(lines)
+		all[at] = changed
+		if os.WriteFile(filepath.Join(folder, "calls.jsonl"), append(bytes.Join(all, []byte("\n")), '\n'), 0o600) != nil {
+			t.Fatal("cannot write the folder to verify")
+		}
+		var out bytes.Buffer
+		code := proxy.Verify(&out, proxy.VerifyOptions{Folder: folder, JSON: true})
+		var report struct {
+			Problems []struct {
+				Code    string `json:"code"`
+				Line    int    `json:"line"`
+				Message string `json:"message"`
+			} `json:"problems"`
+		}
+		_ = json.Unmarshal(out.Bytes(), &report)
+		if code == 0 {
+			t.Fatalf("verify found no problem after line %d's %s became %q", at+1, name, value)
+		}
+		for _, p := range report.Problems {
+			unreadable := p.Code == "input_unreadable" && regexp.MustCompile(fmt.Sprintf(`\bline %d\b`, at+1)).MatchString(p.Message)
+			if p.Line != at+1 && !batchLine(lines, p.Line) && !unreadable {
+				t.Fatalf("after line %d's %s became %q, verify blamed line %d (%s)\n%s", at+1, name, value, p.Line, p.Code, out.String())
+			}
+		}
+	})
+}
+
+// proxyFolder is the calls.jsonl lines of a folder the proxy wrote: five
+// calls in two batches, ended by a clean stop.
+func proxyFolder(f *testing.F) [][]byte {
+	f.Helper()
+	s := fuzzWorld(f, func(s *scenario) {
+		s.proxy.clock = &fakeClock{}
+		s.fileExport.add("calls", "")
+		line, err := s.apis.shopAPI("", "")
+		if err != nil {
+			setupFailed(f, err)
+		}
+		s.apis.addIntegration(integration("checkout", line))
+		s.app.appID = "checkout"
+	})
+	if err := s.ledger.ordersTimes(3); err != nil {
+		setupFailed(f, err)
+	}
+	s.proxy.clock.pass(10 * time.Second)
+	if err := s.ledger.ordersTimes(2); err != nil {
+		setupFailed(f, err)
+	}
+	s.proxy.settle()
+	data, err := os.ReadFile(filepath.Join(s.fileExport.folder(0), "calls.jsonl"))
+	if err != nil {
+		setupFailed(f, err)
+	}
+	return bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+}
+
+// changeOneField gives line with one of its fields set to value: a
+// string, or a number when value reads as one. The field is the one named
+// field, or when the line has no such field, one picked by field's text.
+// It also gives the field's name, and false when the field already held
+// that value.
+func changeOneField(line []byte, field, value string) ([]byte, string, bool) {
+	var parsed map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.UseNumber()
+	if decoder.Decode(&parsed) != nil {
+		return nil, "", false
+	}
+	names := fieldNames(parsed, "")
+	name := field
+	if !slices.Contains(names, field) {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(field))
+		name = names[int(hash.Sum32())%len(names)]
+	}
+	var v any = value
+	if number := json.Number(value); json.Valid([]byte(value)) && number.String() != "" {
+		if _, err := number.Float64(); err == nil {
+			v = number
+		}
+	}
+	parent, last := parsed, name
+	for {
+		first, rest, nested := strings.Cut(last, ".")
+		child, isMap := parent[first].(map[string]any)
+		if !nested || !isMap {
+			break
+		}
+		parent, last = child, rest
+	}
+	if sameValue(parent[last], v) {
+		return nil, "", false
+	}
+	parent[last] = v
+	changed, err := json.Marshal(parsed)
+	return changed, name, err == nil
+}
+
+// sameValue says whether two values of a line are the same: the same
+// text, or numbers of one value and one kind, whole or decimal, as -0 and
+// 0 are.
+func sameValue(a, b any) bool {
+	x, xNumber := a.(json.Number)
+	y, yNumber := b.(json.Number)
+	if !xNumber || !yNumber {
+		return fmt.Sprint(a) == fmt.Sprint(b)
+	}
+	fx, errX := x.Float64()
+	fy, errY := y.Float64()
+	decimal := func(n json.Number) bool { return strings.ContainsAny(n.String(), ".eE") }
+	return errX == nil && errY == nil && fx == fy && decimal(x) == decimal(y)
+}
+
+// fieldNames are the names of the leaf fields of a line, sorted, a nested
+// field written with dots.
+func fieldNames(m map[string]any, prefix string) []string {
+	var names []string
+	for k, v := range m {
+		if child, ok := v.(map[string]any); ok && prefix == "" {
+			names = append(names, fieldNames(child, k+".")...)
+			continue
+		}
+		names = append(names, prefix+k)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// batchLine says whether line n, counted from 1, is a batch record.
+func batchLine(lines [][]byte, n int) bool {
+	return n >= 1 && n <= len(lines) && bytes.Contains(lines[n-1], []byte(`"event":"hotline.ledger.batch"`))
+}
+
+// unchecked says whether verify is not meant to notice a change to the
+// field. A line whose event verify does not know is skipped, so that an
+// older verify reads a newer folder. Renaming the last batch line's event
+// so hides it, and the folder then looks like one a killed proxy left: the
+// cut end that only a witness, outside the folder, can catch.
+func unchecked(name string) bool {
+	return name == "event"
 }

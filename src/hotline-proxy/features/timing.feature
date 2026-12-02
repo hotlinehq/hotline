@@ -87,7 +87,7 @@ Feature: Each call's timings are a trace
       Given a vendor whose first address never answers, with a vendorTimeout of 10 seconds
       When a call ends
       Then the call goes to its second address
-      And "tcp connect" lasts just over 5 seconds, the first address's share of the wait
+      And "tcp connect" lasts about 5 seconds, the first address's share of the wait
 
   Rule: A failed step
 

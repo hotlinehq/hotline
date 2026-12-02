@@ -117,16 +117,8 @@ func parseTunnel(r *http.Request, cfg *config.Config) (*tunnel, bool) {
 	if port, _ := strconv.Atoi(t.port); err != nil || t.host == "" || port < 1 || port > 65535 {
 		return t, false
 	}
-	t.host = siteName(t.host)
+	t.host = config.SiteName(t.host)
 	return t, true
-}
-
-// siteName is a host name as the proxy compares and records it: lower
-// case, and without a final dot. "example.com." names the same site as
-// "example.com", the dot being the root of DNS, so a passthrough entry
-// matches both.
-func siteName(host string) string {
-	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
 // open answers 200 to a CONNECT and gives the tunnel as a connection.

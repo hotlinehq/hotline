@@ -42,9 +42,10 @@ func (i *Transparent) Passes(host string) bool {
 // "*." and a suffix.
 type Passthrough []string
 
-// Passes says whether host is listed, exactly or by a "*." suffix.
+// Passes says whether host is listed, exactly or by a "*." suffix. Any
+// spelling of the same site gives the same answer.
 func (pt Passthrough) Passes(host string) bool {
-	host = strings.ToLower(host)
+	host = SiteName(host)
 	for _, p := range pt {
 		if suffix, wild := strings.CutPrefix(p, "*"); wild && strings.HasSuffix(host, suffix) && len(host) > len(suffix) || p == host {
 			return true
@@ -55,10 +56,19 @@ func (pt Passthrough) Passes(host string) bool {
 
 // Relays says whether an ECH outer name is relayed untouched.
 func (i *Transparent) Relays(outer string) bool {
+	outer = SiteName(outer)
 	for _, name := range i.ECHRelay {
-		if name == strings.ToLower(outer) {
+		if name == outer {
 			return true
 		}
 	}
 	return false
+}
+
+// SiteName is a host name as the proxy compares and records it: lower
+// case, and without a final dot. "example.com." names the same site as
+// "example.com", the dot being the root of DNS, so a passthrough entry
+// matches both, whichever of the two the config or the app wrote.
+func SiteName(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
