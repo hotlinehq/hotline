@@ -884,7 +884,7 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 1
       And the problems hold one with code batch_service_missing
 
-  Rule: Hourly certificates carry a purpose only Hotline gives them
+  Rule: Hourly certificates carry a policy only Hotline gives them
 
     Scenario: The proxy marks a self-signed hourly certificate
       Given the folder calls from a stopped proxy
