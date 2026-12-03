@@ -16,5 +16,8 @@ case "$("$program" version)" in
 esac
 
 # The sidecar example's config. It needs no key: the proxy makes its own.
+# Its exporter keeps a disk queue in /tmp/hotline-queue, an emptyDir in the
+# deployment, so the folder must exist and be writable.
+mkdir -p /tmp/hotline-queue
 "$program" validate --config deploy/kubernetes/sidecar/hotline-proxy.yaml
 echo "smoke test passed: $program $version"
