@@ -121,6 +121,36 @@ func vendorCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT) {
 		return nil
 	})
 
+	sc.Step(`^the vendor shows another certificate from now on$`, func() error {
+		host := "api.shop.test"
+		ledger.vendors.replaceTLS(host, ledger.vendors.authority.leaf(host, time.Now().Add(time.Hour), false))
+		// The proxy's open connections to the vendor still show the old
+		// one, so they are closed.
+		for _, server := range ledger.vendors.vendor(host).servers {
+			server.CloseClientConnections()
+		}
+		return nil
+	})
+	sc.Step(`^the second call and the record of the vendor's new certificate are together at the start of the next batch$`, func() error {
+		certificates, err := sut.certificateRecords(2)
+		if err != nil {
+			return err
+		}
+		calls := ledger.otlp.records()
+		if len(certificates) != 2 || len(calls) != 2 {
+			return failf("got %d certificate records and %d calls, want 2 of each", len(certificates), len(calls))
+		}
+		second, certificate := calls[1].attrs, certificates[1].attrs
+		switch {
+		case second["hotline.batch.id"] == calls[0].attrs["hotline.batch.id"]:
+			return failf("both calls are in batch %v", second["hotline.batch.id"])
+		case certificate["hotline.batch.id"] != second["hotline.batch.id"]:
+			return failf("the new certificate is in batch %v, the second call in %v", certificate["hotline.batch.id"], second["hotline.batch.id"])
+		case certificate["hotline.batch.index"] != int64(0) || second["hotline.batch.index"] != int64(1):
+			return failf("the new certificate is at %v and the call at %v, want 0 and 1", certificate["hotline.batch.index"], second["hotline.batch.index"])
+		}
+		return pointsTo(second, certificates[1])
+	})
 	sc.Step(`^the file holds the certificate record that both calls point to$`, func() error {
 		records, _, err := ledger.fileLedger()
 		if err != nil {

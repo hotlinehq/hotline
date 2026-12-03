@@ -416,6 +416,14 @@ Feature: Records a third party can trust
       Then there are 2 certificate records, in the first and the third batch
       And the first 2 records point to the first certificate record, and the third to the second
 
+    Scenario: A batch with room for only one more record closes before a new certificate
+      A call and the record of its certificate stay in one batch.
+      Given ledger batches hold at most 3 records
+      When the app sends GET /orders
+      And the vendor shows another certificate from now on
+      And the app sends GET /orders
+      Then the second call and the record of the vendor's new certificate are together at the start of the next batch
+
     Scenario: A queue full of calls still takes the certificate record
       The calls after it point to it, so it takes the places a queue keeps
       for batch records (from the code review, 2026-12-03).
