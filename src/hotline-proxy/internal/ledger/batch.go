@@ -90,6 +90,16 @@ func WithCertificate(format string, r Record, signer vault.Signer) ([]attribute.
 	return r.Attrs, signedDigest(format, r)
 }
 
+// Signed gives a batch record's attrs with signer's signature of digest
+// added, as WithSignature adds it, or an error when signer could not sign.
+func Signed(attrs []attribute.KeyValue, digest [sha256.Size]byte, signer vault.Signer) ([]attribute.KeyValue, error) {
+	signatures, err := signer.Sign([][]byte{digest[:]})
+	if err != nil {
+		return attrs, err
+	}
+	return WithSignature(attrs, signer.Algorithm, signatures[0]), nil
+}
+
 // WithSignature gives attrs with the signature added:
 // hotline.batch.signature, the algorithm's name, a colon and the signature
 // in base64.

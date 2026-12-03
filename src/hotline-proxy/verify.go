@@ -223,8 +223,6 @@ type lineBatch struct {
 	// signing is how the batch was signed, selfSigned or rootAuthority, and
 	// root names the root authority its authorities lead to.
 	signing, root string
-	// dropped says the exporter dropped records of the batch.
-	dropped bool
 	// refused says its certificate or signature failed, so nothing it
 	// holds is trusted.
 	refused bool
@@ -262,7 +260,8 @@ type verifiedRun struct {
 	BatchSigning    string   `json:"batch_signing"`
 	RootAuthorities []string `json:"root_authorities"`
 	// Facts says whether each of the run's facts holds: authority,
-	// clean-stop and no-drops (Peter, 2026-12-02, Q7 and Q9).
+	// and clean-stop (Peter, 2026-12-02, Q7 and Q9; no-drops is gone,
+	// Peter, 2026-12-03).
 	Facts   map[string]bool `json:"facts"`
 	Notes   []string        `json:"notes"`
 	batches []*lineBatch
@@ -278,8 +277,6 @@ const (
 	factAuthority = "authority"
 	// factCleanStop holds when a run ends with its last batch.
 	factCleanStop = "clean-stop"
-	// factNoDrops holds when the exporter dropped no record of a run.
-	factNoDrops = "no-drops"
 	// factAllBatched holds when the folder holds no record without a
 	// batch record. It is the folder's, not a run's.
 	factAllBatched = "all-batched"
@@ -287,7 +284,7 @@ const (
 
 // knownFacts are the facts verify names, in the order it lists them.
 func knownFacts() []string {
-	return []string{factAuthority, factCleanStop, factNoDrops, factAllBatched}
+	return []string{factAuthority, factCleanStop, factAllBatched}
 }
 
 // factNote is the code of the note that says a fact does not hold.
@@ -297,8 +294,6 @@ func factNote(fact string) string {
 		return "key_self_certified"
 	case factCleanStop:
 		return "no_last_batch"
-	case factNoDrops:
-		return "records_dropped"
 	}
 	return "records_unbatched"
 }
@@ -691,11 +686,6 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		v.problem(finding{Code: "batch_count_invalid", Message: name + "'s hotline.batch.records is not a whole number of zero or more"}, b)
 		return
 	}
-	if dropped, _ := b.number("hotline.batch.dropped_count"); dropped > 0 {
-		b.dropped = true
-		v.problem(finding{Code: "batch_unprovable", Message: fmt.Sprintf("%s cannot be proven from this copy: %s records were dropped by this exporter", name, thousands(dropped))}, b)
-		return
-	}
 	leaves := map[int64][sha256.Size]byte{}
 	for index, r := range b.records {
 		if index < 0 || index >= count {
@@ -704,38 +694,11 @@ func (v *verifier) checkBatch(b *lineBatch) {
 		}
 		leaves[index] = parseHash(r.hash)
 	}
-	listed, _ := b.attrs["hotline.batch.dropped_records"].([]any)
-	var droppedAt []int64
-	for _, item := range listed {
-		entry, _ := item.(map[string]any)
-		n, _ := entry["index"].(json.Number)
-		index, err := n.Int64()
-		hash, _ := entry["hash"].(string)
-		// An entry that names no place in the batch is left out.
-		inBatch := err == nil && index >= 0 && index < count
-		_, have := leaves[index]
-		switch {
-		case inBatch && have:
-			// The exporter dropped the record, so its copy cannot hold it:
-			// the batch record is another copy's.
-			v.problem(finding{Code: "batch_record_foreign", Index: &index,
-				Message: fmt.Sprintf("the batch record of %s lists index %d, which this copy holds", name, index)}, b)
-		case inBatch:
-			leaves[index] = parseHash(hash)
-			droppedAt = append(droppedAt, index)
-		}
-	}
 	if found := int64(len(leaves)); found < count {
 		first, gaps := missingRanges(leaves, count)
 		v.problem(finding{Code: "record_missing", Index: &first,
 			Message: fmt.Sprintf("%s has %s of %s records and %s missing", name, thousands(found), thousands(count), gaps)}, b)
 		return
-	}
-	if len(droppedAt) > 0 {
-		b.dropped = true
-		slices.Sort(droppedAt)
-		v.notes = append(v.notes, v.about(finding{Code: "records_dropped", Indexes: droppedAt,
-			Message: fmt.Sprintf("%s rebuilds from %d records and %d dropped hash, at index %s, dropped by its exporter", name, count-int64(len(droppedAt)), len(droppedAt), joinInts(droppedAt))}, b))
 	}
 	// Every index below count is here, so count is no more than the
 	// records found.
@@ -929,10 +892,10 @@ func (v *verifier) checkAuthorities(b *lineBatch, name string, signed ledger.Sig
 
 // withoutRepeatedBatchRecords are the batch records, less each one sent
 // twice, the same in every field as one before it. A send that was tried again can leave a copy (Peter,
-// 2026-11-27); it is a note, not a problem. Two exporters that dropped the
-// same records each sign the same batch record, and an ML-DSA key signs
-// the same thing differently each time, so the signature may differ, as
-// long as it checks out. A copy that differs in anything else stays, so
+// 2026-11-27); it is a note, not a problem. Every exporter sends the same
+// signed batch record, so another exporter's copy is a repeat too. An
+// ML-DSA key signs the same thing differently each time, so a signature
+// may differ, as long as it checks out. A copy that differs in anything else stays, so
 // the chain check finds it.
 func (v *verifier) withoutRepeatedBatchRecords() []*lineBatch {
 	first := map[string]*lineBatch{}
@@ -1040,7 +1003,6 @@ func (v *verifier) checkChains() {
 		run.Facts = map[string]bool{
 			factAuthority: run.BatchSigning == rootAuthority,
 			factCleanStop: run.CleanStop,
-			factNoDrops:   !slices.ContainsFunc(run.batches, func(b *lineBatch) bool { return b.dropped }),
 		}
 		// A self-signed key is vouched for by nothing outside the folder.
 		if run.BatchSigning == selfSigned || run.BatchSigning == bothSignings {

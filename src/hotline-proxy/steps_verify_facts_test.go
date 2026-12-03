@@ -107,10 +107,10 @@ func verifyFactsSteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verifi
 	sc.Step(`^it prints that everything checks out$`, func() error {
 		return result.prints("everything checks out")
 	})
-	sc.Step(`^it prints that (\S+) is not a fact verify knows: authority, clean-stop, no-drops, all-batched$`, func(name string) error {
-		return result.prints(name + " is not a fact verify knows: authority, clean-stop, no-drops, all-batched")
+	sc.Step(`^it prints that (\S+) is not a fact verify knows: authority, clean-stop, all-batched$`, func(name string) error {
+		return result.prints(name + " is not a fact verify knows: authority, clean-stop, all-batched")
 	})
-	sc.Step(`^each run holds authority (true|false), clean-stop (true|false) and no-drops (true|false)$`, func(authority, cleanStop, noDrops string) error {
+	sc.Step(`^each run holds authority (true|false) and clean-stop (true|false), and no fact no-drops$`, func(authority, cleanStop string) error {
 		report, err := result.json()
 		if err != nil {
 			return err
@@ -121,9 +121,9 @@ func verifyFactsSteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verifi
 		}
 		for _, run := range runs {
 			facts, _ := run.(map[string]any)["facts"].(map[string]any)
-			got := fmt.Sprint(facts["authority"], " ", facts["clean-stop"], " ", facts["no-drops"])
-			if want := authority + " " + cleanStop + " " + noDrops; got != want || len(facts) != 3 {
-				return failf("a run's facts are %v, want authority, clean-stop and no-drops %s", facts, want)
+			got := fmt.Sprint(facts["authority"], " ", facts["clean-stop"])
+			if want := authority + " " + cleanStop; got != want || len(facts) != 2 {
+				return failf("a run's facts are %v, want authority and clean-stop %s", facts, want)
 			}
 		}
 		return nil

@@ -29,7 +29,7 @@ Feature: How OpenTelemetry data is sent
     Given a receiver over TLS whose certificate authority nobody trusts
     When a call ends
     Then the receiver gets no record
-    And the proxy logs a warning that the send to that endpoint failed
+    And the record waits in the exporter's disk queue
 
   Scenario: Mutual TLS
     In mutual TLS the proxy also shows a certificate of its own, from
@@ -101,7 +101,7 @@ Feature: How OpenTelemetry data is sent
     And the exporter sets h2c to true
     When a call ends
     Then the receiver gets no record
-    And the proxy logs a warning that the send to that endpoint failed
+    And the record waits in the exporter's disk queue
 
   Scenario: The standard environment variables are ignored
     Given a receiver

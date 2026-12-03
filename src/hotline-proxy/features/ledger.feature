@@ -161,9 +161,9 @@ Feature: Records a third party can trust
 
     The batch's tree is built as in Certificate Transparency (RFC 6962): a
     record's leaf is SHA-256 of 0x00 and its hash, an inner node is SHA-256
-    of 0x01, the left and the right. Each exporter signs its own batch
-    record, with the batch's key, which the ledger hands it beside the batch
-    (Peter, 2026-11-26). The signature covers the batch record as a record's
+    of 0x01, the left and the right. The ledger signs each batch record
+    once, and every exporter sends the same one (Peter, 2026-12-03). The
+    signature covers the batch record as a record's
     hash covers a record, with the word hotline.batch.v1: every attribute but
     the signature, then its time, observed time, level, event name and
     resource.
@@ -562,41 +562,32 @@ Feature: Records a third party can trust
       And hotline-proxy is killed
       Then no batch record has hotline.batch.last
 
-  Rule: Each exporter signs its own batch record, with what it dropped
+  Rule: The ledger signs each batch record once, the same for every exporter
 
-    The ledger builds each batch and signs nothing. Every exporter adds the
-    records of the batch it dropped, hotline.batch.dropped_records (empty
-    when it dropped none), and signs the whole batch record with the
-    batch's key. So each copy holds one batch record per batch (Peter,
-    2026-11-26). The batch record does not name its exporter (Peter,
-    2026-11-29).
+    The ledger signs each batch record once, apart from the calls, and
+    hands the same signed record to every exporter; exporters add nothing
+    to it. A record an exporter dropped is not listed anywhere: it is
+    missing from that exporter's copy, so its batch cannot be proven from
+    that copy (Peter, 2026-12-03). The batch record does not name its
+    exporter (Peter, 2026-11-29).
 
-    Scenario: Every exporter sends its own batch record of the same batch
+    Scenario: Every exporter gets the same signed batch record
       Given an OTLP exporter and a file exporter
       When the app sends GET /orders 3 times
       And 10 seconds pass
       Then each exporter got one batch record, at level INFO, with no hotline.exporter
-      And both batch records have an empty hotline.batch.dropped_records
-      And both batch records have the same hotline.batch.id, hotline.batch.root and hotline.batch.certificate
+      And both batch records are the same in every attribute
+      And no batch record has hotline.batch.dropped_records or hotline.batch.dropped_count
       And each batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate
 
-    Scenario: A record dropped by one exporter is listed only in that exporter's batch record
+    Scenario: A record dropped by one exporter is missing from that exporter's copy only
       Given an OTLP exporter and a file exporter
       And the file exporter's queue is full for one record
       When the app sends GET /orders 3 times
       And 10 seconds pass
-      Then the file got 2 records and a batch record at level WARN whose hotline.batch.dropped_records lists the index and hash of the third
-      And the file's batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate
-      And the root rebuilds from the 2 records and the dropped hash
-      And the OTLP exporter's batch record lists no dropped record
-      And no exporter got a record with event.name hotline.ledger.dropped
-
-    Scenario: Above 1,024 dropped records only the count is sent
-      Given the file exporter's queue is full for 1,025 records
-      When the app sends GET /orders 1,025 times
-      And 10 seconds pass
-      Then the file's batch record has hotline.batch.dropped_count 1025 and no hotline.batch.dropped_records
-      And that batch cannot be rebuilt from the file's copy
+      Then the file got 2 call records and the OTLP exporter 3
+      And both batch records are the same in every attribute
+      And that batch cannot be proven from the file's copy
 
     Scenario: A batch record waits for room and is not dropped
       Given the file exporter's queue is full

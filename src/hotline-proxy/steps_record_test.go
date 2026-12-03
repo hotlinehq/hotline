@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -274,12 +275,13 @@ func (sut *otlpSUT) useExample() error {
 	sut.proxy.writeFile("specs/stripe.openapi.yaml", sut.proxy.exampleFile("specs/stripe.openapi.yaml"))
 	sut.proxy.addr = sut.proxy.ports.take()
 	config := sut.proxy.exampleFile("hotline-proxy.yaml")
-	for _, from := range []string{"tcp://:8080", "http://hotline-control-plane.hotline:4318", "http://otel-collector.observability:4318"} {
+	for _, from := range []string{"tcp://:8080", "http://hotline-control-plane.hotline:4318", "http://otel-collector.observability:4318", "/var/lib/hotline/queue/"} {
 		if !strings.Contains(config, from) {
 			return failf("the example config no longer has %s", from)
 		}
 	}
 	config = strings.Replace(config, "tcp://:8080", "tcp://"+sut.proxy.addr, 1)
+	config = strings.ReplaceAll(config, "/var/lib/hotline/queue/", filepath.Join(sut.proxy.dir, "queue")+"/")
 	config = strings.ReplaceAll(config, "http://hotline-control-plane.hotline:4318", sut.receivers[0].endpoint)
 	sut.receivers = append(sut.receivers, newReceiver())
 	config = strings.ReplaceAll(config, "http://otel-collector.observability:4318", sut.receivers[1].endpoint)

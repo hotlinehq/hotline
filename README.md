@@ -56,10 +56,10 @@ make image
 5. To check a file exporter's folder later, with no config, key or network:
 
    ```
-   ./hotline-proxy verify calls --root-authority ./ca/batches-root.pem --require authority,clean-stop,no-drops,all-batched
+   ./hotline-proxy verify calls --root-authority ./ca/batches-root.pem --require authority,clean-stop,all-batched
    ```
 
-   It checks every record's hash, each batch's signature and the chain of batches. `--root-authority` names a root authority to trust (the top authority, which you choose to trust); only the roots given are trusted, and `--public-root-authorities` adds the computer's own. Leave it out when the batches are self-signed. `--service` names the service the batches must come from. `--require` names the facts that must hold, so one that does not is a problem: `authority` (every batch signed under a trusted root), `clean-stop` (each run ends with its last batch), `no-drops` (the exporter dropped no record) and `all-batched` (no record without a batch record). Details are in [docs/proxy-ledger.md](docs/proxy-ledger.md).
+   It checks every record's hash, each batch's signature and the chain of batches. `--root-authority` names a root authority to trust (the top authority, which you choose to trust); only the roots given are trusted, and `--public-root-authorities` adds the computer's own. Leave it out when the batches are self-signed. `--service` names the service the batches must come from. `--require` names the facts that must hold, so one that does not is a problem: `authority` (every batch signed under a trusted root), `clean-stop` (each run ends with its last batch) and `all-batched` (no record without a batch record). Details are in [docs/proxy-ledger.md](docs/proxy-ledger.md).
 
 Ctrl+C stops it after the calls in progress finish. `./hotline-proxy run --help` lists every flag; details are in [docs/proxy-program.md](docs/proxy-program.md). The proxy picks up changes to its config, specs, keys and certificates within 5 seconds, or at once on `kill -HUP` ([docs/proxy-config-reload.md](docs/proxy-config-reload.md)). Health checks for Kubernetes, `/livez` and `/readyz`, answer on the admin address ([docs/proxy-health-checks.md](docs/proxy-health-checks.md)).
 
@@ -149,8 +149,8 @@ records:                                # how every record is built, before its 
 exporters:                              # one or more; each gets the same records and spans
   - otlp:                               # plain HTTP
       endpoint: http://otel-collector.observability:4318
-      queueSize: 10000                  # records waiting in memory; when full, new ones are refused and counted
-      queueFolder: ./otlp-queue         # optional, with queueDisk: what no longer fits in memory waits here
+      queueSize: 10000                  # records waiting in memory; when full, new ones go to the disk queue
+      queueFolder: ./otlp-queue         # needed, with queueDisk: what no longer fits in memory waits here
       queueDisk: 1GiB                   # the most the disk queue may hold, at least 64MiB
       logInterval: 15s
       traceInterval: 15s
@@ -161,6 +161,8 @@ exporters:                              # one or more; each gets the same record
         Authorization: { env: OTLP_TOKEN }
       tls: { ca: ./otlp/ca.crt, cert: ./otlp/client.crt, key: ./otlp/client.key }
       compression: gzip                 # gzip (default) or none
+      queueFolder: ./otlp-queue-hosted  # every OTLP exporter has its own disk queue
+      queueDisk: 1GiB
   - file:                               # every call as a line of JSON in a folder
       path: ./calls
       maxFileSize: 100MiB

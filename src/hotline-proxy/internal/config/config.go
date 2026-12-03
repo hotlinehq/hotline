@@ -513,6 +513,12 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 				l.problem("exporter %s: resource is no longer set per exporter: use records.transform labels", e.OTLP.Endpoint)
 			}
 			exporter := l.exporter(*e.OTLP, now)
+			if e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
+				// Every exporter of the records keeps a disk queue, so a
+				// busy collector costs no record and no batch loses its
+				// proof (Peter, 2026-12-03).
+				l.problem("exporter %s: needs queueFolder and queueDisk, a disk queue, so a busy collector loses no record", e.OTLP.Endpoint)
+			}
 			for _, other := range c.Exporters {
 				if exporter.QueueFolder != "" && other.QueueFolder == exporter.QueueFolder {
 					l.problem("two exporters keep their queue in the folder %s", e.OTLP.QueueFolder)

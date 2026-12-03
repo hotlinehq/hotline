@@ -2818,7 +2818,7 @@ window.LINEAGE = {
     },
     {
      "name": "hotline.batch.authorities",
-     "part": "exporters",
+     "part": "ledger",
      "from": [
       "p.ledger"
      ],
@@ -2828,7 +2828,7 @@ window.LINEAGE = {
     },
     {
      "name": "hotline.batch.certificate",
-     "part": "exporters",
+     "part": "ledger",
      "from": [
       "p.ledger"
      ],
@@ -2846,26 +2846,6 @@ window.LINEAGE = {
      "how": "copied",
      "ex": "\"sha256:5e88…\"",
      "id": "f:batch:18"
-    },
-    {
-     "name": "hotline.batch.dropped_count",
-     "part": "exporters",
-     "from": [
-      "p.ledger"
-     ],
-     "how": "counted: records this exporter dropped",
-     "ex": "2048 (past 1,024 drops)",
-     "id": "f:batch:20"
-    },
-    {
-     "name": "hotline.batch.dropped_records",
-     "part": "exporters",
-     "from": [
-      "p.ledger"
-     ],
-     "how": "counted: records this exporter dropped",
-     "ex": "[{index 3, hash \"sha256:…\"}] or []",
-     "id": "f:batch:19"
     },
     {
      "name": "hotline.batch.format",
@@ -2960,7 +2940,7 @@ window.LINEAGE = {
     },
     {
      "name": "hotline.batch.signature",
-     "part": "exporters",
+     "part": "ledger",
      "from": [
       "p.ledger"
      ],
@@ -3020,13 +3000,12 @@ window.LINEAGE = {
     },
     {
      "name": "severity",
-     "part": "exporters",
+     "part": "ledger",
      "from": [
-      "v.status",
-      "v.net"
+      "p.ledger"
      ],
-     "how": "worked out from status and error type",
-     "ex": "\"INFO\", \"WARN\" or \"ERROR\"",
+     "how": "copied: always INFO",
+     "ex": "\"INFO\"",
      "id": "f:batch:2"
     },
     {

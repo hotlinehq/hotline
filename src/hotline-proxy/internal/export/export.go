@@ -52,12 +52,10 @@ type Exporters struct {
 	files []fileExporter
 	// console, when set, prints every call to standard output.
 	console *consoleExporter
-	// batches hold the ledger's batch records waiting for each
-	// exporter that takes records, the OTLP ones first, then the files.
-	batches []*batchLine
-	// signing counts the batches being signed, so a shutdown waits for
-	// them.
-	signing sync.WaitGroup
+	// batches are where the ledger's batch records go for each exporter
+	// that takes records, the OTLP ones first, then the files.
+	batches []batchDestination
+	logger  *slog.Logger
 	// resource is the resource every exporter sends, the same for all of
 	// them, as every record's hash covers it.
 	resource []attribute.KeyValue
@@ -79,9 +77,6 @@ type exporter struct {
 	// place names the exporter in the proxy's own numbers.
 	up    *atomic.Int64
 	place attribute.Set
-	// batches sends the ledger's batch records to the exporter, and
-	// notes the records its queue dropped.
-	batches *batchLine
 	// lock holds the exporter's queueFolder, when it has one.
 	lock *os.File
 }
@@ -89,11 +84,10 @@ type exporter struct {
 // fileExporter is one file exporter's queue of written lines and its
 // writer.
 type fileExporter struct {
-	queue   *Queue
-	writer  *fileWriter
-	up      *atomic.Int64
-	place   attribute.Set
-	batches *batchLine
+	queue  *Queue
+	writer *fileWriter
+	up     *atomic.Int64
+	place  attribute.Set
 }
 
 // Call is one finished call, or a WebSocket session: its record and its
@@ -119,17 +113,6 @@ type Call struct {
 	// the record: every header and the bodies, under hotline.content.*
 	// names.
 	Content []attribute.KeyValue
-	// Ledger is the record's place in its ledger batch. An exporter
-	// that drops the record lists it there in the batch's record.
-	Ledger LedgerEntry
-}
-
-// LedgerEntry is a record's place in its ledger batch: the batch, its index in
-// it, and its hash.
-type LedgerEntry struct {
-	Batch string
-	Index int
-	Hash  string
 }
 
 // fileInterval is how long a call line waits at most before it is
@@ -178,7 +161,7 @@ type Setup struct {
 func New(setup Setup) (*Exporters, error) {
 	exporters, files, console, out := setup.OTLP, setup.Files, setup.Console, setup.Out
 	roots, service, timing, logger, meter := setup.Roots, setup.Service, setup.Timing, setup.Logger, setup.Meter
-	s := &Exporters{}
+	s := &Exporters{logger: logger}
 	s.scratch.New = func() any {
 		b := make([]byte, 0, 4096)
 		return &b
@@ -238,20 +221,16 @@ func New(setup Setup) (*Exporters, error) {
 			s.closeAll()
 			return nil, fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
 		}
-		d.batches = newBatchLine(batchLineSetup{
-			name: e.Endpoint, logger: logger, queue: d.queue.addBatchRecord, resource: s.resource,
-			render: func(b Batch) []byte {
-				return appendRecord(nil, b.Event, b.At, b.Observed, b.Severity, trace.SpanContext{}, "", b.Attrs)
-			},
+		s.exporters = append(s.exporters, d)
+		s.batches = append(s.batches, batchDestination{
+			queue: d.queue.addBatchRecord, render: otlpBatchRecord,
 			lost: lostBatch(stats, attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", "batch"))),
 		})
-		s.exporters = append(s.exporters, d)
-		s.batches = append(s.batches, d.batches)
 	}
 	for i := range s.files {
 		f := &s.files[i]
-		f.batches = newBatchLine(batchLineSetup{
-			name: f.writer.e.Path, logger: logger, queue: f.queue.addBatchRecord, resource: s.resource,
+		s.batches = append(s.batches, batchDestination{
+			queue: f.queue.addBatchRecord,
 			render: func(b Batch) []byte {
 				buf := &bytes.Buffer{}
 				appendBatchLine(buf, s.resource, b)
@@ -259,7 +238,6 @@ func New(setup Setup) (*Exporters, error) {
 			},
 			lost: lostBatch(stats, attribute.NewSet(attribute.String("hotline.exporter", f.writer.e.Path), attribute.String("hotline.signal", "batch"))),
 		})
-		s.batches = append(s.batches, f.batches)
 	}
 	if console != nil {
 		up := &atomic.Int64{}
@@ -382,9 +360,7 @@ func tlsFor(e config.Exporter, roots *x509.CertPool) *tls.Config {
 
 // Call queues one call for every exporter: its record and its spans for
 // each OTLP exporter, one line for each file, and its
-// lines on the console. It never blocks: a full queue refuses what is new,
-// and an exporter that keeps the ledger notes the record it dropped, to
-// list it in the record of the record's batch.
+// lines on the console. It never blocks: a full queue refuses what is new.
 func (s *Exporters) Call(_ context.Context, c Call) {
 	if len(s.exporters) > 0 {
 		s.record(c)
@@ -395,9 +371,7 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 	if len(s.files) > 0 {
 		line = s.line(c, true)
 		for _, f := range s.files {
-			if !s.add(f.queue, c, line) {
-				f.batches.dropped(c.Ledger)
-			}
+			s.add(f.queue, c, line)
 		}
 	}
 	switch {
@@ -421,12 +395,14 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 
 // add queues a record's line: a vendor's certificate in the places kept
 // for the ledger's batch records, as the calls after it point to it, and
-// any other record as a call.
-func (*Exporters) add(q *Queue, c Call, line []byte) bool {
+// any other record as a call. A queue with no room drops it; the
+// exporter's own numbers count it.
+func (*Exporters) add(q *Queue, c Call, line []byte) {
 	if c.Event == VendorCertificateEvent {
-		return q.addBatchRecord(line)
+		q.addBatchRecord(line)
+		return
 	}
-	return q.Add(line)
+	q.Add(line)
 }
 
 // line is the call as one line of JSON.
@@ -460,7 +436,7 @@ func (s *Exporters) LedgerRecord(c Call) ledger.Record {
 }
 
 // record queues one log record for every OTLP exporter. It never
-// blocks: a full queue refuses the new record, and the ledger notes it.
+// blocks: a full queue refuses the new record.
 // The record is written once, for every exporter.
 func (s *Exporters) record(c Call) {
 	scratch := s.scratch.Get().(*[]byte)
@@ -469,9 +445,7 @@ func (s *Exporters) record(c Call) {
 	*scratch = b
 	s.scratch.Put(scratch)
 	for _, d := range s.exporters {
-		if !s.add(d.queue, c, written) {
-			d.batches.dropped(c.Ledger)
-		}
+		s.add(d.queue, c, written)
 	}
 }
 
@@ -509,17 +483,6 @@ func Level(attrs []attribute.KeyValue) log.Severity {
 // Shutdown sends what is still queued, within the time ctx allows.
 func (s *Exporters) Shutdown(ctx context.Context) error {
 	var errs []error
-	// Batch records still being signed are waited for, within the time
-	// allowed, then the batch records go after the records they cover.
-	signed := make(chan struct{})
-	go func() {
-		s.signing.Wait()
-		close(signed)
-	}()
-	select {
-	case <-signed:
-	case <-ctx.Done():
-	}
 	for _, d := range s.exporters {
 		errs = append(errs, d.queue.Shutdown(ctx), d.spans.Shutdown(ctx))
 		d.transport.close()

@@ -282,116 +282,6 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		return nil
 	})
 
-	sc.Step(`^an exporter with queueSize 4 whose exporter is busy with the first record$`, func() error {
-		sut.exporterExtra = []string{"      queueSize: 4\n"}
-		sut.receivers[0].hold = make(chan struct{})
-		sut.exportTimeout = time.Minute
-		if err := sut.app.call("GET", "https://api.stripe.com/v1/payment_intents/pi_1"); err != nil {
-			return err
-		}
-		return sut.receivers[0].waitForLogsHeld()
-	})
-	sc.Step(`^(\d+) more calls end$`, func(n int) error {
-		for i := 2; i <= n+1; i++ {
-			started := time.Now()
-			if err := sut.app.call("GET", fmt.Sprintf("https://api.stripe.com/v1/payment_intents/pi_%d", i)); err != nil {
-				return err
-			}
-			sut.app.appTook = max(sut.app.appTook, time.Since(started))
-			// A record is queued just after its response has gone back, so
-			// give it time to be queued before the next call.
-			pause(50 * time.Millisecond)
-		}
-		sut.receivers[0].release()
-		return nil
-	})
-	sc.Step(`^the exporter gets records 1, 2 and 3$`, func() error {
-		var got []string
-		for _, r := range sut.records() {
-			got = append(got, sprint(r.attrs["url.full"]))
-		}
-		want := []string{
-			"https://api.stripe.com/v1/payment_intents/pi_1", "https://api.stripe.com/v1/payment_intents/pi_2",
-			"https://api.stripe.com/v1/payment_intents/pi_3",
-		}
-		if fmt.Sprint(got) != fmt.Sprint(want) {
-			return failf("the exporter got %v, want %v", got, want)
-		}
-		return nil
-	})
-	sc.Step(`^an exporter with queueSize (\d+) that sends only on shutdown$`, func(size int) error {
-		sut.exporterExtra = []string{fmt.Sprintf("      queueSize: %d\n", size), "      logInterval: 1h\n", "      traceInterval: 1h\n"}
-		return nil
-	})
-	sc.Step(`^2 calls end$`, func() error {
-		for range 2 {
-			if err := sut.app.defaultCall("Content-Type: application/json"); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	sc.Step(`^the exporter gets every span of the first call$`, func() error {
-		records := sut.receivers[0].got()
-		if len(records) != 2 {
-			return failf("the exporter got %d records, want 2", len(records))
-		}
-		first := records[0].traceID
-		spans := sut.receivers[0].spans()
-		ids := map[string]bool{}
-		for _, s := range spans {
-			if s.traceID == first {
-				ids[s.spanID] = true
-			}
-		}
-		if len(ids) == 0 {
-			return failf("the exporter got no span of the first call; it got %d spans", len(spans))
-		}
-		for _, s := range spans {
-			if s.traceID != first {
-				continue
-			}
-			if s.name != "hotline call" && !ids[s.parent] {
-				return failf("span %q of the first call came without its parent", s.name)
-			}
-		}
-		return nil
-	})
-	sc.Step(`^it gets no span of the second call$`, func() error {
-		records := sut.receivers[0].got()
-		second := records[1].traceID
-		for _, s := range sut.receivers[0].spans() {
-			if s.traceID == second {
-				return failf("the exporter got span %q of the second call", s.name)
-			}
-		}
-		return nil
-	})
-	sc.Step(`^the proxy logs a warning that spans of 1 call were dropped for that exporter$`, func() error {
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && strings.Contains(line, "spans") && strings.Contains(line, "calls=1") &&
-				strings.Contains(line, sut.receivers[0].endpoint) {
-				return nil
-			}
-		}
-		return failf("no warning about the dropped call; the log is %s", sut.proxy.logs.String())
-	})
-	sc.Step(`^the exporter gets no span$`, func() error {
-		if spans := sut.receivers[0].spans(); len(spans) != 0 {
-			return failf("the exporter got %d spans", len(spans))
-		}
-		return nil
-	})
-	sc.Step(`^the proxy logs a warning that (1 record was|2 records were|3 records were) dropped for that exporter$`, func(how string) error {
-		dropped := "dropped=" + how[:1] + " "
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && strings.Contains(line+" ", dropped) &&
-				strings.Contains(line, sut.receivers[0].endpoint) {
-				return nil
-			}
-		}
-		return failf("no warning about the dropped record; the log is %s", sut.proxy.logs.String())
-	})
 	sc.Step(`^no call was blocked or slowed$`, func() error {
 		if sut.app.appTook > time.Second {
 			return failf("a call took %v", sut.app.appTook)
@@ -523,14 +413,19 @@ func (sut *otlpSUT) exporters() string {
 			extra = sut.exporterExtra[i]
 		}
 		b.WriteString(extra)
+		if !strings.Contains(extra, "queueFolder") && !strings.Contains(extra, "queueDisk") {
+			// Every exporter of the records keeps a disk queue (Peter,
+			// 2026-12-03).
+			fmt.Fprintf(&b, "      queueFolder: queue-%d\n      queueDisk: 64MiB\n", i)
+		}
 		for _, name := range []string{"logInterval", "traceInterval"} {
 			if !sut.unsetIntervals && !strings.Contains(extra, name) {
 				b.WriteString("      " + name + ": 20ms\n")
 			}
 		}
 	}
-	for _, e := range sut.downEndpoints {
-		fmt.Fprintf(&b, "  - otlp:\n      endpoint: %s\n", e)
+	for i, e := range sut.downEndpoints {
+		fmt.Fprintf(&b, "  - otlp:\n      endpoint: %s\n      queueFolder: queue-down-%d\n      queueDisk: 64MiB\n", e, i)
 	}
 	return b.String()
 }

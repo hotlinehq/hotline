@@ -19,20 +19,30 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
-	"hotline-proxy/internal/vault"
 )
 
-// A signer that fails, which the proxy's own vault never hands out from a
-// config it accepted.
-var _ = Describe("Signing a batch record", func() {
+// A batch record the ledger could not sign, which the proxy's own vault
+// never makes from a config it accepted.
+var _ = Describe("A batch record the ledger could not sign", func() {
 	sut := exportersSUT{}
 
-	It("lets go of a batch record its signer cannot sign, and says so", func() {
+	It("is let go and said", func() {
 		sut.forFileExporter()
-		sut.Batch("b-1", sut.SignerOfKeyType("dsa"))
+		sut.UnsignedBatch("b-1")
 		sut.Stop()
 		Expect(sut.Logs()).To(ContainSubstring("could not sign a batch record, it is let go"))
 		Expect(sut.FileText()).NotTo(ContainSubstring("hotline.ledger.batch"))
+	})
+})
+
+var _ = Describe("A full queue", func() {
+	sut := exportersSUT{}
+
+	It("refuses a record that does not fit, and counts it as queue_full", func() {
+		sut.forFileExporterWithQueueMemory(1)
+		sut.Call(export.Call{At: time.UnixMicro(1_700_000_000_000_000)})
+		sut.Stop()
+		Expect(sut.DroppedFor("record", "queue_full")).To(Equal(int64(1)))
 	})
 })
 
@@ -46,16 +56,17 @@ var _ = Describe("Queueing a batch record", func() {
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 			LogInterval: time.Hour, TraceInterval: time.Hour,
 		})
-		signer := sut.SignerOfKeyType(vault.MLDSA44)
 		for i := range 66 {
-			sut.Batch(fmt.Sprintf("b-%d", i), signer)
+			sut.Batch(fmt.Sprintf("b-%d", i))
 		}
-		// The stop waits for the signing, then gives up on the busy
-		// collector.
+		// The stop gives up on the busy collector.
 		Expect(sut.StopWithin(time.Second)).To(Succeed())
 		Expect(sut.Dropped("batch")).To(Equal(int64(1)))
 	})
 })
+
+// errKeyCannotSign is why the ledger could not sign a batch record.
+var errKeyCannotSign = errors.New("the key cannot sign")
 
 // exportersSUT is the proxy's exporters, built as the proxy builds them,
 // with what they logged and the numbers they keep.
@@ -69,10 +80,14 @@ type exportersSUT struct {
 
 // forFileExporter is one file exporter writing to a new folder, with a
 // megabyte for its file and its queue.
-func (s *exportersSUT) forFileExporter() {
+func (s *exportersSUT) forFileExporter() { s.forFileExporterWithQueueMemory(1 << 20) }
+
+// forFileExporterWithQueueMemory is one file exporter writing to a new
+// folder, whose queue holds at most memory bytes.
+func (s *exportersSUT) forFileExporterWithQueueMemory(memory int64) {
 	s.dir = GinkgoT().TempDir()
 	s.start(export.Setup{
-		Files: []config.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: 1 << 20}},
+		Files: []config.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: memory}},
 	})
 }
 
@@ -130,17 +145,17 @@ func (s *exportersSUT) Close() {
 // Call exports one finished call.
 func (s *exportersSUT) Call(c export.Call) { s.exporters.Call(context.Background(), c) }
 
-// Batch exports the record of the ledger batch id, signed by signer.
-func (s *exportersSUT) Batch(id string, signer vault.Signer) {
+// Batch exports the signed record of the ledger batch id.
+func (s *exportersSUT) Batch(id string) {
 	at := time.UnixMicro(1_700_000_000_000_000)
-	s.exporters.Batch(export.Batch{ID: id, Event: "hotline.ledger.batch", At: at, Observed: at}, signer)
+	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, nil)
 }
 
-// SignerOfKeyType is a vault's signer of keys of type keyType.
-func (*exportersSUT) SignerOfKeyType(keyType string) vault.Signer {
+// UnsignedBatch hands over the record of the ledger batch id, which the
+// ledger could not sign.
+func (s *exportersSUT) UnsignedBatch(id string) {
 	at := time.UnixMicro(1_700_000_000_000_000)
-	keys := vault.HourlyKeys{Type: keyType}
-	return vault.New("hotline-proxy", time.Hour, keys, at).Signer(keys, at)
+	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, errKeyCannotSign)
 }
 
 // Stop sends what waits and stops the exporters, failing the test if they
@@ -192,7 +207,11 @@ func (s *exportersSUT) FileText() string {
 }
 
 // Dropped is how many items of signal the exporters counted as lost.
-func (s *exportersSUT) Dropped(signal string) int64 {
+func (s *exportersSUT) Dropped(signal string) int64 { return s.DroppedFor(signal, "") }
+
+// DroppedFor is how many items of signal the exporters counted as lost
+// for reason, or for any reason when it is empty.
+func (s *exportersSUT) DroppedFor(signal, reason string) int64 {
 	var got metricdata.ResourceMetrics
 	Expect(s.reader.Collect(context.Background(), &got)).WithOffset(1).To(Succeed())
 	lost := int64(0)
@@ -203,7 +222,9 @@ func (s *exportersSUT) Dropped(signal string) int64 {
 				continue
 			}
 			for _, p := range sum.DataPoints {
-				if v, _ := p.Attributes.Value(attribute.Key("hotline.signal")); v.AsString() == signal {
+				v, _ := p.Attributes.Value(attribute.Key("hotline.signal"))
+				why, _ := p.Attributes.Value(attribute.Key("hotline.drop.reason"))
+				if v.AsString() == signal && (reason == "" || why.AsString() == reason) {
 					lost += p.Value
 				}
 			}

@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -99,15 +100,18 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the proxy logs a warning that the send to that endpoint failed$`, func() error {
+	sc.Step(`^the record waits in the exporter's disk queue$`, func() error {
+		// A stop writes what still waits in memory to the disk queue, so
+		// the next start sends it: a queue file holds more than its
+		// header then.
 		sut.proxy.settle()
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && strings.Contains(line, "export failed") &&
-				strings.Contains(line, sut.receivers[0].endpoint) {
+		files, _ := filepath.Glob(filepath.Join(sut.proxy.dir, "queue-0", "records", "*.queue"))
+		for _, f := range files {
+			if info, err := os.Stat(f); err == nil && info.Size() > 64 {
 				return nil
 			}
 		}
-		return failf("no warning about the failed send; the log is %s", sut.proxy.logs.String())
+		return failf("the disk queue holds no record: %v", files)
 	})
 	sc.Step(`^a receiver over TLS that asks for a client certificate$`, func() error {
 		overTLS(sut.vendors.authority, func(cfg *tls.Config) {

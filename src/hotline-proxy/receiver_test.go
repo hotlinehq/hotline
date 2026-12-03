@@ -141,10 +141,6 @@ type receiver struct {
 	// taken counts every call record ever got, also those forget dropped.
 	taken   int
 	batches []receivedRecord
-	// drops are records with the event of the drop records the ledger
-	// sent before each exporter signed its own batch record, kept apart so
-	// a scenario can check that none comes any more.
-	drops []receivedRecord
 	// sessions are the WebSocket session records, kept apart from the
 	// calls' records, as the batches are.
 	sessions []receivedRecord
@@ -164,8 +160,6 @@ type receiver struct {
 	refused  int
 	points   []receivedPoint
 	spanList []receivedSpan
-	// logsHeld counts log exports that are waiting on hold.
-	logsHeld int
 	// hold, while open, keeps every export waiting.
 	hold chan struct{}
 	// delay slows every export down.
@@ -323,11 +317,6 @@ func (r *receiver) wait(ctx context.Context) {
 }
 
 func (r *receiver) Export(ctx context.Context, req *collogs.ExportLogsServiceRequest) (*collogs.ExportLogsServiceResponse, error) {
-	r.mu.Lock()
-	if r.hold != nil {
-		r.logsHeld++
-	}
-	r.mu.Unlock()
 	r.wait(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -342,8 +331,6 @@ func (r *receiver) Export(ctx context.Context, req *collogs.ExportLogsServiceReq
 				switch lr.GetEventName() {
 				case "hotline.ledger.batch":
 					list = &r.batches
-				case "hotline.ledger.dropped":
-					list = &r.drops
 				case "hotline.websocket.session":
 					list = &r.sessions
 				case "hotline.websocket.message":
@@ -519,19 +506,6 @@ func (r *receiver) spans() []receivedSpan {
 	return append([]receivedSpan(nil), r.spanList...)
 }
 
-// waitForLogsHeld waits until a log export is held.
-func (r *receiver) waitForLogsHeld() error {
-	held := eventually(waitLimit, func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		return r.logsHeld > 0
-	})
-	if !held {
-		return failf("no log export arrived")
-	}
-	return nil
-}
-
 // release lets every held export go on.
 func (r *receiver) release() {
 	r.mu.Lock()
@@ -592,7 +566,7 @@ func (r *receiver) takenCalls() int {
 func (r *receiver) forget() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.records, r.batches, r.drops, r.sessions, r.messages, r.points = nil, nil, nil, nil, nil, nil
+	r.records, r.batches, r.sessions, r.messages, r.points = nil, nil, nil, nil, nil
 	r.streams, r.items = nil, nil
 	r.spanList, r.seen = nil, nil
 }
@@ -601,14 +575,6 @@ func (r *receiver) ledger() []receivedRecord {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]receivedRecord(nil), r.batches...)
-}
-
-// dropRecords are the records with the old drop records' event the
-// receiver got.
-func (r *receiver) dropRecords() []receivedRecord {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]receivedRecord(nil), r.drops...)
 }
 
 // setFields are the numbers of the fields a message holds, in order.

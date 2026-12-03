@@ -72,6 +72,10 @@ var _ = Describe("Checking a batch's signature", func() {
 		Expect(sut.AttributeNames()).To(ContainElement("hotline.batch.certificate"))
 	})
 
+	It("is not signed by a key that cannot sign, and says why", func() {
+		Expect(sut.SignWithKeyType("dsa")).To(HaveOccurred())
+	})
+
 	It("does not check out under another format word", func() {
 		sut.forSignedBatch()
 		Expect(sut.CheckAs("hotline.batch.v2")).To(MatchError(ledger.ErrSignatureInvalid))
@@ -253,8 +257,15 @@ type batchSignatureSUT struct{ batch ledger.Record }
 // forSignedBatch is a batch record of one root, signed in the batch
 // format.
 func (s *batchSignatureSUT) forSignedBatch() {
+	Expect(s.SignWithKeyType("")).WithOffset(1).To(Succeed())
+}
+
+// SignWithKeyType makes the batch record of one root and signs it in the
+// batch format with a vault's key of type keyType, the default when empty.
+func (s *batchSignatureSUT) SignWithKeyType(keyType string) error {
 	at := time.UnixMicro(1_700_000_000_000_000)
-	signer := vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{}, at).Signer(vault.HourlyKeys{}, at)
+	keys := vault.HourlyKeys{Type: keyType}
+	signer := vault.New("hotline-proxy", time.Hour, keys, at).Signer(keys, at)
 	s.batch = ledger.Record{
 		Attrs: []attribute.KeyValue{attribute.String("hotline.batch.root", "sha256:00")},
 		At:    at, Observed: at,
@@ -262,9 +273,9 @@ func (s *batchSignatureSUT) forSignedBatch() {
 		Resource: []attribute.KeyValue{attribute.String("service.name", "hotline-proxy")},
 	}
 	attrs, digest := ledger.WithCertificate(ledger.BatchFormat, s.batch, signer)
-	signatures, err := signer.Sign([][]byte{digest[:]})
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	s.batch.Attrs = ledger.WithSignature(attrs, signer.Algorithm, signatures[0])
+	var err error
+	s.batch.Attrs, err = ledger.Signed(attrs, digest, signer)
+	return err
 }
 
 // SetAttribute sets the batch's attribute name to another text.

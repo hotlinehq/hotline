@@ -392,7 +392,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		return checkRoot(batches[0], records, nil)
+		return checkRoot(batches[0], records)
 	})
 	sc.Step(`^hotline.batch.signature checks out with the key of hotline.batch.certificate$`, func() error {
 		batches, err := sut.waitBatches(1)
@@ -1303,18 +1303,14 @@ func treeRoot(leaves [][]byte) []byte {
 	return s[:]
 }
 
-// checkRoot rebuilds a batch's root from the records that name it, and
-// the dropped hashes by their index.
-func checkRoot(batch receivedRecord, records []receivedRecord, dropped map[int64]string) error {
+// checkRoot rebuilds a batch's root from the records that name it.
+func checkRoot(batch receivedRecord, records []receivedRecord) error {
 	count, _ := batch.attrs["hotline.batch.records"].(int64)
 	leaves := make([]string, count)
 	for _, r := range records {
 		if r.attrs["hotline.batch.id"] == batch.attrs["hotline.batch.id"] {
 			leaves[r.attrs["hotline.batch.index"].(int64)] = sprint(r.attrs["hotline.record.hash"])
 		}
-	}
-	for index, hash := range dropped {
-		leaves[index] = hash
 	}
 	if got := rootOf(leaves); got != batch.attrs["hotline.batch.root"] {
 		return failf("the root rebuilds as %s, the batch has %v", got, batch.attrs["hotline.batch.root"])
