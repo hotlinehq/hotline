@@ -130,7 +130,9 @@ jobs:
         run: |
           set -eu
           config="$PWD/deploy/kubernetes/sidecar"
-          mounts="-v $config:/etc/hotline/config:ro"
+          # the exporter's disk queue: an emptyDir in deployment.yaml, a
+          # small in-memory folder the proxy's user owns here
+          mounts="-v $config:/etc/hotline/config:ro --tmpfs /tmp/hotline-queue:uid=65532,gid=65532,mode=0700"
 
           # The image holds the very program of the download: the same
           # version line as the Linux amd64 program that was checked.
