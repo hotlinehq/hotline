@@ -45,6 +45,8 @@ if [[ -n "${GRAFANA_OTLP_ENDPOINT:-}" && -n "${GRAFANA_OTLP_AUTHORIZATION:-}" ]]
       print "      endpoint: " ENVIRON["GRAFANA_OTLP_ENDPOINT"]
       print "      headers:"
       print "        Authorization: { env: GRAFANA_OTLP_AUTHORIZATION }"
+      print "      queueFolder: ./queue/grafana   # out/queue/grafana: used only when Grafana Cloud cannot keep up"
+      print "      queueDisk: 64MiB"
       next
     }
     { print }
