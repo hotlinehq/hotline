@@ -13,6 +13,8 @@ listeners:
 exporters:
   - otlp:
       endpoint: &collector http://otel-collector.observability:4318   # your OpenTelemetry collector
+      queueFolder: /tmp/hotline-queue   # keeps what the collector cannot take yet; an emptyDir in deployment.yaml
+      queueDisk: 256MiB
 
 telemetry:                         # the proxy's own numbers, to the same collector
   otlp:

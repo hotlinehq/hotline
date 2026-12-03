@@ -10,8 +10,12 @@ listeners:
 exporters:                        # one or more; each gets the same data
   - otlp:
       endpoint: http://hotline-control-plane.hotline:4318    # the control plane's ingestion, OTLP over HTTP
+      queueFolder: /var/lib/hotline/queue/control-plane    # every exporter keeps what its collector cannot take yet on disk
+      queueDisk: 1GiB
   - otlp:
       endpoint: http://otel-collector.observability:4318     # the customer's own collector
+      queueFolder: /var/lib/hotline/queue/collector
+      queueDisk: 1GiB
       # h2c: true                 # HTTP/2 without TLS, when the collector takes it
   # - otlp:                      # a hosted collector with TLS and a login token
   #     endpoint: https://otel.example.com:4318

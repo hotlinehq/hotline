@@ -249,7 +249,7 @@ func verify(args []string, stdout, stderr io.Writer) int {
 	body := flags.String("body", "", "a body someone kept, to check against the hash in a record (with --span and --side)")
 	span := flags.String("span", "", "the span id of the record whose body hash --body is checked against")
 	side := flags.String("side", "", "which body --body is: request or response")
-	require := flags.String("require", "", "facts that must hold, separated by commas: authority, clean-stop, no-drops, all-batched")
+	require := flags.String("require", "", "facts that must hold, separated by commas: authority, clean-stop, all-batched")
 	var roots rootAuthorities
 	flags.Var(&roots, "root-authority", "a file of root authority certificates in PEM to trust; may be given again")
 	public := flags.Bool("public-root-authorities", false, "also trust the computer's own public root authorities")

@@ -29,8 +29,9 @@ const keyLife = time.Hour
 // carries its hash and its place in a batch. Each integration has its own
 // chain of batches: a batch closes every few seconds, or when it is full,
 // and its batch record holds the root of its records' tree and the root of
-// the batch before. The ledger signs nothing: it hands each batch, with the
-// vault's key, to the exporters, and each signs its own batch record.
+// the batch before. The ledger signs each batch record once, apart from
+// the calls, and hands the same signed record to every exporter (Peter,
+// 2026-12-03).
 type book struct {
 	clock     Clock
 	exporters *export.Exporters
@@ -57,6 +58,9 @@ type book struct {
 	every        time.Duration
 	// stopped is set once the last batches went out.
 	stopped bool
+	// signing are the batch records being signed, so a stop waits for
+	// them before the exporters send what they hold.
+	signing sync.WaitGroup
 }
 
 // chain is one integration's batches.
@@ -149,8 +153,8 @@ func newBook(clock Clock, exporters *export.Exporters, cfg *config.Config, versi
 }
 
 // record hands a finished call to the exporters with its trace's hash, its
-// place in its integration's open batch and its own hash, and notes which
-// exporters dropped it. A full batch closes at once.
+// place in its integration's open batch and its own hash. A full batch
+// closes at once.
 //
 // The chain and the batch come from the config the call started with, not
 // the one in use now, so every record in a batch is of the config the
@@ -238,7 +242,6 @@ func (b *book) add(ctx context.Context, open *openBatch, f finished, traceHash s
 	hash := ledger.Text(sum)
 	attrs = append(attrs, attribute.String("hotline.record.hash", hash))
 	call.Attrs = attrs
-	call.Ledger = export.LedgerEntry{Batch: open.id, Index: len(open.leaves), Hash: hash}
 	b.exporters.Call(ctx, call)
 	open.leaves = append(open.leaves, sum)
 	return hash
@@ -325,11 +328,14 @@ func (b *book) stop() {
 	// A record that comes late, after a stop that ran out of time, starts
 	// a chain that no batch closes.
 	b.chains, b.closedChains = map[string]*chain{}, map[string]*chain{}
+	// The last batch records go to the exporters before they send what
+	// they hold. Signing in memory takes well under a millisecond.
+	b.signing.Wait()
 }
 
-// close hands the chain's open batch to the exporters, with the vault's
-// key, and each sends its own signed batch record. Only a last batch is
-// sent with no records in it.
+// close makes the chain's batch record and signs it, apart from the calls,
+// so no call waits on signing (Peter, 2026-11-26); once signed, it goes to
+// every exporter. Only a last batch is sent with no records in it.
 func (b *book) close(ch *chain, last bool) {
 	open := ch.open
 	ch.open = nil
@@ -340,8 +346,6 @@ func (b *book) close(ch *chain, last bool) {
 	}
 	root := ledger.Text(ledger.Root(open.leaves))
 	now := wholeMicros(b.clock.Now())
-	// The signer is asked for once, so every exporter's batch record is
-	// signed with the same key.
 	signing := b.config().Ledger.Signing
 	signer := b.vault.Signer(hourlyKeys(signing), now)
 	if signer.Certificate != b.certificate {
@@ -372,7 +376,13 @@ func (b *book) close(ch *chain, last bool) {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
 	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
-	b.exporters.Batch(batch, signer)
+	var digest [sha256.Size]byte
+	batch.Attrs, digest = ledger.WithCertificate(ledger.BatchFormat, b.exporters.BatchRecord(batch), signer)
+	b.signing.Go(func() {
+		signed, err := ledger.Signed(batch.Attrs, digest, signer)
+		batch.Attrs = signed
+		b.exporters.Batch(batch, err)
+	})
 	ch.previous = root
 	ch.sequence++
 }

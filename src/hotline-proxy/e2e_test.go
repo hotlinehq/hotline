@@ -784,6 +784,8 @@ func (p *program) config(validateOnly bool) string {
 %sexporters:
   - otlp:
       endpoint: %s
+      queueFolder: queue
+      queueDisk: 64MiB
       metricInterval: 100ms
       logInterval: 100ms
       traceInterval: 100ms

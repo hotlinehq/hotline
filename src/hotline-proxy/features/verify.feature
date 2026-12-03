@@ -229,54 +229,30 @@ Feature: Checking records with hotline-proxy verify
         | severity             |
         | resource's service.name |
 
-  Rule: Dropped records are explained, not counted as changes
+  Rule: A dropped record is a missing record
 
-    Scenario: A dropped record listed by the exporter
+    Exporters list no records they dropped, and every exporter sends the
+    same signed batch record. A record an exporter dropped is missing from
+    its copy, which then cannot prove that batch (Peter, 2026-12-03).
+
+    Scenario: A record the exporter dropped is missing
       Given the file exporter's queue was full for one record of batch 0
       When I run hotline-proxy verify calls
-      Then it exits with 0
-      And it prints that batch 0 rebuilds from 3 records and 1 dropped hash
-      And it prints the index of the dropped record
-
-    Scenario: Too many dropped records to list
-      Given the file exporter's queue was full for 1,025 records of batch 0
-      When I run hotline-proxy verify calls
       Then it exits with 1
-      And it prints that batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter
+      And it prints that batch 0 has 3 of 4 records and index 3 is missing
 
-    Scenario Outline: A deleted record listed in a batch record not signed by the proxy is refused
-      A batch record is signed by its exporter with the batch's key, so a
-      record deleted and listed as dropped shows.
+    Scenario: A list of dropped records added to a batch record breaks its signature
       Given the folder calls from a stopped proxy, with 3 calls
-      When the second record is deleted and listed in the batch record's hotline.batch.dropped_records, <signed>
+      When the second record is deleted and listed in the batch record's hotline.batch.dropped_records, with the signature left as it was
       And I run hotline-proxy verify calls
       Then it exits with 1
       And it prints that the signature of batch 0 does not check out with its key
 
-      Examples:
-        | signed                                                   |
-        | with the signature left as it was                        |
-        | signed with a key of its own, keeping the batch's key    |
-
-    Scenario: A record deleted with another exporter's batch record in place of this copy's passes as a drop
-      A batch record does not name its exporter. The second exporter really
-      dropped record 3 of batch 0; the first held it. Deleting record 3 from
-      the first copy and swapping in the second exporter's batch record is
-      reported as a record the exporter dropped, with its hash: an accepted
-      cost (Peter, 2026-11-29).
-      Given two file exporters, only the second of them dropped one record of batch 0, of batch 1 and of batch 2
-      When the first folder's record 3 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's
-      And I run hotline-proxy verify calls
-      Then it exits with 0
-      And it prints that batch 0 rebuilds from 3 records and 1 dropped hash
-
-    Scenario Outline: Another exporter's batch record of the same drops added to a copy is a repeat
-      Two exporters that dropped the same records sign the same batch
-      record, so a copy holding both holds one batch record twice. Its
-      signature may differ: an ML-DSA key signs the same thing differently
-      each time.
+    Scenario Outline: Another exporter's batch record added to a copy is a repeat
+      Every exporter sends the same signed batch record, so a copy holding
+      another exporter's holds one batch record twice.
       Given the config sets ledger signing hourlyKeyType <type>
-      And two file exporters, both of them dropped one record of batch 0
+      And two file exporters, neither of them dropped a record of batch 0
       When the second folder's batch record is added to the first folder
       And I run hotline-proxy verify calls
       Then it exits with 0
@@ -286,36 +262,6 @@ Feature: Checking records with hotline-proxy verify
         | type      |
         | ed25519   |
         | ml-dsa-44 |
-
-    Scenario: Another exporter's batch record with other drops added to a copy is the one found wrong
-      The two batch records of batch 0 differ, so the chain breaks there.
-      The records belong to the copy's own batch record, the first, so the
-      added one is reported, not the copy's own.
-      Given two file exporters, only the second of them dropped one record of batch 0
-      When the second folder's batch record is added to the first folder
-      And I run hotline-proxy verify calls
-      Then it exits with 1
-      And it prints that batch 0 is there twice
-      And it prints that the batch record of batch 0 lists index 3, which this copy holds
-      And it prints that 2 problems were found
-
-    Scenario: A batch record listing a record this copy holds is another copy's
-      Given two file exporters, only the second of them dropped one record of batch 0
-      When the first folder's batch record is swapped for the second folder's
-      And I run hotline-proxy verify calls
-      Then it exits with 1
-      And it prints that the batch record of batch 0 lists index 3, which this copy holds
-
-    Scenario Outline: A change to the exporter's part of a batch record shows
-      Given the file exporter's queue was full for one record of batch 0
-      When the <field> of the first batch record's line is changed
-      And I run hotline-proxy verify calls
-      Then it exits with 1
-      And it prints that the signature of batch 0 does not check out with its key
-
-      Examples:
-        | field                         |
-        | hotline.batch.dropped_records |
 
   Rule: Each batch's certificate is checked, and said to be the proxy's own
 
@@ -586,7 +532,6 @@ Feature: Checking records with hotline-proxy verify
         | situation                                       | note             |
         | the folder calls from a proxy that was killed   | no_last_batch    |
         | the folder calls from a stopped proxy           | key_self_certified |
-        | the file exporter dropped one record of batch 0 | records_dropped  |
         | a kept body was cut short by maxBodySize        | body_not_checked |
         | the folder calls holds a record twice           | records_repeated      |
         | the folder calls holds batch 0 twice            | batch_record_repeated |
@@ -788,7 +733,6 @@ Feature: Checking records with hotline-proxy verify
         | situation                                                                  | fact        | code               |
         | the folder calls from a stopped proxy, with 3 calls                        | authority   | key_self_certified |
         | the folder calls from a proxy that was killed                              | clean-stop  | no_last_batch      |
-        | the file exporter's queue was full for one record of batch 0               | no-drops    | records_dropped    |
         | the folder calls from a stopped proxy, with a record naming no batch record | all-batched | records_unbatched  |
 
     Scenario Outline: Without --require the same folder exits with 0 and names what does not hold
@@ -802,14 +746,13 @@ Feature: Checking records with hotline-proxy verify
         | situation                                                                  | fact        |
         | the folder calls from a stopped proxy, with 3 calls                        | authority   |
         | the folder calls from a proxy that was killed                              | clean-stop  |
-        | the file exporter's queue was full for one record of batch 0               | no-drops    |
         | the folder calls from a stopped proxy, with a record naming no batch record | all-batched |
 
     Scenario: Every required fact holds
       Given an Ed25519 certificate authority named batches in certs
       And the config signs the hourly keys with the cert batches
       And the folder calls from a stopped proxy
-      When I run hotline-proxy verify calls --root-authority root.pem --require authority,clean-stop,no-drops,all-batched
+      When I run hotline-proxy verify calls --root-authority root.pem --require authority,clean-stop,all-batched
       Then it exits with 0
       And it prints that everything checks out
 
@@ -829,17 +772,18 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --require <names> --format json
       Then it exits with 2
       And the problems hold one with code fact_unknown
-      And it prints that <name> is not a fact verify knows: authority, clean-stop, no-drops, all-batched
+      And it prints that <name> is not a fact verify knows: authority, clean-stop, all-batched
 
       Examples:
         | names         | name        |
         | clean-stopp   | clean-stopp |
         | authority,all | all         |
+        | no-drops      | no-drops    |
 
     Scenario: The report holds each run's facts
       Given the folder calls from a stopped proxy
       When I run hotline-proxy verify calls --format json
-      Then each run holds authority false, clean-stop true and no-drops true
+      Then each run holds authority false and clean-stop true, and no fact no-drops
       And the summary holds all-batched true
 
   Rule: Records with no batch record are never proof
@@ -862,7 +806,7 @@ Feature: Checking records with hotline-proxy verify
 
     Scenario: A cut-short body stays a note, and cannot be required
       Given a kept body was cut short by maxBodySize
-      When I run hotline-proxy verify calls --require clean-stop,no-drops,all-batched --format json
+      When I run hotline-proxy verify calls --require clean-stop,all-batched --format json
       Then it exits with 0
       And the run or batch has the note body_not_checked
 

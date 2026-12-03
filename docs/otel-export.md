@@ -34,13 +34,19 @@ Config example:
 exporters:
   - otlp:
       endpoint: http://hotline-control-plane.hotline:4318
+      queueFolder: /var/lib/hotline/queue/control-plane   # every OTLP exporter keeps a disk queue
+      queueDisk: 1GiB
   - otlp:
       endpoint: http://otel-collector.observability:4318
       queueSize: 10000
+      queueFolder: /var/lib/hotline/queue/collector
+      queueDisk: 1GiB
       logInterval: 15s
       traceInterval: 15s
   - otlp:
       endpoint: https://otel.example.com:4318
+      queueFolder: /var/lib/hotline/queue/hosted
+      queueDisk: 1GiB
       headers:
         Authorization: { file: /etc/hotline/otlp/token }
 

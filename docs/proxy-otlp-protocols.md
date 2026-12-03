@@ -10,8 +10,12 @@ OTLP is the OpenTelemetry protocol: the standard way to send telemetry to a coll
 exporters:
   - otlp:                                   # plain HTTP
       endpoint: http://hotline-control-plane.hotline:4318
+      queueFolder: /var/lib/hotline/queue/control-plane   # every OTLP exporter keeps a disk queue
+      queueDisk: 1GiB
   - otlp:                                   # TLS, a login token and mutual TLS
       endpoint: https://otel.example.com:4318/otlp
+      queueFolder: /var/lib/hotline/queue/hosted
+      queueDisk: 1GiB
       headers:
         Authorization: { env: OTLP_TOKEN }
         X-Tenant: shop-a

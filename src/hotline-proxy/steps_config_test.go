@@ -355,7 +355,8 @@ func (sut *proxySUT) refusedWith(parts ...string) error {
 // brokenConfig writes a config with one problem and remembers the words the
 // refusal must hold.
 func (sut *configFileSUT) brokenConfig(problem string) error {
-	exporters := "exporters:\n  - otlp:\n      endpoint: " + sut.otlp.first().endpoint + "\n"
+	bare := "exporters:\n  - otlp:\n      endpoint: " + sut.otlp.first().endpoint + "\n"
+	exporters := bare + "      queueFolder: queue\n      queueDisk: 64MiB\n"
 	start := "listeners:\n  apps:\n    address: \"tcp://127.0.0.1:0\"\n"
 	ownTelemetry := "telemetry:\n  otlp:\n    endpoint: " + sut.otlp.first().endpoint + "\n"
 	one := func(extra string) string {
@@ -459,20 +460,23 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "the ledger's maxRecords is zero":
 		sut.proxy.rawConfig = start + exporters + "ledger:\n  batch:\n    maxRecords: 0\n"
 		sut.proxy.problem = "ledger.batch: maxRecords must be at least 1"
+	case "an exporter has no disk queue":
+		sut.proxy.rawConfig = start + bare
+		sut.proxy.problem = "needs queueFolder and queueDisk"
 	case "an exporter sets queueFolder without queueDisk":
-		sut.proxy.rawConfig = start + exporters + "      queueFolder: queue\n"
+		sut.proxy.rawConfig = start + bare + "      queueFolder: queue\n"
 		sut.proxy.problem = "queueFolder needs queueDisk"
 	case "an exporter sets queueDisk without queueFolder":
-		sut.proxy.rawConfig = start + exporters + "      queueDisk: 1GiB\n"
+		sut.proxy.rawConfig = start + bare + "      queueDisk: 1GiB\n"
 		sut.proxy.problem = "queueDisk needs queueFolder"
 	case "an exporter's queueDisk is under 64MiB":
-		sut.proxy.rawConfig = start + exporters + "      queueFolder: queue\n      queueDisk: 32MiB\n"
+		sut.proxy.rawConfig = start + bare + "      queueFolder: queue\n      queueDisk: 32MiB\n"
 		sut.proxy.problem = "queueDisk must be at least 64MiB"
 	case "an exporter's queueFolder cannot be written to":
-		sut.proxy.rawConfig = start + exporters + "      queueFolder: /proc/hotline-queue\n      queueDisk: 1GiB\n"
+		sut.proxy.rawConfig = start + bare + "      queueFolder: /proc/hotline-queue\n      queueDisk: 1GiB\n"
 		sut.proxy.problem = "the queueFolder cannot be written to"
 	case "two exporters share one queueFolder":
-		sut.proxy.rawConfig = start + exporters + "      queueFolder: queue\n      queueDisk: 1GiB\n" +
+		sut.proxy.rawConfig = start + bare + "      queueFolder: queue\n      queueDisk: 1GiB\n" +
 			"  - otlp:\n      endpoint: http://localhost:4319\n      queueFolder: queue\n      queueDisk: 1GiB\n"
 		sut.proxy.problem = "two exporters keep their queue in the folder queue"
 	case "an exporter's queueSize is zero":

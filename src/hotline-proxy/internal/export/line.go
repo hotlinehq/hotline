@@ -10,6 +10,7 @@ import (
 	"encoding/json/v2"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -68,8 +69,8 @@ func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) 
 		jsontext.BeginObject,
 		jsontext.String("time"), jsontext.String(timeText(b.At)),
 		jsontext.String("observed_time"), jsontext.String(timeText(b.Observed)),
-		jsontext.String("severity"), jsontext.String(b.Severity.String()),
-		jsontext.String("event"), jsontext.String(b.Event),
+		jsontext.String("severity"), jsontext.String(log.SeverityInfo.String()),
+		jsontext.String("event"), jsontext.String(BatchEvent),
 		jsontext.String("resource"),
 	)
 	w.object(resource)

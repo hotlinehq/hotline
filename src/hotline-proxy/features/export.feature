@@ -92,37 +92,6 @@ Feature: Sending OpenTelemetry data
     When the proxy starts
     Then its queue holds 10 000 records
 
-  Scenario: A full queue refuses the newest record
-    A full queue keeps what waits and refuses what is new, for records and
-    spans alike (Peter, 2026-11-09). Drops are counted in a warning log
-    line, at most once a minute per exporter (Peter, 2026-10-28). The
-    record being sent keeps its place until the collector takes it
-    (Peter, 2026-11-27). The first call writes the record of its vendor's
-    certificate first, so that is the record being sent.
-    Given an exporter with queueSize 4 whose exporter is busy with the first record
-    When 3 more calls end
-    Then the exporter gets records 1, 2 and 3
-    And the proxy logs a warning that 1 record was dropped for that exporter
-    And no call was blocked or slowed
-
-  Scenario: A full queue refuses a whole call's spans
-    A call's spans go into the queue together or not at all, so the queue
-    never splits a trace (Peter, 2026-11-09). The first call makes more
-    spans than the second, which reuses the connection; the queue has room
-    for the first call only.
-    Given an exporter with queueSize 20 that sends only on shutdown
-    When 2 calls end
-    And the proxy shuts down
-    Then the exporter gets every span of the first call
-    And it gets no span of the second call
-    And the proxy logs a warning that spans of 1 call were dropped for that exporter
-
-  Scenario: A call with more spans than the queue holds is dropped
-    Given an exporter with queueSize 5 that sends only on shutdown
-    When a call ends
-    And the proxy shuts down
-    Then the exporter gets no span
-
   Scenario: A busy collector never loses a batch
     A batch the collector is too busy for, or that cannot reach it, stays
     first in line and is tried again, for as long as it takes. Only a
@@ -131,16 +100,6 @@ Feature: Sending OpenTelemetry data
     When a call ends
     Then the record arrives on the third send
     And the proxy logs no warning about dropped records
-
-  Scenario: Records still waiting at a stop for a busy collector are counted
-    With no queueFolder, records the collector cannot take before the stop
-    time runs out are lost, counted and warned about: the call's record,
-    the record of its vendor's certificate and the batch record the stop
-    made.
-    Given a receiver that answers every log send with 503
-    When a call ends
-    And the proxy shuts down
-    Then the proxy logs a warning that 3 records were dropped for that exporter
 
   Scenario: Flushing on shutdown
     Given records waiting in the queue

@@ -46,7 +46,7 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		sut.fullForEveryThird()
 		return nil
 	})
-	sc.Step(`^the file exporter's queue is full(?: for 1,025 records)?$`, func() error {
+	sc.Step(`^the file exporter's queue is full$`, func() error {
 		sut.fileExporterOnce()
 		sut.fileExport.setExporterLines(0, "      queueMemory: 1\n")
 		return nil
@@ -75,19 +75,22 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^both batch records have an empty hotline.batch.dropped_records$`, func() error {
+	sc.Step(`^no batch record has hotline.batch.dropped_records or hotline.batch.dropped_count$`, func() error {
 		file, err := sut.fileBatches()
 		if err != nil {
 			return err
 		}
 		for _, b := range append(file, sut.otlp.first().ledger()...) {
-			if got, ok := b.attrs["hotline.batch.dropped_records"].([]any); !ok || len(got) != 0 {
-				return failf("hotline.batch.dropped_records is %v", b.attrs["hotline.batch.dropped_records"])
+			if err := hasNo(b.attrs, "hotline.batch.dropped_records"); err != nil {
+				return err
+			}
+			if err := hasNo(b.attrs, "hotline.batch.dropped_count"); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
-	sc.Step(`^both batch records have the same hotline.batch.id, hotline.batch.root and hotline.batch.certificate$`, func() error {
+	sc.Step(`^both batch records are the same in every attribute$`, func() error {
 		file, err := sut.fileBatches()
 		if err != nil {
 			return err
@@ -96,10 +99,13 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if len(file) == 0 || len(otlp) == 0 {
 			return failf("the file got %d batch records and the OTLP exporter %d", len(file), len(otlp))
 		}
-		for _, name := range []string{"hotline.batch.id", "hotline.batch.root", "hotline.batch.certificate"} {
+		for _, name := range slices.Sorted(maps.Keys(file[0].attrs)) {
 			if err := has(otlp[0].attrs, name, file[0].attrs[name]); err != nil {
 				return err
 			}
+		}
+		if len(otlp[0].attrs) != len(file[0].attrs) {
+			return failf("the OTLP exporter's batch record has %d attributes, the file's %d", len(otlp[0].attrs), len(file[0].attrs))
 		}
 		return nil
 	})
@@ -115,12 +121,8 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the file got 2 records and a batch record at level WARN whose hotline.batch.dropped_records lists the index and hash of the third$`, func() error {
+	sc.Step(`^the file got 2 call records and the OTLP exporter 3$`, func() error {
 		records, _, err := sut.fileLedger()
-		if err != nil {
-			return err
-		}
-		batches, err := sut.fileBatches()
 		if err != nil {
 			return err
 		}
@@ -130,91 +132,20 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 				calls++
 			}
 		}
-		if calls != 2 || len(batches) == 0 {
-			return failf("the file got %d call records and %d batch records", calls, len(batches))
-		}
-		if batches[0].severityText != "WARN" {
-			return failf("the batch record is at level %s", batches[0].severityText)
-		}
-		otlp := sut.otlp.first().got()
-		third := otlp[len(otlp)-1].attrs
-		want := []any{map[string]any{"index": third["hotline.batch.index"], "hash": third["hotline.record.hash"]}}
-		if got := batches[0].attrs["hotline.batch.dropped_records"]; fmt.Sprint(got) != fmt.Sprint(want) {
-			return failf("hotline.batch.dropped_records is %v, want %v", got, want)
-		}
-		return nil
-	})
-	sc.Step(`^the file's batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate$`, func() error {
-		batches, err := sut.fileBatches()
-		if err != nil || len(batches) == 0 {
-			return failf("the file has no batch record: %v", err)
-		}
-		return checkSigned(batches[0])
-	})
-	sc.Step(`^the root rebuilds from the 2 records and the dropped hash$`, func() error {
-		records, _, err := sut.fileLedger()
-		if err != nil {
-			return err
-		}
-		batches, err := sut.fileBatches()
-		if err != nil || len(batches) == 0 {
-			return failf("the file has no batch record: %v", err)
-		}
-		count, _ := batches[0].attrs["hotline.batch.records"].(int64)
-		leaves := make([]string, count)
-		for _, r := range records {
-			index, _ := r["hotline.batch.index"].(json.Number).Int64()
-			leaves[index] = sprint(r["hotline.record.hash"])
-		}
-		dropped := batches[0].attrs["hotline.batch.dropped_records"].([]any)[0].(map[string]any)
-		index, _ := strconv.Atoi(sprint(dropped["index"]))
-		leaves[index] = sprint(dropped["hash"])
-		if root := rootOf(leaves); root != batches[0].attrs["hotline.batch.root"] {
-			return failf("the root rebuilds as %s, the batch has %v", root, batches[0].attrs["hotline.batch.root"])
-		}
-		return nil
-	})
-	sc.Step(`^the OTLP exporter's batch record lists no dropped record$`, func() error {
-		otlp := sut.otlp.first().ledger()
-		if len(otlp) == 0 {
-			return failf("the OTLP exporter got no batch record")
-		}
-		if got, ok := otlp[0].attrs["hotline.batch.dropped_records"].([]any); !ok || len(got) != 0 {
-			return failf("the OTLP exporter's batch record lists %v", otlp[0].attrs["hotline.batch.dropped_records"])
-		}
-		return nil
-	})
-	sc.Step(`^no exporter got a record with event.name hotline.ledger.dropped$`, func() error {
-		lines, err := sut.fileExport.folderLines()
-		if err != nil {
-			return err
-		}
-		for _, line := range lines {
-			if line["event"] == "hotline.ledger.dropped" {
-				return failf("the file got a drop record")
+		otlp := 0
+		for _, r := range sut.otlp.first().got() {
+			if r.attrs["tls.server.hash.sha256"] != nil && r.attrs["tls.server.certificate_chain"] == nil {
+				otlp++
 			}
 		}
-		if drops := sut.otlp.first().dropRecords(); len(drops) > 0 {
-			return failf("the OTLP exporter got %d drop records", len(drops))
+		if calls != 2 || otlp != 3 {
+			return failf("the file got %d call records and the OTLP exporter %d", calls, otlp)
 		}
 		return nil
 	})
-	sc.Step(`^the file's batch record has hotline.batch.dropped_count 1025 and no hotline.batch.dropped_records$`, func() error {
-		batches, err := sut.fileBatches()
-		if err != nil {
-			return err
-		}
-		if len(batches) == 0 {
-			return failf("the file got no batch record")
-		}
-		if fmt.Sprint(batches[0].attrs["hotline.batch.dropped_count"]) != "1025" {
-			return failf("hotline.batch.dropped_count is %v", batches[0].attrs["hotline.batch.dropped_count"])
-		}
-		return hasNo(batches[0].attrs, "hotline.batch.dropped_records")
-	})
-	sc.Step(`^that batch cannot be rebuilt from the file's copy$`, func() error {
+	sc.Step(`^that batch cannot be proven from the file's copy$`, func() error {
 		result := sut.verify(proxy.VerifyOptions{Folder: sut.fileExport.folder(0)})
-		if result.code != 1 || !strings.Contains(result.out, "cannot be proven from this copy") {
+		if result.code != 1 || !strings.Contains(result.out, "is missing") {
 			return failf("verify gave %d: %s", result.code, result.out)
 		}
 		return nil
@@ -283,27 +214,6 @@ func (sut *ledgerSUT) fullForEveryThird() {
 		rw.Header().Set("X-Request-Id", id)
 		_, _ = rw.Write([]byte(`{"orders":[]}`))
 	})
-}
-
-// twoFilesDropping sends three calls in each of the given batch windows to
-// two file exporters. The second always drops the third call of each batch;
-// the first drops it too when both is set.
-func (sut *ledgerSUT) twoFilesDropping(both bool, batches int) error {
-	sut.fullForEveryThird()
-	if !both {
-		sut.fileExport.setExporterLines(0, "")
-	}
-	sut.fileExport.add("calls2", "      queueMemory: 40KiB\n")
-	for i := range batches {
-		if i > 0 {
-			sut.proxy.clock.pass(10 * time.Second)
-		}
-		if err := sut.ordersTimes(3); err != nil {
-			return err
-		}
-	}
-	sut.proxy.settle()
-	return nil
 }
 
 // fileLedger are the attributes of the file exporter's call lines and of
@@ -619,48 +529,22 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		sut.proxy.settle()
 		return nil
 	})
-	sc.Step(`^the file exporter dropped one record of batch 0$`, func() error {
-		sut.fullForEveryThird()
-		if err := sut.ordersTimes(3); err != nil {
-			return err
-		}
-		sut.proxy.settle()
-		return nil
-	})
-	sc.Step(`^the file exporter's queue was full for 1,025 records of batch 0$`, func() error {
-		sut.fileExport.setExporterLines(0, "      queueMemory: 1\n")
-		if err := sut.ordersTimes(1025); err != nil {
-			return err
-		}
-		sut.proxy.settle()
-		return nil
-	})
-	sc.Step(`^it prints that batch 0 rebuilds from 3 records and 1 dropped hash$`, func() error {
-		return result.prints("batch 0 rebuilds from 3 records and 1 dropped hash")
-	})
-	sc.Step(`^it prints the index of the dropped record$`, func() error {
-		return result.prints("at index 3")
-	})
-	sc.Step(`^it prints that batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter$`, func() error {
-		return result.prints("batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter")
-	})
 	sc.Step(`^the (time|observed_time|severity|event|trace_id|span_id|body|resource's service.name) of the second record's line is changed$`, func(field string) error {
 		return sut.changeLine(2, func(line map[string]any) {
 			changeField(line, field)
 			changedSpan = sprint(line["span_id"])
 		})
 	})
-	sc.Step(`^two file exporters, (both|only the second) of them dropped one record of batch 0(, of batch 1 and of batch 2)?$`, func(which, more string) error {
-		return sut.twoFilesDropping(which == "both", map[bool]int{false: 1, true: 3}[more != ""])
-	})
-	sc.Step(`^the first folder's record 3 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's$`, func() error {
-		if err := sut.changeLine(3, nil); err != nil {
+	sc.Step(`^two file exporters, neither of them dropped a record of batch 0$`, func() error {
+		sut.fileExport.add("calls2", "")
+		if err := sut.ordersTimes(3); err != nil {
 			return err
 		}
-		return sut.swapBatch0()
+		sut.proxy.settle()
+		return nil
 	})
-	sc.Step(`^the first folder's batch record is swapped for the second folder's$`, func() error {
-		return sut.swapBatch0()
+	sc.Step(`^it prints that batch 0 has 3 of 4 records and index 3 is missing$`, func() error {
+		return result.prints("batch 0 has 3 of 4 records and index 3 is missing")
 	})
 	sc.Step(`^the second folder's batch record is added to the first folder$`, func() error {
 		theirs, err := sut.batch0Of("calls2")
@@ -676,17 +560,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that batch 0 has its batch record sent twice$`, func() error {
 		return result.prints("batch 0 has its batch record sent twice")
 	})
-	sc.Step(`^it prints that batch 0 is there twice$`, func() error {
-		return result.prints("batch 0 is there twice")
-	})
 	sc.Step(`^it prints that 1 problem was found$`, func() error {
 		return result.prints("1 problem found")
-	})
-	sc.Step(`^it prints that 2 problems were found$`, func() error {
-		return result.prints("2 problems found")
-	})
-	sc.Step(`^it prints that the batch record of batch 0 lists index 3, which this copy holds$`, func() error {
-		return result.prints("the batch record of batch 0 lists index 3, which this copy holds")
 	})
 	sc.Step(`^its summary names no exporter$`, func() error {
 		report, err := result.json()
@@ -736,14 +611,14 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			first["flags"] = json.Number(strconv.FormatInt(typed(first["flags"]).(int64)^1, 10))
 		})
 	})
-	sc.Step(`^the (time|observed_time|severity|resource's service.name|hotline.batch.dropped_records) of the first batch record's line is changed$`, func(field string) error {
+	sc.Step(`^the (time|observed_time|severity|resource's service.name) of the first batch record's line is changed$`, func(field string) error {
 		return sut.changeBatchLine(0, func(line map[string]any) { changeField(line, field) })
 	})
 	sc.Step(`^the first batch record's hotline.batch.format is changed to (hotline.batch.v\d)$`, func(format string) error {
 		return sut.changeBatch(0, func(attrs map[string]any) { attrs["hotline.batch.format"] = format })
 	})
-	sc.Step(`^the second record is deleted and listed in the batch record's hotline.batch.dropped_records, (with the signature left as it was|signed with a key of its own, keeping the batch's key)$`, func(how string) error {
-		return sut.fakeDrop(how != "with the signature left as it was")
+	sc.Step(`^the second record is deleted and listed in the batch record's hotline.batch.dropped_records, with the signature left as it was$`, func() error {
+		return sut.fakeDrop()
 	})
 	sc.Step(`^the vendor answered GET /orders with the json body (.+)$`, func(body string) error {
 		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
@@ -1320,8 +1195,6 @@ func changeField(line map[string]any, field string) {
 		line[field] = strings.Repeat("ab", 16)
 	case "span_id":
 		line[field] = "00000000000000ab"
-	case "hotline.batch.dropped_records":
-		line["attributes"].(map[string]any)[field] = []any{}
 	case "body":
 		line[field] = "a note"
 	case "resource's service.name":
@@ -1360,24 +1233,10 @@ func (sut *ledgerSUT) batch0Of(folder string) (map[string]any, error) {
 	return nil, failf("the folder %s has no batch 0", folder)
 }
 
-// swapBatch0 puts the second folder's batch line of batch 0 in place of the
-// first folder's.
-func (sut *ledgerSUT) swapBatch0() error {
-	theirs, err := sut.batch0Of("calls2")
-	if err != nil {
-		return err
-	}
-	return sut.changeBatchLine(0, func(line map[string]any) {
-		clear(line)
-		maps.Copy(line, theirs)
-	})
-}
-
 // fakeDrop deletes the second call line and lists it in the batch record's
-// hotline.batch.dropped_records, as someone who wants the deletion to pass
-// would: with the signature left as it was, or signed again with a key of
-// their own while the batch record still names the proxy's key.
-func (sut *ledgerSUT) fakeDrop(ownKey bool) error {
+// hotline.batch.dropped_records, as an older batch record listed the
+// records its exporter dropped, with the signature left as it was.
+func (sut *ledgerSUT) fakeDrop() error {
 	var record map[string]any
 	if err := sut.changeLine(2, func(line map[string]any) { record = line }); err != nil {
 		return err
@@ -1389,11 +1248,6 @@ func (sut *ledgerSUT) fakeDrop(ownKey bool) error {
 	return sut.changeBatchLine(0, func(batch map[string]any) {
 		batchAttrs := batch["attributes"].(map[string]any)
 		batchAttrs["hotline.batch.dropped_records"] = []any{map[string]any{"index": attrs["hotline.batch.index"], "hash": attrs["hotline.record.hash"]}}
-		if ownKey {
-			_, private, _ := ed25519.GenerateKey(rand.Reader)
-			digest := signedDigest(lineAsReceived(batch))
-			batchAttrs["hotline.batch.signature"] = "ed25519:" + base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
-		}
 	})
 }
 

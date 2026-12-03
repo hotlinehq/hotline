@@ -66,6 +66,8 @@ listeners:
 exporters:
   - otlp:
       endpoint: http://127.0.0.1:4318
+      queueFolder: queue
+      queueDisk: 64MiB
 apis:
   shop:
     hosts: [api.shop.test]

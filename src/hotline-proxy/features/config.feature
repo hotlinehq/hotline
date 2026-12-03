@@ -105,6 +105,7 @@ Feature: Loading the config file
       | the telemetry section's temporality is neither cumulative nor delta |
       | an exporter's endpoint is not a valid address        |
       | an exporter's queueSize is zero                      |
+      | an exporter has no disk queue                        |
       | an exporter sets queueFolder without queueDisk       |
       | an exporter sets queueDisk without queueFolder       |
       | an exporter's queueDisk is under 64MiB               |

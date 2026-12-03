@@ -136,6 +136,16 @@ From `evidence-ledger/certificate-link-requirements.md` in the project files. Wh
 - Revisit if someone needs every certificate of a run listed in one place without opening calls. Then the record gets a trace of its own, like probes.
 54. Verify counts the certificate record as a record, and refuses one whose first certificate is not the one its fingerprint names, or a call that points to a certificate record of another fingerprint, as `vendor_certificate_mismatch`. A pointer to a record not in the run, or in a batch whose signature fails, is a note, `vendor_certificate_not_found`, since older files may be gone. `--span` checks a body against the call, never its certificate record.
 
+## The ledger signs each batch record once (Peter, 2026-12-03)
+
+From `batch-signing/sign-in-ledger-requirements.md` in the project files, Q1 to Q3. Why: the disk queue made drops rare, decision 33 had already weakened what a signed drop list proved, and identical batch records in every copy are what a later witness needs.
+
+55. The ledger signs each batch record once, apart from the calls, and hands the same signed record to every exporter. Exporters never see the vault or a signer, and add nothing: `hotline.batch.dropped_records`, `hotline.batch.dropped_count` and the WARN level for drops are gone, and the batch record is always INFO. A record an exporter dropped is missing from its copy, which then cannot prove that batch (`record_missing`). A batch record the ledger cannot sign is let go with a warning; the chain shows it missing. A stop waits for the signing before the exporters send what they hold (Q1, option B, over keeping an unsigned drop list). Replaces decisions 21, 22 and 27's per-exporter signing. The format word stays `hotline.batch.v1` (decision 36).
+- Revisit if drops turn out common in practice, or a copy must prove that a missing record was dropped under load rather than deleted.
+56. Every OTLP exporter under `exporters` needs `queueFolder` and `queueDisk`; the config is refused without them. File exporters, the console and the `telemetry` exporter are not touched (Q2).
+- Revisit if people often run with no writable disk, such as a read-only container.
+57. Verify's fact `no-drops` is gone, with `records_dropped`, `batch_unprovable` and `batch_record_foreign`: a dropped record is a missing record, already a problem. `--require no-drops` is `fact_unknown`, exit 2 (Q3). Changes decision 45.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.
