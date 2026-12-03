@@ -121,6 +121,8 @@ There are two sizes of record:
 | `http.response.body.size` | whole number | Bytes received from the vendor. Only when the vendor responded. |
 | `tls.protocol.version` | text | Such as `1.3`. Only over TLS. |
 | `tls.server.not_after` | text | When the vendor's certificate expires, as an RFC 3339 time in UTC. Only over TLS. |
+| `tls.server.hash.sha256` | text | The SHA-256 fingerprint of the vendor's certificate, hexadecimal in capitals. Only over TLS, minimal records too. |
+| `hotline.vendor_certificate.record_hash` | text | The `hotline.record.hash` of the `hotline.vendor_certificate` record that keeps that certificate ([proxy-ledger.md](proxy-ledger.md)). Beside `tls.server.hash.sha256`. |
 | `http.request.header.<name>` | list of text | Allowed request headers, name in lower case. |
 | `http.response.header.<name>` | list of text | Allowed response headers, name in lower case. |
 | `hotline.client.cancelled` | true or false | The app did not get the whole response: it gave up or hung up first. |

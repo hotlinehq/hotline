@@ -159,7 +159,7 @@ func strictVerifySteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verif
 		}
 		return sut.changeLine(2, nil)
 	})
-	sc.Step(`^it prints that (batch 0 has 2 of 4 records and indexes 1 and 3 are missing|400 more problems with code line_not_json were found and are not listed)$`, func(text string) error {
+	sc.Step(`^it prints that (batch 0 has 3 of 5 records and indexes 2 and 4 are missing|400 more problems with code line_not_json were found and are not listed)$`, func(text string) error {
 		return result.prints(text)
 	})
 	sc.Step(`^(\d+) lines that are not JSON are added$`, func(n int) error {

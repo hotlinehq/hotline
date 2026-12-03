@@ -97,8 +97,9 @@ Feature: Sending OpenTelemetry data
     spans alike (Peter, 2026-11-09). Drops are counted in a warning log
     line, at most once a minute per exporter (Peter, 2026-10-28). The
     record being sent keeps its place until the collector takes it
-    (Peter, 2026-11-27).
-    Given an exporter with queueSize 3 whose exporter is busy with the first record
+    (Peter, 2026-11-27). The first call writes the record of its vendor's
+    certificate first, so that is the record being sent.
+    Given an exporter with queueSize 4 whose exporter is busy with the first record
     When 3 more calls end
     Then the exporter gets records 1, 2 and 3
     And the proxy logs a warning that 1 record was dropped for that exporter
@@ -133,12 +134,13 @@ Feature: Sending OpenTelemetry data
 
   Scenario: Records still waiting at a stop for a busy collector are counted
     With no queueFolder, records the collector cannot take before the stop
-    time runs out are lost, counted and warned about: the call's record
-    and the batch record the stop made.
+    time runs out are lost, counted and warned about: the call's record,
+    the record of its vendor's certificate and the batch record the stop
+    made.
     Given a receiver that answers every log send with 503
     When a call ends
     And the proxy shuts down
-    Then the proxy logs a warning that 2 records were dropped for that exporter
+    Then the proxy logs a warning that 3 records were dropped for that exporter
 
   Scenario: Flushing on shutdown
     Given records waiting in the queue

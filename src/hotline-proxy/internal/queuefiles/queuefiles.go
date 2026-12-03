@@ -60,7 +60,8 @@ type Kind byte
 const (
 	// Record is one log record.
 	Record Kind = 1
-	// BatchRecord is one of the ledger's batch records.
+	// BatchRecord is one of the ledger's records that take the places kept
+	// for them: a batch record, or the record of a vendor's certificate.
 	BatchRecord Kind = 2
 	// Spans is one call's spans, kept together.
 	Spans Kind = 3

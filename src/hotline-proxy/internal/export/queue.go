@@ -237,10 +237,12 @@ func (q *Queue) put(items [][]byte, weight int64) {
 	}
 }
 
-// addBatchRecord queues one of the ledger's batch records behind the records
-// before it, without waiting. It may take the places kept for batch
-// records and passes the memory limit, so a queue full of calls never
-// refuses it; it says whether it found room even so. While the disk is in
+// addBatchRecord queues one of the ledger's batch records, or the record of
+// a vendor's certificate, behind the records before it, without waiting.
+// It may take the places kept for batch records and passes the memory
+// limit, so a queue full of calls never refuses it; it says whether it
+// found room even so. A certificate record is rare, once per certificate
+// and hourly key, and the calls after it point to it (Peter, 2026-12-03). While the disk is in
 // use it goes there, past the disk's limit if need be, as it is small.
 func (q *Queue) addBatchRecord(item []byte) bool {
 	q.mu.Lock()

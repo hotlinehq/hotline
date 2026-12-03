@@ -7,13 +7,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
@@ -72,11 +72,12 @@ type chain struct {
 	// integration (Peter, 2026-11-17, from the decomplect review).
 	config string
 	open   *openBatch
-	// kept are the fingerprints of the vendor certificates a batch record
-	// of this chain kept, since the key keptUnder: each is kept again after
-	// a new hourly key (Peter, 2026-12-02, Q13).
-	kept      map[string]bool
-	keptUnder string
+	// certificates are the hashes of the vendor certificate records this
+	// chain wrote since the hourly key keptUnder, by fingerprint: each is
+	// written again after a new hourly key, so it is still found after
+	// older files are removed (Peter, 2026-12-02, Q13).
+	certificates map[string]string
+	keptUnder    string
 }
 
 // openBatch is a batch still taking records, all of calls that started
@@ -87,13 +88,7 @@ type openBatch struct {
 	// maxRecords is that config's ledger.maxRecords.
 	maxRecords int
 	leaves     [][sha256.Size]byte
-	// vendor are the certificates the batch's records name, by fingerprint.
-	vendor map[string][][]byte
 }
-
-// vendorCertificatePrefix starts the name of each batch record attribute
-// that keeps a vendor's certificates; the fingerprint follows it.
-const vendorCertificatePrefix = "hotline.batch.vendor_certificates."
 
 // vendorCertificate is the certificate a vendor showed, with the ones above
 // it as the vendor sent them, and its fingerprint: SHA-256, hexadecimal in
@@ -101,6 +96,9 @@ const vendorCertificatePrefix = "hotline.batch.vendor_certificates."
 type vendorCertificate struct {
 	fingerprint string
 	chain       [][]byte
+	// subject, issuer and notAfter are read from the vendor's own
+	// certificate, as OpenTelemetry writes them.
+	subject, issuer, notAfter string
 }
 
 // vendorCertificateOf is the certificate a secure connection's vendor
@@ -110,7 +108,28 @@ func vendorCertificateOf(state tls.ConnectionState) *vendorCertificate {
 	for i, certificate := range state.PeerCertificates {
 		chain[i] = certificate.Raw
 	}
-	return &vendorCertificate{fingerprint: fingerprintOf(chain[0]), chain: chain}
+	leaf := state.PeerCertificates[0]
+	return &vendorCertificate{
+		fingerprint: fingerprintOf(chain[0]), chain: chain,
+		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
+	}
+}
+
+// attrs are what a vendor certificate record holds, besides its place in
+// the ledger: the certificates as the vendor sent them, base64, and what
+// names the vendor's own (Peter, 2026-12-03, Q1).
+func (v *vendorCertificate) attrs() []attribute.KeyValue {
+	chain := make([]string, len(v.chain))
+	for i, der := range v.chain {
+		chain[i] = base64.StdEncoding.EncodeToString(der)
+	}
+	return []attribute.KeyValue{
+		semconv.TLSServerHashSha256(v.fingerprint),
+		semconv.TLSServerSubject(v.subject),
+		semconv.TLSServerIssuer(v.issuer),
+		semconv.TLSServerNotAfter(v.notAfter),
+		semconv.TLSServerCertificateChain(chain...),
+	}
 }
 
 // fingerprintOf is a certificate's fingerprint: the SHA-256 of its bytes,
@@ -164,7 +183,20 @@ func (b *book) record(ctx context.Context, f finished) string {
 		}
 		b.chains[name] = ch
 	}
-	if ch.open != nil && ch.open.config != cfg.Digest {
+	newCertificate := false
+	if f.vendor != nil {
+		ch.forgetCertificatesUnless(b.keyInUse())
+		_, written := ch.certificates[f.vendor.fingerprint]
+		newCertificate = !written
+	}
+	switch {
+	case ch.open == nil:
+	case ch.open.config != cfg.Digest:
+		b.close(ch, false)
+	case newCertificate && len(ch.open.leaves) > 0 && len(ch.open.leaves)+2 > ch.open.maxRecords:
+		// A call and the record of its certificate go in the same batch,
+		// so a batch with room for only one of them closes first. With
+		// maxRecords 1, a batch holds the two.
 		b.close(ch, false)
 	}
 	if ch.open == nil {
@@ -173,7 +205,26 @@ func (b *book) record(ctx context.Context, f finished) string {
 			id: ch.lastID, config: cfg.Digest, maxRecords: cfg.Ledger.MaxRecords,
 		}
 	}
-	open := ch.open
+	if f.vendor != nil {
+		if newCertificate {
+			ch.certificates[f.vendor.fingerprint] = b.certificateRecord(ctx, ch.open, f, observed)
+		}
+		// The call points to the record that keeps its vendor's
+		// certificate (Peter, 2026-12-03, Q1). f.attrs was made with room
+		// for it.
+		f.attrs = append(f.attrs, attribute.String("hotline.vendor_certificate.record_hash", ch.certificates[f.vendor.fingerprint]))
+	}
+	hash := b.add(ctx, ch.open, f, traceHash, at, observed)
+	if open := ch.open; len(open.leaves) >= open.maxRecords {
+		b.close(ch, false)
+	}
+	return hash
+}
+
+// add puts a record in the open batch: it gives the record its trace's
+// hash, its place in the batch and its own hash, hands it to the
+// exporters, and gives back its hash.
+func (b *book) add(ctx context.Context, open *openBatch, f finished, traceHash string, at, observed time.Time) string {
 	// f.attrs was made with room for these, so they need no new array.
 	attrs := append(f.attrs, //nolint:gocritic // the caller's f.attrs keeps its length, so it never sees these
 		attribute.String("hotline.trace.hash", traceHash),
@@ -190,16 +241,42 @@ func (b *book) record(ctx context.Context, f finished) string {
 	call.Ledger = export.LedgerEntry{Batch: open.id, Index: len(open.leaves), Hash: hash}
 	b.exporters.Call(ctx, call)
 	open.leaves = append(open.leaves, sum)
-	if f.vendor != nil {
-		if open.vendor == nil {
-			open.vendor = map[string][][]byte{}
-		}
-		open.vendor[f.vendor.fingerprint] = f.vendor.chain
-	}
-	if len(open.leaves) >= open.maxRecords {
-		b.close(ch, false)
-	}
 	return hash
+}
+
+// keyInUse is the certificate of the hourly key in use now. It is asked
+// for at each call, not when the batch closes, so the first call after a
+// new key writes its vendor's certificate again (Peter, 2026-12-02, Q13).
+func (b *book) keyInUse() string {
+	return b.vault.Signer(hourlyKeys(b.config().Ledger.Signing), b.clock.Now()).Certificate
+}
+
+// forgetCertificatesUnless forgets the certificate records the chain wrote
+// under another hourly key than key, so each is written again under it.
+func (ch *chain) forgetCertificatesUnless(key string) {
+	if ch.keptUnder != key {
+		ch.certificates, ch.keptUnder = map[string]string{}, key
+	}
+}
+
+// certificateRecord writes the record that keeps the certificate the
+// call's vendor showed, in the call's trace and batch, just before the
+// call's own record (Peter, 2026-12-03, Q2), and gives back its hash.
+// Exporters queue it in the places kept for batch records, so a queue full
+// of calls does not drop it.
+func (b *book) certificateRecord(ctx context.Context, open *openBatch, f finished, observed time.Time) string {
+	attrs := f.vendor.attrs()
+	// It is filtered by integration like the call it came with.
+	for _, kv := range f.attrs {
+		if kv.Key == "hotline.integration.id" {
+			attrs = append(attrs, kv)
+		}
+	}
+	// add appends the ledger's four values.
+	attrs = slices.Grow(attrs, 4)
+	certificate := finished{event: export.VendorCertificateEvent, sc: f.sc, attrs: attrs}
+	// It has no steps of its own, so its trace's hash is of none.
+	return b.add(ctx, open, certificate, ledger.Text(b.hashes.Trace(f.sc.TraceID().String(), nil)), wholeMicros(f.at), observed)
 }
 
 // tick closes every open batch, at the end of each window.
@@ -294,34 +371,10 @@ func (b *book) close(ch *chain, last bool) {
 	if last {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
-	attrs = ch.keepVendorCertificates(attrs, open.vendor, signer.Certificate)
 	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
 	b.exporters.Batch(batch, signer)
 	ch.previous = root
 	ch.sequence++
-}
-
-// keepVendorCertificates adds to a batch record the vendor certificates its
-// records name that no batch record of the chain kept since the key
-// certificate, its own key's: the first batch with a record naming one keeps
-// it, and the first after each new hourly key keeps it again, so it is still
-// found after older files are removed (Peter, 2026-12-02, Q13).
-func (ch *chain) keepVendorCertificates(attrs []attribute.KeyValue, vendor map[string][][]byte, certificate string) []attribute.KeyValue {
-	if ch.keptUnder != certificate {
-		ch.kept, ch.keptUnder = map[string]bool{}, certificate
-	}
-	for _, fingerprint := range slices.Sorted(maps.Keys(vendor)) {
-		if ch.kept[fingerprint] {
-			continue
-		}
-		ch.kept[fingerprint] = true
-		chain := make([]string, len(vendor[fingerprint]))
-		for i, der := range vendor[fingerprint] {
-			chain[i] = base64.StdEncoding.EncodeToString(der)
-		}
-		attrs = append(attrs, attribute.StringSlice(vendorCertificatePrefix+fingerprint, chain))
-	}
-	return attrs
 }
 
 // hourlyKeys is how the vault makes keys under the config's signing

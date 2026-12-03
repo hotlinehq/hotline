@@ -75,7 +75,7 @@ Feature: How OpenTelemetry data is sent
       | answer                 | arrives                                        |
       | 503                    | arrives on the second try                      |
       | 429 with Retry-After 1 | arrives on the second try                      |
-      | 400                    | is lost, and the proxy logs that 1 was dropped |
+      | 400                    | is lost with the record of its vendor's certificate, and the proxy logs that 2 were dropped |
 
   Scenario Outline: HTTP/2 to the collector
     Over TLS the proxy uses HTTP/2 when the collector offers it, and

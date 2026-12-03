@@ -124,15 +124,21 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		if len(records) != 2 || len(batches) == 0 {
-			return failf("the file got %d records and %d batch records", len(records), len(batches))
+		calls := 0
+		for _, r := range records {
+			if r["tls.server.hash.sha256"] != nil && r["tls.server.certificate_chain"] == nil {
+				calls++
+			}
+		}
+		if calls != 2 || len(batches) == 0 {
+			return failf("the file got %d call records and %d batch records", calls, len(batches))
 		}
 		if batches[0].severityText != "WARN" {
 			return failf("the batch record is at level %s", batches[0].severityText)
 		}
 		otlp := sut.otlp.first().got()
 		third := otlp[len(otlp)-1].attrs
-		want := []any{map[string]any{"index": int64(2), "hash": third["hotline.record.hash"]}}
+		want := []any{map[string]any{"index": third["hotline.batch.index"], "hash": third["hotline.record.hash"]}}
 		if got := batches[0].attrs["hotline.batch.dropped_records"]; fmt.Sprint(got) != fmt.Sprint(want) {
 			return failf("hotline.batch.dropped_records is %v, want %v", got, want)
 		}
@@ -154,13 +160,15 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil || len(batches) == 0 {
 			return failf("the file has no batch record: %v", err)
 		}
-		leaves := make([]string, 3)
+		count, _ := batches[0].attrs["hotline.batch.records"].(int64)
+		leaves := make([]string, count)
 		for _, r := range records {
 			index, _ := r["hotline.batch.index"].(json.Number).Int64()
 			leaves[index] = sprint(r["hotline.record.hash"])
 		}
 		dropped := batches[0].attrs["hotline.batch.dropped_records"].([]any)[0].(map[string]any)
-		leaves[2] = sprint(dropped["hash"])
+		index, _ := strconv.Atoi(sprint(dropped["index"]))
+		leaves[index] = sprint(dropped["hash"])
 		if root := rootOf(leaves); root != batches[0].attrs["hotline.batch.root"] {
 			return failf("the root rebuilds as %s, the batch has %v", root, batches[0].attrs["hotline.batch.root"])
 		}
@@ -259,17 +267,17 @@ func (sut *ledgerSUT) fileExporterOnce() {
 }
 
 // fullForEveryThird fills the file exporter's queue for every third call: the
-// queue holds 10KiB, and the vendor's third, sixth and later such responses
-// have a header of 20KiB, which the record keeps, so that record alone does
-// not fit.
+// queue holds 40KiB, room for the record of the vendor's certificate too,
+// and the vendor's third, sixth and later such responses have a header of
+// 80KiB, which the record keeps, so that record alone does not fit.
 func (sut *ledgerSUT) fullForEveryThird() {
-	sut.fileExport.setExporterLines(0, "      queueMemory: 10KiB\n")
+	sut.fileExport.setExporterLines(0, "      queueMemory: 40KiB\n")
 	var n atomic.Int64
 	sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		id := "r1"
 		if n.Add(1)%3 == 0 {
-			id = strings.Repeat("r", 20<<10)
+			id = strings.Repeat("r", 80<<10)
 		}
 		rw.Header().Set("Content-Type", "application/json")
 		rw.Header().Set("X-Request-Id", id)
@@ -285,7 +293,7 @@ func (sut *ledgerSUT) twoFilesDropping(both bool, batches int) error {
 	if !both {
 		sut.fileExport.setExporterLines(0, "")
 	}
-	sut.fileExport.add("calls2", "      queueMemory: 10KiB\n")
+	sut.fileExport.add("calls2", "      queueMemory: 40KiB\n")
 	for i := range batches {
 		if i > 0 {
 			sut.proxy.clock.pass(10 * time.Second)
@@ -432,8 +440,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^it prints that checkout's 5 records and their traces in 2 batches check out, and the run ended with a clean stop$`, func() error {
-		return result.prints("checkout's 5 records and their traces in 2 batches check out", "the run ended with a clean stop")
+	sc.Step(`^it prints that checkout's 6 records and their traces in 2 batches check out, and the run ended with a clean stop$`, func() error {
+		return result.prints("checkout's 6 records and their traces in 2 batches check out", "the run ended with a clean stop")
 	})
 	sc.Step(`^it read every file in the folder, in order$`, func() error {
 		entries, _ := os.ReadDir(sut.fileExport.folder(0))
@@ -446,7 +454,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if gz < 2 {
 			return failf("the folder has %d compressed files", gz)
 		}
-		return result.prints("checkout's 50 records", "no problems found")
+		return result.prints("checkout's 51 records", "no problems found")
 	})
 	sc.Step(`^it prints 2 runs, each with its own instance, from sequence 0, ending with a clean stop$`, func() error {
 		lines := result.lines("instance ")
@@ -479,11 +487,11 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			return attrs["hotline.integration.id"] == "checkout" || attrs["hotline.batch.integration"] == "checkout"
 		})
 	})
-	sc.Step(`^it prints that checkout's 3 records check out, and mentions no other integration$`, func() error {
+	sc.Step(`^it prints that checkout's 4 records check out, and mentions no other integration$`, func() error {
 		if strings.Contains(result.out, "refunds") {
 			return failf("verify mentions refunds: %s", result.out)
 		}
-		return result.prints("checkout's 3 records")
+		return result.prints("checkout's 4 records")
 	})
 	sc.Step(`^it prints one line for checkout and one for refunds, each with its own batches$`, func() error {
 		if len(result.lines("checkout's ")) != 1 || len(result.lines("refunds's ")) != 1 {
@@ -579,8 +587,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that batch 0 of that run does not rebuild its root from its records$`, func() error {
 		return result.prints("batch 0 of that run does not rebuild its root from its records")
 	})
-	sc.Step(`^it prints that batch 0 has 2 of 3 records and index 1 is missing$`, func() error {
-		return result.prints("batch 0 has 2 of 3 records and index 1 is missing")
+	sc.Step(`^it prints that batch 0 has 3 of 4 records and index 2 is missing$`, func() error {
+		return result.prints("batch 0 has 3 of 4 records and index 2 is missing")
 	})
 	sc.Step(`^it prints that batch 0 holds a record it does not count$`, func() error {
 		return result.prints("batch 0 holds a record it does not count")
@@ -627,11 +635,11 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		sut.proxy.settle()
 		return nil
 	})
-	sc.Step(`^it prints that batch 0 rebuilds from 2 records and 1 dropped hash$`, func() error {
-		return result.prints("batch 0 rebuilds from 2 records and 1 dropped hash")
+	sc.Step(`^it prints that batch 0 rebuilds from 3 records and 1 dropped hash$`, func() error {
+		return result.prints("batch 0 rebuilds from 3 records and 1 dropped hash")
 	})
 	sc.Step(`^it prints the index of the dropped record$`, func() error {
-		return result.prints("at index 2")
+		return result.prints("at index 3")
 	})
 	sc.Step(`^it prints that batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter$`, func() error {
 		return result.prints("batch 0 cannot be proven from this copy: 1,025 records were dropped by this exporter")
@@ -645,7 +653,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^two file exporters, (both|only the second) of them dropped one record of batch 0(, of batch 1 and of batch 2)?$`, func(which, more string) error {
 		return sut.twoFilesDropping(which == "both", map[bool]int{false: 1, true: 3}[more != ""])
 	})
-	sc.Step(`^the first folder's record 2 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's$`, func() error {
+	sc.Step(`^the first folder's record 3 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's$`, func() error {
 		if err := sut.changeLine(3, nil); err != nil {
 			return err
 		}
@@ -677,8 +685,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^it prints that 2 problems were found$`, func() error {
 		return result.prints("2 problems found")
 	})
-	sc.Step(`^it prints that the batch record of batch 0 lists index 2, which this copy holds$`, func() error {
-		return result.prints("the batch record of batch 0 lists index 2, which this copy holds")
+	sc.Step(`^it prints that the batch record of batch 0 lists index 3, which this copy holds$`, func() error {
+		return result.prints("the batch record of batch 0 lists index 3, which this copy holds")
 	})
 	sc.Step(`^its summary names no exporter$`, func() error {
 		report, err := result.json()
@@ -1185,6 +1193,21 @@ func (sut *ledgerSUT) changeLine(n int, change func(map[string]any)) error {
 		}
 	}
 	return failf("the folder has %d call lines", calls)
+}
+
+// changeFirstLine changes the first line of an event.
+func (sut *ledgerSUT) changeFirstLine(event string, change func(map[string]any)) error {
+	lines, err := sut.fileExport.folderLines()
+	if err != nil {
+		return err
+	}
+	for _, line := range lines {
+		if line["event"] == event {
+			change(line)
+			return sut.writeLines(lines)
+		}
+	}
+	return failf("no line has the event %s", event)
 }
 
 // changeBatch changes the attributes of the batch line with a sequence.

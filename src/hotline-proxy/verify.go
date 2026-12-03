@@ -430,7 +430,7 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		if v.o.Integration == "" || b.text("hotline.batch.integration") == v.o.Integration {
 			v.batches = append(v.batches, b)
 		}
-	case export.CallEvent, export.SessionEvent, export.MessageEvent, export.StreamEvent, export.StreamItemEvent, export.ProbeEvent:
+	case export.CallEvent, export.SessionEvent, export.MessageEvent, export.StreamEvent, export.StreamItemEvent, export.ProbeEvent, export.VendorCertificateEvent:
 		v.recordsAndBatchesRead++
 		r := &lineRecord{place: at, read: line, traceID: line.TraceID, spanID: line.SpanID, attrs: line.Attributes}
 		r.batchID = r.text("hotline.batch.id")
@@ -679,13 +679,11 @@ func (v *verifier) checkBatch(b *lineBatch) {
 	name := "batch " + b.sequenceText()
 	if !v.checkCertificate(b, name) {
 		// A batch record whose signature fails cannot be trusted for its
-		// count, its root or the vendor certificates it keeps, so its
-		// records are not judged against them: the batch record is the one
-		// changed.
+		// count or its root, so its records are not judged against them:
+		// the batch record is the one changed.
 		b.refused = true
 		return
 	}
-	v.checkVendorCertificates(b, name)
 	// Verify's work follows what the folder holds, never a count a line
 	// claims (Peter, 2026-12-02, Q6).
 	count, whole := b.number("hotline.batch.records")
@@ -781,24 +779,58 @@ func missingRanges(leaves map[int64][sha256.Size]byte, count int64) (int64, stri
 	return first, "indexes " + text + gaps[len(gaps)-1] + " are"
 }
 
-// checkVendorCertificates checks that each vendor certificate the batch
-// record keeps has the fingerprint it is kept under. Whether the vendor's
-// certificate is trusted or valid is not judged: the proxy did when it
-// connected (Peter, 2026-12-02, Q13).
-func (v *verifier) checkVendorCertificates(b *lineBatch, name string) {
-	for _, attr := range slices.Sorted(maps.Keys(b.attrs)) {
-		fingerprint, ok := strings.CutPrefix(attr, vendorCertificatePrefix)
-		if !ok {
-			continue
+// checkVendorCertificates checks the run's vendor certificate records,
+// and the one each call points to (Peter, 2026-12-03, Q1). A certificate
+// record must keep the certificate its fingerprint names, and a call must
+// point to a certificate record of its own fingerprint. A call whose
+// certificate record is not in the folder gets a note, not a problem, as
+// older files may have been removed (Peter, 2026-12-02, Q13). A
+// certificate record in a batch whose signature fails is not trusted, so
+// it is not found. Whether the vendor's certificate is trusted or valid is
+// not judged: the proxy did when it connected.
+func (v *verifier) checkVendorCertificates(run *verifiedRun) {
+	type call struct {
+		r *lineRecord
+		b *lineBatch
+	}
+	certificates := map[string]*lineRecord{}
+	var calls []call
+	for _, b := range run.batches {
+		for _, index := range slices.Sorted(maps.Keys(b.records)) {
+			r := b.records[index]
+			switch {
+			case r.read.Event == export.VendorCertificateEvent:
+				if got, read := keptFingerprint(r.attrs["tls.server.certificate_chain"]); !read || got != r.text("tls.server.hash.sha256") {
+					v.problem(finding{Code: "vendor_certificate_mismatch", SpanID: r.spanID, File: r.file, Line: r.line,
+						Message: "the certificate record with span id " + safe(r.spanID) + " keeps a certificate whose fingerprint is not its tls.server.hash.sha256"}, b)
+				}
+				if !b.refused {
+					certificates[r.hash] = r
+				}
+			case r.text("tls.server.hash.sha256") != "":
+				calls = append(calls, call{r: r, b: b})
+			}
 		}
-		if got, read := keptFingerprint(b.attrs[attr]); !read || got != fingerprint {
-			v.problem(finding{Code: "vendor_certificate_mismatch", Message: name + " keeps a vendor certificate under " + safe(fingerprint) + " whose fingerprint is not that"}, b)
+	}
+	noted := map[string]bool{}
+	for _, c := range calls {
+		pointer, fingerprint := c.r.text("hotline.vendor_certificate.record_hash"), c.r.text("tls.server.hash.sha256")
+		certificate := certificates[pointer]
+		switch {
+		case certificate == nil && !noted[pointer]:
+			noted[pointer] = true
+			run.Notes = append(run.Notes, "vendor_certificate_not_found")
+			v.notes = append(v.notes, finding{Code: "vendor_certificate_not_found", Integration: run.Integration, Instance: run.Instance, SpanID: c.r.spanID, File: c.r.file, Line: c.r.line,
+				Message: "the certificate record " + safe(pointer) + " that the record with span id " + safe(c.r.spanID) + " points to is not in the run, as when older files were removed"})
+		case certificate != nil && certificate.text("tls.server.hash.sha256") != fingerprint:
+			v.problem(finding{Code: "vendor_certificate_mismatch", SpanID: c.r.spanID, File: c.r.file, Line: c.r.line,
+				Message: "the record with span id " + safe(c.r.spanID) + " names the vendor certificate " + safe(fingerprint) + " but points to a certificate record of another"}, c.b)
 		}
 	}
 }
 
-// keptFingerprint is the fingerprint of the first certificate a batch
-// record keeps in a list, and whether the list held one to read.
+// keptFingerprint is the fingerprint of the first certificate in a list,
+// and whether the list held one to read.
 func keptFingerprint(kept any) (string, bool) {
 	list, _ := kept.([]any)
 	if len(list) == 0 {
@@ -807,36 +839,6 @@ func keptFingerprint(kept any) (string, bool) {
 	text, _ := list[0].(string)
 	der, err := base64.StdEncoding.DecodeString(text)
 	return fingerprintOf(der), err == nil
-}
-
-// noteUnkeptVendorCertificates notes each vendor certificate the run's
-// records name that no batch record of the run keeps. It is a note, not a
-// problem, as older files may have been removed (Peter, 2026-12-02, Q13).
-func (v *verifier) noteUnkeptVendorCertificates(run *verifiedRun) {
-	kept := map[string]bool{}
-	named := map[string]*lineRecord{}
-	for _, b := range run.batches {
-		for attr := range b.attrs {
-			if fingerprint, ok := strings.CutPrefix(attr, vendorCertificatePrefix); ok && !b.refused {
-				kept[fingerprint] = true
-			}
-		}
-		for _, index := range slices.Sorted(maps.Keys(b.records)) {
-			r := b.records[index]
-			if fingerprint := r.text("tls.server.hash.sha256"); fingerprint != "" && named[fingerprint] == nil {
-				named[fingerprint] = r
-			}
-		}
-	}
-	for _, fingerprint := range slices.Sorted(maps.Keys(named)) {
-		if kept[fingerprint] {
-			continue
-		}
-		r := named[fingerprint]
-		run.Notes = append(run.Notes, "vendor_certificate_not_found")
-		v.notes = append(v.notes, finding{Code: "vendor_certificate_not_found", Integration: run.Integration, Instance: run.Instance, SpanID: r.spanID, File: r.file, Line: r.line,
-			Message: "no batch record of the run keeps the vendor certificate " + safe(fingerprint) + " its records name, as when older files were removed"})
-	}
 }
 
 // checkCertificate checks the batch record's certificate: that it can be
@@ -1033,7 +1035,7 @@ func (v *verifier) checkChains() {
 			run.Notes = append(run.Notes, "no_last_batch")
 			v.notes = append(v.notes, v.about(finding{Code: "no_last_batch", Message: "the run has no last batch: it crashed, or its end is missing"}, last))
 		}
-		v.noteUnkeptVendorCertificates(run)
+		v.checkVendorCertificates(run)
 		run.BatchSigning, run.RootAuthorities = signingOf(run.batches)
 		run.Facts = map[string]bool{
 			factAuthority: run.BatchSigning == rootAuthority,
@@ -1059,6 +1061,11 @@ func (v *verifier) checkBody() {
 		return
 	}
 	for _, r := range v.records {
+		if r.read.Event == export.VendorCertificateEvent {
+			// A certificate record shares its call's span id, and holds no
+			// body: the body is the call's (Peter, 2026-12-03, Q2).
+			continue
+		}
 		if r.spanID == v.o.Span && r.unbatched {
 			v.add(finding{Code: "body_record_unbatched", SpanID: r.spanID, File: r.file, Line: r.line,
 				Message: "the record with span id " + safe(r.spanID) + " has no batch record, so a body is not checked against it"})

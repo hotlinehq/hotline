@@ -65,7 +65,7 @@ func ledgerReloadSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			return failf("the app got no answer to the held call")
 		}
 	})
-	sc.Step(`^the two records are in two batches of the checkout chain, one after the other$`, func() error {
+	sc.Step(`^the two records are in two batches of the checkout chain, one after the other, the first with the vendor's certificate record$`, func() error {
 		batches, err := sut.otlp.chain("checkout", 2)
 		if err != nil {
 			return err
@@ -77,8 +77,8 @@ func ledgerReloadSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if len(batches) != 2 {
 			return failf("the checkout chain has %d batches, want 2", len(batches))
 		}
-		for _, b := range batches {
-			if err := has(b.attrs, "hotline.batch.records", int64(1)); err != nil {
+		for i, want := range []int64{2, 1} {
+			if err := has(batches[i].attrs, "hotline.batch.records", want); err != nil {
 				return err
 			}
 		}

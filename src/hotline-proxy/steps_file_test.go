@@ -374,7 +374,7 @@ func fileSteps(sc *godog.ScenarioContext, sut *fileExportSUT) {
 	sc.Step(`^calls.jsonl has the line within a second, while the proxy runs$`, func() error {
 		deadline := time.Now().Add(time.Second)
 		for time.Now().Before(deadline) {
-			if data, err := os.ReadFile(filepath.Join(sut.exporters[0].path, "calls.jsonl")); err == nil && bytes.Count(data, []byte("\n")) == 1 {
+			if data, err := os.ReadFile(filepath.Join(sut.exporters[0].path, "calls.jsonl")); err == nil && bytes.Contains(data, []byte(`"event":"hotline.request"`)) {
 				return nil
 			}
 			pause(10 * time.Millisecond)

@@ -112,7 +112,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			"hotline.client.cancelled", "hotline.config.version", "hotline.trace.hash", "hotline.schema.request.errors",
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",
 			"hotline.schema.skipped", "hotline.schema.status", "hotline.record.hash", "hotline.batch.id",
-			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash"}
+			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash"}
 		known := map[string]bool{}
 		for _, k := range append(standard, hotline...) {
 			known[k] = true
@@ -266,7 +266,8 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 				}
 			})
 		}
-		for range 10_000 {
+		// 9 999 calls and the record of their vendor's certificate.
+		for range 9_999 {
 			calls <- struct{}{}
 		}
 		close(calls)
@@ -275,14 +276,14 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		// proxy's shutdown waiting.
 		client.CloseIdleConnections()
 		sut.receivers[0].release()
-		if got := len(sut.records()); got != 10_000 {
+		if got := len(sut.records()) + len(sut.receivers[0].certificateRecords()); got != 10_000 {
 			return failf("the receiver got %d records, want all 10 000", got)
 		}
 		return nil
 	})
 
-	sc.Step(`^an exporter with queueSize 3 whose exporter is busy with the first record$`, func() error {
-		sut.exporterExtra = []string{"      queueSize: 3\n"}
+	sc.Step(`^an exporter with queueSize 4 whose exporter is busy with the first record$`, func() error {
+		sut.exporterExtra = []string{"      queueSize: 4\n"}
 		sut.receivers[0].hold = make(chan struct{})
 		sut.exportTimeout = time.Minute
 		if err := sut.app.call("GET", "https://api.stripe.com/v1/payment_intents/pi_1"); err != nil {
@@ -381,7 +382,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the proxy logs a warning that (1 record was|2 records were) dropped for that exporter$`, func(how string) error {
+	sc.Step(`^the proxy logs a warning that (1 record was|2 records were|3 records were) dropped for that exporter$`, func(how string) error {
 		dropped := "dropped=" + how[:1] + " "
 		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
 			if strings.Contains(line, "level=WARN") && strings.Contains(line+" ", dropped) &&

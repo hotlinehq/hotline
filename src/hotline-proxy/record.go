@@ -64,8 +64,9 @@ func (c *call) finish() {
 }
 
 // recordRoom is the room made for a full record's attributes: the call's own,
-// what the spec check found, and the ledger's hashes and place.
-const recordRoom = 45
+// what the spec check found, the ledger's hashes and place, and the hash of
+// the record that keeps its vendor's certificate.
+const recordRoom = 46
 
 // failure is what went wrong with a call, if anything: the RFC 9209 error
 // name, and the step it went wrong in.

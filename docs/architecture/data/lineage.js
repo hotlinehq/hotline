@@ -1,7 +1,7 @@
 // The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
- "commit": "9e537f4",
+ "commit": "8cc2e93",
  "sources": [
   {
    "id": "app.auth",
@@ -593,6 +593,17 @@ window.LINEAGE = {
      "how": "hashed over the spans",
      "ex": "\"sha256:ef2d127de37b942b…\"",
      "id": "f:call:59"
+    },
+    {
+     "name": "hotline.vendor_certificate.record_hash",
+     "part": "ledger",
+     "from": [
+      "v.tls",
+      "p.ledger"
+     ],
+     "how": "copied: the hash of the record that keeps the vendor's certificate",
+     "ex": "\"sha256:5c1d…\"",
+     "id": "f:call:64"
     },
     {
      "name": "http.request.body.size",
@@ -2120,6 +2131,214 @@ window.LINEAGE = {
    ]
   },
   {
+   "id": "certificate",
+   "label": "Vendor certificate record",
+   "event": "hotline.vendor_certificate",
+   "fields": [
+    {
+     "name": "<each records.transform label>",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "deployment.environment \"prod\"",
+     "id": "f:certificate:0"
+    },
+    {
+     "name": "event",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "fixed for each kind of message",
+     "ex": "\"hotline.vendor_certificate\"",
+     "id": "f:certificate:1"
+    },
+    {
+     "name": "hotline.batch.id",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "the record's place in its batch",
+     "ex": "\"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\"",
+     "id": "f:certificate:2"
+    },
+    {
+     "name": "hotline.batch.index",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "the record's place in its batch",
+     "ex": "16",
+     "id": "f:certificate:3"
+    },
+    {
+     "name": "hotline.integration.id",
+     "part": "ingress",
+     "from": [
+      "app.auth",
+      "p.config"
+     ],
+     "how": "copied from the call that showed it",
+     "ex": "\"checkout\"",
+     "id": "f:certificate:4"
+    },
+    {
+     "name": "hotline.record.hash",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "hashed over every other field and the resource",
+     "ex": "\"sha256:5c1d…\"",
+     "id": "f:certificate:5"
+    },
+    {
+     "name": "hotline.trace.hash",
+     "part": "ledger",
+     "from": [
+      "app.trace"
+     ],
+     "how": "hashed over no spans: the record has none",
+     "ex": "\"sha256:4f53cda18c2baa0c…\"",
+     "id": "f:certificate:6"
+    },
+    {
+     "name": "observed_time",
+     "part": "ledger",
+     "from": [
+      "p.clock"
+     ],
+     "how": "cut to whole microseconds",
+     "ex": "\"2026-11-27T14:10:24.012345Z\"",
+     "id": "f:certificate:7"
+    },
+    {
+     "name": "service.instance.id",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"proxy-eu-1\" from records.transform labels, or a random id per run",
+     "id": "f:certificate:8"
+    },
+    {
+     "name": "service.name",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"hotline-proxy\"",
+     "id": "f:certificate:9"
+    },
+    {
+     "name": "service.version",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"0.9.0\"",
+     "id": "f:certificate:10"
+    },
+    {
+     "name": "severity",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "fixed: always INFO",
+     "ex": "\"INFO\"",
+     "id": "f:certificate:11"
+    },
+    {
+     "name": "span_id",
+     "part": "ingress",
+     "from": [
+      "app.trace"
+     ],
+     "how": "copied from the call that showed it",
+     "ex": "\"00f067aa0ba902b7\"",
+     "id": "f:certificate:12"
+    },
+    {
+     "name": "time",
+     "part": "ledger",
+     "from": [
+      "p.clock"
+     ],
+     "how": "copied: the time of the call that showed it, cut to whole microseconds",
+     "ex": "\"2026-11-27T14:10:24.000000Z\"",
+     "id": "f:certificate:13"
+    },
+    {
+     "name": "tls.server.certificate_chain",
+     "part": "ledger",
+     "from": [
+      "v.tls"
+     ],
+     "how": "copied: the certificates as the vendor sent them, base64 of each",
+     "ex": "[\"MIID…\", \"MIIB…\"]",
+     "id": "f:certificate:14"
+    },
+    {
+     "name": "tls.server.hash.sha256",
+     "part": "ledger",
+     "from": [
+      "v.tls"
+     ],
+     "how": "hashed: SHA-256 of the vendor's certificate, in capitals",
+     "ex": "\"D434EEFC6BA0…\"",
+     "id": "f:certificate:15"
+    },
+    {
+     "name": "tls.server.issuer",
+     "part": "ledger",
+     "from": [
+      "v.tls"
+     ],
+     "how": "copied from the vendor's certificate",
+     "ex": "\"CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1,O=DigiCert Inc,C=US\"",
+     "id": "f:certificate:16"
+    },
+    {
+     "name": "tls.server.not_after",
+     "part": "ledger",
+     "from": [
+      "v.tls"
+     ],
+     "how": "copied from the vendor's certificate",
+     "ex": "\"2027-03-14T23:59:59Z\"",
+     "id": "f:certificate:17"
+    },
+    {
+     "name": "tls.server.subject",
+     "part": "ledger",
+     "from": [
+      "v.tls"
+     ],
+     "how": "copied from the vendor's certificate",
+     "ex": "\"CN=api.stripe.com,O=Stripe\\\\, Inc,L=South San Francisco,ST=California,C=US\"",
+     "id": "f:certificate:18"
+    },
+    {
+     "name": "trace_id",
+     "part": "ingress",
+     "from": [
+      "app.trace"
+     ],
+     "how": "copied from the call that showed it",
+     "ex": "\"4bf92f3577b34da6a3ce929d0e0e4736\"",
+     "id": "f:certificate:19"
+    }
+   ]
+  },
+  {
    "id": "probe",
    "label": "Probe record",
    "event": "hotline.probe",
@@ -2748,17 +2967,6 @@ window.LINEAGE = {
      "how": "signed with the hourly key",
      "ex": "\"ed25519:MEUCIQ…\"",
      "id": "f:batch:24"
-    },
-    {
-     "name": "hotline.batch.vendor_certificates.<fingerprint>",
-     "part": "ledger",
-     "from": [
-      "v.tls",
-      "p.ledger"
-     ],
-     "how": "copied: the vendor's certificates as sent, once per chain and hourly key",
-     "ex": "[\"MIID…\", \"MIIB…\"] (base64 DER)",
-     "id": "f:batch:25"
     },
     {
      "name": "hotline.batch.version",
