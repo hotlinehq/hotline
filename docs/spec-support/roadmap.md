@@ -1,6 +1,6 @@
 # Edge proxy roadmap: OpenAPI 3.2
 
-Draft, 2026-11-21. Planning only, nothing built. Built from [support-list.md](support-list.md), which comes from the gaps in [gaps.md](gaps.md). Each milestone is one or more slices, built tests first, and each needs Peter's go-ahead on its requirements before any code.
+Planned 2026-11-21. All six milestones, M0 to M5, are built (checked 2026-12-03); what each left out is listed under it. Built from [support-list.md](support-list.md), which comes from the gaps in [gaps.md](gaps.md). Each milestone is one or more slices, built tests first, and each needs Peter's go-ahead on its requirements before any code.
 
 Sizes are rough guesses, not measured: **small** is about one pull request, **medium** two or three, **large** more than three.
 
@@ -22,7 +22,7 @@ These mistakes give no warning today, so they come before new features.
 - Second sweep (built 2026-11-23): parameters described with `content`, the `matrix`, `label`, `spaceDelimited` and `pipeDelimited` styles, and every server's base path were skipped or read wrongly. They are now checked; a spec is refused only where OpenAPI forbids what it says ([decisions/spec-checks.md](../decisions/spec-checks.md), items 30 to 34).
 - Depends on: M0.
 
-## M2. Streamed replies with `itemSchema` (large, the biggest win)
+## M2. Streamed replies with `itemSchema` (large, the biggest win, built 2026-11-22)
 
 - Check each Server-Sent Event, each JSON Lines line and each JSON sequence item against 3.2's `itemSchema`. This covers streamed replies from OpenAI and Anthropic.
 - New work: the proxy now keeps a copy of at most 2 MiB of a body and skips streams. It would have to check items one at a time as they pass, without holding the whole stream and without slowing the stream down.
@@ -30,7 +30,7 @@ These mistakes give no warning today, so they come before new features.
 - Built: Server-Sent Events, checked against a hand-written Anthropic spec, then JSON Lines and JSON sequences, and the shop's `support` app, whose streamed Claude responses are checked in the Floci workflow. M2 is done.
 - Depends on: M0.
 
-## M3. Small 3.2 additions (small to medium)
+## M3. Small 3.2 additions (small to medium, built 2026-11-23)
 
 - `QUERY` method, and other methods under `additionalOperations`.
 - `in: querystring`: the whole query checked as one value.
