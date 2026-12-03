@@ -2,7 +2,7 @@
 
 Since 2026-11-13 the config names each port in `listeners`; see [proxy-listeners.md](proxy-listeners.md).
 
-For programs that cannot be told about a proxy. A firewall on the same machine sends their secure connections to a proxy listener with the `transparent` part (once called `listen.intercept`), and the program never knows. The spec is `proxy-spec.md` in `hotline-strategic` (Peter, 2026-11-08).
+For programs that cannot be told about a proxy. A firewall on the same machine sends their secure connections to a proxy listener with the `transparent` part (once called `listen.intercept`), and the program never knows. The spec is `proxy-spec.md` (Peter, 2026-11-08).
 
 ## Config
 

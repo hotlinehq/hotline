@@ -78,7 +78,7 @@ The other choices: `pb33f/libopenapi` (also supports 1.1, but brings its own YAM
 
 ## What changes in the proxy spec
 
-Section 2 (config file): the `apis` example gains `overlays`, and a new rule says what overlays are and requirements 2, 3, 6 and 7 in short. Proposed in a pull request to `hotline-strategic`.
+Section 2 (config file): the `apis` example gains `overlays`, and a new rule says what overlays are and requirements 2, 3, 6 and 7 in short. Proposed as a change to the spec.
 
 ## Scenarios
 

@@ -1,6 +1,6 @@
 # The transparent redirect ingress: scope, setup and tests
 
-*Agreed with Peter and built, 2026-10-29. The source of truth is `proxy-spec.md` in the `hotline-strategic` repo.*
+*Agreed with Peter and built, 2026-10-29. The source of truth is `proxy-spec.md`.*
 
 ## What the feature is
 

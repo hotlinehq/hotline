@@ -7,7 +7,7 @@ description: How to write Go code for the Hotline proxy - layout, tests first wi
 
 The proxy sits between a customer's apps and their vendors. It forwards each call, measures it, checks the bodies against the vendor's OpenAPI spec after the response has gone back, and sends what it found as OpenTelemetry data.
 
-**The spec is the source of truth:** `proxy-spec.md` in the `petercipov/hotline-strategic` repo. This skill says *how* to code it; the spec says *what* to build. If they disagree, the spec wins; say so and stop rather than guess.
+**The spec is the source of truth:** `proxy-spec.md`, the proxy spec Peter keeps. This skill says *how* to code it; the spec says *what* to build. If they disagree, the spec wins; say so and stop rather than guess.
 
 ## 1. Tests first, always
 
@@ -198,7 +198,7 @@ While agreeing a chapter's requirements, ask one question at a time, and always 
 Mark the chapter as done everywhere it is tracked, in the same session:
 - The chapter's requirement file in the project files (for example `connect-interception/requirements.md`): change its status line to say it is built and merged, with the pull request number and the `docs/` file where the detail now lives. Take "(draft)" out of the title.
 - `memory.md`: add the chapter to the "Built" line of the slice plan, and its full entry, with the pull request and the `docs/` file, to `docs/decisions/slice-plan.md`.
-- `proxy-spec.md` in `hotline-strategic`: if it still lists the chapter as "Later" or not built, open a pull request there to fix it.
+- `proxy-spec.md`: if it still lists the chapter as "Later" or not built, tell Peter so the spec gets fixed.
 
 ## 10. Reviewing proxy code
 

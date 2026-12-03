@@ -1,6 +1,6 @@
 # The vendor URL in path ingress: scope and test cases
 
-*Agreed with Peter, 2026-10-29, and built. The source of truth is `proxy-spec.md` in the `hotline-strategic` repo.*
+*Agreed with Peter, 2026-10-29, and built. The source of truth is `proxy-spec.md`.*
 
 ## What the feature is
 

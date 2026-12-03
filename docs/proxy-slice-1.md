@@ -1,6 +1,6 @@
 # Proxy slice 1: scope and test cases
 
-The proxy is built in small slices, tests first. This page says what slice 1 covers, what waits for later, and which parts of the spec need an answer before building starts. The source of truth is `proxy-spec.md` and `proxy-example/` in the `hotline-strategic` repo.
+The proxy is built in small slices, tests first. This page says what slice 1 covers, what waits for later, and which parts of the spec need an answer before building starts. The source of truth is `proxy-spec.md` and `proxy-example/`.
 
 Slice 1 is built. The test cases are Gherkin feature files (plain-language cases in Given, When, Then form) in `src/hotline-proxy/features/`, run by godog, and the code in `src/hotline-proxy/` makes them pass. Peter answered the 14 open questions on 2026-10-28; the answers are listed at the end of this page.
 
@@ -51,7 +51,7 @@ Checked against `main` on 2026-10-31. Most of what slice 1 left for later is now
 
 ## Answers to the open questions
 
-Peter answered these on 2026-10-28. Answers 1, 12, 13 and 14 were overtaken by later slices; the note after each says what holds now. `proxy-spec.md` in `hotline-strategic` is the source of truth.
+Peter answered these on 2026-10-28. Answers 1, 12, 13 and 14 were overtaken by later slices; the note after each says what holds now. `proxy-spec.md` is the source of truth.
 
 1. **Other requests on the proxy port.** A path, a Host header request or `CONNECT` gets `501` with `Proxy-Status: hotline; error=http_request_error`. A full address the proxy can't use, such as `ftp://` or one with no host, gets `400`. *Now:* the Host header, vendor URL in path and CONNECT requests are ingresses of their own. `CONNECT` still gets `501` on a listener without the `connect` part. Every refused request gets a minimal record with `error.type=http_request_error`.
 2. **Broken `Proxy-Authorization`.** Every broken form counts as no ID, so the record says `not-passed`.
