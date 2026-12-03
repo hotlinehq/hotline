@@ -1,6 +1,6 @@
 # Guarding against calls to internal addresses: scope and test cases
 
-*Agreed with Peter and built, 2026-10-29. The source of truth is `proxy-spec.md` in the `hotline-strategic` repo.*
+*Agreed with Peter and built, 2026-10-29. The source of truth is `proxy-spec.md`.*
 
 ## What the feature is
 

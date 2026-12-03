@@ -1,6 +1,6 @@
 # TLS from apps to the proxy: scope and test cases
 
-*Agreed with Peter, 2026-10-28, and built. The source of truth is `proxy-spec.md` in the `hotline-strategic` repo.*
+*Agreed with Peter, 2026-10-28, and built. The source of truth is `proxy-spec.md`.*
 
 ## What the feature is
 

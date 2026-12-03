@@ -1,6 +1,6 @@
 # Sending OpenTelemetry data over HTTP
 
-*Agreed with Peter and built, 2026-10-30. gRPC removed, 2026-11-08. The source of truth is `proxy-spec.md` in the `hotline-strategic` repo.*
+*Agreed with Peter and built, 2026-10-30. gRPC removed, 2026-11-08. The source of truth is `proxy-spec.md`.*
 
 OTLP is the OpenTelemetry protocol: the standard way to send telemetry to a collector, a server that receives it and passes it on. Before this change the proxy sent OTLP only over plain gRPC, with no TLS and no login. Many hosted collectors, and many company firewalls, take only HTTP, and nearly all of them need TLS and a login token.
 
