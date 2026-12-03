@@ -257,7 +257,7 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the record is lost, and the proxy logs that 1 was dropped$`, func() error {
+	sc.Step(`^the record is lost with the record of its vendor's certificate, and the proxy logs that 2 were dropped$`, func() error {
 		sends := sendsBeforeStop(func() bool { return logSends() > 0 })
 		if got := len(sut.records()); got != 0 {
 			return failf("the receiver got %d records, want none", got)
@@ -266,7 +266,7 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			return failf("the record was sent %d times, want 1", got)
 		}
 		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && strings.Contains(line, "dropped=1") &&
+			if strings.Contains(line, "level=WARN") && strings.Contains(line, "dropped=2") &&
 				strings.Contains(line, sut.receivers[0].endpoint) {
 				return nil
 			}

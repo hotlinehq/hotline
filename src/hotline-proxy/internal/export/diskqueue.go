@@ -128,9 +128,10 @@ func (o *diskQueue) add(items [][]byte) bool {
 	return true
 }
 
-// addBatchRecord queues one of the ledger's batch records to be written. It
-// is never refused: it passes the disk's limit and the memory waiting to
-// be written, as it is small and there is one per batch.
+// addBatchRecord queues one of the ledger's batch records, or the record of
+// a vendor's certificate, to be written. It is never refused: it passes the
+// disk's limit and the memory waiting to be written, as it is small and
+// there is one per batch, or per certificate and hourly key.
 func (o *diskQueue) addBatchRecord(item []byte) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

@@ -395,13 +395,16 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 	if len(s.files) > 0 {
 		line = s.line(c, true)
 		for _, f := range s.files {
-			if !f.queue.Add(line) {
+			if !s.add(f.queue, c, line) {
 				f.batches.dropped(c.Ledger)
 			}
 		}
 	}
 	switch {
 	case s.console == nil:
+	case c.Event == VendorCertificateEvent:
+		// A vendor's certificate is evidence for the calls, not a call:
+		// the console shows the calls, in text and in JSON.
 	case s.console.out.JSON:
 		// The record every exporter gets, never content: full. It is the
 		// file exporters' line when that has no more.
@@ -414,6 +417,16 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 			s.console.queue.Add(lines)
 		}
 	}
+}
+
+// add queues a record's line: a vendor's certificate in the places kept
+// for the ledger's batch records, as the calls after it point to it, and
+// any other record as a call.
+func (*Exporters) add(q *Queue, c Call, line []byte) bool {
+	if c.Event == VendorCertificateEvent {
+		return q.addBatchRecord(line)
+	}
+	return q.Add(line)
 }
 
 // line is the call as one line of JSON.
@@ -456,7 +469,7 @@ func (s *Exporters) record(c Call) {
 	*scratch = b
 	s.scratch.Put(scratch)
 	for _, d := range s.exporters {
-		if !d.queue.Add(written) {
+		if !s.add(d.queue, c, written) {
 			d.batches.dropped(c.Ledger)
 		}
 	}

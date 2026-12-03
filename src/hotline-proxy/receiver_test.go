@@ -156,6 +156,8 @@ type receiver struct {
 	items   []receivedRecord
 	// probes are the records of the probes of vendors, kept apart too.
 	probes []receivedRecord
+	// certificates are the vendor certificate records, kept apart too.
+	certificates []receivedRecord
 	// busy answers every log and trace export with 503, until it is back.
 	busy bool
 	// refused counts the call records refused while busy.
@@ -352,6 +354,8 @@ func (r *receiver) Export(ctx context.Context, req *collogs.ExportLogsServiceReq
 					list = &r.items
 				case "hotline.probe":
 					list = &r.probes
+				case "hotline.vendor_certificate":
+					list = &r.certificates
 				default:
 					r.taken++
 				}
@@ -491,6 +495,14 @@ func (r *receiver) streamItemRecords() []receivedRecord {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]receivedRecord(nil), r.items...)
+}
+
+// certificateRecords are the vendor certificate records the receiver got,
+// in the order they came.
+func (r *receiver) certificateRecords() []receivedRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]receivedRecord(nil), r.certificates...)
 }
 
 // probeRecords are the probe records the receiver got, in the order they

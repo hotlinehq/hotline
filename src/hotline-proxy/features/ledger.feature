@@ -171,25 +171,27 @@ Feature: Records a third party can trust
     Scenario: Each record names its batch and its place in it
       When the app sends GET /orders 3 times
       Then the records have the same hotline.batch.id, a UUID version 7
-      And their hotline.batch.index are 0, 1 and 2, in the order they were written
+      And their hotline.batch.index are 1, 2 and 3, in the order they were written, after the vendor's certificate record at 0
 
     Scenario: A batch record follows its records through the exporter
+      The batch holds the 3 calls and the record of their vendor's
+      certificate.
       When the app sends GET /orders 3 times
       And 10 seconds pass
       Then the exporter got a log record with event.name hotline.ledger.batch
-      And it has hotline.batch.format hotline.batch.v1, hotline.batch.records 3 and hotline.batch.root
-      And the root rebuilds from the 3 records' hashes
+      And it has hotline.batch.format hotline.batch.v1, hotline.batch.records 4 and hotline.batch.root
+      And the root rebuilds from the 4 records' hashes
       And hotline.batch.signature checks out with the key of hotline.batch.certificate
 
     Scenario: A batch closes early when it is full
       Given ledger batches hold at most 3 records
       When the app sends GET /orders 4 times
-      Then the first 3 records are in one batch and the 4th in the next
+      Then the vendor's certificate record and the first 2 records are in one batch, and the 3rd and the 4th in the next
 
     Scenario: No calls in a batch window, no batch record
       When the app sends GET /orders
       And 30 seconds pass with no more calls
-      Then the exporter got 1 batch record, with hotline.batch.records 1
+      Then the exporter got 1 batch record, with hotline.batch.records 2, the call's and its certificate's
       And no integration sent a batch record for the windows without calls
 
     Scenario: The sequence counts only the batches that were sent
@@ -210,7 +212,7 @@ Feature: Records a third party can trust
       When the app sends GET /orders as checkout and GET /refunds as refunds
       And 10 seconds pass
       Then there is one batch record with hotline.batch.integration checkout and one with refunds
-      And each holds only its own integration's record
+      And each holds only its own integration's record and the record of its vendor's certificate
       And each chain starts at sequence 0
 
     Scenario: Calls with no known integration go in the not-passed chain
@@ -255,7 +257,7 @@ Feature: Records a third party can trust
       And the vendor answers the call it held
       And the app sends GET /orders as checkout
       And 10 seconds pass
-      Then the two records are in two batches of the checkout chain, one after the other
+      Then the two records are in two batches of the checkout chain, one after the other, the first with the vendor's certificate record
       And each batch's hotline.batch.config is the config of the record in it
 
     Scenario: The first record after a reload starts a new batch, even within the window
@@ -264,7 +266,7 @@ Feature: Records a third party can trust
       And the config is changed and reloaded
       And the app sends GET /orders as checkout
       And 10 seconds pass
-      Then the two records are in two batches of the checkout chain, one after the other
+      Then the two records are in two batches of the checkout chain, one after the other, the first with the vendor's certificate record
       And each batch's hotline.batch.config is the config of the record in it
 
     Scenario: A call in flight when its integration is removed stays in its integration's chain
@@ -367,16 +369,21 @@ Feature: Records a third party can trust
       Then the batches after it have a new hotline.batch.certificate
       And the chain goes on unbroken across the change
 
-  Rule: Each record names the vendor's certificate, and a batch record keeps it
+  Rule: Each record names the vendor's certificate, and points to a certificate record that keeps it
 
     Every record of a call over a secure connection carries
     tls.server.hash.sha256, the SHA-256 fingerprint of the certificate the
-    vendor showed, in capitals, as OpenTelemetry names and writes it. The
-    batch record keeps that certificate, with the ones above it as the vendor
-    sent them, under hotline.batch.vendor_certificates. and the fingerprint:
-    in the first batch of its chain with a record naming it, and again after
-    each new hourly key, so it is still found after older files are removed
-    (Peter, 2026-12-02, Q13 and Q14).
+    vendor showed, in capitals, as OpenTelemetry names and writes it
+    (Peter, 2026-12-02, Q13). The certificate itself is kept in a record
+    of its own, a hotline.vendor_certificate record, with the ones above it
+    as the vendor sent them. Each call record points to it by its
+    hotline.record.hash, in hotline.vendor_certificate.record_hash, as call
+    records point to probes, so a search finds exactly that record and no
+    other run's (Peter, 2026-12-03, Q1). The certificate record is in the
+    batch and the trace of the first call of the chain that showed the
+    certificate, just before that call's record (Q2), and is written again
+    for the first call after each new hourly key, so it is still found
+    after older files are removed.
 
     Scenario: A record names the vendor's certificate by its fingerprint
       When the app sends GET /orders
@@ -387,12 +394,18 @@ Feature: Records a third party can trust
       Then the record is minimal
       And the record's tls.server.hash.sha256 is the fingerprint of the vendor's certificate
 
-    Scenario: The batch record keeps the vendor's certificates under their fingerprint
-      When the app sends GET /orders 3 times
-      And 10 seconds pass
-      Then the batch record keeps the vendor's certificates under their fingerprint
+    Scenario: A certificate record keeps the vendor's certificates, and the record points to it
+      When the app sends GET /orders
+      Then a certificate record keeps the vendor's certificates, with their fingerprint, subject, issuer and expiry
+      And the record's hotline.vendor_certificate.record_hash is the certificate record's hotline.record.hash
 
-    Scenario: A certificate is kept once for each hourly key
+    Scenario: The certificate record is in the batch and the trace of the first call that showed it
+      When the app sends GET /orders
+      And 10 seconds pass
+      Then the certificate record is in the call's trace, in the call's batch, just before the call's record
+      And the batch record keeps no vendor certificate
+
+    Scenario: A certificate record is written once for each hourly key
       When the app sends GET /orders
       And 10 seconds pass
       And the app sends GET /orders
@@ -400,7 +413,16 @@ Feature: Records a third party can trust
       And an hour passes on the proxy's clock
       And the app sends GET /orders
       And 10 seconds pass
-      Then the batch records keep the vendor's certificates in the first and the third, not the second
+      Then there are 2 certificate records, in the first and the third batch
+      And the first 2 records point to the first certificate record, and the third to the second
+
+    Scenario: A queue full of calls still takes the certificate record
+      The calls after it point to it, so it takes the places a queue keeps
+      for batch records (from the code review, 2026-12-03).
+      Given an OTLP exporter and a file exporter
+      And the file exporter's queue is full
+      When the app sends GET /orders 2 times
+      Then the file holds the certificate record that both calls point to
 
   Rule: A certificate authority from certs can vouch for the hourly keys
 

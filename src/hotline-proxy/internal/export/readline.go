@@ -28,6 +28,10 @@ const (
 	// ProbeEvent is the event of a probe's line: a check of a vendor
 	// endpoint after calls to it failed to connect (Peter, 2026-11-22).
 	ProbeEvent = "hotline.probe"
+	// VendorCertificateEvent is the event of a vendor certificate's line:
+	// the certificate a vendor showed, which call records point to by its
+	// hash (Peter, 2026-12-03, Q1).
+	VendorCertificateEvent = "hotline.vendor_certificate"
 	// BatchEvent is the event of a ledger batch's line.
 	BatchEvent = "hotline.ledger.batch"
 	// TraceSpans is the attribute of a call's line that holds its spans.

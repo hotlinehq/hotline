@@ -123,8 +123,9 @@ Feature: The proxy's own telemetry
     Then hotline.exporter.queue.oldest.age counts some for that exporter and hotline.signal record
 
   Scenario: Records sent fine are counted
+    The 3 calls' records and the record of their vendor's certificate.
     When 3 calls end
-    Then hotline.exporter.sent counts 3 for that exporter and hotline.signal record
+    Then hotline.exporter.sent counts 4 for that exporter and hotline.signal record
 
   Scenario: Spans sent fine are counted
     Given a vendor reached over a new https connection
@@ -132,14 +133,15 @@ Feature: The proxy's own telemetry
     Then hotline.exporter.sent counts 14 for that exporter and hotline.signal span
 
   Scenario: Records dropped from a full queue are counted
-    Given an exporter with queueSize 3 whose exporter is busy with the first record
+    Given an exporter with queueSize 4 whose exporter is busy with the first record
     When 3 more calls end
     Then hotline.exporter.dropped counts 1 for that exporter, hotline.signal record and hotline.drop.reason queue_full
 
   Scenario: Records lost in a refused send are counted
+    The call's record and the record of its vendor's certificate.
     Given a product exporter over HTTP that refuses every log export with 400
     When a call ends
-    Then hotline.exporter.dropped counts 1 for that exporter, hotline.signal record and hotline.drop.reason send_failed
+    Then hotline.exporter.dropped counts 2 for that exporter, hotline.signal record and hotline.drop.reason send_failed
 
   Scenario: An exporter that works shows as up
     When a call ends
@@ -282,7 +284,7 @@ Feature: The proxy's own telemetry
     Then the telemetry receiver gets hotline.app_tls.failures with unit "{connection}" and a description
 
   Scenario: Dropped items have their unit and a description
-    Given an exporter with queueSize 3 whose exporter is busy with the first record
+    Given an exporter with queueSize 4 whose exporter is busy with the first record
     When 3 more calls end
     Then the telemetry receiver gets hotline.exporter.dropped with unit "{item}" and a description
 

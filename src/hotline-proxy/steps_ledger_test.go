@@ -351,13 +351,17 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^their hotline.batch.index are 0, 1 and 2, in the order they were written$`, func() error {
+	sc.Step(`^their hotline.batch.index are 1, 2 and 3, in the order they were written, after the vendor's certificate record at 0$`, func() error {
 		records := sut.otlp.records()
 		sort.Slice(records, func(i, j int) bool { return records[i].timestamp < records[j].timestamp })
 		for i, r := range records {
-			if r.attrs["hotline.batch.index"] != int64(i) {
+			if r.attrs["hotline.batch.index"] != int64(i+1) {
 				return failf("record %d has index %v", i, r.attrs["hotline.batch.index"])
 			}
+		}
+		certificates := sut.otlp.first().certificateRecords()
+		if len(certificates) != 1 || certificates[0].attrs["hotline.batch.index"] != int64(0) {
+			return failf("want 1 certificate record at index 0, got %d", len(certificates))
 		}
 		return nil
 	})
@@ -384,7 +388,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		records, err := sut.otlp.waitRecords(n)
+		records, err := sut.otlp.waitLedgerRecords(n)
 		if err != nil {
 			return err
 		}
@@ -401,29 +405,36 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		sut.batch = fmt.Sprintf("    maxRecords: %d\n", n)
 		return nil
 	})
-	sc.Step(`^the first 3 records are in one batch and the 4th in the next$`, func() error {
-		records := sut.otlp.records()
-		if len(records) != 4 {
-			return failf("want 4 records, got %d", len(records))
+	sc.Step(`^the vendor's certificate record and the first 2 records are in one batch, and the 3rd and the 4th in the next$`, func() error {
+		records, err := sut.otlp.waitLedgerRecords(5)
+		if err != nil {
+			return err
 		}
-		sort.Slice(records, func(i, j int) bool { return records[i].timestamp < records[j].timestamp })
+		if len(records) != 5 {
+			return failf("want 5 records, the certificate's and 4 calls, got %d", len(records))
+		}
+		// Batch ids sort in the order the batches opened.
+		sort.Slice(records, func(i, j int) bool {
+			return fmt.Sprint(records[i].attrs["hotline.batch.id"], records[i].attrs["hotline.batch.index"]) < fmt.Sprint(records[j].attrs["hotline.batch.id"], records[j].attrs["hotline.batch.index"])
+		})
 		first := records[0].attrs["hotline.batch.id"]
-		for _, r := range records[1:3] {
-			if r.attrs["hotline.batch.id"] != first {
-				return failf("the first 3 records are in more than one batch")
+		for i, r := range records {
+			want := []any{first, int64(i)}
+			if i >= 3 {
+				want = []any{records[3].attrs["hotline.batch.id"], int64(i - 3)}
 			}
-		}
-		if records[3].attrs["hotline.batch.id"] == first || records[3].attrs["hotline.batch.index"] != int64(0) {
-			return failf("the 4th record is in batch %v at %v", records[3].attrs["hotline.batch.id"], records[3].attrs["hotline.batch.index"])
+			if got := []any{r.attrs["hotline.batch.id"], r.attrs["hotline.batch.index"]}; fmt.Sprint(got) != fmt.Sprint(want) || (i >= 3 && got[0] == first) {
+				return failf("record %d is in batch %v at %v", i, got[0], got[1])
+			}
 		}
 		return nil
 	})
-	sc.Step(`^the exporter got 1 batch record, with hotline.batch.records 1$`, func() error {
+	sc.Step(`^the exporter got 1 batch record, with hotline.batch.records 2, the call's and its certificate's$`, func() error {
 		batches, err := sut.waitBatches(1)
 		if err != nil {
 			return err
 		}
-		return has(batches[0].attrs, "hotline.batch.records", int64(1))
+		return has(batches[0].attrs, "hotline.batch.records", int64(2))
 	})
 	sc.Step(`^no integration sent a batch record for the windows without calls$`, func() error {
 		pause(200 * time.Millisecond)
@@ -512,7 +523,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^each holds only its own integration's record$`, func() error {
+	sc.Step(`^each holds only its own integration's record and the record of its vendor's certificate$`, func() error {
 		batches, err := sut.waitBatches(2)
 		if err != nil {
 			return err
@@ -531,7 +542,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 					}
 				}
 			}
-			if mine != 1 || b.attrs["hotline.batch.records"] != int64(1) {
+			if mine != 1 || b.attrs["hotline.batch.records"] != int64(2) {
 				return failf("the %v batch holds %d records", b.attrs["hotline.batch.integration"], mine)
 			}
 		}
@@ -1017,6 +1028,20 @@ func (sut *otlpSUT) waitRecords(n int) ([]receivedRecord, error) {
 	return records, nil
 }
 
+// waitLedgerRecords waits, while the proxy runs, until the first exporter
+// has got at least n records in the ledger, calls' and vendor
+// certificates', and gives them all.
+func (sut *otlpSUT) waitLedgerRecords(n int) ([]receivedRecord, error) {
+	var records []receivedRecord
+	if !eventually(waitLimit, func() bool {
+		records = append(sut.receivers[0].got(), sut.receivers[0].certificateRecords()...)
+		return len(records) >= n
+	}) {
+		return nil, failf("the exporter got %d records, want %d", len(records), n)
+	}
+	return records, nil
+}
+
 // chain is one integration's batch records, at least n of them.
 func (sut *otlpSUT) chain(name string, n int) ([]receivedRecord, error) {
 	var mine []receivedRecord
@@ -1087,7 +1112,8 @@ func (sut *ledgerSUT) bodyHashIs(side string, body []byte) error {
 func ledgerField(name string) bool {
 	switch name {
 	case "hotline.record.hash", "hotline.trace.hash", "hotline.batch.id", "hotline.batch.index",
-		"hotline.request.body.hash", "hotline.response.body.hash", "tls.server.hash.sha256":
+		"hotline.request.body.hash", "hotline.response.body.hash", "tls.server.hash.sha256",
+		"hotline.vendor_certificate.record_hash":
 		return true
 	}
 	return false

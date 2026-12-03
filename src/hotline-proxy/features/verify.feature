@@ -10,6 +10,10 @@ Feature: Checking records with hotline-proxy verify
   call's spans inside its line, so verify also rebuilds each call's
   hotline.trace.hash from its spans.
 
+  The record of a vendor's certificate is a record like a call's, so it is
+  counted: 5 calls to one vendor make 6 records, and the certificate's
+  record is at index 0, before the first call (Peter, 2026-12-03).
+
   It prints one line per run and per problem, in plain words. With
   --format json, which every command takes, it prints one JSON object on
   standard output instead, for scripts and other tools. It exits with 0 when
@@ -48,7 +52,7 @@ Feature: Checking records with hotline-proxy verify
       And hotline-proxy is stopped
       And I run hotline-proxy verify calls
       Then it exits with 0
-      And it prints that checkout's 5 records and their traces in 2 batches check out, and the run ended with a clean stop
+      And it prints that checkout's 6 records and their traces in 2 batches check out, and the run ended with a clean stop
 
     Scenario: Rotated and compressed files are read too
       Given the file exporter starts a new file past 1 KiB and compresses the old ones
@@ -79,7 +83,7 @@ Feature: Checking records with hotline-proxy verify
       And only the checkout records and batch records are kept in the folder
       And I run hotline-proxy verify calls --integration checkout
       Then it exits with 0
-      And it prints that checkout's 3 records check out, and mentions no other integration
+      And it prints that checkout's 4 records check out, and mentions no other integration
 
     Scenario: A run with a named instance shows when it started
       Given the records transform labels service.instance.id { env: POD_NAME } and POD_NAME is checkout-0
@@ -116,7 +120,7 @@ Feature: Checking records with hotline-proxy verify
       When the second record is deleted
       And I run hotline-proxy verify calls
       Then it exits with 1
-      And it prints that batch 0 has 2 of 3 records and index 1 is missing
+      And it prints that batch 0 has 3 of 4 records and index 2 is missing
 
     Scenario: A record added to a batch
       Given the folder calls from a stopped proxy, with 3 calls
@@ -231,7 +235,7 @@ Feature: Checking records with hotline-proxy verify
       Given the file exporter's queue was full for one record of batch 0
       When I run hotline-proxy verify calls
       Then it exits with 0
-      And it prints that batch 0 rebuilds from 2 records and 1 dropped hash
+      And it prints that batch 0 rebuilds from 3 records and 1 dropped hash
       And it prints the index of the dropped record
 
     Scenario: Too many dropped records to list
@@ -256,15 +260,15 @@ Feature: Checking records with hotline-proxy verify
 
     Scenario: A record deleted with another exporter's batch record in place of this copy's passes as a drop
       A batch record does not name its exporter. The second exporter really
-      dropped record 2 of batch 0; the first held it. Deleting record 2 from
+      dropped record 3 of batch 0; the first held it. Deleting record 3 from
       the first copy and swapping in the second exporter's batch record is
       reported as a record the exporter dropped, with its hash: an accepted
       cost (Peter, 2026-11-29).
       Given two file exporters, only the second of them dropped one record of batch 0, of batch 1 and of batch 2
-      When the first folder's record 2 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's
+      When the first folder's record 3 of batch 0 is deleted and its batch record of batch 0 is swapped for the second folder's
       And I run hotline-proxy verify calls
       Then it exits with 0
-      And it prints that batch 0 rebuilds from 2 records and 1 dropped hash
+      And it prints that batch 0 rebuilds from 3 records and 1 dropped hash
 
     Scenario Outline: Another exporter's batch record of the same drops added to a copy is a repeat
       Two exporters that dropped the same records sign the same batch
@@ -292,7 +296,7 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls
       Then it exits with 1
       And it prints that batch 0 is there twice
-      And it prints that the batch record of batch 0 lists index 2, which this copy holds
+      And it prints that the batch record of batch 0 lists index 3, which this copy holds
       And it prints that 2 problems were found
 
     Scenario: A batch record listing a record this copy holds is another copy's
@@ -300,7 +304,7 @@ Feature: Checking records with hotline-proxy verify
       When the first folder's batch record is swapped for the second folder's
       And I run hotline-proxy verify calls
       Then it exits with 1
-      And it prints that the batch record of batch 0 lists index 2, which this copy holds
+      And it prints that the batch record of batch 0 lists index 3, which this copy holds
 
     Scenario Outline: A change to the exporter's part of a batch record shows
       Given the file exporter's queue was full for one record of batch 0
@@ -527,7 +531,7 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --format json
       Then it exits with 0
       And standard output is one JSON object with format hotline.verify.v1 and ok true
-      And its summary counts 5 records, 1 run and 0 problems
+      And its summary counts 6 records, 1 run and 0 problems
       And its summary names no exporter
 
     Scenario Outline: Each problem has its own code
@@ -591,7 +595,7 @@ Feature: Checking records with hotline-proxy verify
       Given the folder calls holds <what> twice
       When I run hotline-proxy verify calls --format json
       Then it exits with 0
-      And its summary counts 3 records, 1 run and 0 problems
+      And its summary counts 4 records, 1 run and 0 problems
 
       Examples:
         | what     |
@@ -756,7 +760,7 @@ Feature: Checking records with hotline-proxy verify
       When the second and the fourth records are deleted
       And I run hotline-proxy verify calls
       Then it exits with 1
-      And it prints that batch 0 has 2 of 4 records and indexes 1 and 3 are missing
+      And it prints that batch 0 has 3 of 5 records and indexes 2 and 4 are missing
 
     Scenario: Many findings of one code are counted, not listed, in the text too
       Given the folder calls from a stopped proxy, with 3 calls
@@ -845,7 +849,7 @@ Feature: Checking records with hotline-proxy verify
       When a made-up record naming a batch that is not there is added, with a right hash
       And I run hotline-proxy verify calls --format json
       Then it exits with 0
-      And its summary counts 3 records and 1 record with no batch
+      And its summary counts 4 records and 1 record with no batch
       And the run or batch has the note records_unbatched
 
     Scenario: A body is not checked against one
@@ -907,14 +911,17 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 1
       And the problems hold one with code batch_certificate_policy
 
-  Rule: Verify checks the vendor certificates a batch record keeps
+  Rule: Verify checks the certificate records, and the certificate each call points to
 
     Verify does not judge whether a vendor's certificate is trusted or
-    valid: the proxy did when it connected (Peter, 2026-12-02, Q13).
+    valid: the proxy did when it connected (Peter, 2026-12-02, Q13). It
+    checks that each certificate record keeps the certificate its
+    fingerprint names, and that each call points to a certificate record
+    of the same fingerprint (Peter, 2026-12-03).
 
-    Scenario Outline: A vendor certificate that is not the one its fingerprint names is a problem
+    Scenario Outline: A certificate record whose certificate is not the one its fingerprint names is a problem
       Given the folder calls from a stopped proxy
-      When the first batch record's vendor certificate is <changed>, and the batch record signed again
+      When the certificate record's tls.server.certificate_chain is <changed>, and its hotline.record.hash recomputed
       And I run hotline-proxy verify calls --format json
       Then it exits with 1
       And the problems hold one with code vendor_certificate_mismatch
@@ -925,17 +932,26 @@ Feature: Checking records with hotline-proxy verify
         | an empty list           |
         | text that is not base64 |
 
-    Scenario: A record whose vendor certificate no batch record of its run keeps gets a note
-      Older files may have been removed, so it is a note, not a problem.
+    Scenario: A call that points to a certificate record of another fingerprint is a problem
       Given the folder calls from a stopped proxy
-      When the first batch record's vendor certificates are taken out, and the batch record signed again
+      When the call record's tls.server.hash.sha256 is changed, and its hotline.record.hash recomputed
       And I run hotline-proxy verify calls --format json
-      Then it exits with 0
+      Then it exits with 1
+      And the problems hold one with code vendor_certificate_mismatch
+
+    Scenario: A call whose certificate record is not in the folder gets a note
+      Older files may have been removed, so the missing certificate record
+      is a note. The missing batch is a problem of its own.
+      Given the folder calls from a stopped proxy, with calls in 3 batch windows
+      When every line of batch 0 is removed
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_missing
       And the run or batch has the note vendor_certificate_not_found
 
-    Scenario: A batch record whose signature fails keeps no vendor certificate
+    Scenario: A certificate record in a batch whose signature fails is not trusted
       Given the folder calls from a stopped proxy
-      When the first batch record's vendor certificates are kept, but its signature no longer checks out
+      When the first batch record's signature no longer checks out
       And I run hotline-proxy verify calls --format json
       Then it exits with 1
       And the problems hold one with code batch_signature_invalid
