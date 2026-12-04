@@ -24,6 +24,8 @@ From `post-quantum/requirements.md` in the project files, Q3. The NSA advisory o
 
 - The proxy, `validate` and each reload warn when a certificate in the file of an authority that signs (every part that signs: `connect`, transparent, capture, and `tls` or `admin` in mode sign) has an Ed25519, P-256 or RSA key below 3072 bits. It still starts: public issuers do not offer ML-DSA authorities yet. `vault.StrengthOf` decides what is weak, the same rule verify's `batch_key_weak` uses. Chosen over accepting quietly and over refusing, which would stop existing configs. A cert used by several parts gets one line per part.
 - Revisit if a customer wants a strict mode: then a setting turns the warning into a refusal.
+- Certificates the proxy makes for a host have an ML-DSA-87 key when the authority's key is ML-DSA and the app's hello offers ML-DSA-87 with TLS 1.3, and a P-384 key otherwise, in place of P-256. A host keeps one of each kind, in slots of their own. ML-DSA under a weaker authority would add nothing, as whoever breaks the authority can make another certificate (Q4, Peter: "we must adapt to the new world").
+- Revisit if all the apps a customer runs accept ML-DSA: then drop the P-384 fallback.
 
 ## Tripwires (2026-11-25)
 

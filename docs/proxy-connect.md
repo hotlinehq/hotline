@@ -16,7 +16,7 @@ Gains: no change in the app's code, the hop to the proxy is encrypted, and signe
 2. **Hotline builds nothing for apps to trust the certificate authority.** The setup guide below shows how per language.
 3. **Every host is intercepted**, as on the other ingresses. An app that pins a vendor's certificate leaves that host out with `NO_PROXY`. No blind tunnel.
 4. **The integration ID comes from the `CONNECT` request**, in `Proxy-Authorization`, and covers every call in the tunnel. A `Proxy-Authorization` inside the tunnel is removed and ignored. `CONNECT` works on a plain port and on a TLS port (the `tls` part), where the ID travels encrypted too.
-5. **Certificates per host** are made on the first tunnel to a host, kept in memory only, valid for 24 hours, and made again when they near their end or the certificate authority changes.
+5. **Certificates per host** are made on the first tunnel to a host, kept in memory only, valid for 24 hours, and made again when they near their end or the certificate authority changes. Their key is ML-DSA-87 when the certificate authority's key is ML-DSA and the app offers ML-DSA-87 over TLS 1.3, and P-384 for every other app; a host keeps one of each (Peter, 2026-12-04). ML-DSA is a signature built to stay safe against a quantum computer.
 6. **HTTP/2 and HTTP/1.1 inside the tunnel**; the app picks. The `CONNECT` itself can come over HTTP/1.1 or HTTP/2. Over HTTP/2 the tunnel is that `CONNECT`'s own stream (one of many lanes in a shared connection), so one connection to the proxy can carry many tunnels (Peter, 2026-10-30).
 7. **Calls go to the `CONNECT` host and port.** A call for another host gets `421` and a minimal record.
 8. **Records.** One per call in the tunnel, `hotline.ingress=connect`. No record for a `CONNECT` that opens fine; a minimal one for a refused `CONNECT`. A new timing, `hotline.timing.app_tls_us`, holds the proxy's TLS setup with the app, on the first call of each connection, so all of the proxy's own cost is visible. An app that doesn't trust the certificate authority gets a minimal record with `error.type=tls_untrusted_by_app`.
@@ -47,7 +47,7 @@ spec:
   secretName: hotline-interception
   duration: 2160h      # 90 days; over a year gets a warning
   renewBefore: 720h
-  privateKey: { algorithm: ECDSA, size: 256 }
+  privateKey: { algorithm: ECDSA, size: 384 }   # P-256 gets a warning
   issuerRef: { name: hotline-bootstrap, kind: Issuer }
 ```
 

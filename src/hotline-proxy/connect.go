@@ -3,8 +3,10 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -277,10 +279,34 @@ type interceptor struct {
 	leaves map[uint64]leafSlot
 }
 
-// leafSlot is a kept certificate and the host it is for.
+// leafSlot is a kept certificate, the host it is for and its key's kind.
 type leafSlot struct {
 	host string
+	kind leafKind
 	cert *tls.Certificate
+}
+
+// leafKind is the kind of key a certificate the proxy makes has: ML-DSA-87
+// for an app that accepts it under an ML-DSA authority, P-384 for every
+// other (Peter, 2026-12-04). P-256 is gone since the NSA advisory of
+// 2026-12-02 put 256-bit elliptic curves in doubt.
+type leafKind string
+
+const (
+	leafP384    leafKind = "p-384 "
+	leafMLDSA87 leafKind = "ml-dsa-87 "
+)
+
+// leafKindFor picks the kind of key for an app's hello under authority.
+// ML-DSA needs TLS 1.3, and an ML-DSA certificate under a weaker authority
+// would add nothing, as whoever breaks the authority can make another.
+func leafKindFor(hello *tls.ClientHelloInfo, authority *tls.Certificate) leafKind {
+	_, mldsaAuthority := authority.Leaf.PublicKey.(*mldsa.PublicKey)
+	accepts := slices.Contains(hello.SupportedVersions, tls.VersionTLS13) && slices.Contains(hello.SignatureSchemes, tls.MLDSA87)
+	if mldsaAuthority && accepts {
+		return leafMLDSA87
+	}
+	return leafP384
 }
 
 func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *interceptor {
@@ -312,15 +338,17 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"h2", "http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return i.leaf(host)
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return i.leaf(host, hello)
 		},
 	}
 }
 
-// leaf is the certificate for host, made on first use.
-func (i *interceptor) leaf(host string) (*tls.Certificate, error) {
+// leaf is the certificate for host, of the kind the app's hello can take,
+// made on first use. Each kind has its own slot.
+func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
+	kind := leafKindFor(hello, authority)
 	now := i.clock.Now()
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -328,13 +356,13 @@ func (i *interceptor) leaf(host string) (*tls.Certificate, error) {
 		i.checkLife(authority)
 		i.signer, i.leaves = authority, map[uint64]leafSlot{}
 	}
-	slot := maphash.String(i.seed, host) % leafSlots
-	if kept := i.leaves[slot]; kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
+	slot := maphash.String(i.seed, string(kind)+host) % leafSlots
+	if kept := i.leaves[slot]; kept.host == host && kept.kind == kind && fresh(kept.cert.Leaf, authority.Leaf, now) {
 		return kept.cert, nil
 	}
-	cert, err := sign(authority, host, now)
+	cert, err := sign(authority, host, now, kind)
 	if err == nil {
-		i.leaves[slot] = leafSlot{host: host, cert: cert}
+		i.leaves[slot] = leafSlot{host: host, kind: kind, cert: cert}
 	}
 	return cert, err
 }
@@ -353,8 +381,13 @@ func fresh(leaf, authority *x509.Certificate, now time.Time) bool {
 // sign makes a certificate for host, valid from an hour ago, to allow for
 // clocks that differ a little, for leafLife, and never beyond the certificate authority.
 // Its key is new and never leaves memory.
-func sign(authority *tls.Certificate, host string, now time.Time) (*tls.Certificate, error) {
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // crypto/rand never fails
+func sign(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
+	var key crypto.Signer
+	if kind == leafMLDSA87 {
+		key, _ = mldsa.GenerateKey(mldsa.MLDSA87()) // crypto/rand never fails
+	} else {
+		key, _ = ecdsa.GenerateKey(elliptic.P384(), rand.Reader) // crypto/rand never fails
+	}
 	serial := make([]byte, 16)
 	_, _ = rand.Read(serial) // crypto/rand never fails
 	tmpl := &x509.Certificate{
@@ -369,7 +402,7 @@ func sign(authority *tls.Certificate, host string, now time.Time) (*tls.Certific
 	} else {
 		tmpl.DNSNames = []string{host}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, authority.Leaf, &key.PublicKey, authority.PrivateKey)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, authority.Leaf, key.Public(), authority.PrivateKey)
 	leaf, _ := x509.ParseCertificate(der) // nil when signing failed
 	return &tls.Certificate{Certificate: append([][]byte{der}, authority.Certificate...), PrivateKey: key, Leaf: leaf}, err
 }

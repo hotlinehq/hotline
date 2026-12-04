@@ -186,7 +186,7 @@ func (t *tlsHolder) config() *tls.Config {
 			if name == "" {
 				name = "localhost"
 			}
-			return t.signer.leaf(name)
+			return t.signer.leaf(name, hello)
 		},
 	}
 }
