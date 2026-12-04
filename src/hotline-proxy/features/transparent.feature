@@ -171,6 +171,7 @@ Feature: The transparent ingress
         | a hello with a site name too short to read         | no_sni               |
         | a hello with a site name longer than its extension | no_sni               |
         | a hello with an extensions length that stops early | tls_handshake_failed |
+        | a hello with ECH and no site name                  | ech_rejected         |
 
   Rule: Relays and the listener
 
