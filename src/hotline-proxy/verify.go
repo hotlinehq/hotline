@@ -74,7 +74,7 @@ type VerifyOptions struct {
 // found and gives the exit code: 0 when everything checks out, 1 for a
 // problem, 2 when it could not read its input.
 func Verify(out io.Writer, o VerifyOptions) int {
-	v := &verifier{o: o, listed: map[string]int{}, notListed: map[string]int{}}
+	v := &verifier{o: o, listed: map[string]int{}, notListed: map[string]int{}, batchCertificates: map[string][]string{}}
 	// A stop is input verify cannot open, a fact it does not know, or
 	// nothing to check: verify reports it with exit code 2.
 	stop := v.knowsRequiredFacts()
@@ -130,6 +130,10 @@ type verifier struct {
 	// recordsAndBatchesRead counts the record and batch record lines read,
 	// of any integration.
 	recordsAndBatchesRead int
+	// batchCertificates are the chains the batch certificate records keep,
+	// by the fingerprint of the certificate each keeps first, which batch
+	// records point with (Peter, 2026-12-04, Q1).
+	batchCertificates map[string][]string
 }
 
 // add adds a problem, or counts it when its code already has
@@ -464,6 +468,8 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		if v.o.Integration == "" || b.text("hotline.batch.integration") == v.o.Integration {
 			v.batches = append(v.batches, b)
 		}
+	case export.BatchCertificateEvent:
+		v.readBatchCertificate(at, line)
 	case export.CallEvent, export.SessionEvent, export.MessageEvent, export.StreamEvent, export.StreamItemEvent, export.ProbeEvent, export.VendorCertificateEvent:
 		v.recordsAndBatchesRead++
 		r := &lineRecord{place: at, read: line, traceID: line.TraceID, spanID: line.SpanID, attrs: line.Attributes}
@@ -480,6 +486,42 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 			Message: "the line's event " + safe(line.Event) + " is not one the file exporter writes"})
 	}
 	return nil
+}
+
+// readBatchCertificate keeps the chain a batch certificate record holds,
+// found by the fingerprint of the certificate it keeps first, never by the
+// fingerprint it claims: a record whose claim is another is a problem of
+// its own, and the batches that point to it find it all the same. The
+// proxy sends one for each hourly key and the file exporter writes it
+// again in each new file, so copies are expected (Peter, 2026-12-04, Q2
+// and Q3). It belongs to no integration.
+func (v *verifier) readBatchCertificate(at place, line export.Line) {
+	values, _ := line.Attributes["tls.server.certificate_chain"].([]any)
+	chain := make([]string, len(values))
+	for i, value := range values {
+		chain[i], _ = value.(string)
+	}
+	fingerprint, read := keptFingerprint(line.Attributes["tls.server.certificate_chain"])
+	switch claimed, _ := line.Attributes["tls.server.hash.sha256"].(string); {
+	case !read:
+		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+			Message: "the batch certificate record keeps no certificate that can be read in tls.server.certificate_chain"})
+	case claimed != fingerprint:
+		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+			Message: "the batch certificate record keeps a certificate whose fingerprint is not its tls.server.hash.sha256"})
+	}
+	kept, found := v.batchCertificates[fingerprint]
+	switch {
+	case !read:
+	case found && !slices.Equal(kept, chain):
+		// Every copy of one certificate's record is the same, so the first
+		// is kept and a changed copy is blamed, whichever file it is in
+		// (from the code review).
+		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+			Message: "the batch certificate record keeps other authorities than an earlier copy of the same certificate"})
+	case !found:
+		v.batchCertificates[fingerprint] = chain
+	}
 }
 
 // lineCode is the problem code of a line the strict reader refused.
@@ -857,7 +899,15 @@ func keptFingerprint(kept any) (string, bool) {
 // out: when it does not, the batch record's count and root are not to be
 // trusted.
 func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
-	signed, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)))
+	chain, found := v.batchCertificates[b.text("tls.server.hash.sha256")]
+	if !found {
+		// With no certificate, nothing the batch record holds can be
+		// checked (Peter, 2026-12-04).
+		v.problem(finding{Code: "batch_certificate_not_found",
+			Message: fmt.Sprintf("%s points to the certificate %s, which no batch certificate record in the folder keeps", name, safe(b.text("tls.server.hash.sha256")))}, b)
+		return false
+	}
+	signed, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), chain)
 	certificate := signed.Certificate
 	service, _ := b.read.Resource["service.name"].(string)
 	switch {
@@ -946,7 +996,7 @@ func (v *verifier) withoutRepeatedBatchRecords() []*lineBatch {
 	first := map[string]*lineBatch{}
 	kept := v.batches[:0:0]
 	for _, b := range v.batches {
-		if seen := first[b.id]; seen != nil && seen.at.Equal(b.at) && sameButSignature(seen.attrs, b.attrs) && signatureChecks(b) {
+		if seen := first[b.id]; seen != nil && seen.at.Equal(b.at) && sameButSignature(seen.attrs, b.attrs) && v.signatureChecks(b) {
 			v.notes = append(v.notes, v.about(finding{File: b.file, Line: b.line, Code: "batch_record_repeated",
 				Message: fmt.Sprintf("batch %s has its batch record sent twice, as a send that was tried again leaves it", b.sequenceText())}, b))
 			continue
@@ -969,9 +1019,9 @@ func sameButSignature(a, b map[string]any) bool {
 }
 
 // signatureChecks says whether a batch record's signature checks out with
-// the key of its certificate.
-func signatureChecks(b *lineBatch) bool {
-	_, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)))
+// the key of the certificate it points to.
+func (v *verifier) signatureChecks(b *lineBatch) bool {
+	_, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), v.batchCertificates[b.text("tls.server.hash.sha256")])
 	return err == nil
 }
 

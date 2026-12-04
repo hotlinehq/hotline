@@ -181,7 +181,7 @@ Feature: Records a third party can trust
       Then the exporter got a log record with event.name hotline.ledger.batch
       And it has hotline.batch.format hotline.batch.v1, hotline.batch.records 4 and hotline.batch.root
       And the root rebuilds from the 4 records' hashes
-      And hotline.batch.signature checks out with the key of hotline.batch.certificate
+      And hotline.batch.signature checks out with the key of the batch certificate it points to
 
     Scenario: A batch closes early when it is full
       Given ledger batches hold at most 3 records
@@ -323,7 +323,7 @@ Feature: Records a third party can trust
       And hotline-proxy is stopped and started again
       And the app sends GET /orders
       And hotline-proxy is stopped
-      Then the two runs sign with different hotline.batch.certificate
+      Then the two runs sign with different batch certificates
       And no file the proxy wrote holds a private key
 
     Scenario: Each key comes with a certificate it signed itself, for its hour
@@ -332,11 +332,11 @@ Feature: Records a third party can trust
       trusted source can take its place later (Peter, 2026-11-26).
       When the app sends GET /orders
       And 10 seconds pass
-      Then the batch record's hotline.batch.certificate is for an ML-DSA-87 key, signed by that key
+      Then the batch certificate is for an ML-DSA-87 key, signed by that key
       And the batch record's certificate names the service hotline-proxy
       And it is valid from the proxy's start for one hour
       And the batch record's certificate is not a certificate authority
-      And the batch record has no hotline.batch.authorities
+      And the batch certificate record's chain holds that certificate alone
 
     Scenario Outline: The config can choose another key type
       ML-DSA is a signature that stays safe against a future quantum
@@ -347,9 +347,9 @@ Feature: Records a third party can trust
       Given the config sets ledger signing hourlyKeyType <type>
       When the app sends GET /orders
       And 10 seconds pass
-      Then the batch record's hotline.batch.certificate is for an <key> key, signed by that key
+      Then the batch certificate is for an <key> key, signed by that key
       And the batch record's hotline.batch.signature starts with <type>:
-      And hotline.batch.signature checks out with the key of hotline.batch.certificate
+      And hotline.batch.signature checks out with the key of the batch certificate it points to
 
       Examples:
         | type      | key       |
@@ -377,7 +377,7 @@ Feature: Records a third party can trust
       And an hour passes on the proxy's clock
       And the app sends GET /orders
       And 10 seconds pass
-      Then the batches after it have a new hotline.batch.certificate
+      Then the batches after it point to a new batch certificate
       And the chain goes on unbroken across the change
 
   Rule: Each record names the vendor's certificate, and points to a certificate record that keeps it
@@ -443,6 +443,50 @@ Feature: Records a third party can trust
       When the app sends GET /orders 2 times
       Then the file holds the certificate record that both calls point to
 
+  Rule: The batch certificate is a record of its own, sent once for each hourly key
+
+    The hourly key's certificate, with the authorities above it, is kept
+    in a hotline.batch_certificate record, named as a vendor certificate
+    record is: tls.server.hash.sha256, subject, issuer, not_after and
+    certificate_chain, the batch certificate first. It is outside every
+    batch: no trace, no place in a batch. Each batch record points to it
+    by its fingerprint, in tls.server.hash.sha256 (Peter, 2026-12-04, Q1).
+    The proxy has one hourly key for all its chains, so it sends one
+    certificate record for all of them (Q2), just before the first batch
+    record signed with that key. The file exporter writes the latest one
+    again at the start of each new file, so every file holds the
+    certificate of every batch in it (Q3).
+
+    Scenario: One certificate record for every chain
+      Given the integrations checkout and refunds
+      When the app sends GET /orders as checkout and GET /refunds as refunds
+      And 10 seconds pass
+      Then the exporter got 1 batch certificate record and 2 batch records
+      And both batch records point to the batch certificate record by its tls.server.hash.sha256
+      And the batch certificate record has no trace and no place in a batch
+      And the batch certificate record names the certificate's subject, issuer and expiry
+      And no batch record holds hotline.batch.certificate or hotline.batch.authorities
+
+    Scenario: The certificate record comes before the first batch record it signs
+      Given an OTLP exporter and a file exporter
+      When the app sends GET /orders
+      And 10 seconds pass
+      Then the file holds the batch certificate record before the first batch record
+
+    Scenario: A new hourly key sends a new certificate record
+      When the app sends GET /orders
+      And 10 seconds pass
+      And an hour passes on the proxy's clock
+      And the app sends GET /orders
+      And 10 seconds pass
+      Then the exporter got 2 batch certificate records, and each batch record points to the one of its hour
+
+    Scenario: Each new file starts with the certificate record
+      Given an OTLP exporter and a file exporter
+      And the file exporter has maxFileSize 1KiB and maxFiles 50
+      When the app sends GET /orders in each of 3 batch windows
+      Then every file of the folder holds the batch certificate record that each of its batch records points to, before them
+
   Rule: A certificate authority from certs can vouch for the hourly keys
 
     A certificate authority is a key whose job is to vouch for other keys
@@ -459,8 +503,8 @@ Feature: Records a third party can trust
       And the batch record's certificate names the service hotline-proxy
       And it is valid from the proxy's start for one hour
       And the batch record's certificate is not a certificate authority
-      And hotline.batch.authorities holds the batches authority's certificate<more>
-      And hotline.batch.signature checks out with the key of hotline.batch.certificate
+      And the batch certificate record's chain holds, after it, the batches authority's certificate<more>
+      And hotline.batch.signature checks out with the key of the batch certificate it points to
 
       Examples:
         | authority                                                                | more             |
@@ -606,7 +650,7 @@ Feature: Records a third party can trust
       Then each exporter got one batch record, at level INFO, with no hotline.exporter
       And both batch records are the same in every attribute
       And no batch record has hotline.batch.dropped_records or hotline.batch.dropped_count
-      And each batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate
+      And each batch record's hotline.batch.signature checks out with the key of the batch certificate it points to
 
     Scenario: A record dropped by one exporter is missing from that exporter's copy only
       Given an OTLP exporter and a file exporter

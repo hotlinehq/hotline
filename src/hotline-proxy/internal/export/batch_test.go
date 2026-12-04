@@ -65,6 +65,25 @@ var _ = Describe("Queueing a batch record", func() {
 	})
 })
 
+var _ = Describe("Queueing a batch certificate record", func() {
+	sut := exportersSUT{}
+
+	It("says an exporter did not take it when even the places kept for batch records are taken", func() {
+		// Nothing answers there, so nothing leaves the queue, which has
+		// room for 1 item and 64 batch records.
+		sut.forOTLPExporter(config.Exporter{
+			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
+			LogInterval: time.Hour, TraceInterval: time.Hour,
+		})
+		Expect(sut.BatchCertificate("AB")).To(BeTrue())
+		for i := range 65 {
+			sut.Batch(fmt.Sprintf("b-%d", i))
+		}
+		Expect(sut.BatchCertificate("CD")).To(BeFalse())
+		Expect(sut.StopWithin(time.Second)).To(Succeed())
+	})
+})
+
 // errKeyCannotSign is why the ledger could not sign a batch record.
 var errKeyCannotSign = errors.New("the key cannot sign")
 
@@ -149,6 +168,12 @@ func (s *exportersSUT) Call(c export.Call) { s.exporters.Call(context.Background
 func (s *exportersSUT) Batch(id string) {
 	at := time.UnixMicro(1_700_000_000_000_000)
 	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, nil)
+}
+
+// BatchCertificate hands over the batch certificate record of the
+// certificate fingerprint, and says whether every exporter took it.
+func (s *exportersSUT) BatchCertificate(fingerprint string) bool {
+	return s.exporters.BatchCertificate(time.UnixMicro(1_700_000_000_000_000), []attribute.KeyValue{attribute.String("tls.server.hash.sha256", fingerprint)})
 }
 
 // UnsignedBatch hands over the record of the ledger batch id, which the

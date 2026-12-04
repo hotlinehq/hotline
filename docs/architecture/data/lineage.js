@@ -1,7 +1,7 @@
 // The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
- "commit": "8cc2e93",
+ "commit": "871c3cd",
  "sources": [
   {
    "id": "app.auth",
@@ -2817,26 +2817,6 @@ window.LINEAGE = {
      "id": "f:batch:3"
     },
     {
-     "name": "hotline.batch.authorities",
-     "part": "ledger",
-     "from": [
-      "p.ledger"
-     ],
-     "how": "signed with the hourly key",
-     "ex": "[\"MIIC…\"] (only under an authority)",
-     "id": "f:batch:23"
-    },
-    {
-     "name": "hotline.batch.certificate",
-     "part": "ledger",
-     "from": [
-      "p.ledger"
-     ],
-     "how": "signed with the hourly key",
-     "ex": "\"MIIB…\" (base64 DER)",
-     "id": "f:batch:22"
-    },
-    {
      "name": "hotline.batch.config",
      "part": "ledger",
      "from": [
@@ -3017,6 +2997,153 @@ window.LINEAGE = {
      "how": "cut to whole microseconds",
      "ex": "\"2026-11-27T14:10:24.000000Z\"",
      "id": "f:batch:0"
+    },
+    {
+     "name": "tls.server.hash.sha256",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "hashed: SHA-256 of the batch certificate, in capitals; points to its batch certificate record",
+     "ex": "\"9F2C…41AB\"",
+     "id": "f:batch:22"
+    }
+   ]
+  },
+  {
+   "id": "batchcertificate",
+   "label": "Batch certificate record",
+   "event": "hotline.batch_certificate",
+   "fields": [
+    {
+     "name": "<each records.transform label>",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "deployment.environment \"prod\"",
+     "id": "f:batchcertificate:0"
+    },
+    {
+     "name": "event",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "fixed for each kind of message",
+     "ex": "\"hotline.batch_certificate\"",
+     "id": "f:batchcertificate:1"
+    },
+    {
+     "name": "observed_time",
+     "part": "ledger",
+     "from": [
+      "p.clock"
+     ],
+     "how": "cut to whole microseconds",
+     "ex": "\"2026-11-27T14:10:24.012345Z\"",
+     "id": "f:batchcertificate:2"
+    },
+    {
+     "name": "service.instance.id",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"proxy-eu-1\" from records.transform labels, or a random id per run",
+     "id": "f:batchcertificate:3"
+    },
+    {
+     "name": "service.name",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"hotline-proxy\"",
+     "id": "f:batchcertificate:4"
+    },
+    {
+     "name": "service.version",
+     "part": "exporters",
+     "from": [
+      "p.config"
+     ],
+     "how": "copied from the program and the config",
+     "ex": "\"0.9.0\"",
+     "id": "f:batchcertificate:5"
+    },
+    {
+     "name": "severity",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "copied: always INFO",
+     "ex": "\"INFO\"",
+     "id": "f:batchcertificate:6"
+    },
+    {
+     "name": "time",
+     "part": "ledger",
+     "from": [
+      "p.clock"
+     ],
+     "how": "the time the hourly key first signed a batch, cut to whole microseconds",
+     "ex": "\"2026-11-27T14:10:24.000000Z\"",
+     "id": "f:batchcertificate:7"
+    },
+    {
+     "name": "tls.server.certificate_chain",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "copied: the hourly key's certificate, then each authority above it, base64 of each",
+     "ex": "[\"MIIc…\"]",
+     "id": "f:batchcertificate:8"
+    },
+    {
+     "name": "tls.server.hash.sha256",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "hashed: SHA-256 of the batch certificate, in capitals",
+     "ex": "\"9F2C…41AB\"",
+     "id": "f:batchcertificate:9"
+    },
+    {
+     "name": "tls.server.issuer",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "copied from the batch certificate",
+     "ex": "\"CN=hotline-proxy\" (self-signed; or the authority)",
+     "id": "f:batchcertificate:10"
+    },
+    {
+     "name": "tls.server.not_after",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "copied from the batch certificate: the end of the key's hour",
+     "ex": "\"2026-11-27T15:10:25Z\"",
+     "id": "f:batchcertificate:11"
+    },
+    {
+     "name": "tls.server.subject",
+     "part": "ledger",
+     "from": [
+      "p.ledger"
+     ],
+     "how": "copied from the batch certificate: the service",
+     "ex": "\"CN=hotline-proxy\"",
+     "id": "f:batchcertificate:12"
     }
    ]
   },

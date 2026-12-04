@@ -154,6 +154,9 @@ type receiver struct {
 	probes []receivedRecord
 	// certificates are the vendor certificate records, kept apart too.
 	certificates []receivedRecord
+	// batchCertificates are the records that keep the ledger's hourly
+	// keys' certificates, which batch records point to.
+	batchCertificates []receivedRecord
 	// busy answers every log and trace export with 503, until it is back.
 	busy bool
 	// refused counts the call records refused while busy.
@@ -343,6 +346,8 @@ func (r *receiver) Export(ctx context.Context, req *collogs.ExportLogsServiceReq
 					list = &r.probes
 				case "hotline.vendor_certificate":
 					list = &r.certificates
+				case "hotline.batch_certificate":
+					list = &r.batchCertificates
 				default:
 					r.taken++
 				}
@@ -492,6 +497,14 @@ func (r *receiver) certificateRecords() []receivedRecord {
 	return append([]receivedRecord(nil), r.certificates...)
 }
 
+// batchCertificateRecords are the batch certificate records the receiver
+// got, in the order they came.
+func (r *receiver) batchCertificateRecords() []receivedRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]receivedRecord(nil), r.batchCertificates...)
+}
+
 // probeRecords are the probe records the receiver got, in the order they
 // came.
 func (r *receiver) probeRecords() []receivedRecord {
@@ -535,7 +548,7 @@ func (r *receiver) countRefused(encoding string, data []byte) {
 	for _, rl := range in.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
 			for _, lr := range sl.GetLogRecords() {
-				if lr.GetEventName() != "hotline.ledger.batch" {
+				if event := lr.GetEventName(); event != "hotline.ledger.batch" && event != "hotline.batch_certificate" {
 					n++
 				}
 			}
@@ -567,6 +580,7 @@ func (r *receiver) forget() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.records, r.batches, r.sessions, r.messages, r.points = nil, nil, nil, nil, nil
+	r.batchCertificates = nil
 	r.streams, r.items = nil, nil
 	r.spanList, r.seen = nil, nil
 }

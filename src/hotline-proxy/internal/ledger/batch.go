@@ -47,19 +47,18 @@ func Root(leaves [][sha256.Size]byte) [sha256.Size]byte {
 	return sha256.Sum256(b[:])
 }
 
-// The attributes that hold a signature, the certificate whose key checks
-// it, and the authorities above that certificate.
-const (
-	batchSignature       = "hotline.batch.signature"
-	certificateAttribute = "hotline.batch.certificate"
-	authoritiesAttribute = "hotline.batch.authorities"
-)
+// batchSignature is the attribute that holds a batch record's signature.
+const batchSignature = "hotline.batch.signature"
 
-// signedDigest is what a batch record's signature covers: SHA-256 of its
+// SignedDigest is what a batch record's signature covers: SHA-256 of its
 // format, every attribute but its own signature sorted by name, then the
 // record's other fields, as a record's hash covers them. Every other
-// attribute is signed, so nothing can be added to a signed record.
-func signedDigest(format string, r Record) [sha256.Size]byte {
+// attribute is signed, so nothing can be added to a signed record. The
+// certificate whose key signs it is kept in a record of its own, and the
+// batch record points to it by its fingerprint, which is signed like any
+// attribute (Peter, 2026-12-04, Q1). Signing happens later, apart from the
+// calls (Peter, 2026-11-26).
+func SignedDigest(format string, r Record) [sha256.Size]byte {
 	signed := make([]attribute.KeyValue, 0, len(r.Attrs))
 	for _, kv := range r.Attrs {
 		if string(kv.Key) != batchSignature {
@@ -71,23 +70,6 @@ func signedDigest(format string, r Record) [sha256.Size]byte {
 	w.entries(signed)
 	w.fields(r)
 	return w.sum()
-}
-
-// WithCertificate gives a batch record of format, signed by signer, with its
-// certificate added, hotline.batch.certificate, and its authorities when
-// it has any, hotline.batch.authorities, the one that signed it first;
-// and the digest its signature covers. Signing happens later, apart from
-// the calls (Peter, 2026-11-26).
-func WithCertificate(format string, r Record, signer vault.Signer) ([]attribute.KeyValue, [sha256.Size]byte) {
-	r.Attrs = append(slices.Clip(r.Attrs), attribute.String(certificateAttribute, signer.Certificate))
-	if len(signer.Authorities) > 0 {
-		values := make([]attribute.Value, len(signer.Authorities))
-		for i, a := range signer.Authorities {
-			values[i] = attribute.StringValue(a)
-		}
-		r.Attrs = append(r.Attrs, attribute.Slice(authoritiesAttribute, values...))
-	}
-	return r.Attrs, signedDigest(format, r)
 }
 
 // Signed gives a batch record's attrs with signer's signature of digest
@@ -107,50 +89,46 @@ func WithSignature(attrs []attribute.KeyValue, algorithm string, signature []byt
 	return append(slices.Clip(attrs), attribute.String(batchSignature, algorithm+":"+base64.StdEncoding.EncodeToString(signature)))
 }
 
-// SignedBy is what a batch record says signed it: its certificate, and the
+// SignedBy is what signed a batch record: its certificate, and the
 // authorities above it, the one that signed it first.
 type SignedBy struct {
 	Certificate *x509.Certificate
 	Authorities []*x509.Certificate
 }
 
-// CheckSignature checks a batch record of format: its certificate and
-// authorities, read as vault.ParseCertificate reads them, and its
-// signature with the certificate's key. It gives what signed it, and an
+// CheckSignature checks a batch record of format against chain, the
+// certificates its batch certificate record keeps, each as base64 of its
+// DER bytes: the batch certificate first, then the authorities above it.
+// It reads them as vault.ParseCertificate reads them, and checks the
+// signature with the first one's key. It gives what signed it, and an
 // error that says which check failed: vault.ErrNotACertificate or
 // ErrSignatureInvalid. Whether the authorities link up and are trusted is
 // its caller's business.
-func CheckSignature(format string, r Record) (SignedBy, error) {
-	var text, signature string
-	var authorities []attribute.Value
-	for _, kv := range r.Attrs {
-		switch string(kv.Key) {
-		case certificateAttribute:
-			text = kv.Value.AsString()
-		case batchSignature:
-			signature = kv.Value.AsString()
-		case authoritiesAttribute:
-			if kv.Value.Type() != attribute.SLICE {
-				return SignedBy{}, vault.ErrNotACertificate
-			}
-			authorities = kv.Value.AsSlice()
-		}
+func CheckSignature(format string, r Record, chain []string) (SignedBy, error) {
+	if len(chain) == 0 {
+		return SignedBy{}, vault.ErrNotACertificate
 	}
 	var out SignedBy
 	var err error
-	if out.Certificate, err = vault.ParseCertificate(text); err != nil {
+	if out.Certificate, err = vault.ParseCertificate(chain[0]); err != nil {
 		return SignedBy{}, err
 	}
-	for _, a := range authorities {
-		authority, err := vault.ParseCertificate(a.AsString())
+	for _, text := range chain[1:] {
+		authority, err := vault.ParseCertificate(text)
 		if err != nil {
 			return SignedBy{}, err
 		}
 		out.Authorities = append(out.Authorities, authority)
 	}
+	var signature string
+	for _, kv := range r.Attrs {
+		if string(kv.Key) == batchSignature {
+			signature = kv.Value.AsString()
+		}
+	}
 	algorithm, body, found := strings.Cut(signature, ":")
 	sig, err := base64.StdEncoding.DecodeString(body)
-	digest := signedDigest(format, r)
+	digest := SignedDigest(format, r)
 	if !found || err != nil || !vault.Verify(out.Certificate, algorithm, digest[:], sig) {
 		return out, ErrSignatureInvalid
 	}

@@ -80,7 +80,7 @@ Feature: Checking records with hotline-proxy verify
       Given the integrations checkout and refunds
       When the app sends GET /orders as checkout 3 times and GET /refunds as refunds 2 times
       And hotline-proxy is stopped
-      And only the checkout records and batch records are kept in the folder
+      And only the checkout records, its batch records and the proxy's batch certificate records are kept in the folder
       And I run hotline-proxy verify calls --integration checkout
       Then it exits with 0
       And it prints that checkout's 4 records check out, and mentions no other integration
@@ -265,10 +265,11 @@ Feature: Checking records with hotline-proxy verify
 
   Rule: Each batch's certificate is checked, and said to be the proxy's own
 
-    A batch record carries the certificate of the key that signed it, made
-    by the vault and signed by that key itself (Peter, 2026-11-26). It
-    names the service and the key's hour. Nothing outside the folder vouches
-    for it yet, so verify says so in a note.
+    A batch record points, by its tls.server.hash.sha256, to the batch
+    certificate record that keeps the certificate of the key that signed
+    it (Peter, 2026-12-04, Q1). The vault makes that certificate, signed by
+    the key itself or by an authority (Peter, 2026-11-26). It names the
+    service and the key's hour.
 
     Scenario Outline: A batch certificate that does not check out
       Given the folder calls from a stopped proxy
@@ -972,3 +973,61 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 1
       And the problems hold one with code batch_signature_invalid
       And the run or batch has the note vendor_certificate_not_found
+
+  Rule: Verify finds each batch's certificate by the fingerprint the batch record points with
+
+    The proxy sends one batch certificate record for each hourly key, and
+    the file exporter writes it again at the start of each new file (Peter,
+    2026-12-04, Q2 and Q3). A batch with no certificate record of its
+    fingerprint in the folder cannot be checked, so it is refused. A
+    certificate record is found by the fingerprint of the certificate it
+    keeps, so one whose tls.server.hash.sha256 names another is a problem
+    of its own.
+
+    Scenario: A batch whose certificate record is not in the folder is refused
+      Given the folder calls from a stopped proxy
+      When every batch certificate record is removed
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_certificate_not_found
+
+    Scenario Outline: A certificate record whose certificate is not the one its fingerprint names is a problem
+      Given the folder calls from a stopped proxy
+      When the batch certificate record's <changed>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_certificate_mismatch
+      And the problems hold one with code batch_certificate_not_found
+
+      Examples:
+        | changed                                             |
+        | tls.server.certificate_chain is swapped for another |
+        | tls.server.certificate_chain is an empty list       |
+
+    Scenario: A certificate record whose fingerprint alone was changed is blamed alone
+      The batches find the certificate they point to by the certificate
+      itself, so only the changed line is a problem.
+      Given the folder calls from a stopped proxy
+      When the batch certificate record's tls.server.hash.sha256 is changed
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold 1 with code batch_certificate_mismatch
+      And the problems hold none with code batch_certificate_not_found
+
+    Scenario: A copy of a certificate record with other authorities is blamed alone
+      Every copy of one certificate's record is the same, so verify keeps
+      the first and blames a changed copy, whichever file it is in.
+      Given the folder calls from a stopped proxy
+      When a copy of the batch certificate record is added at the end, with another authority after the certificate
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold 1 with code batch_certificate_mismatch
+      And the problems hold none with code batch_authority_unlinked
+
+    Scenario: Removing the oldest files leaves no batch without its certificate
+      Given the file exporter starts a new file past 1 KiB and compresses the old ones
+      When the app sends GET /orders in each of 5 batch windows
+      And hotline-proxy is stopped
+      And the 2 oldest files of the folder are removed
+      And I run hotline-proxy verify calls --format json
+      Then the problems hold none with code batch_certificate_not_found

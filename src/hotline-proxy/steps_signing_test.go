@@ -127,23 +127,14 @@ func (sut *ledgerSUT) useSigningAuthority(a *signingAuthority) {
 	sut.certs.addOnce("batches", "  batches: { cert: ./batches/cert.pem, key: ./batches/key.pem }\n")
 }
 
-// authoritiesOf are the certificates a batch record's
-// hotline.batch.authorities holds, in order.
-func authoritiesOf(r receivedRecord) ([]*x509.Certificate, error) {
-	list, _ := r.attrs["hotline.batch.authorities"].([]any)
-	var out []*x509.Certificate
-	for _, item := range list {
-		der, err := base64.StdEncoding.DecodeString(sprint(item))
-		if err != nil {
-			return nil, err
-		}
-		c, err := x509.ParseCertificate(der)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+// authoritiesOf are the authorities above the certificate a batch record
+// points to, as its batch certificate record keeps them, in order.
+func authoritiesOf(r receivedRecord, kept []receivedRecord) ([]*x509.Certificate, error) {
+	chain, err := chainOf(r, kept)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return chain[1:], nil
 }
 
 // checkSignature tells whether signature, as a batch record writes it, is
@@ -196,7 +187,7 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		if err != nil {
 			return receivedRecord{}, nil, err
 		}
-		certificate, err := certificateOf(batches[0])
+		certificate, err := certificateOf(batches[0], sut.batchCertificates())
 		return batches[0], certificate, err
 	}
 	sc.Step(`^the batch record's certificate is not a certificate authority$`, func() error {
@@ -209,13 +200,17 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		}
 		return nil
 	})
-	sc.Step(`^the batch record has no hotline.batch.authorities$`, func() error {
+	sc.Step(`^the batch certificate record's chain holds that certificate alone$`, func() error {
 		batch, _, err := firstBatch()
 		if err != nil {
 			return err
 		}
-		if authorities, found := batch.attrs["hotline.batch.authorities"]; found {
-			return failf("the batch record has hotline.batch.authorities %v", authorities)
+		authorities, err := authoritiesOf(batch, sut.batchCertificates())
+		if err != nil {
+			return err
+		}
+		if len(authorities) > 0 {
+			return failf("the chain holds %d authorities after the certificate", len(authorities))
 		}
 		return nil
 	})
@@ -223,7 +218,7 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		sut.signing += "    hourlyKeyType: " + keyType + "\n"
 		return nil
 	})
-	sc.Step(`^the batch record's hotline.batch.certificate is for an? (\S+) key, signed by that key$`, func(kind string) error {
+	sc.Step(`^the batch certificate is for an? (\S+) key, signed by that key$`, func(kind string) error {
 		_, certificate, err := firstBatch()
 		if err != nil {
 			return err
@@ -287,12 +282,12 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		}
 		return certificate.CheckSignatureFrom(authority.certs[0])
 	})
-	sc.Step(`^hotline.batch.authorities holds the batches authority's certificate(, then the root's)?$`, func(root string) error {
+	sc.Step(`^the batch certificate record's chain holds, after it, the batches authority's certificate(, then the root's)?$`, func(root string) error {
 		batch, _, err := firstBatch()
 		if err != nil {
 			return err
 		}
-		got, err := authoritiesOf(batch)
+		got, err := authoritiesOf(batch, sut.batchCertificates())
 		if err != nil {
 			return err
 		}
@@ -301,11 +296,11 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 			want = 2
 		}
 		if len(got) != want || len(authority.certs) != want {
-			return failf("hotline.batch.authorities holds %d certificates, want %d", len(got), want)
+			return failf("the chain holds %d authorities, want %d", len(got), want)
 		}
 		for i := range got {
 			if !got[i].Equal(authority.certs[i]) {
-				return failf("certificate %d of hotline.batch.authorities is %s", i+1, got[i].Subject.CommonName)
+				return failf("authority %d of the chain is %s", i+1, got[i].Subject.CommonName)
 			}
 		}
 		return nil
@@ -322,8 +317,8 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 			return err
 		}
 		last := batches[len(batches)-1]
-		before, _ := certificateOf(batches[0])
-		certificate, err := certificateOf(last)
+		before, _ := certificateOf(batches[0], sut.batchCertificates())
+		certificate, err := certificateOf(last, sut.batchCertificates())
 		if err != nil {
 			return err
 		}
@@ -428,15 +423,11 @@ func (sut *ledgerSUT) resignBatch0(key testKey, by *signingAuthority, claimsAuth
 				authorities = by.certs
 			}
 		}
-		attrs["hotline.batch.certificate"] = base64.StdEncoding.EncodeToString(certificate.Raw)
-		delete(attrs, "hotline.batch.authorities")
-		if len(authorities) > 0 {
-			var list []any
-			for _, c := range authorities {
-				list = append(list, base64.StdEncoding.EncodeToString(c.Raw))
-			}
-			attrs["hotline.batch.authorities"] = list
+		chain := []string{base64.StdEncoding.EncodeToString(certificate.Raw)}
+		for _, c := range authorities {
+			chain = append(chain, base64.StdEncoding.EncodeToString(c.Raw))
 		}
+		sut.pointToNewCertificate(line, chain...)
 		digest := signedDigest(lineAsReceived(line))
 		attrs["hotline.batch.signature"] = key.sign(digest[:])
 	})

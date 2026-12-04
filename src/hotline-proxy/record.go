@@ -452,7 +452,7 @@ type finished struct {
 	content []attribute.KeyValue
 	// vendor is the certificate the vendor showed, which the record names
 	// and the batch record keeps; nil when the call was not secure.
-	vendor *vendorCertificate
+	vendor *certificateChain
 }
 
 // recordLater is the one way every call is recorded: in the background,

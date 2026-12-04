@@ -34,6 +34,11 @@ const (
 	VendorCertificateEvent = "hotline.vendor_certificate"
 	// BatchEvent is the event of a ledger batch's line.
 	BatchEvent = "hotline.ledger.batch"
+	// BatchCertificateEvent is the event of the line that keeps the
+	// certificate of the ledger's hourly key, with the authorities above
+	// it: one for each hourly key, which batch records point to by its
+	// fingerprint (Peter, 2026-12-04, Q1 and Q2).
+	BatchCertificateEvent = "hotline.batch_certificate"
 	// TraceSpans is the attribute of a call's line that holds its spans.
 	TraceSpans = "hotline.trace.spans"
 )

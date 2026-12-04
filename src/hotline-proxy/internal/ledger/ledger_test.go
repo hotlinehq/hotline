@@ -66,10 +66,9 @@ var _ = Describe("Reading a hash back", func() {
 var _ = Describe("Checking a batch's signature", func() {
 	sut := batchSignatureSUT{}
 
-	It("checks out as signed, with the certificate it carries", func() {
+	It("checks out as signed, with the certificate kept beside it", func() {
 		sut.forSignedBatch()
 		Expect(sut.Check()).To(Succeed())
-		Expect(sut.AttributeNames()).To(ContainElement("hotline.batch.certificate"))
 	})
 
 	It("is not signed by a key that cannot sign, and says why", func() {
@@ -87,21 +86,21 @@ var _ = Describe("Checking a batch's signature", func() {
 			sut.SetAttribute(name, text)
 			Expect(sut.Check()).NotTo(Succeed())
 		},
-		Entry("with a certificate that is not base64", "hotline.batch.certificate", "!!"),
-		Entry("with a certificate cut short", "hotline.batch.certificate", "AAAA"),
 		Entry("with a signature that does not say ed25519", "hotline.batch.signature", "rsa-pss-sha256:AAAA"),
 		Entry("with a signature that is not base64", "hotline.batch.signature", "ed25519:!!"),
 		Entry("with a changed root", "hotline.batch.root", "sha256:01"),
 	)
 
-	DescribeTable("fails with authorities that cannot be read",
-		func(authorities attribute.KeyValue) {
+	DescribeTable("fails with a chain that cannot be read",
+		func(chain func(certificate string) []string) {
 			sut.forSignedBatch()
-			sut.AddAttribute(authorities)
+			sut.KeepChain(chain(sut.Certificate()))
 			Expect(sut.Check()).To(MatchError(vault.ErrNotACertificate))
 		},
-		Entry("not a list", attribute.String("hotline.batch.authorities", "AAAA")),
-		Entry("a list holding what is not a certificate", attribute.Slice("hotline.batch.authorities", attribute.StringValue("AAAA"))),
+		Entry("an empty chain", func(string) []string { return nil }),
+		Entry("a certificate that is not base64", func(string) []string { return []string{"!!"} }),
+		Entry("a certificate cut short", func(string) []string { return []string{"AAAA"} }),
+		Entry("an authority that is not a certificate", func(c string) []string { return []string{c, "AAAA"} }),
 	)
 
 	DescribeTable("fails when a field besides the attributes changes",
@@ -250,9 +249,13 @@ func (valueHashSUT) HashOf(v attribute.Value) string {
 	return ledger.Text(ledger.ContentHash([]attribute.KeyValue{{Key: "x", Value: v}}))
 }
 
-// batchSignatureSUT is one batch record signed by a vault's key, which a
-// test may change before its signature is checked.
-type batchSignatureSUT struct{ batch ledger.Record }
+// batchSignatureSUT is one batch record signed by a vault's key, and the
+// chain its batch certificate record keeps, which a test may change before
+// its signature is checked.
+type batchSignatureSUT struct {
+	batch ledger.Record
+	chain []string
+}
 
 // forSignedBatch is a batch record of one root, signed in the batch
 // format.
@@ -272,11 +275,17 @@ func (s *batchSignatureSUT) SignWithKeyType(keyType string) error {
 		SeverityNumber: 9, SeverityText: "INFO", Event: "hotline.ledger.batch",
 		Resource: []attribute.KeyValue{attribute.String("service.name", "hotline-proxy")},
 	}
-	attrs, digest := ledger.WithCertificate(ledger.BatchFormat, s.batch, signer)
+	s.chain = append([]string{signer.Certificate}, signer.Authorities...)
 	var err error
-	s.batch.Attrs, err = ledger.Signed(attrs, digest, signer)
+	s.batch.Attrs, err = ledger.Signed(s.batch.Attrs, ledger.SignedDigest(ledger.BatchFormat, s.batch), signer)
 	return err
 }
+
+// Certificate is the batch certificate, as its record keeps it.
+func (s *batchSignatureSUT) Certificate() string { return s.chain[0] }
+
+// KeepChain makes chain the one the batch certificate record keeps.
+func (s *batchSignatureSUT) KeepChain(chain []string) { s.chain = chain }
 
 // SetAttribute sets the batch's attribute name to another text.
 func (s *batchSignatureSUT) SetAttribute(name, text string) {
@@ -290,26 +299,12 @@ func (s *batchSignatureSUT) SetAttribute(name, text string) {
 	s.batch.Attrs = attrs
 }
 
-// AddAttribute adds one more attribute to the batch.
-func (s *batchSignatureSUT) AddAttribute(kv attribute.KeyValue) {
-	s.batch.Attrs = append(slices.Clone(s.batch.Attrs), kv)
-}
-
-// AttributeNames are the names of the batch's attributes.
-func (s *batchSignatureSUT) AttributeNames() []string {
-	names := make([]string, len(s.batch.Attrs))
-	for i, kv := range s.batch.Attrs {
-		names[i] = string(kv.Key)
-	}
-	return names
-}
-
 // Check checks the batch's signature in the batch format.
 func (s *batchSignatureSUT) Check() error { return s.CheckAs(ledger.BatchFormat) }
 
 // CheckAs checks the batch's signature under the format word format.
 func (s *batchSignatureSUT) CheckAs(format string) error {
-	_, err := ledger.CheckSignature(format, s.batch)
+	_, err := ledger.CheckSignature(format, s.batch, s.chain)
 	return err
 }
 

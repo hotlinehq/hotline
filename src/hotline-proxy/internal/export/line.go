@@ -60,9 +60,9 @@ func appendLine(buf *bytes.Buffer, resource []attribute.KeyValue, c Call, withCo
 	w.put(jsontext.EndArray, jsontext.EndObject, jsontext.EndObject)
 }
 
-// appendBatchLine writes a ledger batch record as a line of flat
-// JSON: its times, level, event, resource and attributes, every field its
-// signature covers.
+// appendBatchLine writes a ledger batch record, or the record of its
+// certificate, as a line of flat JSON: its times, level, event, resource
+// and attributes, every field a batch record's signature covers.
 func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) {
 	w := lineWriter{jsontext.NewEncoder(buf, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))}
 	w.put(
@@ -70,7 +70,7 @@ func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) 
 		jsontext.String("time"), jsontext.String(timeText(b.At)),
 		jsontext.String("observed_time"), jsontext.String(timeText(b.Observed)),
 		jsontext.String("severity"), jsontext.String(log.SeverityInfo.String()),
-		jsontext.String("event"), jsontext.String(BatchEvent),
+		jsontext.String("event"), jsontext.String(b.event()),
 		jsontext.String("resource"),
 	)
 	w.object(resource)

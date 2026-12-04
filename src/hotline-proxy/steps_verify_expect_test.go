@@ -16,8 +16,8 @@ func verifyExpectationsSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			delete(line["resource"].(map[string]any), "service.name")
 			attrs := line["attributes"].(map[string]any)
 			at, _ := time.Parse(time.RFC3339Nano, sprint(line["time"]))
-			var private ed25519.PrivateKey
-			attrs["hotline.batch.certificate"], private = testCertificate("", at.Add(-time.Minute), at.Add(time.Hour), true)
+			certificate, private := testCertificate("", at.Add(-time.Minute), at.Add(time.Hour), true)
+			sut.pointToNewCertificate(line, certificate)
 			digest := signedDigest(lineAsReceived(line))
 			attrs["hotline.batch.signature"] = "ed25519:" + base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
 		})

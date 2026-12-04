@@ -206,7 +206,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 				return failf("the %s record came in the scope %q", r.eventName, r.scope)
 			}
 		}
-		return checkSigned(batches[0])
+		return checkSigned(batches[0], sut.batchCertificates())
 	})
 	sc.Step(`^the hash no longer checks out$`, func() error {
 		if checkRecordHash(changed) == nil {
@@ -394,12 +394,12 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return checkRoot(batches[0], records)
 	})
-	sc.Step(`^hotline.batch.signature checks out with the key of hotline.batch.certificate$`, func() error {
+	sc.Step(`^hotline.batch.signature checks out with the key of the batch certificate it points to$`, func() error {
 		batches, err := sut.waitBatches(1)
 		if err != nil {
 			return err
 		}
-		return checkSigned(batches[0])
+		return checkSigned(batches[0], sut.batchCertificates())
 	})
 	sc.Step(`^ledger batches hold at most (\d+) records$`, func(n int) error {
 		sut.batch = fmt.Sprintf("    maxRecords: %d\n", n)
@@ -746,7 +746,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		certificate, err := certificateOf(batches[0])
+		certificate, err := certificateOf(batches[0], sut.batchCertificates())
 		if err != nil {
 			return err
 		}
@@ -760,7 +760,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if err != nil {
 			return err
 		}
-		certificate, err := certificateOf(batches[0])
+		certificate, err := certificateOf(batches[0], sut.batchCertificates())
 		if err != nil {
 			return err
 		}
@@ -773,13 +773,13 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the two runs sign with different hotline.batch.certificate$`, func() error {
+	sc.Step(`^the two runs sign with different batch certificates$`, func() error {
 		runs, err := sut.runBatches(2)
 		if err != nil {
 			return err
 		}
-		if runs[0][0].attrs["hotline.batch.certificate"] == runs[1][0].attrs["hotline.batch.certificate"] {
-			return failf("both runs sign with %v", runs[0][0].attrs["hotline.batch.certificate"])
+		if runs[0][0].attrs["tls.server.hash.sha256"] == runs[1][0].attrs["tls.server.hash.sha256"] {
+			return failf("both runs sign with %v", runs[0][0].attrs["tls.server.hash.sha256"])
 		}
 		return nil
 	})
@@ -798,12 +798,12 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			return nil
 		})
 	})
-	sc.Step(`^the batches after it have a new hotline.batch.certificate$`, func() error {
+	sc.Step(`^the batches after it point to a new batch certificate$`, func() error {
 		batches, err := sut.waitBatches(2)
 		if err != nil {
 			return err
 		}
-		if batches[0].attrs["hotline.batch.certificate"] == batches[1].attrs["hotline.batch.certificate"] {
+		if batches[0].attrs["tls.server.hash.sha256"] == batches[1].attrs["tls.server.hash.sha256"] {
 			return failf("the key did not change")
 		}
 		return nil
@@ -814,7 +814,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			return err
 		}
 		for _, b := range batches {
-			if err := checkSigned(b); err != nil {
+			if err := checkSigned(b, sut.batchCertificates()); err != nil {
 				return err
 			}
 		}
@@ -1316,27 +1316,63 @@ func checkRoot(batch receivedRecord, records []receivedRecord) error {
 	return nil
 }
 
-// checkSigned checks a batch record's signature with the key it names:
+// checkSigned checks a batch record's signature with the key of the
+// certificate it points to, among the batch certificate records kept:
 // SHA-256 of the word hotline.batch.v1, every attribute but the signature
 // in name order, and every other field of the record as a record's hash
-// covers it, signed with Ed25519.
-func checkSigned(r receivedRecord) error {
+// covers it.
+func checkSigned(r receivedRecord, kept []receivedRecord) error {
 	digest := signedDigest(r)
-	certificate, err := certificateOf(r)
+	certificate, err := certificateOf(r, kept)
 	if err != nil {
 		return err
 	}
 	return checkSignature(certificate, sprint(r.attrs["hotline.batch.signature"]), digest[:])
 }
 
-// certificateOf is the certificate a batch record carries, read from the
-// base64 of its DER bytes.
-func certificateOf(r receivedRecord) (*x509.Certificate, error) {
-	der, err := base64.StdEncoding.DecodeString(sprint(r.attrs["hotline.batch.certificate"]))
+// certificateOf is the certificate a batch record points to, the first of
+// the chain its batch certificate record keeps.
+func certificateOf(r receivedRecord, kept []receivedRecord) (*x509.Certificate, error) {
+	chain, err := chainOf(r, kept)
 	if err != nil {
 		return nil, err
 	}
-	return x509.ParseCertificate(der)
+	return chain[0], nil
+}
+
+// chainOf is the chain the batch certificate record a batch record points
+// to keeps, among kept: the batch certificate, then its authorities.
+func chainOf(r receivedRecord, kept []receivedRecord) ([]*x509.Certificate, error) {
+	pointer := sprint(r.attrs["tls.server.hash.sha256"])
+	for _, k := range kept {
+		if sprint(k.attrs["tls.server.hash.sha256"]) != pointer {
+			continue
+		}
+		list, _ := k.attrs["tls.server.certificate_chain"].([]any)
+		var chain []*x509.Certificate
+		for _, item := range list {
+			der, err := base64.StdEncoding.DecodeString(sprint(item))
+			if err != nil {
+				return nil, err
+			}
+			c, err := x509.ParseCertificate(der)
+			if err != nil {
+				return nil, err
+			}
+			chain = append(chain, c)
+		}
+		if len(chain) == 0 {
+			return nil, failf("the batch certificate record %s keeps no certificate", pointer)
+		}
+		return chain, nil
+	}
+	return nil, failf("no batch certificate record of the %d kept has the fingerprint %s", len(kept), pointer)
+}
+
+// batchCertificates are the batch certificate records the first exporter
+// got.
+func (sut *ledgerSUT) batchCertificates() []receivedRecord {
+	return sut.otlp.first().batchCertificateRecords()
 }
 
 // signedDigest is what a batch record's signature covers: every attribute
@@ -1385,6 +1421,9 @@ type ledgerSUT struct {
 	// settings, each line indented under them, when they have any.
 	signing string
 	batch   string
+	// newCertificates are batch certificate lines a step made, which the
+	// next writeLines adds to the folder.
+	newCertificates []map[string]any
 }
 
 func newLedgerSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, fileExport *fileExportSUT, telemetry *telemetrySUT) *ledgerSUT {

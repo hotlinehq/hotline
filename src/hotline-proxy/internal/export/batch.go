@@ -1,6 +1,8 @@
 package export
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"time"
 
@@ -18,13 +20,19 @@ const batchRecordReserve = 64
 
 // Batch is a batch record, signed by the ledger once and the same for
 // every exporter (Peter, 2026-12-03). At and Observed are cut to whole
-// microseconds, as the signature covers them.
+// microseconds, as the signature covers them. Event is BatchEvent, or
+// BatchCertificateEvent for the record that keeps the certificate batch
+// records point to.
 type Batch struct {
 	ID       string
+	Event    string
 	At       time.Time
 	Observed time.Time
 	Attrs    []attribute.KeyValue
 }
+
+// event is the record's event name, BatchEvent unless set.
+func (b Batch) event() string { return cmp.Or(b.Event, BatchEvent) }
 
 // BatchRecord is a batch record as its signature covers it: every field
 // the exporters send, with the resource they send it with. Its event is
@@ -47,6 +55,47 @@ func (s *Exporters) Batch(b Batch, signErr error) {
 		s.logger.Warn("could not sign a batch record, it is let go", "batch", b.ID, "error", signErr.Error())
 		return
 	}
+	s.queueBatchRecord(b)
+}
+
+// BatchCertificate queues the record that keeps the certificate of the
+// ledger's hourly key, as Batch queues a batch record, ahead of the batch
+// records that point to it. It is sent once for each hourly key, and a
+// file exporter writes it again at the start of each new file, so every
+// file holds the certificate of its batches (Peter, 2026-12-04, Q2 and
+// Q3). It never blocks. It says whether every exporter took it: one that
+// had no room needs it sent again, or no batch it signs can be checked
+// (from the code review).
+func (s *Exporters) BatchCertificate(at time.Time, attrs []attribute.KeyValue) bool {
+	s.certificateMu.Lock()
+	defer s.certificateMu.Unlock()
+	b := Batch{Event: BatchCertificateEvent, At: at, Observed: at, Attrs: attrs}
+	taken := true
+	if s.certificatesTaken == nil {
+		s.certificatesTaken = make([][]byte, len(s.batches))
+	}
+	for i, d := range s.batches {
+		line := d.render(b)
+		if bytes.Equal(s.certificatesTaken[i], line) {
+			// Sent again for another exporter: this one has it.
+			continue
+		}
+		if d.certificate != nil {
+			d.certificate(line)
+		}
+		if !d.queue(line) {
+			d.lost()
+			taken = false
+			continue
+		}
+		s.certificatesTaken[i] = line
+	}
+	return taken
+}
+
+// queueBatchRecord queues a batch record for every exporter that keeps
+// the ledger.
+func (s *Exporters) queueBatchRecord(b Batch) {
 	for _, d := range s.batches {
 		if !d.queue(d.render(b)) {
 			d.lost()
@@ -65,6 +114,9 @@ type batchDestination struct {
 	render func(Batch) []byte
 	// lost counts a batch record let go.
 	lost func()
+	// certificate, when set, is told each batch certificate record as it
+	// is written, before it is queued.
+	certificate func([]byte)
 }
 
 // lostBatch counts a batch record let go for an exporter in
@@ -75,5 +127,5 @@ func lostBatch(stats sendStats, labels attribute.Set) func() {
 
 // otlpBatchRecord writes a batch record as an OTLP log record.
 func otlpBatchRecord(b Batch) []byte {
-	return appendRecord(nil, BatchEvent, b.At, b.Observed, log.SeverityInfo, trace.SpanContext{}, "", b.Attrs)
+	return appendRecord(nil, b.event(), b.At, b.Observed, log.SeverityInfo, trace.SpanContext{}, "", b.Attrs)
 }

@@ -28,8 +28,12 @@ func verifyPolicySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if len(batches) == 0 {
 			return failf("the folder has no batch record")
 		}
+		kept, err := sut.fileBatchCertificates()
+		if err != nil {
+			return err
+		}
 		for _, b := range batches {
-			certificate, err := vault.ParseCertificate(sprint(b.attrs["hotline.batch.certificate"]))
+			certificate, err := certificateOf(b, kept)
 			if err != nil {
 				return err
 			}
@@ -46,6 +50,16 @@ func verifyPolicySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		signer, _ := authority.PrivateKey.(crypto.Signer)
 		key := newTestKey("Ed25519")
+		lines, err := sut.fileExport.folderLines()
+		if err != nil {
+			return err
+		}
+		batch0, err := sut.batch0Of("calls")
+		if err != nil {
+			return err
+		}
+		// The authorities above stay as the proxy kept them.
+		authorities := keptChain(lines, batch0)[1:]
 		return sut.changeBatchLine(0, func(line map[string]any) {
 			at, _ := time.Parse(time.RFC3339Nano, sprint(line["time"]))
 			// A website's certificate: the same name and hour, for serving
@@ -60,7 +74,7 @@ func verifyPolicySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 				panic(err)
 			}
 			attrs := line["attributes"].(map[string]any)
-			attrs["hotline.batch.certificate"] = base64.StdEncoding.EncodeToString(der)
+			sut.pointToNewCertificate(line, append([]string{base64.StdEncoding.EncodeToString(der)}, authorities...)...)
 			digest := signedDigest(lineAsReceived(line))
 			attrs["hotline.batch.signature"] = key.sign(digest[:])
 		})
