@@ -1,7 +1,7 @@
 // The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
- "commit": "7bb0da0",
+ "commit": "871c3cd",
  "sources": [
   {
    "id": "app.auth",
