@@ -190,6 +190,12 @@ func vendorCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT) {
 			line["attributes"].(map[string]any)["hotline.record.hash"] = lineRecordHash(line)
 		})
 	})
+	// The calls still point to the certificate record by its kept hash.
+	sc.Step(`^the certificate record's tls.server.hash.sha256 is changed, and its hotline.record.hash kept$`, func() error {
+		return ledger.changeFirstLine("hotline.vendor_certificate", func(line map[string]any) {
+			line["attributes"].(map[string]any)["tls.server.hash.sha256"] = strings.Repeat("AB", sha256.Size)
+		})
+	})
 	sc.Step(`^every line of batch 0 is removed$`, func() error {
 		lines, err := ledger.fileExport.folderLines()
 		if err != nil {

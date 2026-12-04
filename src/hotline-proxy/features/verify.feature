@@ -876,6 +876,16 @@ Feature: Checking records with hotline-proxy verify
         | an empty list           |
         | text that is not base64 |
 
+    Scenario: A changed certificate record is blamed alone, not the calls that point to it
+      The calls were not changed, so only the certificate record's own line
+      is a problem (Peter, 2026-12-04, Q2).
+      Given the folder calls from a stopped proxy
+      When the certificate record's tls.server.hash.sha256 is changed, and its hotline.record.hash kept
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code record_hash_mismatch
+      And the problems hold 1 with code vendor_certificate_mismatch
+
     Scenario: A call that points to a certificate record of another fingerprint is a problem
       Given the folder calls from a stopped proxy
       When the call record's tls.server.hash.sha256 is changed, and its hotline.record.hash recomputed

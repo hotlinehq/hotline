@@ -750,13 +750,16 @@ func missingRanges(leaves map[int64][sha256.Size]byte, count int64) (int64, stri
 // older files may have been removed (Peter, 2026-12-02, Q13). A
 // certificate record in a batch whose signature fails is not trusted, so
 // it is not found. Whether the vendor's certificate is trusted or valid is
-// not judged: the proxy did when it connected.
+// not judged: the proxy did when it connected. A certificate record that
+// fails its own check is the one problem: the calls that point to it are
+// not checked against it, as they were not changed (Peter, 2026-12-04, Q2).
 func (v *verifier) checkVendorCertificates(run *verifiedRun) {
 	type call struct {
 		r *lineRecord
 		b *lineBatch
 	}
 	certificates := map[string]*lineRecord{}
+	broken := map[*lineRecord]bool{}
 	var calls []call
 	for _, b := range run.batches {
 		for _, index := range slices.Sorted(maps.Keys(b.records)) {
@@ -766,6 +769,7 @@ func (v *verifier) checkVendorCertificates(run *verifiedRun) {
 				if got, read := keptFingerprint(r.attrs["tls.server.certificate_chain"]); !read || got != r.text("tls.server.hash.sha256") {
 					v.problem(finding{Code: "vendor_certificate_mismatch", SpanID: r.spanID, File: r.file, Line: r.line,
 						Message: "the certificate record with span id " + safe(r.spanID) + " keeps a certificate whose fingerprint is not its tls.server.hash.sha256"}, b)
+					broken[r] = true
 				}
 				if !b.refused {
 					certificates[r.hash] = r
@@ -785,7 +789,7 @@ func (v *verifier) checkVendorCertificates(run *verifiedRun) {
 			run.Notes = append(run.Notes, "vendor_certificate_not_found")
 			v.notes = append(v.notes, finding{Code: "vendor_certificate_not_found", Integration: run.Integration, Instance: run.Instance, SpanID: c.r.spanID, File: c.r.file, Line: c.r.line,
 				Message: "the certificate record " + safe(pointer) + " that the record with span id " + safe(c.r.spanID) + " points to is not in the run, as when older files were removed"})
-		case certificate != nil && certificate.text("tls.server.hash.sha256") != fingerprint:
+		case certificate != nil && !broken[certificate] && certificate.text("tls.server.hash.sha256") != fingerprint:
 			v.problem(finding{Code: "vendor_certificate_mismatch", SpanID: c.r.spanID, File: c.r.file, Line: c.r.line,
 				Message: "the record with span id " + safe(c.r.spanID) + " names the vendor certificate " + safe(fingerprint) + " but points to a certificate record of another"}, c.b)
 		}

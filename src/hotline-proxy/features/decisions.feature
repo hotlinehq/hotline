@@ -83,7 +83,7 @@ Feature: The code still follows the decision log
       And the file .github/workflows/fuzz.yml holds "0 1 * * *"
 
     Scenario: mutation. The nightly run plants bugs in the core files
-      Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.6.0"
+      Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.7.0"
       And the file .github/workflows/fuzz.yml holds ".github/scripts/mutation.sh"
 
     Scenario: code-review. An independent reviewer checks every change to proxy code

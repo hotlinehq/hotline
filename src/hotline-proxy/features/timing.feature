@@ -81,13 +81,20 @@ Feature: Each call's timings are a trace
       Then the call goes to the IPv4 address
       And there is one "tcp connect" span, from the first try until connected
 
-    Scenario: An address that never answers gets only its share of the wait
+    Scenario Outline: An address that never answers gets only its share of the wait
       The wait is shared between the addresses still to try, as Go's own
       dialer does, so one dead address can't use up all of vendorTimeout.
-      Given a vendor whose first address never answers, with a vendorTimeout of 10 seconds
+      A share is at least 2 seconds, as in Go's own dialer, while that much
+      is left.
+      Given a vendor whose first address never answers, with a vendorTimeout of <timeout> seconds
       When a call ends
       Then the call goes to its second address
-      And "tcp connect" lasts about 5 seconds, the first address's share of the wait
+      And "tcp connect" lasts about <share> seconds, the first address's share of the wait
+
+      Examples:
+        | timeout | share | why                    |
+        | 10      | 5     | half the time left     |
+        | 3       | 2     | the least share        |
 
   Rule: A failed step
 
