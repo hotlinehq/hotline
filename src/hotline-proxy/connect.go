@@ -373,7 +373,11 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 // one without a check. Under a post-quantum authority the first candidate is
 // ML-DSA-87; P-384 is always the last (Peter, 2026-12-04). An ML-DSA
 // certificate under a weaker authority would add nothing, as whoever breaks
-// the authority can make another.
+// the authority can make another. An ML-DSA certificate is made only for a
+// hello that offers ML-DSA-87 at all, as Go's autocert looks at the hello
+// before it makes a certificate: most apps do not offer it yet, and making
+// one for them costs about 1.7 ms and 100 KB per host for nothing (Peter,
+// 2026-12-04).
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
 	now := i.clock.Now()
@@ -383,7 +387,7 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 	}
 	postQuantum := i.postQuantum
 	i.mu.Unlock()
-	if postQuantum {
+	if postQuantum && slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
 		cert, err := i.kept(authority, host, now, leafMLDSA87)
 		if err == nil && hello.SupportsCertificate(cert) == nil {
 			return cert, nil
