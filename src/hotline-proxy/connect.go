@@ -398,10 +398,12 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 // make one, and the last is kept.
 func (i *interceptor) kept(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
 	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % kind.slots()}
+	// The slots may hold another authority's certificates by now: a
+	// handshake that began before a reload can have taken them back.
 	i.mu.Lock()
-	kept := i.leaves[slot]
+	kept, current := i.leaves[slot], authority == i.signer
 	i.mu.Unlock()
-	if kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
+	if current && kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
 		return kept.cert, nil
 	}
 	cert, err := sign(authority, host, now, kind)
