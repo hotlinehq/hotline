@@ -53,9 +53,12 @@ type book struct {
 	// batchCertificate is that certificate with the authorities above it,
 	// kept in a record of its own that every batch record points to by its
 	// fingerprint (Peter, 2026-12-04, Q1), and batchCertificateSent says
-	// every exporter took that record. Until then each batch sends it again.
+	// every exporter took that record. Until then each batch sends it again,
+	// at batchCertificateAt, so each copy is the same line. It is nil while
+	// the vault could not make a key, whose batches are let go.
 	batchCertificate     *certificateChain
 	batchCertificateSent bool
+	batchCertificateAt   time.Time
 	logger               *slog.Logger
 	chains               map[string]*chain
 	// closedChains are the chains a reload closed with a last batch. A record of
@@ -375,7 +378,10 @@ func (b *book) close(ch *chain, last bool) {
 	signer := b.vault.Signer(hourlyKeys(signing), now)
 	if signer.Certificate != b.certificate {
 		b.certificate = signer.Certificate
-		b.batchCertificate, b.batchCertificateSent = batchCertificateOf(signer), false
+		b.batchCertificate = nil
+		if signer.Certificate != "" {
+			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = batchCertificateOf(signer), false, now
+		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
@@ -383,12 +389,13 @@ func (b *book) close(ch *chain, last bool) {
 				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
 		}
 	}
-	if !b.batchCertificateSent {
+	if b.batchCertificate != nil && !b.batchCertificateSent {
 		// One record keeps the key's certificate for every chain, sent
 		// ahead of the first batch record it signs (Peter, 2026-12-04, Q2),
 		// and again ahead of the next one while an exporter had no room
-		// for it (from the code review).
-		b.batchCertificateSent = b.exporters.BatchCertificate(now, b.batchCertificate.attrs())
+		// for it (from the code review). Each copy is the same line, so a
+		// file keeps the key before's record too (from the PR review).
+		b.batchCertificateSent = b.exporters.BatchCertificate(b.batchCertificateAt, b.batchCertificate.attrs())
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
@@ -401,7 +408,9 @@ func (b *book) close(ch *chain, last bool) {
 		attribute.String("hotline.batch.root", root),
 		attribute.String("hotline.batch.version", b.version),
 		attribute.String("hotline.batch.config", open.config),
-		semconv.TLSServerHashSha256(b.batchCertificate.fingerprint),
+	}
+	if b.batchCertificate != nil {
+		attrs = append(attrs, semconv.TLSServerHashSha256(b.batchCertificate.fingerprint))
 	}
 	if ch.previous != "" {
 		attrs = append(attrs, attribute.String("hotline.batch.previous", ch.previous))

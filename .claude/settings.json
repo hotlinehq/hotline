@@ -24,7 +24,7 @@
   },
   "permissions": {
     "allow": [
-      "Bash(gh api repos/hotlinehq/hotline/pulls:*)"
+      "Bash(gh api repos/hotlinehq/hotline/pulls -f title=:*)"
     ]
   }
 }
