@@ -210,6 +210,21 @@ Feature: The CONNECT ingress, with interception
     When the proxy starts
     Then the proxy is running
 
+  Scenario Outline: A certificate authority with a weak key gets a warning
+    Apps trust the authority, so whoever breaks its key can pose as any
+    vendor. The NSA advisory of 2026-12-02 put 256-bit elliptic curves in
+    doubt. The proxy still starts, as public issuers do not offer ML-DSA
+    authorities yet (Peter, 2026-12-04).
+    Given an interception certificate authority with an <kind> key
+    When the proxy starts
+    Then the proxy is running
+    And the proxy logged a warning <with> "connect" and "<words>"
+
+    Examples:
+      | kind        | with    | words           |
+      | ECDSA P-256 | with    | ECDSA P-256     |
+      | ECDSA P-384 | with no | could be forged |
+
   Scenario: A certificate authority valid for more than a year gets a warning
     Given an interception certificate authority valid for two years
     When the proxy starts

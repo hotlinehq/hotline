@@ -31,6 +31,10 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		sut.useInterceptionAuthority(newAuthority())
 		return nil
 	})
+	sc.Step(`^an interception certificate authority with an ECDSA (P-256|P-384) key$`, func(curve string) error {
+		sut.useInterceptionAuthority(newAuthorityOnCurve(map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384()}[curve]))
+		return nil
+	})
 	sc.Step(`^an interception certificate authority valid for two years$`, func() error {
 		sut.useInterceptionAuthority(newAuthorityValid(time.Now().Add(-time.Hour), time.Now().Add(2*365*24*time.Hour)))
 		return nil
@@ -569,7 +573,19 @@ func (sut *appSUT) callInTunnel(headers ...string) error {
 
 // newAuthorityValid is a test certificate authority valid between two times.
 func newAuthorityValid(notBefore, notAfter time.Time) *authority {
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return newAuthorityOf(elliptic.P256(), notBefore, notAfter)
+}
+
+// newAuthorityOnCurve is a test certificate authority with a key on curve,
+// valid for a day.
+func newAuthorityOnCurve(curve elliptic.Curve) *authority {
+	return newAuthorityOf(curve, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+}
+
+// newAuthorityOf is a test certificate authority with a key on curve,
+// valid between two times.
+func newAuthorityOf(curve elliptic.Curve, notBefore, notAfter time.Time) *authority {
+	key, _ := ecdsa.GenerateKey(curve, rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
 		Subject:               pkix.Name{CommonName: "hotline interception test certificate authority"},

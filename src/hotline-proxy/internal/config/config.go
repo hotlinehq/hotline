@@ -727,8 +727,28 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 			return out
 		}
 	}
+	l.warnWeakKey("ledger.signing", written.Cert, t)
 	out.Authority = t
 	return out
+}
+
+// warnWeakKey warns when a certificate in an authority's file has a key
+// that could be forged later. Whoever breaks an authority's key can vouch
+// for anything it vouches for, so every certificate in the file counts.
+// It is a warning, not a refusal, as public issuers do not offer ML-DSA
+// authorities yet (Peter, 2026-12-04).
+func (l *loader) warnWeakKey(label, name string, t *TLS) {
+	for _, der := range t.Certificate.Certificate {
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			continue
+		}
+		if strength := vault.StrengthOf(c.PublicKey); strength.Weak {
+			l.warnings = append(l.warnings, fmt.Sprintf("%s: cert %s holds the %s key of %s, which could be forged later, as 256-bit elliptic curves are in doubt and RSA below 3072 bits is short; prefer ML-DSA, or P-384 or RSA 3072 until ML-DSA is offered",
+				label, name, strength.Name, c.Subject.CommonName))
+			return
+		}
+	}
 }
 
 // digest hashes the config, specs and overlays in the order of their

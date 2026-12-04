@@ -211,6 +211,8 @@ func (l *loader) use(label, own, listener string, sign bool, certs map[string]*T
 		l.problem("%s: cert %s is not a certificate authority, so it cannot sign; use it on tls, where it is shown as it is", label, name)
 	case !sign && authority:
 		l.problem("%s: cert %s is a certificate authority; write mode: sign to sign with it", label, name)
+	case sign:
+		l.warnWeakKey(label, name, t)
 	}
 	return t
 }
