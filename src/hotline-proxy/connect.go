@@ -319,18 +319,6 @@ func (k leafKind) slots() uint64 {
 	return leafSlots
 }
 
-// leafKindFor picks the kind of key for an app's hello, under an authority
-// whose whole file is post-quantum or not. ML-DSA needs TLS 1.3, and an
-// ML-DSA certificate under a weaker authority would add nothing, as
-// whoever breaks the authority can make another.
-func leafKindFor(hello *tls.ClientHelloInfo, postQuantumAuthority bool) leafKind {
-	accepts := slices.Contains(hello.SupportedVersions, tls.VersionTLS13) && slices.Contains(hello.SignatureSchemes, tls.MLDSA87)
-	if postQuantumAuthority && accepts {
-		return leafMLDSA87
-	}
-	return leafP384
-}
-
 func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *interceptor {
 	i := &interceptor{
 		authority: newCertHolder(t, logger, "new interception certificate authority in use"),
@@ -379,10 +367,13 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 	}
 }
 
-// leaf is the certificate for host, of the kind the app's hello can take,
-// made on first use. Each kind has slots of its own. A new one is made
-// outside the lock, so other handshakes do not wait for its key; two
-// handshakes that both miss each make one, and the last is kept.
+// leaf is the certificate for host that the app's hello can take, chosen
+// the way Go's own Config.Certificates is: candidates in order of
+// preference, the first that hello.SupportsCertificate accepts, and the last
+// one without a check. Under a post-quantum authority the first candidate is
+// ML-DSA-87; P-384 is always the last (Peter, 2026-12-04). An ML-DSA
+// certificate under a weaker authority would add nothing, as whoever breaks
+// the authority can make another.
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
 	now := i.clock.Now()
@@ -390,8 +381,24 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 	if authority != i.signer {
 		i.use(authority)
 	}
-	kind := leafKindFor(hello, i.postQuantum)
+	postQuantum := i.postQuantum
+	i.mu.Unlock()
+	if postQuantum {
+		cert, err := i.kept(authority, host, now, leafMLDSA87)
+		if err == nil && hello.SupportsCertificate(cert) == nil {
+			return cert, nil
+		}
+	}
+	return i.kept(authority, host, now, leafP384)
+}
+
+// kept is the certificate of a kind for host, made on first use. Each kind
+// has slots of its own. A new one is made outside the lock, so other
+// handshakes do not wait for its key; two handshakes that both miss each
+// make one, and the last is kept.
+func (i *interceptor) kept(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
 	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % kind.slots()}
+	i.mu.Lock()
 	kept := i.leaves[slot]
 	i.mu.Unlock()
 	if kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
