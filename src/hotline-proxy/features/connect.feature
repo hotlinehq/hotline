@@ -38,7 +38,7 @@ Feature: The CONNECT ingress, with interception
     2026-12-02 still accepts, in place of P-256. ML-DSA needs TLS 1.3, and
     is used only under an ML-DSA authority, as an ML-DSA certificate under
     a weaker authority adds nothing (Peter, 2026-12-04).
-    Given an interception certificate authority with an <authority> key
+    Given an interception certificate authority with an <authority>
     And an app that trusts the interception certificate authority
     And the app speaks <versions>
     When the app opens a tunnel to api.stripe.com:443
@@ -46,10 +46,12 @@ Feature: The CONNECT ingress, with interception
     And its key is <leaf>
 
     Examples:
-      | authority   | versions         | leaf        |
-      | ML-DSA-87   | TLS 1.3          | ML-DSA-87   |
-      | ML-DSA-87   | only TLS 1.2     | ECDSA P-384 |
-      | ECDSA P-256 | TLS 1.3          | ECDSA P-384 |
+      | authority                                | versions     | leaf        |
+      | ML-DSA-87 key                            | TLS 1.3      | ML-DSA-87   |
+      | ML-DSA-44 key                            | TLS 1.3      | ML-DSA-87   |
+      | ML-DSA-87 key                            | only TLS 1.2 | ECDSA P-384 |
+      | ECDSA P-256 key                          | TLS 1.3      | ECDSA P-384 |
+      | ML-DSA-87 key, below an ECDSA P-256 root | TLS 1.3      | ECDSA P-384 |
 
   Scenario: The tunnel uses the post-quantum key exchange
     See tls-from-apps.feature: this pins X25519MLKEM768 inside a tunnel too.

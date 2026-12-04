@@ -339,25 +339,35 @@ func signingOf(batches []*lineBatch) (string, []string) {
 	return "", roots
 }
 
-// strengthOf says whether every key of every batch whose signing checked
-// out, from its hourly key up to its root, is post-quantum, and gives the
-// first certificate whose key is weak, or nil. A batch whose signing did
-// not check out is skipped, as signingOf skips it: its own problem says
-// what is wrong. With no such batch at all, nothing is post-quantum.
-func strengthOf(batches []*lineBatch) (bool, *x509.Certificate) {
-	checked, postQuantum := false, true
-	var weak *x509.Certificate
+// runKeys is what the keys of a run's batches are worth: whether every
+// key, from each hourly key up to its root, is post-quantum, and the first
+// certificate whose key is weak, or nil.
+type runKeys struct {
+	postQuantum bool
+	firstWeak   *x509.Certificate
+}
+
+// keysOfRun reads runKeys from the batches whose signing checked out. A
+// batch whose signing did not check out is skipped, as signingOf skips
+// it: its own problem says what is wrong. With no such batch at all,
+// nothing is post-quantum.
+func keysOfRun(batches []*lineBatch) runKeys {
+	keys := runKeys{postQuantum: true}
+	checked := false
 	for _, b := range batches {
-		checked = checked || b.chain != nil
+		if b.chain == nil {
+			continue
+		}
+		checked = true
+		keys.postQuantum = keys.postQuantum && vault.ChainPostQuantum(b.chain)
 		for _, c := range b.chain {
-			strength := vault.StrengthOf(c.PublicKey)
-			postQuantum = postQuantum && strength.PostQuantum
-			if strength.Weak && weak == nil {
-				weak = c
+			if keys.firstWeak == nil && vault.StrengthOf(c.PublicKey).Weak {
+				keys.firstWeak = c
 			}
 		}
 	}
-	return checked && postQuantum, weak
+	keys.postQuantum = keys.postQuantum && checked
+	return keys
 }
 
 // trust reads the root authorities the person gave. Only those are
@@ -1035,18 +1045,18 @@ func (v *verifier) checkChains() {
 		}
 		v.checkVendorCertificates(run)
 		run.BatchSigning, run.RootAuthorities = signingOf(run.batches)
-		postQuantum, weak := strengthOf(run.batches)
+		keys := keysOfRun(run.batches)
 		run.Facts = map[string]bool{
 			factAuthority:   run.BatchSigning == rootAuthority,
 			factCleanStop:   run.CleanStop,
-			factPostQuantum: postQuantum,
+			factPostQuantum: keys.postQuantum,
 		}
-		if !postQuantum {
+		if !keys.postQuantum {
 			run.Notes = append(run.Notes, "key_not_post_quantum")
 			v.notes = append(v.notes, v.about(finding{Code: "key_not_post_quantum",
 				Message: "the run's batches are signed under a key that is not ML-DSA, so a quantum computer could forge them"}, last))
 		}
-		if weak != nil {
+		if weak := keys.firstWeak; weak != nil {
 			run.Notes = append(run.Notes, "batch_key_weak")
 			v.notes = append(v.notes, v.about(finding{Code: "batch_key_weak",
 				Message: fmt.Sprintf("the run's batches are signed under the %s key of %s, which could be forged later: 256-bit elliptic curves are in doubt since 2026-12-02, and RSA below 3072 bits is short",

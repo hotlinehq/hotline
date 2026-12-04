@@ -29,6 +29,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/vault"
 )
 
 // tunnel is what a CONNECT named: the vendor host and port, and the
@@ -259,8 +260,7 @@ const (
 	leafLife  = 24 * time.Hour
 	leafRenew = time.Hour
 	// leafSlots bounds how many P-384 certificates the proxy keeps, and
-	// mldsaLeafSlots how many ML-DSA-87 ones, in a range of their own
-	// after them. An ML-DSA-87 certificate with its key takes about 100 KB
+	// mldsaLeafSlots how many ML-DSA-87 ones, in slots of their own. An ML-DSA-87 certificate with its key takes about 100 KB
 	// of memory, against about 1 KB for P-384, so it gets fewer slots: about
 	// 27 MB when all are full. Each host has one slot of each kind, picked
 	// by a hash of its name; two hosts that share a slot take turns, and a
@@ -279,15 +279,24 @@ type interceptor struct {
 	seed      maphash.Seed
 
 	mu sync.Mutex
-	// signer is the certificate authority the kept certificates were signed with.
-	signer *tls.Certificate
-	leaves map[uint64]leafSlot
+	// signer is the certificate authority the kept certificates were
+	// signed with, and postQuantum says whether every certificate in its
+	// file has an ML-DSA key, worked out once per authority.
+	signer      *tls.Certificate
+	postQuantum bool
+	leaves      map[slotKey]leafSlot
 }
 
-// leafSlot is a kept certificate, the host it is for and its key's kind.
+// slotKey names a slot: the kind of key its certificate has, and its
+// number among the slots of that kind.
+type slotKey struct {
+	kind  leafKind
+	index uint64
+}
+
+// leafSlot is a kept certificate and the host it is for.
 type leafSlot struct {
 	host string
-	kind leafKind
 	cert *tls.Certificate
 }
 
@@ -302,13 +311,21 @@ const (
 	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
-// leafKindFor picks the kind of key for an app's hello under authority.
-// ML-DSA needs TLS 1.3, and an ML-DSA certificate under a weaker authority
-// would add nothing, as whoever breaks the authority can make another.
-func leafKindFor(hello *tls.ClientHelloInfo, authority *tls.Certificate) leafKind {
-	_, mldsaAuthority := authority.Leaf.PublicKey.(*mldsa.PublicKey)
+// slots is how many certificates of a kind the proxy keeps.
+func (k leafKind) slots() uint64 {
+	if k == leafMLDSA87 {
+		return mldsaLeafSlots
+	}
+	return leafSlots
+}
+
+// leafKindFor picks the kind of key for an app's hello, under an authority
+// whose whole file is post-quantum or not. ML-DSA needs TLS 1.3, and an
+// ML-DSA certificate under a weaker authority would add nothing, as
+// whoever breaks the authority can make another.
+func leafKindFor(hello *tls.ClientHelloInfo, postQuantumAuthority bool) leafKind {
 	accepts := slices.Contains(hello.SupportedVersions, tls.VersionTLS13) && slices.Contains(hello.SignatureSchemes, tls.MLDSA87)
-	if mldsaAuthority && accepts {
+	if postQuantumAuthority && accepts {
 		return leafMLDSA87
 	}
 	return leafP384
@@ -320,11 +337,24 @@ func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *intercepto
 		clock:     clock,
 		logger:    logger,
 		seed:      maphash.MakeSeed(),
-		signer:    t.Certificate,
-		leaves:    map[uint64]leafSlot{},
 	}
-	i.checkLife(t.Certificate)
+	i.use(t.Certificate)
 	return i
+}
+
+// use makes authority the one the kept certificates are signed with: it
+// empties every slot and works out whether its file is post-quantum. The
+// caller holds the lock, or is the constructor.
+func (i *interceptor) use(authority *tls.Certificate) {
+	i.checkLife(authority)
+	i.signer, i.leaves = authority, map[slotKey]leafSlot{}
+	var chain []*x509.Certificate
+	for _, der := range authority.Certificate {
+		if c, err := x509.ParseCertificate(der); err == nil {
+			chain = append(chain, c)
+		}
+	}
+	i.postQuantum = len(chain) == len(authority.Certificate) && vault.ChainPostQuantum(chain)
 }
 
 // checkLife warns about a certificate authority valid for more than a year: whoever
@@ -350,19 +380,22 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 }
 
 // leaf is the certificate for host, of the kind the app's hello can take,
-// made on first use. Each kind has its own range of slots. A new one is
-// made outside the lock, so other handshakes do not wait for its key; two
+// made on first use. Each kind has slots of its own. A new one is made
+// outside the lock, so other handshakes do not wait for its key; two
 // handshakes that both miss each make one, and the last is kept.
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
-	kind := leafKindFor(hello, authority)
 	now := i.clock.Now()
-	slot := maphash.String(i.seed, host) % leafSlots
-	if kind == leafMLDSA87 {
-		slot = leafSlots + maphash.String(i.seed, host)%mldsaLeafSlots
+	i.mu.Lock()
+	if authority != i.signer {
+		i.use(authority)
 	}
-	if kept := i.kept(authority, slot, host, kind, now); kept != nil {
-		return kept, nil
+	kind := leafKindFor(hello, i.postQuantum)
+	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % kind.slots()}
+	kept := i.leaves[slot]
+	i.mu.Unlock()
+	if kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
+		return kept.cert, nil
 	}
 	cert, err := sign(authority, host, now, kind)
 	if err != nil {
@@ -371,24 +404,9 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if authority == i.signer {
-		i.leaves[slot] = leafSlot{host: host, kind: kind, cert: cert}
+		i.leaves[slot] = leafSlot{host: host, cert: cert}
 	}
 	return cert, nil
-}
-
-// kept is the certificate in slot when it is for host and kind and still
-// fresh, or nil. A new certificate authority empties every slot first.
-func (i *interceptor) kept(authority *tls.Certificate, slot uint64, host string, kind leafKind, now time.Time) *tls.Certificate {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if authority != i.signer {
-		i.checkLife(authority)
-		i.signer, i.leaves = authority, map[uint64]leafSlot{}
-	}
-	if kept := i.leaves[slot]; kept.host == host && kept.kind == kind && fresh(kept.cert.Leaf, authority.Leaf, now) {
-		return kept.cert
-	}
-	return nil
 }
 
 // fresh says whether a kept certificate is still used at now: until

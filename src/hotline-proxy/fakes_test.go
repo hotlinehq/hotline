@@ -33,6 +33,8 @@ type authority struct {
 	cert *x509.Certificate
 	key  crypto.Signer
 	pool *x509.CertPool
+	// above are the authorities above this one, when its file holds them.
+	above []*x509.Certificate
 }
 
 func newAuthority() *authority {

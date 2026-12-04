@@ -8,6 +8,7 @@ import (
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,6 +33,17 @@ var _ = Describe("A key's strength", func() {
 		Entry("ML-DSA-87 is post-quantum", "mldsa87", "ML-DSA-87", false, true),
 	)
 
+	DescribeTable("a chain is post-quantum only when every key in it is",
+		func(kinds []string, want bool) {
+			sut.forChain(kinds)
+			Expect(sut.ChainPostQuantum()).To(Equal(want))
+		},
+		Entry("one ML-DSA key", []string{"mldsa87"}, true),
+		Entry("ML-DSA below ML-DSA", []string{"mldsa87", "mldsa44"}, true),
+		Entry("ML-DSA below a P-256 root", []string{"mldsa87", "p256"}, false),
+		Entry("an empty chain", []string{}, false),
+	)
+
 	It("counts a key of a kind it does not know as weak", func() {
 		sut.forUnknownKey()
 		Expect(sut.Strength().Weak).To(BeTrue())
@@ -39,8 +51,24 @@ var _ = Describe("A key's strength", func() {
 	})
 })
 
-// strengthSUT is one public key whose strength is asked.
-type strengthSUT struct{ public crypto.PublicKey }
+// strengthSUT is one public key whose strength is asked, or a chain of
+// certificates for keys.
+type strengthSUT struct {
+	public crypto.PublicKey
+	chain  []*x509.Certificate
+}
+
+// forChain is a chain of certificates, one for a new key of each kind.
+func (s *strengthSUT) forChain(kinds []string) {
+	s.chain = nil
+	for _, kind := range kinds {
+		s.forKey(kind)
+		s.chain = append(s.chain, &x509.Certificate{PublicKey: s.public})
+	}
+}
+
+// ChainPostQuantum is what the vault says of the chain.
+func (s *strengthSUT) ChainPostQuantum() bool { return vault.ChainPostQuantum(s.chain) }
 
 // forKey is a new public key of kind.
 func (s *strengthSUT) forKey(kind string) {

@@ -35,8 +35,12 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		sut.useInterceptionAuthority(newAuthority())
 		return nil
 	})
-	sc.Step(`^an interception certificate authority with an (ECDSA P-256|ECDSA P-384|ML-DSA-87) key$`, func(kind string) error {
-		sut.useInterceptionAuthority(newAuthorityOfKind(kind))
+	sc.Step(`^an interception certificate authority with an (ECDSA P-256|ECDSA P-384|ML-DSA-87|ML-DSA-44) key(, below an ECDSA P-256 root)?$`, func(kind, below string) error {
+		authority := newAuthorityOfKind(kind)
+		if below != "" {
+			authority.signedBy(newAuthorityOfKind("ECDSA P-256"))
+		}
+		sut.useInterceptionAuthority(authority)
 		return nil
 	})
 	sc.Step(`^the app offers only the X25519MLKEM768 key exchange in a tunnel$`, func() error {
@@ -620,6 +624,8 @@ func newAuthorityOfKind(kind string) *authority {
 	switch kind {
 	case "ML-DSA-87":
 		key, _ = mldsa.GenerateKey(mldsa.MLDSA87())
+	case "ML-DSA-44":
+		key, _ = mldsa.GenerateKey(mldsa.MLDSA44())
 	case "ECDSA P-384":
 		key, _ = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	default:
@@ -647,8 +653,30 @@ func newAuthorityOf(key crypto.Signer, notBefore, notAfter time.Time) *authority
 	return &authority{cert: cert, key: key, pool: pool}
 }
 
+// signedBy has root sign the authority's certificate, which its file then
+// holds followed by root's.
+func (i *authority) signedBy(root *authority) *authority {
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: i.cert.Subject, NotBefore: i.cert.NotBefore, NotAfter: i.cert.NotAfter,
+		IsCA: true, KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, root.cert, i.key.Public(), root.key)
+	if err != nil {
+		panic(err)
+	}
+	i.cert, _ = x509.ParseCertificate(der)
+	i.pool = x509.NewCertPool()
+	i.pool.AddCert(i.cert)
+	i.above = append([]*x509.Certificate{root.cert}, root.above...)
+	return i
+}
+
 func authorityCertPEM(i *authority) string {
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.cert.Raw}))
+	text := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.cert.Raw}))
+	for _, c := range i.above {
+		text += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+	}
+	return text
 }
 
 func authorityKeyPEM(i *authority) string {

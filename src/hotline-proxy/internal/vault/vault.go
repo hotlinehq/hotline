@@ -303,6 +303,14 @@ func StrengthOf(public any) Strength {
 	return Strength{Name: fmt.Sprintf("%T", public), Weak: true}
 }
 
+// ChainPostQuantum says whether every certificate of chain has a
+// post-quantum key. Whoever breaks any key in it can vouch for what lies
+// below, so one weaker key makes the whole chain so. An empty chain is not
+// post-quantum.
+func ChainPostQuantum(chain []*x509.Certificate) bool {
+	return len(chain) > 0 && !slices.ContainsFunc(chain, func(c *x509.Certificate) bool { return !StrengthOf(c.PublicKey).PostQuantum })
+}
+
 // ParseCertificate reads a certificate as Signer writes it, and checks
 // that it is for a key Verify can check.
 func ParseCertificate(text string) (*x509.Certificate, error) {
