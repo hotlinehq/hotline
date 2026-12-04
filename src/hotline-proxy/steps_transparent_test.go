@@ -499,6 +499,12 @@ func oddHello(kind string) []byte {
 		return record(handshake(1, append(append(append([]byte{}, start...), be16(8)...), 0, 0, 0, 100)))
 	case "a hello with no extensions":
 		return record(handshake(1, start))
+	case "a hello with ECH and no site name":
+		// An outer ECH extension: type 0, HKDF-SHA256 with AES-128-GCM,
+		// config 1, a 32-byte key and a 16-byte payload, none of it real.
+		ech := append([]byte{0, 0, 1, 0, 1, 1}, be16(32)...)
+		ech = append(append(ech, make([]byte, 32)...), be16(16)...)
+		return withExtensions(extension(0xfe0d, append(ech, make([]byte, 16)...)))
 	case "a hello with a site name too short to read":
 		return withExtensions(extension(0, []byte{0, 1}))
 	case "a hello with a site name longer than its extension":
