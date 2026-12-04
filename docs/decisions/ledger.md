@@ -158,6 +158,13 @@ From `post-quantum/requirements.md` in the project files, Q1. Why: the NSA advis
 59. The proxy's hourly key is ML-DSA-87 unless `ledger.signing.hourlyKeyType` says otherwise, in place of Ed25519 (changes decision 30's default). ML-DSA-87 is the highest level, chosen over ML-DSA-65. `ed25519` stays a choice, and the proxy and `validate` warn when it is chosen. Folders signed with Ed25519 still verify. The format word stays `hotline.batch.v1`, since the signature already names its algorithm.
 - Revisit if the extra 2 KB per batch record over ML-DSA-65 matters for a large customer and lattice attacks have not improved.
 
+## Verify says whether a run is post-quantum (Peter, 2026-12-04)
+
+From `post-quantum/requirements.md` in the project files, Q2.
+
+60. Verify names a new fact, `post-quantum`: it holds when every key of every batch of a run, from the hourly key up to the root its authorities lead to, is ML-DSA. A forged authority can vouch for a forged hourly key, so the whole chain counts. A run where it does not hold gets the note `key_not_post_quantum`, the code `--require post-quantum` turns into a problem. Any run with an Ed25519, P-256 or RSA key below 3072 bits in that chain also gets the note `batch_key_weak`, naming the key and its certificate. Old folders still pass unless the fact is required. Chosen over saying nothing and over refusing weak keys, which would fail old folders. `vault.StrengthOf` says what a key is worth, in one place.
+- Revisit if public issuers offer ML-DSA roots (Let's Encrypt aims for early February 2027) and customers want weak keys refused by default.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

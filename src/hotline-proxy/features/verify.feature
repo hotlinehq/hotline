@@ -734,6 +734,7 @@ Feature: Checking records with hotline-proxy verify
         | the folder calls from a stopped proxy, with 3 calls                        | authority   | key_self_certified |
         | the folder calls from a proxy that was killed                              | clean-stop  | no_last_batch      |
         | the folder calls from a stopped proxy, with a record naming no batch record | all-batched | records_unbatched  |
+        | the folder calls from a stopped proxy whose hourly key is Ed25519           | post-quantum | key_not_post_quantum |
 
     Scenario Outline: Without --require the same folder exits with 0 and names what does not hold
       Given <situation>
@@ -749,10 +750,10 @@ Feature: Checking records with hotline-proxy verify
         | the folder calls from a stopped proxy, with a record naming no batch record | all-batched |
 
     Scenario: Every required fact holds
-      Given an Ed25519 certificate authority named batches in certs
+      Given an ML-DSA-65 certificate authority named batches in certs
       And the config signs the hourly keys with the cert batches
       And the folder calls from a stopped proxy
-      When I run hotline-proxy verify calls --root-authority root.pem --require authority,clean-stop,all-batched
+      When I run hotline-proxy verify calls --root-authority root.pem --require authority,clean-stop,post-quantum,all-batched
       Then it exits with 0
       And it prints that everything checks out
 
@@ -772,7 +773,7 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --require <names> --format json
       Then it exits with 2
       And the problems hold one with code fact_unknown
-      And it prints that <name> is not a fact verify knows: authority, clean-stop, all-batched
+      And it prints that <name> is not a fact verify knows: authority, clean-stop, post-quantum, all-batched
 
       Examples:
         | names         | name        |
@@ -783,8 +784,59 @@ Feature: Checking records with hotline-proxy verify
     Scenario: The report holds each run's facts
       Given the folder calls from a stopped proxy
       When I run hotline-proxy verify calls --format json
-      Then each run holds authority false and clean-stop true, and no fact no-drops
+      Then each run holds authority false, clean-stop true and post-quantum true, and no fact no-drops
       And the summary holds all-batched true
+
+  Rule: Verify says whether a run's signatures are post-quantum, and notes weak keys
+
+    The NSA advisory of 2026-12-02 is read as putting 256-bit elliptic
+    curves in doubt. A forged authority can vouch for a forged hourly key,
+    so every certificate from the hourly key up to the root counts. The fact
+    post-quantum holds when all of them are ML-DSA (a signature built to
+    stay safe against a quantum computer). The note batch_key_weak names a
+    run with an Ed25519, P-256 or RSA key below 3072 bits anywhere in that
+    chain. Old folders still pass unless --require post-quantum is given
+    (Peter, 2026-12-04).
+
+    Scenario Outline: The proxy's own hourly keys
+      Given the config sets ledger signing hourlyKeyType <type>
+      And the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --format json
+      Then it exits with 0
+      And each run holds post-quantum <post-quantum>
+      And the report <weak> the note batch_key_weak
+
+      Examples:
+        | type      | post-quantum | weak    |
+        | ml-dsa-87 | true         | has no  |
+        | ml-dsa-44 | true         | has no  |
+        | ed25519   | false        | has     |
+
+    Scenario Outline: Under an authority, every certificate up to the root counts
+      Given <authority>
+      And the config signs the hourly keys with the cert batches
+      And the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --root-authority root.pem --format json
+      Then it exits with 0
+      And each run holds post-quantum <post-quantum>
+      And the report <weak> the note batch_key_weak
+
+      Examples:
+        | authority                                                                          | post-quantum | weak   |
+        | an ML-DSA-65 certificate authority named batches in certs                          | true         | has no |
+        | an ML-DSA-65 certificate authority named batches in certs, below a root authority  | false        | has    |
+        | an ECDSA P-384 certificate authority named batches in certs                        | false        | has no |
+        | an RSA 3072 certificate authority named batches in certs                           | false        | has no |
+        | an ECDSA P-256 certificate authority named batches in certs                        | false        | has    |
+        | an RSA 2048 certificate authority named batches in certs                           | false        | has    |
+        | an Ed25519 certificate authority named batches in certs                            | false        | has    |
+
+    Scenario: The note names the weak key and where it is
+      Given an ECDSA P-256 certificate authority named batches in certs
+      And the config signs the hourly keys with the cert batches
+      And the folder calls from a stopped proxy
+      When I run hotline-proxy verify calls --root-authority root.pem --format json
+      Then the notes hold one with code batch_key_weak naming "ECDSA P-256" and "hotline test batch authority"
 
   Rule: Records with no batch record are never proof
 

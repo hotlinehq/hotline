@@ -46,6 +46,12 @@ func newTestKey(kind string) testKey {
 	case "ECDSA P-256", "ecdsa-sha256":
 		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		return testKey{key, "ecdsa-sha256", crypto.SHA256}
+	case "ECDSA P-384":
+		key, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		return testKey{key, "ecdsa-sha256", crypto.SHA256}
+	case "RSA 3072":
+		key, _ := rsa.GenerateKey(rand.Reader, 3072)
+		return testKey{key, "rsa-pss-sha256", &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: crypto.SHA256}}
 	case "RSA 2048", "rsa-pss-sha256":
 		key, _ := rsa.GenerateKey(rand.Reader, 2048)
 		return testKey{key, "rsa-pss-sha256", &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: crypto.SHA256}}
@@ -237,7 +243,7 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		}
 		return nil
 	})
-	sc.Step(`^an? (Ed25519|ECDSA P-256|RSA 2048|ML-DSA-65) certificate authority named batches in certs(, below a root authority)?$`, func(kind, below string) error {
+	sc.Step(`^an? (Ed25519|ECDSA P-256|ECDSA P-384|RSA 2048|RSA 3072|ML-DSA-65) certificate authority named batches in certs(, below a root authority)?$`, func(kind, below string) error {
 		var root *signingAuthority
 		if below != "" {
 			root = newSigningAuthority("Ed25519", "hotline test root authority", nil, time.Now().Add(48*time.Hour), true)

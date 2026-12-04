@@ -107,26 +107,50 @@ func verifyFactsSteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verifi
 	sc.Step(`^it prints that everything checks out$`, func() error {
 		return result.prints("everything checks out")
 	})
-	sc.Step(`^it prints that (\S+) is not a fact verify knows: authority, clean-stop, all-batched$`, func(name string) error {
-		return result.prints(name + " is not a fact verify knows: authority, clean-stop, all-batched")
+	sc.Step(`^it prints that (\S+) is not a fact verify knows: authority, clean-stop, post-quantum, all-batched$`, func(name string) error {
+		return result.prints(name + " is not a fact verify knows: authority, clean-stop, post-quantum, all-batched")
 	})
-	sc.Step(`^each run holds authority (true|false) and clean-stop (true|false), and no fact no-drops$`, func(authority, cleanStop string) error {
-		report, err := result.json()
-		if err != nil {
+	sc.Step(`^each run holds authority (true|false), clean-stop (true|false) and post-quantum (true|false), and no fact no-drops$`, func(authority, cleanStop, postQuantum string) error {
+		return result.runFacts(func(facts map[string]any) error {
+			got := fmt.Sprint(facts["authority"], " ", facts["clean-stop"], " ", facts["post-quantum"])
+			if want := authority + " " + cleanStop + " " + postQuantum; got != want || len(facts) != 3 {
+				return failf("a run's facts are %v, want authority, clean-stop and post-quantum %s", facts, want)
+			}
+			return nil
+		})
+	})
+	sc.Step(`^each run holds post-quantum (true|false)$`, func(want string) error {
+		return result.runFacts(func(facts map[string]any) error {
+			if fmt.Sprint(facts["post-quantum"]) != want {
+				return failf("a run's facts are %v, want post-quantum %s", facts, want)
+			}
+			return nil
+		})
+	})
+	sc.Step(`^the folder calls from a stopped proxy whose hourly key is Ed25519$`, func() error {
+		sut.signing += "    hourlyKeyType: ed25519\n"
+		if err := sut.ordersTimes(1); err != nil {
 			return err
 		}
-		runs, _ := report["runs"].([]any)
-		if len(runs) == 0 {
-			return failf("the report has no run: %s", result.out)
-		}
-		for _, run := range runs {
-			facts, _ := run.(map[string]any)["facts"].(map[string]any)
-			got := fmt.Sprint(facts["authority"], " ", facts["clean-stop"])
-			if want := authority + " " + cleanStop; got != want || len(facts) != 2 {
-				return failf("a run's facts are %v, want authority and clean-stop %s", facts, want)
-			}
+		sut.proxy.settle()
+		return nil
+	})
+	sc.Step(`^the report (has|has no) the note (\S+)$`, func(has, code string) error {
+		found, err := result.note(code, nil)
+		switch {
+		case err != nil:
+			return err
+		case found != (has == "has"):
+			return failf("the report %s the note %s: %s", has, code, result.out)
 		}
 		return nil
+	})
+	sc.Step(`^the notes hold one with code (\S+) naming "([^"]*)" and "([^"]*)"$`, func(code, first, second string) error {
+		found, err := result.note(code, []string{first, second})
+		if err == nil && !found {
+			err = failf("no note with code %s naming %q and %q: %s", code, first, second, result.out)
+		}
+		return err
 	})
 	sc.Step(`^the summary holds all-batched (true|false)$`, func(want string) error {
 		report, err := result.json()
