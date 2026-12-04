@@ -258,10 +258,15 @@ func (c *bufferedConn) CloseWrite() error {
 const (
 	leafLife  = 24 * time.Hour
 	leafRenew = time.Hour
-	// leafSlots bounds how many certificates the proxy keeps. Each host
-	// has one slot, picked by a hash of its name; two hosts that share a
-	// slot take turns, and a certificate pushed out is made again.
-	leafSlots = 4096
+	// leafSlots bounds how many P-384 certificates the proxy keeps, and
+	// mldsaLeafSlots how many ML-DSA-87 ones, in a range of their own
+	// after them. An ML-DSA-87 certificate with its key takes about 100 KB
+	// of memory, against about 1 KB for P-384, so it gets fewer slots: about
+	// 27 MB when all are full. Each host has one slot of each kind, picked
+	// by a hash of its name; two hosts that share a slot take turns, and a
+	// certificate pushed out is made again.
+	leafSlots      = 4096
+	mldsaLeafSlots = 256
 )
 
 // interceptor makes the certificates the proxy shows apps inside tunnels:
@@ -293,8 +298,8 @@ type leafSlot struct {
 type leafKind string
 
 const (
-	leafP384    leafKind = "p-384 "
-	leafMLDSA87 leafKind = "ml-dsa-87 "
+	leafP384    leafKind = "p-384"
+	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
 // leafKindFor picks the kind of key for an app's hello under authority.
@@ -345,26 +350,45 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 }
 
 // leaf is the certificate for host, of the kind the app's hello can take,
-// made on first use. Each kind has its own slot.
+// made on first use. Each kind has its own range of slots. A new one is
+// made outside the lock, so other handshakes do not wait for its key; two
+// handshakes that both miss each make one, and the last is kept.
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
 	kind := leafKindFor(hello, authority)
 	now := i.clock.Now()
+	slot := maphash.String(i.seed, host) % leafSlots
+	if kind == leafMLDSA87 {
+		slot = leafSlots + maphash.String(i.seed, host)%mldsaLeafSlots
+	}
+	if kept := i.kept(authority, slot, host, kind, now); kept != nil {
+		return kept, nil
+	}
+	cert, err := sign(authority, host, now, kind)
+	if err != nil {
+		return cert, err
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if authority == i.signer {
+		i.leaves[slot] = leafSlot{host: host, kind: kind, cert: cert}
+	}
+	return cert, nil
+}
+
+// kept is the certificate in slot when it is for host and kind and still
+// fresh, or nil. A new certificate authority empties every slot first.
+func (i *interceptor) kept(authority *tls.Certificate, slot uint64, host string, kind leafKind, now time.Time) *tls.Certificate {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if authority != i.signer {
 		i.checkLife(authority)
 		i.signer, i.leaves = authority, map[uint64]leafSlot{}
 	}
-	slot := maphash.String(i.seed, string(kind)+host) % leafSlots
 	if kept := i.leaves[slot]; kept.host == host && kept.kind == kind && fresh(kept.cert.Leaf, authority.Leaf, now) {
-		return kept.cert, nil
+		return kept.cert
 	}
-	cert, err := sign(authority, host, now, kind)
-	if err == nil {
-		i.leaves[slot] = leafSlot{host: host, kind: kind, cert: cert}
-	}
-	return cert, err
+	return nil
 }
 
 // fresh says whether a kept certificate is still used at now: until
