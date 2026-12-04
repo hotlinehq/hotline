@@ -218,12 +218,12 @@ Feature: The CONNECT ingress, with interception
     Given an interception certificate authority with an <kind> key
     When the proxy starts
     Then the proxy is running
-    And the proxy logged a warning <with> "connect" and "<words>"
+    And the proxy logged a warning <with> "connect", "<kind>" and "could be forged"
 
     Examples:
-      | kind        | with    | words           |
-      | ECDSA P-256 | with    | ECDSA P-256     |
-      | ECDSA P-384 | with no | could be forged |
+      | kind        | with    |
+      | ECDSA P-256 | with    |
+      | ECDSA P-384 | with no |
 
   Scenario: A certificate authority valid for more than a year gets a warning
     Given an interception certificate authority valid for two years

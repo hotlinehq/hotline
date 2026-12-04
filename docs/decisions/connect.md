@@ -22,7 +22,7 @@ Found while building: Go's client offers HTTP/2 to an `https` proxy address and 
 
 From `post-quantum/requirements.md` in the project files, Q3. The NSA advisory of 2026-12-02 is read as putting 256-bit elliptic curves in doubt, and whoever breaks the interception authority's key can pose as any vendor to the apps that trust it.
 
-- The proxy, `validate` and each reload warn when a certificate in the file of an authority that signs (the `connect`, transparent, capture or `tls` sign parts) has an Ed25519, P-256 or RSA key below 3072 bits. It still starts: public issuers do not offer ML-DSA authorities yet. `vault.StrengthOf` decides what is weak, the same rule verify's `batch_key_weak` uses. Chosen over accepting quietly and over refusing, which would stop existing configs.
+- The proxy, `validate` and each reload warn when a certificate in the file of an authority that signs (every part that signs: `connect`, transparent, capture, and `tls` or `admin` in mode sign) has an Ed25519, P-256 or RSA key below 3072 bits. It still starts: public issuers do not offer ML-DSA authorities yet. `vault.StrengthOf` decides what is weak, the same rule verify's `batch_key_weak` uses. Chosen over accepting quietly and over refusing, which would stop existing configs. A cert used by several parts gets one line per part.
 - Revisit if a customer wants a strict mode: then a setting turns the warning into a refusal.
 
 ## Tripwires (2026-11-25)

@@ -1,10 +1,10 @@
 package proxy_test
 
 import (
-	"slices"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cucumber/godog"
