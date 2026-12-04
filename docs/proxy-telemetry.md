@@ -37,6 +37,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | `hotline.spec_check.queue.memory.usage` | up and down count | `By` | none | memory the bodies of spec checks waiting for a worker hold now; at most `specChecks.queueMemory` | `hotline_spec_check_queue_memory_usage_bytes` |
 | `hotline.spec_check.queue.size` | up and down count | `{check}` | none | spec checks waiting for a worker now | `hotline_spec_check_queue_size` |
 | `hotline.spec_check.dropped` | count | `{check}` | none | spec checks skipped because the line was full; their records say `hotline.schema.skipped=overloaded` | `hotline_spec_check_dropped_total` |
+| `hotline.panics.caught` | count | `{panic}` | `hotline.panic.place` (`check`, `record`, `websocket`, `transparent`, `probe`) | panics the proxy caught in work on what an app or a vendor sent; only that work failed, and the proxy went on. A failed check's record says `hotline.schema.skipped=check_failed`. Any panic is a bug: the log has its stack (2026-12-04) | `hotline_panics_caught_total` |
 | `go.memory.used`, `go.memory.limit`, `go.memory.gc.goal`, `go.goroutine.count` | gauges | `By`, `{goroutine}` | as the standard says | the Go runtime's memory and goroutines; the limit only when `GOMEMLIMIT` is set | `go_memory_used_bytes` and so on |
 | `go.memory.allocated` | count | `By` | as the standard says | memory the program handed out since it started, counting memory freed again; the load test divides its growth by the calls made | `go_memory_allocated_bytes_total` |
 

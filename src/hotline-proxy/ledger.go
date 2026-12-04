@@ -275,8 +275,11 @@ func (b *book) add(ctx context.Context, open *openBatch, f finished, traceHash s
 	hash := ledger.Text(sum)
 	attrs = append(attrs, attribute.String("hotline.record.hash", hash))
 	call.Attrs = attrs
-	b.exporters.Call(ctx, call)
+	// The leaf joins its batch before the record goes out, so a record
+	// an exporter already took is always in its batch, even when a later
+	// exporter panics (security decision 1).
 	open.leaves = append(open.leaves, sum)
+	b.exporters.Call(ctx, call)
 	return hash
 }
 

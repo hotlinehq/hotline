@@ -321,6 +321,7 @@ func serve(logger *slog.Logger, o proxy.Options, stop stopping, signals, reloads
 	defer cancel()
 	ctx, cutShort := context.WithCancelCause(ctx)
 	defer cutShort(nil)
+	// uncaught: it only waits for a second signal.
 	go func() {
 		select {
 		case <-signals:

@@ -128,6 +128,7 @@ func (h *handler) serveTransparent(l net.Listener, where OriginalDestination, li
 			return
 		}
 		h.calls.Add(1)
+		// uncaught: intercepted runs the work on the connection through the catcher.
 		go func() {
 			defer h.calls.Done()
 			h.intercepted(conn, where, li)
@@ -181,15 +182,19 @@ func (h *handler) intercepted(conn net.Conn, where OriginalDestination, li *list
 			}
 		}
 	}
-	if c.TCP {
-		// With protocol tcp nothing is read: the bytes go to the address
-		// the program called, untouched (Peter, 2026-11-13).
-		h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, src.fallback, "tcp")
-		return
-	}
-	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
-	reader := bufio.NewReaderSize(conn, maxHello)
-	h.serveSource(conn, reader, src, start)
+	// No server catches a panic on this connection, so the catcher does: it
+	// closes this connection alone (F201, Peter, 2026-12-04).
+	h.catcher.RunConn("transparent", []any{"ingress", src.ingress, "integration", src.id}, conn, func() {
+		if c.TCP {
+			// With protocol tcp nothing is read: the bytes go to the
+			// address the program called, untouched (Peter, 2026-11-13).
+			h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, src.fallback, "tcp")
+			return
+		}
+		_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+		reader := bufio.NewReaderSize(conn, maxHello)
+		h.serveSource(conn, reader, src, start)
+	})
 }
 
 // serveSource handles one connection to the transparent listener, whose first bytes wait in
@@ -276,6 +281,7 @@ func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, r
 	stop := h.cutOpenConnections.AfterFire(func() { _ = app.Close(); _ = vendor.Close() })
 	defer stop()
 	done := make(chan struct{})
+	// uncaught: it copies bytes and reads nothing of them.
 	go func() {
 		defer close(done)
 		_, _ = io.Copy(vendor, app)

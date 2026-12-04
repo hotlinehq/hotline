@@ -47,6 +47,17 @@ Feature: AWS SQS through the proxy
       Then the record has no response results
       And the record keeps the response headers x-amzn-requestid and x-amzn-query-error
 
+    Scenario: A property name the check uses for its own bookkeeping is read as a plain name
+      The check marks "carry on inside a string that holds JSON" with a name
+      that starts with the zero character. An app can send a property with
+      that name too. The check reads it as the plain name it is and reports
+      what is wrong inside it, where it once read past the end of a list and
+      stopped the proxy (Peter, 2026-12-04).
+
+      Given SQS answers 200 with the json body {}
+      When the app sends SendMessage with the json body {"QueueUrl":"https://sqs.eu-west-1.amazonaws.com/192325781350/orders","MessageBody":"hello","MessageAttributes":{"\u0000json":{"DataType":"String","StringListValues":[1,2]},"StringListValues":[]}}
+      Then the record has 3 request results
+
   Rule: Signed calls stay valid
 
     AWS signs the method, the path, Host, a hash of the body and the headers

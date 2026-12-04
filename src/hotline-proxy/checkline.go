@@ -3,6 +3,7 @@ package proxy
 import (
 	"sync"
 
+	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
 )
 
@@ -17,6 +18,8 @@ type checkLine struct {
 	clock Clock
 	// dropped counts each check skipped as overloaded.
 	dropped func()
+	// catcher runs each check, so a check that panics fails alone.
+	catcher panics.Catcher
 
 	mu      sync.Mutex
 	ready   *sync.Cond
@@ -39,19 +42,23 @@ type checkJob struct {
 	// run checks the side, and gives what it found and the route it
 	// used.
 	run func() (spec.Checked, spec.Route)
-	// release gives the body's buffer back when the check is dropped; nil
+	// release gives the body's buffer back once the check ends or is dropped; nil
 	// for a WebSocket message, whose copy is the check's own.
 	release func()
 	// bytes is the memory the body holds while the check waits.
 	bytes int64
 	// late marks a check that joins the line once another check ends.
 	late bool
+	// about names the call for the log, when the check panics.
+	about []any
 }
 
-func newCheckLine(workers int, limit int64, clock Clock, dropped func()) *checkLine {
-	l := &checkLine{clock: clock, dropped: dropped, limit: limit, idle: workers}
+func newCheckLine(workers int, limit int64, clock Clock, dropped func(), c panics.Catcher) *checkLine {
+	l := &checkLine{clock: clock, dropped: dropped, catcher: c, limit: limit, idle: workers}
 	l.ready = sync.NewCond(&l.mu)
 	for range workers {
+		// uncaught: the worker's loop reads no call data; each check it
+		// runs goes through the catcher in work.
 		go l.work()
 	}
 	return l
@@ -194,7 +201,18 @@ func (l *checkLine) work() {
 		l.idle--
 		l.mu.Unlock()
 		job.check.waited = l.clock.Now()
-		job.check.found, job.check.route = job.run()
+		// A check that panics leaves this: its call is recorded as usual,
+		// the check skipped. A check never fails its call (F201, Peter,
+		// 2026-12-04).
+		job.check.found = spec.Checked{Skipped: "check_failed"}
+		l.catcher.Run("check", job.about, func() {
+			job.check.found, job.check.route = job.run()
+		})
+		// The body's copy goes back for reuse once its check ended, well
+		// or not.
+		if job.release != nil {
+			job.release()
+		}
 		job.check.end = l.clock.Now()
 		close(job.check.done)
 		l.mu.Lock()

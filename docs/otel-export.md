@@ -153,7 +153,7 @@ The proxy checks each full-record call against the vendor's spec, after the resp
 | `hotline.schema.response.errors` | list of maps | Problems with the response, at most 20. |
 | `hotline.schema.request.errors_total` | whole number | How many request problems there were, only when more than 20. |
 | `hotline.schema.response.errors_total` | whole number | The same for the response. |
-| `hotline.schema.skipped` | text | Why part of the check did not run: `no_spec_route`, `body_too_large` (also a multipart text part not kept, as the text parts together were over 2 MiB), `unsupported_content_type` or `streaming` (a streamed response whose spec gives no `itemSchema`). |
+| `hotline.schema.skipped` | text | Why part of the check did not run: `no_spec_route`, `body_too_large` (also a multipart text part not kept, as the text parts together were over 2 MiB), `unsupported_content_type`, `streaming` (a streamed response whose spec gives no `itemSchema`), `overloaded` (the line of checks was full) or `check_failed` (the check itself failed on a bug, and the proxy logged it; since 2026-12-04). |
 
 Each problem is a map with these keys. It never holds a value from the call.
 
@@ -238,7 +238,7 @@ Each message of a session whose route lists its messages gets one log record, se
 | `messaging.message.conversation_id` | text | The message's correlation id, from its `correlationId`, when it has one and the value is text or a number (a number is written as its text). A request and its replies share it, so the store groups them by it (Q3, Q4). |
 | `hotline.websocket.message.size` | number | The message's bytes as sent, all its frames' payloads together, without the frame headers. |
 | `hotline.websocket.message.unpacked_size` | number | For a compressed message, its size once unpacked. |
-| `hotline.schema.*` | | The spec check, as for a call's body: from the app under `request`, from the vendor under `response`. `hotline.schema.skipped` is `body_too_large` over 2 MiB after unpacking, `overloaded` when its check, or its reading, gave way, `unsupported_content_type` for a side that is not JSON. None for an `unknown` message, or when the api's `checks` leave out `messages`. |
+| `hotline.schema.*` | | The spec check, as for a call's body: from the app under `request`, from the vendor under `response`. `hotline.schema.skipped` is `body_too_large` over 2 MiB after unpacking, `overloaded` when its check, or its reading, gave way, `check_failed` when its check, or its reading, failed on a bug, `unsupported_content_type` for a side that is not JSON. None for an `unknown` message, or when the api's `checks` leave out `messages`. |
 | `hotline.recorded.<name>` | | A field marked `x-hotline-record`, copied as sent, such as Kraken's order id, `hotline.recorded.kraken.order.id`; never added up. |
 
 ### Streamed responses
@@ -278,7 +278,7 @@ Each stream item of a streamed response (an event, a JSON line or a JSON sequenc
 | `hotline.integration.id`, `hotline.ingress` | text | As in the stream record. |
 | `hotline.stream.item.index` | number | 1, 2, 3 in the order the stream items ended. |
 | `hotline.stream.item.size` | number | The stream item's bytes as sent: an event with its blank line, a line with its line end, a record with its separator. |
-| `hotline.schema.*` | | The check, under `response`. `hotline.schema.skipped` is `body_too_large` for a stream item over 2 MiB, and `overloaded` when the spec check line was full. None when the api's `checks` leave out `responseBody`. |
+| `hotline.schema.*` | | The check, under `response`. `hotline.schema.skipped` is `body_too_large` for a stream item over 2 MiB, `overloaded` when the spec check line was full, and `check_failed` when the check failed on a bug. None when the api's `checks` leave out `responseBody`. |
 | `hotline.recorded.<name>` | | A field marked `x-hotline-record`, copied as sent, such as Anthropic's event name, `hotline.recorded.anthropic.stream.event`. |
 
 ### Probes

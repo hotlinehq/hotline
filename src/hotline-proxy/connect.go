@@ -157,10 +157,12 @@ func stream(w http.ResponseWriter, r *http.Request) (net.Conn, <-chan struct{}) 
 	in, fromApp := net.Pipe()
 	toApp, out := net.Pipe()
 	done := make(chan struct{})
+	// uncaught: it copies bytes and reads nothing of them.
 	go func() {
 		_, _ = io.Copy(fromApp, r.Body)
 		_ = fromApp.Close()
 	}()
+	// uncaught: it copies bytes and reads nothing of them.
 	go func() {
 		defer close(done)
 		_, _ = io.Copy(flushWriter{w: w, rc: rc}, toApp)

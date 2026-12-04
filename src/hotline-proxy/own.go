@@ -26,6 +26,7 @@ type own struct {
 	duration metric.Float64Histogram
 	appTLS   metric.Int64Counter
 	dropped  metric.Int64Counter
+	caught   metric.Int64Counter
 	// reloadFailed is 1 while the last reload failed, restart 1 while a
 	// change waits for a restart.
 	reloadFailed atomic.Int64
@@ -52,6 +53,10 @@ func newOwn(meter metric.Meter) *own {
 		metric.WithDescription("Spec checks skipped because the line of checks waiting for a worker was full: "+
 			"the oldest waiting checks give way, and their call's record says hotline.schema.skipped=overloaded. "+
 			"A growing number means the proxy needs more processor time or a larger specChecks.queueMemory."))
+	o.caught, _ = meter.Int64Counter("hotline.panics.caught", metric.WithUnit("{panic}"),
+		metric.WithDescription("Panics the proxy caught in work on what an app or a vendor sent, by hotline.panic.place: "+
+			"check, record, websocket, transparent or probe. Only that work failed, and the proxy went on; "+
+			"a failed check's record says hotline.schema.skipped=check_failed. Any panic is a bug: the log has its stack."))
 	return o
 }
 

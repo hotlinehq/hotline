@@ -200,13 +200,18 @@ func valueAt(instance any, location []string) any {
 // walk follows a location into the instance, reading on inside a string
 // that holds JSON, and gives the value it ends at. step hears each token
 // it follows, and whether it is a place in a list.
+//
+// insideJSON means "inside JSON text" only on a string: on an object it
+// is an ordinary property name, since an app can send a property with that
+// very name. Taken as the marker there, it made walk skip a level and read
+// past the end of a shorter list (F201, Peter, 2026-12-04). A property
+// name only ever follows an object, so on a string the token is always the
+// marker, and every index the location gives is in its list.
 func walk(instance any, location []string, step func(token string, inList bool)) any {
 	for _, token := range location {
-		if token == insideJSON {
+		if text, ok := instance.(string); ok && token == insideJSON {
 			// The value is JSON text; the place carries on inside it.
-			if text, ok := instance.(string); ok {
-				instance, _ = jsonschema.UnmarshalJSON(strings.NewReader(text))
-			}
+			instance, _ = jsonschema.UnmarshalJSON(strings.NewReader(text))
 			continue
 		}
 		if list, ok := instance.([]any); ok {

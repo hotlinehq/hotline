@@ -85,6 +85,8 @@ type sessionSide struct {
 func newSessionSide(r *messageReader, fromApp bool, unpack *inflater) *sessionSide {
 	w := &sessionSide{r: r, fromApp: fromApp, unpack: unpack, done: make(chan struct{})}
 	w.more = sync.NewCond(&w.mu)
+	// uncaught: read runs the reading of the frames through the catcher, and its own
+	// ending only hands on what was seen.
 	go w.read()
 	return w
 }
@@ -160,11 +162,16 @@ func (w *sessionSide) Read(p []byte) (int, error) {
 func (w *sessionSide) read() {
 	defer close(w.done)
 	fr := &frameReader{in: w, control: w.control}
-	err := w.messages(fr)
-	reason := ""
-	if errors.Is(err, errLost) {
-		reason = "overloaded"
-	}
+	// When reading panics, the messages from there on are recorded
+	// unchecked, with this reason.
+	reason := "check_failed"
+	w.r.c.h.catcher.Run("websocket", w.r.c.about(), func() {
+		err := w.messages(fr)
+		reason = ""
+		if errors.Is(err, errLost) {
+			reason = "overloaded"
+		}
+	})
 	w.mu.Lock()
 	// Bytes still coming are not kept: nothing reads them.
 	w.lost = true
@@ -219,12 +226,15 @@ func (w *sessionSide) messages(fr *frameReader) error {
 			return err
 		}
 		// The frame scanner saw this message end before its bytes were copied, so
-		// it is first among those seen.
+		// it is first among those seen. It stays there until it is handed
+		// on, so a message whose handing on panics is recorded as unread.
 		w.mu.Lock()
 		seen := w.seen[0]
-		w.seen = w.seen[1:]
 		w.mu.Unlock()
 		w.r.message(w, seen, message{data: kept.data, size: body.size, unpacked: kept.size, packed: f.rsv1})
+		w.mu.Lock()
+		w.seen = w.seen[1:]
+		w.mu.Unlock()
 	}
 }
 

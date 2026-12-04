@@ -22,6 +22,7 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/panics"
 )
 
 // Resolver looks up the addresses of a vendor host. *net.Resolver is one.
@@ -180,18 +181,19 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		exporters:          exporters,
 		own:                newOwn(telemetry.Meter()),
 	}
+	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.caught}
 	h.forward.Buffers = &h.buffers
 	h.cfg.Store(cfg)
 	h.book = newBook(o.Clock, exporters, cfg, o.Version, h.cfg.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.book)
+	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.book, h.catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	h.checks = newCheckLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.checkDropped)
+	h.checks = newCheckLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.checkDropped, h.catcher)
 	// Transparent and connect listeners relay passthrough sites.
 	h.relays = &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}
 	// Calls that may reach internal IPs get their own connections, so a
@@ -223,6 +225,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
 	p.reload.seen = cfg.Files
+	// uncaught: the server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.tunnelServed)
 		_ = p.tunnelServer.Serve(h.tunnels)
@@ -308,6 +311,7 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 		ErrorLog:          log.New(serverLog{logger: logger}, "", 0),
 	}
 	p.adminServed = make(chan struct{})
+	// uncaught: the admin server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.adminServed)
 		_ = p.admin.Serve(l)
@@ -337,6 +341,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	// Tunnels still being set up are cut short.
 	stopped := make(chan error, len(p.listeners))
 	for _, li := range p.listeners {
+		// uncaught: the stop of one listener, with no call data.
 		go func() { stopped <- li.shutdown(ctx) }()
 	}
 	err := p.tunnelServer.Shutdown(ctx)
@@ -345,6 +350,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}
 	<-p.tunnelServed
 	finished := make(chan struct{})
+	// uncaught: it only waits for the calls.
 	go func() {
 		p.handler.calls.Wait()
 		close(finished)

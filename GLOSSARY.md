@@ -94,6 +94,10 @@ _Avoid_: TLS upgrade, HTTPS rewrite
 The check that refuses calls to loopback and private addresses unless an api sets `allowInternalIPs`.
 _Avoid_: internal guard, SSRF filter, firewall
 
+**Panic catcher**:
+What runs the proxy's own work on what an app or a vendor sent, such as a spec check, so a panic (Go stopping on a bug) fails only that work and the proxy goes on. It logs and counts each panic it catches. Code: `internal/panics`.
+_Avoid_: guard, recover wrapper
+
 **WebSocket session**:
 What follows a call that the vendor answered with `101 Switching Protocols`: messages both ways on the same connection. It gets a session record of its own when it ends.
 _Avoid_: socket, stream

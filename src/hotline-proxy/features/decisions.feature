@@ -116,6 +116,10 @@ Feature: The code still follows the decision log
       Then the file examples/aws-shop/floci/up.sh matches "floci/floci:\d+\.\d+\.\d+"
       And the workflow aws-shop-floci.yml starts only on a push to main or by hand
 
+    Scenario: security. A goroutine runs its work through the panic catcher, or says why not
+      Then the file .github/workflows/lint.yml holds ".github/scripts/check-goroutines.sh"
+      And the proxy code in checkline.go holds "l.catcher.Run("
+
     Scenario: tests-in-ci. make test runs nothing under the race detector
       Then the Makefile's test target does not hold "-race"
 

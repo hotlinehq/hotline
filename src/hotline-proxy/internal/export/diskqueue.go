@@ -83,6 +83,7 @@ func newDiskQueue(dir string, budget *queuefiles.Budget, s diskQueueSetup) (*dis
 	}
 	o.inUse = !files.Empty()
 	o.countUnreadable(lost)
+	// uncaught: an exporter's loop, with no call data to read (Q1).
 	go o.write()
 	return o, nil
 }

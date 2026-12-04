@@ -243,6 +243,9 @@ func multipartSteps(sc *godog.ScenarioContext, sut *recordContentSUT) {
 		for _, line := range lines {
 			attrs, _ := line["attributes"].(map[string]any)
 			for key, value := range attrs {
+				if opaque(key) {
+					continue
+				}
 				written := sprint(value)
 				if strings.HasSuffix(key, ".body") {
 					decoded, _ := base64.StdEncoding.DecodeString(written)
@@ -401,4 +404,13 @@ func (b *multipartBody) close() {
 		b.closed = true
 		_ = b.w.Close()
 	}
+}
+
+// opaque says whether a record field holds only encoded random or derived
+// bytes: a hash, a signature or a certificate. Such a value can hold no
+// file name, yet its base64 now and then spells a short one by chance,
+// which made "no line holds" fail about one run in four (docs/flakes.md,
+// 2026-12-04).
+func opaque(key string) bool {
+	return strings.Contains(key, "hash") || strings.Contains(key, "signature") || strings.Contains(key, "certificate")
 }

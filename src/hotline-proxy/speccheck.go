@@ -31,18 +31,20 @@ func newSpecCheck() *specCheck { return &specCheck{done: make(chan struct{})} }
 
 // begin hands the check to the line at start, once: the first caller wins.
 // When after is set, the check joins the line only once after is closed.
-func (s *specCheck) begin(start time.Time, line *checkLine, body *tap, after <-chan struct{}, check func() (spec.Checked, spec.Route)) {
+func (s *specCheck) begin(start time.Time, line *checkLine, body *tap, after <-chan struct{}, about []any, check func() (spec.Checked, spec.Route)) {
 	if !s.started.CompareAndSwap(false, true) {
 		return
 	}
 	s.start = start
-	job := &checkJob{check: s, run: check, release: body.drop, bytes: body.held()}
+	job := &checkJob{check: s, run: check, release: body.drop, bytes: body.held(), about: about}
 	if after == nil {
 		line.add(job)
 		return
 	}
 	job.late = true
 	line.expect()
+	// uncaught: it only waits, then hands the check to the line, which
+	// runs it through the catcher.
 	go func() {
 		<-after
 		line.add(job)
@@ -63,7 +65,7 @@ func (c *call) checkRequest(start time.Time) {
 	if !c.plan.request {
 		return
 	}
-	c.reqCheck.begin(start, c.h.checks, c.reqBody, nil, func() (spec.Checked, spec.Route) {
+	c.reqCheck.begin(start, c.h.checks, c.reqBody, nil, c.about(), func() (spec.Checked, spec.Route) {
 		body := c.reqBody.copied()
 		route := c.route
 		if c.plan.routeInBody {
@@ -84,7 +86,6 @@ func (c *call) checkRequest(start time.Time) {
 			Header:      c.in.Header,
 			Body:        body,
 		})
-		c.reqBody.drop()
 		return picked(c.api.Checks, found, true), route
 	})
 }
@@ -106,7 +107,7 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 		// for every call.
 		after = c.reqCheck.done
 	}
-	c.responseCheck.begin(start, c.h.checks, c.respBody, after, func() (spec.Checked, spec.Route) {
+	c.responseCheck.begin(start, c.h.checks, c.respBody, after, c.about(), func() (spec.Checked, spec.Route) {
 		// For a spec that names its action in the body, the request's
 		// check has ended and found the route; when it gave way in a full
 		// line, there is no route.
@@ -116,7 +117,6 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 			ResponseHeader: header,
 			ResponseBody:   c.respBody.copied(),
 		})
-		c.respBody.drop()
 		return picked(c.api.Checks, found, false), route
 	})
 }

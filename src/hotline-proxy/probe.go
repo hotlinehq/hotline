@@ -23,6 +23,7 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/tracectx"
 )
 
@@ -135,7 +136,7 @@ const (
 	neverTried
 )
 
-func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *book) *probes {
+func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *book, catcher panics.Catcher) *probes {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &probes{
 		clock: clock, dial: dial, packets: packets, roots: roots, config: current, book: b,
@@ -144,10 +145,17 @@ func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.Cert
 	p.jobAdded = sync.NewCond(&p.mu)
 	p.workers.Add(probeWorkers)
 	for range probeWorkers {
+		// uncaught: the worker's loop reads nothing a vendor sent; each
+		// probe it runs goes through the catcher, so a probe that panics ends alone.
 		go func() {
 			defer p.workers.Done()
 			for job, found := p.nextJob(); found; job, found = p.nextJob() {
-				p.runProbe(ctx, job)
+				// A probe that panicked, or that the stop cut, found
+				// nothing; either way it ends here, so its endpoint may
+				// run probes again.
+				var ended probeEnd
+				catcher.Run("probe", nil, func() { ended = p.runProbe(ctx, job) })
+				p.probeEnded(job.e, ended)
 			}
 		}()
 	}
@@ -268,10 +276,15 @@ func (p *probes) quietCheck(e *probeSchedule) {
 	}
 }
 
-// runProbe probes one endpoint, records what it found, and sets when the next
-// probe may start: first after backoff.first, then after twice as long
-// each time, up to backoff.longest (Peter, 2026-11-21).
-func (p *probes) runProbe(ctx context.Context, job probeJob) {
+// probeEnd is what one probe found, for its schedule: nothing when the
+// stop cut it or it panicked.
+type probeEnd struct {
+	link  *probeLink
+	start time.Time
+}
+
+// runProbe probes one endpoint and records what it found.
+func (p *probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 	e := job.e
 	p.mu.Lock()
 	t := e.target
@@ -283,26 +296,34 @@ func (p *probes) runProbe(ctx context.Context, job probeJob) {
 	if ctx.Err() != nil {
 		// The proxy stopped before the probe ended, so what it found
 		// says nothing about the vendor.
-		return
+		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, cfg, start, p.clock.Now(), job.causeSpan)
 	f.validText()
 	hash := p.book.record(recordContext(f.sc), f)
+	return probeEnd{start: start, link: &probeLink{recordHash: hash, traceID: f.sc.TraceID(), side: found.side, verdict: found.verdict, ended: f.spans[0].End}}
+}
+
+// probeEnded ends the probe of e's endpoint, in one step, so no new probe
+// of it can start before this one is marked done. When it found something,
+// it sets when the next probe may start: first after backoff.first, then
+// after twice as long each time, up to backoff.longest (Peter, 2026-11-21).
+func (p *probes) probeEnded(e *probeSchedule, ended probeEnd) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e.running = false
-	if !p.stillScheduled(e) {
+	if ended.link == nil || !p.stillScheduled(e) {
 		return
 	}
-	e.latestProbe = &probeLink{recordHash: hash, traceID: f.sc.TraceID(), side: found.side, verdict: found.verdict, ended: f.spans[0].End}
+	e.latestProbe = ended.link
 	// The waits of the config in use now: a reload applies from the next
 	// wait. One that turned the probe off ends the schedule at the next
 	// failure.
-	settings = p.config().ProbeFor(t.host)
+	settings := p.config().ProbeFor(e.target.host)
 	wait := cmp.Or(e.nextWait, settings.First)
 	wait = min(wait, settings.Longest)
 	e.nextWait = min(2*wait, settings.Longest)
-	e.dueAt = start.Add(wait)
+	e.dueAt = ended.start.Add(wait)
 	e.dueTimer = p.clock.AfterFunc(max(e.dueAt.Sub(p.clock.Now()), 0), func() { p.dueNow(e) })
 }
 
@@ -317,6 +338,7 @@ func (p *probes) stop(ctx context.Context) {
 	p.jobAdded.Broadcast()
 	p.mu.Unlock()
 	done := make(chan struct{})
+	// uncaught: it only waits for the workers.
 	go func() {
 		p.workers.Wait()
 		close(done)
