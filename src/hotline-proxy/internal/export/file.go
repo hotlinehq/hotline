@@ -62,11 +62,15 @@ type fileWriter struct {
 }
 
 // queuedCertificate notes a batch certificate line on its way to the
-// queue, so write knows it when it comes.
+// queue, so write knows it when it comes. A line sent again, as when the
+// queue refused it, is noted once, so a queue that keeps refusing never
+// grows the list (from the pull request review).
 func (w *fileWriter) queuedCertificate(line []byte) {
 	w.queuedMu.Lock()
 	defer w.queuedMu.Unlock()
-	w.queued = append(w.queued, line)
+	if !slices.ContainsFunc(w.queued, func(queued []byte) bool { return bytes.Equal(queued, line) }) {
+		w.queued = append(w.queued, line)
+	}
 }
 
 // written notes a line as on its way to the file: a batch certificate line
@@ -77,9 +81,7 @@ func (w *fileWriter) written(line []byte) {
 	defer w.queuedMu.Unlock()
 	for i, queued := range w.queued {
 		if bytes.Equal(queued, line) {
-			// Copies the queue refused, noted all the same, go too (from
-			// the code review).
-			w.queued = slices.DeleteFunc(slices.Delete(w.queued, 0, i+1), func(other []byte) bool { return bytes.Equal(other, line) })
+			w.queued = slices.Delete(w.queued, 0, i+1)
 			// A record sent again is the same line.
 			if n := len(w.certificates); n == 0 || !bytes.Equal(w.certificates[n-1], line) {
 				w.certificates = append(w.certificates, queued)

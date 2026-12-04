@@ -72,6 +72,14 @@ var _ = Describe("Starting a new file with the batch certificates", func() {
 		sut.Write(`{"batch":1}`)
 		Expect(sut.CurrentFile()).To(Equal("{\"certificate\":1}\n{\"certificate\":2}\n{\"batch\":1}\n"))
 	})
+
+	It("notes a certificate line the queue refused again and again only once", func() {
+		sut.forWriter()
+		for range 3 {
+			sut.QueueRefusesCertificate(`{"certificate":1}`)
+		}
+		Expect(sut.CertificateLinesOnTheirWay()).To(Equal(1))
+	})
 })
 
 // rotationSUT is one file writer of call lines in a new folder, which
@@ -106,6 +114,20 @@ func (s *rotationSUT) WriteCertificate(line string) {
 func (s *rotationSUT) TryWriteCertificate(line string) error {
 	s.writer.queuedCertificate([]byte(line + "\n"))
 	return s.writer.write([][]byte{[]byte(line + "\n")})
+}
+
+// QueueRefusesCertificate notes a batch certificate line on its way, as
+// the exporters do, which the queue then refuses, so it is never written.
+func (s *rotationSUT) QueueRefusesCertificate(line string) {
+	s.writer.queuedCertificate([]byte(line + "\n"))
+}
+
+// CertificateLinesOnTheirWay is how many certificate lines the writer
+// holds as on their way.
+func (s *rotationSUT) CertificateLinesOnTheirWay() int {
+	s.writer.queuedMu.Lock()
+	defer s.writer.queuedMu.Unlock()
+	return len(s.writer.queued)
 }
 
 // RemoveTheFolderForAFile closes the current file and puts a file where
