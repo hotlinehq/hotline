@@ -51,6 +51,16 @@ var _ = Describe("A batch certificate record sent again", func() {
 	})
 })
 
+var _ = Describe("A batch certificate that cannot be read back", func() {
+	sut := bookSUT{}
+
+	It("gives no certificate, with a warning", func() {
+		sut.forHourlyKeyType("")
+		Expect(sut.ReadBatchCertificateOfAnAuthorityThatCannotBeRead()).To(BeFalse())
+		Expect(sut.Logs()).To(ContainSubstring("cannot be read back; no batch certificate record is sent"))
+	})
+})
+
 // bookSUT is the ledger's book, with a file exporter, maybe an OTLP
 // exporter, a clock the test moves, and what the book logged.
 type bookSUT struct {
@@ -103,6 +113,15 @@ func (s *bookSUT) CloseBatches(n int) {
 		s.book.close(s.chain, false)
 		s.book.signing.Wait()
 	}
+}
+
+// ReadBatchCertificateOfAnAuthorityThatCannotBeRead reads the certificate
+// of the book's key under an authority that is not a certificate, and
+// says whether it gave one.
+func (s *bookSUT) ReadBatchCertificateOfAnAuthorityThatCannotBeRead() bool {
+	signer := s.book.vault.Signer(hourlyKeys(config.Signing{}), s.clock.Now())
+	signer.Authorities = []string{"not a certificate"}
+	return s.book.readBatchCertificate(signer) != nil
 }
 
 // AnHourPasses moves the clock an hour, so the vault makes a new key.

@@ -385,13 +385,7 @@ func (b *book) close(ch *chain, last bool) {
 		b.certificate = signer.Certificate
 		b.batchCertificate = nil
 		if signer.Certificate != "" {
-			certificate, err := batchCertificateOf(signer)
-			if err != nil {
-				// Its batches are signed and point to no certificate, so
-				// verify refuses them as batch_certificate_not_found.
-				b.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
-			}
-			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = certificate, false, now
+			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = b.readBatchCertificate(signer), false, now
 		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
@@ -438,6 +432,18 @@ func (b *book) close(ch *chain, last bool) {
 	})
 	ch.previous = root
 	ch.sequence++
+}
+
+// readBatchCertificate is the certificate of signer's key with the
+// authorities above it, or nil with a warning when one cannot be read
+// back: its batches are signed and point to no certificate, so verify
+// refuses them as batch_certificate_not_found.
+func (b *book) readBatchCertificate(signer vault.Signer) *certificateChain {
+	certificate, err := batchCertificateOf(signer)
+	if err != nil {
+		b.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
+	}
+	return certificate
 }
 
 // hourlyKeys is how the vault makes keys under the config's signing
