@@ -42,7 +42,7 @@ type checkJob struct {
 	// run checks the side, and gives what it found and the route it
 	// used.
 	run func() (spec.Checked, spec.Route)
-	// release gives the body's buffer back when the check is dropped; nil
+	// release gives the body's buffer back once the check ends or is dropped; nil
 	// for a WebSocket message, whose copy is the check's own.
 	release func()
 	// bytes is the memory the body holds while the check waits.
@@ -208,6 +208,11 @@ func (l *checkLine) work() {
 		l.catcher.Run("check", job.about, func() {
 			job.check.found, job.check.route = job.run()
 		})
+		// The body's copy goes back for reuse once its check ended, well
+		// or not.
+		if job.release != nil {
+			job.release()
+		}
 		job.check.end = l.clock.Now()
 		close(job.check.done)
 		l.mu.Lock()

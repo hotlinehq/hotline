@@ -69,6 +69,11 @@ expect_refused "a marker that is not right above the go statement fails"
 
 folder 'package p
 
+func f() { go work() }'
+expect_refused "a go statement inside a line fails"
+
+folder 'package p
+
 func f() {
 	// uncaught: it copies bytes and reads nothing of them.
 	go work()

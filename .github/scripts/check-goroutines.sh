@@ -10,21 +10,14 @@
 #   go func() { ... }()
 #
 # Tests are left out.
+# Go's own parser finds the go statements (check-goroutines/main.go).
 #   usage: check-goroutines.sh [folder], the proxy's by default
 set -euo pipefail
-folder=${1:-"$(git rev-parse --show-toplevel)/src/hotline-proxy"}
-found=$(find "$folder" -name '*.go' ! -name '*_test.go' -print0 | sort -z | xargs -0 awk '
-  FNR == 1 { marked = 0 }
-  /^[[:space:]]*\/\// {
-    if ($0 ~ /\/\/ uncaught: [^[:space:]]/) marked = 1
-    next
-  }
-  /^[[:space:]]*go[[:space:]]/ {
-    if (!marked) print FILENAME ":" FNR ": " $0
-  }
-  { marked = 0 }
-')
-if [ -n "$found" ]; then
+here=$(cd "$(dirname "$0")" && pwd)
+folder=$(cd "${1:-"$(git rev-parse --show-toplevel)/src/hotline-proxy"}" && pwd)
+# The checker uses only Go's standard library and is no module's, so it
+# runs outside the repository's workspace.
+if ! found=$(cd "$here/check-goroutines" && GOWORK=off go run main.go "$folder"); then
   echo "these goroutines have no panic catcher: run their work through internal/panics, or put a // uncaught: <reason> comment right above:"
   echo "$found"
   exit 1

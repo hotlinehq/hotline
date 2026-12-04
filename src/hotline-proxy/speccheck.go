@@ -86,7 +86,6 @@ func (c *call) checkRequest(start time.Time) {
 			Header:      c.in.Header,
 			Body:        body,
 		})
-		c.reqBody.drop()
 		return picked(c.api.Checks, found, true), route
 	})
 }
@@ -118,7 +117,6 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 			ResponseHeader: header,
 			ResponseBody:   c.respBody.copied(),
 		})
-		c.respBody.drop()
 		return picked(c.api.Checks, found, false), route
 	})
 }
