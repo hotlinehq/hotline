@@ -168,6 +168,7 @@ Feature: The CONNECT ingress, with interception
       | target        |
       | api.talon.one |
       | :443          |
+      | .:443         |
 
   Scenario: CONNECT over HTTP/2
     Over HTTP/2 a tunnel is one stream of a shared connection: the app's

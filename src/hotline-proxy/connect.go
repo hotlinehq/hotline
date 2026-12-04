@@ -117,10 +117,11 @@ func parseTunnel(r *http.Request, cfg *config.Config) (*tunnel, bool) {
 	t := &tunnel{id: integrationID(r.Header, cfg)}
 	var err error
 	t.host, t.port, err = net.SplitHostPort(r.Host)
+	// The name is trimmed before it is checked, so "." counts as empty.
+	t.host = config.SiteName(t.host)
 	if port, _ := strconv.Atoi(t.port); err != nil || t.host == "" || port < 1 || port > 65535 {
 		return t, false
 	}
-	t.host = config.SiteName(t.host)
 	return t, true
 }
 
