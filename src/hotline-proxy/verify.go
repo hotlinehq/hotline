@@ -506,7 +506,16 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
 			Message: "the batch certificate record keeps a certificate whose fingerprint is not its tls.server.hash.sha256"})
 	}
-	if read {
+	kept, found := v.batchCertificates[fingerprint]
+	switch {
+	case !read:
+	case found && !slices.Equal(kept, chain):
+		// Every copy of one certificate's record is the same, so the first
+		// is kept and a changed copy is blamed, whichever file it is in
+		// (from the code review).
+		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+			Message: "the batch certificate record keeps other authorities than an earlier copy of the same certificate"})
+	case !found:
 		v.batchCertificates[fingerprint] = chain
 	}
 }

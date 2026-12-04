@@ -45,10 +45,15 @@ type fileWriter struct {
 	size int64
 	// pending is the lines of one write, kept between writes.
 	pending []byte
-	// certificate is the newest batch certificate line written, which
-	// every new file starts with, so each file holds the certificate of
-	// its batches (Peter, 2026-12-04, Q3).
-	certificate []byte
+	// certificates are the two newest batch certificate lines written,
+	// which every new file starts with, so each file holds the certificate
+	// of its batches (Peter, 2026-12-04, Q3). Two, as a batch signed with
+	// the key before may still come after the newest one.
+	certificates [][]byte
+	// repeated is how many bytes those lines take at the start of the
+	// current file. They do not count toward its size, so a small file
+	// still holds lines of its own (from the code review).
+	repeated int64
 	// queuedMu guards queued, apart from mu, so queuing a certificate
 	// line never waits for a write.
 	queuedMu sync.Mutex
@@ -64,15 +69,20 @@ func (w *fileWriter) queuedCertificate(line []byte) {
 	w.queued = append(w.queued, line)
 }
 
-// written notes a line as written: a batch certificate line becomes the one
-// every new file starts with.
+// written notes a line as on its way to the file: a batch certificate line
+// joins the ones every new file starts with, even when its write fails, so
+// the files after it hold it.
 func (w *fileWriter) written(line []byte) {
 	w.queuedMu.Lock()
 	defer w.queuedMu.Unlock()
 	for i, queued := range w.queued {
 		if bytes.Equal(queued, line) {
-			w.certificate = queued
 			w.queued = slices.Delete(w.queued, 0, i+1)
+			// A record sent again is the same line.
+			if n := len(w.certificates); n == 0 || !bytes.Equal(w.certificates[n-1], line) {
+				w.certificates = append(w.certificates, queued)
+				w.certificates = w.certificates[max(0, len(w.certificates)-2):]
+			}
 			return
 		}
 	}
@@ -107,12 +117,17 @@ func (w *fileWriter) write(lines [][]byte) error {
 	}
 	if w.file == nil {
 		if err := w.open(); err != nil {
+			// The lines are lost, but a certificate among them still
+			// starts the files after them (from the code review).
+			for _, line := range lines {
+				w.written(line)
+			}
 			return err
 		}
 	}
 	var errs error
 	for _, line := range lines {
-		waiting := w.size + int64(len(w.pending))
+		waiting := w.size + int64(len(w.pending)) - w.repeated
 		if waiting > 0 && waiting+int64(len(line)) > w.e.MaxFileSize {
 			errs = errors.Join(errs, w.flush(), w.rotate())
 		}
@@ -134,8 +149,14 @@ func (w *fileWriter) open() error {
 	w.file = f
 	// A file just opened always knows its end.
 	w.size, _ = f.Seek(0, io.SeekEnd)
-	// A new file starts with the newest batch certificate line.
-	w.pending = append(w.pending, w.certificate...)
+	// A new file starts with the newest batch certificate lines.
+	w.repeated = 0
+	if w.size == 0 {
+		for _, line := range w.certificates {
+			w.pending = append(w.pending, line...)
+			w.repeated += int64(len(line))
+		}
+	}
 	return nil
 }
 

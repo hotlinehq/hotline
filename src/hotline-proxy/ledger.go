@@ -47,14 +47,17 @@ type book struct {
 
 	mu sync.Mutex
 	// vault makes the key each batch is signed with, a new one every hour,
-	// and certificate is the newest key's, to tell when a key is new, and
-	// keptCertificate the fingerprint of the record that keeps it, which
-	// every batch record points to (Peter, 2026-12-04, Q1).
-	vault           *vault.Vault
-	certificate     string
-	keptCertificate string
-	logger          *slog.Logger
-	chains          map[string]*chain
+	// and certificate is the newest key's, to tell when a key is new.
+	vault       *vault.Vault
+	certificate string
+	// batchCertificate is that certificate with the authorities above it,
+	// kept in a record of its own that every batch record points to by its
+	// fingerprint (Peter, 2026-12-04, Q1), and batchCertificateSent says
+	// every exporter took that record. Until then each batch sends it again.
+	batchCertificate     *certificateChain
+	batchCertificateSent bool
+	logger               *slog.Logger
+	chains               map[string]*chain
 	// closedChains are the chains a reload closed with a last batch. A record of
 	// a call that started before that reload goes on the same chain.
 	closedChains map[string]*chain
@@ -372,17 +375,20 @@ func (b *book) close(ch *chain, last bool) {
 	signer := b.vault.Signer(hourlyKeys(signing), now)
 	if signer.Certificate != b.certificate {
 		b.certificate = signer.Certificate
-		// One record keeps the new key's certificate for every chain, sent
-		// ahead of the first batch record it signs (Peter, 2026-12-04, Q2).
-		kept := batchCertificateOf(signer)
-		b.keptCertificate = kept.fingerprint
-		b.exporters.BatchCertificate(now, kept.attrs())
+		b.batchCertificate, b.batchCertificateSent = batchCertificateOf(signer), false
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
 			b.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
 				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
 		}
+	}
+	if !b.batchCertificateSent {
+		// One record keeps the key's certificate for every chain, sent
+		// ahead of the first batch record it signs (Peter, 2026-12-04, Q2),
+		// and again ahead of the next one while an exporter had no room
+		// for it (from the code review).
+		b.batchCertificateSent = b.exporters.BatchCertificate(now, b.batchCertificate.attrs())
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
@@ -395,7 +401,7 @@ func (b *book) close(ch *chain, last bool) {
 		attribute.String("hotline.batch.root", root),
 		attribute.String("hotline.batch.version", b.version),
 		attribute.String("hotline.batch.config", open.config),
-		semconv.TLSServerHashSha256(b.keptCertificate),
+		semconv.TLSServerHashSha256(b.batchCertificate.fingerprint),
 	}
 	if ch.previous != "" {
 		attrs = append(attrs, attribute.String("hotline.batch.previous", ch.previous))

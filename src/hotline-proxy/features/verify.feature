@@ -1014,6 +1014,16 @@ Feature: Checking records with hotline-proxy verify
       And the problems hold 1 with code batch_certificate_mismatch
       And the problems hold none with code batch_certificate_not_found
 
+    Scenario: A copy of a certificate record with other authorities is blamed alone
+      Every copy of one certificate's record is the same, so verify keeps
+      the first and blames a changed copy, whichever file it is in.
+      Given the folder calls from a stopped proxy
+      When a copy of the batch certificate record is added at the end, with another authority after the certificate
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold 1 with code batch_certificate_mismatch
+      And the problems hold none with code batch_authority_unlinked
+
     Scenario: Removing the oldest files leaves no batch without its certificate
       Given the file exporter starts a new file past 1 KiB and compresses the old ones
       When the app sends GET /orders in each of 5 batch windows

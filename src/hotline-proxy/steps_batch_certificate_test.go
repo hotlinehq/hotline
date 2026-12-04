@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,6 +150,24 @@ func batchCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT, result 
 				attrs["tls.server.hash.sha256"] = strings.Repeat("AB", 32)
 			}
 		})
+	})
+	sc.Step(`^a copy of the batch certificate record is added at the end, with another authority after the certificate$`, func() error {
+		lines, err := sut.ledger.fileExport.folderLines()
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			if line["event"] != "hotline.batch_certificate" {
+				continue
+			}
+			copied := maps.Clone(line)
+			attrs := maps.Clone(line["attributes"].(map[string]any))
+			other, _ := testCertificate("another authority", time.Now(), time.Now().Add(time.Hour), true)
+			attrs["tls.server.certificate_chain"] = append(slices.Clone(attrs["tls.server.certificate_chain"].([]any)), other)
+			copied["attributes"] = attrs
+			return sut.ledger.writeLines(append(lines, copied))
+		}
+		return failf("the folder has no batch certificate record")
 	})
 	sc.Step(`^the problems hold none with code (\S+)$`, func(code string) error {
 		report, err := sut.result.json()

@@ -3,6 +3,7 @@ package export
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,52 @@ var _ = Describe("Rotating the file of call lines", func() {
 	})
 })
 
+// The batch certificate lines a new file starts with are noted by the
+// writer as they pass, so only lines written by hand show which ones a
+// file starts with (Peter, 2026-12-04, Q3, and the code review).
+var _ = Describe("Starting a new file with the batch certificates", func() {
+	sut := rotationSUT{}
+
+	It("starts each new file with the two newest certificate lines", func() {
+		sut.forWriter()
+		sut.WriteCertificate(`{"certificate":1}`)
+		sut.WriteCertificate(`{"certificate":2}`)
+		sut.WriteCertificate(`{"certificate":3}`)
+		Expect(sut.Rotate()).To(Succeed())
+		sut.Write(`{"batch":1}`)
+		Expect(sut.CurrentFile()).To(Equal("{\"certificate\":2}\n{\"certificate\":3}\n{\"batch\":1}\n"))
+	})
+
+	It("keeps one copy of a certificate line sent again", func() {
+		sut.forWriter()
+		sut.WriteCertificate(`{"certificate":1}`)
+		sut.WriteCertificate(`{"certificate":2}`)
+		sut.WriteCertificate(`{"certificate":2}`)
+		Expect(sut.Rotate()).To(Succeed())
+		sut.Write(`{"batch":1}`)
+		Expect(sut.CurrentFile()).To(Equal("{\"certificate\":1}\n{\"certificate\":2}\n{\"batch\":1}\n"))
+	})
+
+	It("does not count the certificate lines toward the file's size", func() {
+		sut.forSmallFiles(32)
+		certificate := `{"certificate":"` + strings.Repeat("c", 40) + `"}`
+		sut.WriteCertificate(certificate)
+		sut.Write(`{"call":1}`)
+		sut.Write(`{"call":2}`)
+		Expect(sut.CurrentFile()).To(Equal(certificate + "\n{\"call\":1}\n{\"call\":2}\n"))
+	})
+
+	It("starts the files after a write that failed with a certificate line it held", func() {
+		sut.forWriter()
+		sut.WriteCertificate(`{"certificate":1}`)
+		sut.RemoveTheFolderForAFile()
+		Expect(sut.TryWriteCertificate(`{"certificate":2}`)).NotTo(Succeed())
+		sut.PutTheFolderBack()
+		sut.Write(`{"batch":1}`)
+		Expect(sut.CurrentFile()).To(Equal("{\"certificate\":1}\n{\"certificate\":2}\n{\"batch\":1}\n"))
+	})
+})
+
 // rotationSUT is one file writer of call lines in a new folder, which
 // the test rotates by hand.
 type rotationSUT struct {
@@ -36,12 +83,44 @@ type rotationSUT struct {
 
 // forWriter is a writer that rotates past a megabyte and keeps two
 // rotated files, without gzip.
-func (s *rotationSUT) forWriter() {
+func (s *rotationSUT) forWriter() { s.forSmallFiles(1 << 20) }
+
+// forSmallFiles is a writer that rotates past size bytes and keeps two
+// rotated files, without gzip.
+func (s *rotationSUT) forSmallFiles(size int64) {
 	s.dir = GinkgoT().TempDir()
 	var err error
-	s.writer, err = openFileWriter(config.FileExporter{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2})
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	s.writer, err = openFileWriter(config.FileExporter{Path: s.dir, MaxFileSize: size, MaxFiles: 2})
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = s.writer.close() })
+}
+
+// WriteCertificate writes a batch certificate line, noted as one on its
+// way, failing the test if it cannot.
+func (s *rotationSUT) WriteCertificate(line string) {
+	Expect(s.TryWriteCertificate(line)).WithOffset(1).To(Succeed())
+}
+
+// TryWriteCertificate writes a batch certificate line, noted as one on its
+// way.
+func (s *rotationSUT) TryWriteCertificate(line string) error {
+	s.writer.queuedCertificate([]byte(line + "\n"))
+	return s.writer.write([][]byte{[]byte(line + "\n")})
+}
+
+// RemoveTheFolderForAFile closes the current file and puts a file where
+// the folder was, so the next write cannot open one.
+func (s *rotationSUT) RemoveTheFolderForAFile() {
+	Expect(s.writer.file.Close()).WithOffset(1).To(Succeed())
+	s.writer.file = nil
+	Expect(os.RemoveAll(s.dir)).WithOffset(1).To(Succeed())
+	Expect(os.WriteFile(s.dir, nil, 0o600)).WithOffset(1).To(Succeed())
+}
+
+// PutTheFolderBack makes the folder again, empty.
+func (s *rotationSUT) PutTheFolderBack() {
+	Expect(os.Remove(s.dir)).WithOffset(1).To(Succeed())
+	Expect(os.Mkdir(s.dir, 0o750)).WithOffset(1).To(Succeed())
 }
 
 // Write adds one line, failing the test if it cannot.
