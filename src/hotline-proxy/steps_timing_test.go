@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -355,10 +356,10 @@ func timingSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		sut.vendors.network.setUnreachable("[2001:db8::10]:443")
 		return nil
 	})
-	sc.Step(`^a vendor whose first address never answers, with a vendorTimeout of 10 seconds$`, func() error {
+	sc.Step(`^a vendor whose first address never answers, with a vendorTimeout of (\d+) seconds$`, func(seconds int) error {
 		sut.proxy.clock = &fakeClock{}
 		sut.vendors.network.stuck = sut.proxy.clock.passToNext
-		sut.apis.addIntegration(integration("talon-shop-a", sut.apis.talonAPI("    vendorTimeout: 10s\n")))
+		sut.apis.addIntegration(integration("talon-shop-a", sut.apis.talonAPI(fmt.Sprintf("    vendorTimeout: %ds\n", seconds))))
 		v := sut.vendors.vendor("api.talon.one")
 		dead := netip.MustParseAddr("192.0.2.77")
 		sut.vendors.network.mu.Lock()
@@ -373,11 +374,11 @@ func timingSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		}
 		return sut.otlp.lastHas("network.peer.address", sut.vendors.vendor("api.talon.one").ip.String())
 	})
-	sc.Step(`^"tcp connect" lasts about 5 seconds, the first address's share of the wait$`, func() error {
-		// The share is half the time left, and a little real time passes
-		// before the dial takes it, so it can end a microsecond short of 5
-		// seconds.
-		return sut.lasts("tcp connect", 4900*time.Millisecond, 6*time.Second)
+	sc.Step(`^"tcp connect" lasts about (\d+) seconds, the first address's share of the wait$`, func(seconds int) error {
+		// A little real time passes before the dial takes its share, so it
+		// can end a microsecond short of it.
+		share := time.Duration(seconds) * time.Second
+		return sut.lasts("tcp connect", share-100*time.Millisecond, share+time.Second)
 	})
 	sc.Step(`^the call goes to the IPv4 address$`, func() error {
 		return sut.otlp.lastHas("network.peer.address", sut.vendors.vendor("api.talon.one").ip.String())

@@ -39,7 +39,7 @@ whole=()
 if [ "${MUTATION_WHOLE_MODULE:-}" = 1 ]; then whole=(--integration); fi
 HOTLINE_FEATURES=$features gremlins unleash "${skip[@]}" "${whole[@]}" --workers 2 --timeout-coefficient 10 \
   --threshold-efficacy 100 "$package" | tee "$out/mutation.txt" || status=$?
-# Gremlins v0.6.0 exits 0 even below the threshold, so a living bug is
+# Gremlins v0.6.0 exited 0 even below the threshold, so a living bug is
 # found in its output.
 missed='^ *(LIVED|NOT COVERED) '
 if grep -qE "$missed" "$out/mutation.txt"; then status=1; fi

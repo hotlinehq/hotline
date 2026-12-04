@@ -146,6 +146,11 @@ From `batch-signing/sign-in-ledger-requirements.md` in the project files, Q1 to 
 - Revisit if people often run with no writable disk, such as a read-only container.
 57. Verify's fact `no-drops` is gone, with `records_dropped`, `batch_unprovable` and `batch_record_foreign`: a dropped record is a missing record, already a problem. `--require no-drops` is `fact_unknown`, exit 2 (Q3). Changes decision 45.
 
+## A changed certificate record is blamed alone (Peter, 2026-12-04)
+
+58. A certificate record that fails its own check (its certificate is not the one its fingerprint names) is the one `vendor_certificate_mismatch`: the calls that point to it are not checked against it, since they were not changed, and the report points at the changed line only (Q2, option A, over letting the fuzz test accept a problem on every call). A call that points to a sound certificate record of another fingerprint is still a problem. Found by the nightly FuzzVerifyChange; its input is kept in `testdata/fuzz/FuzzVerifyChange`. Changes decision 54.
+- Revisit if each call that relies on a broken certificate record must be listed.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

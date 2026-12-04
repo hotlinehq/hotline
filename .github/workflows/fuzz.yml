@@ -171,8 +171,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: address-guard, package: ., features: features/internal-guard.feature, files: dial.go, whole: '' }
-          - { target: verify, package: ., features: features/verify.feature, files: verify.go, whole: '' }
+          - { target: address-guard, package: ., features: 'features/internal-guard.feature,features/timing.feature', files: dial.go, whole: '' }
+          - { target: verify, package: ., features: 'features/verify.feature,features/multipart-bodies.feature', files: verify.go, whole: '' }
           - { target: export-queue, package: ./internal/export, files: queue.go, whole: '1',
               features: 'features/export.feature,features/disk-queue.feature,features/memory.feature,features/export-protocols.feature,features/file-export.feature' }
           - { target: site-names, package: ./internal/config, features: '', files: transparent.go, whole: '' }
@@ -190,7 +190,7 @@ jobs:
       - name: let the tests ping
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - name: install Gremlins
-        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
       - name: plant bugs in ${{ matrix.package }}/${{ matrix.files }}
         env:
           PACKAGE: ${{ matrix.package }}
