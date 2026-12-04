@@ -38,16 +38,16 @@ var _ = Describe("A book whose vault cannot make a key", func() {
 var _ = Describe("A batch certificate record sent again", func() {
 	sut := bookSUT{}
 
-	It("is the same line each time, so a file keeps the key before's record too", func() {
+	It("goes only to the exporter that had no room, as the same line, so the file holds it once", func() {
 		sut.forAnOTLPExporterThatNeverTakesAnything()
 		// 64 batch records fill the places the OTLP queue keeps for them.
 		sut.CloseBatches(64)
 		sut.AnHourPasses()
 		// The new key's record finds no room in the OTLP queue, so each
-		// batch sends it again.
+		// batch sends it again, to the OTLP exporter alone.
 		sut.CloseBatches(3)
 		sut.Stop()
-		Expect(sut.CopiesOfTheNewestBatchCertificateRecord()).To(HaveLen(1))
+		Expect(sut.LinesOfTheNewestBatchCertificateRecord()).To(HaveLen(1))
 	})
 })
 
@@ -144,19 +144,15 @@ func (s *bookSUT) FileText() string {
 	return text.String()
 }
 
-// CopiesOfTheNewestBatchCertificateRecord are the different lines the file
-// holds for the newest key's batch certificate record.
-func (s *bookSUT) CopiesOfTheNewestBatchCertificateRecord() []string {
+// LinesOfTheNewestBatchCertificateRecord are the lines the file holds for
+// the newest key's batch certificate record.
+func (s *bookSUT) LinesOfTheNewestBatchCertificateRecord() []string {
 	fingerprint := s.book.batchCertificate.fingerprint
-	copies := map[string]bool{}
+	var found []string
 	for _, line := range strings.Split(s.FileText(), "\n") {
 		if strings.Contains(line, export.BatchCertificateEvent) && strings.Contains(line, fingerprint) {
-			copies[line] = true
+			found = append(found, line)
 		}
-	}
-	found := make([]string, 0, len(copies))
-	for line := range copies {
-		found = append(found, line)
 	}
 	return found
 }

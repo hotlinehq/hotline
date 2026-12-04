@@ -36,57 +36,9 @@ func batchCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT, result 
 		}
 		return sut.eachPointsToItsHour(kept)
 	})
-	sc.Step(`^the batch certificate record has no trace and no place in a batch$`, func() error {
-		kept, err := sut.certificatesAndBatches(1, 1)
-		if err != nil {
-			return err
-		}
-		certificate := kept.certificates[0]
-		if strings.Trim(certificate.traceID, "0") != "" || strings.Trim(certificate.spanID, "0") != "" {
-			return failf("the batch certificate record is in the trace %s, span %s", certificate.traceID, certificate.spanID)
-		}
-		for _, name := range []string{"hotline.batch.id", "hotline.batch.index", "hotline.record.hash", "hotline.trace.hash"} {
-			if value, found := certificate.attrs[name]; found {
-				return failf("the batch certificate record has %s %v", name, value)
-			}
-		}
-		return nil
-	})
-	sc.Step(`^the batch certificate record names the certificate's subject, issuer and expiry$`, func() error {
-		kept, err := sut.certificatesAndBatches(1, 1)
-		if err != nil {
-			return err
-		}
-		chain, err := chainOf(kept.batches[0], kept.certificates)
-		if err != nil {
-			return err
-		}
-		want := map[string]string{
-			"tls.server.subject":   chain[0].Subject.String(),
-			"tls.server.issuer":    chain[0].Issuer.String(),
-			"tls.server.not_after": chain[0].NotAfter.UTC().Format(time.RFC3339),
-		}
-		for name, value := range want {
-			if got := sprint(kept.certificates[0].attrs[name]); got != value {
-				return failf("the batch certificate record's %s is %q, want %q", name, got, value)
-			}
-		}
-		return nil
-	})
-	sc.Step(`^no batch record holds hotline.batch.certificate or hotline.batch.authorities$`, func() error {
-		kept, err := sut.certificatesAndBatches(1, 1)
-		if err != nil {
-			return err
-		}
-		for _, b := range kept.batches {
-			for _, name := range []string{"hotline.batch.certificate", "hotline.batch.authorities"} {
-				if _, found := b.attrs[name]; found {
-					return failf("a batch record holds %s", name)
-				}
-			}
-		}
-		return nil
-	})
+	sc.Step(`^the batch certificate record has no trace and no place in a batch$`, sut.isOutsideEveryBatch)
+	sc.Step(`^the batch certificate record names the certificate's subject, issuer and expiry$`, sut.namesItsCertificate)
+	sc.Step(`^no batch record holds hotline.batch.certificate or hotline.batch.authorities$`, sut.batchRecordsHoldNoCertificate)
 	sc.Step(`^the exporter got (\d+) batch certificate records, and each batch record points to the one of its hour$`, func(n int) error {
 		kept, err := sut.certificatesAndBatches(n, n)
 		if err != nil {
@@ -273,4 +225,64 @@ func (sut *batchCertificateSUT) files() (map[string][]map[string]any, error) {
 		files[filepath.Base(name)] = lines
 	}
 	return files, nil
+}
+
+// isOutsideEveryBatch says the one batch certificate record has no trace
+// and no place in a batch.
+func (sut *batchCertificateSUT) isOutsideEveryBatch() error {
+	kept, err := sut.certificatesAndBatches(1, 1)
+	if err != nil {
+		return err
+	}
+	certificate := kept.certificates[0]
+	if strings.Trim(certificate.traceID, "0") != "" || strings.Trim(certificate.spanID, "0") != "" {
+		return failf("the batch certificate record is in the trace %s, span %s", certificate.traceID, certificate.spanID)
+	}
+	for _, name := range []string{"hotline.batch.id", "hotline.batch.index", "hotline.record.hash", "hotline.trace.hash"} {
+		if value, found := certificate.attrs[name]; found {
+			return failf("the batch certificate record has %s %v", name, value)
+		}
+	}
+	return nil
+}
+
+// namesItsCertificate says the batch certificate record names its
+// certificate's subject, issuer and expiry as the certificate does.
+func (sut *batchCertificateSUT) namesItsCertificate() error {
+	kept, err := sut.certificatesAndBatches(1, 1)
+	if err != nil {
+		return err
+	}
+	chain, err := chainOf(kept.batches[0], kept.certificates)
+	if err != nil {
+		return err
+	}
+	want := map[string]string{
+		"tls.server.subject":   chain[0].Subject.String(),
+		"tls.server.issuer":    chain[0].Issuer.String(),
+		"tls.server.not_after": chain[0].NotAfter.UTC().Format(time.RFC3339),
+	}
+	for name, value := range want {
+		if got := sprint(kept.certificates[0].attrs[name]); got != value {
+			return failf("the batch certificate record's %s is %q, want %q", name, got, value)
+		}
+	}
+	return nil
+}
+
+// batchRecordsHoldNoCertificate says no batch record holds the
+// certificate or the authorities itself.
+func (sut *batchCertificateSUT) batchRecordsHoldNoCertificate() error {
+	kept, err := sut.certificatesAndBatches(1, 1)
+	if err != nil {
+		return err
+	}
+	for _, b := range kept.batches {
+		for _, name := range []string{"hotline.batch.certificate", "hotline.batch.authorities"} {
+			if _, found := b.attrs[name]; found {
+				return failf("a batch record holds %s", name)
+			}
+		}
+	}
+	return nil
 }

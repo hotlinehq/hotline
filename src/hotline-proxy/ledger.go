@@ -136,14 +136,19 @@ func vendorCertificateOf(state tls.ConnectionState) *certificateChain {
 }
 
 // batchCertificateOf is the certificate of signer's key, then the
-// authorities above it. The vault made each one, so each reads back.
-func batchCertificateOf(signer vault.Signer) *certificateChain {
+// authorities above it. An authority from the config that the vault's
+// reader refuses, such as one with a key type it does not check, is an
+// error (from the code review).
+func batchCertificateOf(signer vault.Signer) (*certificateChain, error) {
 	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities))
 	for _, text := range append([]string{signer.Certificate}, signer.Authorities...) {
-		certificate, _ := vault.ParseCertificate(text)
+		certificate, err := vault.ParseCertificate(text)
+		if err != nil {
+			return nil, err
+		}
 		certificates = append(certificates, certificate)
 	}
-	return chainOf(certificates)
+	return chainOf(certificates), nil
 }
 
 // attrs are what a certificate record holds, besides a vendor
@@ -380,7 +385,13 @@ func (b *book) close(ch *chain, last bool) {
 		b.certificate = signer.Certificate
 		b.batchCertificate = nil
 		if signer.Certificate != "" {
-			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = batchCertificateOf(signer), false, now
+			certificate, err := batchCertificateOf(signer)
+			if err != nil {
+				// Its batches are signed and point to no certificate, so
+				// verify refuses them as batch_certificate_not_found.
+				b.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
+			}
+			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = certificate, false, now
 		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired

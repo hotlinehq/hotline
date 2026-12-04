@@ -502,7 +502,11 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 		chain[i], _ = value.(string)
 	}
 	fingerprint, read := keptFingerprint(line.Attributes["tls.server.certificate_chain"])
-	if claimed, _ := line.Attributes["tls.server.hash.sha256"].(string); !read || claimed != fingerprint {
+	switch claimed, _ := line.Attributes["tls.server.hash.sha256"].(string); {
+	case !read:
+		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+			Message: "the batch certificate record keeps no certificate that can be read in tls.server.certificate_chain"})
+	case claimed != fingerprint:
 		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
 			Message: "the batch certificate record keeps a certificate whose fingerprint is not its tls.server.hash.sha256"})
 	}

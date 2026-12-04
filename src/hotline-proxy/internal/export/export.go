@@ -55,7 +55,13 @@ type Exporters struct {
 	// batches are where the ledger's batch records go for each exporter
 	// that takes records, the OTLP ones first, then the files.
 	batches []batchDestination
-	logger  *slog.Logger
+	// certificatesTaken is, for each of batches, the last batch
+	// certificate record it took, so one sent again for another exporter
+	// is not queued twice there (from the code review). certificateMu
+	// guards it.
+	certificateMu     sync.Mutex
+	certificatesTaken [][]byte
+	logger            *slog.Logger
 	// resource is the resource every exporter sends, the same for all of
 	// them, as every record's hash covers it.
 	resource []attribute.KeyValue

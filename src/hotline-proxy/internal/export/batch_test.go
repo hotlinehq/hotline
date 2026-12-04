@@ -75,11 +75,11 @@ var _ = Describe("Queueing a batch certificate record", func() {
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 			LogInterval: time.Hour, TraceInterval: time.Hour,
 		})
-		Expect(sut.BatchCertificate()).To(BeTrue())
+		Expect(sut.BatchCertificate("AB")).To(BeTrue())
 		for i := range 65 {
 			sut.Batch(fmt.Sprintf("b-%d", i))
 		}
-		Expect(sut.BatchCertificate()).To(BeFalse())
+		Expect(sut.BatchCertificate("CD")).To(BeFalse())
 		Expect(sut.StopWithin(time.Second)).To(Succeed())
 	})
 })
@@ -170,10 +170,10 @@ func (s *exportersSUT) Batch(id string) {
 	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, nil)
 }
 
-// BatchCertificate hands over a batch certificate record, and says whether
-// every exporter took it.
-func (s *exportersSUT) BatchCertificate() bool {
-	return s.exporters.BatchCertificate(time.UnixMicro(1_700_000_000_000_000), []attribute.KeyValue{attribute.String("tls.server.hash.sha256", "AB")})
+// BatchCertificate hands over the batch certificate record of the
+// certificate fingerprint, and says whether every exporter took it.
+func (s *exportersSUT) BatchCertificate(fingerprint string) bool {
+	return s.exporters.BatchCertificate(time.UnixMicro(1_700_000_000_000_000), []attribute.KeyValue{attribute.String("tls.server.hash.sha256", fingerprint)})
 }
 
 // UnsignedBatch hands over the record of the ledger batch id, which the

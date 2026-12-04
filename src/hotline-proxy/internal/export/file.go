@@ -77,7 +77,9 @@ func (w *fileWriter) written(line []byte) {
 	defer w.queuedMu.Unlock()
 	for i, queued := range w.queued {
 		if bytes.Equal(queued, line) {
-			w.queued = slices.Delete(w.queued, 0, i+1)
+			// Copies the queue refused, noted all the same, go too (from
+			// the code review).
+			w.queued = slices.DeleteFunc(slices.Delete(w.queued, 0, i+1), func(other []byte) bool { return bytes.Equal(other, line) })
 			// A record sent again is the same line.
 			if n := len(w.certificates); n == 0 || !bytes.Equal(w.certificates[n-1], line) {
 				w.certificates = append(w.certificates, queued)

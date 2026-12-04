@@ -1,6 +1,7 @@
 package export
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"time"
@@ -66,25 +67,40 @@ func (s *Exporters) Batch(b Batch, signErr error) {
 // had no room needs it sent again, or no batch it signs can be checked
 // (from the code review).
 func (s *Exporters) BatchCertificate(at time.Time, attrs []attribute.KeyValue) bool {
-	return s.queueBatchRecord(Batch{Event: BatchCertificateEvent, At: at, Observed: at, Attrs: attrs})
-}
-
-// queueBatchRecord queues a batch record, or a batch certificate record,
-// for every exporter that keeps the ledger, and says whether every one
-// took it.
-func (s *Exporters) queueBatchRecord(b Batch) bool {
+	s.certificateMu.Lock()
+	defer s.certificateMu.Unlock()
+	b := Batch{Event: BatchCertificateEvent, At: at, Observed: at, Attrs: attrs}
 	taken := true
-	for _, d := range s.batches {
+	if s.certificatesTaken == nil {
+		s.certificatesTaken = make([][]byte, len(s.batches))
+	}
+	for i, d := range s.batches {
 		line := d.render(b)
-		if b.Event == BatchCertificateEvent && d.certificate != nil {
+		if bytes.Equal(s.certificatesTaken[i], line) {
+			// Sent again for another exporter: this one has it.
+			continue
+		}
+		if d.certificate != nil {
 			d.certificate(line)
 		}
 		if !d.queue(line) {
 			d.lost()
 			taken = false
+			continue
 		}
+		s.certificatesTaken[i] = line
 	}
 	return taken
+}
+
+// queueBatchRecord queues a batch record for every exporter that keeps
+// the ledger.
+func (s *Exporters) queueBatchRecord(b Batch) {
+	for _, d := range s.batches {
+		if !d.queue(d.render(b)) {
+			d.lost()
+		}
+	}
 }
 
 // batchDestination is where one exporter's batch records go: they are written
