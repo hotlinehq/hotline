@@ -139,6 +139,7 @@ func NewQueue(s QueueSetup) (*Queue, error) {
 		}
 		q.disk = o
 	}
+	// uncaught: an exporter's loop, with no call data to read (Q1).
 	go q.run()
 	if q.disk != nil && !q.disk.empty() {
 		q.wake()
@@ -149,6 +150,7 @@ func NewQueue(s QueueSetup) (*Queue, error) {
 // newMemoryQueue starts a queue with no disk folder, which cannot fail.
 func newMemoryQueue(s QueueSetup) *Queue {
 	q := buildQueue(s)
+	// uncaught: an exporter's loop, with no call data to read (Q1).
 	go q.run()
 	return q
 }

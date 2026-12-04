@@ -52,6 +52,7 @@ jobs:
           - { target: FuzzResponse, package: ., tags: '' }
           - { target: FuzzVerify, package: ., tags: '' }
           - { target: FuzzStreamedResponse, package: ., tags: '' }
+          - { target: FuzzShippedSpecBody, package: ., tags: '' }
           - { target: FuzzReadHello, package: ., tags: fuzz }
           - { target: FuzzSentID, package: ., tags: fuzz }
           - { target: FuzzWireFrames, package: ., tags: fuzz }

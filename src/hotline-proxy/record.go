@@ -469,15 +469,20 @@ func (h *handler) recordLater(build func() finished) {
 // handed on, so the records that must come after it can wait for it.
 func (h *handler) recordThen(build func() finished, then func()) {
 	h.calls.Add(1)
+	// uncaught: the record is built and handed on inside the catcher;
+	// then runs even when that panics, so the records that wait for this
+	// one still go out.
 	go func() {
 		defer h.calls.Done()
-		f := build()
-		f.validText()
-		h.book.record(recordContext(f.sc), f)
-		if f.event == "" {
-			// Only a call has a total time to measure.
-			h.own.measureCall(f.attrs)
-		}
+		h.catcher.Run("record", nil, func() {
+			f := build()
+			f.validText()
+			h.book.record(recordContext(f.sc), f)
+			if f.event == "" {
+				// Only a call has a total time to measure.
+				h.own.measureCall(f.attrs)
+			}
+		})
 		if then != nil {
 			then()
 		}

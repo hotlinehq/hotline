@@ -12,6 +12,7 @@ import (
 	"hash/fnv"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,11 +95,13 @@ func (s *scenario) stillWell(t *testing.T, took time.Duration) {
 	if took > fuzzWait {
 		t.Fatalf("the proxy took %v over the input, more than %v\n%s", took, fuzzWait, s.proxy.logs.String())
 	}
-	// Go's HTTP server writes this line when it stops one call on a panic.
-	// A panic anywhere else stops the whole test. Matching only this line
-	// keeps a made-up host or path with the word "panic" in it, which the
-	// logs may repeat, from failing the test.
-	if logs := s.proxy.logs.String(); strings.Contains(logs, "http: panic serving") {
+	// Go's HTTP server writes the first line when it stops one call on a
+	// panic, and the proxy's panic catcher the second when it fails only the work
+	// that panicked (F201, Peter, 2026-12-04): the proxy goes on, but a
+	// panic is still a bug. Matching only these lines keeps a made-up host
+	// or path with the word "panic" in it, which the logs may repeat, from
+	// failing the test.
+	if logs := s.proxy.logs.String(); strings.Contains(logs, "http: panic serving") || strings.Contains(logs, `msg="caught a panic`) {
 		t.Fatalf("the proxy panicked over the input:\n%s", logs)
 	}
 	s.proxy.logs.Reset()
@@ -239,6 +242,75 @@ func FuzzRequestBody(f *testing.F) {
 		})
 	})
 }
+
+// FuzzShippedSpecBody sends a made-up body for one of the actions of a
+// spec that ships with Hotline: the sidecar example's SQS spec, and the
+// DynamoDB spec the AWS shop example uses. The specs people run are deeper
+// than the test specs: maps of objects holding lists, and JSON text inside
+// strings. One body shaped for that stopped the whole proxy (F201, Peter,
+// 2026-12-04), so the shipped specs are fuzzed as they are.
+func FuzzShippedSpecBody(f *testing.F) {
+	// The shipped specs, by the api name each gets.
+	shippedSpecs := []struct{ api, file string }{
+		{"aws-sqs", "../../deploy/kubernetes/sidecar/aws-sqs.openapi.yaml"},
+		{"aws-dynamodb", "../../specs/aws/dynamodb/2012-08-10.openapi.yaml"},
+	}
+	// The actions an input picks from, each with its host and X-Amz-Target.
+	shippedActions := []struct{ host, target string }{
+		{sqsHost, "AmazonSQS.SendMessage"},
+		{sqsHost, "AmazonSQS.SendMessageBatch"},
+		{sqsHost, "AmazonSQS.ReceiveMessage"},
+		{sqsHost, "AmazonSQS.DeleteMessageBatch"},
+		{sqsHost, "AmazonSQS.SetQueueAttributes"},
+		{dynamoHost, "DynamoDB_20120810.PutItem"},
+		{dynamoHost, "DynamoDB_20120810.GetItem"},
+		{dynamoHost, "DynamoDB_20120810.TransactWriteItems"},
+		{dynamoHost, "DynamoDB_20120810.Query"},
+	}
+	s := fuzzWorld(f, func(s *scenario) {
+		for _, shipped := range shippedSpecs {
+			spec, err := os.ReadFile(filepath.Join(strings.Split(shipped.file, "/")...))
+			if err != nil {
+				setupFailed(f, err)
+			}
+			s.proxy.writeFile("specs/"+shipped.api+".openapi.yaml", string(spec))
+		}
+		s.apis.addIntegration(integration("checkout",
+			s.apis.api("aws-sqs", "    hosts: ["+sqsHost+"]\n    spec: ./specs/aws-sqs.openapi.yaml\n"),
+			s.apis.api("aws-dynamodb", "    hosts: ["+dynamoHost+"]\n    spec: ./specs/aws-dynamodb.openapi.yaml\n")))
+	})
+	s.aws.sqsAnswers(200, "", "{}")
+	s.vendors.vendor(dynamoHost).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		rw.Header().Set("Content-Type", "application/x-amz-json-1.0")
+		_, _ = rw.Write([]byte("{}"))
+	})
+	f.Add(uint8(0), []byte(`{"QueueUrl":"https://sqs.eu-west-1.amazonaws.com/192325781350/orders","MessageBody":"hello","MessageAttributes":{"kind":{"DataType":"String","StringValue":"invoice"}}}`))
+	f.Add(uint8(0), []byte(`{"QueueUrl":"q","MessageBody":"x","MessageAttributes":{"\u0000json":{"DataType":"String","StringListValues":[1,2]},"StringListValues":[]}}`))
+	f.Add(uint8(1), []byte(`{"QueueUrl":"q","Entries":[{"Id":"1","MessageBody":"a"},{"Id":"2","MessageBody":"b","DelaySeconds":"soon"}]}`))
+	f.Add(uint8(5), []byte(`{"TableName":"orders","Item":{"id":{"S":"o-1"},"lines":{"L":[{"M":{"sku":{"S":"a"},"qty":{"N":"2"}}}]}}}`))
+	f.Add(uint8(5), []byte(`{"TableName":"orders","Item":{"\u0000json":{"L":[{"S":"a"},{"S":"b"}]},"L":[]}}`))
+	f.Add(uint8(6), []byte(`{"TableName":"orders","Key":{"id":{"S":"o-1"}},"ConsistentRead":"yes"}`))
+	f.Fuzz(func(t *testing.T, action uint8, body []byte) {
+		a := shippedActions[int(action)%len(shippedActions)]
+		s.tryTwice(t, func() time.Duration {
+			start := time.Now()
+			if a.host == sqsHost {
+				_ = s.aws.sqsCall("checkout", []string{"X-Amz-Target: " + a.target}, string(body))
+			} else {
+				_ = s.app.send(request{
+					method: http.MethodPost, target: "http://" + a.host + "/",
+					headers: []string{basic("checkout:x"), "Content-Type: application/x-amz-json-1.0", "X-Amz-Target: " + a.target},
+					body:    strings.NewReader(string(body)), length: len(body),
+				})
+			}
+			return s.recordTime(start)
+		})
+	})
+}
+
+// dynamoHost is the DynamoDB endpoint the shipped-spec fuzz target calls.
+const dynamoHost = "dynamodb.eu-west-1.amazonaws.com"
 
 // sendBody sends body to the api the kind picks: JSON, a form or XML.
 func (s *scenario) sendBody(kind uint8, body []byte) {

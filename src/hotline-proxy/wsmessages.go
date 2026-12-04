@@ -78,6 +78,7 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m message) {
 				return r.messages.Check(named, w.fromApp, m.data), spec.Route{}
 			},
 			bytes: int64(len(m.data)),
+			about: r.c.about(),
 		})
 	}
 	r.c.h.recordLater(func() finished {

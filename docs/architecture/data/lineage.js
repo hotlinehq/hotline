@@ -556,7 +556,7 @@ window.LINEAGE = {
       "p.config",
       "app.parts"
      ],
-     "how": "checked against the spec",
+     "how": "checked against the spec; check_failed when the check itself failed",
      "ex": "\"overloaded\"",
      "id": "f:call:54"
     },

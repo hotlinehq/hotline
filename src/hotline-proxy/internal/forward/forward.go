@@ -339,7 +339,11 @@ func (f *Forwarder) upgrade(ctx context.Context, w http.ResponseWriter, in *http
 		s.Switched()
 	}
 	ended := make(chan struct{}, 2)
+	// uncaught: both copies pass bytes on. The writers they copy into
+	// may note where WebSocket messages end, a count of lengths only;
+	// reading the messages themselves runs through the panic catcher.
 	go func() { _, _ = io.Copy(vendor, brw); ended <- struct{}{} }()
+	// uncaught: as above.
 	go func() { _, _ = io.Copy(app, vendor); ended <- struct{}{} }()
 	<-ended
 	// Either side ending ends the other, and the call ends only once both

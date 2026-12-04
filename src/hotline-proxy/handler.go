@@ -26,6 +26,7 @@ import (
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/forward"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 )
@@ -53,6 +54,10 @@ type handler struct {
 	tunnels *tunnels
 	// own are the proxy's own numbers.
 	own *own
+	// catcher runs the work on what apps and vendors sent that has no
+	// server of its own to catch a panic in it, so the panic fails only
+	// that work.
+	catcher panics.Catcher
 	// buffers are the copy buffers calls borrow.
 	buffers bufferPool
 	// forward passes every call on to its vendor and the response back.
@@ -184,6 +189,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.fail(app, err)
 	}
 	_ = http.NewResponseController(app).Flush()
+}
+
+// about names the call in a log line: its ingress and the integration
+// the app named, never anything of its bodies.
+func (c *call) about() []any {
+	return []any{"ingress", c.ingress, "integration", c.integration.Name}
 }
 
 // rewrite sets what the outgoing request needs: the vendor address, the

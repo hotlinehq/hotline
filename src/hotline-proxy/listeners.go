@@ -103,6 +103,8 @@ func (li *listening) serve(h *handler, where OriginalDestination, o Options) {
 		// connections.
 		port = tlsOnlyListener{Listener: port, config: li.tls.config(), clock: o.Clock, logger: o.Logger, own: h.own}
 	}
+	// uncaught: the listener's loop; the server catches a panic in a
+	// call, and serveTransparent hands each connection to the catcher.
 	go func() {
 		defer close(li.served)
 		if li.server == nil {

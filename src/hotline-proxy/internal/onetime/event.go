@@ -42,6 +42,7 @@ func (s *Event) Fire() {
 	}
 	s.mu.Unlock()
 	for f := range waiting {
+		// uncaught: f is the caller's, as in AfterFire.
 		go (*f)()
 	}
 }
@@ -60,6 +61,8 @@ func (s *Event) AfterFire(f func()) (stop func()) {
 	s.mu.Lock()
 	if s.waiting == nil {
 		s.mu.Unlock()
+		// uncaught: f is the caller's; a caller whose f reads call data
+		// guards it there.
 		go f()
 		return func() {}
 	}

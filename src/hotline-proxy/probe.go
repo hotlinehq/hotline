@@ -23,6 +23,7 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/tracectx"
 )
 
@@ -135,7 +136,7 @@ const (
 	neverTried
 )
 
-func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *book) *probes {
+func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *book, catcher panics.Catcher) *probes {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &probes{
 		clock: clock, dial: dial, packets: packets, roots: roots, config: current, book: b,
@@ -144,10 +145,18 @@ func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.Cert
 	p.jobAdded = sync.NewCond(&p.mu)
 	p.workers.Add(probeWorkers)
 	for range probeWorkers {
+		// uncaught: the worker's loop reads nothing a vendor sent; each
+		// probe it runs goes through the catcher, so a probe that panics ends alone.
 		go func() {
 			defer p.workers.Done()
 			for job, found := p.nextJob(); found; job, found = p.nextJob() {
-				p.runProbe(ctx, job)
+				catcher.Run("probe", nil, func() { p.runProbe(ctx, job) })
+				// A probe that panicked never reached its end, so its
+				// endpoint may run probes again; after a probe that ended,
+				// this changes nothing.
+				p.mu.Lock()
+				job.e.running = false
+				p.mu.Unlock()
 			}
 		}()
 	}
@@ -317,6 +326,7 @@ func (p *probes) stop(ctx context.Context) {
 	p.jobAdded.Broadcast()
 	p.mu.Unlock()
 	done := make(chan struct{})
+	// uncaught: it only waits for the workers.
 	go func() {
 		p.workers.Wait()
 		close(done)

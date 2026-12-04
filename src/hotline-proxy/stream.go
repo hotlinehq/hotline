@@ -122,6 +122,7 @@ func (s *responseStream) checkStreamItem(e streamItem) {
 			check: check,
 			run:   func() (spec.Checked, spec.Route) { return s.itemSchema.Check(e.asJSON), spec.Route{} },
 			bytes: int64(len(e.asJSON)),
+			about: s.c.about(),
 		})
 	}
 	s.recording.Add(1)
