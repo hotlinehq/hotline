@@ -54,7 +54,7 @@ const (
 // HourlyKeyTypes are the types the proxy's own hourly keys can be: ML-DSA-87
 // by default (Peter, 2026-12-04), or Ed25519 or a lower ML-DSA level by
 // choice (Peter, 2026-11-26).
-func HourlyKeyTypes() []string { return []string{Ed25519, MLDSA44, MLDSA65, MLDSA87} }
+func HourlyKeyTypes() []string { return []string{MLDSA87, MLDSA65, MLDSA44, Ed25519} }
 
 // HourlyKeys is how the vault makes its keys: their type, and the
 // authority that signs their certificates. Without an authority each key

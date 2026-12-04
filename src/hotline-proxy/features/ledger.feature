@@ -488,7 +488,7 @@ Feature: Records a third party can trust
     Scenario: A key type the proxy does not make stops the proxy
       Given the config sets ledger signing hourlyKeyType rsa
       When the proxy loads the config
-      Then the config is refused with a message naming "hourlyKeyType rsa" and "ed25519, ml-dsa-44, ml-dsa-65, ml-dsa-87"
+      Then the config is refused with a message naming "hourlyKeyType rsa" and "ml-dsa-87, ml-dsa-65, ml-dsa-44, ed25519"
 
     Scenario: A new authority at a reload vouches for a new key at once
       So no batch is signed under an authority after it was replaced.
@@ -562,12 +562,8 @@ Feature: Records a third party can trust
       And no other batch has hotline.batch.last
 
     Scenario: The last batch is sent on a clean stop even with no calls in it
-      The stop waits for the first batch record, so it cannot land before
-      that batch closes: the first hourly key is made as it closes, which
-      takes longer with ML-DSA-87 than it did with Ed25519.
       When the app sends GET /orders
       And 10 seconds pass
-      And the exporter got a log record with event.name hotline.ledger.batch
       And hotline-proxy is stopped
       Then the last batch record has hotline.batch.records 0 and hotline.batch.last true
 

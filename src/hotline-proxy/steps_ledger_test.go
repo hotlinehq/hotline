@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -923,7 +924,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^the last batch record has hotline.batch.records 0 and hotline.batch.last true$`, func() error {
-		batches := sut.otlp.first().ledger()
+		batches := bySequence(sut.otlp.first().ledger())
 		if len(batches) < 2 {
 			return failf("the exporter got %d batch records", len(batches))
 		}
@@ -1042,7 +1043,19 @@ func (sut *otlpSUT) chain(name string, n int) ([]receivedRecord, error) {
 	if !found {
 		return nil, failf("the %s chain has %d batch records, want %d", name, len(mine), n)
 	}
-	return mine, nil
+	return bySequence(mine), nil
+}
+
+// bySequence puts batch records of one chain in hotline.batch.sequence
+// order. Each batch is signed on its own, so two batches closed together,
+// such as the last after a window, can arrive in either order.
+func bySequence(batches []receivedRecord) []receivedRecord {
+	slices.SortStableFunc(batches, func(a, b receivedRecord) int {
+		first, _ := a.attrs["hotline.batch.sequence"].(int64)
+		second, _ := b.attrs["hotline.batch.sequence"].(int64)
+		return cmp.Compare(first, second)
+	})
+	return batches
 }
 
 // runBatches are the batch records of each run, once the proxy stopped.

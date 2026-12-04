@@ -69,7 +69,7 @@ model {
       }
       vault = component 'Vault' {
         technology 'internal/vault'
-        description 'Makes hourly signing keys in memory (Ed25519, or ML-DSA by choice), each with a certificate: self-signed, or signed by the authority ledger.signing.cert names'
+        description 'Makes hourly signing keys in memory (ML-DSA-87 by default, or Ed25519 or a lower ML-DSA level by choice), each with a certificate: self-signed, or signed by the authority ledger.signing.cert names'
       }
       exporters = component 'Exporters' {
         technology 'internal/export'
