@@ -739,13 +739,11 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 // authorities yet (Peter, 2026-12-04).
 func (l *loader) warnWeakKey(label, name string, t *TLS) {
 	for _, der := range t.Certificate.Certificate {
+		// A certificate that cannot be read is another check's problem.
 		c, err := x509.ParseCertificate(der)
-		if err != nil {
-			continue
-		}
-		if strength := vault.StrengthOf(c.PublicKey); strength.Weak {
+		if err == nil && vault.StrengthOf(c.PublicKey).Weak {
 			l.warnings = append(l.warnings, fmt.Sprintf("%s: cert %s holds the %s key of %s, which could be forged later, as 256-bit elliptic curves are in doubt and RSA below 3072 bits is short; prefer ML-DSA, or P-384 or RSA 3072 until ML-DSA is offered",
-				label, name, strength.Name, c.Subject.CommonName))
+				label, name, vault.StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
 			return
 		}
 	}

@@ -672,11 +672,11 @@ func (i *authority) signedBy(root *authority) *authority {
 }
 
 func authorityCertPEM(i *authority) string {
-	text := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.cert.Raw}))
-	for _, c := range i.above {
-		text += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+	var text strings.Builder
+	for _, c := range append([]*x509.Certificate{i.cert}, i.above...) {
+		text.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
 	}
-	return text
+	return text.String()
 }
 
 func authorityKeyPEM(i *authority) string {

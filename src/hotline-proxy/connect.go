@@ -398,15 +398,12 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 		return kept.cert, nil
 	}
 	cert, err := sign(authority, host, now, kind)
-	if err != nil {
-		return cert, err
-	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if authority == i.signer {
+	if err == nil && authority == i.signer {
 		i.leaves[slot] = leafSlot{host: host, cert: cert}
 	}
-	return cert, nil
+	return cert, err
 }
 
 // fresh says whether a kept certificate is still used at now: until
