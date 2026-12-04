@@ -804,13 +804,13 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --format json
       Then it exits with 0
       And each run holds post-quantum <post-quantum>
-      And the report <weak> the note batch_key_weak
+      And the report <weak> note batch_key_weak
 
       Examples:
         | type      | post-quantum | weak    |
         | ml-dsa-87 | true         | has no  |
         | ml-dsa-44 | true         | has no  |
-        | ed25519   | false        | has     |
+        | ed25519   | false        | has the |
 
     Scenario Outline: Under an authority, every certificate up to the root counts
       Given <authority>
@@ -819,17 +819,17 @@ Feature: Checking records with hotline-proxy verify
       When I run hotline-proxy verify calls --root-authority root.pem --format json
       Then it exits with 0
       And each run holds post-quantum <post-quantum>
-      And the report <weak> the note batch_key_weak
+      And the report <weak> note batch_key_weak
 
       Examples:
-        | authority                                                                          | post-quantum | weak   |
-        | an ML-DSA-65 certificate authority named batches in certs                          | true         | has no |
-        | an ML-DSA-65 certificate authority named batches in certs, below a root authority  | false        | has    |
-        | an ECDSA P-384 certificate authority named batches in certs                        | false        | has no |
-        | an RSA 3072 certificate authority named batches in certs                           | false        | has no |
-        | an ECDSA P-256 certificate authority named batches in certs                        | false        | has    |
-        | an RSA 2048 certificate authority named batches in certs                           | false        | has    |
-        | an Ed25519 certificate authority named batches in certs                            | false        | has    |
+        | authority                                                                         | post-quantum | weak    |
+        | an ML-DSA-65 certificate authority named batches in certs                         | true         | has no  |
+        | an ML-DSA-65 certificate authority named batches in certs, below a root authority | false        | has the |
+        | an ECDSA P-384 certificate authority named batches in certs                       | false        | has no  |
+        | an RSA 3072 certificate authority named batches in certs                          | false        | has no  |
+        | an ECDSA P-256 certificate authority named batches in certs                       | false        | has the |
+        | an RSA 2048 certificate authority named batches in certs                          | false        | has the |
+        | an Ed25519 certificate authority named batches in certs                           | false        | has the |
 
     Scenario: The note names the weak key and where it is
       Given an ECDSA P-256 certificate authority named batches in certs
@@ -837,6 +837,16 @@ Feature: Checking records with hotline-proxy verify
       And the folder calls from a stopped proxy
       When I run hotline-proxy verify calls --root-authority root.pem --format json
       Then the notes hold one with code batch_key_weak naming "ECDSA P-256" and "hotline test batch authority"
+
+    Scenario: A batch whose signature fails does not make the run's keys look weak
+      Its own problem says what is wrong. The other batches still count, as
+      for the fact authority.
+      Given the folder calls from a stopped proxy, with calls in 3 batch windows
+      When one byte of the first batch record's signature is changed
+      And I run hotline-proxy verify calls --require post-quantum --format json
+      Then it exits with 1
+      And the problems hold one with code batch_signature_invalid
+      And each run holds post-quantum true
 
   Rule: Records with no batch record are never proof
 

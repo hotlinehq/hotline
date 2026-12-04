@@ -135,12 +135,12 @@ func verifyFactsSteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verifi
 		sut.proxy.settle()
 		return nil
 	})
-	sc.Step(`^the report (has|has no) the note (\S+)$`, func(has, code string) error {
+	sc.Step(`^the report (has the|has no) note (\S+)$`, func(has, code string) error {
 		found, err := result.note(code, nil)
 		switch {
 		case err != nil:
 			return err
-		case found != (has == "has"):
+		case found != (has == "has the"):
 			return failf("the report %s the note %s: %s", has, code, result.out)
 		}
 		return nil

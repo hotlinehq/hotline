@@ -394,19 +394,6 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		}
 		return nil
 	})
-	sc.Step(`^the report has no note key_self_certified$`, func() error {
-		report, err := result.json()
-		if err != nil {
-			return err
-		}
-		notes, _ := report["notes"].([]any)
-		for _, n := range notes {
-			if note, _ := n.(map[string]any); note["code"] == "key_self_certified" {
-				return failf("the report has the note key_self_certified: %s", result.out)
-			}
-		}
-		return nil
-	})
 	sc.Step(`^the problems hold one with code (\S+) naming "([^"]*)"$`, func(code, words string) error {
 		report, err := result.json()
 		if err != nil {

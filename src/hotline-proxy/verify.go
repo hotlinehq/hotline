@@ -263,7 +263,7 @@ type verifiedRun struct {
 	BatchSigning    string   `json:"batch_signing"`
 	RootAuthorities []string `json:"root_authorities"`
 	// Facts says whether each of the run's facts holds: authority,
-	// and clean-stop (Peter, 2026-12-02, Q7 and Q9; no-drops is gone,
+	// clean-stop and post-quantum (Peter, 2026-12-02, Q7 and Q9, and 2026-12-04; no-drops is gone,
 	// Peter, 2026-12-03).
 	Facts   map[string]bool `json:"facts"`
 	Notes   []string        `json:"notes"`
@@ -339,17 +339,16 @@ func signingOf(batches []*lineBatch) (string, []string) {
 	return "", roots
 }
 
-// strengthOf says whether every key of every batch, from its hourly key
-// up to its root, is post-quantum, and gives the first certificate whose
-// key is weak, or nil. A batch whose signing did not check out is not
-// post-quantum.
+// strengthOf says whether every key of every batch whose signing checked
+// out, from its hourly key up to its root, is post-quantum, and gives the
+// first certificate whose key is weak, or nil. A batch whose signing did
+// not check out is skipped, as signingOf skips it: its own problem says
+// what is wrong. With no such batch at all, nothing is post-quantum.
 func strengthOf(batches []*lineBatch) (bool, *x509.Certificate) {
-	postQuantum := true
+	checked, postQuantum := false, true
 	var weak *x509.Certificate
 	for _, b := range batches {
-		if b.chain == nil {
-			postQuantum = false
-		}
+		checked = checked || b.chain != nil
 		for _, c := range b.chain {
 			strength := vault.StrengthOf(c.PublicKey)
 			postQuantum = postQuantum && strength.PostQuantum
@@ -358,7 +357,7 @@ func strengthOf(batches []*lineBatch) (bool, *x509.Certificate) {
 			}
 		}
 	}
-	return postQuantum, weak
+	return checked && postQuantum, weak
 }
 
 // trust reads the root authorities the person gave. Only those are
