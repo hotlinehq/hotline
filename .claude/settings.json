@@ -8,7 +8,8 @@
     }
   },
   "enabledPlugins": {
-    "modern-go-guidelines@goland-claude-marketplace": true
+    "modern-go-guidelines@goland-claude-marketplace": true,
+    "claude-security@claude-plugins-official": true
   },
   "hooks": {
     "SessionStart": [

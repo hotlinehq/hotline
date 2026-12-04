@@ -18,6 +18,16 @@ Whenever you ask Peter to decide something (requirements, design, which option),
 
 Every pull request that changes proxy code outside tests (Go files under `src/hotline-proxy` other than `*_test.go`) gets an independent code review before it merges, next to the decomplect review (Peter, 2026-12-02). Run the [`proxy-reviewer` agent](.claude/agents/proxy-reviewer.md): it reviews in a fresh context, so it does not share the assumptions of the session that wrote the code. Fix or answer each finding before pushing, and say in the pull request what it found. Docs, diagrams and test-only changes skip it. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
 
+## Security check before a pull request
+
+Before opening a pull request that changes proxy code (as defined above), run a security check on the branch, next to the code review (Peter, 2026-12-04):
+
+- Always run `/security-review`. It is built into Claude Code and reads the branch's changes once.
+- When the change touches how calls come in or are read, also run `/claude-security scan my branch` from the Claude Security plugin. That covers listeners and ingresses, TLS, the internal-address guard, config and its validation, the spec check, `verify`, and the ledger. The plugin's agents read the changes and the code around them, and an independent agent checks each finding. It costs more, so run it only for these areas.
+- Fix or answer each finding before pushing. The repo is public, so the pull request says only how many findings each check reported and that they were fixed. It does not say how to exploit them.
+
+If `/claude-security` is not available in the session, say so in the pull request and run `/security-review` alone. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
+
 ## Development Approach
 
 This project uses **Test-Driven Development (TDD)**. Write tests before writing implementation code.
