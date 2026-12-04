@@ -153,8 +153,8 @@ type Ledger struct {
 }
 
 // Signing is how batch records are signed (Peter, 2026-11-26): with an
-// hourly key of HourlyKeyType, Ed25519 unless set, whose certificate the
-// key signs itself, or Cert does when the config names one.
+// hourly key of HourlyKeyType, vault.DefaultHourlyKeyType unless set, whose
+// certificate the key signs itself, or Cert does when the config names one.
 type Signing struct {
 	HourlyKeyType string
 	// CertName is the name in certs of the authority, and Authority its
@@ -688,12 +688,18 @@ func (l *loader) ledger(f file, certs map[string]*TLS) Ledger {
 // next, so a batch's authorities link up.
 func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 	written := f.Ledger.Signing
-	out := Signing{HourlyKeyType: vault.Ed25519, CertName: written.Cert}
+	out := Signing{HourlyKeyType: vault.DefaultHourlyKeyType, CertName: written.Cert}
 	if written.HourlyKeyType != nil {
 		out.HourlyKeyType = *written.HourlyKeyType
 		if !slices.Contains(vault.HourlyKeyTypes(), out.HourlyKeyType) {
 			l.problem("ledger.signing: hourlyKeyType %s is not one of %s", out.HourlyKeyType, strings.Join(vault.HourlyKeyTypes(), ", "))
 		}
+	}
+	// Ed25519 still signs, but the NSA advisory of 2026-12-02 put 256-bit
+	// elliptic curves in doubt, and a broken key lets anyone forge old
+	// batches, since every folder holds its certificate (Peter, 2026-12-04).
+	if out.HourlyKeyType == vault.Ed25519 {
+		l.warnings = append(l.warnings, "ledger.signing: hourlyKeyType ed25519 may be forged later, as 256-bit elliptic curves are in doubt; "+vault.DefaultHourlyKeyType+", the default, is not")
 	}
 	if written.Cert == "" {
 		return out

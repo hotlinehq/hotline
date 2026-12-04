@@ -136,8 +136,8 @@ ledger:                                 # the evidence ledger; the values shown 
   batch:
     every: 10s                          # a signed batch per integration this often
     maxRecords: 65536                   # or sooner, at this many records
-  signing:                              # optional; left out, Ed25519 keys that sign their own certificates
-    hourlyKeyType: ed25519              # or ml-dsa-44, ml-dsa-65, ml-dsa-87
+  signing:                              # optional; left out, ML-DSA-87 keys that sign their own certificates
+    hourlyKeyType: ml-dsa-87            # or ml-dsa-44, ml-dsa-65, ed25519 (with a warning)
     cert: batches                       # optional; a name in certs, whose authority signs the hourly keys
 
 records:                                # how every record is built, before its hash

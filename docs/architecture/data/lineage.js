@@ -2945,7 +2945,7 @@ window.LINEAGE = {
       "p.ledger"
      ],
      "how": "signed with the hourly key",
-     "ex": "\"ed25519:MEUCIQ…\"",
+     "ex": "\"ml-dsa-87:hUvR3Wq…\"",
      "id": "f:batch:24"
     },
     {

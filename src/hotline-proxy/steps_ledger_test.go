@@ -1,7 +1,7 @@
 package proxy_test
 
 import (
-	"crypto/ed25519"
+	"cmp"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -741,20 +741,6 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		sut.proxy.settle()
 		return nil
 	})
-	sc.Step(`^the batch record's hotline.batch.certificate is an X.509 certificate for an Ed25519 key, signed by that key$`, func() error {
-		batches, err := sut.waitBatches(1)
-		if err != nil {
-			return err
-		}
-		certificate, err := certificateOf(batches[0])
-		if err != nil {
-			return err
-		}
-		if _, ok := certificate.PublicKey.(ed25519.PublicKey); !ok {
-			return failf("the certificate's key is %T", certificate.PublicKey)
-		}
-		return certificate.CheckSignature(certificate.SignatureAlgorithm, certificate.RawTBSCertificate, certificate.Signature)
-	})
 	sc.Step(`^the batch record's certificate names the service (\S+)$`, func(name string) error {
 		batches, err := sut.waitBatches(1)
 		if err != nil {
@@ -938,7 +924,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^the last batch record has hotline.batch.records 0 and hotline.batch.last true$`, func() error {
-		batches := sut.otlp.first().ledger()
+		batches := bySequence(sut.otlp.first().ledger())
 		if len(batches) < 2 {
 			return failf("the exporter got %d batch records", len(batches))
 		}
@@ -1057,7 +1043,19 @@ func (sut *otlpSUT) chain(name string, n int) ([]receivedRecord, error) {
 	if !found {
 		return nil, failf("the %s chain has %d batch records, want %d", name, len(mine), n)
 	}
-	return mine, nil
+	return bySequence(mine), nil
+}
+
+// bySequence puts batch records of one chain in hotline.batch.sequence
+// order. Each batch is signed on its own, so two batches closed together,
+// such as the last after a window, can arrive in either order.
+func bySequence(batches []receivedRecord) []receivedRecord {
+	slices.SortStableFunc(batches, func(a, b receivedRecord) int {
+		first, _ := a.attrs["hotline.batch.sequence"].(int64)
+		second, _ := b.attrs["hotline.batch.sequence"].(int64)
+		return cmp.Compare(first, second)
+	})
+	return batches
 }
 
 // runBatches are the batch records of each run, once the proxy stopped.
