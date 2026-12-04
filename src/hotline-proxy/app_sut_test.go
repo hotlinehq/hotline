@@ -69,6 +69,13 @@ type appSUT struct {
 	// means both.
 	tunnelRoots  *x509.CertPool
 	tunnelProtos []string
+	// tunnelMaxVersion is the newest TLS version the app speaks in a
+	// tunnel; zero means Go's newest.
+	tunnelMaxVersion uint16
+	// tunnelCurves are the key exchanges the app offers in a tunnel, none
+	// meaning Go's own, and tunnelCurve the one the last tunnel used.
+	tunnelCurves []tls.CurveID
+	tunnelCurve  tls.CurveID
 	// h2 is the app's HTTP/2 connection for tunnels, and h2Reused says the
 	// last tunnel shared it.
 	h2       *http.Transport

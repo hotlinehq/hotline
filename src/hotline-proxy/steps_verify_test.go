@@ -1327,3 +1327,42 @@ func (v verified) json() (map[string]any, error) {
 	}
 	return report, nil
 }
+
+// runFacts runs check on the facts of each run in the JSON report.
+func (v verified) runFacts(check func(facts map[string]any) error) error {
+	report, err := v.json()
+	if err != nil {
+		return err
+	}
+	runs, _ := report["runs"].([]any)
+	if len(runs) == 0 {
+		return failf("the report has no run: %s", v.out)
+	}
+	for _, run := range runs {
+		facts, _ := run.(map[string]any)["facts"].(map[string]any)
+		if err := check(facts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// note says whether the JSON report has a note with code whose message
+// holds every one of words.
+func (v verified) note(code string, words []string) (bool, error) {
+	report, err := v.json()
+	if err != nil {
+		return false, err
+	}
+	notes, _ := report["notes"].([]any)
+	for _, n := range notes {
+		note, _ := n.(map[string]any)
+		if note["code"] != code {
+			continue
+		}
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(sprint(note["message"]), w) }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}

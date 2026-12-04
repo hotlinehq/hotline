@@ -3,8 +3,10 @@ package proxy_test
 import (
 	"bufio"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -24,11 +26,52 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
+
+	"hotline-proxy/internal/vault"
 )
 
 func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 	sc.Step(`^an interception certificate authority named customer in certs, which the connect part picks$`, func() error {
 		sut.useInterceptionAuthority(newAuthority())
+		return nil
+	})
+	sc.Step(`^an interception certificate authority with an (ECDSA P-256|ECDSA P-384|ML-DSA-87|ML-DSA-44) key(, below an ECDSA P-256 root)?$`, func(kind, below string) error {
+		authority := newAuthorityOfKind(kind)
+		if below != "" {
+			authority.signedBy(newAuthorityOfKind("ECDSA P-256"))
+		}
+		sut.useInterceptionAuthority(authority)
+		return nil
+	})
+	sc.Step(`^the app offers only the X25519MLKEM768 key exchange in a tunnel$`, func() error {
+		sut.app.tunnelCurves = []tls.CurveID{tls.X25519MLKEM768}
+		return nil
+	})
+	sc.Step(`^the tunnel used X25519MLKEM768$`, func() error {
+		if sut.app.tunnelErr != nil {
+			return failf("TLS inside the tunnel failed: %v", sut.app.tunnelErr)
+		}
+		if got := sut.app.tunnelCurve; got != tls.X25519MLKEM768 {
+			return failf("the tunnel used %v", got)
+		}
+		return nil
+	})
+	sc.Step(`^the app speaks (TLS 1.3|only TLS 1.2)$`, func(versions string) error {
+		sut.app.tunnelMaxVersion = map[string]uint16{"TLS 1.3": tls.VersionTLS13, "only TLS 1.2": tls.VersionTLS12}[versions]
+		return nil
+	})
+	sc.Step(`^its key is (ML-DSA-87|ECDSA P-384)$`, func(kind string) error {
+		leaf := sut.app.tunnelCerts[len(sut.app.tunnelCerts)-1]
+		if got := vault.StrengthOf(leaf.PublicKey).Name; got != kind {
+			return failf("the certificate's key is %s, want %s", got, kind)
+		}
+		return nil
+	})
+	sc.Step(`^the first and the third tunnel show the same certificate, and the second another$`, func() error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 3 || !certs[0].Equal(certs[2]) || certs[0].Equal(certs[1]) {
+			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
+		}
 		return nil
 	})
 	sc.Step(`^an interception certificate authority valid for two years$`, func() error {
@@ -510,12 +553,13 @@ func (sut *appSUT) secureTunnel(conn net.Conn, host, port string) {
 		sut.tunnel = conn
 		return
 	}
-	client := tls.Client(conn, &tls.Config{RootCAs: sut.tunnelRoots, ServerName: host, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12})
+	client := tls.Client(conn, &tls.Config{RootCAs: sut.tunnelRoots, ServerName: host, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12, MaxVersion: sut.tunnelMaxVersion, CurvePreferences: sut.tunnelCurves})
 	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
 	sut.tunnelErr = client.HandshakeContext(context.Background())
 	_ = client.SetDeadline(time.Time{})
 	if state := client.ConnectionState(); state.HandshakeComplete {
 		sut.tunnelCerts = append(sut.tunnelCerts, state.PeerCertificates[0])
+		sut.tunnelCurve = state.CurveID
 		sut.tunnel = client
 	}
 }
@@ -570,6 +614,29 @@ func (sut *appSUT) callInTunnel(headers ...string) error {
 // newAuthorityValid is a test certificate authority valid between two times.
 func newAuthorityValid(notBefore, notAfter time.Time) *authority {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	return newAuthorityOf(key, notBefore, notAfter)
+}
+
+// newAuthorityOfKind is a test certificate authority with a key of kind,
+// such as ECDSA P-384 or ML-DSA-87, valid for a day.
+func newAuthorityOfKind(kind string) *authority {
+	var key crypto.Signer
+	switch kind {
+	case "ML-DSA-87":
+		key, _ = mldsa.GenerateKey(mldsa.MLDSA87())
+	case "ML-DSA-44":
+		key, _ = mldsa.GenerateKey(mldsa.MLDSA44())
+	case "ECDSA P-384":
+		key, _ = ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	default:
+		key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
+	return newAuthorityOf(key, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+}
+
+// newAuthorityOf is a test certificate authority with key, valid between
+// two times.
+func newAuthorityOf(key crypto.Signer, notBefore, notAfter time.Time) *authority {
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
 		Subject:               pkix.Name{CommonName: "hotline interception test certificate authority"},
@@ -579,15 +646,37 @@ func newAuthorityValid(notBefore, notAfter time.Time) *authority {
 		KeyUsage:              x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
 	}
-	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 	cert, _ := x509.ParseCertificate(der)
 	pool := x509.NewCertPool()
 	pool.AddCert(cert)
 	return &authority{cert: cert, key: key, pool: pool}
 }
 
+// signedBy has root sign the authority's certificate, which its file then
+// holds followed by root's.
+func (i *authority) signedBy(root *authority) *authority {
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: i.cert.Subject, NotBefore: i.cert.NotBefore, NotAfter: i.cert.NotAfter,
+		IsCA: true, KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, root.cert, i.key.Public(), root.key)
+	if err != nil {
+		panic(err)
+	}
+	i.cert, _ = x509.ParseCertificate(der)
+	i.pool = x509.NewCertPool()
+	i.pool.AddCert(i.cert)
+	i.above = append([]*x509.Certificate{root.cert}, root.above...)
+	return i
+}
+
 func authorityCertPEM(i *authority) string {
-	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.cert.Raw}))
+	var text strings.Builder
+	for _, c := range append([]*x509.Certificate{i.cert}, i.above...) {
+		text.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw}))
+	}
+	return text.String()
 }
 
 func authorityKeyPEM(i *authority) string {

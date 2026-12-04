@@ -512,6 +512,23 @@ Feature: Records a third party can trust
       Then the next batch's certificate is the same, signed by the first authority
       And the proxy logs a warning that the reload failed, naming ledger.signing
 
+    Scenario Outline: An authority with a weak key signs, with a warning
+      A forged authority could vouch for a forged hourly key. Every
+      certificate in the authority's file counts (Peter, 2026-12-04).
+      Given <authority>
+      And the config signs the hourly keys with the cert batches
+      When the app sends GET /orders
+      Then the proxy logged a warning <with> "ledger.signing", "<key>" and "could be forged"
+
+      Examples:
+        | authority                                                                           | with    | key         |
+        | an Ed25519 certificate authority named batches in certs                             | with    | Ed25519     |
+        | an ECDSA P-256 certificate authority named batches in certs                         | with    | ECDSA P-256 |
+        | an RSA 2048 certificate authority named batches in certs                            | with    | RSA 2048    |
+        | an ML-DSA-65 certificate authority named batches in certs, below a root authority   | with    | Ed25519     |
+        | an ML-DSA-65 certificate authority named batches in certs                           | with no | ML-DSA-65   |
+        | an ECDSA P-384 certificate authority named batches in certs                         | with no | ECDSA P-384 |
+
     Scenario: An authority that expires keeps signing, with a warning
       As Envoy and HAProxy keep an expired certificate, the proxy keeps
       signing, so no call goes unrecorded; verify refuses those batches

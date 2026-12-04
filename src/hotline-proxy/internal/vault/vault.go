@@ -273,6 +273,44 @@ func Verify(certificate *x509.Certificate, algorithm string, digest, signature [
 	return false
 }
 
+// Strength is what a public key is worth against the attacks known on
+// 2026-12-04: its name, such as ECDSA P-256; whether it is weak, because
+// the NSA advisory of 2026-12-02 put 256-bit elliptic curves (Ed25519,
+// P-256) in doubt and RSA below 3072 bits was already short; and whether
+// it is post-quantum, built to stay safe against a quantum computer
+// (Peter, 2026-12-04).
+type Strength struct {
+	Name        string
+	Weak        bool
+	PostQuantum bool
+}
+
+// StrengthOf is the strength of a public key, as x509 parses it. A key of
+// a kind it does not know is weak, so nothing unknown passes as strong.
+func StrengthOf(public any) Strength {
+	switch key := public.(type) {
+	case ed25519.PublicKey:
+		return Strength{Name: "Ed25519", Weak: true}
+	case *ecdsa.PublicKey:
+		bits := key.Curve.Params().BitSize
+		return Strength{Name: fmt.Sprintf("ECDSA P-%d", bits), Weak: bits < 384}
+	case *rsa.PublicKey:
+		bits := key.N.BitLen()
+		return Strength{Name: fmt.Sprintf("RSA %d", bits), Weak: bits < 3072}
+	case *mldsa.PublicKey:
+		return Strength{Name: strings.ToUpper(key.Parameters().String()), PostQuantum: true}
+	}
+	return Strength{Name: fmt.Sprintf("%T", public), Weak: true}
+}
+
+// ChainPostQuantum says whether every certificate of chain has a
+// post-quantum key. Whoever breaks any key in it can vouch for what lies
+// below, so one weaker key makes the whole chain so. An empty chain is not
+// post-quantum.
+func ChainPostQuantum(chain []*x509.Certificate) bool {
+	return len(chain) > 0 && !slices.ContainsFunc(chain, func(c *x509.Certificate) bool { return !StrengthOf(c.PublicKey).PostQuantum })
+}
+
 // ParseCertificate reads a certificate as Signer writes it, and checks
 // that it is for a key Verify can check.
 func ParseCertificate(text string) (*x509.Certificate, error) {

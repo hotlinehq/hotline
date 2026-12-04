@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/cucumber/godog"
@@ -43,17 +44,18 @@ func overlaySteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 		sut.app.appID = id
 		return sut.app.shopCall("GET", path, true, "", "", "")
 	})
-	sc.Step(`^the proxy logged a warning with ((?:"[^"]*"(?:, | and )?)+)$`, func(words string) error {
+	sc.Step(`^the proxy logged a warning (with|with no) ((?:"[^"]*"(?:, | and )?)+)$`, func(with, words string) error {
 		if sut.proxy.startErr != nil {
 			return sut.proxy.startErr
 		}
 		want := quoted(words)
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && containsAll(line, want) {
-				return nil
-			}
+		found := slices.ContainsFunc(strings.Split(sut.proxy.logs.String(), "\n"), func(line string) bool {
+			return strings.Contains(line, "level=WARN") && containsAll(line, want)
+		})
+		if found != (with == "with") {
+			return failf("the log has %s warning naming all of %q: %s", map[bool]string{true: "a", false: "no"}[found], want, sut.proxy.logs.String())
 		}
-		return failf("no warning names all of %q; the log is %s", want, sut.proxy.logs.String())
+		return nil
 	})
 	sc.Step(`^the config is refused with a message naming ((?:"[^"]*"(?:, | and )?)+)$`, func(words string) error {
 		return sut.proxy.refusedWith(quoted(words)...)

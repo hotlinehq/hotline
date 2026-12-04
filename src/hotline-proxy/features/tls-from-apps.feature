@@ -17,6 +17,17 @@ Feature: TLS from apps to the proxy
     And the app gets the vendor's status, headers and body unchanged
     And the record says hotline.ingress forward_proxy and ID talon-shop-a
 
+  Scenario: Both legs use the post-quantum key exchange
+    X25519MLKEM768 mixes today's key exchange with ML-KEM, which is built
+    to stay safe against a quantum computer, so recorded traffic cannot be
+    decrypted later. Go offers it by default; this pins it, so a change to
+    the proxy's TLS settings cannot drop it unseen (Peter, 2026-12-04).
+    Given an app that trusts the test certificate authority and offers only the X25519MLKEM768 key exchange
+    And a vendor that accepts only the X25519MLKEM768 key exchange
+    When the app sends its call over TLS to the proxy
+    Then the vendor gets the call over https
+    And the app's connection to the proxy used X25519MLKEM768
+
   Scenario: The handshake with the app is timed on the first call of each connection
     The proxy's own cost includes setting up TLS with the app (Peter,
     2026-10-29). Later calls on the same connection skip it, like any phase

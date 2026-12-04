@@ -32,6 +32,43 @@ Feature: The CONNECT ingress, with interception
     Then the app sees a certificate for api.stripe.com signed by the interception certificate authority
     And it is valid for 24 hours
 
+  Scenario Outline: A host's certificate is ML-DSA where the app accepts it, P-384 elsewhere
+    ML-DSA is a signature built to stay safe against a quantum computer.
+    Apps that cannot read it get P-384, which the NSA advisory of
+    2026-12-02 still accepts, in place of P-256. ML-DSA needs TLS 1.3, and
+    is used only under an ML-DSA authority, as an ML-DSA certificate under
+    a weaker authority adds nothing (Peter, 2026-12-04).
+    Given an interception certificate authority with an <authority>
+    And an app that trusts the interception certificate authority
+    And the app speaks <versions>
+    When the app opens a tunnel to api.stripe.com:443
+    Then the app sees a certificate for api.stripe.com signed by the interception certificate authority
+    And its key is <leaf>
+
+    Examples:
+      | authority                                | versions     | leaf        |
+      | ML-DSA-87 key                            | TLS 1.3      | ML-DSA-87   |
+      | ML-DSA-44 key                            | TLS 1.3      | ML-DSA-87   |
+      | ML-DSA-87 key                            | only TLS 1.2 | ECDSA P-384 |
+      | ECDSA P-256 key                          | TLS 1.3      | ECDSA P-384 |
+      | ML-DSA-87 key, below an ECDSA P-256 root | TLS 1.3      | ECDSA P-384 |
+
+  Scenario: The tunnel uses the post-quantum key exchange
+    See tls-from-apps.feature: this pins X25519MLKEM768 inside a tunnel too.
+    Given the app offers only the X25519MLKEM768 key exchange in a tunnel
+    When the app opens a tunnel to api.stripe.com:443
+    Then the tunnel used X25519MLKEM768
+
+  Scenario: A host gets one certificate of each kind, each made once
+    Given an interception certificate authority with an ML-DSA-87 key
+    And an app that trusts the interception certificate authority
+    When the app opens a tunnel to api.stripe.com:443
+    And the app speaks only TLS 1.2
+    And the app opens a tunnel to api.stripe.com:443
+    And the app speaks TLS 1.3
+    And the app opens a tunnel to api.stripe.com:443
+    Then the first and the third tunnel show the same certificate, and the second another
+
   Scenario: A host's certificate is made once and reused
     When the app opens two tunnels to api.stripe.com:443
     Then both tunnels show the same certificate
@@ -209,6 +246,21 @@ Feature: The CONNECT ingress, with interception
     Given an interception certificate authority named customer in certs, which the connect part picks
     When the proxy starts
     Then the proxy is running
+
+  Scenario Outline: A certificate authority with a weak key gets a warning
+    Apps trust the authority, so whoever breaks its key can pose as any
+    vendor. The NSA advisory of 2026-12-02 put 256-bit elliptic curves in
+    doubt. The proxy still starts, as public issuers do not offer ML-DSA
+    authorities yet (Peter, 2026-12-04).
+    Given an interception certificate authority with an <kind> key
+    When the proxy starts
+    Then the proxy is running
+    And the proxy logged a warning <with> "connect", "<kind>" and "could be forged"
+
+    Examples:
+      | kind        | with    |
+      | ECDSA P-256 | with    |
+      | ECDSA P-384 | with no |
 
   Scenario: A certificate authority valid for more than a year gets a warning
     Given an interception certificate authority valid for two years

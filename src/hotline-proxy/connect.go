@@ -3,8 +3,10 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -27,6 +29,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/vault"
 )
 
 // tunnel is what a CONNECT named: the vendor host and port, and the
@@ -256,10 +259,14 @@ func (c *bufferedConn) CloseWrite() error {
 const (
 	leafLife  = 24 * time.Hour
 	leafRenew = time.Hour
-	// leafSlots bounds how many certificates the proxy keeps. Each host
-	// has one slot, picked by a hash of its name; two hosts that share a
-	// slot take turns, and a certificate pushed out is made again.
-	leafSlots = 4096
+	// leafSlots bounds how many P-384 certificates the proxy keeps, and
+	// mldsaLeafSlots how many ML-DSA-87 ones, in slots of their own. An ML-DSA-87 certificate with its key takes about 100 KB
+	// of memory, against about 1 KB for P-384, so it gets fewer slots: about
+	// 27 MB when all are full. Each host has one slot of each kind, picked
+	// by a hash of its name; two hosts that share a slot take turns, and a
+	// certificate pushed out is made again.
+	leafSlots      = 4096
+	mldsaLeafSlots = 256
 )
 
 // interceptor makes the certificates the proxy shows apps inside tunnels:
@@ -272,9 +279,19 @@ type interceptor struct {
 	seed      maphash.Seed
 
 	mu sync.Mutex
-	// signer is the certificate authority the kept certificates were signed with.
-	signer *tls.Certificate
-	leaves map[uint64]leafSlot
+	// signer is the certificate authority the kept certificates were
+	// signed with, and postQuantum says whether every certificate in its
+	// file has an ML-DSA key, worked out once per authority.
+	signer      *tls.Certificate
+	postQuantum bool
+	leaves      map[slotKey]leafSlot
+}
+
+// slotKey names a slot: the kind of key its certificate has, and its
+// number among the slots of that kind.
+type slotKey struct {
+	kind  leafKind
+	index uint64
 }
 
 // leafSlot is a kept certificate and the host it is for.
@@ -283,17 +300,49 @@ type leafSlot struct {
 	cert *tls.Certificate
 }
 
+// leafKind is the kind of key a certificate the proxy makes has: ML-DSA-87
+// for an app that accepts it under an ML-DSA authority, P-384 for every
+// other (Peter, 2026-12-04). P-256 is gone since the NSA advisory of
+// 2026-12-02 put 256-bit elliptic curves in doubt.
+type leafKind string
+
+const (
+	leafP384    leafKind = "p-384"
+	leafMLDSA87 leafKind = "ml-dsa-87"
+)
+
+// slots is how many certificates of a kind the proxy keeps.
+func (k leafKind) slots() uint64 {
+	if k == leafMLDSA87 {
+		return mldsaLeafSlots
+	}
+	return leafSlots
+}
+
 func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *interceptor {
 	i := &interceptor{
 		authority: newCertHolder(t, logger, "new interception certificate authority in use"),
 		clock:     clock,
 		logger:    logger,
 		seed:      maphash.MakeSeed(),
-		signer:    t.Certificate,
-		leaves:    map[uint64]leafSlot{},
 	}
-	i.checkLife(t.Certificate)
+	i.use(t.Certificate)
 	return i
+}
+
+// use makes authority the one the kept certificates are signed with: it
+// empties every slot and works out whether its file is post-quantum. The
+// caller holds the lock, or is the constructor.
+func (i *interceptor) use(authority *tls.Certificate) {
+	i.checkLife(authority)
+	i.signer, i.leaves = authority, map[slotKey]leafSlot{}
+	var chain []*x509.Certificate
+	for _, der := range authority.Certificate {
+		if c, err := x509.ParseCertificate(der); err == nil {
+			chain = append(chain, c)
+		}
+	}
+	i.postQuantum = len(chain) == len(authority.Certificate) && vault.ChainPostQuantum(chain)
 }
 
 // checkLife warns about a certificate authority valid for more than a year: whoever
@@ -312,28 +361,59 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"h2", "http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return i.leaf(host)
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return i.leaf(host, hello)
 		},
 	}
 }
 
-// leaf is the certificate for host, made on first use.
-func (i *interceptor) leaf(host string) (*tls.Certificate, error) {
+// leaf is the certificate for host that the app's hello can take, chosen
+// the way Go's own Config.Certificates is: candidates in order of
+// preference, the first that hello.SupportsCertificate accepts, and the last
+// one without a check. Under a post-quantum authority the first candidate is
+// ML-DSA-87; P-384 is always the last (Peter, 2026-12-04). An ML-DSA
+// certificate under a weaker authority would add nothing, as whoever breaks
+// the authority can make another. An ML-DSA certificate is made only for a
+// hello that offers ML-DSA-87 at all, as Go's autocert looks at the hello
+// before it makes a certificate: most apps do not offer it yet, and making
+// one for them costs about 1.7 ms and 100 KB per host for nothing (Peter,
+// 2026-12-04).
+func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
 	now := i.clock.Now()
 	i.mu.Lock()
-	defer i.mu.Unlock()
 	if authority != i.signer {
-		i.checkLife(authority)
-		i.signer, i.leaves = authority, map[uint64]leafSlot{}
+		i.use(authority)
 	}
-	slot := maphash.String(i.seed, host) % leafSlots
-	if kept := i.leaves[slot]; kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
+	postQuantum := i.postQuantum
+	i.mu.Unlock()
+	if postQuantum && slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
+		cert, err := i.kept(authority, host, now, leafMLDSA87)
+		if err == nil && hello.SupportsCertificate(cert) == nil {
+			return cert, nil
+		}
+	}
+	return i.kept(authority, host, now, leafP384)
+}
+
+// kept is the certificate of a kind for host, made on first use. Each kind
+// has slots of its own. A new one is made outside the lock, so other
+// handshakes do not wait for its key; two handshakes that both miss each
+// make one, and the last is kept.
+func (i *interceptor) kept(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
+	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % kind.slots()}
+	// The slots may hold another authority's certificates by now: a
+	// handshake that began before a reload can have taken them back.
+	i.mu.Lock()
+	kept, current := i.leaves[slot], authority == i.signer
+	i.mu.Unlock()
+	if current && kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
 		return kept.cert, nil
 	}
-	cert, err := sign(authority, host, now)
-	if err == nil {
+	cert, err := sign(authority, host, now, kind)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if err == nil && authority == i.signer {
 		i.leaves[slot] = leafSlot{host: host, cert: cert}
 	}
 	return cert, err
@@ -353,8 +433,13 @@ func fresh(leaf, authority *x509.Certificate, now time.Time) bool {
 // sign makes a certificate for host, valid from an hour ago, to allow for
 // clocks that differ a little, for leafLife, and never beyond the certificate authority.
 // Its key is new and never leaves memory.
-func sign(authority *tls.Certificate, host string, now time.Time) (*tls.Certificate, error) {
-	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader) // crypto/rand never fails
+func sign(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
+	var key crypto.Signer
+	if kind == leafMLDSA87 {
+		key, _ = mldsa.GenerateKey(mldsa.MLDSA87()) // crypto/rand never fails
+	} else {
+		key, _ = ecdsa.GenerateKey(elliptic.P384(), rand.Reader) // crypto/rand never fails
+	}
 	serial := make([]byte, 16)
 	_, _ = rand.Read(serial) // crypto/rand never fails
 	tmpl := &x509.Certificate{
@@ -369,7 +454,7 @@ func sign(authority *tls.Certificate, host string, now time.Time) (*tls.Certific
 	} else {
 		tmpl.DNSNames = []string{host}
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, authority.Leaf, &key.PublicKey, authority.PrivateKey)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, authority.Leaf, key.Public(), authority.PrivateKey)
 	leaf, _ := x509.ParseCertificate(der) // nil when signing failed
 	return &tls.Certificate{Certificate: append([][]byte{der}, authority.Certificate...), PrivateKey: key, Leaf: leaf}, err
 }

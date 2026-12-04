@@ -223,6 +223,9 @@ type lineBatch struct {
 	// signing is how the batch was signed, selfSigned or rootAuthority, and
 	// root names the root authority its authorities lead to.
 	signing, root string
+	// chain is the batch's certificate and every authority up to its
+	// root, once its signing checked out.
+	chain []*x509.Certificate
 	// refused says its certificate or signature failed, so nothing it
 	// holds is trusted.
 	refused bool
@@ -260,7 +263,7 @@ type verifiedRun struct {
 	BatchSigning    string   `json:"batch_signing"`
 	RootAuthorities []string `json:"root_authorities"`
 	// Facts says whether each of the run's facts holds: authority,
-	// and clean-stop (Peter, 2026-12-02, Q7 and Q9; no-drops is gone,
+	// clean-stop and post-quantum (Peter, 2026-12-02, Q7 and Q9, and 2026-12-04; no-drops is gone,
 	// Peter, 2026-12-03).
 	Facts   map[string]bool `json:"facts"`
 	Notes   []string        `json:"notes"`
@@ -277,6 +280,9 @@ const (
 	factAuthority = "authority"
 	// factCleanStop holds when a run ends with its last batch.
 	factCleanStop = "clean-stop"
+	// factPostQuantum holds when every key of every batch of a run, from
+	// the hourly key up to the root, is ML-DSA (Peter, 2026-12-04).
+	factPostQuantum = "post-quantum"
 	// factAllBatched holds when the folder holds no record without a
 	// batch record. It is the folder's, not a run's.
 	factAllBatched = "all-batched"
@@ -284,7 +290,7 @@ const (
 
 // knownFacts are the facts verify names, in the order it lists them.
 func knownFacts() []string {
-	return []string{factAuthority, factCleanStop, factAllBatched}
+	return []string{factAuthority, factCleanStop, factPostQuantum, factAllBatched}
 }
 
 // factNote is the code of the note that says a fact does not hold.
@@ -294,6 +300,8 @@ func factNote(fact string) string {
 		return "key_self_certified"
 	case factCleanStop:
 		return "no_last_batch"
+	case factPostQuantum:
+		return "key_not_post_quantum"
 	}
 	return "records_unbatched"
 }
@@ -329,6 +337,37 @@ func signingOf(batches []*lineBatch) (string, []string) {
 		return selfSigned, roots
 	}
 	return "", roots
+}
+
+// runKeys is what the keys of a run's batches are worth: whether every
+// key, from each hourly key up to its root, is post-quantum, and the first
+// certificate whose key is weak, or nil.
+type runKeys struct {
+	postQuantum bool
+	firstWeak   *x509.Certificate
+}
+
+// keysOfRun reads runKeys from the batches whose signing checked out. A
+// batch whose signing did not check out is skipped, as signingOf skips
+// it: its own problem says what is wrong. With no such batch at all,
+// nothing is post-quantum.
+func keysOfRun(batches []*lineBatch) runKeys {
+	keys := runKeys{postQuantum: true}
+	checked := false
+	for _, b := range batches {
+		if b.chain == nil {
+			continue
+		}
+		checked = true
+		keys.postQuantum = keys.postQuantum && vault.ChainPostQuantum(b.chain)
+		for _, c := range b.chain {
+			if keys.firstWeak == nil && vault.StrengthOf(c.PublicKey).Weak {
+				keys.firstWeak = c
+			}
+		}
+	}
+	keys.postQuantum = keys.postQuantum && checked
+	return keys
 }
 
 // trust reads the root authorities the person gave. Only those are
@@ -848,6 +887,7 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 				b.at.UTC().Format(time.RFC3339), certificate.NotBefore.UTC().Format(time.RFC3339), certificate.NotAfter.UTC().Format(time.RFC3339))}, b)
 	case len(signed.Authorities) == 0:
 		b.signing = selfSigned
+		b.chain = []*x509.Certificate{certificate}
 	default:
 		v.checkAuthorities(b, name, signed)
 	}
@@ -892,6 +932,7 @@ func (v *verifier) checkAuthorities(b *lineBatch, name string, signed ledger.Sig
 	b.signing = rootAuthority
 	verified := chains[0]
 	b.root = verified[len(verified)-1].Subject.CommonName
+	b.chain = verified
 }
 
 // withoutRepeatedBatchRecords are the batch records, less each one sent
@@ -1004,9 +1045,22 @@ func (v *verifier) checkChains() {
 		}
 		v.checkVendorCertificates(run)
 		run.BatchSigning, run.RootAuthorities = signingOf(run.batches)
+		keys := keysOfRun(run.batches)
 		run.Facts = map[string]bool{
-			factAuthority: run.BatchSigning == rootAuthority,
-			factCleanStop: run.CleanStop,
+			factAuthority:   run.BatchSigning == rootAuthority,
+			factCleanStop:   run.CleanStop,
+			factPostQuantum: keys.postQuantum,
+		}
+		if !keys.postQuantum {
+			run.Notes = append(run.Notes, "key_not_post_quantum")
+			v.notes = append(v.notes, v.about(finding{Code: "key_not_post_quantum",
+				Message: "the run's batches are signed under a key that is not ML-DSA, so a quantum computer could forge them"}, last))
+		}
+		if weak := keys.firstWeak; weak != nil {
+			run.Notes = append(run.Notes, "batch_key_weak")
+			v.notes = append(v.notes, v.about(finding{Code: "batch_key_weak",
+				Message: fmt.Sprintf("the run's batches are signed under the %s key of %s, which could be forged later: 256-bit elliptic curves are in doubt since 2026-12-02, and RSA below 3072 bits is short",
+					vault.StrengthOf(weak.PublicKey).Name, safe(weak.Subject.CommonName))}, last))
 		}
 		// A self-signed key is vouched for by nothing outside the folder.
 		if run.BatchSigning == selfSigned || run.BatchSigning == bothSignings {

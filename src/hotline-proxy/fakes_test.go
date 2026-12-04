@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"bufio"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -30,8 +31,10 @@ var errUnreachable = errors.New("fake network: no route to host")
 // certificate authority is a test certificate authority: the one the proxy trusts.
 type authority struct {
 	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
+	key  crypto.Signer
 	pool *x509.CertPool
+	// above are the authorities above this one, when its file holds them.
+	above []*x509.Certificate
 }
 
 func newAuthority() *authority {

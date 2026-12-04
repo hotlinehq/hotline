@@ -16,12 +16,12 @@ Gains: no change in the app's code, the hop to the proxy is encrypted, and signe
 2. **Hotline builds nothing for apps to trust the certificate authority.** The setup guide below shows how per language.
 3. **Every host is intercepted**, as on the other ingresses. An app that pins a vendor's certificate leaves that host out with `NO_PROXY`. No blind tunnel.
 4. **The integration ID comes from the `CONNECT` request**, in `Proxy-Authorization`, and covers every call in the tunnel. A `Proxy-Authorization` inside the tunnel is removed and ignored. `CONNECT` works on a plain port and on a TLS port (the `tls` part), where the ID travels encrypted too.
-5. **Certificates per host** are made on the first tunnel to a host, kept in memory only, valid for 24 hours, and made again when they near their end or the certificate authority changes.
+5. **Certificates per host** are made on the first tunnel to a host, kept in memory only, valid for 24 hours, and made again when they near their end or the certificate authority changes. Their key is ML-DSA-87 when every certificate in the certificate authority's file has an ML-DSA key and the app offers ML-DSA-87 over TLS 1.3, and P-384 for every other app; a host keeps one of each, in slots of their own: up to 4,096 P-384 certificates and 256 ML-DSA-87 ones, as an ML-DSA-87 key takes about 100 KB of memory (Peter, 2026-12-04). ML-DSA is a signature built to stay safe against a quantum computer.
 6. **HTTP/2 and HTTP/1.1 inside the tunnel**; the app picks. The `CONNECT` itself can come over HTTP/1.1 or HTTP/2. Over HTTP/2 the tunnel is that `CONNECT`'s own stream (one of many lanes in a shared connection), so one connection to the proxy can carry many tunnels (Peter, 2026-10-30).
 7. **Calls go to the `CONNECT` host and port.** A call for another host gets `421` and a minimal record.
 8. **Records.** One per call in the tunnel, `hotline.ingress=connect`. No record for a `CONNECT` that opens fine; a minimal one for a refused `CONNECT`. A new timing, `hotline.timing.app_tls_us`, holds the proxy's TLS setup with the app, on the first call of each connection, so all of the proxy's own cost is visible. An app that doesn't trust the certificate authority gets a minimal record with `error.type=tls_untrusted_by_app`.
 9. **The same timing on TLS from apps**: `hotline.timing.app_tls_us` also goes on the first call of each connection to a port with the `tls` part. This changes TLS from apps decision 8. Since 2026-10-31 it is the `app tls handshake` span of the call's trace ([proxy-traces.md](proxy-traces.md)).
-10. **Keeping the signing key safe.** The certificate authority is made only for Hotline and trusted only by the apps that use the proxy. At start the proxy refuses files that are not a certificate authority, and warns when the certificate authority is valid for more than a year. The key is never logged or copied.
+10. **Keeping the signing key safe.** The certificate authority is made only for Hotline and trusted only by the apps that use the proxy. At start the proxy refuses files that are not a certificate authority, and warns when the certificate authority is valid for more than a year, or when a certificate in its file has an Ed25519, P-256 or RSA key below 3072 bits, which could be forged later (Peter, 2026-12-04). The same warning shows in `validate` and at each reload. The key is never logged or copied.
 11. **Plain HTTP inside a tunnel is allowed**, told from TLS by the first byte, and handled like a plain `http` call on the forward proxy ingress, with TLS origination.
 
 Found while building: Go's client offers HTTP/2 when it sets up TLS to an `https` proxy address, then sends `CONNECT` over HTTP/1.1 anyway. So the proxy now sets up TLS with apps itself, on its TLS port too, and tells HTTP/1.1 from HTTP/2 by the first bytes the app sends, not by what it offered.
@@ -47,7 +47,7 @@ spec:
   secretName: hotline-interception
   duration: 2160h      # 90 days; over a year gets a warning
   renewBefore: 720h
-  privateKey: { algorithm: ECDSA, size: 256 }
+  privateKey: { algorithm: ECDSA, size: 384 }   # P-256 gets a warning
   issuerRef: { name: hotline-bootstrap, kind: Issuer }
 ```
 
