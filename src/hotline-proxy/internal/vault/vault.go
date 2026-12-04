@@ -51,8 +51,9 @@ const (
 	MLDSA87        = "ml-dsa-87"
 )
 
-// HourlyKeyTypes are the types the proxy's own hourly keys can be: Ed25519
-// by default, or ML-DSA by choice (Peter, 2026-11-26).
+// HourlyKeyTypes are the types the proxy's own hourly keys can be: ML-DSA-87
+// by default (Peter, 2026-12-04), or Ed25519 or a lower ML-DSA level by
+// choice (Peter, 2026-11-26).
 func HourlyKeyTypes() []string { return []string{Ed25519, MLDSA44, MLDSA65, MLDSA87} }
 
 // HourlyKeys is how the vault makes its keys: their type, and the
@@ -223,10 +224,13 @@ type hourlyKey struct {
 
 func newKey(keyType string) (hourlyKey, error) {
 	switch keyType {
-	case "", Ed25519:
+	case Ed25519:
 		_, private, err := ed25519.GenerateKey(rand.Reader)
 		return hourlyKey{private: private, algorithm: Ed25519, options: crypto.Hash(0)}, err
-	case MLDSA44, MLDSA65, MLDSA87:
+	case "", MLDSA44, MLDSA65, MLDSA87:
+		if keyType == "" {
+			keyType = MLDSA87
+		}
 		private, err := mldsa.GenerateKey(mldsaParameters(keyType))
 		return hourlyKey{private: private, algorithm: keyType, options: &mldsa.Options{}}, err
 	}

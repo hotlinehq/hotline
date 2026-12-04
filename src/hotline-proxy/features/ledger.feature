@@ -3,7 +3,7 @@ Feature: Records a third party can trust
   Every record, minimal or full, carries a SHA-256 hash of everything it
   holds. Every 10 seconds, or at 65,536 records, the proxy puts the hashes
   of an integration's records into a tree. Each exporter signs the tree's
-  root with the proxy's own Ed25519 key, which the vault makes in memory
+  root with the proxy's own ML-DSA-87 key, which the vault makes in memory
   every hour. Each integration has its own batches and its own chain. Each
   batch points to the one before, so a missing batch shows. The batch leaves
   as one OTLP log record per exporter, beside the call records. No secret is
@@ -332,15 +332,18 @@ Feature: Records a third party can trust
       trusted source can take its place later (Peter, 2026-11-26).
       When the app sends GET /orders
       And 10 seconds pass
-      Then the batch record's hotline.batch.certificate is an X.509 certificate for an Ed25519 key, signed by that key
+      Then the batch record's hotline.batch.certificate is for an ML-DSA-87 key, signed by that key
       And the batch record's certificate names the service hotline-proxy
       And it is valid from the proxy's start for one hour
       And the batch record's certificate is not a certificate authority
       And the batch record has no hotline.batch.authorities
 
-    Scenario Outline: The config can choose an ML-DSA key instead
+    Scenario Outline: The config can choose another key type
       ML-DSA is a signature that stays safe against a future quantum
-      computer. Ed25519 stays the default (Peter, 2026-11-26).
+      computer. ML-DSA-87, its highest level, is the default since the NSA
+      advisory of 2026-12-02 put 256-bit elliptic curves such as Ed25519 in
+      doubt (Peter, 2026-12-04). Ed25519 and the lower ML-DSA levels stay
+      a choice.
       Given the config sets ledger signing hourlyKeyType <type>
       When the app sends GET /orders
       And 10 seconds pass
@@ -350,9 +353,17 @@ Feature: Records a third party can trust
 
       Examples:
         | type      | key       |
+        | ed25519   | Ed25519   |
         | ml-dsa-44 | ML-DSA-44 |
         | ml-dsa-65 | ML-DSA-65 |
         | ml-dsa-87 | ML-DSA-87 |
+
+    Scenario: Choosing an Ed25519 key starts with a warning
+      Ed25519 still signs, so a config that names it keeps working, but the
+      warning says it may be forged later (Peter, 2026-12-04).
+      Given the config sets ledger signing hourlyKeyType ed25519
+      When the app sends GET /orders
+      Then the proxy logged a warning with "hourlyKeyType ed25519" and "ml-dsa-87"
 
     Scenario: The certificate names the service the labels give
       Given the records transform labels service.name shop-proxy
@@ -551,8 +562,12 @@ Feature: Records a third party can trust
       And no other batch has hotline.batch.last
 
     Scenario: The last batch is sent on a clean stop even with no calls in it
+      The stop waits for the first batch record, so it cannot land before
+      that batch closes: the first hourly key is made as it closes, which
+      takes longer with ML-DSA-87 than it did with Ed25519.
       When the app sends GET /orders
       And 10 seconds pass
+      And the exporter got a log record with event.name hotline.ledger.batch
       And hotline-proxy is stopped
       Then the last batch record has hotline.batch.records 0 and hotline.batch.last true
 

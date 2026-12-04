@@ -8,7 +8,7 @@ Some terms, in plain words:
 
 - A **hash** is a short fingerprint of some bytes (here SHA-256). Anyone can compute it, and any change to the bytes changes it. A hash alone proves nothing, since whoever changes a record can compute a new one. The proof is that the hash rebuilds a root the proxy signed.
 - A **tree** (a Merkle tree) pairs hashes up again and again until one hash is left, the **root**. Changing, adding or removing any record changes the root.
-- A **signature** (here Ed25519) is made with a private key and checked with the matching public key. Checking gives no power to sign.
+- A **signature** (here ML-DSA-87 by default) is made with a private key and checked with the matching public key. Checking gives no power to sign.
 - A **chain**: each batch holds the root of the batch before, so a dropped, added or reordered batch breaks it.
 
 ## What a call record holds
@@ -92,7 +92,7 @@ A batch leaves as one OTLP log record, `event.name = hotline.ledger.batch`, afte
 
 The level is `INFO`.
 
-The certificate is an X.509 certificate for the hourly key (Ed25519 unless `ledger.signing.hourlyKeyType` says an ML-DSA type), made by the vault, marked "not an authority", and holding a mark only Hotline gives: the batch signing policy (a certificate policy, the field an authority fills by its own rules), `2.25.268575753008719489395938004073652210132`, a number made once from a random UUID, which needs no registration. A company authority that signs the hourly keys must add it. `verify` refuses a batch certificate without it as `batch_certificate_policy`, so a certificate an authority issued for something else, such as a website, cannot sign batches (Peter, 2026-12-02). Without `ledger.signing.cert` it is signed by that key itself (Peter, 2026-11-26); with it, by the authority from `certs` (a key whose job is to vouch for other keys). Its name (common name) is the service, `service.name` from the resource, not the pod; the batch record names its pod as the instance. It is valid from when the key was made for one hour, the start cut down to a whole second and the end cut down plus one second. A self-signed certificate vouches for nothing outside the folder; it gives the key a name and an hour. One under an authority leads to a root authority the person checking can choose to trust.
+The certificate is an X.509 certificate for the hourly key (ML-DSA-87 unless `ledger.signing.hourlyKeyType` says another type; `ed25519` starts with a warning), made by the vault, marked "not an authority", and holding a mark only Hotline gives: the batch signing policy (a certificate policy, the field an authority fills by its own rules), `2.25.268575753008719489395938004073652210132`, a number made once from a random UUID, which needs no registration. A company authority that signs the hourly keys must add it. `verify` refuses a batch certificate without it as `batch_certificate_policy`, so a certificate an authority issued for something else, such as a website, cannot sign batches (Peter, 2026-12-02). Without `ledger.signing.cert` it is signed by that key itself (Peter, 2026-11-26); with it, by the authority from `certs` (a key whose job is to vouch for other keys). Its name (common name) is the service, `service.name` from the resource, not the pod; the batch record names its pod as the instance. It is valid from when the key was made for one hour, the start cut down to a whole second and the end cut down plus one second. A self-signed certificate vouches for nothing outside the folder; it gives the key a name and an hour. One under an authority leads to a root authority the person checking can choose to trust.
 
 The tree is the one from Certificate Transparency (RFC 6962): a leaf is SHA-256 of `0x00` and the record's hash, an inner node SHA-256 of `0x01`, left and right, and the split is the largest power of two below the count.
 
@@ -113,8 +113,8 @@ ledger:                       # optional; the values shown are the defaults
   batch:
     every: 10s
     maxRecords: 65536
-  signing:                     # optional; left out, Ed25519 keys that sign their own certificates
-    hourlyKeyType: ed25519     # or ml-dsa-44, ml-dsa-65, ml-dsa-87
+  signing:                     # optional; left out, ML-DSA-87 keys that sign their own certificates
+    hourlyKeyType: ml-dsa-87   # or ml-dsa-44, ml-dsa-65, ed25519 (with a warning)
     cert: batch-authority      # optional; a name in certs, whose authority signs the hourly keys
 ```
 

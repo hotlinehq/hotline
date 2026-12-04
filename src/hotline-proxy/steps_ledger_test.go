@@ -1,7 +1,6 @@
 package proxy_test
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -740,20 +739,6 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	sc.Step(`^hotline-proxy is stopped$`, func() error {
 		sut.proxy.settle()
 		return nil
-	})
-	sc.Step(`^the batch record's hotline.batch.certificate is an X.509 certificate for an Ed25519 key, signed by that key$`, func() error {
-		batches, err := sut.waitBatches(1)
-		if err != nil {
-			return err
-		}
-		certificate, err := certificateOf(batches[0])
-		if err != nil {
-			return err
-		}
-		if _, ok := certificate.PublicKey.(ed25519.PublicKey); !ok {
-			return failf("the certificate's key is %T", certificate.PublicKey)
-		}
-		return certificate.CheckSignature(certificate.SignatureAlgorithm, certificate.RawTBSCertificate, certificate.Signature)
 	})
 	sc.Step(`^the batch record's certificate names the service (\S+)$`, func(name string) error {
 		batches, err := sut.waitBatches(1)

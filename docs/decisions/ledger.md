@@ -151,6 +151,13 @@ From `batch-signing/sign-in-ledger-requirements.md` in the project files, Q1 to 
 58. A certificate record that fails its own check (its certificate is not the one its fingerprint names) is the one `vendor_certificate_mismatch`: the calls that point to it are not checked against it, since they were not changed, and the report points at the changed line only (Q2, option A, over letting the fuzz test accept a problem on every call). A call that points to a sound certificate record of another fingerprint is still a problem. Found by the nightly FuzzVerifyChange; its input is kept in `testdata/fuzz/FuzzVerifyChange`. Changes decision 54.
 - Revisit if each call that relies on a broken certificate record must be listed.
 
+## ML-DSA-87 is the default hourly key (Peter, 2026-12-04)
+
+From `post-quantum/requirements.md` in the project files, Q1. Why: the NSA advisory of 2026-12-02 is read by cryptographers as putting 256-bit elliptic curves, Ed25519 among them, in doubt, and every folder carries the hourly key's certificate, so a broken key lets anyone forge old batches.
+
+59. The proxy's hourly key is ML-DSA-87 unless `ledger.signing.hourlyKeyType` says otherwise, in place of Ed25519 (changes decision 30's default). ML-DSA-87 is the highest level, chosen over ML-DSA-65. `ed25519` stays a choice, and the proxy and `validate` warn when it is chosen. Folders signed with Ed25519 still verify. The format word stays `hotline.batch.v1`, since the signature already names its algorithm.
+- Revisit if the extra 2 KB per batch record over ML-DSA-65 matters for a large customer and lattice attacks have not improved.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.
