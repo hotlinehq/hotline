@@ -5,9 +5,11 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -109,13 +111,13 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^each batch record's hotline.batch.signature checks out with the key of its hotline.batch.certificate$`, func() error {
+	sc.Step(`^each batch record's hotline.batch.signature checks out with the key of the batch certificate it points to$`, func() error {
 		file, err := sut.fileBatches()
 		if err != nil {
 			return err
 		}
 		for _, b := range append(file, sut.otlp.first().ledger()...) {
-			if err := checkSigned(b); err != nil {
+			if err := checkSigned(b, sut.batchCertificates()); err != nil {
 				return err
 			}
 		}
@@ -236,6 +238,8 @@ func (sut *ledgerSUT) fileLedger() ([]map[string]any, []map[string]any, error) {
 		switch parsed["event"] {
 		case "hotline.ledger.batch":
 			batches = append(batches, attrs)
+		case "hotline.batch_certificate":
+			// Neither a record nor a batch record.
 		default:
 			records = append(records, attrs)
 		}
@@ -261,6 +265,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	verifyExpectationsSteps(sc, sut)
 	verifyPolicySteps(sc, sut)
 	vendorCertificateSteps(sc, sut)
+	batchCertificateSteps(sc, sut, &result)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
@@ -391,10 +396,14 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^only the checkout records and batch records are kept in the folder$`, func() error {
+	sc.Step(`^only the checkout records, its batch records and the proxy's batch certificate records are kept in the folder$`, func() error {
 		return sut.keepLines(func(line map[string]any) bool {
 			attrs, _ := line["attributes"].(map[string]any)
-			return attrs["hotline.integration.id"] == "checkout" || attrs["hotline.batch.integration"] == "checkout"
+			// The batch certificate records belong to the whole proxy, so
+			// a hand-over of one integration holds them too (Peter,
+			// 2026-12-04, Q2).
+			return attrs["hotline.integration.id"] == "checkout" || attrs["hotline.batch.integration"] == "checkout" ||
+				line["event"] == "hotline.batch_certificate"
 		})
 	})
 	sc.Step(`^it prints that checkout's 4 records check out, and mentions no other integration$`, func() error {
@@ -575,17 +584,28 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^the first batch record's (certificate is cut short|certificate is signed by another key|certificate is swapped for one of another key|record is signed again with a certificate naming the service another-proxy|record is signed again with a certificate whose hour ended before it)$`, func(change string) error {
+		lines, err := sut.fileExport.folderLines()
+		if err != nil {
+			return err
+		}
+		batch0, err := sut.batch0Of("calls")
+		if err != nil {
+			return err
+		}
+		kept := keptChain(lines, batch0)
 		return sut.changeBatchLine(0, func(line map[string]any) {
 			attrs := line["attributes"].(map[string]any)
 			at, _ := time.Parse(time.RFC3339Nano, sprint(line["time"]))
 			name := "hotline-proxy"
 			switch change {
 			case "certificate is cut short":
-				attrs["hotline.batch.certificate"] = sprint(attrs["hotline.batch.certificate"])[:40]
+				sut.pointToNewCertificate(line, kept[0][:40])
 			case "certificate is signed by another key":
-				attrs["hotline.batch.certificate"], _ = testCertificate(name, at.Add(-time.Minute), at.Add(time.Hour), false)
+				certificate, _ := testCertificate(name, at.Add(-time.Minute), at.Add(time.Hour), false)
+				sut.pointToNewCertificate(line, certificate)
 			case "certificate is swapped for one of another key":
-				attrs["hotline.batch.certificate"], _ = testCertificate(name, at.Add(-time.Minute), at.Add(time.Hour), true)
+				certificate, _ := testCertificate(name, at.Add(-time.Minute), at.Add(time.Hour), true)
+				sut.pointToNewCertificate(line, certificate)
 			default:
 				from, to := at.Add(-time.Minute), at.Add(time.Hour)
 				if strings.HasSuffix(change, "ended before it") {
@@ -593,8 +613,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 				} else {
 					name = "another-proxy"
 				}
-				var private ed25519.PrivateKey
-				attrs["hotline.batch.certificate"], private = testCertificate(name, from, to, true)
+				certificate, private := testCertificate(name, from, to, true)
+				sut.pointToNewCertificate(line, certificate)
 				digest := signedDigest(lineAsReceived(line))
 				attrs["hotline.batch.signature"] = "ed25519:" + base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
 			}
@@ -1021,6 +1041,8 @@ func (sut *fileExportSUT) linesIn(folder string) ([]map[string]any, error) {
 // writeLines writes lines back to calls/calls.jsonl, numbers as they were.
 func (sut *ledgerSUT) writeLines(lines []map[string]any) error {
 	var out bytes.Buffer
+	lines = append(lines, sut.newCertificates...)
+	sut.newCertificates = nil
 	for _, line := range lines {
 		data, err := json.Marshal(line)
 		if err != nil {
@@ -1088,6 +1110,43 @@ func (sut *ledgerSUT) changeFirstLine(event string, change func(map[string]any))
 // changeBatch changes the attributes of the batch line with a sequence.
 func (sut *ledgerSUT) changeBatch(sequence int, change func(map[string]any)) error {
 	return sut.changeBatchLine(sequence, func(line map[string]any) { change(line["attributes"].(map[string]any)) })
+}
+
+// pointToNewCertificate makes a batch line point to a new batch certificate
+// record that keeps chain, each as base64 of its DER bytes, the batch
+// certificate first. The next writeLines adds that record to the folder.
+// Signing the batch line again is the caller's.
+func (sut *ledgerSUT) pointToNewCertificate(line map[string]any, chain ...string) {
+	der, _ := base64.StdEncoding.DecodeString(chain[0])
+	sum := sha256.Sum256(der)
+	fingerprint := strings.ToUpper(hex.EncodeToString(sum[:]))
+	line["attributes"].(map[string]any)["tls.server.hash.sha256"] = fingerprint
+	kept := make([]any, len(chain))
+	for i, c := range chain {
+		kept[i] = c
+	}
+	sut.newCertificates = append(sut.newCertificates, map[string]any{
+		"time": line["time"], "observed_time": line["observed_time"], "severity": "INFO", "event": "hotline.batch_certificate",
+		"resource":   line["resource"],
+		"attributes": map[string]any{"tls.server.hash.sha256": fingerprint, "tls.server.certificate_chain": kept},
+	})
+}
+
+// keptChain is the chain the batch certificate record a batch line points
+// to keeps, among lines, each as base64 of its DER bytes.
+func keptChain(lines []map[string]any, batch map[string]any) []string {
+	pointer := batch["attributes"].(map[string]any)["tls.server.hash.sha256"]
+	for _, line := range lines {
+		attrs, _ := line["attributes"].(map[string]any)
+		if line["event"] == "hotline.batch_certificate" && attrs["tls.server.hash.sha256"] == pointer {
+			var chain []string
+			for _, c := range attrs["tls.server.certificate_chain"].([]any) {
+				chain = append(chain, sprint(c))
+			}
+			return chain
+		}
+	}
+	return nil
 }
 
 // changeBatchLine changes the whole batch line with a sequence.
@@ -1216,6 +1275,23 @@ func (sut *ledgerSUT) fileBatches() ([]receivedRecord, error) {
 		}
 	}
 	return batches, nil
+}
+
+// fileBatchCertificates are the batch certificate records of the file
+// exporter's folder.
+func (sut *ledgerSUT) fileBatchCertificates() ([]receivedRecord, error) {
+	sut.proxy.settle()
+	lines, err := sut.fileExport.folderLines()
+	if err != nil {
+		return nil, err
+	}
+	var kept []receivedRecord
+	for _, line := range lines {
+		if line["event"] == "hotline.batch_certificate" {
+			kept = append(kept, lineAsReceived(line))
+		}
+	}
+	return kept, nil
 }
 
 // batch0Of is the batch line with sequence 0 in a folder of the scenario's.

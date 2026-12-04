@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"log/slog"
@@ -46,11 +47,14 @@ type book struct {
 
 	mu sync.Mutex
 	// vault makes the key each batch is signed with, a new one every hour,
-	// and certificate is the newest key's, to tell when a key is new.
-	vault       *vault.Vault
-	certificate string
-	logger      *slog.Logger
-	chains      map[string]*chain
+	// and certificate is the newest key's, to tell when a key is new, and
+	// keptCertificate the fingerprint of the record that keeps it, which
+	// every batch record points to (Peter, 2026-12-04, Q1).
+	vault           *vault.Vault
+	certificate     string
+	keptCertificate string
+	logger          *slog.Logger
+	chains          map[string]*chain
 	// closedChains are the chains a reload closed with a last batch. A record of
 	// a call that started before that reload goes on the same chain.
 	closedChains map[string]*chain
@@ -94,35 +98,53 @@ type openBatch struct {
 	leaves     [][sha256.Size]byte
 }
 
-// vendorCertificate is the certificate a vendor showed, with the ones above
-// it as the vendor sent them, and its fingerprint: SHA-256, hexadecimal in
-// capitals, as OpenTelemetry writes tls.server.hash.sha256.
-type vendorCertificate struct {
+// certificateChain is a certificate with the ones above it, its own first,
+// and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
+// writes tls.server.hash.sha256. It is what a vendor showed, or the
+// ledger's hourly key's certificate with its authorities.
+type certificateChain struct {
 	fingerprint string
 	chain       [][]byte
-	// subject, issuer and notAfter are read from the vendor's own
-	// certificate, as OpenTelemetry writes them.
+	// subject, issuer and notAfter are read from the first certificate, as
+	// OpenTelemetry writes them.
 	subject, issuer, notAfter string
 }
 
-// vendorCertificateOf is the certificate a secure connection's vendor
-// showed, its own first. A client's handshake always has one.
-func vendorCertificateOf(state tls.ConnectionState) *vendorCertificate {
-	chain := make([][]byte, len(state.PeerCertificates))
-	for i, certificate := range state.PeerCertificates {
+// chainOf is the chain of certificates, the first one's own first.
+func chainOf(certificates []*x509.Certificate) *certificateChain {
+	chain := make([][]byte, len(certificates))
+	for i, certificate := range certificates {
 		chain[i] = certificate.Raw
 	}
-	leaf := state.PeerCertificates[0]
-	return &vendorCertificate{
+	leaf := certificates[0]
+	return &certificateChain{
 		fingerprint: fingerprintOf(chain[0]), chain: chain,
 		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
 	}
 }
 
-// attrs are what a vendor certificate record holds, besides its place in
-// the ledger: the certificates as the vendor sent them, base64, and what
-// names the vendor's own (Peter, 2026-12-03, Q1).
-func (v *vendorCertificate) attrs() []attribute.KeyValue {
+// vendorCertificateOf is the certificate a secure connection's vendor
+// showed, its own first. A client's handshake always has one.
+func vendorCertificateOf(state tls.ConnectionState) *certificateChain {
+	return chainOf(state.PeerCertificates)
+}
+
+// batchCertificateOf is the certificate of signer's key, then the
+// authorities above it. The vault made each one, so each reads back.
+func batchCertificateOf(signer vault.Signer) *certificateChain {
+	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities))
+	for _, text := range append([]string{signer.Certificate}, signer.Authorities...) {
+		certificate, _ := vault.ParseCertificate(text)
+		certificates = append(certificates, certificate)
+	}
+	return chainOf(certificates)
+}
+
+// attrs are what a certificate record holds, besides a vendor
+// certificate's place in the ledger: the certificates, base64, and what
+// names the first one, by OpenTelemetry's names (Peter, 2026-12-03, Q1,
+// and 2026-12-04 for the batch certificate).
+func (v *certificateChain) attrs() []attribute.KeyValue {
 	chain := make([]string, len(v.chain))
 	for i, der := range v.chain {
 		chain[i] = base64.StdEncoding.EncodeToString(der)
@@ -350,6 +372,11 @@ func (b *book) close(ch *chain, last bool) {
 	signer := b.vault.Signer(hourlyKeys(signing), now)
 	if signer.Certificate != b.certificate {
 		b.certificate = signer.Certificate
+		// One record keeps the new key's certificate for every chain, sent
+		// ahead of the first batch record it signs (Peter, 2026-12-04, Q2).
+		kept := batchCertificateOf(signer)
+		b.keptCertificate = kept.fingerprint
+		b.exporters.BatchCertificate(now, kept.attrs())
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
@@ -368,6 +395,7 @@ func (b *book) close(ch *chain, last bool) {
 		attribute.String("hotline.batch.root", root),
 		attribute.String("hotline.batch.version", b.version),
 		attribute.String("hotline.batch.config", open.config),
+		semconv.TLSServerHashSha256(b.keptCertificate),
 	}
 	if ch.previous != "" {
 		attrs = append(attrs, attribute.String("hotline.batch.previous", ch.previous))
@@ -376,8 +404,7 @@ func (b *book) close(ch *chain, last bool) {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
 	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
-	var digest [sha256.Size]byte
-	batch.Attrs, digest = ledger.WithCertificate(ledger.BatchFormat, b.exporters.BatchRecord(batch), signer)
+	digest := ledger.SignedDigest(ledger.BatchFormat, b.exporters.BatchRecord(batch))
 	b.signing.Go(func() {
 		signed, err := ledger.Signed(batch.Attrs, digest, signer)
 		batch.Attrs = signed

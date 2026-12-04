@@ -509,7 +509,7 @@ type call struct {
 	// vendor is the certificate the vendor showed, known once the
 	// connection is set up, so a call that fails before its response still
 	// names it (Peter, 2026-12-02, Q13).
-	vendor    *vendorCertificate
+	vendor    *certificateChain
 	looked    string
 	resp      *http.Response
 	status    int

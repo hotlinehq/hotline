@@ -190,7 +190,7 @@ func strictVerifySteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verif
 	sc.Step(`^hotline.batch.records is changed to (\S+) in the first batch record, signed again with a key of its own$`, func(count string) error {
 		return sut.changeBatchLine(0, func(line map[string]any) {
 			line["attributes"].(map[string]any)["hotline.batch.records"] = json.Number(count)
-			signAgain(line)
+			sut.signAgain(line)
 		})
 	})
 	sc.Step(`^the last batch record's hotline.batch.sequence is changed to (\d+), signed again with a key of its own$`, func(sequence string) error {
@@ -208,7 +208,7 @@ func strictVerifySteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verif
 			return failf("the folder has no batch record")
 		}
 		lines[last]["attributes"].(map[string]any)["hotline.batch.sequence"] = json.Number(sequence)
-		signAgain(lines[last])
+		sut.signAgain(lines[last])
 		return sut.writeLines(lines)
 	})
 	sc.Step(`^the problems hold one with code (\S+?)(, and the file and line where it was found)?$`, func(code, where string) error {
@@ -248,12 +248,13 @@ func strictVerifySteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verif
 }
 
 // signAgain signs a batch line again with a new self-signed key of its own,
-// so only the signature check stands between the change and verify.
-func signAgain(line map[string]any) {
+// pointing to a new batch certificate record, so only the signature check
+// stands between the change and verify.
+func (sut *ledgerSUT) signAgain(line map[string]any) {
 	attrs := line["attributes"].(map[string]any)
 	at, _ := time.Parse(time.RFC3339Nano, sprint(line["time"]))
-	var private ed25519.PrivateKey
-	attrs["hotline.batch.certificate"], private = testCertificate("hotline-proxy", at.Add(-time.Minute), at.Add(time.Hour), true)
+	certificate, private := testCertificate("hotline-proxy", at.Add(-time.Minute), at.Add(time.Hour), true)
+	sut.pointToNewCertificate(line, certificate)
 	digest := signedDigest(lineAsReceived(line))
 	attrs["hotline.batch.signature"] = "ed25519:" + base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest[:]))
 }

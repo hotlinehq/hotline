@@ -82,9 +82,7 @@ func verifyFactsSteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verifi
 		}
 		for i := len(lines) - 1; i >= 0; i-- {
 			if lines[i]["event"] == "hotline.ledger.batch" {
-				// A self-signed batch names no authority.
-				delete(lines[i]["attributes"].(map[string]any), "hotline.batch.authorities")
-				signAgain(lines[i])
+				sut.signAgain(lines[i])
 				return sut.writeLines(lines)
 			}
 		}

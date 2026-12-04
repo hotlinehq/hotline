@@ -1,6 +1,7 @@
 package export
 
 import (
+	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -44,6 +45,37 @@ type fileWriter struct {
 	size int64
 	// pending is the lines of one write, kept between writes.
 	pending []byte
+	// certificate is the newest batch certificate line written, which
+	// every new file starts with, so each file holds the certificate of
+	// its batches (Peter, 2026-12-04, Q3).
+	certificate []byte
+	// queuedMu guards queued, apart from mu, so queuing a certificate
+	// line never waits for a write.
+	queuedMu sync.Mutex
+	// queued are the batch certificate lines queued and not yet written.
+	queued [][]byte
+}
+
+// queuedCertificate notes a batch certificate line on its way to the
+// queue, so write knows it when it comes.
+func (w *fileWriter) queuedCertificate(line []byte) {
+	w.queuedMu.Lock()
+	defer w.queuedMu.Unlock()
+	w.queued = append(w.queued, line)
+}
+
+// written notes a line as written: a batch certificate line becomes the one
+// every new file starts with.
+func (w *fileWriter) written(line []byte) {
+	w.queuedMu.Lock()
+	defer w.queuedMu.Unlock()
+	for i, queued := range w.queued {
+		if bytes.Equal(queued, line) {
+			w.certificate = queued
+			w.queued = slices.Delete(w.queued, 0, i+1)
+			return
+		}
+	}
 }
 
 // openFileWriter takes the folder's lock. The config has made the folder.
@@ -85,6 +117,7 @@ func (w *fileWriter) write(lines [][]byte) error {
 			errs = errors.Join(errs, w.flush(), w.rotate())
 		}
 		w.pending = append(w.pending, line...)
+		w.written(line)
 	}
 	return errors.Join(errs, w.flush())
 }
@@ -101,6 +134,8 @@ func (w *fileWriter) open() error {
 	w.file = f
 	// A file just opened always knows its end.
 	w.size, _ = f.Seek(0, io.SeekEnd)
+	// A new file starts with the newest batch certificate line.
+	w.pending = append(w.pending, w.certificate...)
 	return nil
 }
 

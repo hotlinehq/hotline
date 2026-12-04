@@ -294,15 +294,15 @@ The record that closes a batch, `hotline.ledger.batch`: the batch, signed once b
 _Avoid_: drop record (a separate record it once replaced), batch log
 
 **Batch certificate**:
-The certificate in each batch record for the hourly key that signs it, naming the service and the key's hour, and marked "not an authority". Signed by the key itself, so it vouches for nothing outside the folder, or by the authority `ledger.signing.cert` names.
+The certificate of the hourly key that signs the batch records, naming the service and the key's hour, and marked "not an authority". Signed by the key itself, so it vouches for nothing outside the folder, or by the authority `ledger.signing.cert` names. Kept, with the authorities above it, in a **batch certificate record**, `hotline.batch_certificate`, one for each hourly key, which each batch record points to by its fingerprint, `tls.server.hash.sha256`.
 _Avoid_: cert, key certificate
 
 **Authority**:
-A key whose job is to vouch for other keys by signing their certificates. A batch record's `hotline.batch.authorities` are the ones above its own certificate, the one that signed it first, up to a **root authority**: the top one, which the person checking chooses to trust.
+A key whose job is to vouch for other keys by signing their certificates. A batch certificate record's `tls.server.certificate_chain` holds, after the batch certificate, the ones above it, the one that signed it first, up to a **root authority**: the top one, which the person checking chooses to trust.
 _Avoid_: CA (spell it out), issuer, chain
 
 **Signer**:
-What the vault hands the ledger for one batch: it signs all of the batch's digests in one go, and gives the certificate and the authorities to put beside the signatures. It prints as `redacted`.
+What the vault hands the ledger for one batch: it signs all of the batch's digests in one go, and gives the certificate and the authorities that the batch certificate record keeps. It prints as `redacted`.
 _Avoid_: key (the signer may sign with a key held elsewhere), signing key
 
 **Copy**:

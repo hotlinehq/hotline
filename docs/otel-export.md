@@ -141,7 +141,7 @@ There are two sizes of record:
 
 ### The ledger
 
-Every record, minimal or full, has `hotline.record.hash`, a SHA-256 hash of everything else it holds, and `hotline.batch.id` and `hotline.batch.index`, its place in a signed batch. Records with an HTTP exchange have `hotline.request.body.hash` and `hotline.response.body.hash`, and every record with a trace has `hotline.trace.hash`. Every 10 seconds each integration's batch leaves as a record of its own, `event.name = hotline.ledger.batch`, through every exporter, each signing its own. Detail: [proxy-ledger.md](proxy-ledger.md).
+Every record, minimal or full, has `hotline.record.hash`, a SHA-256 hash of everything else it holds, and `hotline.batch.id` and `hotline.batch.index`, its place in a signed batch. Records with an HTTP exchange have `hotline.request.body.hash` and `hotline.response.body.hash`, and every record with a trace has `hotline.trace.hash`. Every 10 seconds each integration's batch leaves as a record of its own, `event.name = hotline.ledger.batch`, signed once and the same through every exporter. It points by `tls.server.hash.sha256` to the certificate of the hourly key that signed it, kept once for each hourly key in a record of its own, `event.name = hotline.batch_certificate`. Detail: [proxy-ledger.md](proxy-ledger.md).
 
 ### Check results
 

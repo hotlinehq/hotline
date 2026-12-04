@@ -236,7 +236,8 @@ func New(setup Setup) (*Exporters, error) {
 				appendBatchLine(buf, s.resource, b)
 				return buf.Bytes()
 			},
-			lost: lostBatch(stats, attribute.NewSet(attribute.String("hotline.exporter", f.writer.e.Path), attribute.String("hotline.signal", "batch"))),
+			lost:        lostBatch(stats, attribute.NewSet(attribute.String("hotline.exporter", f.writer.e.Path), attribute.String("hotline.signal", "batch"))),
+			certificate: f.writer.queuedCertificate,
 		})
 	}
 	if console != nil {
