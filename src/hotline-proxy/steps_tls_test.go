@@ -48,6 +48,21 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 		sut.app.appTLS.MaxVersion = sut.app.appTLS.MinVersion
 		return nil
 	})
+	sc.Step(`^an app that trusts the test certificate authority and offers only the X25519MLKEM768 key exchange$`, func() error {
+		sut.app.appTLS = sut.appTLSConfig()
+		sut.app.appTLS.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+		return nil
+	})
+	sc.Step(`^a vendor that accepts only the X25519MLKEM768 key exchange$`, func() error {
+		sut.vendors.acceptOnly("api.talon.one", tls.X25519MLKEM768)
+		return nil
+	})
+	sc.Step(`^the app's connection to the proxy used X25519MLKEM768$`, func() error {
+		if got := sut.app.tlsState.CurveID; got != tls.X25519MLKEM768 {
+			return failf("the app's connection used %v", got)
+		}
+		return nil
+	})
 	sc.Step(`^an app that trusts the test certificate authority and offers HTTP/2 and HTTP/1.1$`, func() error {
 		sut.app.appTLS = sut.appTLSConfig()
 		sut.app.appTLS.NextProtos = []string{"h2", "http/1.1"}

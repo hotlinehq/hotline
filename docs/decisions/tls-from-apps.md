@@ -15,6 +15,13 @@ Full wording in [docs/proxy-tls-from-apps.md](../proxy-tls-from-apps.md).
 9. A missing, broken, mismatched or expired certificate stops the proxy at start. A failed app TLS setup is a debug log line and, later, a count in health data. *The count is `hotline.app_tls.failures` (proxy telemetry 5).*
 10. The warning before the proxy's own certificate expires comes with the health data. *Done as `hotline.certificate.not_after` (proxy telemetry 5).*
 
+## The post-quantum key exchange is pinned by tests (Peter, 2026-12-04)
+
+From `post-quantum/requirements.md` in the project files, item 5. The NSA advisory of 2026-12-02 asks for a post-quantum key exchange first, as recorded traffic can be decrypted later.
+
+- The proxy sets no `CurvePreferences`, so Go's default, which leads with X25519MLKEM768 (today's X25519 mixed with ML-KEM, built to stay safe against a quantum computer), is used with apps on the `tls` part, inside CONNECT tunnels and with vendors. Scenarios in `tls-from-apps.feature` and `connect.feature` pin it: an app and a vendor that accept only X25519MLKEM768 still connect. A change that drops it fails them.
+- Revisit if a vendor or app cannot handle the larger hello X25519MLKEM768 makes.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: every TLS setting in `src/hotline-proxy` asks for TLS 1.2 at least (`MinVersion: tls.VersionTLS12`), and none lists ciphers.

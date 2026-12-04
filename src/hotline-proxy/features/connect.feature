@@ -51,6 +51,12 @@ Feature: The CONNECT ingress, with interception
       | ML-DSA-87   | only TLS 1.2     | ECDSA P-384 |
       | ECDSA P-256 | TLS 1.3          | ECDSA P-384 |
 
+  Scenario: The tunnel uses the post-quantum key exchange
+    See tls-from-apps.feature: this pins X25519MLKEM768 inside a tunnel too.
+    Given the app offers only the X25519MLKEM768 key exchange in a tunnel
+    When the app opens a tunnel to api.stripe.com:443
+    Then the tunnel used X25519MLKEM768
+
   Scenario: A host gets one certificate of each kind, each made once
     Given an interception certificate authority with an ML-DSA-87 key
     And an app that trusts the interception certificate authority

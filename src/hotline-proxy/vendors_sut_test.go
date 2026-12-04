@@ -102,6 +102,17 @@ func (sut *vendorsSUT) replaceTLS(host string, cert tls.Certificate) {
 	sut.network.route(net.JoinHostPort(v.ip.String(), "443"), s.Listener.Addr().String())
 }
 
+// acceptOnly makes the vendor at host accept on https port 443 only TLS
+// that agrees on the key exchange curve.
+func (sut *vendorsSUT) acceptOnly(host string, curve tls.CurveID) {
+	v := sut.vendor(host)
+	s := httptest.NewUnstartedServer(v.record("https", "443"))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{sut.authority.leaf(host, v.notAfter, false)}, CurvePreferences: []tls.CurveID{curve}}
+	s.StartTLS()
+	v.servers = append(v.servers, s)
+	sut.network.route(net.JoinHostPort(v.ip.String(), "443"), s.Listener.Addr().String())
+}
+
 // route sends an address of the fake network to a local listener.
 func (sut *vendorsSUT) routeTo(host, port string, listener net.Listener) {
 	v := sut.vendor(host)

@@ -39,6 +39,19 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		sut.useInterceptionAuthority(newAuthorityOfKind(kind))
 		return nil
 	})
+	sc.Step(`^the app offers only the X25519MLKEM768 key exchange in a tunnel$`, func() error {
+		sut.app.tunnelCurves = []tls.CurveID{tls.X25519MLKEM768}
+		return nil
+	})
+	sc.Step(`^the tunnel used X25519MLKEM768$`, func() error {
+		if sut.app.tunnelErr != nil {
+			return failf("TLS inside the tunnel failed: %v", sut.app.tunnelErr)
+		}
+		if got := sut.app.tunnelCurve; got != tls.X25519MLKEM768 {
+			return failf("the tunnel used %v", got)
+		}
+		return nil
+	})
 	sc.Step(`^the app speaks (TLS 1.3|only TLS 1.2)$`, func(versions string) error {
 		sut.app.tunnelMaxVersion = map[string]uint16{"TLS 1.3": tls.VersionTLS13, "only TLS 1.2": tls.VersionTLS12}[versions]
 		return nil
@@ -536,12 +549,13 @@ func (sut *appSUT) secureTunnel(conn net.Conn, host, port string) {
 		sut.tunnel = conn
 		return
 	}
-	client := tls.Client(conn, &tls.Config{RootCAs: sut.tunnelRoots, ServerName: host, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12, MaxVersion: sut.tunnelMaxVersion})
+	client := tls.Client(conn, &tls.Config{RootCAs: sut.tunnelRoots, ServerName: host, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12, MaxVersion: sut.tunnelMaxVersion, CurvePreferences: sut.tunnelCurves})
 	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
 	sut.tunnelErr = client.HandshakeContext(context.Background())
 	_ = client.SetDeadline(time.Time{})
 	if state := client.ConnectionState(); state.HandshakeComplete {
 		sut.tunnelCerts = append(sut.tunnelCerts, state.PeerCertificates[0])
+		sut.tunnelCurve = state.CurveID
 		sut.tunnel = client
 	}
 }
