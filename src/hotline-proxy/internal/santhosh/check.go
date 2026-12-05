@@ -19,8 +19,13 @@ import (
 func scalar(text string, want []string) any {
 	wantsNumber := slices.Contains(want, "integer") || slices.Contains(want, "number")
 	switch {
-	case wantsNumber && len(text) > longestNumber && isNumber(text):
-		return tooLongNumber{}
+	case wantsNumber && (len(text) > longestNumber || hugeExponent(text)):
+		// Too long to read, so never read. A number stands in only for
+		// text written as one, when the schema doesn't allow text too.
+		if numberSyntax(text) && !slices.Contains(want, "string") {
+			return tooLongNumber{}
+		}
+		return text
 	case slices.Contains(want, "integer") && isInteger(text),
 		slices.Contains(want, "number") && isNumber(text):
 		return json.Number(text)
@@ -33,6 +38,34 @@ func scalar(text string, want []string) any {
 func isInteger(text string) bool {
 	_, ok := new(big.Int).SetString(text, 10)
 	return ok
+}
+
+// numberSyntax says text is written as a JSON number, without reading its
+// value, so its length does not matter.
+func numberSyntax(text string) bool {
+	text, ok := digitsFirst(strings.TrimPrefix(text, "-"))
+	if !ok {
+		return false
+	}
+	if rest, found := strings.CutPrefix(text, "."); found {
+		if text, ok = digitsFirst(rest); !ok {
+			return false
+		}
+	}
+	if rest, found := strings.CutPrefix(strings.ToLower(text), "e"); found {
+		rest = strings.TrimPrefix(strings.TrimPrefix(rest, "+"), "-")
+		if text, ok = digitsFirst(rest); !ok {
+			return false
+		}
+	}
+	return text == ""
+}
+
+// digitsFirst takes the digits off the start of text. ok says there was
+// at least one.
+func digitsFirst(text string) (rest string, ok bool) {
+	rest = strings.TrimLeft(text, "0123456789")
+	return rest, len(rest) < len(text)
 }
 
 func isNumber(text string) bool {

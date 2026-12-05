@@ -54,8 +54,10 @@ func (q *requestCheck) FormPartNames(contentIndex spec.ContentIndex, came []stri
 	}
 	// The names are checked as an object holding each one; its values are
 	// checked part by part, so only nameRules, the rules about which names
-	// an object holds, are kept.
-	nameRules := []string{"required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired", spec.RuleErrorsCut}
+	// an object holds, are kept. The check's cut is left out too: the
+	// missing values fail their own rules, so many valid names can reach
+	// the limit with nothing wrong, and a form holds at most 1,000 parts.
+	nameRules := []string{"required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired"}
 	object := make(map[string]any, len(came))
 	for _, name := range came {
 		object[name] = nil

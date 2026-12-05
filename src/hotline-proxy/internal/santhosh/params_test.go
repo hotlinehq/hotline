@@ -2,6 +2,7 @@ package santhosh_test
 
 import (
 	"net/http"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -43,6 +44,28 @@ var _ = Describe("Checking cookies with santhosh", func() {
 			Schema: spec.Schema{"type": "object", "properties": map[string]any{"size": map[string]any{}}}})
 		Expect(sut.FindingsForCookie("session=abc")).To(Equal([]spec.Finding{{Part: "cookie", Place: "prefs", Rule: "required"}}))
 	})
+})
+
+var _ = Describe("Checking a long number in a parameter with santhosh", func() {
+	sut := paramCheckSUT{}
+
+	It("keeps a long run of digits as text when the schema also allows text", func() {
+		sut.forParam(spec.Param{Name: "n", In: "query", Schema: spec.Schema{"type": []any{"string", "integer"}}})
+		Expect(sut.FindingsForQuery("n=" + strings.Repeat("1", 150))).To(BeEmpty())
+	})
+
+	DescribeTable("reads text that is long, or has a huge exponent, as a number only when it is written as one",
+		func(text, want string) {
+			sut.forParam(spec.Param{Name: "n", In: "query", Schema: spec.Schema{"type": "number"}})
+			Expect(sut.FindingsForQuery("n=" + text)).To(Equal([]spec.Finding{{Part: "query", Place: "n", Rule: want, Expected: map[string]string{"type": "number"}[want]}}))
+		},
+		Entry("digits, a fraction and an exponent", "-"+strings.Repeat("1", 100)+".5e%2B3", "number_too_long"),
+		Entry("a huge exponent", "1E-1001", "number_too_long"),
+		Entry("letters", strings.Repeat("a", 101), "type"),
+		Entry("a point with no digits after it", strings.Repeat("1", 101)+".", "type"),
+		Entry("an exponent with no digits", strings.Repeat("1", 101)+"e", "type"),
+		Entry("something after the number", strings.Repeat("1", 101)+"x", "type"),
+	)
 })
 
 // paramCheckSUT is the santhosh check of one parameter, against a call's

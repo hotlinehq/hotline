@@ -144,6 +144,19 @@ var _ = Describe("Checking multipart parts with santhosh", func() {
 		Expect(sut.UnknownPartNames("model")).To(BeEmpty())
 	})
 
+	// The names are checked as an object whose values are all missing, so
+	// each typed property fails on its value; those findings are dropped.
+	// They once reached the limit of 1,000 mistakes and left a valid form
+	// recorded as cut.
+	It("finds nothing wrong with many valid part names", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "additionalProperties": map[string]any{"type": "string"}})
+		names := make([]string, 1000)
+		for i := range names {
+			names[i] = fmt.Sprintf("p%d", i)
+		}
+		Expect(sut.UnknownPartNames(names...)).To(BeEmpty())
+	})
+
 	It("reports text parts nested too deep to read", func() {
 		sut.forBodySchema(spec.Schema{"type": "object"})
 		findings := sut.TextPart("filter", "filter"+strings.Repeat("[a]", 64), "x")

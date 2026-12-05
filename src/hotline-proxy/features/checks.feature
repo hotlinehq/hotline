@@ -279,8 +279,11 @@ Feature: Checking calls against the vendor's spec
         | call                                                                                       | results                                         |
         | GET /orders?limit=«100-digits»                                                             | query limit maximum 100                         |
         | GET /orders?limit=«101-digits»                                                             | query limit number_too_long                     |
+        | GET /orders?limit=«400-digits»                                                             | query limit number_too_long                     |
+        | GET /orders?limit=1e-1001                                                                  | query limit number_too_long                     |
         | POST /orders with "Idempotency-Key: k1" and the json body {"item":5,"quantity":«101-digits»} | body $.item type string; body $.quantity number_too_long |
         | POST /payments and the form body amount=«101-digits»                                       | body $.amount number_too_long; body $.currency required |
+        | POST /payments and the form body amount=«400-digits»                                       | body $.amount number_too_long; body $.currency required |
         | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":1e-1001} | body $.quantity number_too_long                 |
         | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":-1e1000} | body $.quantity minimum 1                       |
 

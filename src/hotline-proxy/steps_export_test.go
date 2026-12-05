@@ -111,6 +111,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		hotline := []string{"hotline.integration.id", "hotline.ingress", "hotline.timing.total_us",
 			"hotline.client.cancelled", "hotline.config.version", "hotline.trace.hash", "hotline.schema.request.errors",
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",
+			"hotline.schema.request.errors_cut", "hotline.schema.response.errors_cut",
 			"hotline.schema.skipped", "hotline.schema.status", "hotline.record.hash", "hotline.batch.id",
 			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash"}
 		known := map[string]bool{}
