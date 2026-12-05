@@ -11,6 +11,7 @@
     "modern-go-guidelines@goland-claude-marketplace": true,
     "claude-security@claude-plugins-official": true
   },
+  "enableWorkflows": true,
   "hooks": {
     "SessionStart": [
       {
