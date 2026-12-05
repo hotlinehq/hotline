@@ -81,6 +81,53 @@ var _ = Describe("Checking an XML body with santhosh", func() {
 	})
 })
 
+var _ = Describe("Checking a body made to cost the check a lot, with santhosh", func() {
+	sut := memorySUT{}
+
+	BeforeEach(func() {
+		if raceEnabled {
+			// The race detector makes every allocation larger, so the
+			// limits only mean something without it.
+			Skip("memory limits need a run without the race detector")
+		}
+	})
+
+	// A million wrong items once built a million errors: 675 MiB for a 2
+	// MiB body, over 300 times its size. The check now stops near 1,000
+	// (Peter, 2026-12-05, PR 2 Q1). Reading a million numbers alone takes
+	// about 50 times the body.
+	It("stops collecting mistakes near 1,000, and says the total was cut", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: array, items: { type: string } }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest("[" + strings.TrimSuffix(strings.Repeat("1,", 1_000_000), ",") + "]"))
+		found := sut.Check().Request
+		Expect(len(found)).To(BeNumerically("~", 1001, 10))
+		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 80), "memory used, as times the body's size")
+	})
+
+	// A number of 2 million digits once took 7 to 15 seconds to read
+	// (Peter, 2026-12-05, PR 2 Q2).
+	It("does not read a number longer than 100 characters", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64, maximum: 10 }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest(strings.Repeat("1", 2_000_000)))
+		Expect(spectest.Written(sut.Check().Request)).To(Equal("body $ number_too_long"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 3), "memory used, as times the body's size")
+	})
+
+	// The JSON text inside a string was read again for every mistake
+	// inside it: a thousand mistakes read the text a thousand times, some
+	// 50,000 times the body. It is now read twice: once to check it, and
+	// once to write the places of its mistakes.
+	It("reads JSON text inside a string once, however many mistakes it holds", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema:\n        type: object\n        properties:\n          message:\n            type: string\n            contentMediaType: application/json\n            contentSchema: { type: array, items: { type: string } }\nresponses: {}\n"))
+		inner := "[" + strings.TrimSuffix(strings.Repeat("1,", 200_000), ",") + "]"
+		sut.forCall(sut.JSONRequest(`{"message":"` + inner + `"}`))
+		found := sut.Check().Request
+		Expect(found[0].Place).To(Equal("$.message[0]"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 150), "memory used, as times the body's size")
+	})
+})
+
 var _ = Describe("Checking multipart parts with santhosh", func() {
 	// spec calls these only for the properties a content's schema names;
 	// the engine still copes with any.
@@ -150,6 +197,12 @@ func (*memorySUT) ParameterListRequest(n int) spec.Exchange {
 	}
 	b.WriteString(`]}`)
 	header, data := spectest.JSONBody(b.String())
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: data}
+}
+
+// JSONRequest is a call that sends body as JSON.
+func (*memorySUT) JSONRequest(body string) spec.Exchange {
+	header, data := spectest.JSONBody(body)
 	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: data}
 }
 

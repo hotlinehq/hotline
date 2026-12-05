@@ -147,6 +147,7 @@ Feature: AWS SQS through the proxy
         | {"schemaVersion":1,"eventId":"5f0c1b6e-3a52-4f7e-9d0e-2b8f6f1f2a10","orderId":"A-1001","templateId":"invoice-standard-v2","language":"fr","requestedAt":"2026-10-30T19:30:00Z"}                   | body $.MessageBody.language enum en, de, sk, cs   |
         | {"schemaVersion":1,"eventId":"5f0c1b6e-3a52-4f7e-9d0e-2b8f6f1f2a10","orderId":"A-1001","templateId":"invoice-standard-v2","language":"en","requestedAt":"2026-10-30T19:30:00Z","priority":"high"} | body $.MessageBody.priority additionalProperties  |
         | order 42 paid                                                                                                                                                                                     | body $.MessageBody json                           |
+        | {"schemaVersion":«101-digits»,"eventId":"5f0c1b6e-3a52-4f7e-9d0e-2b8f6f1f2a10","orderId":"A-1001","templateId":"invoice-standard-v2","language":"en","requestedAt":"2026-10-30T19:30:00Z"}           | body $.MessageBody.schemaVersion number_too_long  |
 
     Scenario: A message sent to another queue is reported
       When the app sends SendMessage to https://sqs.eu-west-1.amazonaws.com/192325781350/refunds with the message {"schemaVersion":1,"eventId":"5f0c1b6e-3a52-4f7e-9d0e-2b8f6f1f2a10","orderId":"A-1001","templateId":"invoice-standard-v2","language":"en","requestedAt":"2026-10-30T19:30:00Z"}

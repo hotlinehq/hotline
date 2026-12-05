@@ -120,6 +120,10 @@ Feature: The code still follows the decision log
       Then the file .github/workflows/lint.yml holds ".github/scripts/check-goroutines.sh"
       And the proxy code in checkline.go holds "l.catcher.Run("
 
+    Scenario: security. The spec check has a limit on mistakes and on number length
+      Then the proxy code in internal/santhosh/check.go holds "s.ValidateUpTo(instance, mostErrors)"
+      And the proxy code in internal/santhosh/decode.go holds "if len(text) > longestNumber {"
+
     Scenario: tests-in-ci. make test runs nothing under the race detector
       Then the Makefile's test target does not hold "-race"
 

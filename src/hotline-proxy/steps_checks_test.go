@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cucumber/godog"
@@ -60,7 +62,7 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 	})
 	sc.Step(`^the app sends (GET|POST|PUT|DELETE) (\S+)( without the login key)?(?: with "([^"]*)")?(?: and the (json|form|pdf) body (.*))?$`,
 		func(method, path, noKey, headers, kind, body string) error {
-			return sut.app.shopCall(method, path, noKey == "", headers, kind, body)
+			return sut.app.shopCall(method, longNumbers(path), noKey == "", headers, kind, longNumbers(body))
 		})
 	sc.Step(`^the app sends POST /orders with "([^"]*)" and a json body of (\d+) MiB$`, func(headers string, mib int) error {
 		pad := strings.Repeat("x", mib<<20)
@@ -128,6 +130,17 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 	sc.Step(`^the record says (hotline\.schema\.[a-z_.]+)=(\S+)$`, func(key, value string) error {
 		return sut.otlp.lastHas(key, value)
 	})
+	sc.Step(`^the record's (hotline\.schema\.[a-z_.]+) is from (\d+) to (\d+)$`, func(key string, low, high int64) error {
+		record, err := sut.otlp.record()
+		if err != nil {
+			return err
+		}
+		got, ok := record[key].(int64)
+		if !ok || got < low || got > high {
+			return failf("the record has %s=%v, want from %d to %d", key, record[key], low, high)
+		}
+		return nil
+	})
 	sc.Step(`^the record has no (hotline\.schema\.[a-z_.]+)$`, func(key string) error {
 		record, err := sut.otlp.record()
 		if err != nil {
@@ -159,6 +172,16 @@ func (sut *appSUT) shopCall(method, path string, withKey bool, headers, kind, bo
 	}
 	r.headers = lines
 	return sut.send(r)
+}
+
+// longNumbers writes out each «N-digits» in a step as a number of N
+// digits, so a scenario can name a long number without spelling it.
+func longNumbers(text string) string {
+	longNumber := regexp.MustCompile(`«(\d+)-digits»`)
+	return longNumber.ReplaceAllStringFunc(text, func(m string) string {
+		n, _ := strconv.Atoi(longNumber.FindStringSubmatch(m)[1])
+		return strings.Repeat("1", n)
+	})
 }
 
 func splitHeaders(headers string) []string {

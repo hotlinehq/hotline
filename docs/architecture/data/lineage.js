@@ -1,7 +1,7 @@
 // The data behind lineage.html: every message the proxy sends, field by field,
 // with where each field comes from. Kept by the data-lineage skill (.claude/skills/data-lineage).
 window.LINEAGE = {
- "commit": "871c3cd",
+ "commit": "470ed65",
  "sources": [
   {
    "id": "app.auth",
@@ -503,6 +503,21 @@ window.LINEAGE = {
      "id": "f:call:55"
     },
     {
+     "name": "hotline.schema.request.errors_cut",
+     "part": "checks",
+     "from": [
+      "app.body",
+      "v.body",
+      "app.headers",
+      "v.headers",
+      "p.config",
+      "app.parts"
+     ],
+     "how": "checked; true when a check stopped near 1,000 mistakes",
+     "ex": "true (only when cut)",
+     "id": "f:call:65"
+    },
+    {
      "name": "hotline.schema.request.errors_total",
      "part": "checks",
      "from": [
@@ -514,7 +529,7 @@ window.LINEAGE = {
       "app.parts"
      ],
      "how": "checked; at most 20 per side",
-     "ex": "34 (only past 20)",
+     "ex": "34 (only past 20, or when cut)",
      "id": "f:call:57"
     },
     {
@@ -533,6 +548,21 @@ window.LINEAGE = {
      "id": "f:call:56"
     },
     {
+     "name": "hotline.schema.response.errors_cut",
+     "part": "checks",
+     "from": [
+      "app.body",
+      "v.body",
+      "app.headers",
+      "v.headers",
+      "p.config",
+      "app.parts"
+     ],
+     "how": "checked; true when a check stopped near 1,000 mistakes",
+     "ex": "true (only when cut)",
+     "id": "f:call:66"
+    },
+    {
      "name": "hotline.schema.response.errors_total",
      "part": "checks",
      "from": [
@@ -544,7 +574,7 @@ window.LINEAGE = {
       "app.parts"
      ],
      "how": "checked; at most 20 per side",
-     "ex": "21 (only past 20)",
+     "ex": "21 (only past 20, or when cut)",
      "id": "f:call:58"
     },
     {

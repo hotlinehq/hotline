@@ -291,7 +291,7 @@ func (s *jsonTextSchema) Validate(ctx *jsonschema.ValidatorContext, v any) {
 		}
 		text = string(raw)
 	}
-	decoded, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
+	decoded, err := decodeJSON([]byte(text))
 	if !isText || err != nil {
 		ctx.AddError(&kind.ContentMediaType{Want: "application/json"})
 		return

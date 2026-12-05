@@ -24,6 +24,12 @@ type Finding struct {
 	Expected string
 }
 
+// RuleErrorsCut is the rule of the finding a check adds last when it
+// stopped collecting mistakes near its limit, so the findings before it are
+// only the first ones it found. The record does not show it as a finding:
+// it says the total was cut (Peter, 2026-12-05, PR 2 Q3).
+const RuleErrorsCut = "errors_cut"
+
 // Body is the copy of a body the proxy kept for the checks.
 type Body struct {
 	Data []byte

@@ -17,7 +17,10 @@ import (
 )
 
 func scalar(text string, want []string) any {
+	wantsNumber := slices.Contains(want, "integer") || slices.Contains(want, "number")
 	switch {
+	case wantsNumber && len(text) > longestNumber && isNumber(text):
+		return tooLongNumber{}
 	case slices.Contains(want, "integer") && isInteger(text),
 		slices.Contains(want, "number") && isNumber(text):
 		return json.Number(text)
@@ -83,20 +86,22 @@ func types(s *jsonschema.Schema) []string {
 // findings about part, sorted by place. base names the value: a
 // parameter's name, or $ for a body.
 func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base string) []spec.Finding {
+	cut, err := s.ValidateUpTo(instance, mostErrors)
 	var invalid *jsonschema.ValidationError
-	if !errors.As(s.Validate(instance), &invalid) {
+	if !errors.As(err, &invalid) {
 		return nil
 	}
-	r := reportedErrors{notes: notes, instance: instance}
+	v := &checkedValue{value: instance, insideJSON: map[string]any{}}
+	r := reportedErrors{notes: notes, value: v}
 	r.collect(invalid)
 	var findings []spec.Finding
 	for _, n := range r.noBranch {
 		// A choice's discriminator names no branch: the place is the
 		// property, and the expected values come from the spec.
-		findings = append(findings, spec.Finding{Part: part, Place: placeOf(base, instance, n.location), Rule: "discriminator", Expected: strings.Join(n.values, ", ")})
+		findings = append(findings, spec.Finding{Part: part, Place: v.placeOf(base, n.location), Rule: "discriminator", Expected: strings.Join(n.values, ", ")})
 	}
 	for _, e := range r.leaves {
-		place := placeOf(base, instance, e.InstanceLocation)
+		place := v.placeOf(base, e.InstanceLocation)
 		switch k := e.ErrorKind.(type) {
 		case *kind.Required:
 			for _, name := range k.Missing {
@@ -116,13 +121,26 @@ func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base 
 		case *kind.ContentEncoding:
 			// A string that should be base64 text isn't.
 			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: "base64"})
+		case *kind.InvalidJsonValue:
+			// The only value the library does not know is a number too
+			// long to read.
+			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: "number_too_long"})
 		default:
 			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: rule(e.ErrorKind), Expected: expected(e.ErrorKind)})
 		}
 	}
 	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Place < findings[j].Place })
+	if cut {
+		findings = append(findings, spec.Finding{Part: part, Place: base, Rule: spec.RuleErrorsCut})
+	}
 	return findings
 }
+
+// mostErrors is how many errors one check collects before it stops, so a
+// body with a great many mistakes costs no more than that to check
+// (Peter, 2026-12-05, PR 2 Q1). A million wrong items in a 2 MiB body
+// built 675 MiB and took up to 2.6 seconds before.
+const mostErrors = 1000
 
 // rule names the broken rule by its JSON Schema keyword.
 func rule(k jsonschema.ErrorKind) string {
@@ -139,9 +157,9 @@ func rule(k jsonschema.ErrorKind) string {
 // reportedErrors gathers the errors of one failed check that say what is
 // wrong, and so become findings.
 type reportedErrors struct {
-	notes    branchNotes
-	instance any
-	leaves   []*jsonschema.ValidationError
+	notes  branchNotes
+	value  *checkedValue
+	leaves []*jsonschema.ValidationError
 	// noBranch are the failed choices whose branch note picks no branch.
 	noBranch []noBranchPicked
 }
@@ -154,7 +172,7 @@ type reportedErrors struct {
 func (r *reportedErrors) collect(e *jsonschema.ValidationError) {
 	switch e.ErrorKind.(type) {
 	case *kind.AnyOf, *kind.OneOf:
-		branch, noBranch := r.notes.pickedBranch(e, valueAt(r.instance, e.InstanceLocation))
+		branch, noBranch := r.notes.pickedBranch(e, r.value.at(e.InstanceLocation))
 		switch {
 		case branch != nil:
 			r.collect(branch)
@@ -177,12 +195,24 @@ func (r *reportedErrors) collect(e *jsonschema.ValidationError) {
 	}
 }
 
+// checkedValue is the value one check read, with the JSON text inside its
+// strings read as it is needed. Each piece of that text is read once per
+// check, however many errors lie inside it: read again for every error,
+// a large text with many errors cost far more than the check itself
+// (F204, Peter, 2026-12-05).
+type checkedValue struct {
+	value any
+	// insideJSON holds the JSON text read so far, by the location of its
+	// string, written with %q so no two locations share a key.
+	insideJSON map[string]any
+}
+
 // placeOf writes where a value sits: $.lines[1].sku in a body, tag[1] or
 // filter.status in a parameter.
-func placeOf(base string, instance any, location []string) string {
+func (v *checkedValue) placeOf(base string, location []string) string {
 	var b strings.Builder
 	b.WriteString(base)
-	walk(instance, location, func(token string, inList bool) {
+	v.walk(location, func(token string, inList bool) {
 		if inList {
 			b.WriteString("[" + token + "]")
 		} else {
@@ -192,12 +222,12 @@ func placeOf(base string, instance any, location []string) string {
 	return b.String()
 }
 
-// valueAt is the value at a location in the instance.
-func valueAt(instance any, location []string) any {
-	return walk(instance, location, func(string, bool) {})
+// at is the value at a location.
+func (v *checkedValue) at(location []string) any {
+	return v.walk(location, func(string, bool) {})
 }
 
-// walk follows a location into the instance, reading on inside a string
+// walk follows a location into the value, reading on inside a string
 // that holds JSON, and gives the value it ends at. step hears each token
 // it follows, and whether it is a place in a list.
 //
@@ -207,17 +237,18 @@ func valueAt(instance any, location []string) any {
 // past the end of a shorter list (F201, Peter, 2026-12-04). A property
 // name only ever follows an object, so on a string the token is always the
 // marker, and every index the location gives is in its list.
-func walk(instance any, location []string, step func(token string, inList bool)) any {
-	for _, token := range location {
+func (v *checkedValue) walk(location []string, step func(token string, inList bool)) any {
+	instance := v.value
+	for i, token := range location {
 		if text, ok := instance.(string); ok && token == insideJSON {
 			// The value is JSON text; the place carries on inside it.
-			instance, _ = jsonschema.UnmarshalJSON(strings.NewReader(text))
+			instance = v.readInside(location[:i], text)
 			continue
 		}
 		if list, ok := instance.([]any); ok {
-			i, _ := strconv.Atoi(token)
+			n, _ := strconv.Atoi(token)
 			step(token, true)
-			instance = list[i]
+			instance = list[n]
 			continue
 		}
 		step(token, false)
@@ -226,6 +257,17 @@ func walk(instance any, location []string, step func(token string, inList bool))
 		}
 	}
 	return instance
+}
+
+// readInside reads the JSON text of the string at location, once.
+func (v *checkedValue) readInside(location []string, text string) any {
+	key := fmt.Sprintf("%q", location)
+	if read, ok := v.insideJSON[key]; ok {
+		return read
+	}
+	read, _ := decodeJSON([]byte(text))
+	v.insideJSON[key] = read
+	return read
 }
 
 // expected is what the spec asks for, taken from the schema, never from

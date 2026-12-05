@@ -242,6 +242,47 @@ Feature: Checking calls against the vendor's spec
       When the app sends POST /orders with "Idempotency-Key: k1" and an order with 3 lines without a sku
       Then the record has 3 request results
       And the record has no hotline.schema.request.errors_total
+      And the record has no hotline.schema.request.errors_cut
+
+    Scenario: A check stops counting near 1,000 mistakes, and the record says the total was cut
+      One check stops collecting mistakes once it has found 1,000, so a
+      body with a great many of them costs no more than that to check.
+      Parts of the check that had found nothing yet still run to their
+      end, so the total can end a little above 1,000 (Peter, 2026-12-05,
+      PR 2 Q1 and Q3).
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 5000 lines without a sku
+      Then the record has 20 request results
+      And the record says hotline.schema.request.errors_cut=true
+      And the record's hotline.schema.request.errors_total is from 1000 to 1010
+
+    Scenario: A total of under 1,000 is not cut
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
+      Then the record has no hotline.schema.request.errors_cut
+
+  Rule: A number longer than 100 characters is not read
+
+    No real API sends a number that long: a 64-bit whole number has at
+    most 20 digits, the largest decimal number written with an exponent
+    23 characters. Reading one costs time that grows quickly with its
+    length, so the proxy reports it at its place and checks the rest; the
+    spec's own rules on that number are not checked (Peter, 2026-12-05,
+    PR 2 Q2). The same goes for a number whose exponent is above 1,000 or
+    below -1,000, such as 1e1000000: short to write, but a million digits
+    once read (PR 2 Q4). Below, «101-digits» stands for a number written with that
+    many digits.
+
+    Scenario Outline: A long number is reported at its place, and the rest is still checked
+      When the app sends <call>
+      Then the request results are <results>
+
+      Examples:
+        | call                                                                                       | results                                         |
+        | GET /orders?limit=«100-digits»                                                             | query limit maximum 100                         |
+        | GET /orders?limit=«101-digits»                                                             | query limit number_too_long                     |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":5,"quantity":«101-digits»} | body $.item type string; body $.quantity number_too_long |
+        | POST /payments and the form body amount=«101-digits»                                       | body $.amount number_too_long; body $.currency required |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":1e-1001} | body $.quantity number_too_long                 |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":-1e1000} | body $.quantity minimum 1                       |
 
   Rule: Calls without a known integration are not checked
 
