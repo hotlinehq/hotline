@@ -36,7 +36,7 @@ Why joining bytes works: an OTLP request is a resource (the sender's labels), ho
 
 1. **Official decoder.** The repo already depends on `go.opentelemetry.io/proto/otlp`, the official generated types. Every test encodes with the new code and decodes with those types, so a wrong field number or wire type fails at once.
 2. **Same meaning as today.** For the same input, send once through the current library path and once through the new encoder, decode both, and compare the decoded messages, not the raw bytes (field order may differ). Inputs: every attribute type the proxy uses (text, whole number, true or false, lists of text, lists of maps for `hotline.schema.*.errors`), empty and very long text, text that is not valid UTF-8, zero time, no trace id, all severities, minimal and full records, spans with and without a parent, the three span kinds, and ok, error and unset status. A fuzz test (random inputs, run for a short while) covers the rest.
-3. **A real collector.** Run the repo's `otelcol-dev` build with an OTLP receiver and send batches over gRPC and HTTP, with and without gzip. It must accept all of them with no partial success.
+3. **A real collector.** Run a stock OpenTelemetry Collector build with an OTLP receiver and send batches over gRPC and HTTP, with and without gzip. It must accept all of them with no partial success.
 4. **The existing behaviour tests.** The godog feature files already check records and traces through a fake OTLP receiver at the proxy's edge. They must pass unchanged, which proves nothing visible moved.
 5. **Reuse safety.** A race test (`go test -race`) with many calls at once, and a test that holds a queue full and checks a buffer is never reused while it waits to be sent.
 

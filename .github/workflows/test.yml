@@ -21,8 +21,6 @@ jobs:
           cache-dependency-path: |
             src/hotline/go.sum
             src/hotline-proxy/go.sum
-            src/otel-hotline/go.sum
-            src/otelcol-dev/go.sum
             examples/aws-shop/go.sum
             tools/aws-openapi/go.sum
             tools/stripe-openapi/go.sum
