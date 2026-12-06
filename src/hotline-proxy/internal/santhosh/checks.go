@@ -221,7 +221,12 @@ func (p param) check(values any) []spec.Finding {
 	if problem != nil {
 		return []spec.Finding{*problem}
 	}
-	return validate(p.schema, p.notes, coerce(instance, p.schema), p.In, p.Name)
+	if p.ContentReads != spec.ReadsJSON {
+		// JSON already holds numbers and text as written: a JSON string of
+		// digits stays text.
+		instance = coerce(instance, p.schema)
+	}
+	return validate(p.schema, p.notes, instance, p.In, p.Name)
 }
 
 // instance turns the parameter's text values into what its schema wants: the
@@ -313,7 +318,10 @@ func (p param) checkWhole(rawQuery string) []spec.Finding {
 	if p.schema == nil {
 		return nil
 	}
-	findings := validate(p.schema, p.notes, coerce(instance, p.schema), p.In, whole)
+	if p.WholeQuery != spec.ReadsJSON {
+		instance = coerce(instance, p.schema) // as for a parameter whose content is JSON
+	}
+	findings := validate(p.schema, p.notes, instance, p.In, whole)
 	for i := range findings {
 		if name, ok := strings.CutPrefix(findings[i].Place, whole+"."); ok {
 			findings[i].Place = name

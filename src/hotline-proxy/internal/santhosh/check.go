@@ -74,6 +74,19 @@ func digitsFirst(text string) (rest string, ok bool) {
 // coerce turns text from a query, header, cookie or form into the number
 // or true/false the schema wants, so the schema can check it.
 func coerce(v any, s *jsonschema.Schema) any {
+	c := coercion{checksLeft: mostErrors}
+	return c.value(v, s)
+}
+
+// coercion is one value's turning of text into what the schema wants.
+// checksLeft counts the values it may still check both ways: a failed
+// check builds its errors, so a list of many values that fail both ways
+// would cost as much as the check without its limit of mistakes. Past it,
+// such a value is kept as a number, unchecked here; the check that follows
+// stops near mostErrors anyway.
+type coercion struct{ checksLeft int }
+
+func (c *coercion) value(v any, s *jsonschema.Schema) any {
 	if s == nil {
 		return v
 	}
@@ -88,11 +101,13 @@ func coerce(v any, s *jsonschema.Schema) any {
 		value := scalar(x, types(s))
 		// Written as a number where the schema allows text too: the number
 		// is checked first, and the text it arrived as when the number
-		// fails (Peter, 2026-12-06, PR 2 Q7). Only then is it checked
-		// twice, and each check has the library's limits.
-		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") &&
-			whole.Validate(value) != nil && whole.Validate(x) == nil {
-			return x
+		// fails (Peter, 2026-12-06, PR 2 Q7).
+		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") && c.checksLeft > 0 &&
+			whole.Validate(value) != nil {
+			c.checksLeft--
+			if whole.Validate(x) == nil {
+				return x
+			}
 		}
 		return value
 	case []any:
@@ -101,7 +116,7 @@ func coerce(v any, s *jsonschema.Schema) any {
 			if i < len(s.PrefixItems) {
 				item = s.PrefixItems[i]
 			}
-			x[i] = coerce(x[i], item)
+			x[i] = c.value(x[i], item)
 		}
 	case map[string]any:
 		for key := range x {
@@ -109,7 +124,7 @@ func coerce(v any, s *jsonschema.Schema) any {
 			if extra, ok := s.AdditionalProperties.(*jsonschema.Schema); ok && prop == nil {
 				prop = extra
 			}
-			x[key] = coerce(x[key], prop)
+			x[key] = c.value(x[key], prop)
 		}
 	}
 	return v

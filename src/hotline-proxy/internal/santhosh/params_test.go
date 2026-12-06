@@ -70,6 +70,25 @@ var _ = Describe("Checking a parameter that may be text or a number with santhos
 	)
 })
 
+// A parameter whose content is JSON, or a query string read as JSON,
+// already holds numbers and text as JSON writes them: a JSON string stays
+// text, even when it holds digits.
+var _ = Describe("Checking a parameter written as JSON with santhosh", func() {
+	sut := paramCheckSUT{}
+
+	It("keeps a JSON string as text in a parameter whose content is JSON", func() {
+		sut.forParam(spec.Param{Name: "n", In: "query", ContentReads: spec.ReadsJSON, Schema: spec.Schema{"type": "integer"}})
+		Expect(sut.FindingsForQuery("n=%2210%22")).To(Equal([]spec.Finding{{Part: "query", Place: "n", Rule: "type", Expected: "integer"}}))
+		Expect(sut.FindingsForQuery("n=10")).To(BeEmpty())
+	})
+
+	It("keeps a JSON string as text in a query string read as JSON", func() {
+		sut.forParam(spec.Param{Name: "q", In: "query", WholeQuery: spec.ReadsJSON,
+			Schema: spec.Schema{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}}})
+		Expect(sut.FindingsForQuery("%7B%22n%22%3A%2210%22%7D")).To(Equal([]spec.Finding{{Part: "query", Place: "n", Rule: "type", Expected: "integer"}}))
+	})
+})
+
 var _ = Describe("Checking a long number in a parameter with santhosh", func() {
 	sut := paramCheckSUT{}
 

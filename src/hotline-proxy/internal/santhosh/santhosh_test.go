@@ -119,6 +119,17 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Entry("not around anyOf", "{ not: { anyOf: [ { items: { type: string } }, { items: { type: integer } } ] } }", "body $ not"),
 	)
 
+	// A value that may be text or a number is checked both ways when the
+	// number fails (PR 2 Q7). Those extra checks share the limit of the
+	// mistakes: past it, a value is kept as a number, unchecked.
+	It("stops checking values both ways near 1,000", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [abc] } }\nresponses: {}\n"))
+		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=5&", 9_000), "&")))
+		found := sut.Check().Request
+		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 70), "memory used, as times the body's size")
+	})
+
 	// A number of 2 million digits once took 7 to 15 seconds to read
 	// (Peter, 2026-12-05, PR 2 Q2).
 	It("does not read a number longer than 4,096 characters", func() {
@@ -275,6 +286,12 @@ func (*memorySUT) ParameterListRequest(n int) spec.Exchange {
 func (*memorySUT) JSONRequest(body string) spec.Exchange {
 	header, data := spectest.JSONBody(body)
 	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: data}
+}
+
+// FormRequest is a call with this form body.
+func (*memorySUT) FormRequest(body string) spec.Exchange {
+	header := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
 }
 
 // BucketListing is an S3 listing of n files, as S3 answers it.
