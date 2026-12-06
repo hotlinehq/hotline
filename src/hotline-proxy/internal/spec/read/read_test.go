@@ -179,6 +179,10 @@ var _ = Describe("Turning a copied value into a record's value", func() {
 		Entry("true", true, []string{"boolean"}, true, true),
 		Entry("text where a number is marked", "7", []string{"integer"}, nil, false),
 		Entry("an object", map[string]any{}, []string{"string"}, nil, false),
+		// A number too long to read is not read: such a number's value
+		// is 1, yet reading it gave 0.
+		Entry("a number too long to read", json.Number("0."+strings.Repeat("0", 100_001)+"1e100002"), []string{"number"}, nil, false),
+		Entry("a number with a huge exponent", json.Number("1e-4097"), []string{"number"}, nil, false),
 	)
 
 	// A record keeps 256 characters of a copied text.

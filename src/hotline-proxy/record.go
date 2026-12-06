@@ -669,9 +669,13 @@ func checked(attrs []attribute.KeyValue, found spec.Checked, ran bool) []attribu
 			continue
 		}
 		key := "hotline.schema." + side + ".errors"
-		if len(findings) > shownFindings {
+		findings, cut := withoutCut(findings)
+		if cut {
+			attrs = append(attrs, attribute.Bool(key+"_cut", true))
+		}
+		if len(findings) > shownFindings || cut {
 			attrs = append(attrs, attribute.Int(key+"_total", len(findings)))
-			findings = findings[:shownFindings]
+			findings = findings[:min(len(findings), shownFindings)]
 		}
 		values := make([]attribute.Value, len(findings))
 		for i, r := range findings {
@@ -692,6 +696,19 @@ func checked(attrs []attribute.KeyValue, found spec.Checked, ran bool) []attribu
 	}
 	return append(attrs, attribute.String("hotline.schema.status", status))
 }
+
+// withoutCut takes out the findings that say a check stopped collecting
+// mistakes near its limit, and says whether there were any: the total is
+// then cut, and the record says so in errors_cut (Peter, 2026-12-05, PR 2
+// Q3). The findings are copied only when one is taken out.
+func withoutCut(findings []spec.Finding) ([]spec.Finding, bool) {
+	if !slices.ContainsFunc(findings, isCut) {
+		return findings, false
+	}
+	return slices.DeleteFunc(slices.Clone(findings), isCut), true
+}
+
+func isCut(f spec.Finding) bool { return f.Rule == spec.RuleErrorsCut }
 
 // filesAttr lists the file parts of a multipart request body: each one's
 // name in the form, size, content type and file name, which is REDACTED

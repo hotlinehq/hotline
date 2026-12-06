@@ -89,7 +89,7 @@ func awsSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 		if queue == "the invoices queue" {
 			queue = invoicesQueue
 		}
-		body, err := json.Marshal(map[string]string{"QueueUrl": queue, "MessageBody": message})
+		body, err := json.Marshal(map[string]string{"QueueUrl": queue, "MessageBody": longNumbers(message)})
 		if err != nil {
 			return err
 		}

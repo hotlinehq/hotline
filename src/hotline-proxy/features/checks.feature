@@ -242,6 +242,47 @@ Feature: Checking calls against the vendor's spec
       When the app sends POST /orders with "Idempotency-Key: k1" and an order with 3 lines without a sku
       Then the record has 3 request results
       And the record has no hotline.schema.request.errors_total
+      And the record has no hotline.schema.request.errors_cut
+
+    Scenario: A check stops counting near 1,000 mistakes, and the record says the total was cut
+      One check stops collecting mistakes once it has found 1,000, so a
+      body with a great many of them costs no more than that to check.
+      Parts of the check that had found nothing yet still run to their
+      end, so the total can end a little above 1,000 (Peter, 2026-12-05,
+      PR 2 Q1 and Q3).
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 5000 lines without a sku
+      Then the record has 20 request results
+      And the record says hotline.schema.request.errors_cut=true
+      And the record's hotline.schema.request.errors_total is from 1000 to 1010
+
+    Scenario: A total of under 1,000 is not cut
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
+      Then the record has no hotline.schema.request.errors_cut
+
+  Rule: A number too long to read is reported where a rule reads it
+
+    Reading a number costs time that grows quickly with its length, so the
+    JSON Schema library does not read a number longer than 4,096
+    characters, or with an exponent above 4,096 or below -4,096, such as
+    1e1000000: short to write, but a million digits once read. A rule that
+    needs its value, such as minimum or const, reports it as
+    number_too_long at its place, and the rest is still checked. A number
+    no rule reads costs nothing and is not reported; type integer tells a
+    whole number from its text (Peter, 2026-12-06, PR 2 Q6). Below,
+    «4097-digits» stands for a number written with that many digits.
+
+    Scenario Outline: A long number is reported at its place, and the rest is still checked
+      When the app sends <call>
+      Then the request results are <results>
+
+      Examples:
+        | call                                                                                          | results                                                  |
+        | GET /orders?limit=«4096-digits»                                                               | query limit maximum 100                                  |
+        | GET /orders?limit=«4097-digits»                                                               | query limit number_too_long                              |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":5,"quantity":«4097-digits»} | body $.item type string; body $.quantity number_too_long |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":1e4097}     | body $.quantity number_too_long                          |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":-1e4096}    | body $.quantity minimum 1                                |
+        | POST /payments and the form body amount=«4097-digits»                                         | body $.currency required                                 |
 
   Rule: Calls without a known integration are not checked
 

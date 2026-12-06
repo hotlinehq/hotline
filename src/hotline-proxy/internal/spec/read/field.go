@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // LongestText is how many characters of a copied text a record holds.
@@ -43,11 +44,36 @@ func number(text string, types []string) (any, bool) {
 	if !slices.Contains(types, "integer") && !slices.Contains(types, "number") {
 		return nil, false
 	}
+	if tooLongToRead(text) {
+		return nil, false
+	}
 	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
 		return n, true
 	}
 	f, err := strconv.ParseFloat(text, 64)
 	return f, err == nil && !math.IsInf(f, 0)
+}
+
+// longestNumber and largestExponent are the JSON Schema library's limits
+// on a number it reads. Past them the spec check did not read the number,
+// and reading it here could give a wrong value: ParseFloat reads at most
+// some 800 digits, so 0.000…1e100002 came out as 0.
+const (
+	longestNumber   = 4096
+	largestExponent = 4096
+)
+
+// tooLongToRead says a number's text is past the limits above.
+func tooLongToRead(text string) bool {
+	if len(text) > longestNumber {
+		return true
+	}
+	at := strings.IndexAny(text, "eE")
+	if at < 0 {
+		return false
+	}
+	exponent, err := strconv.Atoi(text[at+1:])
+	return err != nil || exponent > largestExponent || exponent < -largestExponent
 }
 
 // Cut keeps the first LongestText characters of a text.

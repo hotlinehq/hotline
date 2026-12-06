@@ -81,6 +81,132 @@ var _ = Describe("Checking an XML body with santhosh", func() {
 	})
 })
 
+var _ = Describe("Checking a body made to cost the check a lot, with santhosh", func() {
+	sut := memorySUT{}
+
+	BeforeEach(func() {
+		if raceEnabled {
+			// The race detector makes every allocation larger, so the
+			// limits only mean something without it.
+			Skip("memory limits need a run without the race detector")
+		}
+	})
+
+	// A million wrong items once built a million errors: 675 MiB for a 2
+	// MiB body, over 300 times its size. The check now stops near 1,000
+	// (Peter, 2026-12-05, PR 2 Q1). Reading a million numbers alone takes
+	// about 50 times the body.
+	It("stops collecting mistakes near 1,000, and says the total was cut", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: array, items: { type: string } }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest("[" + strings.TrimSuffix(strings.Repeat("1,", 1_000_000), ",") + "]"))
+		found := sut.Check().Request
+		Expect(len(found)).To(BeNumerically("~", 1001, 10))
+		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 80), "memory used, as times the body's size")
+	})
+
+	// Stopping near 1,000 never changes the verdict: a branch of a choice
+	// with more mistakes than that still lets a later branch pass, and a
+	// not around the choice still fails.
+	DescribeTable("keeps a valid choice valid, however many mistakes its other branch has",
+		func(schema, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest("[" + strings.TrimSuffix(strings.Repeat("1,", 5_000), ",") + "]"))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("anyOf", "{ anyOf: [ { items: { type: string } }, { items: { type: integer } } ] }", ""),
+		Entry("oneOf", "{ oneOf: [ { items: { type: string } }, { items: { type: integer } } ] }", ""),
+		Entry("not around anyOf", "{ not: { anyOf: [ { items: { type: string } }, { items: { type: integer } } ] } }", "body $ not"),
+	)
+
+	// A value that may be text or a number is checked both ways when the
+	// number fails (PR 2 Q7). Values that fail both ways share the limit
+	// of the mistakes: past it, such a value is kept as a number,
+	// unchecked. A value whose text passes is always kept as text.
+	It("stops checking values that fail both ways near 1,000", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [abc] } }\nresponses: {}\n"))
+		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=5&", 9_000), "&")))
+		found := sut.Check().Request
+		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 70), "memory used, as times the body's size")
+	})
+
+	It("still takes the text of every value that passes as text, past 1,000", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [\"123\"] } }\nresponses: {}\n"))
+		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=123&", 9_000), "&")))
+		Expect(sut.Check().Request).To(BeEmpty())
+		// Each value costs two small checks, about 900 bytes: a lot next to
+		// its 12 bytes of form, but it grows with the values, not faster.
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 130), "memory used, as times the body's size")
+	})
+
+	// A number of 2 million digits once took 7 to 15 seconds to read
+	// (Peter, 2026-12-05, PR 2 Q2).
+	It("does not read a number longer than 4,096 characters", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, maximum: 10 }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest(strings.Repeat("1", 2_000_000)))
+		Expect(spectest.Written(sut.Check().Request)).To(Equal("body $ number_too_long"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 3), "memory used, as times the body's size")
+	})
+
+	DescribeTable("tells whether a whole number fits int64 from its text, however it is written",
+		func(number, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64 }\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest(number))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("the largest", "9223372036854775807", ""),
+		Entry("one more", "9223372036854775808", "body $ format int64"),
+		Entry("the smallest", "-9223372036854775808", ""),
+		Entry("one less", "-9223372036854775809", "body $ format int64"),
+		Entry("many zeros after the point", "-922337203685477580.8"+strings.Repeat("0", 5000)+"e1", ""),
+		Entry("an exponent that fits", "1e18", ""),
+		Entry("an exponent too big", "1e19", "body $ format int64"),
+		Entry("a huge exponent", "1e4000", "body $ format int64"),
+		Entry("a point and zeros", "9223372036854775808.0", "body $ format int64"),
+		Entry("a negative exponent", "10000000000000000000000000e-5", "body $ format int64"),
+		Entry("a negative exponent that fits", "92233720368547758070e-1", ""),
+		Entry("a fraction with an exponent", "-922337203685477580.8e1", ""),
+		Entry("zero with a big exponent", "0e100", ""),
+		Entry("minus zero with a big exponent", "-0.0e100", ""),
+		Entry("an exponent past what an int holds", "1e99999999999999999999", "body $ format int64"),
+		Entry("a negative exponent past what an int holds", "1e-99999999999999999999", "body $ type integer"),
+	)
+
+	DescribeTable("checks int64 on text and leaves other values to their own rules",
+		func(schema, body, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest(body))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("text too big", "{ type: string, format: int64 }", `"9223372036854775808"`, "body $ format int64"),
+		Entry("text that is no number", "{ type: string, format: int64 }", `"abc"`, ""),
+		Entry("text with a negative exponent past what an int holds", "{ type: string, format: int64 }", `"1e-99999999999999999999"`, ""),
+		Entry("text with leading zeros", "{ type: string, format: int64 }", `"-0009223372036854775809"`, "body $ format int64"),
+		Entry("an object", "{ format: int64 }", `{"a":[1]}`, ""),
+	)
+
+	It("tells a whole number too big for int64 by its length, without reading it", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64 }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest(strings.Repeat("1", 2_000_000)))
+		Expect(spectest.Written(sut.Check().Request)).To(Equal("body $ format int64"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 3), "memory used, as times the body's size")
+	})
+
+	// The JSON text inside a string was read again for every mistake
+	// inside it: a thousand mistakes read the text a thousand times, some
+	// 50,000 times the body. It is now read twice: once to check it, and
+	// once to write the places of its mistakes.
+	It("reads JSON text inside a string once, however many mistakes it holds", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema:\n        type: object\n        properties:\n          message:\n            type: string\n            contentMediaType: application/json\n            contentSchema: { type: array, items: { type: string } }\nresponses: {}\n"))
+		inner := "[" + strings.TrimSuffix(strings.Repeat("1,", 200_000), ",") + "]"
+		sut.forCall(sut.JSONRequest(`{"message":"` + inner + `"}`))
+		found := sut.Check().Request
+		Expect(found[0].Place).To(Equal("$.message[0]"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 150), "memory used, as times the body's size")
+	})
+})
+
 var _ = Describe("Checking multipart parts with santhosh", func() {
 	// spec calls these only for the properties a content's schema names;
 	// the engine still copes with any.
@@ -95,6 +221,19 @@ var _ = Describe("Checking multipart parts with santhosh", func() {
 	It("lets through any names when the content has no schema", func() {
 		sut.forBodySchema(nil)
 		Expect(sut.UnknownPartNames("model")).To(BeEmpty())
+	})
+
+	// The names are checked as an object whose values are all missing, so
+	// each typed property fails on its value; those findings are dropped.
+	// They once reached the limit of 1,000 mistakes and left a valid form
+	// recorded as cut.
+	It("finds nothing wrong with many valid part names", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "additionalProperties": map[string]any{"type": "string"}})
+		names := make([]string, 1000)
+		for i := range names {
+			names[i] = fmt.Sprintf("p%d", i)
+		}
+		Expect(sut.UnknownPartNames(names...)).To(BeEmpty())
 	})
 
 	It("reports text parts nested too deep to read", func() {
@@ -151,6 +290,18 @@ func (*memorySUT) ParameterListRequest(n int) spec.Exchange {
 	b.WriteString(`]}`)
 	header, data := spectest.JSONBody(b.String())
 	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: data}
+}
+
+// JSONRequest is a call that sends body as JSON.
+func (*memorySUT) JSONRequest(body string) spec.Exchange {
+	header, data := spectest.JSONBody(body)
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: data}
+}
+
+// FormRequest is a call with this form body.
+func (*memorySUT) FormRequest(body string) spec.Exchange {
+	header := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
 }
 
 // BucketListing is an S3 listing of n files, as S3 answers it.

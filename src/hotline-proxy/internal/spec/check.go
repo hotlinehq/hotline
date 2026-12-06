@@ -24,6 +24,16 @@ type Finding struct {
 	Expected string
 }
 
+// RuleErrorsCut is the rule of the finding a check adds last when it
+// stopped collecting mistakes near its limit, so the findings before it are
+// only the first ones it found. The record does not show it as a finding:
+// it says the total was cut (Peter, 2026-12-05, PR 2 Q3). It travels as a
+// finding, not a flag beside the list, so it keeps the part of the
+// findings it cut: an api that leaves that part out of its checks drops it
+// with them. A reader that keeps only some findings by rule must decide
+// whether it keeps this one too, as the names of a multipart form don't.
+const RuleErrorsCut = "errors_cut"
+
 // Body is the copy of a body the proxy kept for the checks.
 type Body struct {
 	Data []byte

@@ -6,12 +6,15 @@ package santhosh
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -93,6 +96,7 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.UseLoader(outside{})
 	c.AssertFormat()
+	c.MaxErrors(mostErrors)
 	// A string holding JSON, marked with contentMediaType and
 	// contentSchema, is read and checked too (Peter, 2026-10-30).
 	c.RegisterVocabulary(jsonText())
@@ -108,6 +112,12 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	return c
 }
 
+// mostErrors is how many errors one check collects before it stops, so a
+// body with a great many mistakes costs no more than that to check
+// (Peter, 2026-12-05, PR 2 Q1). A million wrong items in a 2 MiB body
+// built 675 MiB and took up to 2.6 seconds before.
+const mostErrors = 1000
+
 // ignoredFormats are the formats the JSON Schema library knows but the
 // proxy does not check. Only date-time, date, email, uuid, uri, ipv4, ipv6,
 // int32 and int64 are checked as rules (Peter, 2026-10-29).
@@ -119,20 +129,93 @@ func ignoredFormats() []string {
 	}
 }
 
+// mostDigitsInBits is more digits than any whole number bits checks can
+// hold: 64 bits hold at most 19.
+const mostDigitsInBits = 20
+
 // bits checks that a whole number fits in a signed integer of that size.
+// It tells the number's size from its text, so a long number, or one with
+// a huge exponent, is never read.
 func bits(size uint) func(any) error {
 	limit := new(big.Int).Lsh(big.NewInt(1), size-1)
 	low := new(big.Int).Neg(limit)
 	return func(v any) error {
-		n, ok := new(big.Int).SetString(fmt.Sprint(v), 10)
+		var text string
+		switch v := v.(type) {
+		case json.Number:
+			text = string(v)
+		case string:
+			text = v
+		default:
+			return nil // not a number: its own type rule reports it
+		}
+		negative, digits, ok := wholePart(text)
 		if !ok {
 			return nil
+		}
+		if len(digits) > mostDigitsInBits {
+			return fmt.Errorf("%w in %d bits", errBits, size)
+		}
+		n, _ := new(big.Int).SetString("0"+digits, 10)
+		if negative {
+			n.Neg(n)
 		}
 		if n.Cmp(low) < 0 || n.Cmp(limit) >= 0 {
 			return fmt.Errorf("%w in %d bits", errBits, size)
 		}
 		return nil
 	}
+}
+
+// wholePart reads the digits before the point of a number written as text,
+// with no leading zeros, from the text alone: the exponent moves the point,
+// and no digit is turned into a value. Only the first mostDigitsInBits+1
+// digits are kept, enough to tell that a number is too big. ok is false
+// for text that is not a number.
+func wholePart(text string) (negative bool, digits string, ok bool) {
+	if !numberSyntax(text) {
+		return false, "", false
+	}
+	negative = strings.HasPrefix(text, "-")
+	mantissa := strings.TrimPrefix(text, "-")
+	exponent := 0
+	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
+		written := mantissa[at+1:]
+		mantissa = mantissa[:at]
+		var err error
+		if exponent, err = strconv.Atoi(written); err != nil {
+			// Past what an int holds; half of it still moves the point
+			// past any text, without overflowing below.
+			exponent = math.MaxInt / 2
+			if strings.HasPrefix(written, "-") {
+				exponent = math.MinInt / 2
+			}
+		}
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	// The digits, whole then fraction, with the point after point of them.
+	point := len(whole) + exponent
+	digit := func(i int) byte {
+		if i < len(whole) {
+			return whole[i]
+		}
+		if i-len(whole) < len(fraction) {
+			return fraction[i-len(whole)]
+		}
+		return '0' // the exponent moved the point past the written digits
+	}
+	first := 0
+	for first < point && first < len(whole)+len(fraction) && digit(first) == '0' {
+		first++
+	}
+	if first == len(whole)+len(fraction) {
+		return negative, "", true // every written digit is 0: zero, whatever the exponent
+	}
+	var kept []byte
+	for i := first; i < point && len(kept) <= mostDigitsInBits; i++ {
+		kept = append(kept, digit(i))
+	}
+	return negative, string(kept), true
 }
 
 // schema compiles one schema of a route, the cheap way when it can, and
@@ -291,7 +374,7 @@ func (s *jsonTextSchema) Validate(ctx *jsonschema.ValidatorContext, v any) {
 		}
 		text = string(raw)
 	}
-	decoded, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
+	decoded, err := decodeJSON([]byte(text))
 	if !isText || err != nil {
 		ctx.AddError(&kind.ContentMediaType{Want: "application/json"})
 		return

@@ -16,6 +16,7 @@ You review a change to the Hotline proxy (`src/hotline-proxy`, Go) that someone 
    - **Concurrency.** Two goroutines on the same map, slice or counter; a channel closed twice; a wait that never ends.
    - **Errors.** An error swallowed, or one that leaves state half changed.
    - **Records and the ledger.** A field the record or its hash misses; a count that goes wrong when a batch fails.
+   - **Limits.** Anything that grows with what a caller sends (a list, a count, the work on one value) has a named limit and a test that goes past it (security decision 5). Look for a loop, an append or a parse whose size the caller picks.
 4. Check that the tests would fail if the change were wrong: a test that only reruns the happy path proves little.
 
 ## What to report
