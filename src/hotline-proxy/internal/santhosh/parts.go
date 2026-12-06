@@ -24,12 +24,11 @@ func (q *requestCheck) TextPart(contentIndex spec.ContentIndex, property string,
 	c := q.body[contentIndex]
 	value := form[property]
 	schema := c.propertySchema(property)
-	value = coerce(value, schema)
-	fields := c.propertyFields(property, value)
 	if schema == nil {
-		return nil, fields
+		return nil, c.propertyFields(property, value)
 	}
-	return validate(schema, c.notes, value, partBody, place), fields
+	findings, value := validateText(schema, c.notes, value, partBody, place)
+	return findings, c.propertyFields(property, value)
 }
 
 func (q *requestCheck) JSONPart(contentIndex spec.ContentIndex, property string, data []byte) ([]spec.Finding, []spec.Field) {
@@ -102,7 +101,7 @@ func (c content) propertyFields(property string, value any) []spec.Field {
 		if m.Path[0] != property {
 			continue
 		}
-		if plain, ok := spec.RecordValue(spec.ValueAt(value, m.Path[1:]), m.Types); ok {
+		if plain, ok := spec.RecordValue(readNumber(spec.ValueAt(value, m.Path[1:])), m.Types); ok {
 			fields = append(fields, spec.Field{Name: m.Name, Value: plain})
 		}
 	}

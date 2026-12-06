@@ -271,10 +271,45 @@ responses: {}
 				Expect(Written(got.Request)).To(Equal("header X-Ids[1] type integer"))
 			})
 
-			It("leaves a value alone when its schema names no type", func() {
+			// The library decides: text written as a number is tried as a
+			// number, under any allOf, anyOf, oneOf or $ref (Peter,
+			// 2026-12-06, Q1 and Q5).
+			DescribeTable("text written as a number is a number wherever the schema puts its type",
+				func(schema, query, want string) {
+					s := parsed(Route("parameters:\n  - { name: n, in: query, schema: " + schema + " }\nresponses: {}\n") +
+						"components:\n  schemas:\n    Count: { type: integer }\n")
+					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: query})
+					Expect(Written(got.Request)).To(Equal(want))
+				},
+				Entry("under allOf", "{ allOf: [{ type: integer }] }", "n=5", ""),
+				Entry("under oneOf", "{ oneOf: [{ type: integer }, { type: boolean }] }", "n=5", ""),
+				Entry("true under oneOf", "{ oneOf: [{ type: integer }, { type: boolean }] }", "n=true", ""),
+				Entry("under anyOf with $ref", `{ anyOf: [{ $ref: "#/components/schemas/Count" }] }`, "n=5", ""),
+				Entry("not a number under allOf", "{ allOf: [{ type: integer }] }", "n=five", "query n type integer"),
+			)
+
+			It("reads the numbers of a form body whose schema is built with allOf", func() {
+				s := parsed(Route(`requestBody:
+  content:
+    application/x-www-form-urlencoded:
+      schema: { allOf: [{ $ref: "#/components/schemas/Payment" }] }
+responses: {}
+`) + "components:\n  schemas:\n    Payment: { type: object, properties: { amount: { type: integer }, paid: { type: boolean } } }\n")
+				got := s.Check(spec.Exchange{
+					Method: "GET", EscapedPath: "/a",
+					Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
+					Body:   spec.Body{Data: []byte("amount=5&paid=true")},
+				})
+				Expect(got.Request).To(BeEmpty())
+			})
+
+			// With no type, the library accepts the number, so it stays one,
+			// and minLength, a rule for text, does not apply (Peter,
+			// 2026-12-06, Q5: no bundled spec writes a parameter this way).
+			It("keeps a value as a number when its schema names no type", func() {
 				s := parsed(Route("parameters:\n  - { name: q, in: query, schema: { minLength: 3 } }\nresponses: {}\n"))
-				got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=12"})
-				Expect(Written(got.Request)).To(Equal("query q minLength 3"))
+				Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=12"}).Request)).To(BeEmpty())
+				Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=ab"}).Request)).To(Equal("query q minLength 3"))
 			})
 		})
 

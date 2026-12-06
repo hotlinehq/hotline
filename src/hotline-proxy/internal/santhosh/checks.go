@@ -157,12 +157,13 @@ func (p param) check(values any) []spec.Finding {
 	if problem != nil {
 		return []spec.Finding{{Part: p.In, Place: p.Name, Rule: problem.Rule, Expected: problem.Expected}}
 	}
-	if p.ContentReads != spec.ReadsJSON {
+	if p.ContentReads == spec.ReadsJSON {
 		// JSON already holds numbers and text as written: a JSON string of
 		// digits stays text.
-		instance = coerce(instance, p.schema)
+		return validate(p.schema, p.notes, instance, p.In, p.Name)
 	}
-	return validate(p.schema, p.notes, instance, p.In, p.Name)
+	findings, _ := validateText(p.schema, p.notes, instance, p.In, p.Name)
+	return findings
 }
 
 // checkWhole checks the whole query string, as its media type reads it.
@@ -182,10 +183,12 @@ func (p param) checkWhole(rawQuery string) []spec.Finding {
 	if p.schema == nil {
 		return nil
 	}
-	if p.WholeQuery != spec.ReadsJSON {
-		instance = coerce(instance, p.schema) // as for a parameter whose content is JSON
+	var findings []spec.Finding
+	if p.WholeQuery == spec.ReadsJSON {
+		findings = validate(p.schema, p.notes, instance, p.In, whole) // as for a parameter whose content is JSON
+	} else {
+		findings, _ = validateText(p.schema, p.notes, instance, p.In, whole)
 	}
-	findings := validate(p.schema, p.notes, instance, p.In, whole)
 	for i := range findings {
 		if name, ok := strings.CutPrefix(findings[i].Place, whole+"."); ok {
 			findings[i].Place = name
@@ -211,13 +214,11 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 		case c.XML.Shape == nil:
 			return nil, nil
 		}
-		instance = coerce(instance, c.schema)
 	case spec.ReadsForm:
-		values, err := splitter.Form(data)
-		if err != nil {
+		var err error
+		if instance, err = splitter.Form(data); err != nil {
 			return []spec.Finding{{Part: partBody, Place: whole, Rule: "form"}}, nil
 		}
-		instance = coerce(values, c.schema)
 	default: // spec.ReadsJSON
 		if c.schema == nil {
 			// No schema, so no marked fields: the body need only be JSON.
@@ -231,16 +232,23 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 			return []spec.Finding{{Part: partBody, Place: whole, Rule: "json"}}, nil
 		}
 	}
+	var findings []spec.Finding
+	switch {
+	case c.schema == nil:
+	case reads == spec.ReadsJSON:
+		findings = validate(c.schema, c.notes, instance, partBody, whole)
+	default:
+		// XML and forms are text: the check decides which pieces are
+		// numbers, and the marked fields are copied as it checked them.
+		findings, instance = validateText(c.schema, c.notes, instance, partBody, whole)
+	}
 	// The marked fields are picked from the value santhosh needs whole
 	// anyway, so the body is read once.
 	var fields []spec.Field
 	for _, m := range c.Marked {
-		if value, ok := spec.RecordValue(spec.ValueAt(instance, m.Path), m.Types); ok {
+		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(instance, m.Path)), m.Types); ok {
 			fields = append(fields, spec.Field{Name: m.Name, Value: value})
 		}
 	}
-	if c.schema == nil {
-		return nil, fields
-	}
-	return validate(c.schema, c.notes, instance, partBody, whole), fields
+	return findings, fields
 }

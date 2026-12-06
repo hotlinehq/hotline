@@ -1,10 +1,8 @@
 package santhosh
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,122 +13,6 @@ import (
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/splitter"
 )
-
-// scalar turns text from a query, header, cookie, form or XML into the
-// number or true/false the schema wants. A number is told from its text
-// alone, never read, so its length does not matter here: the JSON Schema
-// library refuses one too long to read, where a rule reads it.
-func scalar(text string, want []string) any {
-	// A plus sign is taken before digits only, so "+-5" stays text.
-	number := text
-	if rest, found := strings.CutPrefix(text, "+"); found && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
-		number = rest
-	}
-	switch {
-	case slices.Contains(want, "integer") && integerSyntax(number),
-		slices.Contains(want, "number") && numberSyntax(number):
-		return json.Number(number)
-	case slices.Contains(want, "boolean") && (text == "true" || text == "false"):
-		return text == "true"
-	}
-	return text
-}
-
-// integerSyntax says text is a whole number written in digits, with an
-// optional minus sign.
-func integerSyntax(text string) bool {
-	rest, ok := digitsFirst(strings.TrimPrefix(text, "-"))
-	return ok && rest == ""
-}
-
-// numberSyntax says text is written as a JSON number.
-func numberSyntax(text string) bool {
-	text, ok := digitsFirst(strings.TrimPrefix(text, "-"))
-	if !ok {
-		return false
-	}
-	if rest, found := strings.CutPrefix(text, "."); found {
-		if text, ok = digitsFirst(rest); !ok {
-			return false
-		}
-	}
-	if rest, found := strings.CutPrefix(strings.ToLower(text), "e"); found {
-		if sign := rest[:min(1, len(rest))]; sign == "+" || sign == "-" {
-			rest = rest[1:] // one sign at most
-		}
-		if text, ok = digitsFirst(rest); !ok {
-			return false
-		}
-	}
-	return text == ""
-}
-
-// digitsFirst takes the digits off the start of text. ok says there was
-// at least one.
-func digitsFirst(text string) (rest string, ok bool) {
-	rest = strings.TrimLeft(text, "0123456789")
-	return rest, len(rest) < len(text)
-}
-
-// coerce turns text from a query, header, cookie or form into the number
-// or true/false the schema wants, so the schema can check it.
-func coerce(v any, s *jsonschema.Schema) any {
-	c := coercion{checksLeft: mostErrors}
-	return c.value(v, s)
-}
-
-// coercion is one value's turning of text into what the schema wants.
-// checksLeft counts the values that may still fail both ways: each builds
-// its errors twice, so a list of many such values would cost far more
-// than the check that follows, which stops near mostErrors. Past it, a
-// value is kept as a number, unchecked here; by then the check that
-// follows has as many mistakes as it reports. A value whose text passes
-// spends nothing, so a valid list is never cut short.
-type coercion struct{ checksLeft int }
-
-func (c *coercion) value(v any, s *jsonschema.Schema) any {
-	if s == nil {
-		return v
-	}
-	// whole keeps the keywords beside a $ref, which the loop below steps
-	// past to find the types; the text-or-number choice checks them too.
-	whole := s
-	for s.Ref != nil && s.Types == nil && s.Properties == nil && s.Items2020 == nil {
-		s = s.Ref
-	}
-	switch x := v.(type) {
-	case string:
-		value := scalar(x, types(s))
-		// Written as a number where the schema allows text too: the number
-		// is checked first, and the text it arrived as when the number
-		// fails (Peter, 2026-12-06, PR 2 Q7).
-		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") && c.checksLeft > 0 &&
-			whole.Validate(value) != nil {
-			if whole.Validate(x) == nil {
-				return x
-			}
-			c.checksLeft-- // failed both ways: errors the check will report anyway
-		}
-		return value
-	case []any:
-		for i := range x {
-			item := s.Items2020
-			if i < len(s.PrefixItems) {
-				item = s.PrefixItems[i]
-			}
-			x[i] = c.value(x[i], item)
-		}
-	case map[string]any:
-		for key := range x {
-			prop := s.Properties[key]
-			if extra, ok := s.AdditionalProperties.(*jsonschema.Schema); ok && prop == nil {
-				prop = extra
-			}
-			x[key] = c.value(x[key], prop)
-		}
-	}
-	return v
-}
 
 // types are the types a schema allows, following $ref.
 func types(s *jsonschema.Schema) []string {
@@ -146,8 +28,14 @@ func types(s *jsonschema.Schema) []string {
 // findings about part, sorted by place. base names the value: a
 // parameter's name, or $ for a body.
 func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base string) []spec.Finding {
+	return findingsOf(s.Validate(instance), notes, instance, part, base)
+}
+
+// findingsOf turns what a check of instance found wrong into findings, as
+// validate does.
+func findingsOf(err error, notes branchNotes, instance any, part, base string) []spec.Finding {
 	var invalid *jsonschema.ValidationError
-	if !errors.As(s.Validate(instance), &invalid) {
+	if !errors.As(err, &invalid) {
 		return nil
 	}
 	v := &checkedValue{value: instance, insideJSON: map[string]any{}}

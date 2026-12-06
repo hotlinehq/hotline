@@ -1,11 +1,9 @@
 package spec
 
 import (
-	"encoding/json"
 	"math"
+	"math/big"
 	"slices"
-	"strconv"
-	"strings"
 )
 
 // longestText is how many characters of a copied text a record holds.
@@ -23,8 +21,11 @@ func ValueAt(v any, path []string) any {
 
 // RecordValue turns a value copied from a body into a record's value, when it is
 // of one of the types: text cut to longestText characters, true or false,
-// or a json.Number as an int64, or else a float64. Text from an XML or
-// form body is turned into the type its schema wants first, by the engine.
+// or a number as an int64 when it is whole and fits, or else a float64.
+// The engine hands a number already read, as a *big.Rat, with its own
+// guards on how long a number it reads; one it would not read never comes
+// here. Text from an XML or form body is turned into the type its schema
+// wants first, by the engine.
 func RecordValue(v any, types []string) (any, bool) {
 	switch x := v.(type) {
 	case string:
@@ -34,46 +35,21 @@ func RecordValue(v any, types []string) (any, bool) {
 		return cutText(x), true
 	case bool:
 		return x, slices.Contains(types, "boolean")
-	case json.Number:
-		return number(string(x), types)
+	case *big.Rat:
+		return number(x, types)
 	}
 	return nil, false
 }
 
-func number(text string, types []string) (any, bool) {
+func number(n *big.Rat, types []string) (any, bool) {
 	if !slices.Contains(types, "integer") && !slices.Contains(types, "number") {
 		return nil, false
 	}
-	if tooLongToRead(text) {
-		return nil, false
+	if n.IsInt() && n.Num().IsInt64() {
+		return n.Num().Int64(), true
 	}
-	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-		return n, true
-	}
-	f, err := strconv.ParseFloat(text, 64)
-	return f, err == nil && !math.IsInf(f, 0)
-}
-
-// longestNumber and largestExponent are the JSON Schema library's limits
-// on a number it reads. Past them the spec check did not read the number,
-// and reading it here could give a wrong value: ParseFloat reads at most
-// some 800 digits, so 0.000…1e100002 came out as 0.
-const (
-	longestNumber   = 4096
-	largestExponent = 4096
-)
-
-// tooLongToRead says a number's text is past the limits above.
-func tooLongToRead(text string) bool {
-	if len(text) > longestNumber {
-		return true
-	}
-	at := strings.IndexAny(text, "eE")
-	if at < 0 {
-		return false
-	}
-	exponent, err := strconv.Atoi(text[at+1:])
-	return err != nil || exponent > largestExponent || exponent < -largestExponent
+	f, _ := n.Float64()
+	return f, !math.IsInf(f, 0)
 }
 
 // cutText keeps the first longestText characters of a text.

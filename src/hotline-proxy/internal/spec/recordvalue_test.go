@@ -1,7 +1,7 @@
 package spec_test
 
 import (
-	"encoding/json"
+	"math/big"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,15 +22,12 @@ var _ = Describe("Turning a copied value into a record's value", func() {
 			Expect(got).To(Equal(want))
 		},
 		Entry("text", "a", []string{"string"}, "a", true),
-		Entry("a whole number", json.Number("7"), []string{"integer"}, int64(7), true),
-		Entry("a number with a fraction", json.Number("1.5"), []string{"number"}, 1.5, true),
+		Entry("a whole number", big.NewRat(7, 1), []string{"integer"}, int64(7), true),
+		Entry("a number with a fraction", big.NewRat(3, 2), []string{"number"}, 1.5, true),
+		Entry("a whole number past int64", new(big.Rat).SetFrac(new(big.Int).Lsh(big.NewInt(1), 70), big.NewInt(1)), []string{"integer"}, float64(1<<70), true),
 		Entry("true", true, []string{"boolean"}, true, true),
 		Entry("text where a number is marked", "7", []string{"integer"}, nil, false),
 		Entry("an object", map[string]any{}, []string{"string"}, nil, false),
-		// A number too long to read is not read: such a number's value
-		// is 1, yet reading it gave 0.
-		Entry("a number too long to read", json.Number("0."+strings.Repeat("0", 100_001)+"1e100002"), []string{"number"}, nil, false),
-		Entry("a number with a huge exponent", json.Number("1e-4097"), []string{"number"}, nil, false),
 	)
 
 	// A record keeps 256 characters of a copied text.
