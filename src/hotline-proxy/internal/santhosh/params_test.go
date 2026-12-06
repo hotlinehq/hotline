@@ -49,22 +49,26 @@ var _ = Describe("Checking cookies with santhosh", func() {
 var _ = Describe("Checking a long number in a parameter with santhosh", func() {
 	sut := paramCheckSUT{}
 
-	It("keeps a long run of digits as text when the schema also allows text", func() {
+	It("lets a long run of digits through when no rule needs its value", func() {
 		sut.forParam(spec.Param{Name: "n", In: "query", Schema: spec.Schema{"type": []any{"string", "integer"}}})
-		Expect(sut.FindingsForQuery("n=" + strings.Repeat("1", 150))).To(BeEmpty())
+		Expect(sut.FindingsForQuery("n=" + strings.Repeat("1", 5000))).To(BeEmpty())
 	})
 
-	DescribeTable("reads text that is long, or has a huge exponent, as a number only when it is written as one",
+	DescribeTable("takes text as a number only when it is written as one, and reads no number too long to read",
 		func(text, want string) {
-			sut.forParam(spec.Param{Name: "n", In: "query", Schema: spec.Schema{"type": "number"}})
+			sut.forParam(spec.Param{Name: "n", In: "query", Schema: spec.Schema{"type": "number", "minimum": 0}})
 			Expect(sut.FindingsForQuery("n=" + text)).To(Equal([]spec.Finding{{Part: "query", Place: "n", Rule: want, Expected: map[string]string{"type": "number"}[want]}}))
 		},
-		Entry("digits, a fraction and an exponent", "-"+strings.Repeat("1", 100)+".5e%2B3", "number_too_long"),
-		Entry("a huge exponent", "1E-1001", "number_too_long"),
+		Entry("digits, a fraction and an exponent", strings.Repeat("1", 4096)+".5e%2B3", "number_too_long"),
+		Entry("a huge exponent", "1E-4097", "number_too_long"),
+		Entry("a plus sign", "%2B"+strings.Repeat("1", 4097), "number_too_long"),
 		Entry("letters", strings.Repeat("a", 101), "type"),
 		Entry("a point with no digits after it", strings.Repeat("1", 101)+".", "type"),
 		Entry("an exponent with no digits", strings.Repeat("1", 101)+"e", "type"),
 		Entry("something after the number", strings.Repeat("1", 101)+"x", "type"),
+		Entry("a hexadecimal number", "0x10", "type"),
+		Entry("a plus and a minus sign", "%2B-5", "type"),
+		Entry("a point with no digits before it", ".5", "type"),
 	)
 })
 

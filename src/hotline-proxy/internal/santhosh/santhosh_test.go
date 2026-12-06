@@ -107,10 +107,52 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 
 	// A number of 2 million digits once took 7 to 15 seconds to read
 	// (Peter, 2026-12-05, PR 2 Q2).
-	It("does not read a number longer than 100 characters", func() {
-		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64, maximum: 10 }\nresponses: {}\n"))
+	It("does not read a number longer than 4,096 characters", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, maximum: 10 }\nresponses: {}\n"))
 		sut.forCall(sut.JSONRequest(strings.Repeat("1", 2_000_000)))
 		Expect(spectest.Written(sut.Check().Request)).To(Equal("body $ number_too_long"))
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 3), "memory used, as times the body's size")
+	})
+
+	DescribeTable("tells whether a whole number fits int64 from its text, however it is written",
+		func(number, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64 }\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest(number))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("the largest", "9223372036854775807", ""),
+		Entry("one more", "9223372036854775808", "body $ format int64"),
+		Entry("the smallest", "-9223372036854775808", ""),
+		Entry("one less", "-9223372036854775809", "body $ format int64"),
+		Entry("many zeros after the point", "-922337203685477580.8"+strings.Repeat("0", 5000)+"e1", ""),
+		Entry("an exponent that fits", "1e18", ""),
+		Entry("an exponent too big", "1e19", "body $ format int64"),
+		Entry("a huge exponent", "1e4000", "body $ format int64"),
+		Entry("a point and zeros", "9223372036854775808.0", "body $ format int64"),
+		Entry("a negative exponent", "10000000000000000000000000e-5", "body $ format int64"),
+		Entry("a negative exponent that fits", "92233720368547758070e-1", ""),
+		Entry("a fraction with an exponent", "-922337203685477580.8e1", ""),
+		Entry("an exponent past what an int holds", "1e99999999999999999999", "body $ format int64"),
+		Entry("a negative exponent past what an int holds", "1e-99999999999999999999", "body $ type integer"),
+	)
+
+	DescribeTable("checks int64 on text and leaves other values to their own rules",
+		func(schema, body, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest(body))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("text too big", "{ type: string, format: int64 }", `"9223372036854775808"`, "body $ format int64"),
+		Entry("text that is no number", "{ type: string, format: int64 }", `"abc"`, ""),
+		Entry("text with a negative exponent past what an int holds", "{ type: string, format: int64 }", `"1e-99999999999999999999"`, ""),
+		Entry("text with leading zeros", "{ type: string, format: int64 }", `"-0009223372036854775809"`, "body $ format int64"),
+		Entry("an object", "{ format: int64 }", `{"a":[1]}`, ""),
+	)
+
+	It("tells a whole number too big for int64 by its length, without reading it", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: { type: integer, format: int64 }\nresponses: {}\n"))
+		sut.forCall(sut.JSONRequest(strings.Repeat("1", 2_000_000)))
+		Expect(spectest.Written(sut.Check().Request)).To(Equal("body $ format int64"))
 		Expect(sut.TimesTheBody()).To(BeNumerically("<", 3), "memory used, as times the body's size")
 	})
 

@@ -149,7 +149,7 @@ These protect the customer's traffic. Breaking one is a bug even if tests pass.
 
 - **Never slow or change the call.** Bodies stream through untouched. Body checks, fingerprints and exports run *after* the response has gone back, off the call's goroutine.
 - **Body copy is capped at 1 MiB** per call. Above it, the call passes and the record says `hotline.schema.skipped=body_too_large`.
-- **Every growing thing has a limit.** Anything that grows with what a caller sends (a list, a count, the work on one value) has a named constant with its reason, and a test that goes past it ([security decision 5](../../../docs/decisions/security.md)). The spec check stops near 1,000 mistakes and reads no number longer than 100 characters.
+- **Every growing thing has a limit.** Anything that grows with what a caller sends (a list, a count, the work on one value) has a named constant with its reason, and a test that goes past it ([security decision 5](../../../docs/decisions/security.md)). The spec check stops near 1,000 mistakes, and the JSON Schema library reads no number longer than 4,096 characters or with an exponent beyond 4,096.
 - **Under load, skip, don't wait.** If checks fall behind, skip them (`hotline.schema.skipped=overloaded`). Export queues are bounded (default 10 000); when full, drop the oldest and count it. Never block on a full queue.
 - **No retries.** The app's own retry logic is in charge.
 - **Streaming and WebSockets:** pass each piece on at once (flush), never buffer the whole response.

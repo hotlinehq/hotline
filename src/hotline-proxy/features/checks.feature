@@ -259,33 +259,30 @@ Feature: Checking calls against the vendor's spec
       When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
       Then the record has no hotline.schema.request.errors_cut
 
-  Rule: A number longer than 100 characters is not read
+  Rule: A number too long to read is reported where a rule reads it
 
-    No real API sends a number that long: a 64-bit whole number has at
-    most 20 digits, the largest decimal number written with an exponent
-    23 characters. Reading one costs time that grows quickly with its
-    length, so the proxy reports it at its place and checks the rest; the
-    spec's own rules on that number are not checked (Peter, 2026-12-05,
-    PR 2 Q2). The same goes for a number whose exponent is above 1,000 or
-    below -1,000, such as 1e1000000: short to write, but a million digits
-    once read (PR 2 Q4). Below, «101-digits» stands for a number written with that
-    many digits.
+    Reading a number costs time that grows quickly with its length, so the
+    JSON Schema library does not read a number longer than 4,096
+    characters, or with an exponent above 4,096 or below -4,096, such as
+    1e1000000: short to write, but a million digits once read. A rule that
+    needs its value, such as minimum or const, reports it as
+    number_too_long at its place, and the rest is still checked. A number
+    no rule reads costs nothing and is not reported; type integer tells a
+    whole number from its text (Peter, 2026-12-06, PR 2 Q6). Below,
+    «4097-digits» stands for a number written with that many digits.
 
     Scenario Outline: A long number is reported at its place, and the rest is still checked
       When the app sends <call>
       Then the request results are <results>
 
       Examples:
-        | call                                                                                       | results                                         |
-        | GET /orders?limit=«100-digits»                                                             | query limit maximum 100                         |
-        | GET /orders?limit=«101-digits»                                                             | query limit number_too_long                     |
-        | GET /orders?limit=«400-digits»                                                             | query limit number_too_long                     |
-        | GET /orders?limit=1e-1001                                                                  | query limit number_too_long                     |
-        | POST /orders with "Idempotency-Key: k1" and the json body {"item":5,"quantity":«101-digits»} | body $.item type string; body $.quantity number_too_long |
-        | POST /payments and the form body amount=«101-digits»                                       | body $.amount number_too_long; body $.currency required |
-        | POST /payments and the form body amount=«400-digits»                                       | body $.amount number_too_long; body $.currency required |
-        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":1e-1001} | body $.quantity number_too_long                 |
-        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":-1e1000} | body $.quantity minimum 1                       |
+        | call                                                                                          | results                                                  |
+        | GET /orders?limit=«4096-digits»                                                               | query limit maximum 100                                  |
+        | GET /orders?limit=«4097-digits»                                                               | query limit number_too_long                              |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":5,"quantity":«4097-digits»} | body $.item type string; body $.quantity number_too_long |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":1e4097}     | body $.quantity number_too_long                          |
+        | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":-1e4096}    | body $.quantity minimum 1                                |
+        | POST /payments and the form body amount=«4097-digits»                                         | body $.currency required                                 |
 
   Rule: Calls without a known integration are not checked
 

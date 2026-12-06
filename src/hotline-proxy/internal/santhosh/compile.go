@@ -6,12 +6,15 @@ package santhosh
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -126,20 +129,90 @@ func ignoredFormats() []string {
 	}
 }
 
+// mostDigitsInBits is more digits than any whole number bits checks can
+// hold: 64 bits hold at most 19.
+const mostDigitsInBits = 20
+
 // bits checks that a whole number fits in a signed integer of that size.
+// It tells the number's size from its text, so a long number, or one with
+// a huge exponent, is never read.
 func bits(size uint) func(any) error {
 	limit := new(big.Int).Lsh(big.NewInt(1), size-1)
 	low := new(big.Int).Neg(limit)
 	return func(v any) error {
-		n, ok := new(big.Int).SetString(fmt.Sprint(v), 10)
+		var text string
+		switch v := v.(type) {
+		case json.Number:
+			text = string(v)
+		case string:
+			text = v
+		default:
+			return nil // not a number: its own type rule reports it
+		}
+		negative, digits, ok := wholePart(text)
 		if !ok {
 			return nil
+		}
+		if len(digits) > mostDigitsInBits {
+			return fmt.Errorf("%w in %d bits", errBits, size)
+		}
+		n, _ := new(big.Int).SetString("0"+digits, 10)
+		if negative {
+			n.Neg(n)
 		}
 		if n.Cmp(low) < 0 || n.Cmp(limit) >= 0 {
 			return fmt.Errorf("%w in %d bits", errBits, size)
 		}
 		return nil
 	}
+}
+
+// wholePart reads the digits before the point of a number written as text,
+// with no leading zeros, from the text alone: the exponent moves the point,
+// and no digit is turned into a value. Only the first mostDigitsInBits+1
+// digits are kept, enough to tell that a number is too big. ok is false
+// for text that is not a number.
+func wholePart(text string) (negative bool, digits string, ok bool) {
+	if !numberSyntax(text) {
+		return false, "", false
+	}
+	negative = strings.HasPrefix(text, "-")
+	mantissa := strings.TrimPrefix(text, "-")
+	exponent := 0
+	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
+		written := mantissa[at+1:]
+		mantissa = mantissa[:at]
+		var err error
+		if exponent, err = strconv.Atoi(written); err != nil {
+			// Past what an int holds; half of it still moves the point
+			// past any text, without overflowing below.
+			exponent = math.MaxInt / 2
+			if strings.HasPrefix(written, "-") {
+				exponent = math.MinInt / 2
+			}
+		}
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	// The digits, whole then fraction, with the point after point of them.
+	point := len(whole) + exponent
+	digit := func(i int) byte {
+		if i < len(whole) {
+			return whole[i]
+		}
+		if i-len(whole) < len(fraction) {
+			return fraction[i-len(whole)]
+		}
+		return '0' // the exponent moved the point past the written digits
+	}
+	first := 0
+	for first < point && first < len(whole)+len(fraction) && digit(first) == '0' {
+		first++
+	}
+	var kept []byte
+	for i := first; i < point && len(kept) <= mostDigitsInBits; i++ {
+		kept = append(kept, digit(i))
+	}
+	return negative, string(kept), true
 }
 
 // schema compiles one schema of a route, the cheap way when it can, and

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,32 +15,34 @@ import (
 	"hotline-proxy/internal/spec"
 )
 
+// scalar turns text from a query, header, cookie, form or XML into the
+// number or true/false the schema wants. A number is told from its text
+// alone, never read, so its length does not matter here: the JSON Schema
+// library refuses one too long to read, where a rule reads it.
 func scalar(text string, want []string) any {
-	wantsNumber := slices.Contains(want, "integer") || slices.Contains(want, "number")
+	// A plus sign is taken before digits only, so "+-5" stays text.
+	number := text
+	if rest, found := strings.CutPrefix(text, "+"); found && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
+		number = rest
+	}
 	switch {
-	case wantsNumber && (len(text) > longestNumber || hugeExponent(text)):
-		// Too long to read, so never read. A number stands in only for
-		// text written as one, when the schema doesn't allow text too.
-		if numberSyntax(text) && !slices.Contains(want, "string") {
-			return tooLongNumber{}
-		}
-		return text
-	case slices.Contains(want, "integer") && isInteger(text),
-		slices.Contains(want, "number") && isNumber(text):
-		return json.Number(text)
+	case slices.Contains(want, "integer") && integerSyntax(number),
+		slices.Contains(want, "number") && numberSyntax(number):
+		return json.Number(number)
 	case slices.Contains(want, "boolean") && (text == "true" || text == "false"):
 		return text == "true"
 	}
 	return text
 }
 
-func isInteger(text string) bool {
-	_, ok := new(big.Int).SetString(text, 10)
-	return ok
+// integerSyntax says text is a whole number written in digits, with an
+// optional minus sign.
+func integerSyntax(text string) bool {
+	rest, ok := digitsFirst(strings.TrimPrefix(text, "-"))
+	return ok && rest == ""
 }
 
-// numberSyntax says text is written as a JSON number, without reading its
-// value, so its length does not matter.
+// numberSyntax says text is written as a JSON number.
 func numberSyntax(text string) bool {
 	text, ok := digitsFirst(strings.TrimPrefix(text, "-"))
 	if !ok {
@@ -66,11 +67,6 @@ func numberSyntax(text string) bool {
 func digitsFirst(text string) (rest string, ok bool) {
 	rest = strings.TrimLeft(text, "0123456789")
 	return rest, len(rest) < len(text)
-}
-
-func isNumber(text string) bool {
-	_, err := strconv.ParseFloat(text, 64)
-	return err == nil
 }
 
 // coerce turns text from a query, header, cookie or form into the number
@@ -158,9 +154,8 @@ func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base 
 			// The check stopped near mostErrors, so the findings are only
 			// the first ones.
 			cut = true
-		case *kind.InvalidJsonValue:
-			// The only value the library does not know is a number too
-			// long to read.
+		case *kind.InvalidNumberLength, *kind.LargeNumber:
+			// A rule needed the value of a number too long to read.
 			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: "number_too_long"})
 		default:
 			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: rule(e.ErrorKind), Expected: expected(e.ErrorKind)})
