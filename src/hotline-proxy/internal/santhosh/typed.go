@@ -23,9 +23,10 @@ import (
 //     tried as one, and the library checks the whole value;
 //  2. each such piece with an error at its place goes back to its text,
 //     and the library checks again;
-//  3. each piece that still has an error at its place is put back as a
-//     number, so a number's own mistake is reported (Q7), and the library
-//     checks a last time.
+//  3. each piece whose text is the wrong type for its place is put back
+//     as a number, so a number's own mistake is reported (Q7), and the
+//     library checks a last time. Text that is of a type the place allows
+//     stays text, with its own mistakes, as a uuid written in digits.
 //
 // A valid call costs one check; a wrong one at most three, each stopping
 // at the library's error limit. When the first check stopped at that
@@ -48,7 +49,7 @@ func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, b
 	if instance, changed = t.asText(instance, wrong); changed {
 		err = s.Validate(instance)
 		var putBack bool
-		if instance, putBack = t.asTyped(instance, errorPlaces(err), wrong); putBack {
+		if instance, putBack = t.asTyped(instance, typeErrorPlaces(err), wrong); putBack {
 			err = s.Validate(instance)
 		}
 	}
@@ -160,8 +161,8 @@ func (t *textPieces) asText(value any, wrong map[string]bool) (any, bool) {
 
 // asTyped puts back as typed, in place, each piece of text that asText
 // put back (at a place in before, or anywhere when before is empty) and
-// that still has an error at its place (in now). putBack says whether any
-// was.
+// whose text is the wrong type for its place (in now). putBack says
+// whether any was.
 func (t *textPieces) asTyped(value any, now, before map[string]bool) (any, bool) {
 	switch x := value.(type) {
 	case string:
@@ -220,6 +221,27 @@ func errorPlaces(err error) map[string]bool {
 	if cut {
 		return nil
 	}
+	return places
+}
+
+// typeErrorPlaces are the places of every type error a check found, as
+// placeKey writes them.
+func typeErrorPlaces(err error) map[string]bool {
+	places := map[string]bool{}
+	var invalid *jsonschema.ValidationError
+	if !errors.As(err, &invalid) {
+		return places
+	}
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if _, isType := e.ErrorKind.(*kind.Type); isType {
+			places[placeKey(e.InstanceLocation)] = true
+		}
+		for _, cause := range e.Causes {
+			walk(cause)
+		}
+	}
+	walk(invalid)
 	return places
 }
 

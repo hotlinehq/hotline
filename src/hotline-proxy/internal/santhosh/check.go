@@ -1,8 +1,10 @@
 package santhosh
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +40,7 @@ func findingsOf(err error, notes branchNotes, instance any, part, base string) [
 	if !errors.As(err, &invalid) {
 		return nil
 	}
+	joinPlaces(invalid, nil)
 	v := &checkedValue{value: instance, insideJSON: map[string]any{}}
 	r := reportedErrors{notes: notes, value: v}
 	r.collect(invalid)
@@ -81,6 +84,14 @@ func findingsOf(err error, notes branchNotes, instance any, part, base string) [
 		}
 	}
 	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Place < findings[j].Place })
+	// Two rules can say the same thing at one place, as a contentEncoding
+	// written both on a property and on the schema it names; once is enough.
+	seen := map[spec.Finding]bool{}
+	findings = slices.DeleteFunc(findings, func(f spec.Finding) bool {
+		repeated := seen[f]
+		seen[f] = true
+		return repeated
+	})
 	if cut {
 		findings = append(findings, spec.Finding{Part: part, Place: base, Rule: spec.RuleErrorsCut})
 	}
@@ -176,23 +187,24 @@ func (v *checkedValue) at(location []string) any {
 // that holds JSON, and gives the value it ends at. step hears each token
 // it follows, and whether it is a place in a list.
 //
-// insideJSON means "inside JSON text" only on a string: on an object it
-// is an ordinary property name, since an app can send a property with that
-// very name. Taken as the marker there, it made walk skip a level and read
-// past the end of a shorter list (F201, Peter, 2026-12-04). A property
-// name only ever follows an object, so on a string the token is always the
-// marker, and every index the location gives is in its list.
+// A place that goes on past a string is inside the JSON the string holds:
+// a string has no places of its own, and the library checks JSON text only
+// where a contentSchema says (Peter, 2026-12-06, Q4). So no marker token is
+// needed, and a property with any name is an ordinary property (F201).
+// An index past the end of its list ends the walk.
 func (v *checkedValue) walk(location []string, step func(token string, inList bool)) any {
 	instance := v.value
 	for i, token := range location {
-		if text, ok := instance.(string); ok && token == insideJSON {
-			// The value is JSON text; the place carries on inside it.
+		if text, ok := instance.(string); ok {
 			instance = v.readInside(location[:i], text)
-			continue
 		}
 		if list, ok := instance.([]any); ok {
-			n, _ := strconv.Atoi(token)
 			step(token, true)
+			n, err := strconv.Atoi(token)
+			if err != nil || n < 0 || n >= len(list) {
+				instance = nil
+				continue
+			}
 			instance = list[n]
 			continue
 		}
@@ -204,15 +216,38 @@ func (v *checkedValue) walk(location []string, step func(token string, inList bo
 	return instance
 }
 
-// readInside reads the JSON text of the string at location, once.
+// readInside reads the JSON text of the string at location, once: as it
+// is, or base64 text holding it, as a Kinesis record's Data is.
 func (v *checkedValue) readInside(location []string, text string) any {
 	key := fmt.Sprintf("%q", location)
 	if read, ok := v.insideJSON[key]; ok {
 		return read
 	}
-	read, _ := splitter.JSON([]byte(text))
+	read, err := splitter.JSON([]byte(text))
+	if err != nil {
+		if raw, decodeErr := base64.StdEncoding.DecodeString(text); decodeErr == nil {
+			read, _ = splitter.JSON(raw)
+		}
+	}
 	v.insideJSON[key] = read
 	return read
+}
+
+// joinPlaces gives every error inside a contentSchema its whole place. The
+// library checks the JSON a string holds as a value of its own: the
+// contentSchema error holds the string's place, and the errors under it
+// places inside that JSON. base is the place of the value e's own place
+// starts from.
+func joinPlaces(e *jsonschema.ValidationError, base []string) {
+	if len(base) > 0 {
+		e.InstanceLocation = append(slices.Clone(base), e.InstanceLocation...)
+	}
+	if _, isContent := e.ErrorKind.(*kind.ContentSchema); isContent {
+		base = e.InstanceLocation
+	}
+	for _, cause := range e.Causes {
+		joinPlaces(cause, base)
+	}
 }
 
 // expected is what the spec asks for, taken from the schema, never from
