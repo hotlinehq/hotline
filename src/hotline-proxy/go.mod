@@ -54,4 +54,4 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 )
 
-replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261205204952-db5cd931fab3
+replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261206080148-89e195180431
