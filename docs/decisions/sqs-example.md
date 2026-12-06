@@ -7,7 +7,7 @@ Full wording in [docs/proxy-sqs-example.md](../proxy-sqs-example.md).
 3. Stable vendor specs live in `specs/<vendor>/<api>/<version>.openapi.yaml`; the SQS one is generated from AWS's Smithy model, and a test keeps it in step.
 4. Tests use a fake SQS, never real AWS; running against AWS is a manual step in the example's README.
 5. Other AWS services (S3, DynamoDB) come later.
-6. A binary field's length is checked as the length of its base64 text: `tools/aws-openapi` turns Smithy's length in bytes into 4 characters for every 3 bytes, rounded up (Peter, 2026-12-06). Copying the byte count refused valid values near the limit: a 4,627-byte ML-DSA-87 signature is 6,172 characters, above KMS's 6,144. Chosen over raising the limit in one overlay, which left the other 6 binary fields too strict. A value up to 2 bytes over the limit has the same base64 length and passes; counting exact bytes would need the proxy to read `maxLength` against the standard (Peter, 2026-12-06: specs follow the model, the proxy follows JSON Schema).
+6. A binary field's length is checked as the length of its base64 text: `tools/aws-openapi` turns Smithy's length in bytes into 4 characters for every 3 bytes, rounded up (Peter, 2026-12-06). Copying the byte count refused valid values near the limit: a 4,627-byte ML-DSA-87 signature is 6,172 characters, above KMS's 6,144. Chosen over raising the limit in one overlay, which left the other 6 binary fields too strict. A value up to 2 bytes over the limit has the same base64 length and passes; counting exact bytes would need the proxy to read `maxLength` against the standard (Peter, 2026-12-06: "our spec is wrong, fix them").
 
 ## Tripwires (2026-11-25)
 
