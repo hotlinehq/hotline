@@ -208,7 +208,6 @@ For a quick loop on the proxy alone: `cd src/hotline-proxy && go test ./...`. Th
 
 - `src/hotline-proxy`: the proxy.
 - `src/hotline`: latency measurements for service level objectives (t-digest and DDSketch windows).
-- `src/otel-hotline`: an OpenTelemetry Collector part that uses those measurements; `src/otelcol-dev` is a collector build for trying it.
 - `specs/`: vendor OpenAPI specs, such as AWS ([specs/README.md](specs/README.md)).
 - `tools/aws-openapi`: makes the AWS specs from AWS's own models.
 - `examples/` and `deploy/`: example apps and Kubernetes files.
