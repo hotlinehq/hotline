@@ -260,6 +260,13 @@ var _ = Describe("Checking a multipart body with santhosh", func() {
 		Expect(spectest.Written(sut.FindingsFor(sut.File("other")))).To(Equal("body $.file required; body $.other additionalProperties"))
 	})
 
+	It("reports a part whose name starts with a file's name and a dot", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"file.purpose": map[string]any{"enum": []any{"vision"}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.File("file"), sut.TextPart("file.purpose", "other")))).To(Equal("body $.file.purpose enum vision"))
+	})
+
 	It("keeps text in a JSON part as text", func() {
 		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
 			"session": map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}},

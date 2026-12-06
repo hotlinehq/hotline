@@ -48,7 +48,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 	if c.schema != nil {
 		var found []spec.Finding
 		found, checked = validateText(c.schema, c.notes, object, partBody, whole, asJSON)
-		findings = append(findings, withoutStandIns(found, unchecked)...)
+		findings = append(findings, withoutStandIns(found, properties, unchecked)...)
 	}
 	var fields []spec.Field
 	for _, m := range c.Marked {
@@ -87,16 +87,22 @@ func formValue(p spec.FormProperty) (value any, problem string) {
 }
 
 // withoutStandIns leaves out what was found in the value of a property not
-// checked, keeping the rules about which names came.
-func withoutStandIns(findings []spec.Finding, unchecked []string) []spec.Finding {
+// checked, keeping the rules about which names came. A finding belongs to
+// the property with the longest name its place starts with, so a part named
+// file.purpose is its own, not inside a file named file.
+func withoutStandIns(findings []spec.Finding, properties []spec.FormProperty, unchecked []string) []spec.Finding {
 	return slices.DeleteFunc(findings, func(f spec.Finding) bool {
-		for _, name := range unchecked {
-			place := whole + "." + name
+		owner := ""
+		for _, p := range properties {
+			place := whole + "." + p.Name
 			inside := f.Place == place || strings.HasPrefix(f.Place, place+".") || strings.HasPrefix(f.Place, place+"[")
-			if inside && (f.Place != place || !isNameRule(f.Rule)) {
-				return true
+			if inside && len(p.Name) > len(owner) {
+				owner = p.Name
 			}
 		}
-		return false
+		if owner == "" || !slices.Contains(unchecked, owner) {
+			return false
+		}
+		return f.Place != whole+"."+owner || !isNameRule(f.Rule)
 	})
 }
