@@ -54,7 +54,9 @@ func numberSyntax(text string) bool {
 		}
 	}
 	if rest, found := strings.CutPrefix(strings.ToLower(text), "e"); found {
-		rest = strings.TrimPrefix(strings.TrimPrefix(rest, "+"), "-")
+		if sign := rest[:min(1, len(rest))]; sign == "+" || sign == "-" {
+			rest = rest[1:] // one sign at most
+		}
 		if text, ok = digitsFirst(rest); !ok {
 			return false
 		}

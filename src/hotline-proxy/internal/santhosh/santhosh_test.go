@@ -105,6 +105,20 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Expect(sut.TimesTheBody()).To(BeNumerically("<", 80), "memory used, as times the body's size")
 	})
 
+	// Stopping near 1,000 never changes the verdict: a branch of a choice
+	// with more mistakes than that still lets a later branch pass, and a
+	// not around the choice still fails.
+	DescribeTable("keeps a valid choice valid, however many mistakes its other branch has",
+		func(schema, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/json:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.JSONRequest("[" + strings.TrimSuffix(strings.Repeat("1,", 5_000), ",") + "]"))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("anyOf", "{ anyOf: [ { items: { type: string } }, { items: { type: integer } } ] }", ""),
+		Entry("oneOf", "{ oneOf: [ { items: { type: string } }, { items: { type: integer } } ] }", ""),
+		Entry("not around anyOf", "{ not: { anyOf: [ { items: { type: string } }, { items: { type: integer } } ] } }", "body $ not"),
+	)
+
 	// A number of 2 million digits once took 7 to 15 seconds to read
 	// (Peter, 2026-12-05, PR 2 Q2).
 	It("does not read a number longer than 4,096 characters", func() {
@@ -132,6 +146,8 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Entry("a negative exponent", "10000000000000000000000000e-5", "body $ format int64"),
 		Entry("a negative exponent that fits", "92233720368547758070e-1", ""),
 		Entry("a fraction with an exponent", "-922337203685477580.8e1", ""),
+		Entry("zero with a big exponent", "0e100", ""),
+		Entry("minus zero with a big exponent", "-0.0e100", ""),
 		Entry("an exponent past what an int holds", "1e99999999999999999999", "body $ format int64"),
 		Entry("a negative exponent past what an int holds", "1e-99999999999999999999", "body $ type integer"),
 	)

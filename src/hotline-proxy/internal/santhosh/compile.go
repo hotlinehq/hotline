@@ -208,6 +208,9 @@ func wholePart(text string) (negative bool, digits string, ok bool) {
 	for first < point && first < len(whole)+len(fraction) && digit(first) == '0' {
 		first++
 	}
+	if first == len(whole)+len(fraction) {
+		return negative, "", true // every written digit is 0: zero, whatever the exponent
+	}
 	var kept []byte
 	for i := first; i < point && len(kept) <= mostDigitsInBits; i++ {
 		kept = append(kept, digit(i))

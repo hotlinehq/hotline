@@ -68,6 +68,7 @@ var _ = Describe("Checking a long number in a parameter with santhosh", func() {
 		Entry("something after the number", strings.Repeat("1", 101)+"x", "type"),
 		Entry("a hexadecimal number", "0x10", "type"),
 		Entry("a plus and a minus sign", "%2B-5", "type"),
+		Entry("an exponent with two signs", "1e%2B-1001", "type"),
 		Entry("a point with no digits before it", ".5", "type"),
 	)
 })
