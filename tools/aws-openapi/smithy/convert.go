@@ -453,6 +453,8 @@ func (c *converter) elementName(n string, mb member) string {
 // base64 text, which takes 4 characters for every 3 bytes. Copying the
 // byte count would refuse valid values near the limit, such as a 4,627-byte
 // ML-DSA-87 signature (6,172 characters) under KMS's 6,144-byte limit.
+// Base64 text grows in steps of 4 characters for 3 bytes, so a value up to
+// 2 bytes over the limit has the same length and passes; AWS still refuses it.
 func textLength(v any, kind string) any {
 	n, ok := v.(float64)
 	if kind != "blob" || !ok {
