@@ -37,11 +37,18 @@ import (
 // properties of an object instance that are left as they are, such as the
 // parts of a multipart body sent as JSON.
 func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, base string, asIs map[string]bool) ([]spec.Finding, any) {
+	instance, err := checkText(s, instance, asIs)
+	return findingsOf(err, notes, instance, part, base), instance
+}
+
+// checkText is validateText's checks, giving the value the last check
+// checked and its errors.
+func checkText(s *jsonschema.Schema, instance any, asIs map[string]bool) (any, error) {
 	t := textPieces{asIs: asIs}
 	instance, plus := t.typed(instance, true)
 	err := s.Validate(instance)
 	if err == nil {
-		return nil, instance
+		return instance, nil
 	}
 	wrong, all := errorPlaces(err, false)
 	var changed bool
@@ -53,7 +60,7 @@ func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, b
 			err = s.Validate(instance)
 		}
 	}
-	return findingsOf(err, notes, instance, part, base), instance
+	return instance, err
 }
 
 // places is a set of places in a value, as a tree with one level per step:

@@ -287,6 +287,7 @@ var _ = Describe("Checking a multipart body with santhosh", func() {
 		}})
 		Expect(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "0.2"))).To(BeEmpty())
 		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "warm")))).To(Equal("body $ oneOf"))
+		Expect(spectest.Written(sut.FindingsFor(sut.File("doc"), sut.TextPart("model", "m"), sut.TextPart("temperature", "warm")))).To(Equal("body $ oneOf"))
 	})
 
 	It("never reports the value of a file, but still sees its name", func() {
@@ -309,6 +310,15 @@ var _ = Describe("Checking a multipart body with santhosh", func() {
 			"session": map[string]any{"type": "object"},
 		}})
 		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("n", "5"), sut.JSONPart("session", `{"a":"1"}`)))).To(Equal("body $.n maximum 3"))
+	})
+
+	It("keeps the findings of a property whose place reads like a part not checked", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"x": map[string]any{"type": "object", "properties": map[string]any{
+				"y": map[string]any{"type": "object", "properties": map[string]any{"z": map[string]any{"type": "integer", "minimum": 0}}},
+			}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPartNamed("x", "x[y][z]", "-5"), sut.File("x.y")))).To(Equal("body $.x.y.z minimum 0"))
 	})
 
 	It("keeps text in a JSON part as text", func() {

@@ -1,23 +1,16 @@
 package santhosh
 
 import (
+	"errors"
 	"net/url"
 	"slices"
-	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/splitter"
 )
-
-// isNameRule says a rule is about which names an object holds. Such a rule
-// still applies to a property that came but is not checked.
-func isNameRule(rule string) bool {
-	switch rule {
-	case "required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired":
-		return true
-	}
-	return false
-}
 
 // FormBody checks a multipart/form-data body as one object, with one
 // library check (Peter, 2026-12-06, Q6), so the body's whole schema
@@ -46,9 +39,9 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 	}
 	var checked any = object
 	if c.schema != nil {
-		var found []spec.Finding
-		found, checked = validateText(c.schema, c.notes, object, partBody, whole, asJSON)
-		findings = append(findings, withoutStandIns(found, properties, unchecked)...)
+		var err error
+		checked, err = checkText(c.schema, object, asJSON)
+		findings = append(findings, findingsOf(withoutStandIns(err, unchecked), c.notes, checked, partBody, whole)...)
 	}
 	var fields []spec.Field
 	for _, m := range c.Marked {
@@ -86,23 +79,37 @@ func formValue(p spec.FormProperty) (value any, problem string) {
 	return form[p.Name], ""
 }
 
-// withoutStandIns leaves out what was found in the value of a property not
-// checked, keeping the rules about which names came. A finding belongs to
-// the property with the longest name its place starts with, so a part named
-// file.purpose is its own, not inside a file named file.
-func withoutStandIns(findings []spec.Finding, properties []spec.FormProperty, unchecked []string) []spec.Finding {
-	return slices.DeleteFunc(findings, func(f spec.Finding) bool {
-		owner := ""
-		for _, p := range properties {
-			place := whole + "." + p.Name
-			inside := f.Place == place || strings.HasPrefix(f.Place, place+".") || strings.HasPrefix(f.Place, place+"[")
-			if inside && len(p.Name) > len(owner) {
-				owner = p.Name
-			}
-		}
-		if owner == "" || !slices.Contains(unchecked, owner) {
+// withoutStandIns leaves out the errors found in the value of a property
+// not checked, from a check's errors, keeping the rules about which names
+// came, which the library reports at the object holding them. A property
+// is told by the first step of an error's place, never by how the place
+// is written, so a part named x.y is never inside one named x. An error
+// that only groups others goes when they all do; a choice stays, as it
+// says what is wrong itself. nil when nothing is left.
+func withoutStandIns(err error, unchecked []string) error {
+	var invalid *jsonschema.ValidationError
+	if len(unchecked) == 0 || !errors.As(err, &invalid) {
+		return err
+	}
+	var keep func(e *jsonschema.ValidationError) bool
+	keep = func(e *jsonschema.ValidationError) bool {
+		if len(e.InstanceLocation) > 0 && slices.Contains(unchecked, e.InstanceLocation[0]) {
 			return false
 		}
-		return f.Place != whole+"."+owner || !isNameRule(f.Rule)
-	})
+		switch e.ErrorKind.(type) {
+		case *kind.ContentSchema, *kind.AnyOf, *kind.OneOf, *kind.Not:
+			// The places under a contentSchema are inside its JSON; a
+			// choice is reported as itself.
+			return true
+		}
+		if len(e.Causes) == 0 {
+			return true
+		}
+		e.Causes = slices.DeleteFunc(e.Causes, func(c *jsonschema.ValidationError) bool { return !keep(c) })
+		return len(e.Causes) > 0
+	}
+	if !keep(invalid) {
+		return nil
+	}
+	return invalid
 }
