@@ -262,8 +262,8 @@ func (c *bufferedConn) CloseWrite() error {
 const (
 	leafLife  = 24 * time.Hour
 	leafRenew = time.Hour
-	// leafSlots bounds how many certificates of each kind the proxy keeps,
-	// in slots of their own. Each host has one slot of each kind, picked by
+	// leafSlots is how many certificates of each kind the proxy keeps by
+	// default, in slots of their own. Each host has one slot of each kind, picked by
 	// a hash of its name; two hosts that share a slot take turns, and a
 	// certificate pushed out is made again. The key is shared, so a kept
 	// ML-DSA-87 certificate takes about 14 KB and a P-384 one a few KB
@@ -276,9 +276,11 @@ const (
 // only and reused until shortly before it ends or the certificate authority changes.
 type interceptor struct {
 	authority *certHolder
-	clock     Clock
-	logger    *slog.Logger
-	seed      maphash.Seed
+	// slots is how many certificates of each kind it keeps.
+	slots  uint64
+	clock  Clock
+	logger *slog.Logger
+	seed   maphash.Seed
 
 	mu sync.Mutex
 	// signer is the certificate authority the kept certificates were
@@ -315,9 +317,10 @@ const (
 	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
-func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *interceptor {
+func newInterceptor(t *config.TLS, slots uint64, clock Clock, logger *slog.Logger) *interceptor {
 	i := &interceptor{
 		authority: newCertHolder(t, logger, "new interception certificate authority in use"),
+		slots:     slots,
 		clock:     clock,
 		logger:    logger,
 		seed:      maphash.MakeSeed(),
@@ -414,7 +417,7 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 // other handshakes do not wait for it; two handshakes that both miss each
 // make one, and the last is kept.
 func (i *interceptor) kept(authority *tls.Certificate, key crypto.Signer, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
-	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % leafSlots}
+	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % i.slots}
 	// The slots may hold another authority's certificates by now: a
 	// handshake that began before a reload can have taken them back.
 	i.mu.Lock()
@@ -432,6 +435,15 @@ func (i *interceptor) kept(authority *tls.Certificate, key crypto.Signer, host s
 		i.leaves[slot] = leafSlot{host: host, cert: cert}
 	}
 	return cert, err
+}
+
+// hostCertificates is how many certificates of each kind the proxy keeps:
+// n, or leafSlots when n is not above zero.
+func hostCertificates(n int) uint64 {
+	if n > 0 {
+		return uint64(n)
+	}
+	return leafSlots
 }
 
 // fresh says whether a kept certificate is still used at now: until

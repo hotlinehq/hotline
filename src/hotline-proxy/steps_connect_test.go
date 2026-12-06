@@ -28,6 +28,7 @@ import (
 
 	"github.com/cucumber/godog"
 
+	proxy "hotline-proxy"
 	"hotline-proxy/internal/vault"
 )
 
@@ -95,6 +96,17 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		certs := sut.app.tunnelCerts
 		if len(certs) != 2 || bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {
 			return failf("the tunnels showed %d certificates, with one key", len(certs))
+		}
+		return nil
+	})
+	sc.Step(`^the proxy keeps the certificates of (\d+) hosts? of each kind$`, func(n int) error {
+		sut.proxy.options = append(sut.proxy.options, func(o *proxy.Options) { o.HostCertificates = n })
+		return nil
+	})
+	sc.Step(`^the first and the third tunnel show different certificates$`, func() error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 3 || certs[0].Equal(certs[2]) {
+			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
 		}
 		return nil
 	})

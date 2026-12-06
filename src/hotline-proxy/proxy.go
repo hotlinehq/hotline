@@ -79,6 +79,10 @@ type Options struct {
 	// CheckWorkers is how many spec checks run at once: by default one
 	// per processor core the proxy may use.
 	CheckWorkers int
+	// HostCertificates is how many certificates of each kind the proxy
+	// keeps for the hosts it poses as: 4,096 by default. A test sets a
+	// small number to see a certificate pushed out.
+	HostCertificates int
 	// OriginalDestination reads where a connection on a transparent listener was
 	// first sent, before the firewall redirected it. Without it, calls
 	// that name no site cannot be intercepted.
@@ -178,6 +182,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		cutOpenConnections: onetime.NewEvent(),
 		clock:              o.Clock,
 		logger:             o.Logger,
+		hostCertificates:   hostCertificates(o.HostCertificates),
 		exporters:          exporters,
 		own:                newOwn(telemetry.Meter()),
 	}
@@ -214,7 +219,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		p.listeners = append(p.listeners, h.newListening(c, opened[i], newServer))
 	}
 	if adminListener != nil && cfg.Admin.TLS != nil {
-		p.adminTLS = newTLSHolder(cfg.Admin.TLS, o.Clock, o.Logger)
+		p.adminTLS = newTLSHolder(cfg.Admin.TLS, h.hostCertificates, o.Clock, o.Logger)
 	}
 	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin

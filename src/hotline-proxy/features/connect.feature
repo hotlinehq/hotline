@@ -89,6 +89,17 @@ Feature: The CONNECT ingress, with interception
       | TLS 1.3      | ML-DSA-87   |
       | only TLS 1.2 | ECDSA P-384 |
 
+  Scenario: A host pushed out of its space gets a new certificate
+    The proxy keeps up to 4,096 certificates of each kind, one per space,
+    and picks a host's space by a hash of its name; a host that lands on
+    a taken space pushes the certificate there out. A test sets one space,
+    so every host shares it (Peter, 2026-12-06).
+    Given the proxy keeps the certificates of 1 host of each kind
+    When the app opens a tunnel to api.stripe.com:443
+    And the app opens a tunnel to api.talon.one:443
+    And the app opens a tunnel to api.stripe.com:443
+    Then the first and the third tunnel show different certificates
+
   Scenario: A host's certificate is made once and reused
     When the app opens two tunnels to api.stripe.com:443
     Then both tunnels show the same certificate

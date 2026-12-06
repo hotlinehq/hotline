@@ -40,11 +40,14 @@ import (
 type handler struct {
 	// cfg is the config in use. Each call takes it once as it starts, so
 	// a reload never changes a call in progress.
-	cfg       atomic.Pointer[config.Config]
-	clock     Clock
-	logger    *slog.Logger
-	exporters *export.Exporters
-	transport *http.Transport
+	cfg    atomic.Pointer[config.Config]
+	clock  Clock
+	logger *slog.Logger
+	// hostCertificates is how many certificates of each kind a listener
+	// that signs keeps.
+	hostCertificates uint64
+	exporters        *export.Exporters
+	transport        *http.Transport
 	// internal is the transport for calls that may reach internal IPs.
 	internal *http.Transport
 	// relays dials the sites relayed untouched, from the passthrough of a
