@@ -1,7 +1,7 @@
 package spec_test
 
 import (
-	"math/big"
+	"encoding/json"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,9 +22,10 @@ var _ = Describe("Turning a copied value into a record's value", func() {
 			Expect(got).To(Equal(want))
 		},
 		Entry("text", "a", []string{"string"}, "a", true),
-		Entry("a whole number", big.NewRat(7, 1), []string{"integer"}, int64(7), true),
-		Entry("a number with a fraction", big.NewRat(3, 2), []string{"number"}, 1.5, true),
-		Entry("a whole number past int64", new(big.Rat).SetFrac(new(big.Int).Lsh(big.NewInt(1), 70), big.NewInt(1)), []string{"integer"}, float64(1<<70), true),
+		Entry("a whole number", json.Number("7"), []string{"integer"}, int64(7), true),
+		Entry("a number with a fraction", json.Number("1.5"), []string{"number"}, 1.5, true),
+		Entry("a whole number written with a point", json.Number("2.0"), []string{"number"}, 2.0, true),
+		Entry("a whole number past int64", json.Number("1180591620717411303424"), []string{"integer"}, float64(1<<70), true),
 		Entry("true", true, []string{"boolean"}, true, true),
 		Entry("text where a number is marked", "7", []string{"integer"}, nil, false),
 		Entry("an object", map[string]any{}, []string{"string"}, nil, false),

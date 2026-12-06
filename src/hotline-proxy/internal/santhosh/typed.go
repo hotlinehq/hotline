@@ -285,16 +285,16 @@ func errorPlaces(err error, onlyType bool) (wrong *places, all bool) {
 
 // readNumber reads a number copied for a record with the library's own
 // guarded reader, so a record never holds a number the check would not
-// read (Peter, 2026-12-06, Q3). Any other value is given back as it is,
-// and a number past the library's limits is not copied.
+// read (Peter, 2026-12-06, Q3). A number within the library's limits,
+// and any other value, is given back as it is, so 2.0 keeps its point; a
+// number past them is not copied.
 func readNumber(v any) any {
 	number, ok := v.(json.Number)
 	if !ok {
 		return v
 	}
-	n, problem := jsonschema.ReadNumber(number)
-	if problem != nil {
+	if _, problem := jsonschema.ReadNumber(number); problem != nil {
 		return nil
 	}
-	return n
+	return number
 }

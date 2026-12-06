@@ -1,9 +1,10 @@
 package spec
 
 import (
+	"encoding/json"
 	"math"
-	"math/big"
 	"slices"
+	"strconv"
 )
 
 // longestText is how many characters of a copied text a record holds.
@@ -21,10 +22,10 @@ func ValueAt(v any, path []string) any {
 
 // RecordValue turns a value copied from a body into a record's value, when it is
 // of one of the types: text cut to longestText characters, true or false,
-// or a number as an int64 when it is whole and fits, or else a float64.
-// The engine hands a number already read, as a *big.Rat, with its own
-// guards on how long a number it reads; one it would not read never comes
-// here. Text from an XML or form body is turned into the type its schema
+// or a number as an int64 when it is written as a whole number that fits,
+// or else a float64, so 2.0 keeps its point. The engine hands only a
+// number its own guards on length and exponent let it read; one it would
+// not read never comes here. Text from an XML or form body is turned into the type its schema
 // wants first, by the engine.
 func RecordValue(v any, types []string) (any, bool) {
 	switch x := v.(type) {
@@ -35,21 +36,21 @@ func RecordValue(v any, types []string) (any, bool) {
 		return cutText(x), true
 	case bool:
 		return x, slices.Contains(types, "boolean")
-	case *big.Rat:
-		return number(x, types)
+	case json.Number:
+		return number(string(x), types)
 	}
 	return nil, false
 }
 
-func number(n *big.Rat, types []string) (any, bool) {
+func number(text string, types []string) (any, bool) {
 	if !slices.Contains(types, "integer") && !slices.Contains(types, "number") {
 		return nil, false
 	}
-	if n.IsInt() && n.Num().IsInt64() {
-		return n.Num().Int64(), true
+	if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return n, true
 	}
-	f, _ := n.Float64()
-	return f, !math.IsInf(f, 0)
+	f, err := strconv.ParseFloat(text, 64)
+	return f, err == nil && !math.IsInf(f, 0)
 }
 
 // cutText keeps the first longestText characters of a text.
