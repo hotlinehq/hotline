@@ -46,6 +46,28 @@ var _ = Describe("Checking cookies with santhosh", func() {
 	})
 })
 
+// A parameter arrives as text. When its schema allows text and a number,
+// text written as a number is checked as a number first, and as the text
+// it arrived as when that fails (Peter, 2026-12-06, PR 2 Q7).
+var _ = Describe("Checking a parameter that may be text or a number with santhosh", func() {
+	sut := paramCheckSUT{}
+
+	DescribeTable("passes when either reading passes, and reports the number's findings when neither does",
+		func(schema spec.Schema, text string, want []spec.Finding) {
+			sut.forParam(spec.Param{Name: "n", In: "query", Schema: schema})
+			Expect(sut.FindingsForQuery("n=" + text)).To(Equal(want))
+		},
+		Entry("text in a text enum", spec.Schema{"type": []any{"string", "integer"}, "enum": []any{"123"}}, "123", []spec.Finding(nil)),
+		Entry("long text in a text enum", spec.Schema{"type": []any{"string", "integer"}, "enum": []any{strings.Repeat("1", 150)}}, strings.Repeat("1", 150), []spec.Finding(nil)),
+		Entry("a number in a number enum", spec.Schema{"type": []any{"string", "integer"}, "enum": []any{123}}, "123", []spec.Finding(nil)),
+		Entry("a number below the minimum, still fine as text", spec.Schema{"type": []any{"string", "integer"}, "minimum": 5}, "3", []spec.Finding(nil)),
+		Entry("neither", spec.Schema{"type": []any{"string", "integer"}, "enum": []any{"abc"}}, "5",
+			[]spec.Finding{{Part: "query", Place: "n", Rule: "enum", Expected: "abc"}}),
+		Entry("a number only", spec.Schema{"type": "integer", "minimum": 5}, "3",
+			[]spec.Finding{{Part: "query", Place: "n", Rule: "minimum", Expected: "5"}}),
+	)
+})
+
 var _ = Describe("Checking a long number in a parameter with santhosh", func() {
 	sut := paramCheckSUT{}
 

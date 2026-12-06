@@ -82,7 +82,16 @@ func coerce(v any, s *jsonschema.Schema) any {
 	}
 	switch x := v.(type) {
 	case string:
-		return scalar(x, types(s))
+		value := scalar(x, types(s))
+		// Written as a number where the schema allows text too: the number
+		// is checked first, and the text it arrived as when the number
+		// fails (Peter, 2026-12-06, PR 2 Q7). Only then is it checked
+		// twice, and each check has the library's limits.
+		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") &&
+			s.Validate(value) != nil && s.Validate(x) == nil {
+			return x
+		}
+		return value
 	case []any:
 		for i := range x {
 			item := s.Items2020
