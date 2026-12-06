@@ -1,110 +1,126 @@
 package santhosh
 
 import (
+	"errors"
 	"net/url"
 	"slices"
-	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/spec/read"
+	"hotline-proxy/internal/splitter"
 )
 
-func (q *requestCheck) TextPart(contentIndex spec.ContentIndex, property string, parts []spec.FormPart) ([]spec.Finding, []spec.Field) {
-	values := url.Values{}
-	for _, p := range parts {
-		values.Add(p.Name, string(p.Value))
-	}
-	place := whole + "." + property
-	form, err := read.FormValues(values)
-	if err != nil {
-		return []spec.Finding{{Part: partBody, Place: place, Rule: "form"}}, nil
-	}
+// FormBody checks a multipart/form-data body as one object, with one
+// library check (Peter, 2026-12-06, Q6), so the body's whole schema
+// applies: oneOf, if and then, rules across properties. A property not
+// checked holds empty text as a stand-in; the rules about which names came
+// see it, and nothing found in its value is reported.
+func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field) {
 	c := q.body[contentIndex]
-	value := form[property]
-	schema := c.propertySchema(property)
-	value = coerce(value, schema)
-	fields := c.propertyFields(property, value)
-	if schema == nil {
-		return nil, fields
-	}
-	return validate(schema, c.notes, value, partBody, place), fields
-}
-
-func (q *requestCheck) JSONPart(contentIndex spec.ContentIndex, property string, data []byte) ([]spec.Finding, []spec.Field) {
-	place := whole + "." + property
-	value, err := decodeJSON(data)
-	if err != nil {
-		return []spec.Finding{{Part: partBody, Place: place, Rule: "json"}}, nil
-	}
-	c := q.body[contentIndex]
-	fields := c.propertyFields(property, value)
-	schema := c.propertySchema(property)
-	if schema == nil {
-		return nil, fields
-	}
-	return validate(schema, c.notes, value, partBody, place), fields
-}
-
-func (q *requestCheck) FormPartNames(contentIndex spec.ContentIndex, came []string) []spec.Finding {
-	c := q.body[contentIndex]
-	if c.schema == nil {
-		return nil
-	}
-	// The names are checked as an object holding each one; its values are
-	// checked part by part, so only nameRules, the rules about which names
-	// an object holds, are kept. The check's cut is left out too: the
-	// missing values fail their own rules, so many valid names can reach
-	// the limit with nothing wrong, and a form holds at most 1,000 parts.
-	nameRules := []string{"required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired"}
-	object := make(map[string]any, len(came))
-	for _, name := range came {
-		object[name] = nil
-	}
+	object := map[string]any{}
+	asJSON := map[string]bool{}
+	var unchecked []string
 	var findings []spec.Finding
-	for _, f := range validate(c.schema, c.notes, object, partBody, whole) {
-		name, inside := strings.CutPrefix(f.Place, whole+".")
-		if slices.Contains(nameRules, f.Rule) && (f.Place == whole || inside && !strings.Contains(name, ".")) {
-			findings = append(findings, f)
+	for _, p := range properties {
+		value, problem := formValue(p)
+		if problem != "" {
+			findings = append(findings, spec.Finding{Part: partBody, Place: whole + "." + p.Name, Rule: problem})
 		}
+		if p.Unchecked || problem != "" {
+			value = ""
+			unchecked = append(unchecked, p.Name)
+		}
+		if p.JSON != nil && problem == "" {
+			asJSON[p.Name] = true
+		}
+		object[p.Name] = value
 	}
-	return findings
-}
-
-// propertySchema is the compiled schema of one property of the content,
-// nil when its schema names none. It looks through $ref and allOf, the
-// ways a schema is put together from others,
-// each schema once.
-func (c content) propertySchema(property string) *jsonschema.Schema {
-	todo := []*jsonschema.Schema{c.schema}
-	seen := map[*jsonschema.Schema]bool{}
-	for len(todo) > 0 {
-		s := todo[0]
-		todo = todo[1:]
-		if s == nil || seen[s] {
-			// A schema can name itself, through a $ref back to it.
-			continue
-		}
-		seen[s] = true
-		if found, ok := s.Properties[property]; ok {
-			return found
-		}
-		todo = append(append(todo, s.Ref), s.AllOf...)
+	var checked any = object
+	if c.schema != nil {
+		var err error
+		checked, err = checkText(c.schema, c.hints, object, asJSON)
+		findings = append(findings, findingsOf(withoutStandIns(err, unchecked), c.notes, checked, partBody, whole)...)
 	}
-	return nil
-}
-
-// propertyFields are the marked fields read from one property's value.
-func (c content) propertyFields(property string, value any) []spec.Field {
 	var fields []spec.Field
 	for _, m := range c.Marked {
-		if m.Path[0] != property {
+		if slices.Contains(unchecked, m.Path[0]) {
 			continue
 		}
-		if plain, ok := read.Plain(read.At(value, m.Path[1:]), m.Types); ok {
-			fields = append(fields, spec.Field{Name: m.Name, Value: plain})
+		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(checked, m.Path)), m.Types); ok {
+			fields = append(fields, spec.Field{Name: m.Name, Value: value})
 		}
 	}
-	return fields
+	return findings, fields
+}
+
+// formValue is one property's value: its JSON, or its text parts read as
+// a form is. problem names what could not be read: json or form.
+func formValue(p spec.FormProperty) (value any, problem string) {
+	switch {
+	case p.Unchecked:
+		return "", ""
+	case p.JSON != nil:
+		value, err := splitter.JSON(p.JSON)
+		if err != nil {
+			return nil, "json"
+		}
+		return value, ""
+	}
+	values := url.Values{}
+	for _, part := range p.Text {
+		values.Add(part.Name, string(part.Value))
+	}
+	form, err := splitter.FormValues(values)
+	if err != nil {
+		return nil, "form"
+	}
+	return form[p.Name], ""
+}
+
+// withoutStandIns leaves out the errors found in the value of a property
+// not checked, from a check's errors, keeping the rules about which names
+// came, which the library reports at the object holding them. A property
+// is told by the first step of an error's place, never by how the place
+// is written, so a part named x.y is never inside one named x. An error
+// that only groups others goes when they all do. A choice stays, as it
+// says what is wrong itself, unless a branch failed only on files: that
+// branch is then met. nil when nothing is left.
+func withoutStandIns(err error, unchecked []string) error {
+	var invalid *jsonschema.ValidationError
+	if len(unchecked) == 0 || !errors.As(err, &invalid) {
+		return err
+	}
+	var keep func(e *jsonschema.ValidationError) bool
+	keep = func(e *jsonschema.ValidationError) bool {
+		if len(e.InstanceLocation) > 0 && slices.Contains(unchecked, e.InstanceLocation[0]) {
+			return false
+		}
+		switch k := e.ErrorKind.(type) {
+		case *kind.ContentSchema, *kind.Not:
+			// The places under a contentSchema are inside its JSON.
+			return true
+		case *kind.AnyOf, *kind.OneOf:
+			// A choice is reported as itself, unless a branch failed only
+			// on files: then that branch is met, and so is the choice
+			// (Peter, 2026-12-06).
+			branches := len(e.Causes)
+			e.Causes = slices.DeleteFunc(e.Causes, func(c *jsonschema.ValidationError) bool { return !keep(c) })
+			met := branches - len(e.Causes)
+			if oneOf, isOneOf := k.(*kind.OneOf); isOneOf {
+				return len(oneOf.Subschemas) > 0 || met != 1
+			}
+			return met == 0
+		}
+		if len(e.Causes) == 0 {
+			return true
+		}
+		e.Causes = slices.DeleteFunc(e.Causes, func(c *jsonschema.ValidationError) bool { return !keep(c) })
+		return len(e.Causes) > 0
+	}
+	if !keep(invalid) {
+		return nil
+	}
+	return invalid
 }

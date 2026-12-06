@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"hotline-proxy/internal/spec/read"
 )
 
 // Field is one body field the spec marks x-hotline-record, copied from a
@@ -219,7 +217,7 @@ func (c *checks) copiedHeaders(header http.Header) []Field {
 	var out []Field
 	for _, p := range c.params {
 		if values := header.Values(p.name); p.record != "" && len(values) > 0 {
-			out = append(out, Field{Name: p.record, Value: read.Cut(strings.Join(values, ", "))})
+			out = append(out, Field{Name: p.record, Value: cutText(strings.Join(values, ", "))})
 		}
 	}
 	return out

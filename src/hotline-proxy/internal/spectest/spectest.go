@@ -127,6 +127,11 @@ func Checks(engine string, newEngine spec.NewEngine) bool {
 				Expect(got.Copied).To(BeEmpty())
 			})
 
+			It("copies no number too long for the check to read", func() {
+				got := check(marked, `{"count":1e99999}`)
+				Expect(got.Copied).To(BeEmpty())
+			})
+
 			It("copies nothing from a body that is not JSON", func() {
 				got := check(marked, `{"id":"a1",`)
 				Expect(Written(got.Request)).To(Equal("body $ json"))
@@ -271,11 +276,57 @@ responses: {}
 				Expect(Written(got.Request)).To(Equal("header X-Ids[1] type integer"))
 			})
 
-			It("leaves a value alone when its schema names no type", func() {
-				s := parsed(Route("parameters:\n  - { name: q, in: query, schema: { minLength: 3 } }\nresponses: {}\n"))
-				got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=12"})
-				Expect(Written(got.Request)).To(Equal("query q minLength 3"))
+			// The library decides: text written as a number is tried as a
+			// number, under any allOf, anyOf, oneOf or $ref (Peter,
+			// 2026-12-06, Q1 and Q5).
+			DescribeTable("text written as a number is a number wherever the schema puts its type",
+				func(schema, query, want string) {
+					s := parsed(Route("parameters:\n  - { name: n, in: query, schema: "+schema+" }\nresponses: {}\n") +
+						"components:\n  schemas:\n    Count: { type: integer }\n")
+					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: query})
+					Expect(Written(got.Request)).To(Equal(want))
+				},
+				Entry("under allOf", "{ allOf: [{ type: integer }] }", "n=5", ""),
+				Entry("under oneOf", "{ oneOf: [{ type: integer }, { type: boolean }] }", "n=5", ""),
+				Entry("true under oneOf", "{ oneOf: [{ type: integer }, { type: boolean }] }", "n=true", ""),
+				Entry("under anyOf with $ref", `{ anyOf: [{ $ref: "#/components/schemas/Count" }] }`, "n=5", ""),
+				Entry("not a number under allOf", "{ allOf: [{ type: integer }] }", "n=five", "query n type integer"),
+			)
+
+			It("reads the numbers of a form body whose schema is built with allOf", func() {
+				s := parsed(Route(`requestBody:
+  content:
+    application/x-www-form-urlencoded:
+      schema: { allOf: [{ $ref: "#/components/schemas/Payment" }] }
+responses: {}
+`) + "components:\n  schemas:\n    Payment: { type: object, properties: { amount: { type: integer }, paid: { type: boolean } } }\n")
+				got := s.Check(spec.Exchange{
+					Method: "GET", EscapedPath: "/a",
+					Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
+					Body:   spec.Body{Data: []byte("amount=5&paid=true")},
+				})
+				Expect(got.Request).To(BeEmpty())
 			})
+
+			// A place whose schema names no type but has a rule only text
+			// has keeps its text, so digits cannot slip past a pattern
+			// (Peter, 2026-12-06, Q5 A). With no such rule a number stays
+			// one, and a rule only numbers have applies.
+			DescribeTable("reads a place with no type by its rules",
+				func(schema, query, want string) {
+					s := parsed(Route("parameters:\n  - { name: q, in: query, schema: "+schema+" }\nresponses: {}\n") +
+						"components:\n  schemas:\n    Code: { maxLength: 3 }\n")
+					Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: query}).Request)).To(Equal(want))
+				},
+				Entry("pattern", `{ pattern: "^[a-z]{3}$" }`, "q=12345678", "query q pattern ^[a-z]{3}$"),
+				Entry("minLength", "{ minLength: 3 }", "q=12", "query q minLength 3"),
+				Entry("maxLength through a $ref", "{ $ref: '#/components/schemas/Code' }", "q=12345", "query q maxLength 3"),
+				Entry("a text format", "{ format: uuid }", "q=1234", "query q format uuid"),
+				Entry("maximum, a rule for numbers", "{ maximum: 100 }", "q=500", "query q maximum 100"),
+				Entry("both kinds of rule", "{ maxLength: 2, maximum: 1000 }", "q=500", "query q maxLength 2"),
+				Entry("a list's items", "{ type: array, items: { maxLength: 2 } }", "q=123", "query q[0] maxLength 2"),
+				Entry("a type in another branch", "{ anyOf: [ { type: integer }, { pattern: '^[a-z]+$' } ] }", "q=5", ""),
+			)
 		})
 
 		Describe("Checking the response", func() {

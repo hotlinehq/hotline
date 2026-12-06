@@ -1,7 +1,7 @@
 package santhosh
 
 import (
-	"encoding/json"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,123 +13,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
+	"hotline-proxy/internal/splitter"
 )
-
-// scalar turns text from a query, header, cookie, form or XML into the
-// number or true/false the schema wants. A number is told from its text
-// alone, never read, so its length does not matter here: the JSON Schema
-// library refuses one too long to read, where a rule reads it.
-func scalar(text string, want []string) any {
-	// A plus sign is taken before digits only, so "+-5" stays text.
-	number := text
-	if rest, found := strings.CutPrefix(text, "+"); found && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
-		number = rest
-	}
-	switch {
-	case slices.Contains(want, "integer") && integerSyntax(number),
-		slices.Contains(want, "number") && numberSyntax(number):
-		return json.Number(number)
-	case slices.Contains(want, "boolean") && (text == "true" || text == "false"):
-		return text == "true"
-	}
-	return text
-}
-
-// integerSyntax says text is a whole number written in digits, with an
-// optional minus sign.
-func integerSyntax(text string) bool {
-	rest, ok := digitsFirst(strings.TrimPrefix(text, "-"))
-	return ok && rest == ""
-}
-
-// numberSyntax says text is written as a JSON number.
-func numberSyntax(text string) bool {
-	text, ok := digitsFirst(strings.TrimPrefix(text, "-"))
-	if !ok {
-		return false
-	}
-	if rest, found := strings.CutPrefix(text, "."); found {
-		if text, ok = digitsFirst(rest); !ok {
-			return false
-		}
-	}
-	if rest, found := strings.CutPrefix(strings.ToLower(text), "e"); found {
-		if sign := rest[:min(1, len(rest))]; sign == "+" || sign == "-" {
-			rest = rest[1:] // one sign at most
-		}
-		if text, ok = digitsFirst(rest); !ok {
-			return false
-		}
-	}
-	return text == ""
-}
-
-// digitsFirst takes the digits off the start of text. ok says there was
-// at least one.
-func digitsFirst(text string) (rest string, ok bool) {
-	rest = strings.TrimLeft(text, "0123456789")
-	return rest, len(rest) < len(text)
-}
-
-// coerce turns text from a query, header, cookie or form into the number
-// or true/false the schema wants, so the schema can check it.
-func coerce(v any, s *jsonschema.Schema) any {
-	c := coercion{checksLeft: mostErrors}
-	return c.value(v, s)
-}
-
-// coercion is one value's turning of text into what the schema wants.
-// checksLeft counts the values that may still fail both ways: each builds
-// its errors twice, so a list of many such values would cost far more
-// than the check that follows, which stops near mostErrors. Past it, a
-// value is kept as a number, unchecked here; by then the check that
-// follows has as many mistakes as it reports. A value whose text passes
-// spends nothing, so a valid list is never cut short.
-type coercion struct{ checksLeft int }
-
-func (c *coercion) value(v any, s *jsonschema.Schema) any {
-	if s == nil {
-		return v
-	}
-	// whole keeps the keywords beside a $ref, which the loop below steps
-	// past to find the types; the text-or-number choice checks them too.
-	whole := s
-	for s.Ref != nil && s.Types == nil && s.Properties == nil && s.Items2020 == nil {
-		s = s.Ref
-	}
-	switch x := v.(type) {
-	case string:
-		value := scalar(x, types(s))
-		// Written as a number where the schema allows text too: the number
-		// is checked first, and the text it arrived as when the number
-		// fails (Peter, 2026-12-06, PR 2 Q7).
-		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") && c.checksLeft > 0 &&
-			whole.Validate(value) != nil {
-			if whole.Validate(x) == nil {
-				return x
-			}
-			c.checksLeft-- // failed both ways: errors the check will report anyway
-		}
-		return value
-	case []any:
-		for i := range x {
-			item := s.Items2020
-			if i < len(s.PrefixItems) {
-				item = s.PrefixItems[i]
-			}
-			x[i] = c.value(x[i], item)
-		}
-	case map[string]any:
-		for key := range x {
-			prop := s.Properties[key]
-			if extra, ok := s.AdditionalProperties.(*jsonschema.Schema); ok && prop == nil {
-				prop = extra
-			}
-			x[key] = c.value(x[key], prop)
-		}
-	}
-	return v
-}
 
 // types are the types a schema allows, following $ref.
 func types(s *jsonschema.Schema) []string {
@@ -145,10 +30,17 @@ func types(s *jsonschema.Schema) []string {
 // findings about part, sorted by place. base names the value: a
 // parameter's name, or $ for a body.
 func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base string) []spec.Finding {
+	return findingsOf(s.Validate(instance), notes, instance, part, base)
+}
+
+// findingsOf turns what a check of instance found wrong into findings, as
+// validate does.
+func findingsOf(err error, notes branchNotes, instance any, part, base string) []spec.Finding {
 	var invalid *jsonschema.ValidationError
-	if !errors.As(s.Validate(instance), &invalid) {
+	if !errors.As(err, &invalid) {
 		return nil
 	}
+	joinPlaces(invalid, nil)
 	v := &checkedValue{value: instance, insideJSON: map[string]any{}}
 	r := reportedErrors{notes: notes, value: v}
 	r.collect(invalid)
@@ -192,6 +84,14 @@ func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base 
 		}
 	}
 	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Place < findings[j].Place })
+	// Two rules can say the same thing at one place, as a contentEncoding
+	// written both on a property and on the schema it names; once is enough.
+	seen := map[spec.Finding]bool{}
+	findings = slices.DeleteFunc(findings, func(f spec.Finding) bool {
+		repeated := seen[f]
+		seen[f] = true
+		return repeated
+	})
 	if cut {
 		findings = append(findings, spec.Finding{Part: part, Place: base, Rule: spec.RuleErrorsCut})
 	}
@@ -287,24 +187,25 @@ func (v *checkedValue) at(location []string) any {
 // that holds JSON, and gives the value it ends at. step hears each token
 // it follows, and whether it is a place in a list.
 //
-// insideJSON means "inside JSON text" only on a string: on an object it
-// is an ordinary property name, since an app can send a property with that
-// very name. Taken as the marker there, it made walk skip a level and read
-// past the end of a shorter list (F201, Peter, 2026-12-04). A property
-// name only ever follows an object, so on a string the token is always the
-// marker, and every index the location gives is in its list.
+// A place that goes on past a string is inside the JSON the string holds:
+// a string has no places of its own, and the library checks JSON text only
+// where a contentSchema says (Peter, 2026-12-06, Q4). So no marker token is
+// needed, and a property with any name is an ordinary property (F201).
 func (v *checkedValue) walk(location []string, step func(token string, inList bool)) any {
 	instance := v.value
 	for i, token := range location {
-		if text, ok := instance.(string); ok && token == insideJSON {
-			// The value is JSON text; the place carries on inside it.
+		if text, ok := instance.(string); ok {
 			instance = v.readInside(location[:i], text)
-			continue
 		}
 		if list, ok := instance.([]any); ok {
-			n, _ := strconv.Atoi(token)
 			step(token, true)
-			instance = list[n]
+			// The library names only places that are there; an index past
+			// the list still ends the walk rather than the program.
+			n, _ := strconv.Atoi(token)
+			instance = nil
+			if n >= 0 && n < len(list) {
+				instance = list[n]
+			}
 			continue
 		}
 		step(token, false)
@@ -315,15 +216,38 @@ func (v *checkedValue) walk(location []string, step func(token string, inList bo
 	return instance
 }
 
-// readInside reads the JSON text of the string at location, once.
+// readInside reads the JSON text of the string at location, once: as it
+// is, or base64 text holding it, as a Kinesis record's Data is.
 func (v *checkedValue) readInside(location []string, text string) any {
 	key := fmt.Sprintf("%q", location)
 	if read, ok := v.insideJSON[key]; ok {
 		return read
 	}
-	read, _ := decodeJSON([]byte(text))
+	read, err := splitter.JSON([]byte(text))
+	if err != nil {
+		if raw, decodeErr := base64.StdEncoding.DecodeString(text); decodeErr == nil {
+			read, _ = splitter.JSON(raw)
+		}
+	}
 	v.insideJSON[key] = read
 	return read
+}
+
+// joinPlaces gives every error inside a contentSchema its whole place. The
+// library checks the JSON a string holds as a value of its own: the
+// contentSchema error holds the string's place, and the errors under it
+// places inside that JSON. base is the place of the value e's own place
+// starts from.
+func joinPlaces(e *jsonschema.ValidationError, base []string) {
+	if len(base) > 0 {
+		e.InstanceLocation = append(slices.Clone(base), e.InstanceLocation...)
+	}
+	if _, isContent := e.ErrorKind.(*kind.ContentSchema); isContent {
+		base = e.InstanceLocation
+	}
+	for _, cause := range e.Causes {
+		joinPlaces(cause, base)
+	}
 }
 
 // expected is what the spec asks for, taken from the schema, never from

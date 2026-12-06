@@ -81,6 +81,42 @@ var _ = Describe("Checking an XML body with santhosh", func() {
 	})
 })
 
+var _ = Describe("Checking text written as a number in a form body, with santhosh", func() {
+	sut := memorySUT{}
+
+	// Found by the proxy review, 2026-12-06.
+	DescribeTable("puts back to text only the pieces at the places found wrong",
+		func(properties, body, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties: "+properties+"\nresponses: {}\n") +
+				"components:\n  schemas:\n    Tree: { type: object, properties: { leaf: { maxLength: 2 }, kids: { type: array, items: { $ref: '#/components/schemas/Tree' } } } }\n")
+			sut.forCall(sut.FormRequest(body))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("a name holding a zero byte is not a nested place",
+			`{ a: { type: object, properties: { b: { type: string, pattern: "^\\+" } } } }`, "a%00b=%2B5&a[b]=7", "body $.a.b pattern ^\\+"),
+		Entry("a mistake inside JSON in a string is not a piece of text outside it",
+			`{ a: { type: [integer, string], maxLength: 1 }, doc: { type: string, contentMediaType: application/json, contentSchema: { properties: { a: { minimum: 5 } } } } }`,
+			"a=12&doc=%7B%22a%22%3A1%7D", "body $.doc.a minimum 5"),
+		Entry("a property named by a pattern, with no type, stays text",
+			`{ m: { type: object, patternProperties: { "^k": { maxLength: 2 } } } }`, "m[key]=123", "body $.m.key maxLength 2"),
+		Entry("an extra property, with no type, stays text",
+			`{ m: { type: object, additionalProperties: { maxLength: 2 } } }`, "m[x]=123", "body $.m.x maxLength 2"),
+		Entry("a first item, with no type, stays text",
+			`{ t: { type: array, prefixItems: [ { maxLength: 2 } ] } }`, "t[]=123", "body $.t[0] maxLength 2"),
+		Entry("a number where only number rules apply stays a number",
+			`{ n: { maximum: 100 } }`, "n=500", "body $.n maximum 100"),
+		Entry("a property under dependentSchemas, with no type, stays text",
+			`{ trigger: { type: string } }
+        dependentSchemas: { trigger: { properties: { code: { maxLength: 2 } } } }`, "trigger=x&code=123", "body $.code maxLength 2"),
+		Entry("a schema that names itself",
+			`{ tree: { $ref: '#/components/schemas/Tree' } }`, "tree[leaf]=123&tree[kids][0][leaf]=456", "body $.tree.kids[0].leaf maxLength 2; body $.tree.leaf maxLength 2"),
+		Entry("true where text is wanted stays text, with its own mistake",
+			`{ flag: { type: string, minLength: 5 } }`, "flag=true", "body $.flag minLength 5"),
+		Entry("items compared as a whole keep their text",
+			`{ tags: { type: array, uniqueItems: true } }`, "tags[]=1&tags[]=01", ""),
+	)
+})
+
 var _ = Describe("Checking a body made to cost the check a lot, with santhosh", func() {
 	sut := memorySUT{}
 
@@ -131,6 +167,20 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Expect(sut.TimesTheBody()).To(BeNumerically("<", 70), "memory used, as times the body's size")
 	})
 
+	// Each piece of text written as a number once kept its whole place as
+	// one string: thousands of pieces deep inside long element names cost
+	// hundreds of megabytes for a body of 160 KB (proxy review, 2026-12-06).
+	DescribeTable("keeps pieces deep inside long names at the cost of the body",
+		func(piece, schema string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/xml:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.XMLRequest(sut.DeepLongNames(60, 1_000, strings.Repeat("<x>"+piece+"</x>", 5_000))))
+			sut.Check()
+			Expect(sut.TimesTheBody()).To(BeNumerically("<", 60), "memory used, as times the body's size")
+		},
+		Entry("valid, written with a plus sign", "+1", "{ type: object, xml: { name: a } }"),
+		Entry("with a mistake", "1", "{ type: object, required: [missing], xml: { name: a } }"),
+	)
+
 	It("still takes the text of every value that passes as text, past 1,000", func() {
 		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [\"123\"] } }\nresponses: {}\n"))
 		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=123&", 9_000), "&")))
@@ -159,7 +209,9 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Entry("one more", "9223372036854775808", "body $ format int64"),
 		Entry("the smallest", "-9223372036854775808", ""),
 		Entry("one less", "-9223372036854775809", "body $ format int64"),
-		Entry("many zeros after the point", "-922337203685477580.8"+strings.Repeat("0", 5000)+"e1", ""),
+		// The library reads no number longer than 4,096 characters, and int64
+		// reads with it, so such a number does not fit (Peter, 2026-12-06, Q3).
+		Entry("many zeros after the point", "-922337203685477580.8"+strings.Repeat("0", 5000)+"e1", "body $ format int64"),
 		Entry("an exponent that fits", "1e18", ""),
 		Entry("an exponent too big", "1e19", "body $ format int64"),
 		Entry("a huge exponent", "1e4000", "body $ format int64"),
@@ -181,7 +233,7 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		},
 		Entry("text too big", "{ type: string, format: int64 }", `"9223372036854775808"`, "body $ format int64"),
 		Entry("text that is no number", "{ type: string, format: int64 }", `"abc"`, ""),
-		Entry("text with a negative exponent past what an int holds", "{ type: string, format: int64 }", `"1e-99999999999999999999"`, ""),
+		Entry("text with a negative exponent past the library's limit", "{ type: string, format: int64 }", `"1e-99999999999999999999"`, "body $ format int64"),
 		Entry("text with leading zeros", "{ type: string, format: int64 }", `"-0009223372036854775809"`, "body $ format int64"),
 		Entry("an object", "{ format: int64 }", `{"a":[1]}`, ""),
 	)
@@ -207,39 +259,108 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 	})
 })
 
-var _ = Describe("Checking multipart parts with santhosh", func() {
-	// spec calls these only for the properties a content's schema names;
-	// the engine still copes with any.
-	sut := partCheckSUT{}
+var _ = Describe("Checking a multipart body with santhosh", func() {
+	// The body is checked as one object, a property for each name that
+	// came (Peter, 2026-12-06, Q6).
+	sut := formBodySUT{}
 
 	It("lets through a property the schema does not name", func() {
 		sut.forBodySchema(spec.Schema{"type": "object"})
-		Expect(sut.JSONPart("session", `{"type":"voice"}`)).To(BeEmpty())
-		Expect(sut.TextPart("model", "model", "whisper-1")).To(BeEmpty())
+		Expect(sut.FindingsFor(sut.JSONPart("session", `{"type":"voice"}`), sut.TextPart("model", "whisper-1"))).To(BeEmpty())
 	})
 
 	It("lets through any names when the content has no schema", func() {
 		sut.forBodySchema(nil)
-		Expect(sut.UnknownPartNames("model")).To(BeEmpty())
+		Expect(sut.FindingsFor(sut.File("model"))).To(BeEmpty())
 	})
 
-	// The names are checked as an object whose values are all missing, so
-	// each typed property fails on its value; those findings are dropped.
-	// They once reached the limit of 1,000 mistakes and left a valid form
-	// recorded as cut.
 	It("finds nothing wrong with many valid part names", func() {
 		sut.forBodySchema(spec.Schema{"type": "object", "additionalProperties": map[string]any{"type": "string"}})
-		names := make([]string, 1000)
-		for i := range names {
-			names[i] = fmt.Sprintf("p%d", i)
+		var files []spec.FormProperty
+		for i := range 1000 {
+			files = append(files, sut.File(fmt.Sprintf("p%d", i)))
 		}
-		Expect(sut.UnknownPartNames(names...)).To(BeEmpty())
+		Expect(sut.FindingsFor(files...)).To(BeEmpty())
 	})
 
 	It("reports text parts nested too deep to read", func() {
 		sut.forBodySchema(spec.Schema{"type": "object"})
-		findings := sut.TextPart("filter", "filter"+strings.Repeat("[a]", 64), "x")
+		findings := sut.FindingsFor(sut.TextPartNamed("filter", "filter"+strings.Repeat("[a]", 64), "x"))
 		Expect(spectest.Written(findings)).To(Equal("body $.filter form"))
+	})
+
+	It("checks a rule across two parts", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "dependentRequired": map[string]any{"prompt": []any{"model"}}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("prompt", "hi")))).To(Equal("body $.model dependentRequired"))
+	})
+
+	It("checks a body whose schema is a choice", func() {
+		sut.forBodySchema(spec.Schema{"oneOf": []any{
+			map[string]any{"type": "object", "required": []any{"model"}, "properties": map[string]any{"temperature": map[string]any{"type": "number"}}},
+			map[string]any{"type": "object", "required": []any{"voice"}},
+		}})
+		Expect(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "0.2"))).To(BeEmpty())
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "warm")))).To(Equal("body $ oneOf"))
+		Expect(spectest.Written(sut.FindingsFor(sut.File("doc"), sut.TextPart("model", "m"), sut.TextPart("temperature", "warm")))).To(Equal("body $ oneOf"))
+	})
+
+	It("never reports the value of a file, but still sees its name", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "required": []any{"file"}, "additionalProperties": false,
+			"properties": map[string]any{"file": map[string]any{"type": "integer"}}})
+		Expect(sut.FindingsFor(sut.File("file"))).To(BeEmpty())
+		Expect(spectest.Written(sut.FindingsFor(sut.File("other")))).To(Equal("body $.file required; body $.other additionalProperties"))
+	})
+
+	It("reports a part whose name starts with a file's name and a dot", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"file.purpose": map[string]any{"enum": []any{"vision"}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.File("file"), sut.TextPart("file.purpose", "other")))).To(Equal("body $.file.purpose enum vision"))
+	})
+
+	It("puts a number back next to a JSON part, so its own mistake is reported", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"n":       map[string]any{"type": "integer", "maximum": 3},
+			"session": map[string]any{"type": "object"},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("n", "5"), sut.JSONPart("session", `{"a":"1"}`)))).To(Equal("body $.n maximum 3"))
+	})
+
+	It("keeps the findings of a property whose place reads like a part not checked", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"x": map[string]any{"type": "object", "properties": map[string]any{
+				"y": map[string]any{"type": "object", "properties": map[string]any{"z": map[string]any{"type": "integer", "minimum": 0}}},
+			}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPartNamed("x", "x[y][z]", "-5"), sut.File("x.y")))).To(Equal("body $.x.y.z minimum 0"))
+	})
+
+	// A file holds empty text as a stand-in, which a branch about the file
+	// can fail on its own; such a choice is left out (Peter, 2026-12-06).
+	DescribeTable("leaves out a choice that fails only on a file",
+		func(choice string, file, want string) {
+			sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{"model": map[string]any{"type": "string"}},
+				choice: []any{
+					map[string]any{"required": []any{"image"}, "properties": map[string]any{"image": map[string]any{"type": "array"}}},
+					map[string]any{"required": []any{"url"}},
+				}})
+			Expect(spectest.Written(sut.FindingsFor(sut.File(file), sut.TextPart("model", "m")))).To(Equal(want))
+		},
+		Entry("oneOf", "oneOf", "image", ""),
+		Entry("anyOf", "anyOf", "image", ""),
+		Entry("oneOf with no branch met", "oneOf", "other", "body $ oneOf"),
+	)
+
+	It("still reports a not next to a file", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "not": map[string]any{"required": []any{"x"}}})
+		Expect(spectest.Written(sut.FindingsFor(sut.File("doc"), sut.TextPart("x", "1")))).To(Equal("body $ not"))
+	})
+
+	It("keeps text in a JSON part as text", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"session": map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.JSONPart("session", `{"n":"5"}`)))).To(Equal("body $.session.n type integer"))
 	})
 })
 
@@ -304,6 +425,24 @@ func (*memorySUT) FormRequest(body string) spec.Exchange {
 	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
 }
 
+// XMLRequest is a call that sends body as XML.
+func (*memorySUT) XMLRequest(body string) spec.Exchange {
+	header := http.Header{"Content-Type": {"application/xml"}}
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
+}
+
+// DeepLongNames is an XML element a holding inside depth elements, each
+// with a name nameLength letters long.
+func (*memorySUT) DeepLongNames(depth, nameLength int, inside string) string {
+	var open, closing strings.Builder
+	for i := range depth {
+		name := strings.Repeat(string(rune('a'+i%26)), nameLength)
+		open.WriteString("<" + name + ">")
+		closing.WriteString("</" + strings.Repeat(string(rune('a'+(depth-1-i)%26)), nameLength) + ">")
+	}
+	return "<a>" + open.String() + inside + closing.String() + "</a>"
+}
+
 // BucketListing is an S3 listing of n files, as S3 answers it.
 func (*memorySUT) BucketListing(n int) spec.Exchange {
 	var b strings.Builder
@@ -344,32 +483,40 @@ func allocatedBy(f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// partCheckSUT is the santhosh check of a request whose multipart body
-// has one content with a schema.
-type partCheckSUT struct{ check spec.RequestCheck }
+// formBodySUT is the santhosh check of a request whose multipart body has
+// one content with a schema.
+type formBodySUT struct{ check spec.RequestCheck }
 
 // forBodySchema is a check of a request whose body content has schema.
-func (s *partCheckSUT) forBodySchema(schema spec.Schema) {
+func (s *formBodySUT) forBodySchema(schema spec.Schema) {
 	engine, err := santhosh.NewEngine(nil)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.check, err = engine.Request(spec.RequestSpec{Body: []spec.Content{{Schema: schema}}})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
-// JSONPart is what the check finds in a JSON part for property.
-func (s *partCheckSUT) JSONPart(property, value string) []spec.Finding {
-	findings, _ := s.check.JSONPart(0, property, []byte(value))
+// FindingsFor is what the check finds in a body of these properties.
+func (s *formBodySUT) FindingsFor(properties ...spec.FormProperty) []spec.Finding {
+	findings, _ := s.check.FormBody(0, properties)
 	return findings
 }
 
-// TextPart is what the check finds in one text part named name, for
-// property.
-func (s *partCheckSUT) TextPart(property, name, value string) []spec.Finding {
-	findings, _ := s.check.TextPart(0, property, []spec.FormPart{{Name: name, Value: []byte(value)}})
-	return findings
+// TextPart is a property sent as one text part of its own name.
+func (s *formBodySUT) TextPart(property, value string) spec.FormProperty {
+	return s.TextPartNamed(property, property, value)
 }
 
-// UnknownPartNames is what the check says of parts with these names.
-func (s *partCheckSUT) UnknownPartNames(names ...string) []spec.Finding {
-	return s.check.FormPartNames(0, names)
+// TextPartNamed is a property sent as one text part named name.
+func (s *formBodySUT) TextPartNamed(property, name, value string) spec.FormProperty {
+	return spec.FormProperty{Name: property, Text: []spec.FormPart{{Name: name, Value: []byte(value)}}}
+}
+
+// JSONPart is a property sent as JSON.
+func (s *formBodySUT) JSONPart(property, value string) spec.FormProperty {
+	return spec.FormProperty{Name: property, JSON: []byte(value)}
+}
+
+// File is a property sent as a file, which is never checked.
+func (s *formBodySUT) File(property string) spec.FormProperty {
+	return spec.FormProperty{Name: property, Unchecked: true}
 }

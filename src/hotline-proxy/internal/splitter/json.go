@@ -1,4 +1,4 @@
-package santhosh
+package splitter
 
 import (
 	"bytes"
@@ -8,12 +8,12 @@ import (
 	"io"
 )
 
-// decodeJSON reads JSON data into the Go data santhosh checks, with its
+// JSON reads JSON data into the Go data a JSON Schema checks, with its
 // numbers kept as json.Number, as written. It reads the data where it is:
 // a json.Decoder would first copy it whole into a buffer of its own, more
 // memory than the value it gives. Like json.Decoder, it lets a name come
 // twice, the last one winning, and takes text that is not UTF-8.
-func decodeJSON(data []byte) (any, error) {
+func JSON(data []byte) (any, error) {
 	d := jsontext.NewDecoder(bytes.NewBuffer(data), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 	v, err := readValue(d)
 	if err != nil {

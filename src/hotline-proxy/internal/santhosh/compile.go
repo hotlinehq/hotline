@@ -5,22 +5,19 @@
 package santhosh
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"math/big"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
+	"hotline-proxy/internal/splitter"
 )
 
 // base is where the schemas live inside the JSON Schema compiler. Nothing
@@ -51,6 +48,8 @@ type Engine struct {
 	next int
 	// notes are the branch notes both compilers found.
 	notes branchNotes
+	// hints builds the hints of the compiled schemas, each schema once.
+	hints *hintBuilder
 }
 
 // outside refuses every document but the shared schemas, so a $ref to
@@ -66,7 +65,8 @@ func (outside) Load(address string) (any, error) {
 // schema is a problem, even when no route uses it.
 func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	notes := branchNotes{}
-	e := &Engine{compiler: newCompiler(notes), inline: newCompiler(notes), inlined: map[string]*jsonschema.Schema{}, notes: notes}
+	e := &Engine{compiler: newCompiler(notes), inline: newCompiler(notes), inlined: map[string]*jsonschema.Schema{}, notes: notes,
+		hints: &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}}}
 	doc := make(map[string]any, len(defs))
 	for name, s := range defs {
 		doc[name] = s
@@ -98,8 +98,19 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	c.AssertFormat()
 	c.MaxErrors(mostErrors)
 	// A string holding JSON, marked with contentMediaType and
-	// contentSchema, is read and checked too (Peter, 2026-10-30).
-	c.RegisterVocabulary(jsonText())
+	// contentSchema, is read and checked too (Peter, 2026-10-30), by the
+	// library itself (2026-12-06, Q4). Every contentMediaType and
+	// contentEncoding is checked, even with no contentSchema. JSON is read
+	// with the splitter, as a body is: it keeps less in memory.
+	c.AssertContent()
+	c.RegisterContentMediaType(&jsonschema.MediaType{
+		Name: "application/json",
+		Validate: func(b []byte) error {
+			_, err := splitter.JSON(b)
+			return err
+		},
+		UnmarshalJSON: splitter.JSON,
+	})
 	// Which branch a failed choice meant, from OpenAPI's discriminator
 	// (Peter, 2026-11-22, M3).
 	c.RegisterVocabulary(branchVocabulary(notes))
@@ -129,93 +140,34 @@ func ignoredFormats() []string {
 	}
 }
 
-// mostDigitsInBits is more digits than any whole number bits checks can
-// hold: 64 bits hold at most 19.
-const mostDigitsInBits = 20
-
-// bits checks that a whole number fits in a signed integer of that size.
-// It tells the number's size from its text, so a long number, or one with
-// a huge exponent, is never read.
+// bits checks that a whole number fits in a signed integer of that size:
+// a number, or text written as one. It reads the number with the
+// library's own guarded reader (Peter, 2026-12-06, Q3), so a number too
+// long to read, or with an exponent past the library's limit, does not
+// fit. Only the whole part counts; a fraction is the type rule's to
+// report.
 func bits(size uint) func(any) error {
 	limit := new(big.Int).Lsh(big.NewInt(1), size-1)
 	low := new(big.Int).Neg(limit)
 	return func(v any) error {
-		var text string
-		switch v := v.(type) {
-		case json.Number:
-			text = string(v)
-		case string:
-			text = v
-		default:
+		number, isNumber := v.(json.Number)
+		if text, isText := v.(string); isText {
+			typed, _ := splitter.Typed(text)
+			number, isNumber = typed.(json.Number)
+		}
+		if !isNumber {
 			return nil // not a number: its own type rule reports it
 		}
-		negative, digits, ok := wholePart(text)
-		if !ok {
-			return nil
-		}
-		if len(digits) > mostDigitsInBits {
+		n, problem := jsonschema.ReadNumber(number)
+		if problem != nil {
 			return fmt.Errorf("%w in %d bits", errBits, size)
 		}
-		n, _ := new(big.Int).SetString("0"+digits, 10)
-		if negative {
-			n.Neg(n)
-		}
-		if n.Cmp(low) < 0 || n.Cmp(limit) >= 0 {
+		whole := new(big.Int).Quo(n.Num(), n.Denom())
+		if whole.Cmp(low) < 0 || whole.Cmp(limit) >= 0 {
 			return fmt.Errorf("%w in %d bits", errBits, size)
 		}
 		return nil
 	}
-}
-
-// wholePart reads the digits before the point of a number written as text,
-// with no leading zeros, from the text alone: the exponent moves the point,
-// and no digit is turned into a value. Only the first mostDigitsInBits+1
-// digits are kept, enough to tell that a number is too big. ok is false
-// for text that is not a number.
-func wholePart(text string) (negative bool, digits string, ok bool) {
-	if !numberSyntax(text) {
-		return false, "", false
-	}
-	negative = strings.HasPrefix(text, "-")
-	mantissa := strings.TrimPrefix(text, "-")
-	exponent := 0
-	if at := strings.IndexAny(mantissa, "eE"); at >= 0 {
-		written := mantissa[at+1:]
-		mantissa = mantissa[:at]
-		var err error
-		if exponent, err = strconv.Atoi(written); err != nil {
-			// Past what an int holds; half of it still moves the point
-			// past any text, without overflowing below.
-			exponent = math.MaxInt / 2
-			if strings.HasPrefix(written, "-") {
-				exponent = math.MinInt / 2
-			}
-		}
-	}
-	whole, fraction, _ := strings.Cut(mantissa, ".")
-	// The digits, whole then fraction, with the point after point of them.
-	point := len(whole) + exponent
-	digit := func(i int) byte {
-		if i < len(whole) {
-			return whole[i]
-		}
-		if i-len(whole) < len(fraction) {
-			return fraction[i-len(whole)]
-		}
-		return '0' // the exponent moved the point past the written digits
-	}
-	first := 0
-	for first < point && first < len(whole)+len(fraction) && digit(first) == '0' {
-		first++
-	}
-	if first == len(whole)+len(fraction) {
-		return negative, "", true // every written digit is 0: zero, whatever the exponent
-	}
-	var kept []byte
-	for i := first; i < point && len(kept) <= mostDigitsInBits; i++ {
-		kept = append(kept, digit(i))
-	}
-	return negative, string(kept), true
 }
 
 // schema compiles one schema of a route, the cheap way when it can, and
@@ -327,59 +279,4 @@ func standsAlone(v any) bool {
 
 func (e *Engine) compile(address string) (*jsonschema.Schema, error) {
 	return e.compiler.Compile(address)
-}
-
-// insideJSON is the location token between a string that holds JSON and a
-// place inside that JSON. It can't be a JSON property name the proxy sees,
-// since the JSON reader never gives a name holding a zero byte from text
-// that doesn't write one.
-const insideJSON = "\x00json"
-
-// jsonText checks a string marked contentMediaType: application/json with
-// a contentSchema, such as an SQS message in MessageBody: the string must
-// be JSON, and that JSON must match the contentSchema. The JSON Schema
-// library can do this itself, but reports the wrong place for the string,
-// so the proxy does it here. With contentEncoding: base64 beside them, as
-// for a Kinesis record's Data, the string is base64 text and is decoded
-// first.
-func jsonText() *jsonschema.Vocabulary {
-	return &jsonschema.Vocabulary{
-		URL: "https://spec.hotline.invalid/vocab/json-text",
-		Compile: func(ctx *jsonschema.CompilerContext, obj map[string]any) (jsonschema.SchemaExt, error) {
-			mediaType, _ := obj["contentMediaType"].(string)
-			if _, ok := obj["contentSchema"]; !ok || !strings.EqualFold(mediaType, "application/json") {
-				return nil, nil
-			}
-			encoding, _ := obj["contentEncoding"].(string)
-			return &jsonTextSchema{
-				inner:  ctx.Enqueue([]string{"contentSchema"}),
-				base64: strings.EqualFold(encoding, "base64"),
-			}, nil
-		},
-	}
-}
-
-type jsonTextSchema struct {
-	inner  *jsonschema.Schema
-	base64 bool
-}
-
-func (s *jsonTextSchema) Validate(ctx *jsonschema.ValidatorContext, v any) {
-	text, isText := v.(string)
-	if isText && s.base64 {
-		raw, err := base64.StdEncoding.DecodeString(text)
-		if err != nil {
-			ctx.AddError(&kind.ContentEncoding{Want: "base64"})
-			return
-		}
-		text = string(raw)
-	}
-	decoded, err := decodeJSON([]byte(text))
-	if !isText || err != nil {
-		ctx.AddError(&kind.ContentMediaType{Want: "application/json"})
-		return
-	}
-	if err := ctx.Validate(s.inner, decoded, []string{insideJSON}); err != nil {
-		ctx.AddErr(err)
-	}
 }

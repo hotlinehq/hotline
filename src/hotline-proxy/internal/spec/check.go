@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"hotline-proxy/internal/spec/read"
+	"hotline-proxy/internal/splitter"
 )
 
 // Finding is one thing a check found: the part of the call, the place in it,
@@ -147,7 +147,7 @@ type content struct {
 	// xmlMark is set when the spec marks the type x-hotline-body: xml.
 	xmlMark bool
 	// xml is how the body is read as XML; nil when it can't be XML.
-	xml *read.XMLBody
+	xml *splitter.XMLBody
 	// schema is not found when the spec gives the type but no schema.
 	schema schemaAt
 	// fields are the body fields marked x-hotline-record.
@@ -208,7 +208,7 @@ func (s *Spec) CheckRequest(found Route, e Exchange) Checked {
 	}
 	c.Request = append(c.Request, r.checks.unknownQuery(appQuery)...)
 	query, _ := url.ParseQuery(e.RawQuery)
-	cookies := read.Cookies(e.Header)
+	cookies := splitter.Cookies(e.Header)
 	c.Request = append(c.Request, r.checks.loggedIn(e.Header, query, cookies)...)
 	findings, skipped, contentIndex, reads := r.checks.body.gate(e.Header.Get("Content-Type"), e.Body)
 	c.Request = append(c.Request, findings...)
@@ -235,28 +235,26 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		return checked
 	}
 	rules := c.body.content[contentIndex].multipart
-	var came []string
+	var properties []FormProperty
 	for _, p := range parts.Files {
-		came = append(came, propertyOf(p.Name))
+		properties = append(properties, FormProperty{Name: propertyOf(p.Name), Unchecked: true})
 	}
 	for _, group := range textByProperty(parts) {
-		came = append(came, group.property)
-		if slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }) {
+		property := FormProperty{Name: group.property}
+		switch value, isJSON := rules.jsonValue(group); {
+		case slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }):
 			checked.Skipped = cmp.Or(checked.Skipped, "body_too_large")
-			continue
+			property.Unchecked = true
+		case isJSON:
+			property.JSON = value
+		default:
+			property.Text = group.parts
 		}
-		var findings []Finding
-		var copied []Field
-		if value, ok := rules.jsonValue(group); ok {
-			findings, copied = c.request.JSONPart(contentIndex, group.property, value)
-		} else {
-			findings, copied = c.request.TextPart(contentIndex, group.property, group.parts)
-		}
-		checked.Request = append(checked.Request, findings...)
-		checked.Copied = append(checked.Copied, copied...)
+		properties = append(properties, property)
 	}
-	slices.Sort(came)
-	checked.Request = append(checked.Request, c.request.FormPartNames(contentIndex, slices.Compact(came))...)
+	findings, copied := c.request.FormBody(contentIndex, properties)
+	checked.Request = append(checked.Request, findings...)
+	checked.Copied = append(checked.Copied, copied...)
 	checked.Request = append(checked.Request, rules.fileFindings(parts.Files)...)
 	return checked
 }
@@ -459,7 +457,7 @@ func (c *content) reads(mediaType string, body Body) Reads {
 		return ReadsFormParts
 	case c.multipart != nil:
 		return 0
-	case c.xmlMark || !c.json && read.IsXML(mediaType) && c.xml != nil:
+	case c.xmlMark || !c.json && splitter.IsXML(mediaType) && c.xml != nil:
 		return ReadsXML
 	case c.json || isJSON(mediaType):
 		return ReadsJSON
