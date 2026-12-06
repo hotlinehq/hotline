@@ -119,7 +119,8 @@ Feature: The shop's AWS apis through the proxy
         | api                     | action                        | body                                                                                                                     | results                                                       |
         | aws-secrets-payment     | secretsmanager.GetSecretValue | {"SecretId":"shop/other"}                                                                                                | body $.SecretId const shop/payment-key                        |
         | aws-ssm-shop            | AmazonSSM.GetParameter        | {"Name":"/shop/other"}                                                                                                   | body $.Name const /shop/invoices/default-template             |
-        | aws-kms-invoice-signing | TrentService.Sign             | {"KeyId":"alias/other","Message":"AAAA","MessageType":"DIGEST","SigningAlgorithm":"ECDSA_SHA_256"}                       | body $.KeyId const alias/invoice-signing                      |
+        | aws-kms-invoice-signing | TrentService.Sign             | {"KeyId":"alias/other","Message":"AAAA","MessageType":"RAW","SigningAlgorithm":"ML_DSA_SHAKE_256"}                       | body $.KeyId const alias/invoice-signing                      |
+        | aws-kms-invoice-signing | TrentService.Sign             | {"KeyId":"alias/invoice-signing","Message":"AAAA","MessageType":"RAW","SigningAlgorithm":"ECDSA_SHA_256"}                | body $.SigningAlgorithm const ML_DSA_SHAKE_256                |
         | aws-logs-shop           | Logs_20140328.PutLogEvents    | {"logGroupName":"/shop/aws-shop","logStreamName":"payments","logEvents":[{"timestamp":1793527200000,"message":"hello"}]} | body $.logStreamName enum checkout, invoices, mailer, refunds |
 
   Rule: Checkout publishes the invoice job on the order-paid topic, in SNS's form body

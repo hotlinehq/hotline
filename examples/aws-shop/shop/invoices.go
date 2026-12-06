@@ -64,11 +64,15 @@ func (a App) Work(ctx context.Context, once bool, out string) error {
 func (a App) invoiced(ctx context.Context, job invoice.Job, pdf []byte) error {
 	started := time.Now()
 	digest := sha256.Sum256(pdf)
+	// The key is ML-DSA-87, built to stay safe against a quantum computer.
+	// KMS's ML-DSA keys cannot sign a ready-made hash, so the 32-byte
+	// fingerprint goes as a plain message, well under KMS's 4 KB limit. To
+	// check a signature, hash the PDF with SHA-256 and verify that as RAW.
 	signed, err := a.KMS.Sign(ctx, &kms.SignInput{
 		KeyId:            aws.String(a.Names.SigningKey),
 		Message:          digest[:],
-		MessageType:      kmstypes.MessageTypeDigest,
-		SigningAlgorithm: kmstypes.SigningAlgorithmSpecEcdsaSha256,
+		MessageType:      kmstypes.MessageTypeRaw,
+		SigningAlgorithm: kmstypes.SigningAlgorithmSpecMlDsaShake256,
 	})
 	if err != nil {
 		return fmt.Errorf("sign the invoice: %w", err)
