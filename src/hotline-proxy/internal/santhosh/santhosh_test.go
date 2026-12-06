@@ -120,14 +120,24 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 	)
 
 	// A value that may be text or a number is checked both ways when the
-	// number fails (PR 2 Q7). Those extra checks share the limit of the
-	// mistakes: past it, a value is kept as a number, unchecked.
-	It("stops checking values both ways near 1,000", func() {
+	// number fails (PR 2 Q7). Values that fail both ways share the limit
+	// of the mistakes: past it, such a value is kept as a number,
+	// unchecked. A value whose text passes is always kept as text.
+	It("stops checking values that fail both ways near 1,000", func() {
 		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [abc] } }\nresponses: {}\n"))
 		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=5&", 9_000), "&")))
 		found := sut.Check().Request
 		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
 		Expect(sut.TimesTheBody()).To(BeNumerically("<", 70), "memory used, as times the body's size")
+	})
+
+	It("still takes the text of every value that passes as text, past 1,000", func() {
+		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [\"123\"] } }\nresponses: {}\n"))
+		sut.forCall(sut.FormRequest(strings.TrimSuffix(strings.Repeat("x%5B%5D=123&", 9_000), "&")))
+		Expect(sut.Check().Request).To(BeEmpty())
+		// Each value costs two small checks, about 900 bytes: a lot next to
+		// its 12 bytes of form, but it grows with the values, not faster.
+		Expect(sut.TimesTheBody()).To(BeNumerically("<", 130), "memory used, as times the body's size")
 	})
 
 	// A number of 2 million digits once took 7 to 15 seconds to read

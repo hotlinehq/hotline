@@ -79,11 +79,12 @@ func coerce(v any, s *jsonschema.Schema) any {
 }
 
 // coercion is one value's turning of text into what the schema wants.
-// checksLeft counts the values it may still check both ways: a failed
-// check builds its errors, so a list of many values that fail both ways
-// would cost as much as the check without its limit of mistakes. Past it,
-// such a value is kept as a number, unchecked here; the check that follows
-// stops near mostErrors anyway.
+// checksLeft counts the values that may still fail both ways: each builds
+// its errors twice, so a list of many such values would cost far more
+// than the check that follows, which stops near mostErrors. Past it, a
+// value is kept as a number, unchecked here; by then the check that
+// follows has as many mistakes as it reports. A value whose text passes
+// spends nothing, so a valid list is never cut short.
 type coercion struct{ checksLeft int }
 
 func (c *coercion) value(v any, s *jsonschema.Schema) any {
@@ -104,10 +105,10 @@ func (c *coercion) value(v any, s *jsonschema.Schema) any {
 		// fails (Peter, 2026-12-06, PR 2 Q7).
 		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") && c.checksLeft > 0 &&
 			whole.Validate(value) != nil {
-			c.checksLeft--
 			if whole.Validate(x) == nil {
 				return x
 			}
+			c.checksLeft-- // failed both ways: errors the check will report anyway
 		}
 		return value
 	case []any:
