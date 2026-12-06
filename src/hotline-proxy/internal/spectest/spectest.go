@@ -276,7 +276,7 @@ responses: {}
 			// 2026-12-06, Q1 and Q5).
 			DescribeTable("text written as a number is a number wherever the schema puts its type",
 				func(schema, query, want string) {
-					s := parsed(Route("parameters:\n  - { name: n, in: query, schema: " + schema + " }\nresponses: {}\n") +
+					s := parsed(Route("parameters:\n  - { name: n, in: query, schema: "+schema+" }\nresponses: {}\n") +
 						"components:\n  schemas:\n    Count: { type: integer }\n")
 					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: query})
 					Expect(Written(got.Request)).To(Equal(want))

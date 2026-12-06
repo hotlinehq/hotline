@@ -9,9 +9,15 @@ import (
 	"hotline-proxy/internal/splitter"
 )
 
-// nameRules are the rules about which names an object holds. They still
-// apply to a property that came but is not checked.
-var nameRules = []string{"required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired"}
+// isNameRule says a rule is about which names an object holds. Such a rule
+// still applies to a property that came but is not checked.
+func isNameRule(rule string) bool {
+	switch rule {
+	case "required", "additionalProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired":
+		return true
+	}
+	return false
+}
 
 // FormBody checks a multipart/form-data body as one object, with one
 // library check (Peter, 2026-12-06, Q6), so the body's whole schema
@@ -87,7 +93,7 @@ func withoutStandIns(findings []spec.Finding, unchecked []string) []spec.Finding
 		for _, name := range unchecked {
 			place := whole + "." + name
 			inside := f.Place == place || strings.HasPrefix(f.Place, place+".") || strings.HasPrefix(f.Place, place+"[")
-			if inside && !(f.Place == place && slices.Contains(nameRules, f.Rule)) {
+			if inside && (f.Place != place || !isNameRule(f.Rule)) {
 				return true
 			}
 		}
