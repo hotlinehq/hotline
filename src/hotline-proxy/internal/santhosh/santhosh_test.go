@@ -96,6 +96,8 @@ var _ = Describe("Checking text written as a number in a form body, with santhos
 		Entry("a mistake inside JSON in a string is not a piece of text outside it",
 			`{ a: { minLength: 3 }, doc: { type: string, contentMediaType: application/json, contentSchema: { properties: { a: { minimum: 5 } } } } }`,
 			"a=12&doc=%7B%22a%22%3A1%7D", "body $.doc.a minimum 5"),
+		Entry("true where text is wanted stays text, with its own mistake",
+			`{ flag: { type: string, minLength: 5 } }`, "flag=true", "body $.flag minLength 5"),
 		Entry("items compared as a whole keep their text",
 			`{ tags: { type: array, uniqueItems: true } }`, "tags[]=1&tags[]=01", ""),
 	)
@@ -299,6 +301,14 @@ var _ = Describe("Checking a multipart body with santhosh", func() {
 			"file.purpose": map[string]any{"enum": []any{"vision"}},
 		}})
 		Expect(spectest.Written(sut.FindingsFor(sut.File("file"), sut.TextPart("file.purpose", "other")))).To(Equal("body $.file.purpose enum vision"))
+	})
+
+	It("puts a number back next to a JSON part, so its own mistake is reported", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"n":       map[string]any{"type": "integer", "maximum": 3},
+			"session": map[string]any{"type": "object"},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("n", "5"), sut.JSONPart("session", `{"a":"1"}`)))).To(Equal("body $.n maximum 3"))
 	})
 
 	It("keeps text in a JSON part as text", func() {

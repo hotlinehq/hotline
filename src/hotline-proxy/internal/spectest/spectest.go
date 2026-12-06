@@ -127,6 +127,11 @@ func Checks(engine string, newEngine spec.NewEngine) bool {
 				Expect(got.Copied).To(BeEmpty())
 			})
 
+			It("copies no number too long for the check to read", func() {
+				got := check(marked, `{"count":1e99999}`)
+				Expect(got.Copied).To(BeEmpty())
+			})
+
 			It("copies nothing from a body that is not JSON", func() {
 				got := check(marked, `{"id":"a1",`)
 				Expect(Written(got.Request)).To(Equal("body $ json"))

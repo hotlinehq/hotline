@@ -191,7 +191,6 @@ func (v *checkedValue) at(location []string) any {
 // a string has no places of its own, and the library checks JSON text only
 // where a contentSchema says (Peter, 2026-12-06, Q4). So no marker token is
 // needed, and a property with any name is an ordinary property (F201).
-// An index past the end of its list ends the walk.
 func (v *checkedValue) walk(location []string, step func(token string, inList bool)) any {
 	instance := v.value
 	for i, token := range location {
@@ -200,12 +199,13 @@ func (v *checkedValue) walk(location []string, step func(token string, inList bo
 		}
 		if list, ok := instance.([]any); ok {
 			step(token, true)
-			n, err := strconv.Atoi(token)
-			if err != nil || n < 0 || n >= len(list) {
-				instance = nil
-				continue
+			// The library names only places that are there; an index past
+			// the list still ends the walk rather than the program.
+			n, _ := strconv.Atoi(token)
+			instance = nil
+			if n >= 0 && n < len(list) {
+				instance = list[n]
 			}
-			instance = list[n]
 			continue
 		}
 		step(token, false)

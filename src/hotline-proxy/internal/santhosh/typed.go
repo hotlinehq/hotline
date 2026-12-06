@@ -169,9 +169,7 @@ func (t textPieces) asText(value any, top bool, wrong *places, all bool, plus *p
 	}
 	switch x := value.(type) {
 	case json.Number, bool:
-		if !all && !wrong.holds() {
-			return value, false
-		}
+		// A piece has no places inside it, so wrong, not nil, holds it.
 		if plus != nil && plus.text != "" {
 			return plus.text, true
 		}
