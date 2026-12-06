@@ -84,8 +84,9 @@ func formValue(p spec.FormProperty) (value any, problem string) {
 // came, which the library reports at the object holding them. A property
 // is told by the first step of an error's place, never by how the place
 // is written, so a part named x.y is never inside one named x. An error
-// that only groups others goes when they all do; a choice stays, as it
-// says what is wrong itself. nil when nothing is left.
+// that only groups others goes when they all do. A choice stays, as it
+// says what is wrong itself, unless a branch failed only on files: that
+// branch is then met. nil when nothing is left.
 func withoutStandIns(err error, unchecked []string) error {
 	var invalid *jsonschema.ValidationError
 	if len(unchecked) == 0 || !errors.As(err, &invalid) {
@@ -96,11 +97,21 @@ func withoutStandIns(err error, unchecked []string) error {
 		if len(e.InstanceLocation) > 0 && slices.Contains(unchecked, e.InstanceLocation[0]) {
 			return false
 		}
-		switch e.ErrorKind.(type) {
-		case *kind.ContentSchema, *kind.AnyOf, *kind.OneOf, *kind.Not:
-			// The places under a contentSchema are inside its JSON; a
-			// choice is reported as itself.
+		switch k := e.ErrorKind.(type) {
+		case *kind.ContentSchema, *kind.Not:
+			// The places under a contentSchema are inside its JSON.
 			return true
+		case *kind.AnyOf, *kind.OneOf:
+			// A choice is reported as itself, unless a branch failed only
+			// on files: then that branch is met, and so is the choice
+			// (Peter, 2026-12-06).
+			branches := len(e.Causes)
+			e.Causes = slices.DeleteFunc(e.Causes, func(c *jsonschema.ValidationError) bool { return !keep(c) })
+			met := branches - len(e.Causes)
+			if oneOf, isOneOf := k.(*kind.OneOf); isOneOf {
+				return len(oneOf.Subschemas) > 0 || met != 1
+			}
+			return met == 0
 		}
 		if len(e.Causes) == 0 {
 			return true

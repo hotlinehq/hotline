@@ -321,6 +321,27 @@ var _ = Describe("Checking a multipart body with santhosh", func() {
 		Expect(spectest.Written(sut.FindingsFor(sut.TextPartNamed("x", "x[y][z]", "-5"), sut.File("x.y")))).To(Equal("body $.x.y.z minimum 0"))
 	})
 
+	// A file holds empty text as a stand-in, which a branch about the file
+	// can fail on its own; such a choice is left out (Peter, 2026-12-06).
+	DescribeTable("leaves out a choice that fails only on a file",
+		func(choice string, file, want string) {
+			sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{"model": map[string]any{"type": "string"}},
+				choice: []any{
+					map[string]any{"required": []any{"image"}, "properties": map[string]any{"image": map[string]any{"type": "array"}}},
+					map[string]any{"required": []any{"url"}},
+				}})
+			Expect(spectest.Written(sut.FindingsFor(sut.File(file), sut.TextPart("model", "m")))).To(Equal(want))
+		},
+		Entry("oneOf", "oneOf", "image", ""),
+		Entry("anyOf", "anyOf", "image", ""),
+		Entry("oneOf with no branch met", "oneOf", "other", "body $ oneOf"),
+	)
+
+	It("still reports a not next to a file", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "not": map[string]any{"required": []any{"x"}}})
+		Expect(spectest.Written(sut.FindingsFor(sut.File("doc"), sut.TextPart("x", "1")))).To(Equal("body $ not"))
+	})
+
 	It("keeps text in a JSON part as text", func() {
 		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
 			"session": map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}},
