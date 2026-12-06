@@ -32,113 +32,148 @@ import (
 // at the library's error limit. When the first check stopped at that
 // limit, the places past it are unknown, so step 2 puts every piece back
 // to its text: a long list of text that only looks like numbers still
-// passes. asIs names the properties of an object instance that are left as
-// they are, such as the parts of a multipart body sent as JSON.
+// passes. An error of const, enum or uniqueItems compares a whole value,
+// so every piece inside it goes back to its text. asIs names the
+// properties of an object instance that are left as they are, such as the
+// parts of a multipart body sent as JSON.
 func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, base string, asIs map[string]bool) ([]spec.Finding, any) {
-	t := &textPieces{plus: map[string]string{}, asIs: asIs}
-	instance = t.typed(instance)
+	t := textPieces{asIs: asIs}
+	instance, plus := t.typed(instance, true)
 	err := s.Validate(instance)
 	if err == nil {
 		return nil, instance
 	}
-	wrong := errorPlaces(err)
-	if wrong == nil {
-		// Every piece goes back to its text, as described above.
-		wrong = map[string]bool{}
-	}
+	wrong, all := errorPlaces(err, false)
 	var changed bool
-	if instance, changed = t.asText(instance, wrong); changed {
+	if instance, changed = t.asText(instance, true, wrong, all, plus); changed {
 		err = s.Validate(instance)
 		var putBack bool
-		if instance, putBack = t.asTyped(instance, typeErrorPlaces(err), wrong); putBack {
+		now, _ := errorPlaces(err, true)
+		if instance, putBack = t.asTyped(instance, true, now, wrong, all); putBack {
 			err = s.Validate(instance)
 		}
 	}
 	return findingsOf(err, notes, instance, part, base), instance
 }
 
+// places is a set of places in a value, as a tree with one level per step:
+// a property's name, or a place in a list written as a number. A tree,
+// not a joined string per place, costs one node per step however deep the
+// value is, and no two places can be mistaken for one.
+type places struct {
+	// here says the place itself is in the set; below that every place
+	// inside it is.
+	here, below bool
+	// text is, in the tree of numbers written with a plus sign, the text
+	// of the number at this place, as the number does not keep the sign.
+	text string
+	next map[string]*places
+}
+
+// at is the place one step further, nil when the set holds nothing there.
+func (p *places) at(step string) *places {
+	switch {
+	case p == nil:
+		return nil
+	case p.below:
+		return p
+	}
+	return p.next[step]
+}
+
+// holds says the set holds this place.
+func (p *places) holds() bool { return p != nil && (p.here || p.below) }
+
+// add puts a place in the set and gives its node.
+func (p *places) add(location []string) *places {
+	for _, step := range location {
+		if p.next == nil {
+			p.next = map[string]*places{}
+		}
+		child, ok := p.next[step]
+		if !ok {
+			child = &places{}
+			p.next[step] = child
+		}
+		p = child
+	}
+	p.here = true
+	return p
+}
+
+// set puts child at one step from p, which it makes when it is nil.
+func (p *places) set(step string, child *places) *places {
+	if child == nil {
+		return p
+	}
+	if p == nil {
+		p = &places{}
+	}
+	if p.next == nil {
+		p.next = map[string]*places{}
+	}
+	p.next[step] = child
+	return p
+}
+
 // textPieces turns the pieces of text in a value into what they are written
 // as and back. A value split from text holds only text, lists and objects,
-// so every number or true or false in it was a piece of text. plus keeps
-// the text of each number written with a plus sign, by its place, as the
-// number does not keep it. place is where the walk is now, one stack for
-// the whole walk, so a large value costs no place of its own per piece.
+// so every number or true or false in it was a piece of text.
 type textPieces struct {
-	plus  map[string]string
-	asIs  map[string]bool
-	place []step
+	asIs map[string]bool
 }
 
-// leftAsIs says the walk is at the top of the value, at a property left as
-// it is.
-func (t *textPieces) leftAsIs(key string) bool { return len(t.place) == 0 && t.asIs[key] }
-
-// step is one step of a place: a property's name, or a place in a list.
-type step struct {
-	name    string
-	index   int
-	inAList bool
-}
-
-func (t *textPieces) into(s step) { t.place = append(t.place, s) }
-func (t *textPieces) out()        { t.place = t.place[:len(t.place)-1] }
-
-// key is where the walk is now, as placeKey writes a place.
-func (t *textPieces) key() string {
-	location := make([]string, len(t.place))
-	for i, s := range t.place {
-		location[i] = s.name
-		if s.inAList {
-			location[i] = strconv.Itoa(s.index)
-		}
-	}
-	return placeKey(location)
-}
+// leftAsIs says a property at the top of the value is left as it is.
+func (t textPieces) leftAsIs(top bool, key string) bool { return top && t.asIs[key] }
 
 // typed turns every piece of text written as a number, or as true or
-// false, into one, in place, and gives the value.
-func (t *textPieces) typed(value any) any {
+// false, into one, in place, and gives the value, with the places of the
+// numbers written with a plus sign and their text.
+func (t textPieces) typed(value any, top bool) (any, *places) {
+	var plus *places
 	switch x := value.(type) {
 	case string:
 		typed, ok := splitter.Typed(x)
 		if !ok {
-			return x
+			return x, nil
 		}
 		if strings.HasPrefix(x, "+") {
-			t.plus[t.key()] = x
+			return typed, &places{text: x}
 		}
-		return typed
+		return typed, nil
 	case []any:
 		for i := range x {
-			t.into(step{index: i, inAList: true})
-			x[i] = t.typed(x[i])
-			t.out()
+			var p *places
+			x[i], p = t.typed(x[i], false)
+			plus = plus.set(strconv.Itoa(i), p)
 		}
 	case map[string]any:
 		for key, child := range x {
-			if t.leftAsIs(key) {
+			if t.leftAsIs(top, key) {
 				continue
 			}
-			t.into(step{name: key})
-			x[key] = t.typed(child)
-			t.out()
+			var p *places
+			x[key], p = t.typed(child, false)
+			plus = plus.set(key, p)
 		}
 	}
-	return value
+	return value, plus
 }
 
 // asText puts each typed piece back to its text, in place: those at a
-// place in wrong, or every one when wrong is empty. changed says whether
-// any went back.
-func (t *textPieces) asText(value any, wrong map[string]bool) (any, bool) {
+// place in wrong, or every one when all is true. plus holds the text of
+// numbers written with a plus sign. changed says whether any went back.
+func (t textPieces) asText(value any, top bool, wrong *places, all bool, plus *places) (any, bool) {
+	if !all && wrong == nil {
+		return value, false
+	}
 	switch x := value.(type) {
 	case json.Number, bool:
-		key := t.key()
-		if len(wrong) > 0 && !wrong[key] {
+		if !all && !wrong.holds() {
 			return value, false
 		}
-		if text, ok := t.plus[key]; ok {
-			return text, true
+		if plus != nil && plus.text != "" {
+			return plus.text, true
 		}
 		if b, isBool := x.(bool); isBool {
 			return strconv.FormatBool(b), true
@@ -147,24 +182,21 @@ func (t *textPieces) asText(value any, wrong map[string]bool) (any, bool) {
 	case []any:
 		changed := false
 		for i := range x {
-			t.into(step{index: i, inAList: true})
+			step := strconv.Itoa(i)
 			var c bool
-			x[i], c = t.asText(x[i], wrong)
+			x[i], c = t.asText(x[i], false, wrong.at(step), all, plus.at(step))
 			changed = changed || c
-			t.out()
 		}
 		return x, changed
 	case map[string]any:
 		changed := false
 		for key, child := range x {
-			if t.leftAsIs(key) {
+			if t.leftAsIs(top, key) {
 				continue
 			}
-			t.into(step{name: key})
 			var c bool
-			x[key], c = t.asText(child, wrong)
+			x[key], c = t.asText(child, false, wrong.at(key), all, plus.at(key))
 			changed = changed || c
-			t.out()
 		}
 		return x, changed
 	}
@@ -172,14 +204,16 @@ func (t *textPieces) asText(value any, wrong map[string]bool) (any, bool) {
 }
 
 // asTyped puts back as typed, in place, each piece of text that asText
-// put back (at a place in before, or anywhere when before is empty) and
+// put back (at a place in before, or anywhere when beforeAll is true) and
 // whose text is the wrong type for its place (in now). putBack says
 // whether any was.
-func (t *textPieces) asTyped(value any, now, before map[string]bool) (any, bool) {
+func (t textPieces) asTyped(value any, top bool, now, before *places, beforeAll bool) (any, bool) {
+	if now == nil || !beforeAll && before == nil {
+		return value, false
+	}
 	switch x := value.(type) {
 	case string:
-		key := t.key()
-		if !now[key] || len(before) > 0 && !before[key] {
+		if !now.holds() || !beforeAll && !before.holds() {
 			return value, false
 		}
 		if typed, ok := splitter.Typed(x); ok {
@@ -188,82 +222,65 @@ func (t *textPieces) asTyped(value any, now, before map[string]bool) (any, bool)
 	case []any:
 		putBack := false
 		for i := range x {
-			t.into(step{index: i, inAList: true})
+			step := strconv.Itoa(i)
 			var p bool
-			x[i], p = t.asTyped(x[i], now, before)
+			x[i], p = t.asTyped(x[i], false, now.at(step), before.at(step), beforeAll)
 			putBack = putBack || p
-			t.out()
 		}
 		return x, putBack
 	case map[string]any:
 		putBack := false
 		for key, child := range x {
-			if t.leftAsIs(key) {
+			if t.leftAsIs(top, key) {
 				continue
 			}
-			t.into(step{name: key})
 			var p bool
-			x[key], p = t.asTyped(child, now, before)
+			x[key], p = t.asTyped(child, false, now.at(key), before.at(key), beforeAll)
 			putBack = putBack || p
-			t.out()
 		}
 		return x, putBack
 	}
 	return value, false
 }
 
-// errorPlaces are the places of every error a check found, as placeKey
-// writes them; nil when the check stopped at the error limit, so places
-// past it are unknown.
-func errorPlaces(err error) map[string]bool {
-	places := map[string]bool{}
+// errorPlaces are the places of the errors a check found: of its type
+// errors only, when onlyType is true. all says the places are unknown, as
+// the check stopped at the error limit, so every place counts. The errors
+// inside a contentSchema are left out: their places are inside the JSON a
+// string holds, never a piece of text.
+func errorPlaces(err error, onlyType bool) (wrong *places, all bool) {
 	var invalid *jsonschema.ValidationError
 	if !errors.As(err, &invalid) {
-		return places
+		return nil, !onlyType
 	}
-	cut := false
+	root := &places{}
 	var walk func(e *jsonschema.ValidationError)
 	walk = func(e *jsonschema.ValidationError) {
-		if _, isLimit := e.ErrorKind.(*kind.ErrorLimit); isLimit {
-			cut = true
-		}
-		places[placeKey(e.InstanceLocation)] = true
-		for _, cause := range e.Causes {
-			walk(cause)
-		}
-	}
-	walk(invalid)
-	if cut {
-		return nil
-	}
-	return places
-}
-
-// typeErrorPlaces are the places of every type error a check found, as
-// placeKey writes them.
-func typeErrorPlaces(err error) map[string]bool {
-	places := map[string]bool{}
-	var invalid *jsonschema.ValidationError
-	if !errors.As(err, &invalid) {
-		return places
-	}
-	var walk func(e *jsonschema.ValidationError)
-	walk = func(e *jsonschema.ValidationError) {
-		if _, isType := e.ErrorKind.(*kind.Type); isType {
-			places[placeKey(e.InstanceLocation)] = true
+		switch e.ErrorKind.(type) {
+		case *kind.ErrorLimit:
+			all = true
+		case *kind.Type:
+			root.add(e.InstanceLocation)
+		case *kind.Const, *kind.Enum, *kind.UniqueItems:
+			if !onlyType {
+				root.add(e.InstanceLocation).below = true
+			}
+		case *kind.ContentSchema:
+			if !onlyType {
+				root.add(e.InstanceLocation)
+			}
+			return
+		default:
+			if !onlyType {
+				root.add(e.InstanceLocation)
+			}
 		}
 		for _, cause := range e.Causes {
 			walk(cause)
 		}
 	}
 	walk(invalid)
-	return places
-}
-
-// placeKey writes a place as one map key; no property name the proxy
-// reads holds a zero byte.
-func placeKey(location []string) string {
-	return strings.Join(location, "\x00")
+	return root, all && !onlyType
 }
 
 // readNumber reads a number copied for a record with the library's own

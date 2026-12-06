@@ -81,6 +81,26 @@ var _ = Describe("Checking an XML body with santhosh", func() {
 	})
 })
 
+var _ = Describe("Checking text written as a number in a form body, with santhosh", func() {
+	sut := memorySUT{}
+
+	// Found by the proxy review, 2026-12-06.
+	DescribeTable("puts back to text only the pieces at the places found wrong",
+		func(properties, body, want string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties: " + properties + "\nresponses: {}\n"))
+			sut.forCall(sut.FormRequest(body))
+			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
+		},
+		Entry("a name holding a zero byte is not a nested place",
+			`{ a: { type: object, properties: { b: { type: string, pattern: "^\\+" } } } }`, "a%00b=%2B5&a[b]=7", "body $.a.b pattern ^\\+"),
+		Entry("a mistake inside JSON in a string is not a piece of text outside it",
+			`{ a: { minLength: 3 }, doc: { type: string, contentMediaType: application/json, contentSchema: { properties: { a: { minimum: 5 } } } } }`,
+			"a=12&doc=%7B%22a%22%3A1%7D", "body $.doc.a minimum 5"),
+		Entry("items compared as a whole keep their text",
+			`{ tags: { type: array, uniqueItems: true } }`, "tags[]=1&tags[]=01", ""),
+	)
+})
+
 var _ = Describe("Checking a body made to cost the check a lot, with santhosh", func() {
 	sut := memorySUT{}
 
@@ -130,6 +150,20 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 		Expect(found[len(found)-1]).To(Equal(spec.Finding{Part: "body", Place: "$", Rule: "errors_cut"}))
 		Expect(sut.TimesTheBody()).To(BeNumerically("<", 70), "memory used, as times the body's size")
 	})
+
+	// Each piece of text written as a number once kept its whole place as
+	// one string: thousands of pieces deep inside long element names cost
+	// hundreds of megabytes for a body of 160 KB (proxy review, 2026-12-06).
+	DescribeTable("keeps pieces deep inside long names at the cost of the body",
+		func(piece, schema string) {
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/xml:\n      schema: " + schema + "\nresponses: {}\n"))
+			sut.forCall(sut.XMLRequest(sut.DeepLongNames(60, 1_000, strings.Repeat("<x>"+piece+"</x>", 5_000))))
+			sut.Check()
+			Expect(sut.TimesTheBody()).To(BeNumerically("<", 60), "memory used, as times the body's size")
+		},
+		Entry("valid, written with a plus sign", "+1", "{ type: object, xml: { name: a } }"),
+		Entry("with a mistake", "1", "{ type: object, required: [missing], xml: { name: a } }"),
+	)
 
 	It("still takes the text of every value that passes as text, past 1,000", func() {
 		sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties:\n          x: { type: array, items: { type: [string, integer], enum: [\"123\"] } }\nresponses: {}\n"))
@@ -334,6 +368,24 @@ func (*memorySUT) JSONRequest(body string) spec.Exchange {
 func (*memorySUT) FormRequest(body string) spec.Exchange {
 	header := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}
 	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
+}
+
+// XMLRequest is a call that sends body as XML.
+func (*memorySUT) XMLRequest(body string) spec.Exchange {
+	header := http.Header{"Content-Type": {"application/xml"}}
+	return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: spec.Body{Data: []byte(body)}}
+}
+
+// DeepLongNames is an XML element a holding inside depth elements, each
+// with a name nameLength letters long.
+func (*memorySUT) DeepLongNames(depth, nameLength int, inside string) string {
+	var open, closing strings.Builder
+	for i := range depth {
+		name := strings.Repeat(string(rune('a'+i%26)), nameLength)
+		open.WriteString("<" + name + ">")
+		closing.WriteString("</" + strings.Repeat(string(rune('a'+(depth-1-i)%26)), nameLength) + ">")
+	}
+	return "<a>" + open.String() + inside + closing.String() + "</a>"
 }
 
 // BucketListing is an S3 listing of n files, as S3 answers it.
