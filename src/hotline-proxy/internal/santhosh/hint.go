@@ -1,6 +1,7 @@
 package santhosh
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -35,8 +36,10 @@ func numberFormat(f *jsonschema.Format) bool {
 // The nodes are built once, when the spec loads; a call only follows them.
 type hintNode struct {
 	typed, textRule, numberRule bool
-	// same are the schemas that apply at this place too: $ref, allOf,
-	// anyOf, oneOf, then and else.
+	// same are the schemas that may apply at this place too: $ref,
+	// allOf, anyOf, oneOf, then, else and dependentSchemas. One that
+	// applies only sometimes still gives its hint, as the rules of one
+	// place are read the same way on every call.
 	same       []*hintNode
 	properties map[string]*hintNode
 	patterns   []patternHint
@@ -94,7 +97,7 @@ func (b *hintBuilder) node(s *jsonschema.Schema) *hintNode {
 	}
 	b.nodes[s] = n
 	b.open = append(b.open, n)
-	for _, same := range slices.Concat([]*jsonschema.Schema{s.Ref, s.Then, s.Else}, s.AllOf, s.AnyOf, s.OneOf) {
+	for _, same := range slices.Concat([]*jsonschema.Schema{s.Ref, s.Then, s.Else}, s.AllOf, s.AnyOf, s.OneOf, slices.Collect(maps.Values(s.DependentSchemas))) {
 		if same != nil {
 			n.same = append(n.same, b.node(same))
 		}

@@ -105,6 +105,9 @@ var _ = Describe("Checking text written as a number in a form body, with santhos
 			`{ t: { type: array, prefixItems: [ { maxLength: 2 } ] } }`, "t[]=123", "body $.t[0] maxLength 2"),
 		Entry("a number where only number rules apply stays a number",
 			`{ n: { maximum: 100 } }`, "n=500", "body $.n maximum 100"),
+		Entry("a property under dependentSchemas, with no type, stays text",
+			`{ trigger: { type: string } }
+        dependentSchemas: { trigger: { properties: { code: { maxLength: 2 } } } }`, "trigger=x&code=123", "body $.code maxLength 2"),
 		Entry("a schema that names itself",
 			`{ tree: { $ref: '#/components/schemas/Tree' } }`, "tree[leaf]=123&tree[kids][0][leaf]=456", "body $.tree.kids[0].leaf maxLength 2; body $.tree.leaf maxLength 2"),
 		Entry("true where text is wanted stays text, with its own mistake",
