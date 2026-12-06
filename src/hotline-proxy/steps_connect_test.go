@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -71,6 +72,29 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		certs := sut.app.tunnelCerts
 		if len(certs) != 3 || !certs[0].Equal(certs[2]) || certs[0].Equal(certs[1]) {
 			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
+		}
+		return nil
+	})
+	sc.Step(`^the two tunnels show certificates for their own hosts with the same (ML-DSA-87|ECDSA P-384) key$`, func(kind string) error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 2 {
+			return failf("the tunnels showed %d certificates, want 2", len(certs))
+		}
+		if certs[0].VerifyHostname("api.stripe.com") != nil || certs[1].VerifyHostname("api.talon.one") != nil {
+			return failf("the certificates are for %v and %v", certs[0].DNSNames, certs[1].DNSNames)
+		}
+		if got := vault.StrengthOf(certs[0].PublicKey).Name; got != kind {
+			return failf("the first certificate's key is %s, want %s", got, kind)
+		}
+		if !bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {
+			return failf("the two certificates have different keys")
+		}
+		return nil
+	})
+	sc.Step(`^the two tunnels show certificates with different keys$`, func() error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 2 || bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {
+			return failf("the tunnels showed %d certificates, with one key", len(certs))
 		}
 		return nil
 	})

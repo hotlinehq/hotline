@@ -69,6 +69,26 @@ Feature: The CONNECT ingress, with interception
     And the app opens a tunnel to api.stripe.com:443
     Then the first and the third tunnel show the same certificate, and the second another
 
+  Scenario Outline: Every host's certificate of one kind uses the same key
+    The proxy makes one key of each kind when it starts using a
+    certificate authority, and every host's certificate of that kind uses
+    it, as mitmproxy does. An app checks a certificate's name, dates and
+    signature, never whether another site shares its key. So an app that
+    invents host names makes the proxy sign a certificate, not also make a
+    key, and a kept ML-DSA-87 certificate takes about 14 KB of memory in place
+    of 112 KB (Peter, 2026-12-06).
+    Given an interception certificate authority with an ML-DSA-87 key
+    And an app that trusts the interception certificate authority
+    And the app speaks <versions>
+    When the app opens a tunnel to api.stripe.com:443
+    And the app opens a tunnel to api.talon.one:443
+    Then the two tunnels show certificates for their own hosts with the same <leaf> key
+
+    Examples:
+      | versions     | leaf        |
+      | TLS 1.3      | ML-DSA-87   |
+      | only TLS 1.2 | ECDSA P-384 |
+
   Scenario: A host's certificate is made once and reused
     When the app opens two tunnels to api.stripe.com:443
     Then both tunnels show the same certificate
@@ -221,6 +241,13 @@ Feature: The CONNECT ingress, with interception
     And the proxy checks its files
     And the app opens a tunnel to api.stripe.com:443
     Then the app sees a certificate for api.stripe.com signed by the second certificate authority
+
+  Scenario: A renewed certificate authority brings a new key
+    Given the app has opened a tunnel to api.stripe.com:443
+    When the files of the certificate authority named customer are replaced with a second certificate authority
+    And the proxy checks its files
+    And the app opens a tunnel to api.talon.one:443
+    Then the two tunnels show certificates with different keys
 
   Scenario Outline: A bad certificate authority stops the proxy at start
     Given <problem>

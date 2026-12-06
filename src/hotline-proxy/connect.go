@@ -262,14 +262,13 @@ func (c *bufferedConn) CloseWrite() error {
 const (
 	leafLife  = 24 * time.Hour
 	leafRenew = time.Hour
-	// leafSlots bounds how many P-384 certificates the proxy keeps, and
-	// mldsaLeafSlots how many ML-DSA-87 ones, in slots of their own. An ML-DSA-87 certificate with its key takes about 100 KB
-	// of memory, against about 1 KB for P-384, so it gets fewer slots: about
-	// 27 MB when all are full. Each host has one slot of each kind, picked
-	// by a hash of its name; two hosts that share a slot take turns, and a
-	// certificate pushed out is made again.
-	leafSlots      = 4096
-	mldsaLeafSlots = 256
+	// leafSlots bounds how many certificates of each kind the proxy keeps,
+	// in slots of their own. Each host has one slot of each kind, picked by
+	// a hash of its name; two hosts that share a slot take turns, and a
+	// certificate pushed out is made again. The key is shared, so a kept
+	// ML-DSA-87 certificate takes about 14 KB and a P-384 one a few KB
+	// (Peter, 2026-12-06).
+	leafSlots = 4096
 )
 
 // interceptor makes the certificates the proxy shows apps inside tunnels:
@@ -283,11 +282,13 @@ type interceptor struct {
 
 	mu sync.Mutex
 	// signer is the certificate authority the kept certificates were
-	// signed with, and postQuantum says whether every certificate in its
-	// file has an ML-DSA key, worked out once per authority.
-	signer      *tls.Certificate
-	postQuantum bool
-	leaves      map[slotKey]leafSlot
+	// signed with, and keys the key of each kind that every certificate
+	// it signs uses, made once per authority. There is an ML-DSA-87 key
+	// only when every certificate in the authority's file has an ML-DSA
+	// key.
+	signer *tls.Certificate
+	keys   map[leafKind]crypto.Signer
+	leaves map[slotKey]leafSlot
 }
 
 // slotKey names a slot: the kind of key its certificate has, and its
@@ -314,14 +315,6 @@ const (
 	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
-// slots is how many certificates of a kind the proxy keeps.
-func (k leafKind) slots() uint64 {
-	if k == leafMLDSA87 {
-		return mldsaLeafSlots
-	}
-	return leafSlots
-}
-
 func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *interceptor {
 	i := &interceptor{
 		authority: newCertHolder(t, logger, "new interception certificate authority in use"),
@@ -334,18 +327,32 @@ func newInterceptor(t *config.TLS, clock Clock, logger *slog.Logger) *intercepto
 }
 
 // use makes authority the one the kept certificates are signed with: it
-// empties every slot and works out whether its file is post-quantum. The
-// caller holds the lock, or is the constructor.
+// empties every slot and makes the keys its certificates use, an ML-DSA-87
+// one only when its file is post-quantum. The keys are new and never leave
+// memory. The caller holds the lock, or is the constructor.
 func (i *interceptor) use(authority *tls.Certificate) {
 	i.checkLife(authority)
 	i.signer, i.leaves = authority, map[slotKey]leafSlot{}
+	i.keys = map[leafKind]crypto.Signer{leafP384: newLeafKey(leafP384)}
 	var chain []*x509.Certificate
 	for _, der := range authority.Certificate {
 		if c, err := x509.ParseCertificate(der); err == nil {
 			chain = append(chain, c)
 		}
 	}
-	i.postQuantum = len(chain) == len(authority.Certificate) && vault.ChainPostQuantum(chain)
+	if len(chain) == len(authority.Certificate) && vault.ChainPostQuantum(chain) {
+		i.keys[leafMLDSA87] = newLeafKey(leafMLDSA87)
+	}
+}
+
+// newLeafKey makes a key of a kind.
+func newLeafKey(kind leafKind) crypto.Signer {
+	if kind == leafMLDSA87 {
+		key, _ := mldsa.GenerateKey(mldsa.MLDSA87()) // crypto/rand never fails
+		return key
+	}
+	key, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader) // crypto/rand never fails
+	return key
 }
 
 // checkLife warns about a certificate authority valid for more than a year: whoever
@@ -378,8 +385,8 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 // certificate under a weaker authority would add nothing, as whoever breaks
 // the authority can make another. An ML-DSA certificate is made only for a
 // hello that offers ML-DSA-87 at all, as Go's autocert looks at the hello
-// before it makes a certificate: most apps do not offer it yet, and making
-// one for them costs about 1.7 ms and 100 KB per host for nothing (Peter,
+// before it makes a certificate: most apps do not offer it yet, and signing
+// one for them costs time and memory per host for nothing (Peter,
 // 2026-12-04).
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	authority := i.authority.get()
@@ -388,23 +395,23 @@ func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 	if authority != i.signer {
 		i.use(authority)
 	}
-	postQuantum := i.postQuantum
+	keys := i.keys
 	i.mu.Unlock()
-	if postQuantum && slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
-		cert, err := i.kept(authority, host, now, leafMLDSA87)
+	if key := keys[leafMLDSA87]; key != nil && slices.Contains(hello.SignatureSchemes, tls.MLDSA87) {
+		cert, err := i.kept(authority, key, host, now, leafMLDSA87)
 		if err == nil && hello.SupportsCertificate(cert) == nil {
 			return cert, nil
 		}
 	}
-	return i.kept(authority, host, now, leafP384)
+	return i.kept(authority, keys[leafP384], host, now, leafP384)
 }
 
-// kept is the certificate of a kind for host, made on first use. Each kind
-// has slots of its own. A new one is made outside the lock, so other
-// handshakes do not wait for its key; two handshakes that both miss each
+// kept is the certificate of a kind for host, made with key on first use.
+// Each kind has slots of its own. A new one is signed outside the lock, so
+// other handshakes do not wait for it; two handshakes that both miss each
 // make one, and the last is kept.
-func (i *interceptor) kept(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
-	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % kind.slots()}
+func (i *interceptor) kept(authority *tls.Certificate, key crypto.Signer, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
+	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % leafSlots}
 	// The slots may hold another authority's certificates by now: a
 	// handshake that began before a reload can have taken them back.
 	i.mu.Lock()
@@ -415,7 +422,7 @@ func (i *interceptor) kept(authority *tls.Certificate, host string, now time.Tim
 	if current && kept.cert != nil && kept.host == host && fresh(kept.cert.Leaf, authority.Leaf, now) {
 		return kept.cert, nil
 	}
-	cert, err := sign(authority, host, now, kind)
+	cert, err := sign(authority, key, host, now)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if err == nil && authority == i.signer {
@@ -436,15 +443,9 @@ func fresh(leaf, authority *x509.Certificate, now time.Time) bool {
 }
 
 // sign makes a certificate for host, valid from an hour ago, to allow for
-// clocks that differ a little, for leafLife, and never beyond the certificate authority.
-// Its key is new and never leaves memory.
-func sign(authority *tls.Certificate, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
-	var key crypto.Signer
-	if kind == leafMLDSA87 {
-		key, _ = mldsa.GenerateKey(mldsa.MLDSA87()) // crypto/rand never fails
-	} else {
-		key, _ = ecdsa.GenerateKey(elliptic.P384(), rand.Reader) // crypto/rand never fails
-	}
+// clocks that differ a little, for leafLife, and never beyond the certificate authority,
+// with key, the one every certificate of its kind uses.
+func sign(authority *tls.Certificate, key crypto.Signer, host string, now time.Time) (*tls.Certificate, error) {
 	serial := make([]byte, 16)
 	_, _ = rand.Read(serial) // crypto/rand never fails
 	tmpl := &x509.Certificate{
