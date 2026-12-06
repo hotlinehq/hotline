@@ -25,13 +25,11 @@ func shopSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 		return err
 	})
 	sc.Step(`^AWS answers (\d+) with the json body (.*)$`, func(status int, body string) error {
-		sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
-			rw.Header().Set("Content-Type", r.Header.Get("Content-Type"))
-			rw.WriteHeader(status)
-			_, _ = rw.Write([]byte(body))
-		})
+		sut.awsAnswers(host, status, []byte(body))
 		return nil
+	})
+	sc.Step(`^KMS answers with a signature of (\d+) bytes$`, func(size int) error {
+		return sut.kmsSigns(host, size)
 	})
 	sc.Step(`^the app calls (\S+) with the json body (.*)$`, func(target, body string) error {
 		return sut.awsCall(host, target, body)
@@ -47,6 +45,33 @@ func shopSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 		return sut.awsCall(host, "Kinesis_20131202.PutRecord", string(body))
 	})
 	shopNewerSteps(sc, sut, &host)
+}
+
+// awsAnswers makes the AWS host answer every call with status and body,
+// in the content type the call was sent in.
+func (sut *awsSUT) awsAnswers(host string, status int, body []byte) {
+	sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		rw.Header().Set("Content-Type", r.Header.Get("Content-Type"))
+		rw.WriteHeader(status)
+		_, _ = rw.Write(body)
+	})
+}
+
+// kmsSigns makes KMS answer a Sign call with a signature of size bytes. An
+// ML-DSA-87 signature is 4,627 bytes: 6,172 characters of base64, more than
+// the 6,144 bytes KMS allows for the field, counted as characters.
+func (sut *awsSUT) kmsSigns(host string, size int) error {
+	body, err := json.Marshal(map[string]string{
+		"KeyId":            "arn:aws:kms:eu-west-1:111122223333:key/fake",
+		"Signature":        base64.StdEncoding.EncodeToString(make([]byte, size)),
+		"SigningAlgorithm": "ML_DSA_SHAKE_256",
+	})
+	if err != nil {
+		return err
+	}
+	sut.awsAnswers(host, http.StatusOK, body)
+	return nil
 }
 
 // exampleAPI adds the named api of the shop example's config, with its spec and

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -447,6 +448,21 @@ func (c *converter) elementName(n string, mb member) string {
 	return n
 }
 
+// textLength is the length a JSON Schema checks for Smithy's length v.
+// Smithy counts a blob's length in bytes, but the spec holds the blob as
+// base64 text, which takes 4 characters for every 3 bytes. Copying the
+// byte count would refuse valid values near the limit, such as a 4,627-byte
+// ML-DSA-87 signature (6,172 characters) under KMS's 6,144-byte limit.
+// Base64 text grows in steps of 4 characters for 3 bytes, so a value up to
+// 2 bytes over the limit has the same length and passes; AWS still refuses it.
+func textLength(v any, kind string) any {
+	n, ok := v.(float64)
+	if kind != "blob" || !ok {
+		return v
+	}
+	return 4 * math.Ceil(n/3)
+}
+
 // constrain adds Smithy's length, range and pattern rules.
 func constrain(out map[string]any, traits map[string]any, kind string) {
 	if l, ok := traits["smithy.api#length"].(map[string]any); ok {
@@ -458,10 +474,10 @@ func constrain(out map[string]any, traits map[string]any, kind string) {
 			minKey, maxKey = "minProperties", "maxProperties"
 		}
 		if v, ok := l["min"]; ok {
-			out[minKey] = v
+			out[minKey] = textLength(v, kind)
 		}
 		if v, ok := l["max"]; ok {
-			out[maxKey] = v
+			out[maxKey] = textLength(v, kind)
 		}
 	}
 	if r, ok := traits["smithy.api#range"].(map[string]any); ok {

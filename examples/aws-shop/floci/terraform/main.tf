@@ -129,8 +129,10 @@ resource "aws_ssm_parameter" "default_template" {
   value = "invoice-standard-v2"
 }
 
+# ML-DSA-87: a signature built to stay safe against a quantum computer,
+# the same kind the proxy signs its own batches with.
 resource "aws_kms_key" "invoice_signing" {
-  customer_master_key_spec = "ECC_NIST_P256"
+  customer_master_key_spec = "ML_DSA_87"
   key_usage                = "SIGN_VERIFY"
 }
 

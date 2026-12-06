@@ -1,5 +1,8 @@
 # The invoice signing key on the shared KMS spec (specs/aws/kms/2014-11-01.openapi.yaml):
-# the invoices worker signs each PDF's SHA-256 fingerprint with this key.
+# the invoices worker signs each PDF's SHA-256 fingerprint with this key,
+# an ML-DSA-87 key (a signature built to stay safe against a quantum computer).
+# KMS's ML-DSA keys cannot sign a ready-made hash, so the fingerprint goes as a
+# plain (RAW) message.
 overlay: 1.1.0
 info:
   title: Invoice signing key
@@ -13,7 +16,7 @@ actions:
       const: alias/invoice-signing
   - target: $.components.schemas.SignRequest.properties.MessageType
     update:
-      const: DIGEST
+      const: RAW
   - target: $.components.schemas.SignRequest.properties.SigningAlgorithm
     update:
-      const: ECDSA_SHA_256
+      const: ML_DSA_SHAKE_256

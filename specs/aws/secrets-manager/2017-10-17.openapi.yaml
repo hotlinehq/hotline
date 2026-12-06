@@ -2294,8 +2294,8 @@ components:
             type: string
         SecretBinaryType:
             contentEncoding: base64
-            maxLength: 65536
-            minLength: 1
+            maxLength: 87384
+            minLength: 4
             type: string
         SecretIdListType:
             items:

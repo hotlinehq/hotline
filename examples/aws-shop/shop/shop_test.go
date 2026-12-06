@@ -233,14 +233,14 @@ var _ = Describe("The shop's four apps", func() {
 			Expect(aws.Targets()).NotTo(ContainElement("Lambda.Invoke"))
 		})
 
-		It("signs the PDF's SHA-256 fingerprint with the invoice key", func() {
+		It("signs the PDF's SHA-256 fingerprint with the invoice key, a post-quantum ML-DSA one", func() {
 			pay()
 			work()
 			for _, c := range aws.Calls() {
 				if c.Target == "TrentService.Sign" {
 					Expect(c.Body).To(HaveKeyWithValue("KeyId", "alias/invoice-signing"))
-					Expect(c.Body).To(HaveKeyWithValue("MessageType", "DIGEST"))
-					Expect(c.Body).To(HaveKeyWithValue("SigningAlgorithm", "ECDSA_SHA_256"))
+					Expect(c.Body).To(HaveKeyWithValue("MessageType", "RAW"))
+					Expect(c.Body).To(HaveKeyWithValue("SigningAlgorithm", "ML_DSA_SHAKE_256"))
 				}
 			}
 		})

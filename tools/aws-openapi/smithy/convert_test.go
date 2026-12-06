@@ -51,6 +51,7 @@ const model = `{
         "Size": {"target": "smithy.api#Long"},
         "Fifo": {"target": "smithy.api#Boolean"},
         "Data": {"target": "com.example#Binary"},
+        "Signed": {"target": "com.example#Signature"},
         "At": {"target": "smithy.api#Timestamp"},
         "Kind": {"target": "com.example#Kind"},
         "Tags": {"target": "com.example#TagMap"},
@@ -73,6 +74,7 @@ const model = `{
     "com.example#String": {"type": "string"},
     "com.example#NullableInteger": {"type": "integer"},
     "com.example#Binary": {"type": "blob"},
+    "com.example#Signature": {"type": "blob", "traits": {"smithy.api#length": {"min": 1, "max": 6144}}},
     "com.example#Kind": {
       "type": "enum",
       "members": {
@@ -216,6 +218,7 @@ var _ = Describe("Converting an AWS JSON service from Smithy to OpenAPI", func()
 		Entry("a string", "String", map[string]any{"type": "string"}),
 		Entry("an integer", "NullableInteger", map[string]any{"type": "integer", "format": "int32"}),
 		Entry("bytes, as base64 text", "Binary", map[string]any{"type": "string", "contentEncoding": "base64"}),
+		Entry("a length in bytes, as the length of its base64 text", "Signature", map[string]any{"type": "string", "contentEncoding": "base64", "minLength": 4, "maxLength": 8192}),
 		Entry("an enum", "Kind", map[string]any{"type": "string", "enum": []any{"a", "b"}}),
 		Entry("a map", "TagMap", map[string]any{"type": "object", "additionalProperties": map[string]any{"$ref": "#/components/schemas/String"}}),
 		Entry("a list", "NameList", map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/String"}}),
