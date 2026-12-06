@@ -1,6 +1,6 @@
 //go:build fuzz
 
-package read //nolint:testpackage // fuzzes inner parsers, by the fuzzing exception
+package splitter //nolint:testpackage // fuzzes inner parsers, by the fuzzing exception
 
 // Fuzz tests straight at the body readers, a written exception to testing
 // only through the proxy's ways in (docs/decisions/fuzzing.md). They are
@@ -52,6 +52,18 @@ func FuzzXML(f *testing.F) {
 		_, _ = (&XMLBody{}).Read(data)
 		if took := time.Since(start); took > readWait {
 			t.Fatalf("reading the XML took %v", took)
+		}
+	})
+}
+
+func FuzzDecodeJSON(f *testing.F) {
+	f.Add([]byte(`{"item":"A1","quantity":1,"lines":[{"sku":"s"}]}`))
+	f.Add([]byte(`[1,2.5e3,null,true,"x"]`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		start := time.Now()
+		_, _ = JSON(data)
+		if took := time.Since(start); took > readWait {
+			t.Fatalf("reading the JSON took %v", took)
 		}
 	})
 }

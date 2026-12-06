@@ -13,6 +13,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
+	"hotline-proxy/internal/splitter"
 )
 
 // scalar turns text from a query, header, cookie, form or XML into the
@@ -321,7 +322,7 @@ func (v *checkedValue) readInside(location []string, text string) any {
 	if read, ok := v.insideJSON[key]; ok {
 		return read
 	}
-	read, _ := decodeJSON([]byte(text))
+	read, _ := splitter.JSON([]byte(text))
 	v.insideJSON[key] = read
 	return read
 }

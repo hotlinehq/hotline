@@ -66,7 +66,7 @@ Feature: The code still follows the decision log
 
     Scenario: spec-checks. A content's place has its own type, and reading stops 64 levels deep
       Then the proxy code in internal/spec/schemacheck.go holds "type ContentIndex int"
-      And the proxy code in internal/spec/read/doc.go matches "maxDepth\s+= 64"
+      And the proxy code in internal/splitter/doc.go matches "maxDepth\s+= 64"
 
     Scenario: websockets. Sessions and messages have records of their own
       Then the proxy code in internal/export/readline.go holds "hotline.websocket.session"

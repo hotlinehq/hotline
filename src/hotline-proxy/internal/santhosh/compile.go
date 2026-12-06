@@ -21,6 +21,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
 	"hotline-proxy/internal/spec"
+	"hotline-proxy/internal/splitter"
 )
 
 // base is where the schemas live inside the JSON Schema compiler. Nothing
@@ -374,7 +375,7 @@ func (s *jsonTextSchema) Validate(ctx *jsonschema.ValidatorContext, v any) {
 		}
 		text = string(raw)
 	}
-	decoded, err := decodeJSON([]byte(text))
+	decoded, err := splitter.JSON([]byte(text))
 	if !isText || err != nil {
 		ctx.AddError(&kind.ContentMediaType{Want: "application/json"})
 		return

@@ -12,7 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"hotline-proxy/internal/spec/read"
+	"hotline-proxy/internal/splitter"
 )
 
 // builder turns the spec, read as plain data, into the checks of each
@@ -464,8 +464,8 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 		}
 		// XML is read by the schema's shape, built only where a body can
 		// be XML: by the mark, by its type, or by a wildcard type.
-		if ct.xmlMark || read.IsXML(strings.ToLower(mediaType)) || strings.Contains(mediaType, "*") {
-			ct.xml = &read.XMLBody{}
+		if ct.xmlMark || splitter.IsXML(strings.ToLower(mediaType)) || strings.Contains(mediaType, "*") {
+			ct.xml = &splitter.XMLBody{}
 			if hasSchema {
 				ct.xml = b.xmlBody(schema, at+"/schema")
 			}

@@ -8,7 +8,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/spec/read"
+	"hotline-proxy/internal/splitter"
 )
 
 func (q *requestCheck) TextPart(contentIndex spec.ContentIndex, property string, parts []spec.FormPart) ([]spec.Finding, []spec.Field) {
@@ -17,7 +17,7 @@ func (q *requestCheck) TextPart(contentIndex spec.ContentIndex, property string,
 		values.Add(p.Name, string(p.Value))
 	}
 	place := whole + "." + property
-	form, err := read.FormValues(values)
+	form, err := splitter.FormValues(values)
 	if err != nil {
 		return []spec.Finding{{Part: partBody, Place: place, Rule: "form"}}, nil
 	}
@@ -34,7 +34,7 @@ func (q *requestCheck) TextPart(contentIndex spec.ContentIndex, property string,
 
 func (q *requestCheck) JSONPart(contentIndex spec.ContentIndex, property string, data []byte) ([]spec.Finding, []spec.Field) {
 	place := whole + "." + property
-	value, err := decodeJSON(data)
+	value, err := splitter.JSON(data)
 	if err != nil {
 		return []spec.Finding{{Part: partBody, Place: place, Rule: "json"}}, nil
 	}
@@ -102,7 +102,7 @@ func (c content) propertyFields(property string, value any) []spec.Field {
 		if m.Path[0] != property {
 			continue
 		}
-		if plain, ok := read.Plain(read.At(value, m.Path[1:]), m.Types); ok {
+		if plain, ok := spec.RecordValue(spec.ValueAt(value, m.Path[1:]), m.Types); ok {
 			fields = append(fields, spec.Field{Name: m.Name, Value: plain})
 		}
 	}

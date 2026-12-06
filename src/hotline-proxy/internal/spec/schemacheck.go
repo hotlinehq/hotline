@@ -3,7 +3,7 @@ package spec
 import (
 	"net/http"
 
-	"hotline-proxy/internal/spec/read"
+	"hotline-proxy/internal/splitter"
 )
 
 // The contract between spec and a JSON Schema engine (Peter, 2026-11-06).
@@ -103,22 +103,16 @@ type ResponseCheck interface {
 // then a handle to the compiled schema.
 type ContentIndex int
 
-// Reads is how a body is read before it is checked.
-type Reads int
+// Reads is how a body is read before it is checked. The splitter, which
+// does the reading, defines it.
+type Reads = splitter.Reads
 
 const (
-	// ReadsJSON reads a JSON body.
-	ReadsJSON Reads = iota + 1
-	// ReadsXML reads an XML body by the content's XML shape.
-	ReadsXML
-	// ReadsForm reads a form, with Stripe's brackets nested.
-	ReadsForm
-	// ReadsText reads percent-decoded text as one string. Only a whole
-	// query string is read this way.
-	ReadsText
-	// ReadsFormParts reads a multipart/form-data body's parts, as the proxy
-	// read them as the body passed.
-	ReadsFormParts
+	ReadsJSON      = splitter.ReadsJSON
+	ReadsXML       = splitter.ReadsXML
+	ReadsForm      = splitter.ReadsForm
+	ReadsText      = splitter.ReadsText
+	ReadsFormParts = splitter.ReadsFormParts
 )
 
 // RequestSpec is what the spec says about one route's request.
@@ -137,57 +131,11 @@ type ResponseSpec struct {
 	Body    []Content
 }
 
-// Param is one parameter of a route, or a header of a response.
+// Param is one parameter of a route, or a header of a response: how it is
+// written, which the splitter reads, and what the spec asks of it.
 type Param struct {
-	Name string
-	// In is path, query, header or cookie. It is also the Part of the
-	// findings about it.
-	In       string
+	splitter.Written
 	Required bool
-	// Segment is, for a path value, which piece of the path split at "/"
-	// holds it, -1 when the path has none. Rest says the value takes the
-	// rest of the path from there.
-	Segment int
-	Rest    bool
-	// Explode is the spec's explode, as spec worked it out; the engine
-	// reads ItemSeparator, Spread and ObjectWrittenNameEqualsValue
-	// instead.
-	Explode bool
-	// DeepObject says a query object is written filter[status]=x.
-	DeepObject bool
-	// WholeQuery, when not 0, says the parameter is the whole query
-	// string, read this way: a form, or JSON or text percent-decoded as a
-	// form is, with + a space. In is then query, the places inside it read
-	// like query parameters (limit, not $.limit), and the whole value's
-	// place is $ (Peter, 2026-11-23, M3 part 2, Q1).
-	WholeQuery Reads
-	// ItemSeparator is the text between the items inside one value: a
-	// comma (tag=a,b), a space, |, ; or a dot. An object's names and
-	// values are joined by it too. Empty when the value is one item, as
-	// in a query list written tag=a&tag=b.
-	ItemSeparator string
-	// ValuePrefix is the text a path value starts with, taken off before
-	// it is read, such as ;id= in ;id=5 or . in .5. Empty when there is
-	// none. A value that does not start with it is a finding.
-	ValuePrefix string
-	// ItemPrefix is the text each item, or the one value, starts with,
-	// taken off before it is read, such as id= in ;id=3;id=4 once
-	// ValuePrefix ; is taken off. Not used for an object. An item that
-	// does not start with it is a finding.
-	ItemPrefix string
-	// ObjectWrittenNameEqualsValue says an object is written as
-	// name=value items, R=100,G=200, rather than R,100,G,200.
-	ObjectWrittenNameEqualsValue bool
-	// ContentReads, when not 0, says the parameter is described with
-	// content, and its value is read this way, as JSON, a form or text,
-	// before its check. The style fields are then all empty.
-	ContentReads Reads
-	// Spread says an object cookie is one cookie per property, each named
-	// by the property. Only the schema's own properties are read.
-	Spread bool
-	// Decode says each cookie value is percent-decoded before it is
-	// checked; without it a cookie is checked as written.
-	Decode bool
 	// Schema is nil when the spec gives none: the parameter is then only
 	// checked for being there.
 	Schema Schema
@@ -201,7 +149,7 @@ type Content struct {
 	// checked to be readable.
 	Schema Schema
 	// XML is how the body is read as XML, nil when it can't be XML.
-	XML *read.XMLBody
+	XML *splitter.XMLBody
 	// Marked are the fields the spec marks x-hotline-record.
 	Marked []Marked
 	// Label names the content in a problem, such as "the request body
@@ -210,7 +158,7 @@ type Content struct {
 }
 
 // Marked is one body field the spec marks x-hotline-record. Its value is
-// copied when it is of one of the types; read.Plain turns it into the
+// copied when it is of one of the types; RecordValue turns it into the
 // Field's value.
 type Marked struct {
 	// Path is the property names from the top: ["box", "weight"]. A

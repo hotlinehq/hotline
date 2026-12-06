@@ -1,4 +1,4 @@
-package read
+package spec
 
 import (
 	"encoding/json"
@@ -8,12 +8,12 @@ import (
 	"strings"
 )
 
-// LongestText is how many characters of a copied text a record holds.
-const LongestText = 256
+// longestText is how many characters of a copied text a record holds.
+const longestText = 256
 
-// At is the value at a path of property names in Go data, nil when there
+// ValueAt is the value at a path of property names in Go data, nil when there
 // is none.
-func At(v any, path []string) any {
+func ValueAt(v any, path []string) any {
 	for _, step := range path {
 		m, _ := v.(map[string]any)
 		v = m[step]
@@ -21,17 +21,17 @@ func At(v any, path []string) any {
 	return v
 }
 
-// Plain turns a value copied from a body into a record's value, when it is
-// of one of the types: text cut to LongestText characters, true or false,
+// RecordValue turns a value copied from a body into a record's value, when it is
+// of one of the types: text cut to longestText characters, true or false,
 // or a json.Number as an int64, or else a float64. Text from an XML or
 // form body is turned into the type its schema wants first, by the engine.
-func Plain(v any, types []string) (any, bool) {
+func RecordValue(v any, types []string) (any, bool) {
 	switch x := v.(type) {
 	case string:
 		if !slices.Contains(types, "string") {
 			return nil, false
 		}
-		return Cut(x), true
+		return cutText(x), true
 	case bool:
 		return x, slices.Contains(types, "boolean")
 	case json.Number:
@@ -76,10 +76,10 @@ func tooLongToRead(text string) bool {
 	return err != nil || exponent > largestExponent || exponent < -largestExponent
 }
 
-// Cut keeps the first LongestText characters of a text.
-func Cut(text string) string {
-	if runes := []rune(text); len(runes) > LongestText {
-		return string(runes[:LongestText])
+// cutText keeps the first longestText characters of a text.
+func cutText(text string) string {
+	if runes := []rune(text); len(runes) > longestText {
+		return string(runes[:longestText])
 	}
 	return text
 }
