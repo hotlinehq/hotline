@@ -121,7 +121,7 @@ Feature: The code still follows the decision log
       And the proxy code in checkline.go holds "l.catcher.Run("
 
     Scenario: security. The spec check has a limit on mistakes and on number length
-      Then the proxy code in internal/santhosh/check.go holds "s.ValidateUpTo(instance, mostErrors)"
+      Then the proxy code in internal/santhosh/compile.go holds "c.MaxErrors(mostErrors)"
       And the proxy code in internal/santhosh/decode.go holds "if len(text) > longestNumber || hugeExponent(text) {"
 
     Scenario: tests-in-ci. make test runs nothing under the race detector

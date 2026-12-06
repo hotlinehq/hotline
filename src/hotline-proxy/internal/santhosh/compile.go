@@ -93,6 +93,7 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.UseLoader(outside{})
 	c.AssertFormat()
+	c.MaxErrors(mostErrors)
 	// A string holding JSON, marked with contentMediaType and
 	// contentSchema, is read and checked too (Peter, 2026-10-30).
 	c.RegisterVocabulary(jsonText())
@@ -107,6 +108,12 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	c.RegisterFormat(&jsonschema.Format{Name: "int64", Validate: bits(64)})
 	return c
 }
+
+// mostErrors is how many errors one check collects before it stops, so a
+// body with a great many mistakes costs no more than that to check
+// (Peter, 2026-12-05, PR 2 Q1). A million wrong items in a 2 MiB body
+// built 675 MiB and took up to 2.6 seconds before.
+const mostErrors = 1000
 
 // ignoredFormats are the formats the JSON Schema library knows but the
 // proxy does not check. Only date-time, date, email, uuid, uri, ipv4, ipv6,

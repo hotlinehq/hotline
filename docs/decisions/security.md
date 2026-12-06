@@ -19,5 +19,5 @@ Decisions from the attack surface analysis of main on 2026-12-04, and the plan m
 
 - Confirmation: the lint workflow runs `check-goroutines.sh`, and the spec check worker runs each check through the catcher.
 - Revisit if: a caught panic is ever found to have left records or the ledger wrong. Then stop the proxy cleanly instead (Q1). Also revisit if caught panics go unnoticed because no alert watches `hotline.panics.caught` (Q8).
-- Confirmation (2026-12-05): the spec check calls the library's `ValidateUpTo` with `mostErrors`, and `decodeJSON` turns a number longer than `longestNumber` into a stand-in that is never read.
+- Confirmation (2026-12-05): the spec check's compiler sets the library's `MaxErrors(mostErrors)`, and `decodeJSON` turns a number longer than `longestNumber` into a stand-in that is never read.
 - Revisit if: Peter's fork of the JSON Schema library falls far behind upstream `santhosh-tekuri/jsonschema`, and moving to a new upstream version costs more than the cap saves (PR 2 Q1).

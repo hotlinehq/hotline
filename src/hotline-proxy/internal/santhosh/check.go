@@ -119,15 +119,15 @@ func types(s *jsonschema.Schema) []string {
 // findings about part, sorted by place. base names the value: a
 // parameter's name, or $ for a body.
 func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base string) []spec.Finding {
-	cut, err := s.ValidateUpTo(instance, mostErrors)
 	var invalid *jsonschema.ValidationError
-	if !errors.As(err, &invalid) {
+	if !errors.As(s.Validate(instance), &invalid) {
 		return nil
 	}
 	v := &checkedValue{value: instance, insideJSON: map[string]any{}}
 	r := reportedErrors{notes: notes, value: v}
 	r.collect(invalid)
 	var findings []spec.Finding
+	cut := false
 	for _, n := range r.noBranch {
 		// A choice's discriminator names no branch: the place is the
 		// property, and the expected values come from the spec.
@@ -154,6 +154,10 @@ func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base 
 		case *kind.ContentEncoding:
 			// A string that should be base64 text isn't.
 			findings = append(findings, spec.Finding{Part: part, Place: place, Rule: "base64"})
+		case *kind.ErrorLimit:
+			// The check stopped near mostErrors, so the findings are only
+			// the first ones.
+			cut = true
 		case *kind.InvalidJsonValue:
 			// The only value the library does not know is a number too
 			// long to read.
@@ -168,12 +172,6 @@ func validate(s *jsonschema.Schema, notes branchNotes, instance any, part, base 
 	}
 	return findings
 }
-
-// mostErrors is how many errors one check collects before it stops, so a
-// body with a great many mistakes costs no more than that to check
-// (Peter, 2026-12-05, PR 2 Q1). A million wrong items in a 2 MiB body
-// built 675 MiB and took up to 2.6 seconds before.
-const mostErrors = 1000
 
 // rule names the broken rule by its JSON Schema keyword.
 func rule(k jsonschema.ErrorKind) string {
