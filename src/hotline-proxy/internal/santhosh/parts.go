@@ -40,7 +40,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 	var checked any = object
 	if c.schema != nil {
 		var err error
-		checked, err = checkText(c.schema, object, asJSON)
+		checked, err = checkText(c.schema, c.hints, object, asJSON)
 		findings = append(findings, findingsOf(withoutStandIns(err, unchecked), c.notes, checked, partBody, whole)...)
 	}
 	var fields []spec.Field

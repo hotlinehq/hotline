@@ -308,14 +308,25 @@ responses: {}
 				Expect(got.Request).To(BeEmpty())
 			})
 
-			// With no type, the library accepts the number, so it stays one,
-			// and minLength, a rule for text, does not apply (Peter,
-			// 2026-12-06, Q5: no bundled spec writes a parameter this way).
-			It("keeps a value as a number when its schema names no type", func() {
-				s := parsed(Route("parameters:\n  - { name: q, in: query, schema: { minLength: 3 } }\nresponses: {}\n"))
-				Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=12"}).Request)).To(BeEmpty())
-				Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: "q=ab"}).Request)).To(Equal("query q minLength 3"))
-			})
+			// A place whose schema names no type but has a rule only text
+			// has keeps its text, so digits cannot slip past a pattern
+			// (Peter, 2026-12-06, Q5 A). With no such rule a number stays
+			// one, and a rule only numbers have applies.
+			DescribeTable("reads a place with no type by its rules",
+				func(schema, query, want string) {
+					s := parsed(Route("parameters:\n  - { name: q, in: query, schema: "+schema+" }\nresponses: {}\n") +
+						"components:\n  schemas:\n    Code: { maxLength: 3 }\n")
+					Expect(Written(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", RawQuery: query}).Request)).To(Equal(want))
+				},
+				Entry("pattern", `{ pattern: "^[a-z]{3}$" }`, "q=12345678", "query q pattern ^[a-z]{3}$"),
+				Entry("minLength", "{ minLength: 3 }", "q=12", "query q minLength 3"),
+				Entry("maxLength through a $ref", "{ $ref: '#/components/schemas/Code' }", "q=12345", "query q maxLength 3"),
+				Entry("a text format", "{ format: uuid }", "q=1234", "query q format uuid"),
+				Entry("maximum, a rule for numbers", "{ maximum: 100 }", "q=500", "query q maximum 100"),
+				Entry("both kinds of rule", "{ maxLength: 2, maximum: 1000 }", "q=500", "query q maxLength 2"),
+				Entry("a list's items", "{ type: array, items: { maxLength: 2 } }", "q=123", "query q[0] maxLength 2"),
+				Entry("a type in another branch", "{ anyOf: [ { type: integer }, { pattern: '^[a-z]+$' } ] }", "q=5", ""),
+			)
 		})
 
 		Describe("Checking the response", func() {

@@ -87,15 +87,26 @@ var _ = Describe("Checking text written as a number in a form body, with santhos
 	// Found by the proxy review, 2026-12-06.
 	DescribeTable("puts back to text only the pieces at the places found wrong",
 		func(properties, body, want string) {
-			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties: " + properties + "\nresponses: {}\n"))
+			sut.forSpec(spectest.Route("requestBody:\n  content:\n    application/x-www-form-urlencoded:\n      schema:\n        type: object\n        properties: "+properties+"\nresponses: {}\n") +
+				"components:\n  schemas:\n    Tree: { type: object, properties: { leaf: { maxLength: 2 }, kids: { type: array, items: { $ref: '#/components/schemas/Tree' } } } }\n")
 			sut.forCall(sut.FormRequest(body))
 			Expect(spectest.Written(sut.Check().Request)).To(Equal(want))
 		},
 		Entry("a name holding a zero byte is not a nested place",
 			`{ a: { type: object, properties: { b: { type: string, pattern: "^\\+" } } } }`, "a%00b=%2B5&a[b]=7", "body $.a.b pattern ^\\+"),
 		Entry("a mistake inside JSON in a string is not a piece of text outside it",
-			`{ a: { minLength: 3 }, doc: { type: string, contentMediaType: application/json, contentSchema: { properties: { a: { minimum: 5 } } } } }`,
+			`{ a: { type: [integer, string], maxLength: 1 }, doc: { type: string, contentMediaType: application/json, contentSchema: { properties: { a: { minimum: 5 } } } } }`,
 			"a=12&doc=%7B%22a%22%3A1%7D", "body $.doc.a minimum 5"),
+		Entry("a property named by a pattern, with no type, stays text",
+			`{ m: { type: object, patternProperties: { "^k": { maxLength: 2 } } } }`, "m[key]=123", "body $.m.key maxLength 2"),
+		Entry("an extra property, with no type, stays text",
+			`{ m: { type: object, additionalProperties: { maxLength: 2 } } }`, "m[x]=123", "body $.m.x maxLength 2"),
+		Entry("a first item, with no type, stays text",
+			`{ t: { type: array, prefixItems: [ { maxLength: 2 } ] } }`, "t[]=123", "body $.t[0] maxLength 2"),
+		Entry("a number where only number rules apply stays a number",
+			`{ n: { maximum: 100 } }`, "n=500", "body $.n maximum 100"),
+		Entry("a schema that names itself",
+			`{ tree: { $ref: '#/components/schemas/Tree' } }`, "tree[leaf]=123&tree[kids][0][leaf]=456", "body $.tree.kids[0].leaf maxLength 2; body $.tree.leaf maxLength 2"),
 		Entry("true where text is wanted stays text, with its own mistake",
 			`{ flag: { type: string, minLength: 5 } }`, "flag=true", "body $.flag minLength 5"),
 		Entry("items compared as a whole keep their text",

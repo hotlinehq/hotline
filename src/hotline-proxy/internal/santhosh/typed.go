@@ -32,27 +32,28 @@ import (
 // at the library's error limit. When the first check stopped at that
 // limit, the places past it are unknown, so step 2 puts every piece back
 // to its text: a long list of text that only looks like numbers still
-// passes. An error of const, enum or uniqueItems compares a whole value,
+// passes. A piece at a place whose schema names no type is read by its
+// rules (see hint). An error of const, enum or uniqueItems compares a whole value,
 // so every piece inside it goes back to its text. asIs names the
 // properties of an object instance that are left as they are, such as the
 // parts of a multipart body sent as JSON.
-func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, base string, asIs map[string]bool) ([]spec.Finding, any) {
-	instance, err := checkText(s, instance, asIs)
+func validateText(s *jsonschema.Schema, h hints, notes branchNotes, instance any, part, base string, asIs map[string]bool) ([]spec.Finding, any) {
+	instance, err := checkText(s, h, instance, asIs)
 	return findingsOf(err, notes, instance, part, base), instance
 }
 
 // checkText is validateText's checks, giving the value the last check
 // checked and its errors.
-func checkText(s *jsonschema.Schema, instance any, asIs map[string]bool) (any, error) {
+func checkText(s *jsonschema.Schema, h hints, instance any, asIs map[string]bool) (any, error) {
 	t := textPieces{asIs: asIs}
-	instance, plus := t.typed(instance, true)
+	instance, plus := t.typed(instance, true, h)
 	err := s.Validate(instance)
 	if err == nil {
 		return instance, nil
 	}
 	wrong, all := errorPlaces(err, false)
 	var changed bool
-	if instance, changed = t.asText(instance, true, wrong, all, plus); changed {
+	if instance, changed = t.asText(instance, true, h, wrong, all, plus); changed {
 		err = s.Validate(instance)
 		var putBack bool
 		now, _ := errorPlaces(err, true)
@@ -136,10 +137,13 @@ func (t textPieces) leftAsIs(top bool, key string) bool { return top && t.asIs[k
 // typed turns every piece of text written as a number, or as true or
 // false, into one, in place, and gives the value, with the places of the
 // numbers written with a plus sign and their text.
-func (t textPieces) typed(value any, top bool) (any, *places) {
+func (t textPieces) typed(value any, top bool, h hints) (any, *places) {
 	var plus *places
 	switch x := value.(type) {
 	case string:
+		if h.here() == textHint {
+			return x, nil
+		}
 		typed, ok := splitter.Typed(x)
 		if !ok {
 			return x, nil
@@ -151,7 +155,7 @@ func (t textPieces) typed(value any, top bool) (any, *places) {
 	case []any:
 		for i := range x {
 			var p *places
-			x[i], p = t.typed(x[i], false)
+			x[i], p = t.typed(x[i], false, h.item(i))
 			plus = plus.set(strconv.Itoa(i), p)
 		}
 	case map[string]any:
@@ -160,7 +164,7 @@ func (t textPieces) typed(value any, top bool) (any, *places) {
 				continue
 			}
 			var p *places
-			x[key], p = t.typed(child, false)
+			x[key], p = t.typed(child, false, h.property(key))
 			plus = plus.set(key, p)
 		}
 	}
@@ -170,13 +174,17 @@ func (t textPieces) typed(value any, top bool) (any, *places) {
 // asText puts each typed piece back to its text, in place: those at a
 // place in wrong, or every one when all is true. plus holds the text of
 // numbers written with a plus sign. changed says whether any went back.
-func (t textPieces) asText(value any, top bool, wrong *places, all bool, plus *places) (any, bool) {
+func (t textPieces) asText(value any, top bool, h hints, wrong *places, all bool, plus *places) (any, bool) {
 	if !all && wrong == nil {
 		return value, false
 	}
 	switch x := value.(type) {
 	case json.Number, bool:
 		// A piece has no places inside it, so wrong, not nil, holds it.
+		// A number where only rules for numbers apply stays one.
+		if h.here() == numberHint {
+			return value, false
+		}
 		if plus != nil && plus.text != "" {
 			return plus.text, true
 		}
@@ -189,7 +197,7 @@ func (t textPieces) asText(value any, top bool, wrong *places, all bool, plus *p
 		for i := range x {
 			step := strconv.Itoa(i)
 			var c bool
-			x[i], c = t.asText(x[i], false, wrong.at(step), all, plus.at(step))
+			x[i], c = t.asText(x[i], false, h.item(i), wrong.at(step), all, plus.at(step))
 			changed = changed || c
 		}
 		return x, changed
@@ -200,7 +208,7 @@ func (t textPieces) asText(value any, top bool, wrong *places, all bool, plus *p
 				continue
 			}
 			var c bool
-			x[key], c = t.asText(child, false, wrong.at(key), all, plus.at(key))
+			x[key], c = t.asText(child, false, h.property(key), wrong.at(key), all, plus.at(key))
 			changed = changed || c
 		}
 		return x, changed

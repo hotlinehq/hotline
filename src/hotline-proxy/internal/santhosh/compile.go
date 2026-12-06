@@ -48,6 +48,8 @@ type Engine struct {
 	next int
 	// notes are the branch notes both compilers found.
 	notes branchNotes
+	// hints builds the hints of the compiled schemas, each schema once.
+	hints *hintBuilder
 }
 
 // outside refuses every document but the shared schemas, so a $ref to
@@ -63,7 +65,8 @@ func (outside) Load(address string) (any, error) {
 // schema is a problem, even when no route uses it.
 func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	notes := branchNotes{}
-	e := &Engine{compiler: newCompiler(notes), inline: newCompiler(notes), inlined: map[string]*jsonschema.Schema{}, notes: notes}
+	e := &Engine{compiler: newCompiler(notes), inline: newCompiler(notes), inlined: map[string]*jsonschema.Schema{}, notes: notes,
+		hints: &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}}}
 	doc := make(map[string]any, len(defs))
 	for name, s := range defs {
 		doc[name] = s

@@ -25,6 +25,7 @@ const partBody = "body"
 type param struct {
 	spec.Param
 	schema *jsonschema.Schema
+	hints  hints
 	notes  branchNotes
 	// list says the schema wants a list, and object an object.
 	list   bool
@@ -35,6 +36,7 @@ type param struct {
 type content struct {
 	spec.Content
 	schema *jsonschema.Schema
+	hints  hints
 	notes  branchNotes
 }
 
@@ -74,7 +76,7 @@ func (e *Engine) params(list []spec.Param) ([]param, error) {
 	for i, p := range list {
 		s, err := e.schema(p.Schema, p.Label)
 		problems = append(problems, err)
-		out[i] = param{Param: p, schema: s, notes: e.notes, list: slices.Contains(types(s), "array"), object: slices.Contains(types(s), "object")}
+		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, list: slices.Contains(types(s), "array"), object: slices.Contains(types(s), "object")}
 		if p.Spread && out[i].object && properties(s) == nil {
 			// One cookie per property needs the property names.
 			problems = append(problems, fmt.Errorf("%w: %s", errNoProperties, p.Label))
@@ -89,7 +91,7 @@ func (e *Engine) contents(list []spec.Content) ([]content, error) {
 	for i, c := range list {
 		s, err := e.schema(c.Schema, c.Label)
 		problems = append(problems, err)
-		out[i] = content{Content: c, schema: s, notes: e.notes}
+		out[i] = content{Content: c, schema: s, hints: e.hints.hints(s), notes: e.notes}
 	}
 	return out, errors.Join(problems...)
 }
@@ -162,7 +164,7 @@ func (p param) check(values any) []spec.Finding {
 		// digits stays text.
 		return validate(p.schema, p.notes, instance, p.In, p.Name)
 	}
-	findings, _ := validateText(p.schema, p.notes, instance, p.In, p.Name, nil)
+	findings, _ := validateText(p.schema, p.hints, p.notes, instance, p.In, p.Name, nil)
 	return findings
 }
 
@@ -187,7 +189,7 @@ func (p param) checkWhole(rawQuery string) []spec.Finding {
 	if p.WholeQuery == spec.ReadsJSON {
 		findings = validate(p.schema, p.notes, instance, p.In, whole) // as for a parameter whose content is JSON
 	} else {
-		findings, _ = validateText(p.schema, p.notes, instance, p.In, whole, nil)
+		findings, _ = validateText(p.schema, p.hints, p.notes, instance, p.In, whole, nil)
 	}
 	for i := range findings {
 		if name, ok := strings.CutPrefix(findings[i].Place, whole+"."); ok {
@@ -240,7 +242,7 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 	default:
 		// XML and forms are text: the check decides which pieces are
 		// numbers, and the marked fields are copied as it checked them.
-		findings, instance = validateText(c.schema, c.notes, instance, partBody, whole, nil)
+		findings, instance = validateText(c.schema, c.hints, c.notes, instance, partBody, whole, nil)
 	}
 	// The marked fields are picked from the value santhosh needs whole
 	// anyway, so the body is read once.
