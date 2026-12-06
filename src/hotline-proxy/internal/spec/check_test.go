@@ -41,14 +41,10 @@ func (acceptRequest) Params(string, string, http.Header) []spec.Finding { return
 func (acceptRequest) Body(spec.ContentIndex, spec.Reads, []byte) ([]spec.Finding, []spec.Field) {
 	return nil, nil
 }
-func (acceptRequest) TextPart(spec.ContentIndex, string, []spec.FormPart) ([]spec.Finding, []spec.Field) {
+func (acceptRequest) FormBody(spec.ContentIndex, []spec.FormProperty) ([]spec.Finding, []spec.Field) {
 	return nil, nil
 }
-func (acceptRequest) JSONPart(spec.ContentIndex, string, []byte) ([]spec.Finding, []spec.Field) {
-	return nil, nil
-}
-func (acceptRequest) FormPartNames(spec.ContentIndex, []string) []spec.Finding { return nil }
-func (acceptResponse) Headers(http.Header) []spec.Finding                      { return nil }
+func (acceptResponse) Headers(http.Header) []spec.Finding { return nil }
 func (acceptResponse) Body(spec.ContentIndex, spec.Reads, []byte) ([]spec.Finding, []spec.Field) {
 	return nil, nil
 }
@@ -95,15 +91,8 @@ func (c toldRequest) Body(contentIndex spec.ContentIndex, reads spec.Reads, body
 	return c.t.body(int(contentIndex), reads, body)
 }
 
-func (c toldRequest) TextPart(contentIndex spec.ContentIndex, property string, parts []spec.FormPart) ([]spec.Finding, []spec.Field) {
-	return c.t.body(int(contentIndex), spec.ReadsForm, []byte(fmt.Sprintf("text %s %d", property, len(parts))))
-}
-func (c toldRequest) JSONPart(contentIndex spec.ContentIndex, property string, value []byte) ([]spec.Finding, []spec.Field) {
-	return c.t.body(int(contentIndex), spec.ReadsJSON, []byte(fmt.Sprintf("json %s %s", property, value)))
-}
-func (c toldRequest) FormPartNames(contentIndex spec.ContentIndex, came []string) []spec.Finding {
-	findings, _ := c.t.body(int(contentIndex), spec.ReadsFormParts, []byte(fmt.Sprint("names ", came)))
-	return findings
+func (c toldRequest) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field) {
+	return c.t.body(int(contentIndex), spec.ReadsFormParts, []byte(fmt.Sprint("properties ", len(properties))))
 }
 
 type toldResponse struct{ t *told }

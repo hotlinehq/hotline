@@ -32,9 +32,10 @@ import (
 // at the library's error limit. When the first check stopped at that
 // limit, the places past it are unknown, so step 2 puts every piece back
 // to its text: a long list of text that only looks like numbers still
-// passes.
-func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, base string) ([]spec.Finding, any) {
-	t := &textPieces{plus: map[string]string{}}
+// passes. asIs names the properties of an object instance that are left as
+// they are, such as the parts of a multipart body sent as JSON.
+func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, base string, asIs map[string]bool) ([]spec.Finding, any) {
+	t := &textPieces{plus: map[string]string{}, asIs: asIs}
 	instance = t.typed(instance)
 	err := s.Validate(instance)
 	if err == nil {
@@ -64,8 +65,13 @@ func validateText(s *jsonschema.Schema, notes branchNotes, instance any, part, b
 // the whole walk, so a large value costs no place of its own per piece.
 type textPieces struct {
 	plus  map[string]string
+	asIs  map[string]bool
 	place []step
 }
+
+// leftAsIs says the walk is at the top of the value, at a property left as
+// it is.
+func (t *textPieces) leftAsIs(key string) bool { return len(t.place) == 0 && t.asIs[key] }
 
 // step is one step of a place: a property's name, or a place in a list.
 type step struct {
@@ -110,6 +116,9 @@ func (t *textPieces) typed(value any) any {
 		}
 	case map[string]any:
 		for key, child := range x {
+			if t.leftAsIs(key) {
+				continue
+			}
 			t.into(step{name: key})
 			x[key] = t.typed(child)
 			t.out()
@@ -148,6 +157,9 @@ func (t *textPieces) asText(value any, wrong map[string]bool) (any, bool) {
 	case map[string]any:
 		changed := false
 		for key, child := range x {
+			if t.leftAsIs(key) {
+				continue
+			}
 			t.into(step{name: key})
 			var c bool
 			x[key], c = t.asText(child, wrong)
@@ -186,6 +198,9 @@ func (t *textPieces) asTyped(value any, now, before map[string]bool) (any, bool)
 	case map[string]any:
 		putBack := false
 		for key, child := range x {
+			if t.leftAsIs(key) {
+				continue
+			}
 			t.into(step{name: key})
 			var p bool
 			x[key], p = t.asTyped(child, now, before)

@@ -69,23 +69,14 @@ type RequestCheck interface {
 	// reads how to read it; spec has found both, and the body is not empty
 	// and small enough to check.
 	Body(contentIndex ContentIndex, reads Reads, body []byte) ([]Finding, []Field)
-	// The parts of a multipart/form-data body are checked one property at
-	// a time, as they came, and then the names that came together (Peter,
-	// 2026-11-24, M4). Their findings place a property as $.model, and a
-	// field inside one as $.session.type. A part not checked, a file or a
-	// text part too large to keep, is still named in FormPartNames.
-	//
-	// TextPart checks the text parts of one property against its schema,
-	// read as a form is: model, or timestamp_granularities[] twice, or
-	// chunking_strategy[type] nested. It copies the property's marked
-	// fields.
-	TextPart(contentIndex ContentIndex, property string, parts []FormPart) ([]Finding, []Field)
-	// JSONPart checks one part sent as JSON, the whole value of property,
-	// and copies its marked fields.
-	JSONPart(contentIndex ContentIndex, property string, value []byte) ([]Finding, []Field)
-	// FormPartNames checks the property names that came, each once: the
-	// required ones there, and no name the schema does not allow.
-	FormPartNames(contentIndex ContentIndex, came []string) []Finding
+	// FormBody checks a multipart/form-data body as one value, an object
+	// with a property for each name that came, after all its parts are
+	// read (Peter, 2026-12-06, Q6), and copies its marked fields. Its
+	// findings place a property as $.model, and a field inside one as
+	// $.session.type. A property not checked, a file or a text part too
+	// large to keep, is still there, so the rules about which names came
+	// see it, but nothing about its value is reported.
+	FormBody(contentIndex ContentIndex, properties []FormProperty) ([]Finding, []Field)
 }
 
 // ResponseCheck checks one response the spec lists, the way RequestCheck
@@ -141,6 +132,21 @@ type Param struct {
 	Schema Schema
 	// Label names the parameter in a problem, such as "query limit".
 	Label string
+}
+
+// FormProperty is one property of a multipart/form-data body, as its
+// parts came.
+type FormProperty struct {
+	Name string
+	// Text are its text parts, read as a form is: model, or
+	// timestamp_granularities[] twice, or chunking_strategy[type] nested.
+	Text []FormPart
+	// JSON is its value when it is sent as JSON: one part, or a list of
+	// its parts, each one item.
+	JSON []byte
+	// Unchecked says it came but is not checked: a file, or text too large
+	// to keep.
+	Unchecked bool
 }
 
 // Content is one type a body may be sent as.

@@ -235,28 +235,26 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		return checked
 	}
 	rules := c.body.content[contentIndex].multipart
-	var came []string
+	var properties []FormProperty
 	for _, p := range parts.Files {
-		came = append(came, propertyOf(p.Name))
+		properties = append(properties, FormProperty{Name: propertyOf(p.Name), Unchecked: true})
 	}
 	for _, group := range textByProperty(parts) {
-		came = append(came, group.property)
-		if slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }) {
+		property := FormProperty{Name: group.property}
+		switch value, isJSON := rules.jsonValue(group); {
+		case slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }):
 			checked.Skipped = cmp.Or(checked.Skipped, "body_too_large")
-			continue
+			property.Unchecked = true
+		case isJSON:
+			property.JSON = value
+		default:
+			property.Text = group.parts
 		}
-		var findings []Finding
-		var copied []Field
-		if value, ok := rules.jsonValue(group); ok {
-			findings, copied = c.request.JSONPart(contentIndex, group.property, value)
-		} else {
-			findings, copied = c.request.TextPart(contentIndex, group.property, group.parts)
-		}
-		checked.Request = append(checked.Request, findings...)
-		checked.Copied = append(checked.Copied, copied...)
+		properties = append(properties, property)
 	}
-	slices.Sort(came)
-	checked.Request = append(checked.Request, c.request.FormPartNames(contentIndex, slices.Compact(came))...)
+	findings, copied := c.request.FormBody(contentIndex, properties)
+	checked.Request = append(checked.Request, findings...)
+	checked.Copied = append(checked.Copied, copied...)
 	checked.Request = append(checked.Request, rules.fileFindings(parts.Files)...)
 	return checked
 }

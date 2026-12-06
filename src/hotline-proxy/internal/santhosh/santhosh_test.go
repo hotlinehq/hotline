@@ -209,39 +209,62 @@ var _ = Describe("Checking a body made to cost the check a lot, with santhosh", 
 	})
 })
 
-var _ = Describe("Checking multipart parts with santhosh", func() {
-	// spec calls these only for the properties a content's schema names;
-	// the engine still copes with any.
-	sut := partCheckSUT{}
+var _ = Describe("Checking a multipart body with santhosh", func() {
+	// The body is checked as one object, a property for each name that
+	// came (Peter, 2026-12-06, Q6).
+	sut := formBodySUT{}
 
 	It("lets through a property the schema does not name", func() {
 		sut.forBodySchema(spec.Schema{"type": "object"})
-		Expect(sut.JSONPart("session", `{"type":"voice"}`)).To(BeEmpty())
-		Expect(sut.TextPart("model", "model", "whisper-1")).To(BeEmpty())
+		Expect(sut.FindingsFor(sut.JSONPart("session", `{"type":"voice"}`), sut.TextPart("model", "whisper-1"))).To(BeEmpty())
 	})
 
 	It("lets through any names when the content has no schema", func() {
 		sut.forBodySchema(nil)
-		Expect(sut.UnknownPartNames("model")).To(BeEmpty())
+		Expect(sut.FindingsFor(sut.File("model"))).To(BeEmpty())
 	})
 
-	// The names are checked as an object whose values are all missing, so
-	// each typed property fails on its value; those findings are dropped.
-	// They once reached the limit of 1,000 mistakes and left a valid form
-	// recorded as cut.
 	It("finds nothing wrong with many valid part names", func() {
 		sut.forBodySchema(spec.Schema{"type": "object", "additionalProperties": map[string]any{"type": "string"}})
-		names := make([]string, 1000)
-		for i := range names {
-			names[i] = fmt.Sprintf("p%d", i)
+		var files []spec.FormProperty
+		for i := range 1000 {
+			files = append(files, sut.File(fmt.Sprintf("p%d", i)))
 		}
-		Expect(sut.UnknownPartNames(names...)).To(BeEmpty())
+		Expect(sut.FindingsFor(files...)).To(BeEmpty())
 	})
 
 	It("reports text parts nested too deep to read", func() {
 		sut.forBodySchema(spec.Schema{"type": "object"})
-		findings := sut.TextPart("filter", "filter"+strings.Repeat("[a]", 64), "x")
+		findings := sut.FindingsFor(sut.TextPartNamed("filter", "filter"+strings.Repeat("[a]", 64), "x"))
 		Expect(spectest.Written(findings)).To(Equal("body $.filter form"))
+	})
+
+	It("checks a rule across two parts", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "dependentRequired": map[string]any{"prompt": []any{"model"}}})
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("prompt", "hi")))).To(Equal("body $.model dependentRequired"))
+	})
+
+	It("checks a body whose schema is a choice", func() {
+		sut.forBodySchema(spec.Schema{"oneOf": []any{
+			map[string]any{"type": "object", "required": []any{"model"}, "properties": map[string]any{"temperature": map[string]any{"type": "number"}}},
+			map[string]any{"type": "object", "required": []any{"voice"}},
+		}})
+		Expect(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "0.2"))).To(BeEmpty())
+		Expect(spectest.Written(sut.FindingsFor(sut.TextPart("model", "m"), sut.TextPart("temperature", "warm")))).To(Equal("body $ oneOf"))
+	})
+
+	It("never reports the value of a file, but still sees its name", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "required": []any{"file"}, "additionalProperties": false,
+			"properties": map[string]any{"file": map[string]any{"type": "integer"}}})
+		Expect(sut.FindingsFor(sut.File("file"))).To(BeEmpty())
+		Expect(spectest.Written(sut.FindingsFor(sut.File("other")))).To(Equal("body $.file required; body $.other additionalProperties"))
+	})
+
+	It("keeps text in a JSON part as text", func() {
+		sut.forBodySchema(spec.Schema{"type": "object", "properties": map[string]any{
+			"session": map[string]any{"type": "object", "properties": map[string]any{"n": map[string]any{"type": "integer"}}},
+		}})
+		Expect(spectest.Written(sut.FindingsFor(sut.JSONPart("session", `{"n":"5"}`)))).To(Equal("body $.session.n type integer"))
 	})
 })
 
@@ -346,32 +369,40 @@ func allocatedBy(f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// partCheckSUT is the santhosh check of a request whose multipart body
-// has one content with a schema.
-type partCheckSUT struct{ check spec.RequestCheck }
+// formBodySUT is the santhosh check of a request whose multipart body has
+// one content with a schema.
+type formBodySUT struct{ check spec.RequestCheck }
 
 // forBodySchema is a check of a request whose body content has schema.
-func (s *partCheckSUT) forBodySchema(schema spec.Schema) {
+func (s *formBodySUT) forBodySchema(schema spec.Schema) {
 	engine, err := santhosh.NewEngine(nil)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.check, err = engine.Request(spec.RequestSpec{Body: []spec.Content{{Schema: schema}}})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
-// JSONPart is what the check finds in a JSON part for property.
-func (s *partCheckSUT) JSONPart(property, value string) []spec.Finding {
-	findings, _ := s.check.JSONPart(0, property, []byte(value))
+// FindingsFor is what the check finds in a body of these properties.
+func (s *formBodySUT) FindingsFor(properties ...spec.FormProperty) []spec.Finding {
+	findings, _ := s.check.FormBody(0, properties)
 	return findings
 }
 
-// TextPart is what the check finds in one text part named name, for
-// property.
-func (s *partCheckSUT) TextPart(property, name, value string) []spec.Finding {
-	findings, _ := s.check.TextPart(0, property, []spec.FormPart{{Name: name, Value: []byte(value)}})
-	return findings
+// TextPart is a property sent as one text part of its own name.
+func (s *formBodySUT) TextPart(property, value string) spec.FormProperty {
+	return s.TextPartNamed(property, property, value)
 }
 
-// UnknownPartNames is what the check says of parts with these names.
-func (s *partCheckSUT) UnknownPartNames(names ...string) []spec.Finding {
-	return s.check.FormPartNames(0, names)
+// TextPartNamed is a property sent as one text part named name.
+func (s *formBodySUT) TextPartNamed(property, name, value string) spec.FormProperty {
+	return spec.FormProperty{Name: property, Text: []spec.FormPart{{Name: name, Value: []byte(value)}}}
+}
+
+// JSONPart is a property sent as JSON.
+func (s *formBodySUT) JSONPart(property, value string) spec.FormProperty {
+	return spec.FormProperty{Name: property, JSON: []byte(value)}
+}
+
+// File is a property sent as a file, which is never checked.
+func (s *formBodySUT) File(property string) spec.FormProperty {
+	return spec.FormProperty{Name: property, Unchecked: true}
 }

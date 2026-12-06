@@ -162,7 +162,7 @@ func (p param) check(values any) []spec.Finding {
 		// digits stays text.
 		return validate(p.schema, p.notes, instance, p.In, p.Name)
 	}
-	findings, _ := validateText(p.schema, p.notes, instance, p.In, p.Name)
+	findings, _ := validateText(p.schema, p.notes, instance, p.In, p.Name, nil)
 	return findings
 }
 
@@ -187,7 +187,7 @@ func (p param) checkWhole(rawQuery string) []spec.Finding {
 	if p.WholeQuery == spec.ReadsJSON {
 		findings = validate(p.schema, p.notes, instance, p.In, whole) // as for a parameter whose content is JSON
 	} else {
-		findings, _ = validateText(p.schema, p.notes, instance, p.In, whole)
+		findings, _ = validateText(p.schema, p.notes, instance, p.In, whole, nil)
 	}
 	for i := range findings {
 		if name, ok := strings.CutPrefix(findings[i].Place, whole+"."); ok {
@@ -240,7 +240,7 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 	default:
 		// XML and forms are text: the check decides which pieces are
 		// numbers, and the marked fields are copied as it checked them.
-		findings, instance = validateText(c.schema, c.notes, instance, partBody, whole)
+		findings, instance = validateText(c.schema, c.notes, instance, partBody, whole, nil)
 	}
 	// The marked fields are picked from the value santhosh needs whole
 	// anyway, so the body is read once.
