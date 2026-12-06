@@ -109,6 +109,14 @@ Feature: The shop's AWS apis through the proxy
       When the app calls AmazonSQS.ReceiveMessage with the json body {"QueueUrl":"https://sqs.eu-west-1.amazonaws.com/192325781350/mail"}
       Then the response results are body $.Messages[0].Body.detail.file required
 
+    Scenario: A full-size ML-DSA-87 signature from KMS has no results
+      KMS limits a signature to 6,144 bytes. The spec holds it as base64
+      text, 4 characters for every 3 bytes, so its limit is 8,192 characters.
+      Given the shop api aws-kms-invoice-signing
+      And KMS answers with a signature of 4627 bytes
+      When the app calls TrentService.Sign with the json body {"KeyId":"alias/invoice-signing","Message":"AAAA","MessageType":"RAW","SigningAlgorithm":"ML_DSA_SHAKE_256"}
+      Then the record has no request or response results
+
     Scenario Outline: Each app reads only its own secret, setting and key
       Given the shop api <api>
       And AWS answers 200 with the json body {}

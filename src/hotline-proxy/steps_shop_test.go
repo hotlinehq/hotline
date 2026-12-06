@@ -33,6 +33,24 @@ func shopSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 		})
 		return nil
 	})
+	// An ML-DSA-87 signature is 4,627 bytes: 6,172 characters of base64,
+	// above the 6,144 bytes KMS allows for the field, as bytes.
+	sc.Step(`^KMS answers with a signature of (\d+) bytes$`, func(size int) error {
+		body, err := json.Marshal(map[string]string{
+			"KeyId":            "arn:aws:kms:eu-west-1:111122223333:key/fake",
+			"Signature":        base64.StdEncoding.EncodeToString(make([]byte, size)),
+			"SigningAlgorithm": "ML_DSA_SHAKE_256",
+		})
+		if err != nil {
+			return err
+		}
+		sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			rw.Header().Set("Content-Type", r.Header.Get("Content-Type"))
+			_, _ = rw.Write(body)
+		})
+		return nil
+	})
 	sc.Step(`^the app calls (\S+) with the json body (.*)$`, func(target, body string) error {
 		return sut.awsCall(host, target, body)
 	})

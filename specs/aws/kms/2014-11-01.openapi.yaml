@@ -3648,8 +3648,8 @@ components:
             type: string
         AttestationDocumentType:
             contentEncoding: base64
-            maxLength: 262144
-            minLength: 1
+            maxLength: 349528
+            minLength: 4
             type: string
         AwsJsonError:
             description: 'The body of every AWS JSON error reply: __type names the error.'
@@ -3691,8 +3691,8 @@ components:
             type: object
         CiphertextType:
             contentEncoding: base64
-            maxLength: 6144
-            minLength: 1
+            maxLength: 8192
+            minLength: 4
             type: string
         CloudHsmClusterIdType:
             maxLength: 24
@@ -5324,8 +5324,8 @@ components:
             type: integer
         PlaintextType:
             contentEncoding: base64
-            maxLength: 4096
-            minLength: 1
+            maxLength: 5464
+            minLength: 4
             type: string
         PolicyNameList:
             items:
@@ -5348,8 +5348,8 @@ components:
             type: string
         PublicKeyType:
             contentEncoding: base64
-            maxLength: 8192
-            minLength: 1
+            maxLength: 10924
+            minLength: 4
             type: string
         PutKeyPolicyRequest:
             properties:

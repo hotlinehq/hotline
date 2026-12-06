@@ -3351,7 +3351,7 @@ components:
             type: object
         Data:
             contentEncoding: base64
-            maxLength: 1.048576e+07
+            maxLength: 1.3981016e+07
             minLength: 0
             type: string
         DataFreshnessInSeconds:

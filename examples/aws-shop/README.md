@@ -94,6 +94,8 @@ aws secretsmanager create-secret --name shop/payment-key --secret-string "any va
 aws ssm put-parameter --name /shop/invoices/default-template --type String --value invoice-standard-v2
 key=$(aws kms create-key --key-spec ML_DSA_87 --key-usage SIGN_VERIFY --query KeyMetadata.KeyId --output text)
 aws kms create-alias --alias-name alias/invoice-signing --target-key-id ${key}
+# A shop made before 2026-12-06 has a P-256 key under this name: move the name to the new key instead.
+# aws kms update-alias --alias-name alias/invoice-signing --target-key-id ${key}
 aws logs create-log-group --log-group-name /shop/aws-shop
 
 # The bus, and a rule that puts each InvoiceReady event on the mail queue.

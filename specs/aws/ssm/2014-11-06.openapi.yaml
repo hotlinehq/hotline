@@ -16743,7 +16743,7 @@ components:
             type: object
         MaintenanceWindowLambdaPayload:
             contentEncoding: base64
-            maxLength: 4096
+            maxLength: 5464
             minLength: 0
             type: string
         MaintenanceWindowLambdaQualifier:
