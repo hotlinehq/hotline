@@ -77,6 +77,9 @@ func coerce(v any, s *jsonschema.Schema) any {
 	if s == nil {
 		return v
 	}
+	// whole keeps the keywords beside a $ref, which the loop below steps
+	// past to find the types; the text-or-number choice checks them too.
+	whole := s
 	for s.Ref != nil && s.Types == nil && s.Properties == nil && s.Items2020 == nil {
 		s = s.Ref
 	}
@@ -88,7 +91,7 @@ func coerce(v any, s *jsonschema.Schema) any {
 		// fails (Peter, 2026-12-06, PR 2 Q7). Only then is it checked
 		// twice, and each check has the library's limits.
 		if _, isNumber := value.(json.Number); isNumber && slices.Contains(types(s), "string") &&
-			s.Validate(value) != nil && s.Validate(x) == nil {
+			whole.Validate(value) != nil && whole.Validate(x) == nil {
 			return x
 		}
 		return value

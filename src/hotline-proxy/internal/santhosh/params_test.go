@@ -65,6 +65,8 @@ var _ = Describe("Checking a parameter that may be text or a number with santhos
 			[]spec.Finding{{Part: "query", Place: "n", Rule: "enum", Expected: "abc"}}),
 		Entry("a number only", spec.Schema{"type": "integer", "minimum": 5}, "3",
 			[]spec.Finding{{Part: "query", Place: "n", Rule: "minimum", Expected: "5"}}),
+		Entry("text in a text enum beside a $ref", spec.Schema{"$ref": "#/$defs/Id", "enum": []any{"123"}}, "123", []spec.Finding(nil)),
+		Entry("a number above a maximum beside a $ref, still fine as text", spec.Schema{"$ref": "#/$defs/Id", "maximum": 5}, "10", []spec.Finding(nil)),
 	)
 })
 
@@ -101,7 +103,7 @@ type paramCheckSUT struct{ check spec.RequestCheck }
 
 // forParam is a check of a request whose only parameter is p.
 func (s *paramCheckSUT) forParam(p spec.Param) {
-	e, err := santhosh.NewEngine(nil)
+	e, err := santhosh.NewEngine(map[string]spec.Schema{"Id": {"type": []any{"string", "integer"}}})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.check, err = e.Request(spec.RequestSpec{Params: []spec.Param{p}})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
