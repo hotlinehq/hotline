@@ -242,12 +242,22 @@ Feature: The CONNECT ingress, with interception
     And the app opens a tunnel to api.stripe.com:443
     Then the app sees a certificate for api.stripe.com signed by the second certificate authority
 
-  Scenario: A renewed certificate authority brings a new key
-    Given the app has opened a tunnel to api.stripe.com:443
-    When the files of the certificate authority named customer are replaced with a second certificate authority
+  Scenario Outline: A renewed certificate authority brings new keys
+    Given an interception certificate authority with an <first> key
+    And an app that trusts the interception certificate authority
+    And the app speaks TLS 1.3
+    And the app has opened a tunnel to api.stripe.com:443
+    When the files of the certificate authority named customer are replaced with a second certificate authority with an <second> key
     And the proxy checks its files
     And the app opens a tunnel to api.talon.one:443
     Then the two tunnels show certificates with different keys
+    And its key is <leaf>
+
+    Examples:
+      | first       | second      | leaf        |
+      | ECDSA P-256 | ECDSA P-256 | ECDSA P-384 |
+      | ML-DSA-87   | ML-DSA-87   | ML-DSA-87   |
+      | ML-DSA-87   | ECDSA P-256 | ECDSA P-384 |
 
   Scenario Outline: A bad certificate authority stops the proxy at start
     Given <problem>

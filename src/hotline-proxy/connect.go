@@ -389,9 +389,12 @@ func (i *interceptor) tlsConfig(host string) *tls.Config {
 // one for them costs time and memory per host for nothing (Peter,
 // 2026-12-04).
 func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	authority := i.authority.get()
 	now := i.clock.Now()
+	// The authority is read under the lock: a handshake that read it before
+	// a reload, and took the lock after one that saw the new authority,
+	// would put the old one back and make its keys again.
 	i.mu.Lock()
+	authority := i.authority.get()
 	if authority != i.signer {
 		i.use(authority)
 	}

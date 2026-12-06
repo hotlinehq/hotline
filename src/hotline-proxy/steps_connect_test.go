@@ -242,8 +242,11 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 			length:  len(signedBody),
 		})
 	})
-	sc.Step(`^the files of the certificate authority named customer are replaced with a second certificate authority$`, func() error {
+	sc.Step(`^the files of the certificate authority named customer are replaced with a second certificate authority(?: with an (ECDSA P-256|ML-DSA-87) key)?$`, func(kind string) error {
 		second := newAuthority()
+		if kind != "" {
+			second = newAuthorityOfKind(kind)
+		}
 		sut.proxy.replaceFile("ca/cert.pem", authorityCertPEM(second))
 		sut.proxy.replaceFile("ca/key.pem", authorityKeyPEM(second))
 		sut.app.tunnelRoots.AddCert(second.cert)
