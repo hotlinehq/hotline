@@ -214,8 +214,9 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Config.Store(cfg)
 	notaries := notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
 	h.Notary = notaries
-	// Probes connect as calls do, with the same resolver, dialer and
-	// certificate authorities.
+	// Probes look up and connect with the plain resolver and dialer (see
+	// probeNetwork), and check certificates with the same authorities as
+	// calls.
 	packets := o.Packets
 	if packets == nil {
 		packets = probe.Sender{}

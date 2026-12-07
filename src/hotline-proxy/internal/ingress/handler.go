@@ -33,12 +33,10 @@ import (
 	"hotline-proxy/internal/spec"
 )
 
-// Services serves the proxy port. It knows four ingresses: the forward
-// proxy, where the app puts the full vendor address in the request line;
-// the vendor URL in path, where the app puts it after the proxy's own
-// address; the Host header, where the app names only the vendor's host;
-// and CONNECT, where the app opens a tunnel to the vendor's host and the
-// proxy poses as the vendor inside it.
+// Services are what every call shares: the config in use, the clock, the
+// transports to vendors, the notary, the check line, the probes and the
+// proxy's own numbers. Handler finds a call's ingress; Services serve the
+// call once it is found.
 type Services struct {
 	// Config is the config in use. Each call takes it once as it starts, so
 	// a reload never changes a call in progress.

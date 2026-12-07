@@ -57,10 +57,10 @@ func New(meter metric.Meter) *Own {
 	return o
 }
 
-// CheckDropped counts a spec check skipped as overloaded.
 // Caught counts the panics the catcher caught.
 func (o *Own) Caught() metric.Int64Counter { return o.caught }
 
+// CheckDropped counts a spec check skipped as overloaded.
 func (o *Own) CheckDropped() { o.dropped.Add(context.Background(), 1) }
 
 // Observe sends what the proxy is now: whether the last reload failed,

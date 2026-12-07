@@ -2,8 +2,8 @@
 // the attributes the ledger hashes and the exporters send, and the spans
 // under the call. It holds no live call: each function takes plain facts,
 // gathered once the call, stream, session or message has ended, and gives
-// back a evidence.Call (Peter, 2026-12-07, Q9). Package call gathers the
-// facts and decides when a record is made; this package decides what a
+// back an evidence.Call (Peter, 2026-12-07, Q9). Package ingress gathers
+// the facts and decides when a record is made; this package decides what a
 // record says.
 package record
 

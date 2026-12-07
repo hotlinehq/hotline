@@ -33,11 +33,11 @@ var ErrAuthorityCannotSign = errors.New("vault: the authority's key cannot sign"
 
 // DefaultHourlyKeyType is the type of the proxy's own hourly keys when the
 // config names none: ML-DSA-87, since the NSA advisory of 2026-12-02 put
-// 256-bit elliptic curves such as signature.Ed25519 in doubt (Peter, 2026-12-04).
+// 256-bit elliptic curves such as Ed25519 in doubt (Peter, 2026-12-04).
 const DefaultHourlyKeyType = signature.MLDSA87
 
 // HourlyKeyTypes are the types the proxy's own hourly keys can be: the
-// default first, then signature.Ed25519 or a lower ML-DSA level by choice (Peter,
+// default first, then Ed25519 or a lower ML-DSA level by choice (Peter,
 // 2026-11-26).
 func HourlyKeyTypes() []string {
 	return []string{DefaultHourlyKeyType, signature.MLDSA65, signature.MLDSA44, signature.Ed25519}

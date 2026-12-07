@@ -72,7 +72,7 @@ func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body i
 	return s
 }
 
-// Pass reads the bytes of the response as they Pass on to the app.
+// Pass reads the bytes of the response as they pass on to the app.
 func (s *responseStream) Pass(p []byte) {
 	if len(p) > 0 {
 		s.read.Pass(p, s.c.h.Clock.Now())

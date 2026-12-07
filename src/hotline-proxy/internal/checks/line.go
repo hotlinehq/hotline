@@ -167,7 +167,7 @@ func (l *Line) expect() {
 }
 
 // Stop lets the workers end once no check waits or is still to come. When
-// the time to Stop ran out, now drops the checks still waiting, so their
+// the time to stop ran out, now drops the checks still waiting, so their
 // calls send their records at once, and says how many.
 func (l *Line) Stop(now bool) int {
 	l.mu.Lock()

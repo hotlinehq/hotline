@@ -188,8 +188,8 @@ func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, versi
 // closes at once.
 //
 // The chain and the batch come from the config the call started with, not
-// the one in use now, so every Record in a batch is of the config the
-// batch names. A Record of another config closes the open batch first
+// the one in use now, so every record in a batch is of the config the
+// batch names. A record of another config closes the open batch first
 // (Peter, 2026-11-16).
 //
 // It gives back the Record's hash, so a later Record can point to it, as

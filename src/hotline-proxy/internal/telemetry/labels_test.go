@@ -64,7 +64,7 @@ type keptSUT struct{ kept *telemetry.KeptLabels }
 // forEmptyStore is a store that keeps no set yet.
 func (s *keptSUT) forEmptyStore() { s.kept = &telemetry.KeptLabels{} }
 
-// SetOf is the set the store gives for these telemetry.
+// SetOf is the set the store gives for these labels.
 func (s *keptSUT) SetOf(kvs ...attribute.KeyValue) attribute.Set { return s.kept.Set(kvs...) }
 
 // SetOfLabels is the set the store gives for n labels named a, b, c and
