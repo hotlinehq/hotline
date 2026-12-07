@@ -26,8 +26,8 @@ import (
 
 	"github.com/cucumber/godog"
 
-	proxy "hotline-proxy"
 	"hotline-proxy/internal/vault"
+	"hotline-proxy/internal/verify"
 )
 
 // verified is what one run of hotline-proxy verify gave.
@@ -146,7 +146,7 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^that batch cannot be proven from the file's copy$`, func() error {
-		result := sut.verify(proxy.VerifyOptions{Folder: sut.fileExport.folder(0)})
+		result := sut.verify(verify.Options{Folder: sut.fileExport.folder(0)})
 		if result.code != 1 || !strings.Contains(result.out, "is missing") {
 			return failf("verify gave %d: %s", result.code, result.out)
 		}
@@ -248,9 +248,9 @@ func (sut *ledgerSUT) fileLedger() ([]map[string]any, []map[string]any, error) {
 }
 
 // verify runs hotline-proxy verify.
-func (sut *ledgerSUT) verify(o proxy.VerifyOptions) verified {
+func (sut *ledgerSUT) verify(o verify.Options) verified {
 	var out bytes.Buffer
-	code := proxy.Verify(&out, o)
+	code := verify.Run(&out, o)
 	return verified{out: out.String(), code: code}
 }
 
@@ -917,8 +917,8 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 // verifyOptions reads a verify command line from a step: the folder, or
 // a description of bad input, then the flags. A --span stands for the span
 // id of the call the scenario made, which is new on every run.
-func (sut *ledgerSUT) verifyOptions(command string) (proxy.VerifyOptions, error) {
-	var o proxy.VerifyOptions
+func (sut *ledgerSUT) verifyOptions(command string) (verify.Options, error) {
+	var o verify.Options
 	rest := command
 	for _, bad := range []string{"a folder that does not exist", "a file that is not JSON lines", "a batch record of format v9",
 		"a line with no time", "a compressed file that is not gzip", "a cut-off compressed file", "a rotated file that is a folder"} {

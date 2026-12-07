@@ -1,4 +1,8 @@
-package proxy
+// Package verify is the command hotline-proxy verify: it checks the
+// records a file exporter wrote, with nothing but the folder. It needs no
+// config, key or network, and it imports nothing of the running proxy, so
+// it cannot come to depend on one (Peter, 2026-12-07).
+package verify
 
 import (
 	"bytes"
@@ -41,8 +45,8 @@ const (
 // are counted (Peter, 2026-12-02, Q6).
 const listedPerCode = 100
 
-// VerifyOptions say what hotline-proxy verify checks and how it prints.
-type VerifyOptions struct {
+// Options say what hotline-proxy verify checks and how it prints.
+type Options struct {
 	// Folder is a file exporter's folder.
 	Folder string
 	// Integration, when set, checks that integration's records alone.
@@ -68,12 +72,12 @@ type VerifyOptions struct {
 	PublicRootAuthorities bool
 }
 
-// Verify checks the records a file exporter wrote, with nothing but the
+// Run checks the records a file exporter wrote, with nothing but the
 // lines (docs/proxy-ledger.md): each record's hash and its trace's, each
 // batch's root and signature, and each run's chain. It prints what it
 // found and gives the exit code: 0 when everything checks out, 1 for a
 // problem, 2 when it could not read its input.
-func Verify(out io.Writer, o VerifyOptions) int {
+func Run(out io.Writer, o Options) int {
 	v := &verifier{o: o, listed: map[string]int{}, notListed: map[string]int{}, batchCertificates: map[string][]string{}}
 	// A stop is input verify cannot open, a fact it does not know, or
 	// nothing to check: verify reports it with exit code 2.
@@ -108,7 +112,7 @@ func Verify(out io.Writer, o VerifyOptions) int {
 }
 
 type verifier struct {
-	o VerifyOptions
+	o Options
 	// roots are the root authorities trusted: the computer's own and those
 	// the person gave.
 	roots   *x509.CertPool
@@ -731,7 +735,7 @@ func (v *verifier) checkKeptBody(r *lineRecord, body savedBody, at finding) {
 	}
 	hashSide, hashAttribute := side, body.hashAttribute
 	if _, own := r.attrs["hotline.content."+side+".body.hash"]; own {
-		hashSide, hashAttribute = side+copySide, "hotline.content."+side+".body.hash"
+		hashSide, hashAttribute = side+ledger.CopySide, "hotline.content."+side+".body.hash"
 	} else if cut, _ := r.attrs["hotline.content."+side+".body.truncated"].(bool); cut {
 		v.cut++
 		note := at
@@ -916,7 +920,7 @@ func keptFingerprint(kept any) (string, bool) {
 	}
 	text, _ := list[0].(string)
 	der, err := base64.StdEncoding.DecodeString(text)
-	return fingerprintOf(der), err == nil
+	return ledger.Fingerprint(der), err == nil
 }
 
 // checkCertificate checks the batch record's certificate: that it can be

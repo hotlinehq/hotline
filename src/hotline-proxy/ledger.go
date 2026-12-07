@@ -6,10 +6,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -124,7 +122,7 @@ func chainOf(certificates []*x509.Certificate) *certificateChain {
 	}
 	leaf := certificates[0]
 	return &certificateChain{
-		fingerprint: fingerprintOf(chain[0]), chain: chain,
+		fingerprint: ledger.Fingerprint(chain[0]), chain: chain,
 		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
 	}
 }
@@ -167,13 +165,6 @@ func (v *certificateChain) attrs() []attribute.KeyValue {
 		semconv.TLSServerNotAfter(v.notAfter),
 		semconv.TLSServerCertificateChain(chain...),
 	}
-}
-
-// fingerprintOf is a certificate's fingerprint: the SHA-256 of its bytes,
-// hexadecimal in capitals.
-func fingerprintOf(der []byte) string {
-	sum := sha256.Sum256(der)
-	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
 
 func newBook(clock Clock, exporters *export.Exporters, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *book {

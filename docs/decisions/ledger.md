@@ -196,6 +196,10 @@ The nightly fuzz found that a changed `tls.server.not_after` or `observed_time` 
 
 67. A call record no longer holds `tls.server.not_after`: it was a leftover copy of the expiry the vendor certificate record keeps, which the call points to (Peter, 2026-12-07).
 
+## Verify in its own package (Peter, 2026-12-07)
+
+68. `hotline-proxy verify` lives in `internal/verify` (`verify.Run`, `verify.Options`), not in the proxy's root package, so its imports prove decision 10: it reaches the ledger, the vault and the file exporter's line reader, and nothing of the running proxy. The two things it shared with the root package moved to `internal/ledger`, beside the hashes they belong to: `ledger.CopySide`, the side name of a body copy's hash, which the proxy writes and verify checks, and `ledger.Fingerprint`, a certificate's fingerprint. Its nightly mutation run tests it with the whole module's tests, as the scenarios that catch its planted bugs live in the root package. Picked over keeping it in the root package, where nothing but habit kept it apart (from the package map review, Q1). Revisit if verify comes to need something only the running proxy has; that would break decision 10 first.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

@@ -13,7 +13,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	proxy "hotline-proxy"
+	"hotline-proxy/internal/verify"
 )
 
 // probeIDs are the integrations a probe scenario may use.
@@ -659,7 +659,7 @@ func probeSteps(sc *godog.ScenarioContext, sut *probeSUT) {
 	})
 	sc.Step(`^hotline-proxy verify finds every record and batch of the file sound$`, func() error {
 		sut.proxy.settle()
-		result := sut.ledger.verify(proxy.VerifyOptions{Folder: sut.fileExport.folder(0)})
+		result := sut.ledger.verify(verify.Options{Folder: sut.fileExport.folder(0)})
 		if result.code != 0 {
 			return failf("verify gave %d: %s", result.code, result.out)
 		}

@@ -280,14 +280,10 @@ func (c *call) keptRequest() savedCopy {
 // bytes that passed, salted as the body's own hash is, so verify can check
 // the copy.
 func (c *call) copyHash(data []byte) string {
-	h := c.h.bodyHash("request"+copySide, c.trace)
+	h := c.h.bodyHash("request"+ledger.CopySide, c.trace)
 	_, _ = h.Write(data)
 	return h.Sum()
 }
-
-// copySide names the hash of a body's copy apart from the body's own, so
-// one never passes for the other: the side "request copy".
-const copySide = " copy"
 
 // hiddenAddress is the address as sent, with the path and query that
 // spec.Hide left, so its secrets are REDACTED.

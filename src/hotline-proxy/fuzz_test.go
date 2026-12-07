@@ -22,8 +22,8 @@ import (
 	"time"
 	"unicode"
 
-	proxy "hotline-proxy"
 	"hotline-proxy/internal/fuzzlog"
+	"hotline-proxy/internal/verify"
 )
 
 // TestMain keeps each fuzz worker's output in a file, so a crash says why
@@ -422,7 +422,7 @@ func FuzzVerify(f *testing.F) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			proxy.Verify(io.Discard, proxy.VerifyOptions{Folder: dir})
+			verify.Run(io.Discard, verify.Options{Folder: dir})
 		}()
 		select {
 		case <-done:
@@ -515,7 +515,7 @@ func FuzzVerifyChange(f *testing.F) {
 			t.Fatal("cannot write the folder to verify")
 		}
 		var out bytes.Buffer
-		code := proxy.Verify(&out, proxy.VerifyOptions{Folder: folder, JSON: true})
+		code := verify.Run(&out, verify.Options{Folder: folder, JSON: true})
 		var report struct {
 			Problems []struct {
 				Code    string `json:"code"`
