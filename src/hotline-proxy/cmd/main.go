@@ -23,8 +23,6 @@ import (
 	"time"
 
 	proxy "hotline-proxy"
-	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/overlay"
 	"hotline-proxy/internal/verify"
 )
@@ -103,8 +101,7 @@ func parse(flags *flag.FlagSet, args []string, stderr io.Writer) (int, bool) {
 func newLogger(f format, stderr io.Writer, level slog.Leveler) *slog.Logger {
 	handler := slog.Handler(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: level}))
 	if f == "console" {
-		plain := export.Console{Out: stderr, Terminal: terminal(asFile(stderr)), LookupEnv: os.LookupEnv}
-		handler = export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, handler)
+		handler = proxy.ConsoleLogger(stderr, terminal(asFile(stderr)), os.LookupEnv, handler)
 	}
 	return slog.New(handler)
 }

@@ -423,3 +423,15 @@ func (p *Proxy) certificates() map[string]time.Time {
 	}
 	return at
 }
+
+// ConsoleLogger is the program's own log on the console: plain lines to
+// out in place of next, which still decides the levels written, coloured
+// when out is a terminal and NO_COLOR is not set, as the console exporter
+// prints. terminal gives the terminal's width, and false when out is not
+// one. It
+// is here so the program does not import the exporters and the config
+// only to format its log (Peter, 2026-12-07, package review).
+func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(string) (string, bool), next slog.Handler) slog.Handler {
+	plain := export.Console{Out: out, Terminal: terminal, LookupEnv: lookupEnv}
+	return export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, next)
+}
