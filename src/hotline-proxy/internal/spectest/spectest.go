@@ -675,6 +675,33 @@ responses: {}
 						[]spec.Field{{Name: "pay.last4", Value: "1234"}}))
 				})
 
+				DescribeTable("copies a field only by a choice the body matched",
+					func(schema, body string, want []spec.Field) {
+						s := parsed(Route("requestBody:\n  content:\n    application/json:\n      schema: "+schema+"\nresponses: {}\n") + `components:
+  schemas:
+    Base: { type: object, properties: { number: { type: string, x-hotline-record: shop.number } } }
+    Pay: { type: object, properties: { last4: { type: string, x-hotline-record: pay.last4 } } }
+`)
+						header, b := JSONBody(body)
+						Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: b}).Copied).To(Equal(want))
+					},
+					Entry("a shared base, through the second branch that names it",
+						"{ oneOf: [ { allOf: [ { $ref: '#/components/schemas/Base' }, { properties: { kind: { const: a } } } ] }, { allOf: [ { $ref: '#/components/schemas/Base' }, { properties: { kind: { const: b } } } ] } ] }",
+						`{"kind":"b","number":"2"}`, []spec.Field{{Name: "shop.number", Value: "2"}}),
+					Entry("a property both branches name the same way, through the second",
+						"{ anyOf: [ { required: [kind], properties: { kind: { const: a }, pay: { $ref: '#/components/schemas/Pay' } } }, { required: [kind], properties: { kind: { const: b }, pay: { $ref: '#/components/schemas/Pay' } } } ] }",
+						`{"kind":"b","pay":{"last4":"9"}}`, []spec.Field{{Name: "pay.last4", Value: "9"}}),
+					Entry("not a dependent schema's field when its property is missing",
+						"{ type: object, dependentSchemas: { card: { properties: { number: { type: string, x-hotline-record: shop.card_number } } } } }",
+						`{"number":"secret"}`, nil),
+					Entry("a dependent schema's field when its property is there",
+						"{ type: object, dependentSchemas: { card: { properties: { number: { type: string, x-hotline-record: shop.card_number } } } } }",
+						`{"card":true,"number":"7"}`, []spec.Field{{Name: "shop.card_number", Value: "7"}}),
+					Entry("not a oneOf branch's field when another branch passes too",
+						"{ oneOf: [ { properties: { number: { type: string, x-hotline-record: shop.invoice_number } } }, { properties: { number: { type: string } } } ] }",
+						`{"number":"4111"}`, nil),
+				)
+
 				It("shows an uploaded file's name only when the form matched the choice that shows it", func() {
 					s := parsed(Route(`requestBody:
   content:

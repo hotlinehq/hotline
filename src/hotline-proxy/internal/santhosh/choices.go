@@ -1,6 +1,9 @@
 package santhosh
 
 import (
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -14,12 +17,19 @@ import (
 // mark sits in is checked on its own, once per call.
 
 // choice is one thing a mark inside a choice needs: the value at path
-// passes schema, or, for an else, fails it.
+// passes schema, or, for an else or another branch of a oneOf, fails it;
+// or, for dependentSchemas, is an object that holds the property key.
 type choice struct {
 	path   []string
 	schema *jsonschema.Schema
 	pass   bool
+	key    string
 }
+
+// mostWaysToMark is how many ways one schema at one place keeps, as a
+// shared schema can be reached through every branch that names it. Past
+// it, a mark reached only that way is not used, so its value stays out.
+const mostWaysToMark = 16
 
 // ways are the ways to reach a mark: in each, every choice must hold. A
 // way with no choices means the mark applies always; no way at all means
@@ -60,47 +70,78 @@ func waysTo(root *jsonschema.Schema, path []string, at string) ways {
 	return found
 }
 
-// sameMarkSchemas are the schemas that apply at the place of from, at path,
-// each once. A schema reached with no new choice, through $ref or allOf,
-// is followed before one behind a choice, so it is met with the fewest
-// choices.
+// sameMarkSchemas are the schemas that apply at the place of from, at
+// path, each with every distinct list of choices that reaches it, up to
+// mostWaysToMark. A schema reached with no new choice, through $ref or
+// allOf, is followed before one behind a choice, and once a schema is
+// reached with no choice at all, other ways to it add nothing.
 func sameMarkSchemas(from []toMark, path []string) []toMark {
 	var out []toMark
-	seen := map[*jsonschema.Schema]bool{}
+	seen := map[*jsonschema.Schema][]string{}
 	queue := from
 	for len(queue) > 0 {
 		r := queue[0]
 		queue = queue[1:]
-		if seen[r.schema] {
+		ways, needs := seen[r.schema], signature(r.needs)
+		if slices.Contains(ways, "") || slices.Contains(ways, needs) || len(ways) >= mostWaysToMark {
 			continue
 		}
-		seen[r.schema] = true
+		seen[r.schema] = append(ways, needs)
 		out = append(out, r)
 		var always []toMark
 		for _, s := range alwaysSchemas(r.schema) {
 			always = append(always, toMark{schema: s, needs: r.needs})
 		}
 		queue = append(always, queue...)
-		behind := func(s, when *jsonschema.Schema, pass bool) {
-			if s != nil && when != nil {
-				queue = append(queue, toMark{schema: s, needs: withChoice(r.needs, choice{path: path, schema: when, pass: pass})})
+		behind := func(s *jsonschema.Schema, when ...choice) {
+			if s != nil {
+				queue = append(queue, toMark{schema: s, needs: withChoices(r.needs, when)})
 			}
 		}
-		for _, s := range append(append([]*jsonschema.Schema{}, r.schema.OneOf...), r.schema.AnyOf...) {
-			behind(s, s, true)
+		for i, s := range r.schema.OneOf {
+			// One branch of a oneOf is met when it passes and no other does.
+			when := []choice{{path: path, schema: s, pass: true}}
+			for j, other := range r.schema.OneOf {
+				if j != i {
+					when = append(when, choice{path: path, schema: other, pass: false})
+				}
+			}
+			behind(s, when...)
 		}
-		behind(r.schema.Then, r.schema.If, true)
-		behind(r.schema.Else, r.schema.If, false)
-		for _, s := range r.schema.DependentSchemas {
-			behind(s, s, true)
+		for _, s := range r.schema.AnyOf {
+			behind(s, choice{path: path, schema: s, pass: true})
+		}
+		if r.schema.If != nil {
+			behind(r.schema.Then, choice{path: path, schema: r.schema.If, pass: true})
+			behind(r.schema.Else, choice{path: path, schema: r.schema.If, pass: false})
+		}
+		for _, name := range slices.Sorted(maps.Keys(r.schema.DependentSchemas)) {
+			s := r.schema.DependentSchemas[name]
+			behind(s, choice{path: path, key: name}, choice{path: path, schema: s, pass: true})
 		}
 	}
 	return out
 }
 
-// withChoice is needs with one more choice, leaving needs as it was.
-func withChoice(needs []choice, c choice) []choice {
-	return append(append(make([]choice, 0, len(needs)+1), needs...), c)
+// withChoices is needs with the choices it does not hold yet, leaving
+// needs as it was.
+func withChoices(needs, more []choice) []choice {
+	out := slices.Clone(needs)
+	for _, c := range more {
+		if !slices.ContainsFunc(out, func(had choice) bool { return keyOf(had) == keyOf(c) }) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// signature tells lists of choices apart; empty for none.
+func signature(needs []choice) string {
+	var b strings.Builder
+	for _, c := range needs {
+		fmt.Fprintf(&b, "%p %q %t %q;", c.schema, c.path, c.pass, c.key)
+	}
+	return b.String()
 }
 
 // choiceCheck checks the choices of one call's value, each once.
@@ -117,6 +158,11 @@ type choiceKey struct {
 	schema *jsonschema.Schema
 	path   string
 	pass   bool
+	key    string
+}
+
+func keyOf(ch choice) choiceKey {
+	return choiceKey{schema: ch.schema, path: strings.Join(ch.path, "\x00"), pass: ch.pass, key: ch.key}
 }
 
 // any says whether one of the ways holds for the value.
@@ -139,7 +185,7 @@ func (c *choiceCheck) all(way []choice) bool {
 }
 
 func (c *choiceCheck) holds(ch choice) bool {
-	key := choiceKey{schema: ch.schema, path: strings.Join(ch.path, "\x00"), pass: ch.pass}
+	key := keyOf(ch)
 	if held, done := c.held[key]; done {
 		return held
 	}
@@ -147,7 +193,12 @@ func (c *choiceCheck) holds(ch choice) bool {
 		c.held = map[choiceKey]bool{}
 	}
 	held := false
-	if value, there := valueAt(c.value, ch.path); there {
+	value, there := valueAt(c.value, ch.path)
+	switch {
+	case !there:
+	case ch.key != "":
+		_, held = valueAt(value, []string{ch.key})
+	default:
 		err := ch.schema.Validate(value)
 		if len(ch.path) == 0 {
 			err = withoutStandIns(err, c.standIns)
