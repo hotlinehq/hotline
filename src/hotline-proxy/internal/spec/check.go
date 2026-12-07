@@ -163,14 +163,13 @@ type content struct {
 	multipart *partRules
 }
 
-// onlyInChoice says the field is copied only by marks inside choices.
-func (ct content) onlyInChoice(f Field) bool {
-	for _, marked := range ct.fields {
-		if marked.name == f.Name && !marked.inChoice {
-			return false
-		}
-	}
-	return true
+// markedInChoice says a mark inside a choice copies to the field's name.
+// A copied value does not say which mark it came by, so a name a mark
+// outside choices shares is counted too.
+func (ct content) markedInChoice(f Field) bool {
+	return slices.ContainsFunc(ct.fields, func(marked field) bool {
+		return marked.name == f.Name && marked.inChoice
+	})
 }
 
 type response struct {
@@ -275,8 +274,9 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 	if unread {
 		// Text too large to keep is checked as empty text, which may match
 		// a choice the real text would not: no mark inside a choice
-		// counts, so nothing a choice alone marks is copied or shown.
-		copied = slices.DeleteFunc(copied, ct.onlyInChoice)
+		// counts, so no name a choice marks is copied, and no file name is
+		// shown.
+		copied = slices.DeleteFunc(copied, ct.markedInChoice)
 		shown = nil
 	}
 	checked.Request = append(checked.Request, findings...)

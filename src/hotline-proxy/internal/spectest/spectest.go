@@ -573,6 +573,12 @@ responses: {}
 					Expect(copied).To(BeEmpty())
 					Expect(fileName).To(Equal("REDACTED"))
 				})
+
+				It("copies nothing a choice marks when text was too large, though a mark outside the choice has the same name", func() {
+					sut.forBody("multipart/form-data", "{ type: object, properties: { other: { type: string, x-hotline-record: shop.note } }, anyOf: [ { properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note } } } ] }", "")
+					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")})
+					Expect(copied).To(BeEmpty())
+				})
 			})
 
 			It("refuses a field two branches copy under different names, naming both", func() {
