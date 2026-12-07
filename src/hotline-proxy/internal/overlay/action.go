@@ -35,9 +35,7 @@ func (a action) applyTo(root *yaml.Node) (bool, error) {
 		if len(sources) != 1 {
 			return true, fmt.Errorf("copy %s matches %s: %w", a.Copy, spots(len(sources)), errChange)
 		}
-		// The copy is taken before any target changes, so a target inside
-		// the source does not copy its own change.
-		return true, mergeInto(targets, clone(sources[0]))
+		return true, mergeInto(targets, sources[0])
 	}
 }
 
@@ -111,8 +109,10 @@ func without(holder, t *yaml.Node) []*yaml.Node {
 // one kind, as the format says. At the top an object or a plain value is
 // added to the end of a list as one item; deeper, kinds must match.
 func mergeInto(targets []*yaml.Node, value *yaml.Node) error {
-	// The value may hold aliases to anchors of the overlay file, which the
-	// spec does not have; its copy holds the values instead.
+	// The value is copied before any target changes, so a copy whose
+	// source holds a target does not copy its own change. The copy also
+	// holds values in place of aliases, whose anchors may be in the overlay
+	// file and not in the spec.
 	value = clone(value)
 	for _, t := range targets[1:] {
 		if t.Kind != targets[0].Kind {
