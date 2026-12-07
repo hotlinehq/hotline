@@ -333,7 +333,7 @@ func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		// says nothing about the vendor.
 		return probeEnd{}
 	}
-	f := found.recordAndTrace(t, cfg, start, p.clock.Now(), job.causeSpan)
+	f := found.recordAndTrace(t, start, p.clock.Now(), job.causeSpan)
 	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), cfg, evidence.ProbeChain, f, nil)
 	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
@@ -648,7 +648,7 @@ func verdictSentence(verdict, endpoint, where string) string {
 // recordAndTrace is the probe's record and trace: a root span "probe", linked
 // to the failed call that made the probe due, and under it one span for
 // each question asked.
-func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) evidence.Call {
+func (f probeFound) recordAndTrace(t target, start, end time.Time, cause trace.SpanContext) evidence.Call {
 	port, _ := strconv.Atoi(t.Port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: newTraceID(), SpanID: newSpanID(), TraceFlags: trace.FlagsSampled,
