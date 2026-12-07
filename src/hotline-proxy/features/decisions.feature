@@ -41,6 +41,11 @@ Feature: The code still follows the decision log
     Scenario: probe. Probes run on 2 workers
       Then the proxy code in internal/probe/probe.go matches "probeWorkers = 2"
 
+    Scenario: packages. A record is built from plain facts, in one place
+      Then the text "record.Call(" is in proxy code only in internal/call/record.go
+      And the proxy code in internal/record/call.go does not import "sync"
+      And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/clock"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/listen/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/listen/interceptor.go does not import "os"

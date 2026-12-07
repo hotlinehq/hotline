@@ -6,14 +6,12 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/checks"
-	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/traffic"
 )
 
@@ -38,17 +36,10 @@ type messageReader struct {
 
 	mu sync.Mutex
 	// shut is the session's first close message, nil while none came.
-	shut *closeMessage
+	shut *record.Close
 	// unreadFrom is the index of the first message that could not be read,
 	// 0 when every one was.
 	unreadFrom int64
-}
-
-// closeMessage is a close message: who sent it, its code and its reason.
-type closeMessage struct {
-	fromApp bool
-	code    int
-	reason  string
 }
 
 func newMessageReader(c *call, session trace.SpanID, messages *spec.Messages, checked bool, app, vendor *traffic.Inflater) *messageReader {
@@ -97,69 +88,31 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
 func (r *messageReader) record(w *sessionSide, seen seenMessage, m *traffic.Message, named spec.Message, check *checks.Check, skipped string) notary.Finished {
-	var found spec.Checked
-	ran := true
+	message := record.Message{
+		Session: r.session, Index: seen.index, FromApp: w.fromApp, Named: named,
+		Start: seen.start, End: seen.end, Ran: true,
+	}
+	if m != nil {
+		message.Read, message.Size, message.Unpacked, message.Packed = true, m.Size, m.Unpacked, m.Packed
+	}
 	switch {
 	case check != nil:
-		check.Wait()
-		found = check.Found()
+		facts := waitCheck(check)
+		message.Found, message.Check = facts.Found, &facts
 	case !r.checked:
 		// A part left out of checks leaves no result and no reason (Q27).
-		ran = false
+		message.Ran = false
 	case skipped != "":
-		found.Skipped = skipped
+		message.Found.Skipped = skipped
 	case named.Skipped != "":
-		found.Skipped = named.Skipped
+		message.Found.Skipped = named.Skipped
 	case named.Name != spec.Unknown:
-		found.Skipped = "body_too_large"
+		message.Found.Skipped = "body_too_large"
 	default:
-		ran = false
+		message.Ran = false
 	}
-	c := r.c
-	id := tracectx.NewSpanID()
-	direction := "from_vendor"
-	if w.fromApp {
-		direction = "from_app"
-	}
-	attrs := make([]attribute.KeyValue, 0, 16)
-	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(c.id)),
-		attribute.String("hotline.ingress", c.ingress),
-		attribute.Int64("hotline.websocket.message.index", seen.index),
-		attribute.String("hotline.websocket.message.direction", direction),
-		attribute.String("hotline.websocket.message.name", named.Name),
-	)
-	if m != nil {
-		attrs = append(attrs, attribute.Int64("hotline.websocket.message.size", m.Size))
-		if m.Packed {
-			attrs = append(attrs, attribute.Int64("hotline.websocket.message.unpacked_size", m.Unpacked))
-		}
-	}
-	// The operation, role and correlation id go on the span too, so a trace
-	// store can group a request with its replies from the traces alone
-	// (Peter, 2026-11-21, Q4, Q6 and Q9).
-	var paired []attribute.KeyValue
-	if named.Operation != "" {
-		paired = append(paired,
-			attribute.String("hotline.websocket.operation", named.Operation),
-			attribute.String("hotline.websocket.message.role", named.Role))
-	}
-	if named.ConversationID != "" {
-		paired = append(paired, attribute.String("messaging.message.conversation_id", named.ConversationID))
-	}
-	attrs = append(attrs, paired...)
-	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
-	spans := []evidence.Span{{
-		ID: id, Parent: r.session, Name: "websocket message", Kind: trace.SpanKindInternal,
-		Start: seen.start, End: seen.end, Attrs: paired,
-	}}
-	if check != nil {
-		spans = append(spans, c.checkSpans("message spec check", id, check, append(found.Request, found.Response...), found.Skipped)...)
-	}
-	return notary.Finished{
-		Event: evidence.MessageEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
-		At: seen.start, Attrs: attrs, Spans: spans,
-	}
+	who := r.c.who()
+	return record.SessionMessage(&who, &message)
 }
 
 // closed keeps the session's first close message: its code and reason,
@@ -170,54 +123,26 @@ func (r *messageReader) closed(fromApp bool, payload []byte) {
 	if r.shut != nil {
 		return
 	}
-	r.shut = &closeMessage{fromApp: fromApp}
+	r.shut = &record.Close{FromApp: fromApp}
 	if len(payload) >= 2 {
-		r.shut.code = int(binary.BigEndian.Uint16(payload))
-		r.shut.reason = string(payload[2:])
+		r.shut.Code = int(binary.BigEndian.Uint16(payload))
+		r.shut.Reason = string(payload[2:])
 	}
 }
 
-// sessionAttrs is what the session record and span say about the
-// messages, once both sides are read, which it waits for: how the session ended (Q7), the
-// pings and pongs each way (Q24), and from which message on the messages
-// could not be read (Q26).
-func (r *messageReader) sessionAttrs() []attribute.KeyValue {
+// read is what reading the messages found, once both sides are read,
+// which it waits for.
+func (r *messageReader) read() record.Read {
 	<-r.app.done
 	<-r.vendor.done
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var attrs []attribute.KeyValue
-	if s := r.shut; s != nil {
-		attrs = append(attrs, attribute.String("hotline.websocket.close.from", side(s.fromApp)))
-		if s.code != 0 {
-			attrs = append(attrs, attribute.Int("hotline.websocket.close.code", s.code))
-		}
-		if s.reason != "" {
-			attrs = append(attrs, attribute.String("hotline.websocket.close.reason", s.reason))
-		}
-	} else {
-		attrs = append(attrs,
-			attribute.String("hotline.websocket.close.from", "none"),
-			attribute.String("hotline.websocket.closed_first", side(!r.vendorFirst.Load())))
+	read := record.Read{
+		VendorFirst: r.vendorFirst.Load(), UnreadFrom: r.unreadFrom,
+		AppPings: r.app.pings, AppPongs: r.app.pongs, VendorPings: r.vendor.pings, VendorPongs: r.vendor.pongs,
 	}
-	attrs = append(attrs,
-		attribute.Int64("hotline.websocket.from_app.pings", r.app.pings),
-		attribute.Int64("hotline.websocket.from_app.pongs", r.app.pongs),
-		attribute.Int64("hotline.websocket.from_vendor.pings", r.vendor.pings),
-		attribute.Int64("hotline.websocket.from_vendor.pongs", r.vendor.pongs),
-	)
-	if r.unreadFrom > 0 {
-		attrs = append(attrs, attribute.Int64("hotline.websocket.unread_from_index", r.unreadFrom))
-	}
-	return attrs
-}
-
-// side names a side of the session.
-func side(app bool) string {
-	if app {
-		return "app"
-	}
-	return "vendor"
+	read.Close = r.shut
+	return read
 }
 
 // vendorSideTap passes the vendor's bytes to its session side as they are read, and

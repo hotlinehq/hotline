@@ -217,7 +217,7 @@ window.LINEAGE = {
   {
    "id": "transport",
    "label": "Vendor call timing",
-   "file": "handler.go clientTrace, classify; trace.go"
+   "file": "internal/call handler.go clientTrace, classify; internal/record trace.go"
   },
   {
    "id": "tap",
@@ -227,7 +227,7 @@ window.LINEAGE = {
   {
    "id": "split",
    "label": "Stream, WebSocket and upload reader",
-   "file": "stream.go, websocket.go, wsmessages.go, internal/traffic"
+   "file": "internal/call stream.go, websocket.go, wsmessages.go; internal/record stream.go, websocket.go; internal/traffic"
   },
   {
    "id": "checks",
@@ -242,12 +242,12 @@ window.LINEAGE = {
   {
    "id": "build",
    "label": "Record builder",
-   "file": "record.go record, full"
+   "file": "internal/record call.go Call, full"
   },
   {
    "id": "content",
    "label": "Full content",
-   "file": "record.go content, withBodies"
+   "file": "internal/record call.go content, withBodies"
   },
   {
    "id": "probes",

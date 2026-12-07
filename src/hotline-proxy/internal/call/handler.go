@@ -12,6 +12,7 @@ import (
 	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
+	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/telemetry"
 	"hotline-proxy/internal/traffic"
 	"io"
@@ -443,6 +444,10 @@ const (
 	phaseResponse phase = "response"
 )
 
+// phases are the phases of the vendor connection, in the order of
+// record.Timing.Phases and record.PhaseSteps.
+func phases() [3]phase { return [3]phase{phaseDNS, phaseConnect, phaseTLS} }
+
 // RoundTrip makes the vendor call. It waits for the vendor's answer up to
 // vendorTimeout; the app giving up does not stop it.
 func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -631,7 +636,9 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 	c.vendorOut = c.h.Clock.Now()
 	// A call refused before the vendor call started, such as one asking
 	// to switch to a protocol with a broken name, starts it as it fails.
-	c.vendorIn = orTime(c.vendorIn, c.vendorOut)
+	if c.vendorIn.IsZero() {
+		c.vendorIn = c.vendorOut
+	}
 	if !errors.Is(err, dial.ErrProhibited) {
 		c.failedStep = c.step()
 	}
@@ -642,16 +649,16 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 
 // step is the name of the step the call is in.
 func (c *call) step() string {
-	for _, p := range phaseSteps() {
-		if c.phase == p.phase {
-			return p.name
+	for i, p := range phases() {
+		if c.phase == p {
+			return record.PhaseSteps()[i]
 		}
 	}
 	if c.wrote.IsZero() {
-		return stepSend
+		return record.StepSend
 	}
 	// No response came, or the proxy would not be here.
-	return stepWait
+	return record.StepWait
 }
 
 func classify(p phase, timedOut bool, err error) (int, string) {
@@ -749,12 +756,6 @@ func saved(integration *config.Integration) int64 {
 // in the ledger (Peter, 2026-11-16).
 func (h *Services) bodyHash(side string, sc trace.SpanContext) *ledger.BodyHash {
 	return h.Hashes.Body(side, sc.TraceID(), sc.SpanID())
-}
-
-// emptyBodyHash is the hash of a body of zero bytes, for a side no body
-// passed on.
-func (h *Services) emptyBodyHash(side string, sc trace.SpanContext) string {
-	return h.bodyHash(side, sc).Sum()
 }
 
 // tunnelProcess is the program the tunnel an app connection came through

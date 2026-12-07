@@ -6,14 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/traffic"
 )
@@ -84,37 +82,16 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 	opened := s.opened
 	c.mu.Unlock()
 	fromApp, appHash := s.fromApp.counts()
-	fromVendor, _ := s.fromVendor.Counts()
-	sc := c.trace.WithSpanID(s.span)
-	// Room for the ledger's four, as for a call's record.
-	attrs := make([]attribute.KeyValue, 0, 16)
-	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(c.id)),
-		attribute.String("hotline.ingress", c.ingress),
-		clientAddress(c.in),
-		semconv.ServerAddress(c.host),
-	)
-	attrs = append(attrs, c.process.Attributes()...)
-	attrs = append(attrs,
-		attribute.Int64("hotline.websocket.from_app.size", fromApp),
-		attribute.Int64("hotline.websocket.from_vendor.size", fromVendor),
-		attribute.Int64("hotline.websocket.duration_us", micros(opened, end)),
-		attribute.String("hotline.websocket.from_app.hash", appHash),
-		attribute.String("hotline.websocket.from_vendor.hash", s.fromVendor.Hashed()),
-	)
-	span := evidence.Span{
-		ID: s.span, Parent: c.trace.SpanID(), Name: "websocket session", Kind: trace.SpanKindInternal,
-		Start: opened, End: end,
+	socket := record.Socket{
+		Span: s.span, Opened: opened, End: end,
+		FromApp: record.Body{Size: fromApp, Hash: appHash}, FromVendor: bodyFacts(s.fromVendor),
 	}
 	if s.messageReader != nil {
-		read := s.messageReader.sessionAttrs()
-		attrs = append(attrs, read...)
-		span.Attrs = read
+		read := s.messageReader.read()
+		socket.Read = &read
 	}
-	return notary.Finished{
-		Event: evidence.SessionEvent, Config: c.cfg, Chain: c.integration.Name, Trace: sc, At: opened,
-		Attrs: attrs, Spans: []evidence.Span{span},
-	}
+	who := c.who()
+	return record.Session(&who, &socket)
 }
 
 // countedWriter is the app's side of a session on its way to the vendor:

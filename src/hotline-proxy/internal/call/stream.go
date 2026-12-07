@@ -8,15 +8,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/traffic"
@@ -134,100 +131,33 @@ func (s *responseStream) checkStreamItem(e traffic.StreamItem) {
 // record builds a stream item's record and its span, with the check's step under
 // it.
 func (s *responseStream) record(index int64, e traffic.StreamItem, check *checks.Check) notary.Finished {
-	var found spec.Checked
-	ran := s.checked
+	item := record.Item{Stream: s.span, Index: index, Size: e.Size, Start: e.Start, End: e.End, Ran: s.checked}
 	switch {
 	case check != nil:
-		check.Wait()
-		found = check.Found()
+		facts := waitCheck(check)
+		item.Found, item.Check = facts.Found, &facts
 	case s.checked:
-		found.Skipped = "body_too_large"
+		item.Found.Skipped = "body_too_large"
 	}
-	if len(found.Response) > 0 {
+	if len(item.Found.Response) > 0 {
 		s.invalid.Add(1)
 	}
-	c := s.c
-	id := tracectx.NewSpanID()
-	attrs := make([]attribute.KeyValue, 0, 12)
-	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(c.id)),
-		attribute.String("hotline.ingress", c.ingress),
-		attribute.Int64("hotline.stream.item.index", index),
-		attribute.Int64("hotline.stream.item.size", e.Size),
-	)
-	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
-	spans := []evidence.Span{{
-		ID: id, Parent: s.span, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.Start, End: e.End,
-	}}
-	if check != nil {
-		spans = append(spans, c.checkSpans("item spec check", id, check, found.Response, found.Skipped)...)
-	}
-	return notary.Finished{
-		Event: evidence.StreamItemEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
-		At: e.Start, Attrs: attrs, Spans: spans,
-	}
+	who := s.c.who()
+	return record.StreamItem(&who, &item)
 }
 
 // streamRecord builds the stream's record and span once it has ended and
-// every stream item is recorded: its stream items, how many broke the spec, its bytes,
-// their hash, and whether it ended whole or was cut, by the vendor, the app
-// or a stop.
+// every stream item is recorded.
 func (c *call) streamRecord(end time.Time) notary.Finished {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()
 	opened := s.opened
 	c.mu.Unlock()
-	size, err := s.bytes.Counts()
-	how := "complete"
-	if err != nil || c.app.failed() {
-		how = "cut"
-	}
-	attrs := make([]attribute.KeyValue, 0, 16)
-	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(c.id)),
-		attribute.String("hotline.ingress", c.ingress),
-		clientAddress(c.in),
-		semconv.ServerAddress(c.host),
-	)
-	attrs = append(attrs, c.process.Attributes()...)
-	attrs = append(attrs,
-		attribute.Int64("hotline.stream.items", s.itemCount),
-		attribute.Int64("hotline.stream.items_invalid", s.invalid.Load()),
-		attribute.Int64("hotline.stream.size", size),
-		attribute.Int64("hotline.stream.duration_us", micros(opened, end)),
-		attribute.String("hotline.stream.hash", s.bytes.Hashed()),
-		attribute.String("hotline.stream.end", how),
-	)
-	span := evidence.Span{
-		ID: s.span, Parent: c.trace.SpanID(), Name: "stream", Kind: trace.SpanKindInternal,
-		Start: opened, End: end, Status: evidence.FailedIf(how == "cut"),
-	}
-	var content []attribute.KeyValue
-	if c.integration.Content.Full {
-		var hash attribute.KeyValue
-		content, hash = s.content()
-		attrs = append(attrs, hash)
-	}
-	return notary.Finished{
-		Event: evidence.StreamEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(s.span), At: opened,
-		Attrs: attrs, Spans: []evidence.Span{span}, Content: content,
-	}
-}
-
-// content is what content: full adds to the stream record for the file
-// exporters: the first maxBodySize bytes of the stream, as bytes, and a
-// flag when the stream was longer. As for a call, the record's
-// hotline.content.hash covers the content but the body, which
-// hotline.stream.hash covers already.
-func (s *responseStream) content() (content []attribute.KeyValue, hash attribute.KeyValue) {
-	body, cut := s.bytes.SavedBody()
-	if cut {
-		content = append(content, attribute.Bool("hotline.content.stream.body.truncated", true))
-	}
-	hash = attribute.String("hotline.content.hash", ledger.Text(s.c.h.Hashes.Content(content)))
-	if len(body) > 0 {
-		content = append(content, attribute.ByteSlice("hotline.content.stream.body", body))
-	}
-	return content, hash
+	bytes := bodyFacts(s.bytes)
+	who := c.who()
+	return record.Stream(&who, &record.Streamed{
+		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
+		Bytes: bytes, Cut: bytes.Broken || c.app.failed(),
+	}, &c.h.Hashes)
 }

@@ -19,6 +19,7 @@ import (
 	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/listen"
+	"hotline-proxy/internal/record"
 )
 
 // connect opens a tunnel for an app. The proxy answers 200, then sets up
@@ -173,10 +174,10 @@ func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Con
 	h.Own.TLSFailed(listen.TLSFailure(err), attribute.String("hotline.ingress", "connect"))
 	// No HTTP call was sent inside the tunnel, so the record has no body
 	// hashes.
-	h.RecordShort(call.Short{
+	h.RecordShort(record.Short{
 		ID: t.ID, Ingress: "connect", Client: call.ClientIP(r.RemoteAddr), Host: t.Host, Method: r.Method,
-		ErrorType: listen.UntrustedOr(err), Header: r.Header, Start: start, Config: cfg, AppTLS: &a.Handshake,
-	})
+		ErrorType: listen.UntrustedOr(err), Start: start, Config: cfg, AppTLS: &a.Handshake,
+	}, r.Header)
 }
 
 // findInTunnel works out the vendor address of a call inside the tunnel. The call

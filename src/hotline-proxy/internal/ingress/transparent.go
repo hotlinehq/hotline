@@ -15,6 +15,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/listen"
+	"hotline-proxy/internal/record"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -248,7 +249,7 @@ func (h *Handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 		h.Own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
 		s := src.unforwardedRecord(conn, start, host, listen.UntrustedOr(err))
 		s.AppTLS = &a.Handshake
-		h.RecordShort(s)
+		h.RecordShort(s, nil)
 		_ = conn.Close()
 		return
 	}
@@ -317,14 +318,14 @@ func closeWrite(c net.Conn) {
 func (h *Handler) transparentRecord(src *source, conn net.Conn, start time.Time, host, errorType string, extra ...attribute.KeyValue) {
 	s := src.unforwardedRecord(conn, start, host, errorType)
 	s.Extra = extra
-	h.RecordShort(s)
+	h.RecordShort(s, nil)
 }
 
 // unforwardedRecord is the record of a connection from src that never
 // became a forwarded call, to host, with the error type when it failed.
-func (src *source) unforwardedRecord(conn net.Conn, start time.Time, host, errorType string) call.Short {
-	return call.Short{
+func (src *source) unforwardedRecord(conn net.Conn, start time.Time, host, errorType string) record.Short {
+	return record.Short{
 		ID: src.id, Ingress: src.ingress, Client: call.ClientIP(conn.RemoteAddr().String()), Host: host,
-		ErrorType: errorType, Process: src.process, Start: start, Config: src.cfg,
+		ErrorType: errorType, Process: src.process.Attributes(), Start: start, Config: src.cfg,
 	}
 }
