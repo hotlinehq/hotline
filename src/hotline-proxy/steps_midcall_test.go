@@ -29,6 +29,7 @@ func newMidCallSUT(root *proxySUT, vendors *vendorsSUT, app *appSUT, otlp *otlpS
 // AddSteps adds the steps of a call held at a step.
 func (sut *midCallSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^calls to the vendor hold at (lookup|connect|TLS|headers|body|close|switch|message)$`, sut.holdAt)
+	sc.Step(`^the vendor reaches the held step only after the app's part has ended$`, sut.reachAfterApp)
 	sc.Step(`^the app's call reaches the held step$`, func() error { return sut.reachHold(func() error { return sut.app.defaultCall() }) })
 	sc.Step(`^the app's WebSocket session to the shop reaches the held step$`, func() error { return sut.reachHold(sut.webSocketSession) })
 	sc.Step(`^the held step goes on$`, sut.goOn)
@@ -44,7 +45,15 @@ func (sut *midCallSUT) holdAt(step string) error {
 	return nil
 }
 
+func (sut *midCallSUT) reachAfterApp() error {
+	sut.held.appDone = make(chan struct{})
+	return nil
+}
+
 // reachHold runs what the app does on its own, and waits until it is held.
+// The app's part can end before the call reaches the step: at the close
+// step the app has its answer before the vendor closes. Only an app that
+// fails is a call that will never reach the step.
 func (sut *midCallSUT) reachHold(app func() error) error {
 	if err := sut.proxy.start(); err != nil {
 		return err
@@ -52,13 +61,27 @@ func (sut *midCallSUT) reachHold(app func() error) error {
 	held := sut.held
 	sut.done = make(chan error, 1)
 	go func() { sut.done <- app() }()
+	timeout := time.After(waitLimit)
 	select {
 	case <-held.reached:
 		return nil
 	case err := <-sut.done:
-		return failf("the call ended before it reached %s: %v", held.step, err)
-	case <-time.After(waitLimit):
+		if err != nil {
+			return failf("the call ended before it reached %s: %v", held.step, err)
+		}
+	case <-timeout:
 		return failf("the call did not reach %s", held.step)
+	}
+	if held.appDone != nil {
+		close(held.appDone)
+	}
+	select {
+	case <-held.reached:
+		// goOn waits for the app's end, which has already come.
+		sut.done <- nil
+		return nil
+	case <-timeout:
+		return failf("the app's part ended, but the call did not reach %s", held.step)
 	}
 }
 

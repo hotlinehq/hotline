@@ -107,6 +107,20 @@ Feature: WebSocket sessions
       | message |
       | close   |
 
+  Scenario: A session whose app is done before the vendor's close is held still waits for that close
+    At the close step the app has its "ok" before the vendor reaches its
+    close. Under load the app's part often ended first, and the test took
+    it for a session that never reached the held step (docs/flakes.md,
+    2026-12-07). Here the vendor reaches its close only once the app's part
+    has ended, so that order happens every time.
+    Given the shop vendor accepts a WebSocket upgrade, reads 5 bytes, sends "ok" and closes
+    And calls to the vendor hold at close
+    And the vendor reaches the held step only after the app's part has ended
+    When the app's WebSocket session to the shop reaches the held step
+    And the proxy starts stopping
+    And the held step goes on
+    Then there is one call record and one session record
+
   Scenario: The console shows the session's end in two lines of its own
     Given a console exporter
     And the shop vendor accepts a WebSocket upgrade, reads 5 bytes, sends "ok" and closes
