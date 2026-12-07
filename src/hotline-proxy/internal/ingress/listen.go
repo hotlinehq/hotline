@@ -148,10 +148,16 @@ func listenSocket(ctx context.Context, label, path string) (net.Listener, error)
 		err = os.Chmod(path, 0o600)
 	}
 	if err != nil {
-		if l != nil {
-			_ = l.Close()
-		}
+		closeListener(l)
 		return nil, fmt.Errorf("%s: %w", label, err)
 	}
 	return l, nil
+}
+
+// closeListener closes l, when there is one: a listen that failed leaves
+// none.
+func closeListener(l net.Listener) {
+	if l != nil {
+		_ = l.Close()
+	}
 }

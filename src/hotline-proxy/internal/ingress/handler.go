@@ -673,9 +673,7 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 	c.vendorOut = c.h.Clock.Now()
 	// A call refused before the vendor call started, such as one asking
 	// to switch to a protocol with a broken name, starts it as it fails.
-	if c.vendorIn.IsZero() {
-		c.vendorIn = c.vendorOut
-	}
+	c.vendorIn = cmp.Or(c.vendorIn, c.vendorOut)
 	if !errors.Is(err, egress.ErrProhibited) {
 		c.failedStep = c.step()
 	}

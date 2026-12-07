@@ -111,7 +111,7 @@ func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 func (li *Listening) Shutdown(ctx context.Context) error {
 	var err error
 	if li.server == nil {
-		_ = li.listener.Close()
+		closeListener(li.listener)
 	} else {
 		err = li.server.Shutdown(ctx)
 	}
