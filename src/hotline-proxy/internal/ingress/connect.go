@@ -1,4 +1,4 @@
-package proxy
+package ingress
 
 import (
 	"bufio"
@@ -16,6 +16,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/listen"
 )
@@ -26,11 +27,11 @@ import (
 // byte is not TLS carries plain HTTP. Either way the tunnel is then handed
 // to the HTTP server like any other app connection, and each call in it is
 // a call on the CONNECT ingress.
-func (h *handler) connect(w http.ResponseWriter, r *http.Request, start time.Time, cfg *config.Config, li *listening) {
+func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Time, cfg *config.Config, li *Listening) {
 	t, ok := parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
-		h.refused(r, start, cfg, "connect", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.Refused(r, start, cfg, "connect", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	var err error
@@ -46,14 +47,14 @@ func (h *handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 	// The app's first byte tells TLS, which starts with a handshake
 	// record, from plain HTTP. An app that leaves, or the proxy stopping,
 	// ends the wait.
-	stop := h.tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
+	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, _ := reader.Peek(1)
 	stop()
 	a := &listen.Conn{Conn: inner, Tunnel: t}
 	if len(first) == 1 && first[0] == 0x16 {
 		secure := tls.Server(inner, li.signer.TLSConfig(t.Host))
 		a.Conn, a.Secure = secure, true
-		a.Handshake, err = h.tunnels.Handshake(secure, h.clock)
+		a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
 		if err != nil {
 			h.tunnelFailed(r, start, cfg, t, a, err)
 			_ = conn.Close()
@@ -61,7 +62,7 @@ func (h *handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 	}
 	if err == nil {
 		_ = conn.SetDeadline(time.Time{})
-		h.tunnels.Hand(a)
+		h.Tunnels.Hand(a)
 	}
 	<-done
 }
@@ -167,14 +168,14 @@ func (f flushWriter) Write(p []byte) (int, error) {
 
 // tunnelFailed records a tunnel in which TLS failed to set up, with what
 // the CONNECT said, so the record tells which app is missing the certificate authority.
-func (h *handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Config, t *listen.Tunnel, a *listen.Conn, err error) {
-	h.logger.Debug("app TLS setup inside a tunnel failed", "host", t.Host, "reason", err.Error())
-	h.own.TLSFailed(listen.TLSFailure(err), attribute.String("hotline.ingress", "connect"))
+func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Config, t *listen.Tunnel, a *listen.Conn, err error) {
+	h.Logger.Debug("app TLS setup inside a tunnel failed", "host", t.Host, "reason", err.Error())
+	h.Own.TLSFailed(listen.TLSFailure(err), attribute.String("hotline.ingress", "connect"))
 	// No HTTP call was sent inside the tunnel, so the record has no body
 	// hashes.
-	h.recordShort(short{
-		id: t.ID, ingress: "connect", client: clientIP(r.RemoteAddr), host: t.Host, method: r.Method,
-		errorType: listen.UntrustedOr(err), header: r.Header, start: start, cfg: cfg, appTLS: &a.Handshake,
+	h.RecordShort(call.Short{
+		ID: t.ID, Ingress: "connect", Client: call.ClientIP(r.RemoteAddr), Host: t.Host, Method: r.Method,
+		ErrorType: listen.UntrustedOr(err), Header: r.Header, Start: start, Config: cfg, AppTLS: &a.Handshake,
 	})
 }
 

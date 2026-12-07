@@ -1,13 +1,13 @@
-package proxy
+package call
 
 import (
 	"bufio"
 	"cmp"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"hotline-proxy/internal/checks"
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
@@ -38,95 +38,76 @@ import (
 	"hotline-proxy/internal/tracectx"
 )
 
-// handler serves the proxy port. It knows four ingresses: the forward
+// Services serves the proxy port. It knows four ingresses: the forward
 // proxy, where the app puts the full vendor address in the request line;
 // the vendor URL in path, where the app puts it after the proxy's own
 // address; the Host header, where the app names only the vendor's host;
 // and CONNECT, where the app opens a tunnel to the vendor's host and the
 // proxy poses as the vendor inside it.
-type handler struct {
-	// cfg is the config in use. Each call takes it once as it starts, so
+type Services struct {
+	// Config is the config in use. Each call takes it once as it starts, so
 	// a reload never changes a call in progress.
-	cfg    atomic.Pointer[config.Config]
-	clock  Clock
-	logger *slog.Logger
-	// hostCertificates is how many certificates of each kind a listener
+	Config atomic.Pointer[config.Config]
+	Clock  clock.Clock
+	Logger *slog.Logger
+	// HostCertificates is how many certificates of each kind a listener
 	// that signs keeps.
-	hostCertificates uint64
-	exporters        *export.Exporters
-	transport        *http.Transport
-	// internal is the transport for calls that may reach internal IPs.
-	internal *http.Transport
-	// relays dials the sites relayed untouched, from the passthrough of a
+	HostCertificates uint64
+	Exporters        *export.Exporters
+	Transport        *http.Transport
+	// Internal is the transport for calls that may reach Internal IPs.
+	Internal *http.Transport
+	// Relays dials the sites relayed untouched, from the passthrough of a
 	// transparent, connect or capture listener.
-	relays *dial.Dialer
-	// tunnels takes each tunnel once it is set up.
-	tunnels *listen.Tunnels
-	// own are the proxy's own numbers.
-	own *telemetry.Own
-	// catcher runs the work on what apps and vendors sent that has no
+	Relays *dial.Dialer
+	// Tunnels takes each tunnel once it is set up.
+	Tunnels *listen.Tunnels
+	// Own are the proxy's Own numbers.
+	Own *telemetry.Own
+	// Catcher runs the work on what apps and vendors sent that has no
 	// server of its own to catch a panic in it, so the panic fails only
 	// that work.
-	catcher panics.Catcher
-	// buffers are the copy buffers calls borrow.
-	buffers bufferPool
-	// forward passes every call on to its vendor and the response back.
-	forward forward.Forwarder
-	// bodies hold the copies of bodies kept for the checks.
-	bodies traffic.BodyPool
-	// hashes makes the ledger's hashes, reusing its writers.
-	hashes ledger.Hasher
-	// checks run the spec checks of every call.
-	checks *checks.Line
-	// notary puts every record in the ledger and hands it to the exporters.
-	notary *notary.Notary
-	// probes check the vendor endpoints whose calls fail to connect.
-	probes *probe.Probes
-	// calls counts calls in flight, including upgraded ones, which the
+	Catcher panics.Catcher
+	// Buffers are the copy Buffers calls borrow.
+	Buffers bufferPool
+	// Forward passes every call on to its vendor and the response back.
+	Forward forward.Forwarder
+	// Bodies hold the copies of Bodies kept for the checks.
+	Bodies traffic.BodyPool
+	// Hashes makes the ledger's Hashes, reusing its writers.
+	Hashes ledger.Hasher
+	// Checks run the spec Checks of every call.
+	Checks *checks.Line
+	// Notary puts every record in the ledger and hands it to the exporters.
+	Notary *notary.Notary
+	// Probes check the vendor endpoints whose calls fail to connect.
+	Probes *probe.Probes
+	// Calls counts Calls in flight, including upgraded ones, which the
 	// server stops tracking once they take over the connection.
-	calls sync.WaitGroup
-	// cutOpenConnections comes when the time to stop is nearly out: every call and relayed
+	Calls sync.WaitGroup
+	// CutOpenConnections comes when the time to stop is nearly out: every call and relayed
 	// tunnel still open then is cut, and each is recorded in the time left.
 	// Until then a stop lets them run, so the bytes already on their way
 	// still pass and are read (Peter, 2026-11-23, the HAProxy way).
-	cutOpenConnections *onetime.Event
+	CutOpenConnections *onetime.Event
 }
 
-// connects says whether CONNECT is an ingress on the listener, in cfg.
-func connects(li *listening, cfg *config.Config) bool {
-	return li != nil && li.settings(cfg).Connect != nil
+// Arrival is what the ingress found out about a call as it came in: when,
+// under which config, through which ingress, for which integration and
+// vendor address, and on which app connection.
+type Arrival struct {
+	Start   time.Time
+	Config  *config.Config
+	Ingress string
+	ID      string
+	Target  *url.URL
+	App     *listen.Conn
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.calls.Add(1)
-	defer h.calls.Done()
-	start := h.clock.Now()
-	// The config this request runs under, from its start to its record.
-	cfg := h.cfg.Load()
-	a := listen.ConnOf(r)
-	var ingress string
-	var target *url.URL
-	var status int
-	id := integrationID(r.Header, cfg)
-	switch {
-	case a != nil && a.Tunnel != nil:
-		// The CONNECT carried the ID for every call in its tunnel.
-		ingress, id = cmp.Or(a.Tunnel.Ingress, "connect"), a.Tunnel.ID
-		target, status = findInTunnel(a.Tunnel, r, a)
-	case r.Method == http.MethodConnect && connects(listeningOf(r), cfg):
-		h.connect(w, r, start, cfg, listeningOf(r))
-		return
-	default:
-		ingress, target, status = findIngress(r)
-	}
-	if ingress != "" {
-		defer h.own.Started(ingress)()
-	}
-	if status != 0 {
-		refuse(w, status)
-		h.refused(r, start, cfg, ingress, id, target, status)
-		return
-	}
+// ServeCall runs a call the ingress let in: it passes it on to the vendor,
+// sends the answer back, and records it.
+func (h *Services) ServeCall(w http.ResponseWriter, r *http.Request, in Arrival) {
+	start, cfg, ingress, id, target, a := in.Start, in.Config, in.Ingress, in.ID, in.Target, in.App
 	host := strings.ToLower(target.Hostname())
 	// The call's integration, looked up once, with the not-passed entry's
 	// settings where it says nothing.
@@ -141,9 +122,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[scheme]
 	}
-	transport := h.transport
+	transport := h.Transport
 	if settings.AllowInternalIPs {
-		transport = h.internal
+		transport = h.Internal
 	}
 	c := &call{
 		h:             h,
@@ -188,14 +169,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// once, by the forwarder (Peter, 2026-11-09).
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	defer h.cutOpenConnections.AfterFire(cancel)()
+	defer h.CutOpenConnections.AfterFire(cancel)()
 	c.cancel = cancel
-	ctx = dial.WithDeadline(ctx, h.clock.Now().Add(c.timeout))
+	ctx = dial.WithDeadline(ctx, h.Clock.Now().Add(c.timeout))
 	ctx = httptrace.WithClientTrace(ctx, c.clientTrace())
 	defer c.finish()
 	app := &toApp{ResponseWriter: w, appLeft: r.Context().Done(), switched: c.Switched, flushed: c.flushed}
 	c.app = app
-	if err := h.forward.Forward(ctx, app, r, c); err != nil {
+	if err := h.Forward.Forward(ctx, app, r, c); err != nil {
 		c.fail(app, err)
 	}
 	_ = http.NewResponseController(app).Flush()
@@ -327,42 +308,6 @@ func (a *toApp) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return conn, rw, err
 }
 
-// findIngress works out which ingress a request used and the vendor address
-// it names. A status other than 0 means the proxy refuses the request; the
-// address is then whatever part of it the proxy could read, or nil.
-func findIngress(r *http.Request) (string, *url.URL, int) {
-	switch {
-	case r.Method == http.MethodConnect:
-		// Not an ingress without listen.connect: the app would encrypt
-		// with the vendor itself.
-		return "", &url.URL{Host: r.Host}, http.StatusNotImplemented
-	case r.URL.IsAbs():
-		if r.URL.Scheme != "http" && r.URL.Scheme != "https" || r.URL.Hostname() == "" {
-			return "forward_proxy", r.URL, http.StatusBadRequest
-		}
-		return "forward_proxy", r.URL, 0
-	case inPath(r.RequestURI):
-		// Only the clean form is used; a squashed slash or an encoded
-		// address is refused rather than guessed at.
-		lower := strings.ToLower(r.RequestURI)
-		if !strings.HasPrefix(lower, "/http://") && !strings.HasPrefix(lower, "/https://") {
-			return "url_in_path", nil, http.StatusBadRequest
-		}
-		target, err := url.Parse(r.RequestURI[1:])
-		if err != nil || target.Hostname() == "" {
-			return "url_in_path", nil, http.StatusBadRequest
-		}
-		return "url_in_path", target, 0
-	}
-	// The Host header ingress: the request names no scheme, so the caller
-	// picks one.
-	target := &url.URL{Host: r.Host, Path: r.URL.Path, RawPath: r.URL.RawPath, RawQuery: r.URL.RawQuery}
-	if target.Hostname() == "" {
-		return "host_header", nil, http.StatusBadRequest
-	}
-	return "host_header", target, 0
-}
-
 // vendorScheme is http or https for the vendor call. TLS origination and
 // HTTP/2 from the app always mean https. A Host header call names no
 // scheme: it goes out over https, unless its api turned TLS origination off.
@@ -376,24 +321,6 @@ func vendorScheme(r *http.Request, target *url.URL, api *config.API, settings co
 		return "http"
 	}
 	return "https"
-}
-
-// inPath says whether a raw request target starts with a vendor address,
-// clean or damaged: /http: or /https:, the colon plain or encoded.
-func inPath(requestURI string) bool {
-	lower := strings.ToLower(requestURI)
-	for _, prefix := range []string{"/http:", "/https:", "/http%3a", "/https%3a"} {
-		if strings.HasPrefix(lower, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-// refuse answers a call the proxy does not forward.
-func refuse(w http.ResponseWriter, status int) {
-	w.Header().Set("Proxy-Status", "hotline; error=http_request_error")
-	w.WriteHeader(status)
 }
 
 // traceOf is a call's trace context: the app's trace id and flags, or a new
@@ -421,41 +348,9 @@ func recordContext(sc trace.SpanContext) context.Context {
 	return trace.ContextWithSpanContext(context.Background(), sc)
 }
 
-// integrationID reads the user name from "Proxy-Authorization: Basic".
-// Anything else, including a broken or repeated header, counts as no ID,
-// and so does an ID cfg does not name: the app chooses it, so made-up IDs
-// would each be a new series in the proxy's numbers (Peter, 2026-11-17).
-func integrationID(h http.Header, cfg *config.Config) string {
-	if id := sentID(h); cfg.Integration(id).Known {
-		return id
-	}
-	return ""
-}
-
-// sentID is the user name the app sent in "Proxy-Authorization: Basic".
-func sentID(h http.Header) string {
-	values := h.Values("Proxy-Authorization")
-	if len(values) != 1 {
-		return ""
-	}
-	scheme, credentials, _ := strings.Cut(values[0], " ")
-	if !strings.EqualFold(scheme, "basic") {
-		return ""
-	}
-	decoded, err := base64.StdEncoding.DecodeString(credentials)
-	if err != nil {
-		return ""
-	}
-	id, _, found := strings.Cut(string(decoded), ":")
-	if !found {
-		return ""
-	}
-	return id
-}
-
 // call is one call through the proxy, from the app's request to the record.
 type call struct {
-	h *handler
+	h *Services
 	// cfg is the config the call started with, and integration the call's
 	// integration in it.
 	cfg         *config.Config
@@ -553,10 +448,10 @@ const (
 func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 	c.rewrite(req)
 	c.mark(func() {
-		c.vendorIn = c.h.clock.Now()
+		c.vendorIn = c.h.Clock.Now()
 		c.times = map[phase][2]time.Time{}
 	})
-	timer := c.h.clock.AfterFunc(c.timeout, func() {
+	timer := c.h.Clock.AfterFunc(c.timeout, func() {
 		c.timedOut.Store(true)
 		c.cancel()
 	})
@@ -587,9 +482,9 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 		ReadCloser: body,
 		MAC:        c.h.bodyHash("response", c.trace),
 		Saver:      traffic.BodySaver{Limit: saved(c.integration), Expect: resp.ContentLength},
-		Copy:       &traffic.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.bodies, Expect: resp.ContentLength},
+		Copy:       &traffic.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.Bodies, Expect: resp.ContentLength},
 		Done: func() {
-			out := c.h.clock.Now()
+			out := c.h.Clock.Now()
 			c.mark(func() { c.vendorOut = out })
 			c.checkResponse(out, resp)
 		},
@@ -627,7 +522,7 @@ func (c *call) clientTrace() *httptrace.ClientTrace {
 		TLSHandshakeDone:     func(tls.ConnectionState, error) { c.end(phaseTLS) },
 		GotConn:              c.gotConn,
 		WroteRequest:         c.wroteRequest,
-		GotFirstResponseByte: func() { c.mark(func() { c.firstByte = c.h.clock.Now() }) },
+		GotFirstResponseByte: func() { c.mark(func() { c.firstByte = c.h.Clock.Now() }) },
 	}
 }
 
@@ -653,7 +548,7 @@ func (c *call) flushed() {
 // vendorTimeout, so a vendor that goes quiet can't hold the call forever.
 // It returns the function that ends the wait.
 func (c *call) waitForVendor() func() bool {
-	return c.h.clock.AfterFunc(c.timeout, c.cancel).Stop
+	return c.h.Clock.AfterFunc(c.timeout, c.cancel).Stop
 }
 
 func (c *call) mark(f func()) {
@@ -673,7 +568,7 @@ func (c *call) begin(p phase) {
 		}
 		c.phase = p
 		if c.times[p][0].IsZero() {
-			c.times[p] = [2]time.Time{c.h.clock.Now()}
+			c.times[p] = [2]time.Time{c.h.Clock.Now()}
 		}
 	})
 }
@@ -693,7 +588,7 @@ func (c *call) end(p phase) {
 			return
 		}
 		t := c.times[p]
-		t[1] = c.h.clock.Now()
+		t[1] = c.h.Clock.Now()
 		c.times[p] = t
 	})
 }
@@ -702,7 +597,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 	c.mark(func() {
 		c.phase = phaseResponse
 		c.connected = true
-		c.gotAt = c.h.clock.Now()
+		c.gotAt = c.h.Clock.Now()
 		c.reused = info.Reused
 		if info.Reused {
 			// A lookup or connect already started was for a connection
@@ -721,7 +616,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 // while it was sent was never fully sent.
 func (c *call) wroteRequest(info httptrace.WroteRequestInfo) {
 	if info.Err == nil {
-		wrote := c.h.clock.Now()
+		wrote := c.h.Clock.Now()
 		c.mark(func() { c.wrote = wrote })
 		c.checkRequest(wrote)
 	}
@@ -733,7 +628,7 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 	c.mu.Lock()
 	status, name := classify(c.phase, c.timedOut.Load(), err)
 	c.status, c.errorType = status, name
-	c.vendorOut = c.h.clock.Now()
+	c.vendorOut = c.h.Clock.Now()
 	// A call refused before the vendor call started, such as one asking
 	// to switch to a protocol with a broken name, starts it as it fails.
 	c.vendorIn = orTime(c.vendorIn, c.vendorOut)
@@ -797,10 +692,10 @@ func (c *call) requestCopy(r *http.Request) traffic.BodyCopy {
 	contentType := r.Header.Get("Content-Type")
 	if c.plan.keepRequest > 0 && !c.plan.routeInBody {
 		if isFile, ok := c.api.Spec.ReadAsFormParts(c.route, contentType); ok {
-			return traffic.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.bodies)
+			return traffic.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.Bodies)
 		}
 	}
-	return &traffic.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.bodies, Expect: r.ContentLength}
+	return &traffic.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.Bodies, Expect: r.ContentLength}
 }
 
 // checkPlan is what a call checks against its spec and what it keeps for
@@ -852,13 +747,13 @@ func saved(integration *config.Integration) int64 {
 // bodyHash hashes a body as it passes, salted with the call's trace id
 // and span id, for every call and response, minimal or full, so each body is
 // in the ledger (Peter, 2026-11-16).
-func (h *handler) bodyHash(side string, sc trace.SpanContext) *ledger.BodyHash {
-	return h.hashes.Body(side, sc.TraceID(), sc.SpanID())
+func (h *Services) bodyHash(side string, sc trace.SpanContext) *ledger.BodyHash {
+	return h.Hashes.Body(side, sc.TraceID(), sc.SpanID())
 }
 
 // emptyBodyHash is the hash of a body of zero bytes, for a side no body
 // passed on.
-func (h *handler) emptyBodyHash(side string, sc trace.SpanContext) string {
+func (h *Services) emptyBodyHash(side string, sc trace.SpanContext) string {
 	return h.bodyHash(side, sc).Sum()
 }
 

@@ -62,7 +62,7 @@ func (p *Proxy) load() {
 	// The files of the config in use are looked at before the load, so a
 	// change made while it runs is seen by the next check; the load notes
 	// its own files the same way.
-	old := p.handler.cfg.Load()
+	old := p.handler.Config.Load()
 	before := stat(old.Files)
 	cfg, err := config.Load(r.path, r.clock.Now(), r.lookupEnv)
 	// From now on the files of this load are watched, and after a failed
@@ -93,11 +93,11 @@ func (p *Proxy) load() {
 		p.adminTLS.Set(cfg.Admin.TLS)
 	}
 	for _, li := range p.listeners {
-		li.reload(cfg.Listener(li.name))
+		li.Reload(cfg.Listener(li.Name))
 	}
-	p.handler.cfg.Store(cfg)
-	p.handler.notary.Reloaded(cfg)
-	p.handler.checks.Resize(cfg.CheckQueueMemory)
+	p.handler.Config.Store(cfg)
+	p.handler.Notary.Reloaded(cfg)
+	p.handler.Checks.Resize(cfg.CheckQueueMemory)
 	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 }

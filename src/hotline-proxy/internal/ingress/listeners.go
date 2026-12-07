@@ -1,4 +1,4 @@
-package proxy
+package ingress
 
 import (
 	"context"
@@ -13,11 +13,11 @@ import (
 	"hotline-proxy/internal/listen"
 )
 
-// listening is one listener of the config, open and served. Its settings
+// Listening is one listener of the config, open and served. Its settings
 // change on a reload only while its shape stays the same: a listener that
 // moved, or gained or lost a part, keeps its old settings until a restart.
-type listening struct {
-	name string
+type Listening struct {
+	Name string
 	// cfg is the settings it last took. A connection reads them only when
 	// its config has none of this shape: see settings.
 	cfg atomic.Pointer[config.Listener]
@@ -41,21 +41,21 @@ type listening struct {
 // of every call on it.
 type listeningKey struct{}
 
-func listeningOf(r *http.Request) *listening {
-	l, _ := r.Context().Value(listeningKey{}).(*listening)
+func listeningOf(r *http.Request) *Listening {
+	l, _ := r.Context().Value(listeningKey{}).(*Listening)
 	return l
 }
 
-// newListening sets up a listener that is already open: its certificates
+// NewListening sets up a listener that is already open: its certificates
 // and, but for a transparent one, its HTTP server.
-func (h *handler) newListening(c *config.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *listening {
-	li := &listening{name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
+func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *Listening {
+	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = listen.NewTLSHolder(c.TLS, h.hostCertificates, h.clock, h.logger)
+		li.tls = listen.NewTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
 	}
 	if part, authority := signing(c); authority != nil {
-		li.signer, li.signs = listen.NewInterceptor(authority, h.hostCertificates, h.clock, h.logger), part
+		li.signer, li.signs = listen.NewInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
 	}
 	switch {
 	case c.Transparent != nil:
@@ -87,13 +87,13 @@ func signing(c *config.Listener) (string, *config.TLS) {
 	return "", nil
 }
 
-// serve starts taking connections.
-func (li *listening) serve(h *handler, where OriginalDestination, o Options) {
+// Serve starts taking connections.
+func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 	port := li.listener
 	if li.tls != nil {
 		// The proxy sets up TLS itself, so the server sees plain
 		// connections.
-		port = listen.TLSOnlyListener{Listener: port, Config: li.tls.Config(), Clock: o.Clock, Logger: o.Logger, Own: h.own}
+		port = listen.TLSOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Logger: h.Logger, Own: h.Own}
 	}
 	// uncaught: the listener's loop; the server catches a panic in a
 	// call, and serveTransparent hands each connection to the catcher.
@@ -107,9 +107,9 @@ func (li *listening) serve(h *handler, where OriginalDestination, o Options) {
 	}()
 }
 
-// shutdown stops taking connections and lets calls in flight finish, as
+// Shutdown stops taking connections and lets calls in flight finish, as
 // long as ctx allows.
-func (li *listening) shutdown(ctx context.Context) error {
+func (li *Listening) Shutdown(ctx context.Context) error {
 	var err error
 	if li.server == nil {
 		_ = li.listener.Close()
@@ -126,16 +126,16 @@ func (li *listening) shutdown(ctx context.Context) error {
 // or took away a part, or dropped it, the listener keeps the settings it
 // last took, until a restart (Peter, 2026-11-17, from the decomplect
 // review).
-func (li *listening) settings(cfg *config.Config) *config.Listener {
-	if c := cfg.Listener(li.name); c != nil && c.Shape() == li.shape {
+func (li *Listening) settings(cfg *config.Config) *config.Listener {
+	if c := cfg.Listener(li.Name); c != nil && c.Shape() == li.shape {
 		return c
 	}
 	return li.cfg.Load()
 }
 
-// reload takes the settings of a new config, when the listener keeps its
+// Reload takes the settings of a new config, when the listener keeps its
 // shape there.
-func (li *listening) reload(c *config.Listener) {
+func (li *Listening) Reload(c *config.Listener) {
 	if c == nil || c.Shape() != li.shape {
 		return
 	}
@@ -148,9 +148,9 @@ func (li *listening) reload(c *config.Listener) {
 	}
 }
 
-// newHTTPServer is the HTTP server of a forward or capture listener, and of
+// NewHTTPServer is the HTTP server of a forward or capture listener, and of
 // the tunnels.
-func newHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
+func NewHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 	// HTTP/1.1, and HTTP/2 from the first byte (prior knowledge), also
 	// after TLS, which the proxy sets up itself. The older Upgrade: h2c
 	// handshake is not offered.
@@ -167,23 +167,16 @@ func newHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 	}
 }
 
-// certificates are when each certificate of the proxy's own expires, by
-// where it is used: the listener's name and part, or admin.tls.
-func (p *Proxy) certificates() map[string]time.Time {
-	at := map[string]time.Time{}
-	if p.adminTLS != nil {
-		at["admin.tls"] = p.adminTLS.NotAfter()
+// Certificates adds when each certificate of the listener's expires to at,
+// by the listener's name and part.
+func (li *Listening) Certificates(at map[string]time.Time) {
+	if li.tls != nil {
+		at[li.Name+".tls"] = li.tls.NotAfter()
 	}
-	for _, li := range p.listeners {
-		if li.tls != nil {
-			at[li.name+".tls"] = li.tls.NotAfter()
-		}
-		if li.signer != nil {
-			at[li.name+"."+li.signs] = li.signer.Authority.Get().Leaf.NotAfter
-		}
+	if li.signer != nil {
+		at[li.Name+"."+li.signs] = li.signer.Authority.Get().Leaf.NotAfter
 	}
-	if signing := p.handler.cfg.Load().Ledger.Signing; signing.Authority != nil {
-		at["ledger.signing"] = signing.Authority.Certificate.Leaf.NotAfter
-	}
-	return at
 }
+
+// Addr is the address the listener listens on.
+func (li *Listening) Addr() string { return li.listener.Addr().String() }

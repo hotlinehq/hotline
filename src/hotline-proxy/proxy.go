@@ -8,8 +8,10 @@ import (
 	"crypto/x509"
 	"errors"
 	"expvar"
+	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/dial"
+	"hotline-proxy/internal/ingress"
 	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
@@ -44,6 +46,10 @@ type probeNetwork struct {
 	Resolver
 	Connector
 }
+
+// OriginalDestination reads where a connection on a transparent listener
+// was first sent, before the firewall redirected it.
+type OriginalDestination = ingress.OriginalDestination
 
 // Connector opens connections to vendors. *net.Dialer is one.
 type Connector = dial.Connector
@@ -129,10 +135,10 @@ func (c Console) export(lookupEnv func(string) (string, bool)) export.Console {
 // Proxy is a running proxy.
 type Proxy struct {
 	// listeners are the config's listeners, open and served, by name.
-	listeners []*listening
+	listeners []*ingress.Listening
 	// tunnelServer serves the calls inside tunnels opened by CONNECT.
 	tunnelServer *http.Server
-	handler      *handler
+	handler      *ingress.Handler
 	transports   []*http.Transport
 	exporters    *export.Exporters
 	// telemetry sends the proxy's own numbers.
@@ -186,54 +192,54 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		_ = ownExport.Shutdown(ctx)
 		return nil, err
 	}
-	h := &handler{
-		cutOpenConnections: onetime.NewEvent(),
-		clock:              o.Clock,
-		logger:             o.Logger,
-		hostCertificates:   listen.HostCertificates(o.HostCertificates),
-		exporters:          exporters,
-		own:                telemetry.New(ownExport.Meter()),
-	}
-	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.Caught()}
-	h.forward.Buffers = &h.buffers
-	h.cfg.Store(cfg)
-	h.notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.cfg.Load, o.Clock.Now()), cfg, o.Version, h.cfg.Load, o.Logger)
+	h := &ingress.Handler{Services: &call.Services{
+		CutOpenConnections: onetime.NewEvent(),
+		Clock:              o.Clock,
+		Logger:             o.Logger,
+		HostCertificates:   listen.HostCertificates(o.HostCertificates),
+		Exporters:          exporters,
+		Own:                telemetry.New(ownExport.Meter()),
+	}}
+	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: h.Own.Caught()}
+	h.Forward.Buffers = &h.Buffers
+	h.Config.Store(cfg)
+	h.Notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, dial.Internal, h.catcher)
+	h.Probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, dial.Internal, h.Catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	h.checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.CheckDropped, h.catcher)
+	h.Checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.Own.CheckDropped, h.Catcher)
 	// Transparent and connect listeners relay passthrough sites.
-	h.relays = dial.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
+	h.Relays = dial.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
 	// connection opened for them is never reused for a call that may not.
-	h.transport = newTransport(o, false)
-	h.internal = newTransport(o, true)
-	h.tunnels = listen.NewTunnels()
-	newServer := func(handler http.Handler) *http.Server { return newHTTPServer(handler, o.Logger) }
+	h.Transport = newTransport(o, false)
+	h.Internal = newTransport(o, true)
+	h.Tunnels = listen.NewTunnels()
+	newServer := func(handler http.Handler) *http.Server { return ingress.NewHTTPServer(handler, o.Logger) }
 	p := &Proxy{
 		handler:      h,
 		tunnelServer: newServer(h),
-		transports:   []*http.Transport{h.transport, h.internal},
+		transports:   []*http.Transport{h.Transport, h.Internal},
 		exporters:    exporters,
 		telemetry:    ownExport,
 		tunnelServed: make(chan struct{}),
 	}
 	for i, c := range cfg.Listeners {
-		p.listeners = append(p.listeners, h.newListening(c, opened[i], newServer))
+		p.listeners = append(p.listeners, h.NewListening(c, opened[i], newServer))
 	}
 	if adminListener != nil && cfg.Admin.TLS != nil {
-		p.adminTLS = listen.NewTLSHolder(cfg.Admin.TLS, h.hostCertificates, o.Clock, o.Logger)
+		p.adminTLS = listen.NewTLSHolder(cfg.Admin.TLS, h.HostCertificates, o.Clock, o.Logger)
 	}
-	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.own, started: cfg}
+	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.Own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, so they are all set
 	// above, before it starts.
-	h.own.Observe(p.certificates, h.checks.Held)
+	h.Own.Observe(p.certificates, h.Checks.Held)
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
@@ -241,12 +247,12 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// uncaught: the server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.tunnelServed)
-		_ = p.tunnelServer.Serve(h.tunnels)
+		_ = p.tunnelServer.Serve(h.Tunnels)
 	}()
 	addresses := make([]any, 0, 2*len(cfg.Listeners))
 	for _, li := range p.listeners {
-		li.serve(h, o.OriginalDestination, o)
-		addresses = append(addresses, "listener."+li.name, li.listener.Addr().String())
+		li.Serve(h, o.OriginalDestination)
+		addresses = append(addresses, "listener."+li.Name, li.Addr())
 	}
 	if adminListener != nil {
 		if p.adminTLS != nil {
@@ -348,14 +354,14 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	// them (Peter, 2026-11-23, as HAProxy's hard-stop-after does).
 	cutAt, cancel := cutContext(ctx)
 	defer cancel()
-	defer context.AfterFunc(cutAt, p.handler.cutOpenConnections.Fire)()
+	defer context.AfterFunc(cutAt, p.handler.CutOpenConnections.Fire)()
 	// Every server stops at once: a tunnel opened over HTTP/2 is a call on
 	// a listener that lasts until the tunnels' server closes the tunnel.
 	// Tunnels still being set up are cut short.
 	stopped := make(chan error, len(p.listeners))
 	for _, li := range p.listeners {
 		// uncaught: the stop of one listener, with no call data.
-		go func() { stopped <- li.shutdown(ctx) }()
+		go func() { stopped <- li.Shutdown(ctx) }()
 	}
 	err := p.tunnelServer.Shutdown(ctx)
 	for range p.listeners {
@@ -365,26 +371,26 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	finished := make(chan struct{})
 	// uncaught: it only waits for the calls.
 	go func() {
-		p.handler.calls.Wait()
+		p.handler.Calls.Wait()
 		close(finished)
 	}()
 	select {
 	case <-finished:
-		p.handler.checks.Stop(false)
+		p.handler.Checks.Stop(false)
 	case <-ctx.Done():
 		// Checks still waiting are skipped, so their calls hand over their
 		// records now.
-		skipped := p.handler.checks.Stop(true)
-		p.handler.logger.Warn("stop ran out of time, skipped the spec checks still waiting", "skipped", skipped)
+		skipped := p.handler.Checks.Stop(true)
+		p.handler.Logger.Warn("stop ran out of time, skipped the spec checks still waiting", "skipped", skipped)
 	}
 	// Every call is recorded, so no failure makes a probe due any more;
 	// those already due finish, and their records go in the ledger too.
-	p.handler.probes.Stop(ctx)
+	p.handler.Probes.Stop(ctx)
 	for _, t := range p.transports {
 		t.CloseIdleConnections()
 	}
 	// Every record is in, so each chain ends with its last batch.
-	p.handler.notary.Stop()
+	p.handler.Notary.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
 	err = errors.Join(err, p.exporters.Shutdown(ctx), p.telemetry.Shutdown(ctx))
 	if p.admin != nil {
@@ -405,4 +411,20 @@ func cutContext(ctx context.Context) (context.Context, context.CancelFunc) {
 		return cut, cancel
 	}
 	return context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/5))
+}
+
+// certificates are when each certificate of the proxy's own expires, by
+// where it is used: the listener's name and part, or admin.tls.
+func (p *Proxy) certificates() map[string]time.Time {
+	at := map[string]time.Time{}
+	if p.adminTLS != nil {
+		at["admin.tls"] = p.adminTLS.NotAfter()
+	}
+	for _, li := range p.listeners {
+		li.Certificates(at)
+	}
+	if signing := p.handler.Config.Load().Ledger.Signing; signing.Authority != nil {
+		at["ledger.signing"] = signing.Authority.Certificate.Leaf.NotAfter
+	}
+	return at
 }

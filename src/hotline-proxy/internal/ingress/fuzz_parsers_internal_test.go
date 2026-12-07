@@ -1,6 +1,6 @@
 //go:build fuzz
 
-package proxy //nolint:testpackage // fuzzes inner parsers, by the fuzzing exception
+package ingress
 
 // Fuzz tests straight at the parsers, a written exception to testing only
 // through the proxy's ways in (docs/decisions/fuzzing.md). They are built
@@ -12,9 +12,18 @@ package proxy //nolint:testpackage // fuzzes inner parsers, by the fuzzing excep
 import (
 	"bufio"
 	"bytes"
+	"hotline-proxy/internal/fuzzlog"
+	"os"
 	"testing"
 	"time"
 )
+
+// TestMain keeps each fuzz worker's output in a file, so a crash says why
+// (internal/fuzzlog). It does nothing outside a fuzz worker.
+func TestMain(m *testing.M) {
+	fuzzlog.Capture()
+	os.Exit(m.Run())
+}
 
 // parseWait is the longest one parser may take over one input.
 const parseWait = time.Second

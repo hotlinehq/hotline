@@ -1,4 +1,4 @@
-package proxy
+package ingress
 
 import (
 	"bufio"
@@ -37,21 +37,21 @@ var (
 // taken; its capture headers name the program behind the tunnel. Only the
 // proxy's own user and root can open the socket file, so the headers are
 // believed (Peter, 2026-11-12).
-func (h *handler) serveCapture(w http.ResponseWriter, r *http.Request, li *listening) {
-	h.calls.Add(1)
-	defer h.calls.Done()
-	start := h.clock.Now()
-	cfg := h.cfg.Load()
+func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Listening) {
+	h.Calls.Add(1)
+	defer h.Calls.Done()
+	start := h.Clock.Now()
+	cfg := h.Config.Load()
 	id := integrationID(r.Header, cfg)
 	if r.Method != http.MethodConnect {
 		refuse(w, http.StatusMethodNotAllowed)
-		h.refused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
+		h.Refused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
 		return
 	}
 	t, ok := parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
-		h.refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.Refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	h.captured(w, r, t, li, start, cfg)
@@ -85,12 +85,12 @@ func captureProcess(h http.Header) (listen.Process, error) {
 // an app's connection as the app sent it, to the address the app called, so
 // it is served like an intercepted connection: the site name comes from the
 // TLS handshake, with the CONNECT's host when the handshake names none.
-func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tunnel, li *listening, start time.Time, cfg *config.Config) {
+func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tunnel, li *Listening, start time.Time, cfg *config.Config) {
 	c := li.settings(cfg).Capture
 	p, err := captureProcess(r.Header)
 	if err != nil {
 		refuse(w, http.StatusBadRequest)
-		h.refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.Refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	// A tunnel has no list of ECH outer names to relay: an empty list relays
@@ -112,7 +112,7 @@ func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tun
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
-	stop := h.tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
+	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, err := reader.Peek(1)
 	stop()
 	switch {
@@ -132,7 +132,7 @@ func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tun
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.tunnels.Hand(&listen.Conn{Conn: inner, Tunnel: &listen.Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
+		h.Tunnels.Hand(&listen.Conn{Conn: inner, Tunnel: &listen.Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
 	}
 }
 
@@ -152,7 +152,7 @@ func startsHTTP(r *bufio.Reader) bool {
 
 // passedThrough relays an ordinary tunnel to a site listed in
 // listen.connect passthrough, untouched.
-func (h *handler) passedThrough(conn net.Conn, t *listen.Tunnel, start time.Time, cfg *config.Config) {
+func (h *Handler) passedThrough(conn net.Conn, t *listen.Tunnel, start time.Time, cfg *config.Config) {
 	src := &source{ingress: "connect", id: t.ID, port: t.Port, cfg: cfg}
 	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
 }

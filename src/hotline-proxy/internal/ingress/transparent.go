@@ -1,4 +1,4 @@
-package proxy
+package ingress
 
 import (
 	"bufio"
@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/listen"
@@ -123,16 +124,16 @@ func serverName(b []byte) string {
 
 // serveTransparent takes the connections a firewall sent to a transparent
 // listener, until it is closed.
-func (h *handler) serveTransparent(l net.Listener, where OriginalDestination, li *listening) {
+func (h *Handler) serveTransparent(l net.Listener, where OriginalDestination, li *Listening) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
-		h.calls.Add(1)
+		h.Calls.Add(1)
 		// uncaught: intercepted runs the work on the connection through the catcher.
 		go func() {
-			defer h.calls.Done()
+			defer h.Calls.Done()
 			h.intercepted(conn, where, li)
 		}()
 	}
@@ -165,9 +166,9 @@ func (s *source) ingressAttr() attribute.KeyValue {
 
 // intercepted handles one connection a firewall sent to a transparent
 // listener.
-func (h *handler) intercepted(conn net.Conn, where OriginalDestination, li *listening) {
-	start := h.clock.Now()
-	cfg := h.cfg.Load()
+func (h *Handler) intercepted(conn net.Conn, where OriginalDestination, li *Listening) {
+	start := h.Clock.Now()
+	cfg := h.Config.Load()
 	c := li.settings(cfg)
 	ic := c.Transparent
 	src := &source{
@@ -186,7 +187,7 @@ func (h *handler) intercepted(conn net.Conn, where OriginalDestination, li *list
 	}
 	// No server catches a panic on this connection, so the catcher does: it
 	// closes this connection alone (F201, Peter, 2026-12-04).
-	h.catcher.RunConn("transparent", []any{"ingress", src.ingress, "integration", src.id}, conn, func() {
+	h.Catcher.RunConn("transparent", []any{"ingress", src.ingress, "integration", src.id}, conn, func() {
 		if c.TCP {
 			// With protocol tcp nothing is read: the bytes go to the
 			// address the program called, untouched (Peter, 2026-11-13).
@@ -203,11 +204,11 @@ func (h *handler) intercepted(conn net.Conn, where OriginalDestination, li *list
 // reader: it reads the first message of the handshake and decides to
 // intercept the program's calls, to relay them untouched, or to refuse,
 // recording what it did not hand on as calls.
-func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, start time.Time) {
+func (h *Handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, start time.Time) {
 	inner := &bufferedConn{Conn: conn, r: reader}
 	first, err := readHello(reader)
 	if err != nil {
-		h.own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
+		h.Own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
 		h.transparentRecord(src, conn, start, "", "not_tls")
 		_ = conn.Close()
 		return
@@ -226,7 +227,7 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 		// The real name is encrypted: answer as the outer name, offering
 		// no ECH keys. The program sees ECH rejected and retries without.
 		secure := tls.Server(inner, src.certificate.TLSConfig(host))
-		_, _ = h.tunnels.Handshake(secure, h.clock)
+		_, _ = h.Tunnels.Handshake(secure, h.Clock)
 		h.transparentRecord(src, conn, start, host, "ech_rejected")
 		_ = conn.Close()
 		return
@@ -241,27 +242,27 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	t := &listen.Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
 	secure := tls.Server(inner, src.certificate.TLSConfig(host))
 	a := &listen.Conn{Conn: secure, Tunnel: t, Secure: true}
-	a.Handshake, err = h.tunnels.Handshake(secure, h.clock)
+	a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
 	if err != nil {
-		h.logger.Debug("app TLS setup on an intercepting ingress failed", "ingress", src.ingress, "reason", err.Error())
-		h.own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
+		h.Logger.Debug("app TLS setup on an intercepting ingress failed", "ingress", src.ingress, "reason", err.Error())
+		h.Own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
 		s := src.unforwardedRecord(conn, start, host, listen.UntrustedOr(err))
-		s.appTLS = &a.Handshake
-		h.recordShort(s)
+		s.AppTLS = &a.Handshake
+		h.RecordShort(s)
 		_ = conn.Close()
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
-	h.tunnels.Hand(a)
+	h.Tunnels.Hand(a)
 }
 
 // relay passes a connection on untouched to host, which the proxy looks up
 // itself, never using the address the program chose. The record is made
 // when the relay ends.
-func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, reason string) {
-	ctx, stopWaiting := h.tunnels.Closed.Context(context.Background())
+func (h *Handler) relay(src *source, app *bufferedConn, start time.Time, host, reason string) {
+	ctx, stopWaiting := h.Tunnels.Closed.Context(context.Background())
 	ctx, cancel := context.WithTimeout(ctx, listen.HandshakeTimeout)
-	vendor, err := h.relays.Dial(ctx, "tcp", net.JoinHostPort(host, src.port))
+	vendor, err := h.Relays.Dial(ctx, "tcp", net.JoinHostPort(host, src.port))
 	cancel()
 	stopWaiting()
 	mode := []attribute.KeyValue{
@@ -280,7 +281,7 @@ func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, r
 	_ = app.SetDeadline(time.Time{})
 	// A stop lets the relay run until it ends, or until the stop cuts what
 	// is still open.
-	stop := h.cutOpenConnections.AfterFire(func() { _ = app.Close(); _ = vendor.Close() })
+	stop := h.CutOpenConnections.AfterFire(func() { _ = app.Close(); _ = vendor.Close() })
 	defer stop()
 	done := make(chan struct{})
 	// uncaught: it copies bytes and reads nothing of them.
@@ -313,17 +314,17 @@ func closeWrite(c net.Conn) {
 // became a call: minimal, with the host when the proxy could read one.
 // errorType is empty when nothing went wrong. The proxy read no HTTP call,
 // so the record has no body hashes.
-func (h *handler) transparentRecord(src *source, conn net.Conn, start time.Time, host, errorType string, extra ...attribute.KeyValue) {
+func (h *Handler) transparentRecord(src *source, conn net.Conn, start time.Time, host, errorType string, extra ...attribute.KeyValue) {
 	s := src.unforwardedRecord(conn, start, host, errorType)
-	s.extra = extra
-	h.recordShort(s)
+	s.Extra = extra
+	h.RecordShort(s)
 }
 
 // unforwardedRecord is the record of a connection from src that never
 // became a forwarded call, to host, with the error type when it failed.
-func (src *source) unforwardedRecord(conn net.Conn, start time.Time, host, errorType string) short {
-	return short{
-		id: src.id, ingress: src.ingress, client: clientIP(conn.RemoteAddr().String()), host: host,
-		errorType: errorType, process: src.process, start: start, cfg: src.cfg,
+func (src *source) unforwardedRecord(conn net.Conn, start time.Time, host, errorType string) call.Short {
+	return call.Short{
+		ID: src.id, Ingress: src.ingress, Client: call.ClientIP(conn.RemoteAddr().String()), Host: host,
+		ErrorType: errorType, Process: src.process, Start: start, Config: src.cfg,
 	}
 }

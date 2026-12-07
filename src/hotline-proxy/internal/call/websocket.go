@@ -1,4 +1,4 @@
-package proxy
+package call
 
 import (
 	"io"
@@ -68,7 +68,7 @@ func (s *session) endReading() {
 // ends there and is recorded now, while the session goes on. The proxy
 // keeps the session, so a stop can end it.
 func (c *call) Switched() {
-	at := c.h.clock.Now()
+	at := c.h.Clock.Now()
 	if c.api != nil {
 		// A side not yet checked is checked now, as at the end of any call.
 		c.checkRequest(at)

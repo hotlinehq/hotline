@@ -53,8 +53,8 @@ jobs:
           - { target: FuzzVerify, package: ., tags: '' }
           - { target: FuzzStreamedResponse, package: ., tags: '' }
           - { target: FuzzShippedSpecBody, package: ., tags: '' }
-          - { target: FuzzReadHello, package: ., tags: fuzz }
-          - { target: FuzzSentID, package: ., tags: fuzz }
+          - { target: FuzzReadHello, package: ./internal/ingress, tags: fuzz }
+          - { target: FuzzSentID, package: ./internal/ingress, tags: fuzz }
           - { target: FuzzWireFrames, package: ./internal/traffic, tags: fuzz }
           - { target: FuzzSSEEvents, package: ./internal/traffic, tags: fuzz }
           - { target: FuzzLineItems, package: ./internal/traffic, tags: fuzz }

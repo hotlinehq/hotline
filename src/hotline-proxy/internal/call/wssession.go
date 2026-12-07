@@ -1,4 +1,4 @@
-package proxy
+package call
 
 import (
 	"bytes"
@@ -82,7 +82,7 @@ func (w *sessionSide) pass(p []byte) {
 	if len(p) == 0 {
 		return
 	}
-	at := w.r.c.h.clock.Now()
+	at := w.r.c.h.Clock.Now()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.scan.Feed(p, at, func(start time.Time) {
@@ -94,7 +94,7 @@ func (w *sessionSide) pass(p []byte) {
 	}
 	var held int64
 	if w.busy || len(w.chunks) > 0 {
-		if !w.r.c.h.checks.Reserve(int64(len(p))) {
+		if !w.r.c.h.Checks.Reserve(int64(len(p))) {
 			w.lost = true
 			return
 		}
@@ -131,7 +131,7 @@ func (w *sessionSide) Read(p []byte) (int, error) {
 	n := copy(p, c.data[c.off:])
 	c.off += n
 	if c.off == len(c.data) {
-		w.r.c.h.checks.Release(c.held)
+		w.r.c.h.Checks.Release(c.held)
 		w.chunks[0] = chunk{}
 		w.chunks = w.chunks[1:]
 	}
@@ -145,7 +145,7 @@ func (w *sessionSide) read() {
 	// When reading panics, the messages from there on are recorded
 	// unchecked, with this reason.
 	reason := "check_failed"
-	w.r.c.h.catcher.Run("websocket", w.r.c.about(), func() {
+	w.r.c.h.Catcher.Run("websocket", w.r.c.about(), func() {
 		err := w.messages()
 		reason = ""
 		if errors.Is(err, errLost) {
@@ -176,7 +176,7 @@ func (w *sessionSide) read() {
 // called locked.
 func (w *sessionSide) release() {
 	for _, c := range w.chunks {
-		w.r.c.h.checks.Release(c.held)
+		w.r.c.h.Checks.Release(c.held)
 	}
 	w.chunks = nil
 }

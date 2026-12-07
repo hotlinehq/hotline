@@ -1,4 +1,4 @@
-package proxy
+package call
 
 import (
 	"io"
@@ -79,7 +79,7 @@ func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body i
 // Pass reads the bytes of the response as they Pass on to the app.
 func (s *responseStream) Pass(p []byte) {
 	if len(p) > 0 {
-		s.read.Pass(p, s.c.h.clock.Now())
+		s.read.Pass(p, s.c.h.Clock.Now())
 	}
 }
 
@@ -91,7 +91,7 @@ func (s *responseStream) EndedWhole() { s.read.End() }
 // ends there and is recorded now, while the stream goes on. The proxy keeps
 // the stream, so a stop can end it.
 func (c *call) streamOpened() {
-	at := c.h.clock.Now()
+	at := c.h.Clock.Now()
 	c.mu.Lock()
 	resp := c.resp
 	c.vendorOut = at
@@ -118,7 +118,7 @@ func (s *responseStream) checkStreamItem(e traffic.StreamItem) {
 	index := s.itemCount
 	var check *checks.Check
 	if s.checked && e.AsJSON != nil {
-		check = s.c.h.checks.Run(e.End, int64(len(e.AsJSON)), s.c.about(), func() (spec.Checked, spec.Route) {
+		check = s.c.h.Checks.Run(e.End, int64(len(e.AsJSON)), s.c.about(), func() (spec.Checked, spec.Route) {
 			return s.itemSchema.Check(e.AsJSON), spec.Route{}
 		})
 	}
@@ -225,7 +225,7 @@ func (s *responseStream) content() (content []attribute.KeyValue, hash attribute
 	if cut {
 		content = append(content, attribute.Bool("hotline.content.stream.body.truncated", true))
 	}
-	hash = attribute.String("hotline.content.hash", ledger.Text(s.c.h.hashes.Content(content)))
+	hash = attribute.String("hotline.content.hash", ledger.Text(s.c.h.Hashes.Content(content)))
 	if len(body) > 0 {
 		content = append(content, attribute.ByteSlice("hotline.content.stream.body", body))
 	}

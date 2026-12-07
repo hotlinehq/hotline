@@ -21,8 +21,8 @@ Feature: The code still follows the decision log
       Then the text "\"Authorization\"" is in proxy code only in internal/forward/forward.go and internal/spec/compile.go
 
     Scenario: capture. Only a capture listener reads the capture headers
-      Then the text "captureHeader" is in proxy code only in capture.go
-      And the text "captureProcess(" is in proxy code only in capture.go
+      Then the text "captureHeader" is in proxy code only in internal/ingress/capture.go
+      And the text "captureProcess(" is in proxy code only in internal/ingress/capture.go
 
     Scenario: internal-guard. Every connection to a vendor goes through the guard
       The guarded dialer in internal/dial/dial.go opens every connection to a vendor. The
@@ -54,7 +54,7 @@ Feature: The code still follows the decision log
 
     Scenario: forwarder. Our own forwarder, not Go's reverse proxy
       Then no proxy code holds "httputil.ReverseProxy"
-      And the proxy code in handler.go holds "h.forward.Forward("
+      And the proxy code in internal/call/handler.go holds "h.Forward.Forward("
 
     Scenario: glossary. One word per thing
       Then the file GLOSSARY.md exists

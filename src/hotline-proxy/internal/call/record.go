@@ -1,4 +1,4 @@
-package proxy
+package call
 
 import (
 	"bytes"
@@ -33,7 +33,7 @@ import (
 // has a spec. The record and trace are made once the checks end, in the
 // background, as for every call.
 func (c *call) finish() {
-	end := c.h.clock.Now()
+	end := c.h.Clock.Now()
 	c.mu.Lock()
 	session := c.session
 	switched := session != nil && !session.opened.IsZero()
@@ -154,7 +154,7 @@ func (c *call) record(end time.Time) notary.Finished {
 			attrs = append(attrs, semconv.URLFull(c.sentAddress()))
 		}
 	}
-	attrs = probe.Attrs(attrs, c.h.probes.NoteCall(c.probeTarget(), c.outcome(failed), c.trace), failed.errorType != "")
+	attrs = probe.Attrs(attrs, c.h.Probes.NoteCall(c.probeTarget(), c.outcome(failed), c.trace), failed.errorType != "")
 	// Every body that passed has its hash, minimal record or full, an
 	// empty one too, so each is in the ledger (Peter, 2026-11-16).
 	attrs = append(attrs, attribute.String("hotline.request.body.hash", c.reqBody.Hashed()))
@@ -167,7 +167,7 @@ func (c *call) record(end time.Time) notary.Finished {
 	if c.integration.Content.Full {
 		request := c.keptRequest()
 		content = c.content(request)
-		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(c.h.hashes.Content(content))))
+		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(c.h.Hashes.Content(content))))
 		content = c.withBodies(content, request)
 	}
 	return notary.Finished{Config: c.cfg, Chain: c.integration.Name, Trace: c.trace, At: c.start, Attrs: attrs, Spans: spans, Content: content, Vendor: c.vendor}
@@ -175,7 +175,7 @@ func (c *call) record(end time.Time) notary.Finished {
 
 // probeTarget is the call's vendor endpoint, as a probe of it needs it.
 func (c *call) probeTarget() probe.Target {
-	return probe.Target{Host: c.host, Port: c.port, TLS: c.scheme == "https", AllowInternal: c.transport == c.h.internal}
+	return probe.Target{Host: c.host, Port: c.port, TLS: c.scheme == "https", AllowInternal: c.transport == c.h.Internal}
 }
 
 // outcome is what the call tells the probes of its endpoint: it failed to
@@ -338,93 +338,93 @@ func (c *call) checkSpans(name string, parent trace.SpanID, s *checks.Check, fou
 	return []evidence.Span{check, wait}
 }
 
-// refused records a request the proxy read but did not forward, with a
+// Refused records a request the proxy read but did not forward, with a
 // minimal record and a trace of the call span alone. The vendor host is in
 // it only when the request named one.
-func (h *handler) refused(r *http.Request, start time.Time, cfg *config.Config, ingress, id string, target *url.URL, status int) {
-	s := short{
-		id: id, ingress: ingress, client: clientIP(r.RemoteAddr), method: r.Method, status: status,
-		errorType: "http_request_error", header: r.Header, start: start, cfg: cfg, exchange: true,
+func (h *Services) Refused(r *http.Request, start time.Time, cfg *config.Config, ingress, id string, target *url.URL, status int) {
+	s := Short{
+		ID: id, Ingress: ingress, Client: ClientIP(r.RemoteAddr), Method: r.Method, Status: status,
+		ErrorType: "http_request_error", Header: r.Header, Start: start, Config: cfg, Exchange: true,
 	}
 	if target != nil {
-		s.host = strings.ToLower(target.Hostname())
+		s.Host = strings.ToLower(target.Hostname())
 	}
-	h.recordShort(s)
+	h.RecordShort(s)
 }
 
-// short is a record of something that never became a forwarded call: a
+// Short is a record of something that never became a forwarded call: a
 // request the proxy refused, a tunnel whose TLS failed, or a connection
 // an intercepting ingress relayed untouched or dropped. Each place fills
 // it in and recordShort turns it into the record and its trace, so these
 // records keep one shape (Peter, 2026-11-16, from the decomplect review).
-type short struct {
-	id string
-	// ingress, host, method and errorType are left out of the record when
+type Short struct {
+	ID string
+	// Ingress, host, method and errorType are left out of the record when
 	// empty, and status when 0.
-	ingress   string
-	client    string
-	host      string
-	method    string
-	status    int
-	errorType string
-	process   listen.Process
-	// extra are the attributes only this kind of record has, such as
+	Ingress   string
+	Client    string
+	Host      string
+	Method    string
+	Status    int
+	ErrorType string
+	Process   listen.Process
+	// Extra are the attributes only this kind of record has, such as
 	// hotline.intercept.mode.
-	extra []attribute.KeyValue
-	// header is the request's headers, read for the app's trace context;
+	Extra []attribute.KeyValue
+	// Header is the request's headers, read for the app's trace context;
 	// nil when there was no request.
-	header http.Header
-	start  time.Time
-	// cfg is the config in use when the connection or request arrived. A
+	Header http.Header
+	Start  time.Time
+	// Config is the config in use when the connection or request arrived. A
 	// relay can last long past a reload, and its record still belongs to
 	// the config it ran under (ledger decision 11).
-	cfg *config.Config
-	// exchange says the app sent an HTTP request. Only then does the
+	Config *config.Config
+	// Exchange says the app sent an HTTP request. Only then does the
 	// record carry each side's body hash, of zero bytes, since no body was
 	// read (ledger decision 8, Peter, 2026-11-16).
-	exchange bool
-	// appTLS, when set, is when the failed TLS setup with the app started
+	Exchange bool
+	// AppTLS, when set, is when the failed TLS setup with the app started
 	// and ended, a step under the call span.
-	appTLS *[2]time.Time
+	AppTLS *[2]time.Time
 }
 
-// recordShort records s, minimal, with a trace of the call span and any
+// RecordShort records s, minimal, with a trace of the call span and any
 // step under it. The call span failed when something went wrong.
-func (h *handler) recordShort(s short) {
-	end := h.clock.Now()
-	attrs := []attribute.KeyValue{attribute.String("hotline.integration.id", orNotPassed(s.id))}
-	if s.ingress != "" {
-		attrs = append(attrs, attribute.String("hotline.ingress", s.ingress))
+func (h *Services) RecordShort(s Short) {
+	end := h.Clock.Now()
+	attrs := []attribute.KeyValue{attribute.String("hotline.integration.id", orNotPassed(s.ID))}
+	if s.Ingress != "" {
+		attrs = append(attrs, attribute.String("hotline.ingress", s.Ingress))
 	}
-	attrs = append(attrs, semconv.ClientAddress(s.client))
-	attrs = append(attrs, s.process.Attributes()...)
-	if s.host != "" {
-		attrs = append(attrs, semconv.ServerAddress(s.host))
+	attrs = append(attrs, semconv.ClientAddress(s.Client))
+	attrs = append(attrs, s.Process.Attributes()...)
+	if s.Host != "" {
+		attrs = append(attrs, semconv.ServerAddress(s.Host))
 	}
-	if s.method != "" {
-		attrs = append(attrs, semconv.HTTPRequestMethodKey.String(s.method))
+	if s.Method != "" {
+		attrs = append(attrs, semconv.HTTPRequestMethodKey.String(s.Method))
 	}
-	if s.status != 0 {
-		attrs = append(attrs, semconv.HTTPResponseStatusCode(s.status))
+	if s.Status != 0 {
+		attrs = append(attrs, semconv.HTTPResponseStatusCode(s.Status))
 	}
-	attrs = append(attrs, s.extra...)
-	if s.errorType != "" {
-		attrs = append(attrs, semconv.ErrorTypeKey.String(s.errorType))
+	attrs = append(attrs, s.Extra...)
+	if s.ErrorType != "" {
+		attrs = append(attrs, semconv.ErrorTypeKey.String(s.ErrorType))
 	}
-	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(s.start, end)))
-	integration := s.cfg.Integration(s.id)
-	traced, parent, _ := traceOf(integration, s.header, s.start)
-	if s.exchange {
+	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(s.Start, end)))
+	integration := s.Config.Integration(s.ID)
+	traced, parent, _ := traceOf(integration, s.Header, s.Start)
+	if s.Exchange {
 		attrs = append(attrs,
 			attribute.String("hotline.request.body.hash", h.emptyBodyHash("request", traced)),
 			attribute.String("hotline.response.body.hash", h.emptyBodyHash("response", traced)))
 	}
-	spans := []evidence.Span{callSpan(traced, parent, s.start, end, s.errorType != "")}
-	if s.appTLS != nil {
+	spans := []evidence.Span{callSpan(traced, parent, s.Start, end, s.ErrorType != "")}
+	if s.AppTLS != nil {
 		spans = append(spans, evidence.Span{ID: tracectx.NewSpanID(), Parent: traced.SpanID(), Name: stepAppTLS,
-			Kind: trace.SpanKindInternal, Start: s.appTLS[0], End: s.appTLS[1], Status: evidence.StatusError})
+			Kind: trace.SpanKindInternal, Start: s.AppTLS[0], End: s.AppTLS[1], Status: evidence.StatusError})
 	}
-	h.recordLater(recorded(notary.Finished{Config: s.cfg, Chain: integration.Name, Trace: traced, At: s.start, Attrs: attrs, Spans: spans}))
+	h.recordLater(recorded(notary.Finished{Config: s.Config, Chain: integration.Name, Trace: traced, At: s.Start, Attrs: attrs, Spans: spans}))
 }
 
 // recordLater is the one way every call is recorded: in the background,
@@ -433,25 +433,25 @@ func (h *handler) recordShort(s short) {
 // then handed to the exporters and measured for the proxy's own numbers.
 // Shutdown waits for it, as for a call in flight. It is only called while
 // the call itself is still counted in flight.
-func (h *handler) recordLater(build func() notary.Finished) {
+func (h *Services) recordLater(build func() notary.Finished) {
 	h.recordThen(build, nil)
 }
 
 // recordThen is recordLater, and then, when set, runs once the record is
 // handed on, so the records that must come after it can wait for it.
-func (h *handler) recordThen(build func() notary.Finished, then func()) {
-	h.calls.Add(1)
+func (h *Services) recordThen(build func() notary.Finished, then func()) {
+	h.Calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
 	// then runs even when that panics, so the records that wait for this
 	// one still go out.
 	go func() {
-		defer h.calls.Done()
-		h.catcher.Run("record", nil, func() {
+		defer h.Calls.Done()
+		h.Catcher.Run("record", nil, func() {
 			f := build()
-			h.notary.Record(recordContext(f.Trace), f)
+			h.Notary.Record(recordContext(f.Trace), f)
 			if f.Event == "" {
 				// Only a call has a total time to measure.
-				h.own.MeasureCall(f.Attrs)
+				h.Own.MeasureCall(f.Attrs)
 			}
 		})
 		if then != nil {
@@ -466,11 +466,11 @@ func recorded(f notary.Finished) func() notary.Finished { return func() notary.F
 // clientAddress is the IP address the app's connection came from, never a
 // header the app could set (Peter, 2026-10-31).
 func clientAddress(r *http.Request) attribute.KeyValue {
-	return semconv.ClientAddress(clientIP(r.RemoteAddr))
+	return semconv.ClientAddress(ClientIP(r.RemoteAddr))
 }
 
-// clientIP is the IP of an address with a port.
-func clientIP(address string) string {
+// ClientIP is the IP of an address with a port.
+func ClientIP(address string) string {
 	host, _, _ := net.SplitHostPort(address)
 	return host
 }
