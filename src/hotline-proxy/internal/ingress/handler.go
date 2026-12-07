@@ -65,10 +65,8 @@ type Services struct {
 	Bodies tap.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
 	Hashes record.Hashes
-	// Checks run the spec Checks of every call. It stays the line itself,
-	// not an interface: a call's checks.Check joins this line, so the two
-	// work as one (package review Q23).
-	Checks *checks.Line
+	// Checks run the spec Checks of every call.
+	Checks CheckLine
 	// Notary puts every record in the ledger and hands it to the exporters.
 	Notary Recorder
 	// Probes check the vendor endpoints whose calls fail to connect.
@@ -96,6 +94,24 @@ type Counters interface {
 // exporters. The notary is the real one.
 type Recorder interface {
 	Record(ctx context.Context, f notary.Finished) string
+}
+
+// CheckLine runs the spec checks beside the calls, on its workers and
+// within its memory (package checks). Ingress hands it what to check and
+// keeps a handle, a *checks.Check, to wait on for the result: it knows
+// nothing of how the checks are queued (Peter, 2026-12-07, package review
+// Q24). checks.Line is the real one.
+type CheckLine interface {
+	// NewCheck is a check of one side of a call, handed over later, once
+	// that side's body has passed.
+	NewCheck() *checks.Check
+	// Run checks a copy the check owns, such as a stream item or a
+	// WebSocket message, at once.
+	Run(start time.Time, bytes int64, about []any, run func() (spec.Checked, spec.Route)) *checks.Check
+	// Reserve and Release count the bytes of a WebSocket message still
+	// arriving against the line's memory.
+	Reserve(n int64) bool
+	Release(n int64)
 }
 
 // arrival is what the ingress found out about a call as it came in: when,
@@ -155,8 +171,8 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 		timeout:       settings.VendorTimeout,
 		transport:     transport,
 		plan:          planFor(api),
-		reqCheck:      checks.NewCheck(),
-		responseCheck: checks.NewCheck(),
+		reqCheck:      h.Checks.NewCheck(),
+		responseCheck: h.Checks.NewCheck(),
 	}
 	if api != nil && !c.plan.routeInBody {
 		// A search of a few microseconds, even for a spec as large as AWS

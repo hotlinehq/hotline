@@ -66,6 +66,8 @@ Feature: The code still follows the decision log
       And the proxy code in internal/ingress/handler.go does not import "hotline-proxy/internal/ledger"
       And the proxy code in internal/ingress/handler.go holds "Own Counters"
       And the proxy code in internal/ingress/handler.go holds "Notary Recorder"
+      And the proxy code in internal/ingress/handler.go holds "Checks CheckLine"
+      And the proxy code in internal/checks/check.go holds "func (l *Line) NewCheck() *Check"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"

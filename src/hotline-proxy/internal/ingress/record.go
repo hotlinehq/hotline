@@ -109,8 +109,8 @@ func (c *call) facts(end time.Time) record.Facts {
 
 // waitCheck waits for a check to end, and is what it left behind.
 func waitCheck(s *checks.Check) record.Check {
-	ran := s.Wait()
-	return record.Check{Found: s.Found(), Ran: ran, Start: s.Start(), Waited: s.Waited(), End: s.End(), Dropped: s.Dropped()}
+	r := s.Result()
+	return record.Check{Found: r.Found, Ran: r.Ran, Start: r.Start, Waited: r.Waited, End: r.End, Dropped: r.Dropped}
 }
 
 // bodyFacts is what a body left behind once it passed.

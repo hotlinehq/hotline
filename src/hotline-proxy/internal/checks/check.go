@@ -11,6 +11,8 @@ import (
 // the call as soon as that side is whole, so it is never in the call's way
 // (Peter, 2026-10-31). It waits in the check line for a free worker.
 type Check struct {
+	// line is the line the check joins, given when the line made it.
+	line    *Line
 	started atomic.Bool
 	done    chan struct{}
 	start   time.Time
@@ -25,16 +27,22 @@ type Check struct {
 	dropped bool
 }
 
-func NewCheck() *Check { return &Check{done: make(chan struct{})} }
+// NewCheck makes a check that will join this line once Begin hands it
+// over. A call makes its two checks as it starts, before its bodies have
+// passed, so the response's check can wait on the request's, and the
+// record can wait on a check that never began (Peter, 2026-12-07, package
+// review Q24).
+func (l *Line) NewCheck() *Check { return &Check{line: l, done: make(chan struct{})} }
 
 // Begin hands the check to the line at start, once: the first caller wins.
 // When after is set, the check joins the line only once after is closed.
-func (s *Check) Begin(start time.Time, line *Line, body Body, after <-chan struct{}, about []any, check func() (spec.Checked, spec.Route)) {
+func (s *Check) Begin(start time.Time, body Body, after <-chan struct{}, about []any, check func() (spec.Checked, spec.Route)) {
 	if !s.started.CompareAndSwap(false, true) {
 		return
 	}
 	s.start = start
 	job := &checkJob{check: s, run: check, release: body.Drop, bytes: body.Held(), about: about}
+	line := s.line
 	if after == nil {
 		line.add(job)
 		return
@@ -59,42 +67,37 @@ type Body interface {
 // Run hands the line a check of a copy the check owns, such as a stream
 // item or a WebSocket message, started at start.
 func (l *Line) Run(start time.Time, bytes int64, about []any, run func() (spec.Checked, spec.Route)) *Check {
-	check := NewCheck()
+	check := l.NewCheck()
 	check.start = start
 	check.started.Store(true)
 	l.add(&checkJob{check: check, run: run, bytes: bytes, about: about})
 	return check
 }
 
-// Started says whether the check was handed to the line.
-func (s *Check) Started() bool { return s.started.Load() }
-
 // Done is closed once the check ended or was dropped.
 func (s *Check) Done() <-chan struct{} { return s.done }
-
-// Found is what the check found. Read it only once Done is closed.
-func (s *Check) Found() spec.Checked { return s.found }
 
 // Route is the route the check used. Read it only once Done is closed.
 func (s *Check) Route() spec.Route { return s.route }
 
-// Dropped says the check gave way in a full line, and never ran.
-func (s *Check) Dropped() bool { return s.dropped }
+// Result is what a check left behind, as one plain value: what it found,
+// whether it ran at all, and when it was handed to the line, taken by a
+// worker or dropped, and ended.
+type Result struct {
+	Found spec.Checked
+	// Ran says the check was handed to the line; Dropped that it gave way
+	// in a full line, and never ran.
+	Ran, Dropped       bool
+	Start, Waited, End time.Time
+}
 
-// Start is when the check was handed to the line.
-func (s *Check) Start() time.Time { return s.start }
-
-// Waited is when a worker took the check, or when it was dropped.
-func (s *Check) Waited() time.Time { return s.waited }
-
-// End is when the check ended.
-func (s *Check) End() time.Time { return s.end }
-
-// Wait waits for the check to end, and says whether it ran at all.
-func (s *Check) Wait() bool {
+// Result waits for the check to end, when it was handed to the line, and
+// gives what it left behind. A check never handed over has a Result with
+// Ran false.
+func (s *Check) Result() Result {
 	if !s.started.Load() {
-		return false
+		return Result{}
 	}
 	<-s.done
-	return true
+	return Result{Found: s.found, Ran: true, Dropped: s.dropped, Start: s.start, Waited: s.waited, End: s.end}
 }
