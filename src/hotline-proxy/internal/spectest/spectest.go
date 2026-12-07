@@ -574,10 +574,10 @@ responses: {}
 					Expect(fileName).To(Equal("REDACTED"))
 				})
 
-				It("copies nothing a choice marks when text was too large, though a mark outside the choice has the same name", func() {
+				It("copies a mark outside the choice when text was too large, but not one inside it with the same name", func() {
 					sut.forBody("multipart/form-data", "{ type: object, properties: { other: { type: string, x-hotline-record: shop.note } }, anyOf: [ { properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note } } } ] }", "")
-					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")})
-					Expect(copied).To(BeEmpty())
+					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")}, spec.FormPart{Name: "other", Value: []byte("fine")})
+					Expect(copied).To(ConsistOf(spec.Field{Name: "shop.note", Value: "fine"}))
 				})
 			})
 

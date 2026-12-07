@@ -167,9 +167,13 @@ type choiceCheck struct {
 	value any
 	// standIns are the properties of a form that hold empty text in place
 	// of a file or of text too large to keep: a choice that fails only
-	// there is met, as the check of the form counts it.
+	// there is met, as the check of the form counts it, unless unread.
 	standIns []string
-	held     map[choiceKey]bool
+	// unread says a form held text too large to keep: its empty stand-in
+	// may match a choice the real text would not, so no choice is met, and
+	// only a mark reached with no choice counts.
+	unread bool
+	held   map[choiceKey]bool
 }
 
 type choiceKey struct {
@@ -186,6 +190,9 @@ func keyOf(ch choice) choiceKey {
 // any says whether one of the ways holds for the value.
 func (c *choiceCheck) any(found ways) bool {
 	for _, way := range found {
+		if c.unread && len(way) > 0 {
+			continue
+		}
 		if c.all(way) {
 			return true
 		}

@@ -203,10 +203,24 @@ type FormProperty struct {
 	// JSON is its value when it is sent as JSON: one part, or a list of
 	// its parts, each one item.
 	JSON []byte
-	// Unchecked says it came but is not checked: a file, or text too large
-	// to keep.
-	Unchecked bool
+	// Unchecked says why it came but is not checked; empty when it is
+	// checked.
+	Unchecked Unchecked
 }
+
+// Unchecked is why a property of a form that came is not checked. The
+// check of the form sees empty text in its place either way, but a choice
+// counts the two apart: a branch that fails only on a file is met, while
+// text too large to keep makes no choice count, as its empty stand-in may
+// match a branch the real text would not.
+type Unchecked string
+
+const (
+	// UncheckedFile is a property sent as a file.
+	UncheckedFile Unchecked = "file"
+	// UncheckedTooLarge is text too large to keep.
+	UncheckedTooLarge Unchecked = "too_large"
+)
 
 // Content is one type a body may be sent as.
 type Content struct {

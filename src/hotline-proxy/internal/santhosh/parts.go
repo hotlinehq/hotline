@@ -22,16 +22,18 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 	object := map[string]any{}
 	asJSON := map[string]bool{}
 	var unchecked []string
+	unread := false
 	var findings []spec.Finding
 	for _, p := range properties {
 		value, problem := formValue(p)
 		if problem != "" {
 			findings = append(findings, spec.Finding{Part: partBody, Place: whole + "." + p.Name, Rule: problem})
 		}
-		if p.Unchecked || problem != "" {
+		if p.Unchecked != "" || problem != "" {
 			value = ""
 			unchecked = append(unchecked, p.Name)
 		}
+		unread = unread || p.Unchecked == spec.UncheckedTooLarge
 		if p.JSON != nil && problem == "" {
 			asJSON[p.Name] = true
 		}
@@ -43,7 +45,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 		checked, err = checkText(c.schema, c.hints, object, asJSON)
 		findings = append(findings, findingsOf(withoutStandIns(err, unchecked), c.notes, checked, partBody, whole)...)
 	}
-	choices := &choiceCheck{value: checked, standIns: unchecked}
+	choices := &choiceCheck{value: checked, standIns: unchecked, unread: unread}
 	return findings, c.copied(choices), c.shownFileNames(choices)
 }
 
@@ -51,7 +53,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 // a form is. problem names what could not be read: json or form.
 func formValue(p spec.FormProperty) (value any, problem string) {
 	switch {
-	case p.Unchecked:
+	case p.Unchecked != "":
 		return "", ""
 	case p.JSON != nil:
 		value, err := splitter.JSON(p.JSON)
