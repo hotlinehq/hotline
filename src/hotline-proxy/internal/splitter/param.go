@@ -46,9 +46,9 @@ func Cookies(header http.Header) map[string][]string {
 	return cookies
 }
 
-// DeepObject reads name[key]=value query pairs into an object, nil when
-// there are none.
-func DeepObject(query url.Values, name string) any {
+// DeepObject reads name[key]=value query pairs into an object of the
+// shape given, nil when there are none.
+func DeepObject(query url.Values, name string, shape *FormShape) any {
 	found := url.Values{}
 	for key, values := range query {
 		if rest, ok := strings.CutPrefix(key, name+"["); ok {
@@ -58,7 +58,7 @@ func DeepObject(query url.Values, name string) any {
 	if len(found) == 0 {
 		return nil
 	}
-	return nest(found, nil)["v"]
+	return nest(found, &FormShape{Kind: Object, Props: map[string]*FormShape{"v": shape}})["v"]
 }
 
 // Shape turns the text values of a parameter into what its schema wants:

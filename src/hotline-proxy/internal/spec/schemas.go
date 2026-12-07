@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"hotline-proxy/internal/splitter"
 )
 
 // sharedPrefix starts a $ref to a shared schema of the spec, and defsPrefix
@@ -85,12 +87,6 @@ func (b *builder) responseCheck(rp *response, where string) ResponseCheck {
 
 func (b *builder) paramSpecs(params []param, segments []string, where string) []Param {
 	out := make([]Param, len(params))
-	var queryNames []string
-	for _, p := range params {
-		if p.in == "query" && p.whole == 0 {
-			queryNames = append(queryNames, p.name)
-		}
-	}
 	for i, p := range params {
 		out[i] = Param{
 			Name: p.name, In: p.in, Required: p.required, Segment: -1,
@@ -106,8 +102,8 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 		if p.whole != 0 {
 			out[i].In = "query"
 		}
-		if p.in == "query" {
-			out[i].Taken = slices.DeleteFunc(slices.Clone(queryNames), func(name string) bool { return name == p.name })
+		if out[i].Schema != nil && (p.deepObject || p.whole == splitter.ReadsForm || p.contentReads == splitter.ReadsForm) {
+			out[i].Form = formShape(b.engine.SchemaSummary(out[i].Schema), map[*SchemaSummary]*splitter.FormShape{})
 		}
 		if p.in == "path" {
 			for at, segment := range segments {
@@ -127,10 +123,13 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 // cookie or query parameter written one name per property reads the names
 // of its properties, from its schema's summary, any choice's included:
 // they are names the spec lists. A free-form query object, one that names
-// no properties, reads every query name.
+// no properties, reads every query name no other parameter reads; it is
+// told them in Taken and TakenInside, the same ones queryOwner gives to
+// others.
 func (b *builder) knownNames(c *checks, params []Param) {
 	c.knownHeaders, c.knownCookies, c.queryObjects = map[string]bool{}, map[string]bool{}, map[string]string{}
-	for _, p := range params {
+	freeForm := -1
+	for i, p := range params {
 		switch p.In {
 		case partHeader:
 			c.knownHeaders[strings.ToLower(p.Name)] = true
@@ -150,9 +149,23 @@ func (b *builder) knownNames(c *checks, params []Param) {
 			}
 		}
 		if p.In == "query" && summary.Properties == nil {
-			c.freeFormQuery = p.Name
+			c.freeFormQuery, freeForm = p.Name, i
 		}
 	}
+	if freeForm < 0 {
+		return
+	}
+	free := &params[freeForm]
+	for _, p := range params {
+		switch {
+		case p.In != "query" || p.WholeQuery != 0 || p.Name == free.Name:
+		case p.DeepObject:
+			free.TakenInside = append(free.TakenInside, p.Name)
+		default:
+			free.Taken = append(free.Taken, p.Name)
+		}
+	}
+	free.Taken = append(free.Taken, slices.Sorted(maps.Keys(c.queryObjects))...)
 }
 
 func (b *builder) contents(body *bodySpec, where string) []Content {

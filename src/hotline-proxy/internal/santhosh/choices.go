@@ -82,18 +82,50 @@ func (w *wayFinder) waysTo(path []string, at string) (ways, error) {
 }
 
 // reaches says whether the schema s leads, along path, to the schema
-// written at at.
+// written at at, by any way. Each place keeps each schema once, whatever
+// the ways to it, so a spec whose choices name a schema many times at
+// many places costs no more than its schemas.
 func reaches(s *jsonschema.Schema, path []string, at string) bool {
-	here, _ := sameMarkSchemas([]toMark{{schema: s}}, nil)
-	for _, r := range here {
-		if len(path) == 0 && pointerOf(r.schema.Location) == at {
-			return true
+	here := []*jsonschema.Schema{s}
+	for i := 0; ; i++ {
+		here = applying(here)
+		if i == len(path) {
+			return slices.ContainsFunc(here, func(s *jsonschema.Schema) bool { return pointerOf(s.Location) == at })
 		}
-		if len(path) > 0 && r.schema.Properties[path[0]] != nil && reaches(r.schema.Properties[path[0]], path[1:], at) {
-			return true
+		var next []*jsonschema.Schema
+		for _, s := range here {
+			if p := s.Properties[path[i]]; p != nil && !slices.Contains(next, p) {
+				next = append(next, p)
+			}
 		}
+		if next == nil {
+			return false
+		}
+		here = next
 	}
-	return false
+}
+
+// applying are the schemas that apply at the place of from, through every
+// $ref, allOf and choice, each once.
+func applying(from []*jsonschema.Schema) []*jsonschema.Schema {
+	seen := map[*jsonschema.Schema]bool{}
+	var out []*jsonschema.Schema
+	queue := from
+	for len(queue) > 0 {
+		s := queue[0]
+		queue = queue[1:]
+		if s == nil || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		queue = append(queue, alwaysSchemas(s)...)
+		queue = append(queue, s.OneOf...)
+		queue = append(queue, s.AnyOf...)
+		queue = append(queue, s.Then, s.Else)
+		queue = slices.AppendSeq(queue, maps.Values(s.DependentSchemas))
+	}
+	return out
 }
 
 // place are the schemas at path, with the choices that reach each.

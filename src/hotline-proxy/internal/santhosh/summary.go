@@ -131,10 +131,8 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 			}
 		}
 		o.keep(out, s.Location, applies[s], typesOf(slices.Concat(alwaysReached([]*jsonschema.Schema{s}), placeAlways)))
-		for _, reading := range o.readings(s) {
-			if said := (spec.Said{Reading: reading, Always: applies[s]}); !slices.Contains(out.Said, said) {
-				out.Said = append(out.Said, said)
-			}
+		if said := o.said(s, applies[s]); said.Types != nil || said.Format != "" || said.ContentMediaType {
+			out.Said = append(out.Said, said)
 		}
 		if name, ok := sharedName(s.Location); ok {
 			out.SharedNames = append(out.SharedNames, spec.SharedName{Name: name, At: pointerOf(s.Location), Always: applies[s]})
@@ -161,33 +159,13 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 	return out
 }
 
-// readings are how the schema s alone says its place is read: by its
-// types, with a string of format binary or with a contentMediaType a file.
-func (o *summarizer) readings(s *jsonschema.Schema) []spec.Reading {
+// said is what the schema s writes that tells how its place is read;
+// always says it applies to every value there.
+func (o *summarizer) said(s *jsonschema.Schema, always bool) spec.Said {
 	kept := o.keywords[s.Location]
 	_, media := kept["contentMediaType"]
-	file := media || kept["format"] == "binary"
-	if s.Types == nil {
-		if file {
-			return []spec.Reading{spec.AsFile}
-		}
-		return nil
-	}
-	var readings []spec.Reading
-	for _, t := range s.Types.ToStrings() {
-		switch t {
-		case "null":
-		case "array":
-			readings = append(readings, spec.AsList)
-		case "object":
-			readings = append(readings, spec.AsObject)
-		case "string":
-			readings = append(readings, map[bool]spec.Reading{true: spec.AsFile, false: spec.AsText}[file])
-		default:
-			readings = append(readings, spec.AsText)
-		}
-	}
-	return readings
+	format, _ := kept["format"].(string)
+	return spec.Said{Types: typesOf([]*jsonschema.Schema{s}), Format: format, ContentMediaType: media, Always: always}
 }
 
 // typesOf are the types the schemas name, null left out, each once.

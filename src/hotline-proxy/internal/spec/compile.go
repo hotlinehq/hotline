@@ -120,37 +120,98 @@ func (b *builder) useKeyword(pointer, mark string, k Keyword) {
 // a mark Hotline cannot use is never quietly ignored (Peter, 2026-12-07,
 // rule 5). That is a mark it does not know, one in the wrong kind of
 // place, or one somewhere in a schema the readers do not look, such as
-// under additionalProperties or not. A shared schema no body uses is not
-// looked in: tests and specs keep spare schemas. Example values are data,
-// not marks, and are not looked in either.
+// under additionalProperties or not. A component no call uses, of any kind,
+// is not looked in: tests and specs keep spare ones. Example values are
+// data, not marks, and are not looked in either. The keys of a map of names,
+// such as properties or headers, are names, not marks.
 func (b *builder) unusedMarks() {
-	met := sharedNamesMet(b.bodies)
-	var walk func(v any, pointer string)
-	walk = func(v any, pointer string) {
+	used := b.componentsUsed()
+	var walk func(v any, pointer string, names bool)
+	walk = func(v any, pointer string, names bool) {
 		switch v := v.(type) {
 		case map[string]any:
 			for _, key := range slices.Sorted(maps.Keys(v)) {
+				at := pointer + token(key)
 				switch {
-				case strings.HasPrefix(key, "x-hotline-") && !b.used[pointer+token(key)]:
-					why, known := b.whyUnused[pointer+token(key)]
+				case names:
+					if strings.Count(pointer, "/") == 2 && strings.HasPrefix(pointer, "/components/") && !used[at] {
+						continue
+					}
+					walk(v[key], at, false)
+				case strings.HasPrefix(key, "x-hotline-") && !b.used[at]:
+					why, known := b.whyUnused[at]
 					if !known {
 						why = "is not used: Hotline reads its marks only where docs/spec-marks.md says"
 					}
 					b.problem("%s: %s at %s %s", b.name, key, pointer, why)
 				case slices.Contains([]string{"example", "examples", "default", "const", "enum"}, key):
-				case pointer == "/components/schemas" && !met[key]:
 				default:
-					walk(v[key], pointer+token(key))
+					walk(v[key], at, isNameMap(key) || pointer == "/components")
 				}
 			}
 		case []any:
 			for i, item := range v {
-				walk(item, fmt.Sprintf("%s/%d", pointer, i))
+				walk(item, fmt.Sprintf("%s/%d", pointer, i), false)
 			}
 		}
 	}
 	b.use("", "x-hotline-action-header", "x-hotline-action-field")
-	walk(b.doc, "")
+	walk(b.doc, "", false)
+}
+
+// isNameMap says the key's object maps names to what they name.
+func isNameMap(key string) bool {
+	return slices.Contains([]string{"properties", "patternProperties", "dependentSchemas", "$defs", "headers", "encoding"}, key)
+}
+
+// componentsUsed are the components the spec's calls use, by pointer: each
+// one a $ref outside the components reaches, at any depth, and each shared
+// schema a body's summary meets, which covers the branches a discriminator
+// finds by name.
+func (b *builder) componentsUsed() map[string]bool {
+	used := map[string]bool{}
+	var todo []any
+	meet := func(component string) {
+		if !used[component] {
+			used[component] = true
+			v, _ := b.at(component)
+			todo = append(todo, v)
+		}
+	}
+	var refs func(v any)
+	refs = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if ref, ok := v["$ref"].(string); ok {
+				if parts := strings.SplitN(ref, "/", 5); len(parts) >= 4 && parts[0] == "#" && parts[1] == "components" {
+					meet("/" + strings.Join(parts[1:4], "/"))
+				}
+			}
+			for _, child := range v {
+				refs(child)
+			}
+		case []any:
+			for _, child := range v {
+				refs(child)
+			}
+		}
+	}
+	for name := range sharedNamesMet(b.bodies) {
+		meet("/components/schemas/" + name)
+	}
+	if doc, ok := b.doc.(map[string]any); ok {
+		for key, child := range doc {
+			if key != "components" {
+				refs(child)
+			}
+		}
+	}
+	for len(todo) > 0 {
+		next := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		refs(next)
+	}
+	return used
 }
 
 // sharedNamesMet are the names of the shared schemas the summaries meet,

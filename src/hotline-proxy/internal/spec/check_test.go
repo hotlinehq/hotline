@@ -173,8 +173,8 @@ components:
 		Expect(sut.RoutesTold()[0].Params).To(Equal([]spec.Param{
 			{Name: "id", In: "path", Required: true, Segment: 2, ItemSeparator: ",", Schema: spec.Schema{"$ref": "#/$defs/Id"}, Label: "path id"},
 			{Name: "rest", In: "path", Required: true, Segment: 3, Rest: true, ItemSeparator: ",", Label: "path rest"},
-			{Name: "tags", In: "query", Segment: -1, ItemSeparator: ",", Taken: []string{"filter"}, Schema: spec.Schema{"type": "array"}, Label: "query tags"},
-			{Name: "filter", In: "query", Segment: -1, DeepObject: true, ItemSeparator: ",", Taken: []string{"tags"}, Label: "query filter"},
+			{Name: "tags", In: "query", Segment: -1, ItemSeparator: ",", Schema: spec.Schema{"type": "array"}, Label: "query tags"},
+			{Name: "filter", In: "query", Segment: -1, DeepObject: true, ItemSeparator: ",", Label: "query filter"},
 			{Name: "X-Ids", In: "header", Segment: -1, ItemSeparator: ",", Label: "header X-Ids"},
 			{Name: "sid", In: "cookie", Segment: -1, Explode: true, Spread: true, Decode: true, Label: "cookie sid"},
 		}))

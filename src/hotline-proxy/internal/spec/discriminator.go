@@ -57,14 +57,7 @@ func (b *builder) branchNote(d map[string]any, keyword string, choice []any, whe
 	// "#/$defs/<name>", which is how the engine's copy writes them: named
 	// by $ref, or wrapped in allOf, as the summary looks (Peter,
 	// 2026-12-07, rule 2).
-	branches := map[string]int{}
-	for i, branch := range choice {
-		for _, name := range alwaysShared(branch) {
-			if _, taken := branches[name]; !taken {
-				branches[name] = i
-			}
-		}
-	}
+	branches := b.branchNames(choice)
 	values := map[string]any{}
 	mapped := map[int]bool{}
 	mapping, _ := d["mapping"].(map[string]any)
@@ -95,8 +88,52 @@ func (b *builder) branchNote(d map[string]any, keyword string, choice []any, whe
 	return note, ok
 }
 
-// alwaysShared are the shared schemas a schema always is: the one its $ref
-// names, and those its allOf entries always are, nearest first.
+// branchNames are the shared schemas each branch always is, by name: the
+// one its $ref names, those its allOf entries always are, and, through
+// their $ref, the shared schemas those are in turn, such as a Cat that is
+// a Feline. A name a branch names itself is its own, the first branch
+// keeping it; a name met only further down is a branch's only when no
+// other branch is it too, so a Pet that every branch is names none.
+func (b *builder) branchNames(choice []any) map[string]int {
+	shared := b.sharedSchemas()
+	branches := map[string]int{}
+	further := map[string][]int{}
+	for i, branch := range choice {
+		own := alwaysShared(branch)
+		for _, name := range own {
+			if _, taken := branches[name]; !taken {
+				branches[name] = i
+			}
+		}
+		seen := map[string]bool{}
+		for len(own) > 0 {
+			name := own[0]
+			own = own[1:]
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			for _, down := range alwaysShared(shared[name]) {
+				if !seen[down] {
+					own = append(own, down)
+					if !slices.Contains(further[down], i) {
+						further[down] = append(further[down], i)
+					}
+				}
+			}
+		}
+	}
+	for name, met := range further {
+		if _, taken := branches[name]; !taken && len(met) == 1 {
+			branches[name] = met[0]
+		}
+	}
+	return branches
+}
+
+// alwaysShared are the shared schemas a schema always is, by its own $ref
+// and its allOf entries', nearest first; the shared schemas themselves are
+// not looked in.
 func alwaysShared(v any) []string {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -104,8 +141,10 @@ func alwaysShared(v any) []string {
 	}
 	var names []string
 	if ref, ok := m["$ref"].(string); ok {
-		if name, shared := strings.CutPrefix(ref, defsPrefix); shared {
-			names = append(names, name)
+		for _, prefix := range []string{defsPrefix, sharedPrefix} {
+			if name, shared := strings.CutPrefix(ref, prefix); shared {
+				names = append(names, name)
+			}
 		}
 	}
 	all, _ := m["allOf"].([]any)

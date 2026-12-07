@@ -195,7 +195,7 @@ func (p param) checkWhole(rawQuery string) []spec.Finding {
 		}
 		return nil
 	}
-	instance, err := splitter.WholeQuery(rawQuery, p.WholeQuery)
+	instance, err := splitter.WholeQuery(rawQuery, p.WholeQuery, p.Form)
 	if err != nil {
 		return []spec.Finding{{Part: p.In, Place: whole, Rule: "querystring"}}
 	}

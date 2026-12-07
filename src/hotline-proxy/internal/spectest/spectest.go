@@ -829,6 +829,14 @@ func (s *schemaReadingSUT) BodyProblem(mediaType, schema, components string) err
 	return err
 }
 
+// ParseTime is how long a spec whose route takes a body of this schema
+// takes to read, whether it is refused or not.
+func (s *schemaReadingSUT) ParseTime(mediaType, schema, components string) time.Duration {
+	start := time.Now()
+	_ = s.BodyProblem(mediaType, schema, components)
+	return time.Since(start)
+}
+
 // Problem is why a spec is refused.
 func (s *schemaReadingSUT) Problem(doc string) error {
 	_, err := spec.Parse("test.yaml", []byte(doc), s.newEngine)

@@ -409,7 +409,6 @@ func standardHeader(name string) bool {
 		"transfer-encoding", "te", "trailer", "connection", "keep-alive", "upgrade", "expect",
 		"cache-control", "pragma", "date", "origin", "referer", "range",
 		"via", "forwarded", "proxy-authorization", "proxy-connection",
-		"hotline-capture", "hotline-capture-pid", "hotline-capture-program",
 		"traceparent", "tracestate", "baggage",
 		"authorization", "cookie":
 		return true

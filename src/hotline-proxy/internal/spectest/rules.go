@@ -2,6 +2,7 @@ package spectest
 
 import (
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -163,6 +164,21 @@ func writtenTheSameWay(newEngine spec.NewEngine) {
 			Entry("another name is still unknown", "lat=1&zoom=3", "query zoom not_in_spec"),
 		)
 
+		It("leaves a free-form query object the names inside a deepObject and another object's properties", func() {
+			sut.forRoute("parameters:\n  - { name: point, in: query, schema: { type: object, properties: { lat: { type: number } } } }\n  - { name: filter, in: query, style: deepObject, schema: { type: object } }\n  - { name: extra, in: query, schema: { type: object, additionalProperties: { type: integer } } }\nresponses: {}\n", "")
+			Expect(sut.QueryFindings("lat=1.5&filter[status]=open&n=3")).To(BeEmpty())
+		})
+
+		It("keeps the first value of a deepObject name sent twice where the schema says text", func() {
+			sut.forRoute("parameters:\n  - { name: filter, in: query, style: deepObject, schema: { type: object, properties: { status: { type: string } } } }\nresponses: {}\n", "")
+			Expect(sut.QueryFindings("filter[status]=a&filter[status]=b")).To(BeEmpty())
+		})
+
+		It("keeps the spaces of a text header with commas in it", func() {
+			sut.forParameter("header", "X-Note", "{ type: string, pattern: '^a, b$' }", "")
+			Expect(sut.HeaderFindings("X-Note", "a, b")).To(BeEmpty())
+		})
+
 		It("reads every name the other parameters leave into a free-form query object", func() {
 			sut.forRoute("parameters:\n  - { name: limit, in: query, schema: { type: integer } }\n  - { name: filters, in: query, schema: { type: object, additionalProperties: { type: string, maxLength: 2 } } }\nresponses: {}\n", "")
 			Expect(sut.QueryFindings("limit=5&color=re&size=xxl")).To(Equal("query filters.size maxLength 2"))
@@ -219,6 +235,28 @@ func marksUsedOrRefused(newEngine spec.NewEngine) {
 			Entry("by the branch's own name", "", `{"kind":"Dog"}`, "body $.bark required"),
 		)
 
+		Describe("a discriminator's branch named through the shared schemas it is", func() {
+			shared := `components:
+  schemas:
+    Pet: { type: object, required: [kind], properties: { kind: { type: string } } }
+    Feline: { allOf: [ { $ref: '#/components/schemas/Pet' } ], required: [meow], properties: { meow: { type: string } } }
+    Cat: { $ref: '#/components/schemas/Feline' }
+    Dog: { allOf: [ { $ref: '#/components/schemas/Pet' } ], required: [bark], properties: { bark: { type: string } } }
+`
+			oneOf := func(mapping string) string {
+				return "{ oneOf: [ { $ref: '#/components/schemas/Cat' }, { $ref: '#/components/schemas/Dog' } ], discriminator: { propertyName: kind, mapping: { " + mapping + " } } }"
+			}
+
+			It("finds the branch a mapping names further down", func() {
+				sut.forJSONBody(oneOf("feline: Feline, dog: Dog"), shared)
+				Expect(sut.BodyFindings("application/json", `{"kind":"feline","meow":5}`)).To(Equal("body $.meow type string"))
+			})
+
+			It("refuses a mapping to a schema every branch is", func() {
+				Expect(sut.BodyProblem("application/json", oneOf("pet: Pet"), shared)).To(MatchError(ContainSubstring("not one of its branches")))
+			})
+		})
+
 		It("refuses a record mark inside a parameter's schema, as it goes on the parameter", func() {
 			Expect(sut.Problem(Route("parameters:\n  - { name: X-Id, in: header, schema: { type: string, x-hotline-record: shop.id } }\nresponses: {}\n"))).
 				To(MatchError(ContainSubstring("x-hotline-record")))
@@ -227,6 +265,22 @@ func marksUsedOrRefused(newEngine spec.NewEngine) {
 		It("refuses a mark in a shared schema a body uses, where the readers do not look", func() {
 			Expect(sut.BodyProblem("application/json", "{ $ref: '#/components/schemas/Order' }", "components:\n  schemas:\n    Order: { type: object, additionalProperties: { type: string, x-hotline-record: shop.x } }\n")).
 				To(MatchError(ContainSubstring("/components/schemas/Order/additionalProperties")))
+		})
+
+		It("refuses a mark in a shared schema only a parameter uses, where the readers do not look", func() {
+			Expect(sut.Problem(Route("parameters:\n  - { name: X-Id, in: header, schema: { $ref: '#/components/schemas/Id' } }\nresponses: {}\n") +
+				"components:\n  schemas:\n    Id: { type: string, x-hotline-record: shop.id }\n")).
+				To(MatchError(ContainSubstring("/components/schemas/Id")))
+		})
+
+		It("does not look in a spare component of any kind", func() {
+			Expect(sut.Problem(Route("responses: {}\n") +
+				"components:\n  parameters:\n    Spare: { name: s, in: query, x-hotline-redact: false, schema: { type: string } }\n")).
+				To(Succeed())
+		})
+
+		It("takes a property named like a mark as a name, not a mark", func() {
+			Expect(sut.BodyProblem("application/json", "{ type: object, properties: { x-hotline-id: { type: string } } }", "")).To(Succeed())
 		})
 
 		DescribeTable("refuses a WebSocket match mark inside a choice",
@@ -241,6 +295,16 @@ func marksUsedOrRefused(newEngine spec.NewEngine) {
 			branches := strings.Repeat("{ allOf: [ { $ref: '#/components/schemas/Base' } ] }, ", 17)
 			Expect(sut.BodyProblem("application/json", "{ anyOf: [ "+branches+"] }", "components:\n  schemas:\n    Base: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } }\n")).
 				To(MatchError(ContainSubstring("more than 16 ways")))
+		})
+
+		It("refuses a mark reached by many ways at many places quickly", func() {
+			body := "{ type: string, x-hotline-record: shop.id }"
+			for range 6 {
+				body = "{ type: object, properties: { a: " + body + " } }"
+			}
+			body = "{ allOf: [ " + body + ", { anyOf: [ " + strings.Repeat("{ $ref: '#/components/schemas/M' }, ", 17) + "] } ] }"
+			shared := "components:\n  schemas:\n    M: { properties: { a: { $ref: '#/components/schemas/L' } } }\n    L: { anyOf: [ " + strings.Repeat("{ $ref: '#/components/schemas/M' }, ", 16) + "] }\n"
+			Expect(sut.ParseTime("application/json", body, shared)).To(BeNumerically("<", time.Second))
 		})
 
 		It("keeps a deepObject query value its mark shows", func() {

@@ -87,9 +87,8 @@ type SchemaSummary struct {
 	// SharedNames are the shared schemas met here, such as Order, in the
 	// order they were met.
 	SharedNames []SharedName
-	// Said is what each schema here says about how the place is read, each
-	// once: a schema of type array says a list, one with format binary a
-	// file.
+	// Said is what each schema here writes that tells how the place is
+	// read, for Reading to decide by.
 	Said []Said
 	// Properties are the summaries of the properties any schema here names.
 	Properties map[string]*SchemaSummary
@@ -123,11 +122,39 @@ const (
 	AsFile
 )
 
-// Said is how one schema at a place says the place is read, and whether
-// that schema applies to every value there.
+// Said is what one schema at a place writes that tells how the place is
+// read: its types, null left out, its format, and whether it gives a
+// contentMediaType; and whether it applies to every value there. The
+// engine reports these as written, and spec alone reads them.
 type Said struct {
-	Reading Reading
-	Always  bool
+	Types            []string
+	Format           string
+	ContentMediaType bool
+	Always           bool
+}
+
+// readings are how one schema's words read its place: by its types, with
+// a string of format binary, or any schema with a contentMediaType, a
+// file, as OpenAPI 3.0 and 3.1 write a file.
+func (s Said) readings() []Reading {
+	file := s.ContentMediaType || s.Format == "binary"
+	if len(s.Types) == 0 && file {
+		return []Reading{AsFile}
+	}
+	var readings []Reading
+	for _, t := range s.Types {
+		switch {
+		case t == "array":
+			readings = append(readings, AsList)
+		case t == "object":
+			readings = append(readings, AsObject)
+		case t == "string" && file:
+			readings = append(readings, AsFile)
+		default:
+			readings = append(readings, AsText)
+		}
+	}
+	return readings
 }
 
 // Reading is how the place is read, decided once by one rule (Peter,
@@ -144,8 +171,10 @@ func (o *SchemaSummary) Reading() Reading {
 	for _, always := range []bool{true, false} {
 		var readings []Reading
 		for _, said := range o.Said {
-			if said.Always == always && !slices.Contains(readings, said.Reading) {
-				readings = append(readings, said.Reading)
+			for _, r := range said.readings() {
+				if said.Always == always && !slices.Contains(readings, r) {
+					readings = append(readings, r)
+				}
 			}
 		}
 		if always && slices.Contains(readings, AsFile) {

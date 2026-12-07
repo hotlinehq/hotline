@@ -77,11 +77,22 @@ type Written struct {
 	// names none, a free-form one, which reads every name in the query
 	// that Taken does not hold.
 	Spread bool
-	// Taken are the query names the route's other parameters read.
+	// Taken are the query names the route's other parameters read, for a
+	// free-form query object: their own names, and the names of the
+	// properties other query objects are written as.
 	Taken []string
+	// TakenInside are the names of the route's deepObject query
+	// parameters, which read every query name written inside them, such as
+	// filter[status], for a free-form query object.
+	TakenInside []string
 	// Decode says each cookie value is percent-decoded before it is
 	// checked; without it a cookie is checked as written.
 	Decode bool
+	// Form is the shape of the value when it is read as a form: a
+	// deepObject query parameter, or one whose content, or the whole
+	// query, is a form. A name sent more than once is a list where it
+	// allows one (Peter, 2026-12-07, rule 6).
+	Form *FormShape
 }
 
 // Wants is what a parameter's schema wants, as far as splitting needs to
@@ -136,7 +147,7 @@ func (w Written) Text(c Call, wants Wants) any {
 		}
 	case "query":
 		if w.DeepObject {
-			return DeepObject(c.query, w.Name)
+			return DeepObject(c.query, w.Name, w.Form)
 		}
 		if wants.Object && w.Spread {
 			return w.spread(c.query, wants)
@@ -188,7 +199,7 @@ func (w Written) spread(names map[string][]string, wants Wants) any {
 	}
 	if wants.Properties == nil && w.In == "query" {
 		for name, values := range names {
-			if !slices.Contains(w.Taken, name) {
+			if !w.taken(name) {
 				object[name] = values[0]
 			}
 		}
@@ -197,6 +208,13 @@ func (w Written) spread(names map[string][]string, wants Wants) any {
 		return nil
 	}
 	return object
+}
+
+// taken says another parameter of the route reads the query name.
+func (w Written) taken(name string) bool {
+	return slices.Contains(w.Taken, name) || slices.ContainsFunc(w.TakenInside, func(deep string) bool {
+		return strings.HasPrefix(name, deep+"[")
+	})
 }
 
 // decoded is a cookie value percent-decoded when its style says so. A
@@ -221,7 +239,7 @@ func (w Written) Value(text any, wants Wants) (any, *Problem) {
 		return text, nil
 	}
 	if w.ContentReads != 0 {
-		value, err := readContent(list[0], w.ContentReads)
+		value, err := readContent(list[0], w.ContentReads, w.Form)
 		if err != nil {
 			return nil, &Problem{Rule: map[Reads]string{ReadsJSON: "json", ReadsForm: "form"}[w.ContentReads]}
 		}
@@ -234,9 +252,10 @@ func (w Written) Value(text any, wants Wants) (any, *Problem) {
 		}
 		list = []string{rest}
 	}
-	if w.In == "header" && w.ItemSeparator != "" {
+	if w.In == "header" && w.ItemSeparator != "" && (wants.List || wants.Object) {
 		// HTTP allows spaces around a header's commas, and a header sent
-		// twice comes joined by ", " (RFC 9110, section 5.6.1).
+		// twice comes joined by ", " (RFC 9110, section 5.6.1). Text that
+		// is not split keeps its spaces.
 		list = []string{spacesAroundTrimmed(list[0], w.ItemSeparator)}
 	}
 	if wants.Object && w.ItemSeparator != "" {
@@ -291,10 +310,10 @@ func withoutItemPrefix(value any, prefix string) (any, bool) {
 
 // readContent reads one parameter value as its content's media type says:
 // a form, JSON or text. The value is already percent-decoded.
-func readContent(text string, reads Reads) (any, error) {
+func readContent(text string, reads Reads, shape *FormShape) (any, error) {
 	switch reads {
 	case ReadsForm:
-		return Form([]byte(text), nil)
+		return Form([]byte(text), shape)
 	case ReadsJSON:
 		return JSON([]byte(text))
 	}
@@ -303,9 +322,10 @@ func readContent(text string, reads Reads) (any, error) {
 
 // WholeQuery reads a query string: a form, or JSON or text percent-decoded
 // as a form is, with + a space, as browsers and Go's url package write it.
-func WholeQuery(rawQuery string, reads Reads) (any, error) {
+// shape is the form's shape.
+func WholeQuery(rawQuery string, reads Reads, shape *FormShape) (any, error) {
 	if reads == ReadsForm {
-		form, err := Form([]byte(rawQuery), nil)
+		form, err := Form([]byte(rawQuery), shape)
 		return form, err
 	}
 	text, err := url.QueryUnescape(rawQuery)
