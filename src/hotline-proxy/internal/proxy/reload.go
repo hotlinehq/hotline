@@ -96,8 +96,8 @@ func (p *Proxy) load() {
 		li.Reload(cfg.Listener(li.Name))
 	}
 	p.handler.Config.Store(cfg)
-	p.handler.Notary.Reloaded(cfg)
-	p.handler.Checks.Resize(cfg.CheckQueueMemory)
+	p.notary.Reloaded(cfg)
+	p.checks.Resize(cfg.CheckQueueMemory)
 	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 }

@@ -62,7 +62,7 @@ func (c *call) record(end time.Time) notary.Finished {
 	f := c.facts(end)
 	endpoint := net.JoinHostPort(c.host, c.port)
 	f.Probe = c.h.Probes.NoteCall(endpoint, c.scheme == "https", c.transport == c.h.Internal, record.Failed(&f).ErrorType, f.Peer, c.trace)
-	return record.Call(&f, &c.h.Hashes)
+	return record.Call(&f, c.h.Hashes)
 }
 
 // who is what every record of the call names.
@@ -149,7 +149,7 @@ func (h *Services) recordShort(s record.Short, header http.Header) {
 	end := h.Clock.Now()
 	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
-	h.recordLater(recorded(record.Minimal(&s, traced, parent, end, &h.Hashes)))
+	h.recordLater(recorded(record.Minimal(&s, traced, parent, end, h.Hashes)))
 }
 
 // recordLater is the one way every call is recorded: in the background,

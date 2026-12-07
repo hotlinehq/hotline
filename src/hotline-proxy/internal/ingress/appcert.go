@@ -16,7 +16,6 @@ import (
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/telemetry"
 )
 
 // certHolder is a certificate the proxy shows: its own, from listen.tls,
@@ -89,7 +88,7 @@ type tlsOnlyListener struct {
 	Config *tls.Config
 	Clock  clock.Clock
 	Logger *slog.Logger
-	Own    *telemetry.Own
+	Own    Counters
 }
 
 func (l tlsOnlyListener) Accept() (net.Conn, error) {

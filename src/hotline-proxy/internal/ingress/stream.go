@@ -158,5 +158,5 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 	return record.Stream(&who, &record.Streamed{
 		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
 		Bytes: bytes, Cut: bytes.Broken || c.app.failed(),
-	}, &c.h.Hashes)
+	}, c.h.Hashes)
 }

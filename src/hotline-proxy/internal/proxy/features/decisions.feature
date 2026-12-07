@@ -60,6 +60,13 @@ Feature: The code still follows the decision log
       And the proxy code in internal/ingress/tracecontext.go holds "func readTrace("
       And the proxy code in internal/probe/ids.go holds "func newTraceID("
 
+    Scenario: packages. Ingress knows the proxy's services through its own interfaces
+      Then the proxy code in internal/ingress/handler.go does not import "hotline-proxy/internal/export"
+      And the proxy code in internal/ingress/handler.go does not import "hotline-proxy/internal/telemetry"
+      And the proxy code in internal/ingress/handler.go does not import "hotline-proxy/internal/ledger"
+      And the proxy code in internal/ingress/handler.go holds "Own Counters"
+      And the proxy code in internal/ingress/handler.go holds "Notary Recorder"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

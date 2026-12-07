@@ -11,6 +11,7 @@ import (
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/ingress"
+	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/telemetry"
@@ -140,7 +141,11 @@ type Proxy struct {
 	tunnelServer *http.Server
 	handler      *ingress.Handler
 	// probes are stopped at shutdown, after the last call.
-	probes     *probe.Probes
+	probes *probe.Probes
+	// notary and checks are stopped at shutdown and resized on a reload;
+	// ingress knows them only through its own interfaces.
+	notary     *notary.Notary
+	checks     *checks.Line
 	transports []*http.Transport
 	exporters  *export.Exporters
 	// telemetry sends the proxy's own numbers.
@@ -198,27 +203,30 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		CutOpenConnections: onetime.NewEvent(),
 		Clock:              o.Clock,
 		Logger:             o.Logger,
-		Exporters:          exporters,
-		Own:                telemetry.New(ownExport.Meter()),
+		Hashes:             &ledger.Hasher{},
 	}, HostCertificates: ingress.HostCertificates(o.HostCertificates)}
-	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: h.Own.Caught()}
+	own := telemetry.New(ownExport.Meter())
+	h.Own = own
+	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: own.Caught()}
 	h.Forward.Buffers = &h.Buffers
 	h.Config.Store(cfg)
-	h.Notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
+	notaries := notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
+	h.Notary = notaries
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
 	packets := o.Packets
 	if packets == nil {
 		packets = probe.Sender{}
 	}
-	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, packets, o.RootCAs, h.Config.Load, h.Notary, egress.Internal, h.Catcher)
+	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, packets, o.RootCAs, h.Config.Load, notaries, egress.Internal, h.Catcher)
 	h.Probes = probes
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	h.Checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.Own.CheckDropped, h.Catcher)
+	line := checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, own.CheckDropped, h.Catcher)
+	h.Checks = line
 	// Transparent and connect listeners relay passthrough sites.
 	h.Relays = egress.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
@@ -230,6 +238,8 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	p := &Proxy{
 		handler:      h,
 		probes:       probes,
+		notary:       notaries,
+		checks:       line,
 		tunnelServer: newServer(h),
 		transports:   []*http.Transport{h.Transport, h.Internal},
 		exporters:    exporters,
@@ -242,11 +252,11 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if adminListener != nil && cfg.Admin.TLS != nil {
 		p.adminTLS = ingress.NewTLSHolder(cfg.Admin.TLS, h.HostCertificates, o.Clock, o.Logger)
 	}
-	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.Own, started: cfg}
+	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, so they are all set
 	// above, before it starts.
-	h.Own.Observe(p.certificates, h.Checks.Held)
+	own.Observe(p.certificates, line.Held)
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
@@ -371,11 +381,11 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}()
 	select {
 	case <-finished:
-		p.handler.Checks.Stop(false)
+		p.checks.Stop(false)
 	case <-ctx.Done():
 		// Checks still waiting are skipped, so their calls hand over their
 		// records now.
-		skipped := p.handler.Checks.Stop(true)
+		skipped := p.checks.Stop(true)
 		p.handler.Logger.Warn("stop ran out of time, skipped the spec checks still waiting", "skipped", skipped)
 	}
 	// Every call is recorded, so no failure makes a probe due any more;
@@ -385,7 +395,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 		t.CloseIdleConnections()
 	}
 	// Every record is in, so each chain ends with its last batch.
-	p.handler.Notary.Stop()
+	p.notary.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
 	err = errors.Join(err, p.exporters.Shutdown(ctx), p.telemetry.Shutdown(ctx))
 	if p.admin != nil {

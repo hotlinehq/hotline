@@ -12,7 +12,6 @@ import (
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
-	"hotline-proxy/internal/telemetry"
 	"io"
 	"log/slog"
 	"net"
@@ -29,8 +28,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
-	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
@@ -48,7 +45,6 @@ type Services struct {
 	Config    atomic.Pointer[config.Config]
 	Clock     clock.Clock
 	Logger    *slog.Logger
-	Exporters *export.Exporters
 	Transport *http.Transport
 	// Internal is the transport for calls that may reach Internal IPs.
 	Internal *http.Transport
@@ -56,7 +52,7 @@ type Services struct {
 	// transparent, connect or capture listener.
 	Relays *egress.Dialer
 	// Own are the proxy's Own numbers.
-	Own *telemetry.Own
+	Own Counters
 	// Catcher runs the work on what apps and vendors sent that has no
 	// server of its own to catch a panic in it, so the panic fails only
 	// that work.
@@ -68,11 +64,13 @@ type Services struct {
 	// Bodies hold the copies of Bodies kept for the checks.
 	Bodies tap.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
-	Hashes ledger.Hasher
-	// Checks run the spec Checks of every call.
+	Hashes record.Hashes
+	// Checks run the spec Checks of every call. It stays the line itself,
+	// not an interface: a call's checks.Check joins this line, so the two
+	// work as one (package review Q23).
 	Checks *checks.Line
 	// Notary puts every record in the ledger and hands it to the exporters.
-	Notary *notary.Notary
+	Notary Recorder
 	// Probes check the vendor endpoints whose calls fail to connect.
 	Probes Prober
 	// Calls counts Calls in flight, including upgraded ones, which the
@@ -83,6 +81,21 @@ type Services struct {
 	// Until then a stop lets them run, so the bytes already on their way
 	// still pass and are read (Peter, 2026-11-23, the HAProxy way).
 	CutOpenConnections *onetime.Event
+}
+
+// Counters are the proxy's own numbers that ingress adds to: a call
+// started and ended, a failed TLS setup with an app, and a finished call.
+// Ingress knows them only as these methods (package review Q23).
+type Counters interface {
+	Started(ingress string) func()
+	TLSFailed(errorType string, labels ...attribute.KeyValue)
+	MeasureCall(attrs []attribute.KeyValue)
+}
+
+// Recorder puts a finished record in the ledger and hands it to the
+// exporters. The notary is the real one.
+type Recorder interface {
+	Record(ctx context.Context, f notary.Finished) string
 }
 
 // arrival is what the ingress found out about a call as it came in: when,
@@ -755,6 +768,6 @@ func saved(integration *config.Integration) int64 {
 // bodyHash hashes a body as it passes, salted with the call's trace id
 // and span id, for every call and response, minimal or full, so each body is
 // in the ledger (Peter, 2026-11-16).
-func (h *Services) bodyHash(side string, sc trace.SpanContext) *ledger.BodyHash {
+func (h *Services) bodyHash(side string, sc trace.SpanContext) tap.Hash {
 	return h.Hashes.Body(side, sc.TraceID(), sc.SpanID())
 }

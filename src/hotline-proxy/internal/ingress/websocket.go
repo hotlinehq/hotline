@@ -9,7 +9,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
@@ -97,7 +96,7 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 // it counts and hashes every byte written.
 type countedWriter struct {
 	io.Writer
-	mac *ledger.BodyHash
+	mac tap.Hash
 
 	mu   sync.Mutex
 	size int64
