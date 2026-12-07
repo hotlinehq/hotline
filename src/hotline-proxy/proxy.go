@@ -73,7 +73,9 @@ type Options struct {
 	ConfigPath string
 	Resolver   Resolver
 	Dialer     Connector
-	// Packets sends the packets of a probe's path trace.
+	// Packets sends the packets of a probe's path trace; probe.Sender, the
+	// real one, when not set. Tests set a fake (Peter, 2026-12-07, so cmd
+	// does not import probe).
 	Packets PacketSender
 	// RootCAs are the trusted certificate authorities, for vendors and for
 	// collectors over TLS: the system's own and any extra ones.
@@ -205,7 +207,11 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, egress.Internal, h.Catcher)
+	packets := o.Packets
+	if packets == nil {
+		packets = probe.Sender{}
+	}
+	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, packets, o.RootCAs, h.Config.Load, h.Notary, egress.Internal, h.Catcher)
 	h.Probes = probes
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
