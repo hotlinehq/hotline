@@ -20,8 +20,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 )
 
@@ -36,15 +38,10 @@ type Dialer interface {
 }
 
 // Clock tells the time and waits. SystemClock is the real one.
-type Clock interface {
-	Now() time.Time
-	AfterFunc(d time.Duration, f func()) Timer
-}
+type Clock = clock.Clock
 
 // Timer is a wait started by Clock.AfterFunc.
-type Timer interface {
-	Stop() bool
-}
+type Timer = clock.Timer
 
 // SystemClock is the computer's own clock.
 type SystemClock struct{}
@@ -189,10 +186,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.caught}
 	h.forward.Buffers = &h.buffers
 	h.cfg.Store(cfg)
-	h.book = newBook(o.Clock, exporters, cfg, o.Version, h.cfg.Load, o.Logger)
+	h.notary = notary.New(o.Clock, exporters, cfg, o.Version, h.cfg.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.book, h.catcher)
+	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, h.catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
@@ -376,7 +373,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 		t.CloseIdleConnections()
 	}
 	// Every record is in, so each chain ends with its last batch.
-	p.handler.book.stop()
+	p.handler.notary.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
 	err = errors.Join(err, p.exporters.Shutdown(ctx), p.telemetry.Shutdown(ctx))
 	if p.admin != nil {

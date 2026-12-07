@@ -13,6 +13,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/tracectx"
 )
 
@@ -72,11 +73,11 @@ func (c *call) Switched() {
 		c.checkRequest(at)
 	}
 	c.mark(func() { c.session.opened = at })
-	c.h.recordLater(func() finished { return c.record(at) })
+	c.h.recordLater(func() notary.Finished { return c.record(at) })
 }
 
 // sessionRecord builds the session's record and span, once it has ended.
-func (c *call) sessionRecord(end time.Time) finished {
+func (c *call) sessionRecord(end time.Time) notary.Finished {
 	c.mu.Lock()
 	s := c.session
 	opened := s.opened
@@ -109,9 +110,9 @@ func (c *call) sessionRecord(end time.Time) finished {
 		attrs = append(attrs, read...)
 		span.Attrs = read
 	}
-	return finished{
-		event: export.SessionEvent, cfg: c.cfg, chain: c.integration.Name, sc: sc, at: opened,
-		attrs: attrs, spans: []export.Span{span},
+	return notary.Finished{
+		Event: export.SessionEvent, Config: c.cfg, Chain: c.integration.Name, Trace: sc, At: opened,
+		Attrs: attrs, Spans: []export.Span{span},
 	}
 }
 

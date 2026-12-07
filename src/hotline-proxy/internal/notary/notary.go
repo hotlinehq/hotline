@@ -1,4 +1,12 @@
-package proxy
+// Package notary vouches for the proxy's records (Peter, 2026-12-07): it
+// gives each record its place in its integration's chain of batches,
+// closes each batch into a tree of record hashes linked to the batch
+// before, and signs it with the vault's hourly key, so anyone can later
+// check that no record was changed, added or removed
+// (docs/proxy-ledger.md). The rules it follows, the hashes, the tree and
+// the batch format, are in internal/ledger, which verify shares; the
+// notary is the running part, which verify never needs.
+package notary
 
 import (
 	"context"
@@ -8,31 +16,68 @@ import (
 	"encoding/base64"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/vault"
 )
 
+// ProbeChain is the ledger chain of the probes' records. They belong to no
+// integration: an endpoint is shared by all of them.
+const ProbeChain = "hotline.probe"
+
+// Finished is what a call, a probe or a WebSocket message leaves: its
+// record and its trace, ready for the notary.
+type Finished struct {
+	// Event is the record's event name: empty for a call,
+	// export.SessionEvent for a WebSocket session, or export.MessageEvent
+	// for one of its messages.
+	Event string
+	// Config is the config the call started with. The notary puts the record
+	// in a batch of that config, even when a reload came before the
+	// record was made (Peter, 2026-11-16).
+	Config *config.Config
+	// Chain is the ledger chain the record goes in: its integration's
+	// name in that config, or not-passed.
+	Chain string
+	Trace trace.SpanContext
+	At    time.Time
+	Attrs []attribute.KeyValue
+	// Body is the record's text: a probe's verdict in a sentence. Calls
+	// have none.
+	Body  string
+	Spans []export.Span
+	// Content, under content: full, is what file exporters get besides the
+	// record.
+	Content []attribute.KeyValue
+	// Vendor is the certificate the vendor showed, which the record names
+	// and the batch record keeps; nil when the call was not secure.
+	Vendor *CertificateChain
+}
+
 // keyLife is how long the proxy signs with one key before it makes the next
 // (Peter, 2026-11-16).
 const keyLife = time.Hour
 
-// book is the proxy's evidence ledger (docs/proxy-ledger.md). Every record
+// Notary is the proxy's evidence ledger (docs/proxy-ledger.md). Every record
 // carries its hash and its place in a batch. Each integration has its own
 // chain of batches: a batch closes every few seconds, or when it is full,
 // and its batch record holds the root of its records' tree and the root of
 // the batch before. The ledger signs each batch record once, apart from
 // the calls, and hands the same signed record to every exporter (Peter,
 // 2026-12-03).
-type book struct {
-	clock     Clock
+type Notary struct {
+	clock     clock.Clock
 	exporters *export.Exporters
 	instance  string
 	// runStarted is when this run started, so two runs of the same
@@ -54,7 +99,7 @@ type book struct {
 	// every exporter took that record. Until then each batch sends it again,
 	// at batchCertificateAt, so each copy is the same line. It is nil while
 	// the vault could not make a key, whose batches are let go.
-	batchCertificate     *certificateChain
+	batchCertificate     *CertificateChain
 	batchCertificateSent bool
 	batchCertificateAt   time.Time
 	logger               *slog.Logger
@@ -62,7 +107,7 @@ type book struct {
 	// closedChains are the chains a reload closed with a last batch. A record of
 	// a call that started before that reload goes on the same chain.
 	closedChains map[string]*chain
-	timer        Timer
+	timer        clock.Timer
 	every        time.Duration
 	// stopped is set once the last batches went out.
 	stopped bool
@@ -102,12 +147,12 @@ type openBatch struct {
 	leaves     [][sha256.Size]byte
 }
 
-// certificateChain is a certificate with the ones above it, its own first,
+// CertificateChain is a certificate with the ones above it, its own first,
 // and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
 // writes tls.server.hash.sha256. It is what a vendor showed, or the
 // ledger's hourly key's certificate with its authorities.
-type certificateChain struct {
-	fingerprint string
+type CertificateChain struct {
+	Fingerprint string
 	chain       [][]byte
 	// subject, issuer and notAfter are read from the first certificate, as
 	// OpenTelemetry writes them.
@@ -115,21 +160,21 @@ type certificateChain struct {
 }
 
 // chainOf is the chain of certificates, the first one's own first.
-func chainOf(certificates []*x509.Certificate) *certificateChain {
+func chainOf(certificates []*x509.Certificate) *CertificateChain {
 	chain := make([][]byte, len(certificates))
 	for i, certificate := range certificates {
 		chain[i] = certificate.Raw
 	}
 	leaf := certificates[0]
-	return &certificateChain{
-		fingerprint: ledger.Fingerprint(chain[0]), chain: chain,
+	return &CertificateChain{
+		Fingerprint: ledger.Fingerprint(chain[0]), chain: chain,
 		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
 	}
 }
 
-// vendorCertificateOf is the certificate a secure connection's vendor
+// VendorCertificate is the certificate a secure connection's vendor
 // showed, its own first. A client's handshake always has one.
-func vendorCertificateOf(state tls.ConnectionState) *certificateChain {
+func VendorCertificate(state tls.ConnectionState) *CertificateChain {
 	return chainOf(state.PeerCertificates)
 }
 
@@ -137,7 +182,7 @@ func vendorCertificateOf(state tls.ConnectionState) *certificateChain {
 // authorities above it. An authority from the config that the vault's
 // reader refuses, such as one with a key type it does not check, is an
 // error (from the code review).
-func batchCertificateOf(signer vault.Signer) (*certificateChain, error) {
+func batchCertificateOf(signer vault.Signer) (*CertificateChain, error) {
 	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities))
 	for _, text := range append([]string{signer.Certificate}, signer.Authorities...) {
 		certificate, err := vault.ParseCertificate(text)
@@ -153,13 +198,13 @@ func batchCertificateOf(signer vault.Signer) (*certificateChain, error) {
 // certificate's place in the ledger: the certificates, base64, and what
 // names the first one, by OpenTelemetry's names (Peter, 2026-12-03, Q1,
 // and 2026-12-04 for the batch certificate).
-func (v *certificateChain) attrs() []attribute.KeyValue {
+func (v *CertificateChain) attrs() []attribute.KeyValue {
 	chain := make([]string, len(v.chain))
 	for i, der := range v.chain {
 		chain[i] = base64.StdEncoding.EncodeToString(der)
 	}
 	return []attribute.KeyValue{
-		semconv.TLSServerHashSha256(v.fingerprint),
+		semconv.TLSServerHashSha256(v.Fingerprint),
 		semconv.TLSServerSubject(v.subject),
 		semconv.TLSServerIssuer(v.issuer),
 		semconv.TLSServerNotAfter(v.notAfter),
@@ -167,84 +212,85 @@ func (v *certificateChain) attrs() []attribute.KeyValue {
 	}
 }
 
-func newBook(clock Clock, exporters *export.Exporters, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *book {
-	b := &book{
-		clock: clock, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(clock.Now()).UTC().Format(time.RFC3339Nano), version: version, config: current, logger: logger,
-		vault: vault.New(exporters.ServiceName(), keyLife, hourlyKeys(cfg.Ledger.Signing), clock.Now()), chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
+func New(c clock.Clock, exporters *export.Exporters, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
+	n := &Notary{
+		clock: c, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(c.Now()).UTC().Format(time.RFC3339Nano), version: version, config: current, logger: logger,
+		vault: vault.New(exporters.ServiceName(), keyLife, hourlyKeys(cfg.Ledger.Signing), c.Now()), chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
 	}
-	b.timer = clock.AfterFunc(b.every, b.tick)
-	return b
+	n.timer = c.AfterFunc(n.every, n.tick)
+	return n
 }
 
-// record hands a finished call to the exporters with its trace's hash, its
+// Record hands a finished call to the exporters with its trace's hash, its
 // place in its integration's open batch and its own hash. A full batch
 // closes at once.
 //
 // The chain and the batch come from the config the call started with, not
-// the one in use now, so every record in a batch is of the config the
-// batch names. A record of another config closes the open batch first
+// the one in use now, so every Record in a batch is of the config the
+// batch names. A Record of another config closes the open batch first
 // (Peter, 2026-11-16).
 //
-// It gives back the record's hash, so a later record can point to it, as
-// every call record points to the latest probe of its vendor.
-func (b *book) record(ctx context.Context, f finished) string {
-	cfg, name := f.cfg, f.chain
+// It gives back the Record's hash, so a later Record can point to it, as
+// every call Record points to the latest probe of its vendor.
+func (n *Notary) Record(ctx context.Context, f Finished) string {
+	f.validText()
+	cfg, name := f.Config, f.Chain
 	// Every time is cut to whole microseconds, so the hashes cover each
 	// time as it is sent. The observed time is read once, here, so the
 	// time sent is the time hashed (Peter, 2026-11-25).
-	at, observed := wholeMicros(f.at), wholeMicros(b.clock.Now())
-	for i := range f.spans {
-		f.spans[i].Start, f.spans[i].End = wholeMicros(f.spans[i].Start), wholeMicros(f.spans[i].End)
+	at, observed := wholeMicros(f.At), wholeMicros(n.clock.Now())
+	for i := range f.Spans {
+		f.Spans[i].Start, f.Spans[i].End = wholeMicros(f.Spans[i].Start), wholeMicros(f.Spans[i].End)
 	}
 	// The trace's hash needs nothing from the batch, so it is worked out
 	// before the lock that every call's record waits for.
-	traceHash := ledger.Text(b.hashes.Trace(f.sc.TraceID().String(), export.LedgerSpans(f.sc, f.spans)))
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ch := b.chains[name]
+	traceHash := ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), export.LedgerSpans(f.Trace, f.Spans)))
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ch := n.chains[name]
 	if ch == nil {
 		// A chain a reload ended goes on, for a call that started before.
-		ch = b.closedChains[name]
-		delete(b.closedChains, name)
+		ch = n.closedChains[name]
+		delete(n.closedChains, name)
 		if ch == nil {
 			ch = &chain{name: name}
 		}
-		b.chains[name] = ch
+		n.chains[name] = ch
 	}
 	newCertificate := false
-	if f.vendor != nil {
-		ch.forgetCertificatesUnless(b.keyInUse())
-		_, written := ch.certificates[f.vendor.fingerprint]
+	if f.Vendor != nil {
+		ch.forgetCertificatesUnless(n.keyInUse())
+		_, written := ch.certificates[f.Vendor.Fingerprint]
 		newCertificate = !written
 	}
 	switch {
 	case ch.open == nil:
 	case ch.open.config != cfg.Digest:
-		b.close(ch, false)
+		n.close(ch, false)
 	case newCertificate && len(ch.open.leaves) > 0 && len(ch.open.leaves)+2 > ch.open.maxRecords:
 		// A call and the record of its certificate go in the same batch,
 		// so a batch with room for only one of them closes first. With
 		// maxRecords 1, a batch holds the two.
-		b.close(ch, false)
+		n.close(ch, false)
 	}
 	if ch.open == nil {
-		ch.lastID, ch.config = ledger.NewBatchID(b.clock.Now(), ch.lastID), cfg.Digest
+		ch.lastID, ch.config = ledger.NewBatchID(n.clock.Now(), ch.lastID), cfg.Digest
 		ch.open = &openBatch{
 			id: ch.lastID, config: cfg.Digest, maxRecords: cfg.Ledger.MaxRecords,
 		}
 	}
-	if f.vendor != nil {
+	if f.Vendor != nil {
 		if newCertificate {
-			ch.certificates[f.vendor.fingerprint] = b.certificateRecord(ctx, ch.open, f, observed)
+			ch.certificates[f.Vendor.Fingerprint] = n.certificateRecord(ctx, ch.open, f, observed)
 		}
 		// The call points to the record that keeps its vendor's
 		// certificate (Peter, 2026-12-03, Q1). f.attrs was made with room
 		// for it.
-		f.attrs = append(f.attrs, attribute.String("hotline.vendor_certificate.record_hash", ch.certificates[f.vendor.fingerprint]))
+		f.Attrs = append(f.Attrs, attribute.String("hotline.vendor_certificate.record_hash", ch.certificates[f.Vendor.Fingerprint]))
 	}
-	hash := b.add(ctx, ch.open, f, traceHash, at, observed)
+	hash := n.add(ctx, ch.open, f, traceHash, at, observed)
 	if open := ch.open; len(open.leaves) >= open.maxRecords {
-		b.close(ch, false)
+		n.close(ch, false)
 	}
 	return hash
 }
@@ -252,17 +298,17 @@ func (b *book) record(ctx context.Context, f finished) string {
 // add puts a record in the open batch: it gives the record its trace's
 // hash, its place in the batch and its own hash, hands it to the
 // exporters, and gives back its hash.
-func (b *book) add(ctx context.Context, open *openBatch, f finished, traceHash string, at, observed time.Time) string {
+func (n *Notary) add(ctx context.Context, open *openBatch, f Finished, traceHash string, at, observed time.Time) string {
 	// f.attrs was made with room for these, so they need no new array.
-	attrs := append(f.attrs, //nolint:gocritic // the caller's f.attrs keeps its length, so it never sees these
+	attrs := append(f.Attrs, //nolint:gocritic // the caller's f.attrs keeps its length, so it never sees these
 		attribute.String("hotline.trace.hash", traceHash),
 		attribute.String("hotline.batch.id", open.id),
 		attribute.Int("hotline.batch.index", len(open.leaves)),
 	)
 	call := export.Call{
-		Event: f.event, Trace: f.sc, At: at, Observed: observed, Severity: export.Level(attrs), Attrs: attrs, Body: f.body, Spans: f.spans, Content: f.content,
+		Event: f.Event, Trace: f.Trace, At: at, Observed: observed, Severity: export.Level(attrs), Attrs: attrs, Body: f.Body, Spans: f.Spans, Content: f.Content,
 	}
-	sum := b.hashes.Record(b.exporters.LedgerRecord(call))
+	sum := n.hashes.Record(n.exporters.LedgerRecord(call))
 	hash := ledger.Text(sum)
 	attrs = append(attrs, attribute.String("hotline.record.hash", hash))
 	call.Attrs = attrs
@@ -270,15 +316,15 @@ func (b *book) add(ctx context.Context, open *openBatch, f finished, traceHash s
 	// an exporter already took is always in its batch, even when a later
 	// exporter panics (security decision 1).
 	open.leaves = append(open.leaves, sum)
-	b.exporters.Call(ctx, call)
+	n.exporters.Call(ctx, call)
 	return hash
 }
 
 // keyInUse is the certificate of the hourly key in use now. It is asked
 // for at each call, not when the batch closes, so the first call after a
 // new key writes its vendor's certificate again (Peter, 2026-12-02, Q13).
-func (b *book) keyInUse() string {
-	return b.vault.Signer(hourlyKeys(b.config().Ledger.Signing), b.clock.Now()).Certificate
+func (n *Notary) keyInUse() string {
+	return n.vault.Signer(hourlyKeys(n.config().Ledger.Signing), n.clock.Now()).Certificate
 }
 
 // forgetCertificatesUnless forgets the certificate records the chain wrote
@@ -294,122 +340,122 @@ func (ch *chain) forgetCertificatesUnless(key string) {
 // call's own record (Peter, 2026-12-03, Q2), and gives back its hash.
 // Exporters queue it in the places kept for batch records, so a queue full
 // of calls does not drop it.
-func (b *book) certificateRecord(ctx context.Context, open *openBatch, f finished, observed time.Time) string {
-	attrs := f.vendor.attrs()
+func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, f Finished, observed time.Time) string {
+	attrs := f.Vendor.attrs()
 	// It is filtered by integration like the call it came with.
-	for _, kv := range f.attrs {
+	for _, kv := range f.Attrs {
 		if kv.Key == "hotline.integration.id" {
 			attrs = append(attrs, kv)
 		}
 	}
 	// add appends the ledger's four values.
 	attrs = slices.Grow(attrs, 4)
-	certificate := finished{event: export.VendorCertificateEvent, sc: f.sc, attrs: attrs}
+	certificate := Finished{Event: export.VendorCertificateEvent, Trace: f.Trace, Attrs: attrs}
 	// It has no steps of its own, so its trace's hash is of none.
-	return b.add(ctx, open, certificate, ledger.Text(b.hashes.Trace(f.sc.TraceID().String(), nil)), wholeMicros(f.at), observed)
+	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), nil)), wholeMicros(f.At), observed)
 }
 
 // tick closes every open batch, at the end of each window.
-func (b *book) tick() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (n *Notary) tick() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	// A tick that fired as the proxy stopped does nothing.
-	if !b.stopped {
-		for _, ch := range b.chains {
+	if !n.stopped {
+		for _, ch := range n.chains {
 			if ch.open != nil {
-				b.close(ch, false)
+				n.close(ch, false)
 			}
 		}
-		b.every = b.config().Ledger.Every
-		b.timer = b.clock.AfterFunc(b.every, b.tick)
+		n.every = n.config().Ledger.Every
+		n.timer = n.clock.AfterFunc(n.every, n.tick)
 	}
 }
 
-// reloaded ends the chains of integrations the new config no longer has,
+// Reloaded ends the chains of integrations the new config no longer has,
 // each with a last batch. An ended chain is kept, so a record of a call
 // that started before the reload still goes on it, after the last batch.
-func (b *book) reloaded(cfg *config.Config) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	// Once stopped, the book has no chains left to end.
-	for name, ch := range b.chains {
+func (n *Notary) Reloaded(cfg *config.Config) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	// Once stopped, the notary has no chains left to end.
+	for name, ch := range n.chains {
 		// The probes' chain belongs to no integration, and goes on.
-		if name != probeChain && cfg.Integration(name).Name != name {
-			b.close(ch, true)
-			delete(b.chains, name)
-			b.closedChains[name] = ch
+		if name != ProbeChain && cfg.Integration(name).Name != name {
+			n.close(ch, true)
+			delete(n.chains, name)
+			n.closedChains[name] = ch
 		}
 	}
 }
 
-// stop closes every chain with a last batch, sent even with no records in
-// it, so a clean stop shows (Peter, 2026-11-16).
-func (b *book) stop() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.stopped = true
-	b.timer.Stop()
-	for _, ch := range b.chains {
-		b.close(ch, true)
+// Stop closes every chain with a last batch, sent even with no records in
+// it, so a clean Stop shows (Peter, 2026-11-16).
+func (n *Notary) Stop() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.stopped = true
+	n.timer.Stop()
+	for _, ch := range n.chains {
+		n.close(ch, true)
 	}
 	// A record that comes late, after a stop that ran out of time, starts
 	// a chain that no batch closes.
-	b.chains, b.closedChains = map[string]*chain{}, map[string]*chain{}
+	n.chains, n.closedChains = map[string]*chain{}, map[string]*chain{}
 	// The last batch records go to the exporters before they send what
 	// they hold. Signing in memory takes well under a millisecond.
-	b.signing.Wait()
+	n.signing.Wait()
 }
 
 // close makes the chain's batch record and signs it, apart from the calls,
 // so no call waits on signing (Peter, 2026-11-26); once signed, it goes to
 // every exporter. Only a last batch is sent with no records in it.
-func (b *book) close(ch *chain, last bool) {
+func (n *Notary) close(ch *chain, last bool) {
 	open := ch.open
 	ch.open = nil
 	if open == nil {
 		// Only a last batch closes with nothing open: it is sent empty.
-		ch.lastID = ledger.NewBatchID(b.clock.Now(), ch.lastID)
+		ch.lastID = ledger.NewBatchID(n.clock.Now(), ch.lastID)
 		open = &openBatch{id: ch.lastID, config: ch.config}
 	}
 	root := ledger.Text(ledger.Root(open.leaves))
-	now := wholeMicros(b.clock.Now())
-	signing := b.config().Ledger.Signing
-	signer := b.vault.Signer(hourlyKeys(signing), now)
-	if signer.Certificate != b.certificate {
-		b.certificate = signer.Certificate
-		b.batchCertificate = nil
+	now := wholeMicros(n.clock.Now())
+	signing := n.config().Ledger.Signing
+	signer := n.vault.Signer(hourlyKeys(signing), now)
+	if signer.Certificate != n.certificate {
+		n.certificate = signer.Certificate
+		n.batchCertificate = nil
 		if signer.Certificate != "" {
-			b.batchCertificate, b.batchCertificateSent, b.batchCertificateAt = b.readBatchCertificate(signer), false, now
+			n.batchCertificate, n.batchCertificateSent, n.batchCertificateAt = n.readBatchCertificate(signer), false, now
 		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
-			b.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
+			n.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
 				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
 		}
 	}
-	if b.batchCertificate != nil && !b.batchCertificateSent {
+	if n.batchCertificate != nil && !n.batchCertificateSent {
 		// One record keeps the key's certificate for every chain, sent
 		// ahead of the first batch record it signs (Peter, 2026-12-04, Q2),
 		// and again ahead of the next one while an exporter had no room
 		// for it (from the code review). Each copy is the same line, so a
 		// file keeps the key before's record too (from the PR review).
-		b.batchCertificateSent = b.exporters.BatchCertificate(b.batchCertificateAt, b.batchCertificate.attrs())
+		n.batchCertificateSent = n.exporters.BatchCertificate(n.batchCertificateAt, n.batchCertificate.attrs())
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
 		attribute.String("hotline.batch.id", open.id),
 		attribute.String("hotline.batch.integration", ch.name),
-		attribute.String("hotline.batch.instance", b.instance),
-		attribute.String("hotline.batch.run_started", b.runStarted),
+		attribute.String("hotline.batch.instance", n.instance),
+		attribute.String("hotline.batch.run_started", n.runStarted),
 		attribute.Int64("hotline.batch.sequence", ch.sequence),
 		attribute.Int("hotline.batch.records", len(open.leaves)),
 		attribute.String("hotline.batch.root", root),
-		attribute.String("hotline.batch.version", b.version),
+		attribute.String("hotline.batch.version", n.version),
 		attribute.String("hotline.batch.config", open.config),
 	}
-	if b.batchCertificate != nil {
-		attrs = append(attrs, semconv.TLSServerHashSha256(b.batchCertificate.fingerprint))
+	if n.batchCertificate != nil {
+		attrs = append(attrs, semconv.TLSServerHashSha256(n.batchCertificate.Fingerprint))
 	}
 	if ch.previous != "" {
 		attrs = append(attrs, attribute.String("hotline.batch.previous", ch.previous))
@@ -418,11 +464,11 @@ func (b *book) close(ch *chain, last bool) {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
 	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
-	digest := ledger.SignedDigest(ledger.BatchFormat, b.exporters.BatchRecord(batch))
-	b.signing.Go(func() {
+	digest := ledger.SignedDigest(ledger.BatchFormat, n.exporters.BatchRecord(batch))
+	n.signing.Go(func() {
 		signed, err := ledger.Signed(batch.Attrs, digest, signer)
 		batch.Attrs = signed
-		b.exporters.Batch(batch, err)
+		n.exporters.Batch(batch, err)
 	})
 	ch.previous = root
 	ch.sequence++
@@ -432,10 +478,10 @@ func (b *book) close(ch *chain, last bool) {
 // authorities above it, or nil with a warning when one cannot be read
 // back: its batches are signed and point to no certificate, so verify
 // refuses them as batch_certificate_not_found.
-func (b *book) readBatchCertificate(signer vault.Signer) *certificateChain {
+func (n *Notary) readBatchCertificate(signer vault.Signer) *CertificateChain {
 	certificate, err := batchCertificateOf(signer)
 	if err != nil {
-		b.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
+		n.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
 	}
 	return certificate
 }
@@ -448,6 +494,43 @@ func hourlyKeys(s config.Signing) vault.HourlyKeys {
 		keys.Authority = s.Authority.Certificate
 	}
 	return keys
+}
+
+// validText makes every text of the record and its trace valid UTF-8,
+// before the notary hashes it, so every exporter and the hash see the same
+// text. A header or address that an app or a vendor sent may hold any
+// bytes, and OTLP text must be UTF-8: a collector refuses the whole send
+// otherwise, losing every record in it (found by fuzzing, 2026-11-18). Each
+// byte that is not UTF-8 becomes the replacement character.
+func (f *Finished) validText() {
+	validAttrs(f.Attrs)
+	validAttrs(f.Content)
+	for i := range f.Spans {
+		f.Spans[i].Name = strings.ToValidUTF8(f.Spans[i].Name, "\uFFFD")
+		validAttrs(f.Spans[i].Attrs)
+	}
+}
+
+// validAttrs makes the text values in attrs valid UTF-8, in place. Values
+// that already are, nearly all of them, are left as they are.
+func validAttrs(attrs []attribute.KeyValue) {
+	for i, kv := range attrs {
+		switch kv.Value.Type() {
+		case attribute.STRING:
+			if s := kv.Value.AsString(); !utf8.ValidString(s) {
+				attrs[i] = attribute.String(string(kv.Key), strings.ToValidUTF8(s, "\uFFFD"))
+			}
+		case attribute.STRINGSLICE:
+			list := kv.Value.AsStringSlice()
+			if !slices.ContainsFunc(list, func(s string) bool { return !utf8.ValidString(s) }) {
+				continue
+			}
+			for j, s := range list {
+				list[j] = strings.ToValidUTF8(s, "\uFFFD")
+			}
+			attrs[i] = attribute.StringSlice(string(kv.Key), list)
+		}
+	}
 }
 
 // wholeMicros is t cut to a whole microsecond, as the proxy sends every time.

@@ -26,6 +26,7 @@ import (
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/forward"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
@@ -71,8 +72,8 @@ type handler struct {
 	hashes ledger.Hasher
 	// checks run the spec checks of every call.
 	checks *checkLine
-	// book puts every record in the ledger and hands it to the exporters.
-	book *book
+	// notary puts every record in the ledger and hands it to the exporters.
+	notary *notary.Notary
 	// probes check the vendor endpoints whose calls fail to connect.
 	probes *probes
 	// calls counts calls in flight, including upgraded ones, which the
@@ -523,7 +524,7 @@ type call struct {
 	// vendor is the certificate the vendor showed, known once the
 	// connection is set up, so a call that fails before its response still
 	// names it (Peter, 2026-12-02, Q13).
-	vendor    *certificateChain
+	vendor    *notary.CertificateChain
 	looked    string
 	resp      *http.Response
 	status    int
@@ -705,7 +706,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 		}
 		c.peer, _, _ = net.SplitHostPort(info.Conn.RemoteAddr().String())
 		if secure, ok := info.Conn.(*tls.Conn); ok {
-			c.vendor = vendorCertificateOf(secure.ConnectionState())
+			c.vendor = notary.VendorCertificate(secure.ConnectionState())
 		}
 	})
 }

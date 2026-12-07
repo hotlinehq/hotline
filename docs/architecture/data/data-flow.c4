@@ -64,11 +64,11 @@ model {
         description 'Only with content full, for file exporters: address as sent and every header, secrets REDACTED, bodies cut at maxBody, its own content hash'
       }
       clean = flowStep 'Text cleaner' {
-        technology 'record.go validText'
+        technology 'internal/notary validText'
         description 'Every byte that is not valid UTF-8 becomes the replacement character, before any hash'
       }
       ledger = flowStep 'Evidence ledger' {
-        technology 'ledger.go book, internal/ledger'
+        technology 'internal/notary, internal/ledger'
         description 'Cuts times to whole microseconds, hashes the trace, places the record in its integration batch, then hashes the whole record with the resource labels'
       }
       batches = flowData 'Batches and keys' {

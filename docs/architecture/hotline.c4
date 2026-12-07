@@ -64,7 +64,7 @@ model {
       }
       recorder = component 'Record builder' 'Redacts secrets, builds the records and spans (per call, WebSocket session and message, stream and stream item), writes values the spec marks to copy under hotline.recorded.*, hashes each record with SHA-256'
       ledger = component 'Evidence ledger' {
-        technology 'internal/ledger'
+        technology 'internal/notary, internal/ledger'
         description 'One chain per integration; a batch every 10 seconds, handed to every exporter with a signer from the vault'
       }
       vault = component 'Vault' {

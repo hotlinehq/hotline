@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -20,6 +19,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 )
@@ -43,14 +43,14 @@ func (c *call) finish() {
 	if streamed {
 		// The call was recorded when its headers reached the app; what
 		// ended now is the stream.
-		c.h.recordLater(func() finished { return c.streamRecord(end) })
+		c.h.recordLater(func() notary.Finished { return c.streamRecord(end) })
 		return
 	}
 	if switched {
 		// The call was recorded at its 101; what ended now is the session.
 		// Its wires read what is left of its messages.
 		c.session.endReading()
-		c.h.recordLater(func() finished { return c.sessionRecord(end) })
+		c.h.recordLater(func() notary.Finished { return c.sessionRecord(end) })
 		return
 	}
 	if c.api != nil {
@@ -60,7 +60,7 @@ func (c *call) finish() {
 		c.mu.Unlock()
 		c.checkResponse(end, resp)
 	}
-	c.h.recordLater(func() finished { return c.record(end) })
+	c.h.recordLater(func() notary.Finished { return c.record(end) })
 }
 
 // recordRoom is the room made for a full record's attributes: the call's own,
@@ -88,7 +88,7 @@ func (c *call) failure() failure {
 }
 
 // record builds the call's record and trace, once its checks have ended.
-func (c *call) record(end time.Time) finished {
+func (c *call) record(end time.Time) notary.Finished {
 	c.reqCheck.wait()
 	responded := c.responseCheck.wait()
 	c.mu.Lock()
@@ -117,7 +117,7 @@ func (c *call) record(end time.Time) finished {
 	if c.vendor != nil {
 		// Every record names the certificate the vendor showed, minimal
 		// ones and failed calls too (Peter, 2026-12-02, Q13).
-		attrs = append(attrs, semconv.TLSServerHashSha256(c.vendor.fingerprint))
+		attrs = append(attrs, semconv.TLSServerHashSha256(c.vendor.Fingerprint))
 	}
 	opened := c.opened()
 	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(opened, end)))
@@ -166,7 +166,7 @@ func (c *call) record(end time.Time) finished {
 		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(c.h.hashes.Content(content))))
 		content = c.withBodies(content, request)
 	}
-	return finished{cfg: c.cfg, chain: c.integration.Name, sc: c.trace, at: c.start, attrs: attrs, spans: spans, content: content, vendor: c.vendor}
+	return notary.Finished{Config: c.cfg, Chain: c.integration.Name, Trace: c.trace, At: c.start, Attrs: attrs, Spans: spans, Content: content, Vendor: c.vendor}
 }
 
 // probeTarget is the call's vendor endpoint, as a probe of it needs it.
@@ -420,35 +420,7 @@ func (h *handler) recordShort(s short) {
 		spans = append(spans, export.Span{ID: tracectx.NewSpanID(), Parent: traced.SpanID(), Name: stepAppTLS,
 			Kind: trace.SpanKindInternal, Start: s.appTLS[0], End: s.appTLS[1], Status: export.StatusError})
 	}
-	h.recordLater(recorded(finished{cfg: s.cfg, chain: integration.Name, sc: traced, at: s.start, attrs: attrs, spans: spans}))
-}
-
-// finished is what a call leaves: its record and its trace.
-type finished struct {
-	// event is the record's event name: empty for a call,
-	// export.SessionEvent for a WebSocket session, or export.MessageEvent
-	// for one of its messages.
-	event string
-	// cfg is the config the call started with. The ledger puts the record
-	// in a batch of that config, even when a reload came before the
-	// record was made (Peter, 2026-11-16).
-	cfg *config.Config
-	// chain is the ledger chain the record goes in: its integration's
-	// name in that config, or not-passed.
-	chain string
-	sc    trace.SpanContext
-	at    time.Time
-	attrs []attribute.KeyValue
-	// body is the record's text: a probe's verdict in a sentence. Calls
-	// have none.
-	body  string
-	spans []export.Span
-	// content, under content: full, is what file exporters get besides the
-	// record.
-	content []attribute.KeyValue
-	// vendor is the certificate the vendor showed, which the record names
-	// and the batch record keeps; nil when the call was not secure.
-	vendor *certificateChain
+	h.recordLater(recorded(notary.Finished{Config: s.cfg, Chain: integration.Name, Trace: traced, At: s.start, Attrs: attrs, Spans: spans}))
 }
 
 // recordLater is the one way every call is recorded: in the background,
@@ -457,13 +429,13 @@ type finished struct {
 // then handed to the exporters and measured for the proxy's own numbers.
 // Shutdown waits for it, as for a call in flight. It is only called while
 // the call itself is still counted in flight.
-func (h *handler) recordLater(build func() finished) {
+func (h *handler) recordLater(build func() notary.Finished) {
 	h.recordThen(build, nil)
 }
 
 // recordThen is recordLater, and then, when set, runs once the record is
 // handed on, so the records that must come after it can wait for it.
-func (h *handler) recordThen(build func() finished, then func()) {
+func (h *handler) recordThen(build func() notary.Finished, then func()) {
 	h.calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
 	// then runs even when that panics, so the records that wait for this
@@ -472,11 +444,10 @@ func (h *handler) recordThen(build func() finished, then func()) {
 		defer h.calls.Done()
 		h.catcher.Run("record", nil, func() {
 			f := build()
-			f.validText()
-			h.book.record(recordContext(f.sc), f)
-			if f.event == "" {
+			h.notary.Record(recordContext(f.Trace), f)
+			if f.Event == "" {
 				// Only a call has a total time to measure.
-				h.own.measureCall(f.attrs)
+				h.own.measureCall(f.Attrs)
 			}
 		})
 		if then != nil {
@@ -485,45 +456,8 @@ func (h *handler) recordThen(build func() finished, then func()) {
 	}()
 }
 
-// validText makes every text of the record and its trace valid UTF-8,
-// before the ledger hashes it, so every exporter and the hash see the same
-// text. A header or address that an app or a vendor sent may hold any
-// bytes, and OTLP text must be UTF-8: a collector refuses the whole send
-// otherwise, losing every record in it (found by fuzzing, 2026-11-18). Each
-// byte that is not UTF-8 becomes the replacement character.
-func (f *finished) validText() {
-	validAttrs(f.attrs)
-	validAttrs(f.content)
-	for i := range f.spans {
-		f.spans[i].Name = strings.ToValidUTF8(f.spans[i].Name, "\uFFFD")
-		validAttrs(f.spans[i].Attrs)
-	}
-}
-
-// validAttrs makes the text values in attrs valid UTF-8, in place. Values
-// that already are, nearly all of them, are left as they are.
-func validAttrs(attrs []attribute.KeyValue) {
-	for i, kv := range attrs {
-		switch kv.Value.Type() {
-		case attribute.STRING:
-			if s := kv.Value.AsString(); !utf8.ValidString(s) {
-				attrs[i] = attribute.String(string(kv.Key), strings.ToValidUTF8(s, "\uFFFD"))
-			}
-		case attribute.STRINGSLICE:
-			list := kv.Value.AsStringSlice()
-			if !slices.ContainsFunc(list, func(s string) bool { return !utf8.ValidString(s) }) {
-				continue
-			}
-			for j, s := range list {
-				list[j] = strings.ToValidUTF8(s, "\uFFFD")
-			}
-			attrs[i] = attribute.StringSlice(string(kv.Key), list)
-		}
-	}
-}
-
 // recorded is a record already made, for recordLater.
-func recorded(f finished) func() finished { return func() finished { return f } }
+func recorded(f notary.Finished) func() notary.Finished { return func() notary.Finished { return f } }
 
 // clientAddress is the IP address the app's connection came from, never a
 // header the app could set (Peter, 2026-10-31).

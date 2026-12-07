@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 )
@@ -81,7 +82,7 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m message) {
 			about: r.c.about(),
 		})
 	}
-	r.c.h.recordLater(func() finished {
+	r.c.h.recordLater(func() notary.Finished {
 		return r.record(w, seen, &m, named, check, "")
 	})
 }
@@ -94,14 +95,14 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 		r.unreadFrom = seen.index
 	}
 	r.mu.Unlock()
-	r.c.h.recordLater(func() finished {
+	r.c.h.recordLater(func() notary.Finished {
 		return r.record(w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason)
 	})
 }
 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
-func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, named spec.Message, check *specCheck, skipped string) finished {
+func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, named spec.Message, check *specCheck, skipped string) notary.Finished {
 	var found spec.Checked
 	ran := true
 	switch {
@@ -161,9 +162,9 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, nam
 	if check != nil {
 		spans = append(spans, c.checkSpans("message spec check", id, check, append(found.Request, found.Response...), found.Skipped)...)
 	}
-	return finished{
-		event: export.MessageEvent, cfg: c.cfg, chain: c.integration.Name, sc: c.trace.WithSpanID(id),
-		at: seen.start, attrs: attrs, spans: spans,
+	return notary.Finished{
+		Event: export.MessageEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
+		At: seen.start, Attrs: attrs, Spans: spans,
 	}
 }
 

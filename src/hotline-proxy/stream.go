@@ -15,6 +15,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 )
@@ -96,7 +97,7 @@ func (c *call) streamOpened() {
 	c.mu.Unlock()
 	c.checkRequest(at)
 	c.checkResponse(at, resp)
-	c.h.recordThen(func() finished { return c.record(at) }, func() { close(c.stream.called) })
+	c.h.recordThen(func() notary.Finished { return c.record(at) }, func() { close(c.stream.called) })
 }
 
 // appFailed says the app did not get the whole response. A stream's call
@@ -128,7 +129,7 @@ func (s *responseStream) checkStreamItem(e streamItem) {
 	s.recording.Add(1)
 	// The stream item is done once its record is handed on, so the stream
 	// record, which waits for every stream item, always comes after them.
-	s.c.h.recordThen(func() finished {
+	s.c.h.recordThen(func() notary.Finished {
 		<-s.called
 		return s.record(index, e, check)
 	}, s.recording.Done)
@@ -136,7 +137,7 @@ func (s *responseStream) checkStreamItem(e streamItem) {
 
 // record builds a stream item's record and its span, with the check's step under
 // it.
-func (s *responseStream) record(index int64, e streamItem, check *specCheck) finished {
+func (s *responseStream) record(index int64, e streamItem, check *specCheck) notary.Finished {
 	var found spec.Checked
 	ran := s.checked
 	switch {
@@ -165,9 +166,9 @@ func (s *responseStream) record(index int64, e streamItem, check *specCheck) fin
 	if check != nil {
 		spans = append(spans, c.checkSpans("item spec check", id, check, found.Response, found.Skipped)...)
 	}
-	return finished{
-		event: export.StreamItemEvent, cfg: c.cfg, chain: c.integration.Name, sc: c.trace.WithSpanID(id),
-		at: e.start, attrs: attrs, spans: spans,
+	return notary.Finished{
+		Event: export.StreamItemEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
+		At: e.start, Attrs: attrs, Spans: spans,
 	}
 }
 
@@ -175,7 +176,7 @@ func (s *responseStream) record(index int64, e streamItem, check *specCheck) fin
 // every stream item is recorded: its stream items, how many broke the spec, its bytes,
 // their hash, and whether it ended whole or was cut, by the vendor, the app
 // or a stop.
-func (c *call) streamRecord(end time.Time) finished {
+func (c *call) streamRecord(end time.Time) notary.Finished {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()
@@ -212,9 +213,9 @@ func (c *call) streamRecord(end time.Time) finished {
 		content, hash = s.content()
 		attrs = append(attrs, hash)
 	}
-	return finished{
-		event: export.StreamEvent, cfg: c.cfg, chain: c.integration.Name, sc: c.trace.WithSpanID(s.span), at: opened,
-		attrs: attrs, spans: []export.Span{span}, content: content,
+	return notary.Finished{
+		Event: export.StreamEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(s.span), At: opened,
+		Attrs: attrs, Spans: []export.Span{span}, Content: content,
 	}
 }
 

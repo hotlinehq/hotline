@@ -257,7 +257,7 @@ window.LINEAGE = {
   {
    "id": "ledger",
    "label": "Evidence ledger",
-   "file": "ledger.go book.record, book.close"
+   "file": "internal/notary Notary.Record, Notary.close"
   },
   {
    "id": "exporters",

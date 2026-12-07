@@ -23,6 +23,7 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/tracectx"
 )
@@ -33,10 +34,6 @@ import (
 // (docs/decisions/probe.md). Every integration calling the endpoint shares
 // its probes, and they back off while the failures go on, so a vendor
 // behind a firewall is not hammered (Peter, 2026-11-21).
-
-// probeChain is the ledger chain of the probes' records. They belong to no
-// integration: an endpoint is shared by all of them.
-const probeChain = "hotline.probe"
 
 // probeWorkers is how many probes run at once. A probe waits for a free
 // worker, so many failing vendors never make many probes at once.
@@ -55,7 +52,7 @@ type probes struct {
 	roots   *x509.CertPool
 	// config is the config in use now, for each endpoint's settings.
 	config func() *config.Config
-	book   *book
+	notary *notary.Notary
 
 	mu        sync.Mutex
 	schedules map[string]*probeSchedule
@@ -136,10 +133,10 @@ const (
 	neverTried
 )
 
-func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *book, catcher panics.Catcher) *probes {
+func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *notary.Notary, catcher panics.Catcher) *probes {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &probes{
-		clock: clock, dial: dial, packets: packets, roots: roots, config: current, book: b,
+		clock: clock, dial: dial, packets: packets, roots: roots, config: current, notary: b,
 		schedules: map[string]*probeSchedule{}, cancel: cancel,
 	}
 	p.jobAdded = sync.NewCond(&p.mu)
@@ -299,9 +296,8 @@ func (p *probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, cfg, start, p.clock.Now(), job.causeSpan)
-	f.validText()
-	hash := p.book.record(recordContext(f.sc), f)
-	return probeEnd{start: start, link: &probeLink{recordHash: hash, traceID: f.sc.TraceID(), side: found.side, verdict: found.verdict, ended: f.spans[0].End}}
+	hash := p.notary.Record(recordContext(f.Trace), f)
+	return probeEnd{start: start, link: &probeLink{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
 
 // probeEnded ends the probe of e's endpoint, in one step, so no new probe
@@ -614,7 +610,7 @@ func verdictSentence(verdict, endpoint, where string) string {
 // recordAndTrace is the probe's record and trace: a root span "probe", linked
 // to the failed call that made the probe due, and under it one span for
 // each question asked.
-func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end time.Time, cause trace.SpanContext) finished {
+func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
 	port, _ := strconv.Atoi(t.port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: tracectx.W3C.NewTraceID(start), SpanID: tracectx.NewSpanID(), TraceFlags: trace.FlagsSampled,
@@ -664,9 +660,9 @@ func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end
 			spans = append(spans, h.span(id))
 		}
 	}
-	return finished{
-		event: export.ProbeEvent, cfg: cfg, chain: probeChain, sc: sc, at: start,
-		attrs: attrs, body: f.sentence, spans: spans,
+	return notary.Finished{
+		Event: export.ProbeEvent, Config: cfg, Chain: notary.ProbeChain, Trace: sc, At: start,
+		Attrs: attrs, Body: f.sentence, Spans: spans,
 	}
 }
 
