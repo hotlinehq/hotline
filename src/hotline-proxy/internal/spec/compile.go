@@ -25,12 +25,16 @@ type builder struct {
 	engine   Engine
 	schemes  map[string]*credential
 	problems []error
-	// reported holds the x-hotline-record marks already found broken.
+	// reported holds the problems problemOnce already added.
 	reported map[string]bool
+	// marked holds, by keyword, the places each schema summary marks below
+	// it, found once for the whole spec: shared schemas are met by many
+	// bodies.
+	marked map[string]markWalk
 }
 
 func newBuilder(name string, data []byte, newEngine NewEngine) *builder {
-	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}}
+	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}, marked: map[string]markWalk{}}
 	var raw any
 	_ = yaml.Unmarshal(data, &raw)
 	plain, err := json.Marshal(normalize(raw))
@@ -80,6 +84,16 @@ func normalize(v any) any {
 
 func (b *builder) problem(format string, args ...any) {
 	b.problems = append(b.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+}
+
+// problemOnce adds a problem unless the same one was added before, as a
+// shared schema's marks are met once for each schema that uses it.
+func (b *builder) problemOnce(format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
+	if !b.reported[text] {
+		b.reported[text] = true
+		b.problem("%s", text)
+	}
 }
 
 // token is one step of a JSON pointer, with / and ~ escaped.
@@ -458,7 +472,7 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 			xmlMark:   mark == "xml",
 			schema:    schemaOf(media, at, what+" "+mediaType),
 		}
-		summary := b.summary(ct.schema, where)
+		summary := b.summarize(&ct, where)
 		ct.fields = b.fields(summary, ct.schema.pointer)
 		// XML is read by the schema's shape, built only where a body can
 		// be XML: by the mark, by its type, or by a wildcard type.

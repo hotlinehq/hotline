@@ -242,7 +242,7 @@ func (e *Engine) SchemaSummary(s spec.Schema) *spec.SchemaSummary {
 	if compiled == nil || err != nil {
 		return nil
 	}
-	return e.summaries.summary([]*jsonschema.Schema{compiled})
+	return e.summaries.summary([]*jsonschema.Schema{compiled}, nil)
 }
 
 // onlyRef is the $ref of v, when v holds nothing but a $ref within the

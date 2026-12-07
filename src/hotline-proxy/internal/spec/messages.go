@@ -487,13 +487,14 @@ func (b *builder) message(r ref, operation, role string, fromApp bool, defaultTy
 		return placed{}, false
 	}
 	payloadAt := schemaAt{schema: map[string]any{"$ref": sharedPrefix + schemaName}, found: true, pointer: pointer, label: "the message " + r.name}
-	summary := b.summary(payloadAt, where)
+	ct := content{mediaType: "application/json", schema: payloadAt}
+	summary := b.summarize(&ct, where)
 	k := messageSchema{name: r.name, operation: operation, role: role}
-	b.messageMarks(summary, payloadAt.pointer, nil, false, map[*SchemaSummary]bool{}, &k)
+	b.messageMarks(summary, payloadAt.pointer, &k)
 	if len(k.matches) == 0 {
 		b.problem("%s: the message %s has no x-hotline-match, so no message can be named %s", where, r.name, r.name)
 	}
-	k.check = b.messageCheck(payloadAt, summary, where)
+	k.check = b.messageCheck(ct, summary, where)
 	if v, has := m["correlationId"]; has {
 		k.correlation = b.correlation(v, at+"/correlationId", msgWhere)
 	}
@@ -560,35 +561,46 @@ func sideName(fromApp bool) string {
 	return "vendor"
 }
 
-// messageMarks walks a message schema's summary, through objects and
-// lists, for its x-hotline-match marks, so a mark is found under allOf,
-// oneOf and the rest too. pointer is where the schema summarized is written.
-func (b *builder) messageMarks(o *SchemaSummary, pointer string, path []string, inList bool, seen map[*SchemaSummary]bool, k *messageSchema) {
-	if o == nil || seen[o] {
-		return
-	}
-	seen[o] = true
-	defer delete(seen, o)
-	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
-		p := o.Properties[name]
-		inner := append(slices.Clone(path), name)
-		if mark, marked := b.oneMark(p, "x-hotline-match", pointer); marked {
-			switch {
-			case mark.Value != true:
-				b.problem("%s: x-hotline-match at %s must be true", b.name, b.place(pointer, mark))
-			case inList:
-				b.problem("%s: x-hotline-match at %s sits inside a list, which has no one value to match", b.name, b.place(pointer, mark))
-			default:
-				value, hasValue := p.First("const")
-				k.matches = append(k.matches, matchMark{path: inner, value: value.Value, hasValue: hasValue})
-			}
+// messageMarks finds a message schema's x-hotline-match marks, through
+// objects and lists, from its summary, so a mark is found under allOf,
+// oneOf and the rest too. pointer is where the schema summarized is
+// written.
+func (b *builder) messageMarks(o *SchemaSummary, pointer string, k *messageSchema) {
+	for _, at := range b.markedPlaces(o, "x-hotline-match", pointer) {
+		mark, _ := b.oneMark(at.place, "x-hotline-match", pointer)
+		place := b.place(pointer, mark)
+		switch {
+		case mark.Value != true:
+			b.problemOnce("%s: x-hotline-match at %s must be true", b.name, place)
+		case at.inList:
+			b.problemOnce("%s: x-hotline-match at %s sits inside a list, which has no one value to match", b.name, place)
+		default:
+			value, hasValue := onlyConst(at.place)
+			k.matches = append(k.matches, matchMark{path: at.path, value: value, hasValue: hasValue})
 		}
-		if tuple, marked := p.First("x-hotline-id-tuple"); marked {
-			b.problem("%s: x-hotline-id-tuple is replaced by the message's correlationId (at %s)", b.name, b.place(pointer, tuple))
-		}
-		b.messageMarks(p, pointer, inner, inList, seen, k)
-		b.messageMarks(p.Items, pointer, inner, true, seen, k)
 	}
+	for _, at := range b.markedPlaces(o, "x-hotline-id-tuple", pointer) {
+		tuple, _ := at.place.First("x-hotline-id-tuple")
+		place := b.place(pointer, tuple)
+		b.problemOnce("%s: x-hotline-id-tuple is replaced by the message's correlationId (at %s)", b.name, place)
+	}
+}
+
+// onlyConst is the one value a place must hold: the const of the schemas
+// that apply to every value there, when they give one value. A const only
+// in a branch of anyOf or oneOf, such as one of several event names, does
+// not pin the value.
+func onlyConst(o *SchemaSummary) (any, bool) {
+	var values []any
+	for _, k := range o.Keywords["const"] {
+		if k.Always && !slices.ContainsFunc(values, func(v any) bool { return reflect.DeepEqual(v, k.Value) }) {
+			values = append(values, k.Value)
+		}
+	}
+	if len(values) != 1 {
+		return nil, false
+	}
+	return values[0], true
 }
 
 // clearMatches refuses two messages of a side that would both match the
@@ -624,8 +636,8 @@ func covers(k, other messageSchema) bool {
 
 // messageCheck builds the check of one message as a response with a JSON
 // body of its payload schema, with that schema's x-hotline-record fields.
-func (b *builder) messageCheck(payload schemaAt, summary *SchemaSummary, where string) ResponseCheck {
-	ct := content{mediaType: "application/json", schema: payload, fields: b.fields(summary, payload.pointer)}
+func (b *builder) messageCheck(ct content, summary *SchemaSummary, where string) ResponseCheck {
+	ct.fields = b.fields(summary, ct.schema.pointer)
 	return b.responseCheck(&response{body: &bodySpec{content: []content{ct}}}, where)
 }
 

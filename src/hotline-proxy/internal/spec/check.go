@@ -150,6 +150,9 @@ type content struct {
 	xml *splitter.XMLBody
 	// schema is not found when the spec gives the type but no schema.
 	schema schemaAt
+	// forEngine is the schema as the engine is given it, made once, so a
+	// problem with it is reported once; nil when there is none.
+	forEngine Schema
 	// fields are the body fields marked x-hotline-record.
 	fields []field
 	// multipart is what a multipart/form-data content says about its

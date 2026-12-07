@@ -54,6 +54,41 @@ func sameSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
 		func(same *jsonschema.Schema) bool { return same == nil })
 }
 
+// alwaysSchemas are the schemas that apply to every value s applies to:
+// its $ref and its allOf.
+func alwaysSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
+	return slices.DeleteFunc(slices.Concat([]*jsonschema.Schema{s.Ref}, s.AllOf),
+		func(same *jsonschema.Schema) bool { return same == nil })
+}
+
+// reached are the schemas from schemas, and those next lists for each,
+// each once, in the order met.
+func reached(schemas []*jsonschema.Schema, next func(*jsonschema.Schema) []*jsonschema.Schema) []*jsonschema.Schema {
+	var out []*jsonschema.Schema
+	seen := map[*jsonschema.Schema]bool{}
+	var reach func(s *jsonschema.Schema)
+	reach = func(s *jsonschema.Schema) {
+		if s == nil || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+		for _, same := range next(s) {
+			reach(same)
+		}
+	}
+	for _, s := range schemas {
+		reach(s)
+	}
+	return out
+}
+
+// alwaysReached are the schemas that apply to every value at the place of
+// schemas: they, and those their $ref and allOf name.
+func alwaysReached(schemas []*jsonschema.Schema) []*jsonschema.Schema {
+	return reached(schemas, alwaysSchemas)
+}
+
 // summarizer builds the summaries of compiled schemas. A set of schemas is
 // summarized once, so a schema used in many places, or one that names itself,
 // costs one summary.
@@ -62,33 +97,31 @@ type summarizer struct {
 	made     map[string]*spec.SchemaSummary
 }
 
-// summary is the summary of the place where the schemas apply.
-func (o *summarizer) summary(schemas []*jsonschema.Schema) *spec.SchemaSummary {
-	var here []*jsonschema.Schema
-	seen := map[*jsonschema.Schema]bool{}
-	var reach func(s *jsonschema.Schema)
-	reach = func(s *jsonschema.Schema) {
-		if seen[s] {
-			return
-		}
-		seen[s] = true
-		here = append(here, s)
-		for _, same := range sameSchemas(s) {
-			reach(same)
-		}
-	}
-	for _, s := range schemas {
-		reach(s)
-	}
-	key := fmt.Sprint(here)
+// summary is the summary of the place where the schemas apply: always
+// to every value there, sometimes only to some, such as the properties a
+// oneOf branch names.
+func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.SchemaSummary {
+	key := fmt.Sprint(always, sometimes)
 	if out, ok := o.made[key]; ok {
 		return out
 	}
 	out := &spec.SchemaSummary{}
 	o.made[key] = out
-	properties := map[string][]*jsonschema.Schema{}
-	var items []*jsonschema.Schema
-	for _, s := range here {
+	applies := map[*jsonschema.Schema]bool{}
+	for _, s := range alwaysReached(always) {
+		applies[s] = true
+	}
+	type parts struct{ always, sometimes []*jsonschema.Schema }
+	properties := map[string]*parts{}
+	var items parts
+	add := func(to *parts, s *jsonschema.Schema, always bool) {
+		if always {
+			to.always = append(to.always, s)
+		} else {
+			to.sometimes = append(to.sometimes, s)
+		}
+	}
+	for _, s := range reached(slices.Concat(always, sometimes), sameSchemas) {
 		if s.Types != nil {
 			for _, t := range s.Types.ToStrings() {
 				if t != "null" && !slices.Contains(out.Types, t) {
@@ -96,31 +129,35 @@ func (o *summarizer) summary(schemas []*jsonschema.Schema) *spec.SchemaSummary {
 				}
 			}
 		}
-		o.keep(out, s.Location)
+		o.keep(out, s.Location, applies[s])
 		if name, ok := sharedName(s.Location); ok && !slices.Contains(out.SharedNames, name) {
 			out.SharedNames = append(out.SharedNames, name)
 		}
 		for name, p := range s.Properties {
-			properties[name] = append(properties[name], p)
+			if properties[name] == nil {
+				properties[name] = &parts{}
+			}
+			add(properties[name], p, applies[s])
 		}
 		if s.Items2020 != nil {
-			items = append(items, s.Items2020)
+			add(&items, s.Items2020, applies[s])
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(properties)) {
 		if out.Properties == nil {
 			out.Properties = map[string]*spec.SchemaSummary{}
 		}
-		out.Properties[name] = o.summary(properties[name])
+		out.Properties[name] = o.summary(properties[name].always, properties[name].sometimes)
 	}
-	if items != nil {
-		out.Items = o.summary(items)
+	if items.always != nil || items.sometimes != nil {
+		out.Items = o.summary(items.always, items.sometimes)
 	}
 	return out
 }
 
-// keep adds the keywords the schema at location writes.
-func (o *summarizer) keep(out *spec.SchemaSummary, location string) {
+// keep adds the keywords the schema at location writes; always says the
+// schema applies to every value at the place.
+func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool) {
 	for _, keyword := range spec.SummaryKeywords() {
 		v, ok := o.keywords[location][keyword]
 		if !ok {
@@ -129,7 +166,7 @@ func (o *summarizer) keep(out *spec.SchemaSummary, location string) {
 		if out.Keywords == nil {
 			out.Keywords = map[string][]spec.Keyword{}
 		}
-		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location)})
+		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location), Always: always})
 	}
 }
 

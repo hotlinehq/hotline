@@ -127,18 +127,26 @@ func (r *responseCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, b
 }
 
 // wants is what a parameter's compiled schema wants, as far as splitting
-// needs to know, from its summary: so a list or an object wrapped in allOf
-// is split as one (Peter, 2026-12-07, Q1 C).
+// needs to know: so a list or an object wrapped in allOf is split as one
+// (Peter, 2026-12-07, Q1 C). Only the schemas that apply to every value
+// count, through $ref and allOf: a "one value or a list" oneOf must not
+// split a single value as a list.
 func (e *Engine) wants(s *jsonschema.Schema) splitter.Wants {
-	if s == nil {
-		return splitter.Wants{}
+	var w splitter.Wants
+	properties := map[string]bool{}
+	for _, always := range alwaysReached([]*jsonschema.Schema{s}) {
+		if always.Types != nil {
+			w.List = w.List || slices.Contains(always.Types.ToStrings(), "array")
+			w.Object = w.Object || slices.Contains(always.Types.ToStrings(), "object")
+		}
+		for name := range always.Properties {
+			properties[name] = true
+		}
 	}
-	o := e.summaries.summary([]*jsonschema.Schema{s})
-	return splitter.Wants{
-		List:       slices.Contains(o.Types, "array"),
-		Object:     slices.Contains(o.Types, "object"),
-		Properties: slices.Sorted(maps.Keys(o.Properties)),
+	if len(properties) > 0 {
+		w.Properties = slices.Sorted(maps.Keys(properties))
 	}
+	return w
 }
 
 func (p param) check(values any) []spec.Finding {

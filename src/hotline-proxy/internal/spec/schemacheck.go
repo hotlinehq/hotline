@@ -99,6 +99,10 @@ type SchemaSummary struct {
 type Keyword struct {
 	Value any
 	At    string
+	// Always says the schema that writes it applies to every value at
+	// the place: the place's own, or one its $ref or allOf names, never a
+	// branch of anyOf, oneOf, then or else.
+	Always bool
 }
 
 // First is the first value of keyword here, and whether there is one.

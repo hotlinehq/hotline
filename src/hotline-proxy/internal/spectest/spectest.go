@@ -5,9 +5,11 @@
 package spectest
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -515,6 +517,77 @@ responses: {}
 responses: {}
 `)), newEngine)
 				Expect(err).To(MatchError(ContainSubstring("x-hotline-redact")))
+			})
+
+			It("loads a spec whose fields each may be an id or a whole object, many levels deep, quickly", func(ctx SpecContext) {
+				// Each level's two fields name the next level through anyOf,
+				// so there are 2^40 paths to the last level: each place must
+				// be read once, not once per path.
+				var levels strings.Builder
+				for i := range 40 {
+					next := fmt.Sprintf("{ anyOf: [ { type: string }, { $ref: '#/components/schemas/L%d' } ] }", i+1)
+					fmt.Fprintf(&levels, "    L%d: { type: object, properties: { x: %s, y: %s } }\n", i, next, next)
+				}
+				levels.WriteString("    L40: { type: object, properties: { id: { type: string } } }\n")
+				s := parsed(Route("requestBody:\n  content:\n    application/json:\n      schema: { $ref: '#/components/schemas/L0' }\nresponses: {}\n") + "components:\n  schemas:\n" + levels.String())
+				header, body := JSONBody(`{"x":"id_1"}`)
+				Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: body}).Request).To(BeEmpty())
+			}, NodeTimeout(time.Minute))
+
+			It("refuses a mark reached by more paths than a spec may mark", func(ctx SpecContext) {
+				var levels strings.Builder
+				for i := range 40 {
+					next := fmt.Sprintf("{ anyOf: [ { type: string }, { $ref: '#/components/schemas/L%d' } ] }", i+1)
+					fmt.Fprintf(&levels, "    L%d: { type: object, properties: { x: %s, y: %s } }\n", i, next, next)
+				}
+				levels.WriteString("    L40: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } }\n")
+				_, err := spec.Parse("test.yaml", []byte(Route("requestBody:\n  content:\n    application/json:\n      schema: { $ref: '#/components/schemas/L0' }\nresponses: {}\n")+"components:\n  schemas:\n"+levels.String()), newEngine)
+				Expect(err).To(MatchError(ContainSubstring("marks more than 1000 places with x-hotline-record")))
+			}, NodeTimeout(time.Minute))
+
+			It("names a WebSocket message whose marked field may be any of several consts", func() {
+				s := parsed(`openapi: 3.2.0
+paths:
+  /a:
+    get:
+      responses: { "101": { description: Up } }
+      x-async-api:
+        operations:
+          ev: { action: receive, messages: [ { $ref: '#/components/x-async-api/messages/ev' } ] }
+components:
+  x-async-api:
+    messages:
+      ev: { payload: { $ref: '#/components/schemas/Ev' } }
+  schemas:
+    Ev: { type: object, properties: { type: { x-hotline-match: true, anyOf: [ { const: created }, { const: updated } ] } } }
+`)
+				messages := s.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}).Messages()
+				Expect(messages.Name(true, []byte(`{"type":"created"}`)).Name).To(Equal("ev"))
+				Expect(messages.Name(true, []byte(`{"type":"updated"}`)).Name).To(Equal("ev"))
+			})
+
+			DescribeTable("a parameter that is one value or a list is split only as its every schema wants",
+				func(where, schema, sent, want string) {
+					s := parsed(Route("parameters:\n  - { name: v, in: " + where + ", schema: " + schema + " }\nresponses: {}\n"))
+					e := spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{}}
+					if where == "query" {
+						e.RawQuery = "v=" + sent
+					} else {
+						e.Header.Set("v", sent)
+					}
+					Expect(Written(s.Check(e).Request)).To(Equal(want))
+				},
+				Entry("a single query value", "query", "{ oneOf: [ { type: string, enum: [all] }, { type: array, items: { enum: [a, b] } } ] }", "all", ""),
+				Entry("a header too long for text, when an object is the other choice", "header", "{ oneOf: [ { type: string, maxLength: 3 }, { type: object, properties: { a: { type: string } } } ] }", "hello", "header v oneOf"),
+			)
+
+			It("loads a cookie that is text or an object", func() {
+				parsed(Route("parameters:\n  - { name: c, in: cookie, explode: true, schema: { oneOf: [ { type: string }, { type: object } ] } }\nresponses: {}\n"))
+			})
+
+			It("reports a broken body schema once", func() {
+				_, err := spec.Parse("test.yaml", []byte(Route("requestBody:\n  content:\n    application/json:\n      schema: 5\nresponses: {}\n")), newEngine)
+				Expect(strings.Count(err.Error(), "a schema must be an object")).To(Equal(1))
 			})
 
 			It("refuses a field two branches copy under different names, naming both", func() {
