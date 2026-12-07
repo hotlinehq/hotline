@@ -509,6 +509,11 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 	case claimed != fingerprint:
 		v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
 			Message: "the batch certificate record keeps a certificate whose fingerprint is not its tls.server.hash.sha256"})
+	default:
+		if name, differs := copiedNameDiffers(line.Attributes, chain[0]); differs {
+			v.add(finding{Code: "batch_certificate_mismatch", File: at.file, Line: at.line,
+				Message: "the batch certificate record's " + name + " is not what the certificate it keeps says"})
+		}
 	}
 	kept, found := v.batchCertificates[fingerprint]
 	switch {
@@ -522,6 +527,29 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 	case !found:
 		v.batchCertificates[fingerprint] = chain
 	}
+}
+
+// copiedNameDiffers gives the first of a batch certificate record's
+// subject, issuer and expiry that is not what the certificate it keeps
+// says. No signature covers the record, so these copies are checked
+// against the certificate itself (Peter, 2026-12-07). A certificate that
+// cannot be read is left to the batches that point to it, which refuse
+// it.
+func copiedNameDiffers(attrs map[string]any, kept string) (string, bool) {
+	certificate, err := vault.ParseCertificate(kept)
+	if err != nil {
+		return "", false
+	}
+	for _, copied := range []struct{ name, want string }{
+		{"tls.server.subject", certificate.Subject.String()},
+		{"tls.server.issuer", certificate.Issuer.String()},
+		{"tls.server.not_after", certificate.NotAfter.UTC().Format(time.RFC3339)},
+	} {
+		if got, _ := attrs[copied.name].(string); got != copied.want {
+			return copied.name, true
+		}
+	}
+	return "", false
 }
 
 // lineCode is the problem code of a line the strict reader refused.

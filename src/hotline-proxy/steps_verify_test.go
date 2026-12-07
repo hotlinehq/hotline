@@ -1125,10 +1125,18 @@ func (sut *ledgerSUT) pointToNewCertificate(line map[string]any, chain ...string
 	for i, c := range chain {
 		kept[i] = c
 	}
+	attrs := map[string]any{"tls.server.hash.sha256": fingerprint, "tls.server.certificate_chain": kept}
+	// The record names its certificate as the proxy's does, so verify
+	// finds its copies match (Peter, 2026-12-07).
+	if certificate, err := x509.ParseCertificate(der); err == nil {
+		attrs["tls.server.subject"] = certificate.Subject.String()
+		attrs["tls.server.issuer"] = certificate.Issuer.String()
+		attrs["tls.server.not_after"] = certificate.NotAfter.UTC().Format(time.RFC3339)
+	}
 	sut.newCertificates = append(sut.newCertificates, map[string]any{
 		"time": line["time"], "observed_time": line["observed_time"], "severity": "INFO", "event": "hotline.batch_certificate",
 		"resource":   line["resource"],
-		"attributes": map[string]any{"tls.server.hash.sha256": fingerprint, "tls.server.certificate_chain": kept},
+		"attributes": attrs,
 	})
 }
 

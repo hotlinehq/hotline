@@ -486,8 +486,11 @@ func FuzzPassthroughSpellings(f *testing.F) {
 // in unchecked. The fuzz bytes pick the line, the field and its new value.
 func FuzzVerifyChange(f *testing.F) {
 	lines := proxyFolder(f)
-	// Lines 1 to 3 are batch 0's records and line 4 its batch record;
-	// lines 5 and 6 are batch 1's records and line 7 its batch record.
+	// Lines 1 to 4 are batch 0's records (the vendor certificate record,
+	// then three calls), line 5 the batch certificate record and line 6
+	// batch 0's batch record; lines 7 and 8 are batch 1's records and line
+	// 9 its batch record. The seeds below were found when the folder had
+	// fewer lines, so they now pick other lines; they stay as inputs.
 	f.Add(uint8(0), "time", "2026-11-18T07:00:00Z")
 	f.Add(uint8(3), "attributes.hotline.batch.signature", "ed25519:AAAA")
 	// A record moved onto the next one's index: verify blamed the next
@@ -502,7 +505,7 @@ func FuzzVerifyChange(f *testing.F) {
 	f.Fuzz(func(t *testing.T, line uint8, field, value string) {
 		at := int(line) % len(lines)
 		changed, name, ok := changeOneField(lines[at], field, value)
-		if !ok || unchecked(name) {
+		if !ok || unchecked(lines[at], name) {
 			return
 		}
 		folder := t.TempDir()
@@ -644,6 +647,18 @@ func batchLine(lines [][]byte, n int) bool {
 // older verify reads a newer folder. Renaming the last batch line's event
 // so hides it, and the folder then looks like one a killed proxy left: the
 // cut end that only a witness, outside the folder, can catch.
-func unchecked(name string) bool {
-	return name == "event"
+//
+// A batch certificate record sits outside every batch, so no signature
+// covers it (decision 62). Verify checks what it copies from the
+// certificate it keeps, its subject, issuer and expiry; its times,
+// severity and resource have nothing to be checked against (Peter,
+// 2026-12-07).
+func unchecked(line []byte, name string) bool {
+	if name == "event" {
+		return true
+	}
+	if !bytes.Contains(line, []byte(`"event":"hotline.batch_certificate"`)) {
+		return false
+	}
+	return name == "time" || name == "observed_time" || name == "severity" || strings.HasPrefix(name, "resource.")
 }

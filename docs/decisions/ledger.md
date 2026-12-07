@@ -187,6 +187,15 @@ From `evidence-ledger/signing-certificate-requirements.md` in the project files.
 
 65. Verify finds a batch certificate record by the fingerprint of the certificate it keeps first, not by the one it claims. A record whose claim is another is `batch_certificate_mismatch`, and only that line is blamed. A batch whose fingerprint leads to no certificate in the folder is `batch_certificate_not_found` and is refused, as a batch whose certificate cannot be read was: nothing it holds can be checked. Copies of one record, as each new file starts with one, are expected and not reported.
 
+## The batch certificate record's copies are checked (Peter, 2026-12-07)
+
+The nightly fuzz found that a changed `tls.server.not_after` or `observed_time` on a batch certificate record passed verify: no signature covers the record (62).
+
+66. Verify reads the subject, issuer and expiry from the certificate a batch certificate record keeps, and a record whose `tls.server.subject`, `tls.server.issuer` or `tls.server.not_after` says otherwise is `batch_certificate_mismatch`, blamed alone. The record's times, severity and resource have nothing to be checked against and stay unchecked; the fuzz test lists them as such (Q1, option B, over leaving the copies unchecked).
+- Revisit if the record moves inside a batch, so a record hash covers every field.
+
+67. A call record no longer holds `tls.server.not_after`: it was a leftover copy of the expiry the vendor certificate record keeps, which the call points to (Peter, 2026-12-07).
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: `hotline-proxy verify` passes on the folder a file exporter wrote during a short run of the proxy, and every field of a record is covered by its hash.

@@ -51,7 +51,7 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		if err := has(record, "http.request.header.content-type", []string{"application/json"}); err != nil {
 			return err
 		}
-		return hasAll(record, "http.response.header.x-request-id", "hotline.timing.total_us", "network.peer.address", "network.protocol.version", "tls.protocol.version", "tls.server.not_after",
+		return hasAll(record, "http.response.header.x-request-id", "hotline.timing.total_us", "network.peer.address", "network.protocol.version", "tls.protocol.version",
 			"http.request.body.size", "http.response.body.size")
 	})
 	sc.Step(`^hotline.client.cancelled and hotline.config.version are recorded$`, func() error {
@@ -70,6 +70,15 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			return err
 		}
 		return hasNo(record, "error.type")
+	})
+	// The vendor certificate record keeps the certificate's expiry, so the
+	// call record does not repeat it (Peter, 2026-12-07).
+	sc.Step(`^there is no tls.server.not_after, as the vendor certificate record keeps it$`, func() error {
+		record, err := sut.lastRecord()
+		if err != nil {
+			return err
+		}
+		return hasNo(record, "tls.server.not_after")
 	})
 
 	sc.Step(`^the config and specs from proxy-example$`, sut.useExample)

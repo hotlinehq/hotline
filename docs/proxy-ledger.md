@@ -77,7 +77,7 @@ The certificate of the hourly key that signs the batch records, with the authori
 | Attribute | What it holds |
 |---|---|
 | `tls.server.hash.sha256` | The fingerprint of the batch certificate: SHA-256 of its DER bytes, hexadecimal in capitals. |
-| `tls.server.subject`, `tls.server.issuer`, `tls.server.not_after` | Read from the batch certificate, as OpenTelemetry writes them. |
+| `tls.server.subject`, `tls.server.issuer`, `tls.server.not_after` | Read from the batch certificate, as OpenTelemetry writes them. No signature covers them, so verify reads them again from the certificate and reports a record whose copy differs as `batch_certificate_mismatch` (Peter, 2026-12-07). |
 | `tls.server.certificate_chain` | The batch certificate, then each authority above it, the one that signed it first, each as base64 of its DER bytes. |
 
 The level is `INFO`. A search for one `tls.server.hash.sha256` finds the certificate and every batch it signed; the event name tells a batch certificate record from a vendor's.
