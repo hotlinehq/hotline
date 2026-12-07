@@ -1,6 +1,6 @@
 # The shop example: four apps on AWS, through Hotline
 
-*Agreed with Peter, 2026-11-01; steps 1 and 3 built the same day. Scenarios: `src/hotline-proxy/features/aws-shop.feature` (the shop's apis, and the whole story through the proxy) and `end-to-end-aws.feature`. The example is [examples/aws-shop](../examples/aws-shop/README.md). It grows the invoice example of [proxy-sqs-example.md](proxy-sqs-example.md) and [proxy-xml-bodies.md](proxy-xml-bodies.md).*
+*Agreed with Peter, 2026-11-01; steps 1 and 3 built the same day. Scenarios: `src/hotline-proxy/internal/proxy/features/aws-shop.feature` (the shop's apis, and the whole story through the proxy) and `end-to-end-aws.feature`. The example is [examples/aws-shop](../examples/aws-shop/README.md). It grows the invoice example of [proxy-sqs-example.md](proxy-sqs-example.md) and [proxy-xml-bodies.md](proxy-xml-bodies.md).*
 
 ## What Peter asked for
 
@@ -12,7 +12,7 @@ More examples, for AWS only for now (Peter, 2026-11-01): DynamoDB, EventBridge, 
 2. **Each app is its own integration.** Its name is the user name in the proxy address, so the records say which app made each call. Each integration lists only the apis that app uses.
 3. **One script runs the whole story.** `run-shop.sh`: checkout pays, invoices makes the invoice, the mailer mails it, refunds starts a credit note, then two mistakes on purpose (a broken invoice job; an order written to a table that is not checkout's own), then a summary. It stops at the first failing step (Peter, 2026-11-01: "one sh script for one complete scenario").
 4. **Existing AWS resources only.** The program and the script never create or remove anything. Only the queue `invoices` exists so far; Peter creates the rest with the names in the README, which lists the AWS commands to do it (Peter, 2026-11-01).
-5. **One api per AWS resource**, each with the stable spec for its service from `specs/aws` and an overlay naming the resource and the shape of what is sent to it. The overlays live in `src/hotline-proxy/testdata/aws/`.
+5. **One api per AWS resource**, each with the stable spec for its service from `specs/aws` and an overlay naming the resource and the shape of what is sent to it. The overlays live in `src/hotline-proxy/internal/proxy/testdata/aws/`.
 6. **Step 1** adds the JSON apis DynamoDB, EventBridge, Kinesis, Secrets Manager, SSM Parameter Store, KMS, CloudWatch Logs and Step Functions, beside SQS and S3.
 7. **Step 3** adds SNS, STS, Lambda and SES (Peter, 2026-11-01: "add lambda", "add email"):
    - checkout publishes the invoice job, unchanged, on the SNS topic `order-paid`; the `invoices` queue listens with raw delivery, so it gets the job as published, and the worker doesn't change;

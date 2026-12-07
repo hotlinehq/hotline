@@ -1,6 +1,6 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14). Tests: `src/hotline-proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14). Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
 
 ## What it does
 

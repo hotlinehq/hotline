@@ -439,6 +439,19 @@ type BodyHash struct {
 	text string
 }
 
+// CopySide names the hash of a body's copy apart from the body's own, so
+// one never passes for the other: the side "request copy". The proxy
+// writes it and verify checks it.
+const CopySide = " copy"
+
+// Fingerprint is a certificate's fingerprint: the SHA-256 of its bytes,
+// hexadecimal in capitals. Certificate records name their certificate by
+// it, and verify checks it.
+func Fingerprint(der []byte) string {
+	sum := sha256.Sum256(der)
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
+}
+
 // NewBodyHash starts a body's hash: the word hotline.body.v1, the side
 // (request or response), the trace id's 16 bytes and the span id's 8 bytes.
 // The ids are a public salt: they keep two calls with the same body from

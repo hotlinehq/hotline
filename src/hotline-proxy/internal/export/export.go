@@ -22,13 +22,12 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
-	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/queuefiles"
 )
@@ -94,31 +93,6 @@ type fileExporter struct {
 	writer *fileWriter
 	up     *atomic.Int64
 	place  attribute.Set
-}
-
-// Call is one finished call, or a WebSocket session: its record and its
-// spans.
-type Call struct {
-	// Event is the record's event name: empty for a call, which is
-	// hotline.request, or SessionEvent for a WebSocket session.
-	Event string
-	Trace trace.SpanContext
-	// At is the record's time, and Observed when the record was written:
-	// both cut to whole microseconds, as the record's hash covers them.
-	At, Observed time.Time
-	// Severity is the record's level, worked out once by Level, before
-	// the hash, so the level hashed is the level sent.
-	Severity log.Severity
-	// Attrs is the record every exporter gets.
-	Attrs []attribute.KeyValue
-	// Body is the record's text, when it has one: a probe's verdict in a
-	// sentence. Calls have none.
-	Body  string
-	Spans []Span
-	// Content, under content: full, is what file exporters get besides
-	// the record: every header and the bodies, under hotline.content.*
-	// names.
-	Content []attribute.KeyValue
 }
 
 // fileInterval is how long a call line waits at most before it is
@@ -237,7 +211,7 @@ func New(setup Setup) (*Exporters, error) {
 		f := &s.files[i]
 		s.batches = append(s.batches, batchDestination{
 			queue: f.queue.addBatchRecord,
-			render: func(b Batch) []byte {
+			render: func(b evidence.Batch) []byte {
 				buf := &bytes.Buffer{}
 				appendBatchLine(buf, s.resource, b)
 				return buf.Bytes()
@@ -368,7 +342,7 @@ func tlsFor(e config.Exporter, roots *x509.CertPool) *tls.Config {
 // Call queues one call for every exporter: its record and its spans for
 // each OTLP exporter, one line for each file, and its
 // lines on the console. It never blocks: a full queue refuses what is new.
-func (s *Exporters) Call(_ context.Context, c Call) {
+func (s *Exporters) Call(_ context.Context, c evidence.Call) {
 	if len(s.exporters) > 0 {
 		s.record(c)
 		s.trace(c.Trace, c.Spans)
@@ -383,7 +357,7 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 	}
 	switch {
 	case s.console == nil:
-	case c.Event == VendorCertificateEvent:
+	case c.Event == evidence.VendorCertificateEvent:
 		// A vendor's certificate is evidence for the calls, not a call:
 		// the console shows the calls, in text and in JSON.
 	case s.console.out.JSON:
@@ -404,8 +378,8 @@ func (s *Exporters) Call(_ context.Context, c Call) {
 // for the ledger's batch records, as the calls after it point to it, and
 // any other record as a call. A queue with no room drops it; the
 // exporter's own numbers count it.
-func (*Exporters) add(q *Queue, c Call, line []byte) {
-	if c.Event == VendorCertificateEvent {
+func (*Exporters) add(q *Queue, c evidence.Call, line []byte) {
+	if c.Event == evidence.VendorCertificateEvent {
 		q.addBatchRecord(line)
 		return
 	}
@@ -413,7 +387,7 @@ func (*Exporters) add(q *Queue, c Call, line []byte) {
 }
 
 // line is the call as one line of JSON.
-func (s *Exporters) line(c Call, withContent bool) []byte {
+func (s *Exporters) line(c evidence.Call, withContent bool) []byte {
 	buf := s.lines.Get().(*bytes.Buffer)
 	buf.Reset()
 	appendLine(buf, s.resource, c, withContent)
@@ -423,7 +397,7 @@ func (s *Exporters) line(c Call, withContent bool) []byte {
 }
 
 // event is the record's event name.
-func (c Call) event() string { return cmp.Or(c.Event, CallEvent) }
+func callEvent(c evidence.Call) string { return cmp.Or(c.Event, evidence.CallEvent) }
 
 // LedgerRecord is the call's record as its hash covers it: every field the
 // exporters send, as they send it. c.Attrs must not hold the hash yet.
@@ -432,12 +406,12 @@ func (c Call) event() string { return cmp.Or(c.Event, CallEvent) }
 // Call, and the same helpers for what they work out: event and the level
 // in c.Severity. A record carries no trace flags: they are on the call's
 // spans (Peter, 2026-11-29).
-func (s *Exporters) LedgerRecord(c Call) ledger.Record {
+func (s *Exporters) LedgerRecord(c evidence.Call) ledger.Record {
 	severity := c.Severity
 	return ledger.Record{
 		Attrs: c.Attrs, At: c.At, Observed: c.Observed,
 		TraceID: c.Trace.TraceID().String(), SpanID: c.Trace.SpanID().String(),
-		SeverityNumber: int(severity), SeverityText: severity.String(), Event: c.event(), Body: c.Body,
+		SeverityNumber: int(severity), SeverityText: severity.String(), Event: callEvent(c), Body: c.Body,
 		Resource: s.resource,
 	}
 }
@@ -445,46 +419,15 @@ func (s *Exporters) LedgerRecord(c Call) ledger.Record {
 // record queues one log record for every OTLP exporter. It never
 // blocks: a full queue refuses the new record.
 // The record is written once, for every exporter.
-func (s *Exporters) record(c Call) {
+func (s *Exporters) record(c evidence.Call) {
 	scratch := s.scratch.Get().(*[]byte)
-	b := appendRecord((*scratch)[:0], c.event(), c.At, c.Observed, c.Severity, c.Trace, c.Body, c.Attrs)
+	b := appendRecord((*scratch)[:0], callEvent(c), c.At, c.Observed, c.Severity, c.Trace, c.Body, c.Attrs)
 	written := slices.Clone(b)
 	*scratch = b
 	s.scratch.Put(scratch)
 	for _, d := range s.exporters {
 		s.add(d.queue, c, written)
 	}
-}
-
-// Level is a record's level, from its attributes: INFO unless something
-// went wrong: WARN when the call or the response
-// broke the spec, the vendor refused the call (a 4xx) or a probe found a
-// problem, ERROR when the
-// vendor failed (a 5xx) or the call failed in the proxy.
-func Level(attrs []attribute.KeyValue) log.Severity {
-	severity := log.SeverityInfo
-	for _, kv := range attrs {
-		switch kv.Key {
-		case semconv.ErrorTypeKey:
-			return log.SeverityError
-		case semconv.HTTPResponseStatusCodeKey:
-			switch status := kv.Value.AsInt64(); {
-			case status >= 500:
-				return log.SeverityError
-			case status >= 400:
-				severity = log.SeverityWarn
-			}
-		case "hotline.schema.request.errors", "hotline.schema.response.errors":
-			severity = log.SeverityWarn
-		case "hotline.probe.verdict":
-			// A probe that found a problem is a warning; one that found
-			// the vendor reachable again is not (Peter, 2026-11-22).
-			if kv.Value.AsString() != "reachable_now" {
-				severity = log.SeverityWarn
-			}
-		}
-	}
-	return severity
 }
 
 // Shutdown sends what is still queued, within the time ctx allows.

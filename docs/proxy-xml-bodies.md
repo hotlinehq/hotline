@@ -1,6 +1,6 @@
 # XML bodies and S3: requirements
 
-*Agreed with Peter, 2026-10-31; built the same day. Scenarios: `src/hotline-proxy/features/xml-bodies.feature`, `query-word-routes.feature` and `aws-s3.feature`. The worked example is [examples/aws-shop](../examples/aws-shop/README.md), named `aws-sqs-invoices` until 2026-11-01.*
+*Agreed with Peter, 2026-10-31; built the same day. Scenarios: `src/hotline-proxy/internal/proxy/features/xml-bodies.feature`, `query-word-routes.feature` and `aws-s3.feature`. The worked example is [examples/aws-shop](../examples/aws-shop/README.md), named `aws-sqs-invoices` until 2026-11-01.*
 
 One step, driven by S3 in the invoice example (Peter, 2026-10-31). It builds three things together: XML bodies for any vendor, S3 routes, and the S3 part of the invoice story.
 
@@ -45,7 +45,7 @@ One step, driven by S3 in the invoice example (Peter, 2026-10-31). It builds thr
 2. **The shop fetches it** (`fetch`, `GetObject`). A missing file answers `404` with `<Error><Code>NoSuchKey</Code>`, checked as a normal error response.
 3. **The shop lists** the invoices (`list`, `ListObjectsV2`): the XML response is checked (Peter, 2026-10-31).
 4. **The shop deletes old invoices** in one call (`cleanup --before`, `DeleteObjects`): the XML request is checked (Peter, 2026-10-31).
-5. **One overlay for the bucket**, `src/hotline-proxy/testdata/aws/invoices-bucket.overlay.yaml`, pins `Name` to `shop-invoices` in the list response, and file names to `^[A-Z]-[0-9]+\.pdf$`.
+5. **One overlay for the bucket**, `src/hotline-proxy/internal/proxy/testdata/aws/invoices-bucket.overlay.yaml`, pins `Name` to `shop-invoices` in the list response, and file names to `^[A-Z]-[0-9]+\.pdf$`.
 6. **Signed calls stay valid,** as for SQS. That includes uploads signed in parts (`aws-chunked`) with a checksum sent after the body, which the AWS SDK for Go uses by default.
 
 The S3 scenarios run the example app through the proxy in the test, with a fake network: the bucket is in the host name, which can't point at a local program without changing the computer's name lookup.

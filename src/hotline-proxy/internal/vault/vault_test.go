@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/vault"
 )
 
@@ -41,7 +42,7 @@ var _ = Describe("The vault", func() {
 		sut.forVault()
 		signer := sut.Signer()
 		for _, text := range []string{fmt.Sprint(signer), fmt.Sprintf("%v %+v %#v %s", signer, signer, signer, signer)} {
-			Expect(text).NotTo(ContainSubstring(signer.Certificate))
+			Expect(text).NotTo(ContainSubstring(signer.Certificate()))
 			Expect(text).To(ContainSubstring("redacted"))
 		}
 	})
@@ -49,16 +50,16 @@ var _ = Describe("The vault", func() {
 	It("gives the same key until it is an hour old, then a new one", func() {
 		sut.forVault()
 		first := sut.Signer()
-		Expect(sut.SignerAfter(59 * time.Minute).Certificate).To(Equal(first.Certificate))
-		Expect(sut.SignerAfter(time.Hour).Certificate).NotTo(Equal(first.Certificate))
+		Expect(sut.SignerAfter(59 * time.Minute).Certificate()).To(Equal(first.Certificate()))
+		Expect(sut.SignerAfter(time.Hour).Certificate()).NotTo(Equal(first.Certificate()))
 	})
 
 	It("gives a new key at once when the key type changes", func() {
 		sut.forVault()
 		first := sut.Signer()
-		next := sut.SignerOfTypeAfter(vault.MLDSA44, time.Minute)
-		Expect(next.Certificate).NotTo(Equal(first.Certificate))
-		Expect(next.Algorithm).To(Equal("ml-dsa-44"))
+		next := sut.SignerOfTypeAfter(signature.MLDSA44, time.Minute)
+		Expect(next.Certificate()).NotTo(Equal(first.Certificate()))
+		Expect(next.Algorithm()).To(Equal("ml-dsa-44"))
 	})
 
 	It("cannot sign with a key type it does not know, and says so", func() {
@@ -78,22 +79,22 @@ var _ = Describe("Reading a batch certificate", func() {
 		Expect(certificate.NotBefore).To(Equal(made.Truncate(time.Second)))
 		Expect(certificate.NotAfter).To(Equal(made.Add(time.Hour).Truncate(time.Second).Add(time.Second)))
 		Expect(certificate.IsCA).To(BeFalse())
-		Expect(vault.SelfSigned(certificate)).To(BeTrue())
+		Expect(signature.SelfSigned(certificate)).To(BeTrue())
 	})
 
 	It("refuses text that is not base64", func() {
 		sut.forText("!!")
-		Expect(sut.ReadError()).To(MatchError(vault.ErrNotACertificate))
+		Expect(sut.ReadError()).To(MatchError(signature.ErrNotACertificate))
 	})
 
 	It("refuses text that is not a certificate", func() {
 		sut.forText(base64.StdEncoding.EncodeToString([]byte("not a certificate")))
-		Expect(sut.ReadError()).To(MatchError(vault.ErrNotACertificate))
+		Expect(sut.ReadError()).To(MatchError(signature.ErrNotACertificate))
 	})
 
 	It("tells a certificate another key signed from a self-signed one", func() {
 		sut.forCertificateSignedByAnotherKey()
-		Expect(vault.SelfSigned(sut.Read())).To(BeFalse())
+		Expect(signature.SelfSigned(sut.Read())).To(BeFalse())
 	})
 
 	It("checks an ECDSA signature only under its own algorithm's name", func() {
@@ -110,7 +111,7 @@ var _ = Describe("Reading a batch certificate", func() {
 
 	It("refuses a certificate for a key that cannot sign, such as an X25519 one", func() {
 		sut.forX25519Certificate()
-		Expect(sut.ReadError()).To(MatchError(vault.ErrNotACertificate))
+		Expect(sut.ReadError()).To(MatchError(signature.ErrNotACertificate))
 	})
 
 	Context("under an authority it cannot use", func() {
@@ -128,7 +129,7 @@ var _ = Describe("Reading a batch certificate", func() {
 
 		It("signs when the authority is whole, with the authority beside the certificate", func() {
 			sut.forAuthority()
-			Expect(sut.Signer().Authorities).To(Equal([]string{sut.AuthorityCertificate()}))
+			Expect(sut.Signer().Authorities()).To(Equal([]string{sut.AuthorityCertificate()}))
 			Expect(sut.SignOneDigest()).To(Succeed())
 		})
 	})
@@ -177,7 +178,7 @@ func (s *vaultSUT) SignOneDigest() error {
 // signatures that check out against the signer's certificate.
 func (s *vaultSUT) SignaturesCheckingOutOfBatchesSignedAtOnce(n byte) int {
 	signer := s.Signer()
-	certificate, err := vault.ParseCertificate(signer.Certificate)
+	certificate, err := signature.ParseCertificate(signer.Certificate())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	var good atomic.Int32
 	var wg sync.WaitGroup
@@ -188,8 +189,8 @@ func (s *vaultSUT) SignaturesCheckingOutOfBatchesSignedAtOnce(n byte) int {
 			digest[0] = i
 			signatures, err := signer.Sign([][]byte{digest, digest})
 			Expect(err).NotTo(HaveOccurred())
-			for _, signature := range signatures {
-				if vault.Verify(certificate, signer.Algorithm, digest, signature) {
+			for _, sig := range signatures {
+				if signature.Verify(certificate, signer.Algorithm(), digest, sig) {
 					good.Add(1)
 				}
 			}
@@ -212,7 +213,7 @@ func (s *certificateSUT) forText(text string) { s.text = text }
 // forBatchCertificateMadeAt is the certificate of a vault's key made at
 // made.
 func (s *certificateSUT) forBatchCertificateMadeAt(made time.Time) {
-	s.text = vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{}, made).Signer(vault.HourlyKeys{}, made).Certificate
+	s.text = vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{}, made).Signer(vault.HourlyKeys{}, made).Certificate()
 }
 
 // forCertificateSignedByAnotherKey is an Ed25519 certificate that a key
@@ -266,14 +267,14 @@ func (s *certificateSUT) forX25519Certificate() {
 
 // Read reads the certificate, failing the test when it cannot.
 func (s *certificateSUT) Read() *x509.Certificate {
-	certificate, err := vault.ParseCertificate(s.text)
+	certificate, err := signature.ParseCertificate(s.text)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return certificate
 }
 
 // ReadError is why the text cannot be read as a certificate.
 func (s *certificateSUT) ReadError() error {
-	_, err := vault.ParseCertificate(s.text)
+	_, err := signature.ParseCertificate(s.text)
 	return err
 }
 
@@ -281,7 +282,7 @@ func (s *certificateSUT) ReadError() error {
 // says whether the signature checks out under the algorithm's name.
 func (s *certificateSUT) SignatureChecksOutAs(algorithm string) bool {
 	digest := make([]byte, 32)
-	return vault.Verify(s.Read(), algorithm, digest, s.sign(digest))
+	return signature.Verify(s.Read(), algorithm, digest, s.sign(digest))
 }
 
 // selfMade is a certificate of public, valid for an hour from now, that

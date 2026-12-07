@@ -1,0 +1,152 @@
+# The allowed arrows between the proxy's packages (Peter, 2026-12-07): an
+# import not listed here fails `make lint` and CI. A new arrow needs Peter's
+# agreement; then add it here and to the package picture. Deep scan is off:
+# it counts an interface value handed to a constructor as an arrow, which is
+# how the package that uses a dependency defines it (packages.md, rule 1).
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  deepScan: false
+
+excludeFiles:
+  - "^.*_test\\.go$"
+
+components:
+  cmd: { in: cmd }
+  checks: { in: internal/checks }
+  clock: { in: internal/clock }
+  config: { in: internal/config }
+  egress: { in: internal/egress }
+  evidence: { in: internal/evidence }
+  export: { in: internal/export }
+  fits: { in: internal/fits }
+  fuzzlog: { in: internal/fuzzlog }
+  ingress: { in: internal/ingress }
+  ledger: { in: internal/ledger }
+  notary: { in: internal/notary }
+  onetime: { in: internal/onetime }
+  overlay: { in: internal/overlay }
+  panics: { in: internal/panics }
+  probe: { in: internal/probe }
+  proxy: { in: internal/proxy }
+  queuefiles: { in: internal/queuefiles }
+  record: { in: internal/record }
+  santhosh: { in: internal/santhosh }
+  signature: { in: internal/signature }
+  spec: { in: internal/spec }
+  spectest: { in: internal/spectest }
+  splitter: { in: internal/splitter }
+  tap: { in: internal/tap }
+  telemetry: { in: internal/telemetry }
+  tricky: { in: internal/tricky }
+  vault: { in: internal/vault }
+  verify: { in: internal/verify }
+
+deps:
+  cmd:
+    mayDependOn:
+      - overlay
+      - proxy
+      - verify
+  checks:
+    mayDependOn:
+      - clock
+      - panics
+      - spec
+  config:
+    mayDependOn:
+      - overlay
+      - signature
+      - spec
+      - vault
+  egress:
+    mayDependOn:
+      - clock
+  evidence:
+    mayDependOn:
+      - ledger
+  export:
+    mayDependOn:
+      - config
+      - evidence
+      - fits
+      - ledger
+      - onetime
+      - queuefiles
+  ingress:
+    mayDependOn:
+      - checks
+      - clock
+      - config
+      - egress
+      - evidence
+      - onetime
+      - panics
+      - record
+      - signature
+      - spec
+      - tap
+  notary:
+    mayDependOn:
+      - clock
+      - config
+      - evidence
+      - ledger
+      - signature
+  probe:
+    mayDependOn:
+      - clock
+      - config
+      - evidence
+      - fits
+      - panics
+  proxy:
+    mayDependOn:
+      - checks
+      - clock
+      - config
+      - egress
+      - export
+      - ingress
+      - ledger
+      - notary
+      - onetime
+      - panics
+      - probe
+      - record
+      - santhosh
+      - telemetry
+      - vault
+  queuefiles:
+    mayDependOn:
+      - fits
+  record:
+    mayDependOn:
+      - config
+      - evidence
+      - ledger
+      - spec
+  santhosh:
+    mayDependOn:
+      - spec
+      - splitter
+  spec:
+    mayDependOn:
+      - splitter
+  spectest:
+    mayDependOn:
+      - spec
+  tap:
+    mayDependOn:
+      - spec
+  vault:
+    mayDependOn:
+      - signature
+  verify:
+    mayDependOn:
+      - evidence
+      - export
+      - ledger
+      - signature

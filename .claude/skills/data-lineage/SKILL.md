@@ -22,7 +22,7 @@ rg -n --no-heading -o 'semconv\.[A-Z][A-Za-z]+' src/hotline-proxy -g '!*_test.go
 rg -n 'Event *= *"' src/hotline-proxy/internal/export/readline.go
 ```
 
-Leave out labels of the proxy's own numbers (`own.go`, `internal/export/own.go`: `hotline.exporter`, `hotline.signal`, `hotline.drop.reason`, `hotline.certificate.use`) and `verify.go`, which only reads. Names built at run time (a `+` or a variable) need the code around them: for example `"hotline.probe." + q.id` gives one field per probe question.
+Leave out labels of the proxy's own numbers (`own.go`, `internal/export/own.go`: `hotline.exporter`, `hotline.signal`, `hotline.drop.reason`, `hotline.certificate.use`) and `internal/verify`, which only reads. Names built at run time (a `+` or a variable) need the code around them: for example `"hotline.probe." + q.id` gives one field per probe question.
 
 Compare the list with the `name`s in `lineage.js`. Every field the code sets must be in some message; every name in `lineage.js` must still be in the code.
 

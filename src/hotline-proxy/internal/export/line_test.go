@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
 )
@@ -107,7 +108,7 @@ var _ = Describe("Reading back a call's line", func() {
 // exporter.
 type lineSUT struct {
 	at       time.Time
-	call     export.Call
+	call     evidence.Call
 	exporter exportersSUT
 }
 
@@ -119,7 +120,7 @@ func (s *lineSUT) forCallWrittenToAFile() {
 		TraceID: trace.TraceID{1, 2, 3}, SpanID: trace.SpanID{4, 5, 6}, TraceFlags: trace.FlagsSampled,
 	})
 	link := trace.NewSpanContext(trace.SpanContextConfig{TraceID: trace.TraceID{9}, SpanID: trace.SpanID{8}, TraceFlags: trace.FlagsSampled})
-	s.call = export.Call{
+	s.call = evidence.Call{
 		Trace: sc, At: s.at, Observed: s.at.Add(time.Second), Severity: log.SeverityInfo, Body: "a note",
 		Attrs: []attribute.KeyValue{
 			attribute.String("hotline.integration.id", "checkout"),
@@ -127,9 +128,9 @@ func (s *lineSUT) forCallWrittenToAFile() {
 			attribute.String("hotline.record.hash", "sha256:11"),
 		},
 		Content: []attribute.KeyValue{attribute.String("hotline.content.request.body", "e30=")},
-		Spans: []export.Span{{
+		Spans: []evidence.Span{{
 			ID: trace.SpanID{7}, Parent: sc.SpanID(), Name: "vendor call", Kind: trace.SpanKindClient,
-			Start: s.at, End: s.at.Add(time.Millisecond), Status: export.StatusError, Links: []trace.SpanContext{link},
+			Start: s.at, End: s.at.Add(time.Millisecond), Status: evidence.StatusError, Links: []trace.SpanContext{link},
 		}},
 	}
 	s.exporter.forFileExporter()

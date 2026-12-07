@@ -9,39 +9,8 @@ import (
 	"time"
 )
 
-// The names a file line is written with. hotline-proxy verify reads lines
-// back with ReadLine, so the writer and the reader share them.
-const (
-	// CallEvent is the event of a call's line.
-	CallEvent = "hotline.request"
-	// SessionEvent is the event of a WebSocket session's line, which is
-	// written like a call's (Peter, 2026-11-18).
-	SessionEvent = "hotline.websocket.session"
-	// MessageEvent is the event of one message of a WebSocket session
-	// (Peter, 2026-11-19, WebSocket slice 2, Q1).
-	MessageEvent = "hotline.websocket.message"
-	// StreamEvent is the event of a streamed response's line, written when the
-	// stream ends, and StreamItemEvent that of one stream item of it, such as one
-	// Server-Sent Event (Peter, 2026-11-21, M2, Q1 and Q3).
-	StreamEvent     = "hotline.stream"
-	StreamItemEvent = "hotline.stream.item"
-	// ProbeEvent is the event of a probe's line: a check of a vendor
-	// endpoint after calls to it failed to connect (Peter, 2026-11-22).
-	ProbeEvent = "hotline.probe"
-	// VendorCertificateEvent is the event of a vendor certificate's line:
-	// the certificate a vendor showed, which call records point to by its
-	// hash (Peter, 2026-12-03, Q1).
-	VendorCertificateEvent = "hotline.vendor_certificate"
-	// BatchEvent is the event of a ledger batch's line.
-	BatchEvent = "hotline.ledger.batch"
-	// BatchCertificateEvent is the event of the line that keeps the
-	// certificate of the ledger's hourly key, with the authorities above
-	// it: one for each hourly key, which batch records point to by its
-	// fingerprint (Peter, 2026-12-04, Q1 and Q2).
-	BatchCertificateEvent = "hotline.batch_certificate"
-	// TraceSpans is the attribute of a call's line that holds its spans.
-	TraceSpans = "hotline.trace.spans"
-)
+// TraceSpans is the attribute of a call's line that holds its spans.
+const TraceSpans = "hotline.trace.spans"
 
 var (
 	// ErrNotALine says a line is not one the file exporter writes.

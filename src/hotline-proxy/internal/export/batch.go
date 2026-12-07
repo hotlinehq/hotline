@@ -2,7 +2,6 @@ package export
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 )
 
@@ -18,29 +18,13 @@ import (
 // one (Peter, 2026-11-27).
 const batchRecordReserve = 64
 
-// Batch is a batch record, signed by the ledger once and the same for
-// every exporter (Peter, 2026-12-03). At and Observed are cut to whole
-// microseconds, as the signature covers them. Event is BatchEvent, or
-// BatchCertificateEvent for the record that keeps the certificate batch
-// records point to.
-type Batch struct {
-	ID       string
-	Event    string
-	At       time.Time
-	Observed time.Time
-	Attrs    []attribute.KeyValue
-}
-
-// event is the record's event name, BatchEvent unless set.
-func (b Batch) event() string { return cmp.Or(b.Event, BatchEvent) }
-
 // BatchRecord is a batch record as its signature covers it: every field
 // the exporters send, with the resource they send it with. Its event is
 // BatchEvent and its level INFO.
-func (s *Exporters) BatchRecord(b Batch) ledger.Record {
+func (s *Exporters) BatchRecord(b evidence.Batch) ledger.Record {
 	return ledger.Record{
 		Attrs: b.Attrs, At: b.At, Observed: b.Observed,
-		SeverityNumber: int(log.SeverityInfo), SeverityText: log.SeverityInfo.String(), Event: BatchEvent, Resource: s.resource,
+		SeverityNumber: int(log.SeverityInfo), SeverityText: log.SeverityInfo.String(), Event: evidence.BatchEvent, Resource: s.resource,
 	}
 }
 
@@ -50,7 +34,7 @@ func (s *Exporters) BatchRecord(b Batch) ledger.Record {
 // 2026-11-27). signErr is why the ledger could not sign it: then no
 // exporter gets it, a warning says so, and the chain shows the batch is
 // missing. Batch never blocks.
-func (s *Exporters) Batch(b Batch, signErr error) {
+func (s *Exporters) Batch(b evidence.Batch, signErr error) {
 	if signErr != nil {
 		s.logger.Warn("could not sign a batch record, it is let go", "batch", b.ID, "error", signErr.Error())
 		return
@@ -69,7 +53,7 @@ func (s *Exporters) Batch(b Batch, signErr error) {
 func (s *Exporters) BatchCertificate(at time.Time, attrs []attribute.KeyValue) bool {
 	s.certificateMu.Lock()
 	defer s.certificateMu.Unlock()
-	b := Batch{Event: BatchCertificateEvent, At: at, Observed: at, Attrs: attrs}
+	b := evidence.Batch{Event: evidence.BatchCertificateEvent, At: at, Observed: at, Attrs: attrs}
 	taken := true
 	if s.certificatesTaken == nil {
 		s.certificatesTaken = make([][]byte, len(s.batches))
@@ -95,7 +79,7 @@ func (s *Exporters) BatchCertificate(at time.Time, attrs []attribute.KeyValue) b
 
 // queueBatchRecord queues a batch record for every exporter that keeps
 // the ledger.
-func (s *Exporters) queueBatchRecord(b Batch) {
+func (s *Exporters) queueBatchRecord(b evidence.Batch) {
 	for _, d := range s.batches {
 		if !d.queue(d.render(b)) {
 			d.lost()
@@ -111,7 +95,7 @@ type batchDestination struct {
 	// queue queues a written batch record behind the records before it,
 	// and says whether it found room.
 	queue  func([]byte) bool
-	render func(Batch) []byte
+	render func(evidence.Batch) []byte
 	// lost counts a batch record let go.
 	lost func()
 	// certificate, when set, is told each batch certificate record as it
@@ -126,6 +110,6 @@ func lostBatch(stats sendStats, labels attribute.Set) func() {
 }
 
 // otlpBatchRecord writes a batch record as an OTLP log record.
-func otlpBatchRecord(b Batch) []byte {
-	return appendRecord(nil, b.event(), b.At, b.Observed, log.SeverityInfo, trace.SpanContext{}, "", b.Attrs)
+func otlpBatchRecord(b evidence.Batch) []byte {
+	return appendRecord(nil, b.EventName(), b.At, b.Observed, log.SeverityInfo, trace.SpanContext{}, "", b.Attrs)
 }

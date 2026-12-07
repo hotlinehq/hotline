@@ -217,22 +217,22 @@ window.LINEAGE = {
   {
    "id": "transport",
    "label": "Vendor call timing",
-   "file": "handler.go clientTrace, classify; trace.go"
+   "file": "internal/ingress handler.go clientTrace, classify; internal/record trace.go"
   },
   {
    "id": "tap",
    "label": "Body tap",
-   "file": "body.go tap"
+   "file": "internal/tap/body.go Tap"
   },
   {
    "id": "split",
    "label": "Stream, WebSocket and upload reader",
-   "file": "stream.go, websocket.go, wsmessages.go, parts.go"
+   "file": "internal/ingress stream.go, websocket.go, wsmessages.go; internal/record stream.go, websocket.go; internal/tap"
   },
   {
    "id": "checks",
    "label": "Spec checks",
-   "file": "speccheck.go, internal/spec"
+   "file": "speccheck.go, internal/checks, internal/spec"
   },
   {
    "id": "redact",
@@ -242,22 +242,22 @@ window.LINEAGE = {
   {
    "id": "build",
    "label": "Record builder",
-   "file": "record.go record, full"
+   "file": "internal/record call.go Call, full"
   },
   {
    "id": "content",
    "label": "Full content",
-   "file": "record.go content, withBodies"
+   "file": "internal/record call.go content, withBodies"
   },
   {
    "id": "probes",
    "label": "Probes",
-   "file": "probe.go, path.go"
+   "file": "internal/probe/probe.go, internal/probe/path.go"
   },
   {
    "id": "ledger",
    "label": "Evidence ledger",
-   "file": "ledger.go book.record, book.close"
+   "file": "internal/notary Notary.Record, Notary.close"
   },
   {
    "id": "exporters",

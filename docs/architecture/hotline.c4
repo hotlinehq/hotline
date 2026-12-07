@@ -53,7 +53,7 @@ model {
         description 'Six ingresses: forward_proxy, url_in_path, host_header, connect, transparent, capture. Finds the integration and the vendor api'
       }
       forwarder = component 'Forwarder' {
-        technology 'internal/forward'
+        technology 'internal/ingress forward.go'
         description 'Calls the vendor with the bytes unchanged, times DNS, connect, TLS and first byte'
       }
       guard = component 'Address guard' 'Refuses loopback and private addresses unless allowInternalIPs'
@@ -64,7 +64,7 @@ model {
       }
       recorder = component 'Record builder' 'Redacts secrets, builds the records and spans (per call, WebSocket session and message, stream and stream item), writes values the spec marks to copy under hotline.recorded.*, hashes each record with SHA-256'
       ledger = component 'Evidence ledger' {
-        technology 'internal/ledger'
+        technology 'internal/notary, internal/ledger'
         description 'One chain per integration; a batch every 10 seconds, handed to every exporter with a signer from the vault'
       }
       vault = component 'Vault' {

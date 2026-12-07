@@ -3,23 +3,15 @@ package ledger
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-
-	"hotline-proxy/internal/vault"
 )
-
-// ErrSignatureInvalid is a batch record whose signature does not check
-// out with its certificate's key.
-var ErrSignatureInvalid = errors.New("ledger: the signature does not check out with the certificate's key")
 
 // Root is the root of a batch's tree, built as in Certificate Transparency
 // (RFC 6962): a record's leaf is SHA-256 of 0x00 and its hash, an inner
@@ -72,16 +64,6 @@ func SignedDigest(format string, r Record) [sha256.Size]byte {
 	return w.sum()
 }
 
-// Signed gives a batch record's attrs with signer's signature of digest
-// added, as WithSignature adds it, or an error when signer could not sign.
-func Signed(attrs []attribute.KeyValue, digest [sha256.Size]byte, signer vault.Signer) ([]attribute.KeyValue, error) {
-	signatures, err := signer.Sign([][]byte{digest[:]})
-	if err != nil {
-		return attrs, err
-	}
-	return WithSignature(attrs, signer.Algorithm, signatures[0]), nil
-}
-
 // WithSignature gives attrs with the signature added:
 // hotline.batch.signature, the algorithm's name, a colon and the signature
 // in base64.
@@ -89,50 +71,22 @@ func WithSignature(attrs []attribute.KeyValue, algorithm string, signature []byt
 	return append(slices.Clip(attrs), attribute.String(batchSignature, algorithm+":"+base64.StdEncoding.EncodeToString(signature)))
 }
 
-// SignedBy is what signed a batch record: its certificate, and the
-// authorities above it, the one that signed it first.
-type SignedBy struct {
-	Certificate *x509.Certificate
-	Authorities []*x509.Certificate
-}
-
-// CheckSignature checks a batch record of format against chain, the
-// certificates its batch certificate record keeps, each as base64 of its
-// DER bytes: the batch certificate first, then the authorities above it.
-// It reads them as vault.ParseCertificate reads them, and checks the
-// signature with the first one's key. It gives what signed it, and an
-// error that says which check failed: vault.ErrNotACertificate or
-// ErrSignatureInvalid. Whether the authorities link up and are trusted is
-// its caller's business.
-func CheckSignature(format string, r Record, chain []string) (SignedBy, error) {
-	if len(chain) == 0 {
-		return SignedBy{}, vault.ErrNotACertificate
-	}
-	var out SignedBy
-	var err error
-	if out.Certificate, err = vault.ParseCertificate(chain[0]); err != nil {
-		return SignedBy{}, err
-	}
-	for _, text := range chain[1:] {
-		authority, err := vault.ParseCertificate(text)
-		if err != nil {
-			return SignedBy{}, err
-		}
-		out.Authorities = append(out.Authorities, authority)
-	}
-	var signature string
+// SignatureOf reads the signature WithSignature added to a record: the
+// algorithm's name and the signature's bytes. found is false when the
+// record holds none, or one that is not written as WithSignature writes it.
+func SignatureOf(r Record) (algorithm string, signature []byte, found bool) {
+	var text string
 	for _, kv := range r.Attrs {
 		if string(kv.Key) == batchSignature {
-			signature = kv.Value.AsString()
+			text = kv.Value.AsString()
 		}
 	}
-	algorithm, body, found := strings.Cut(signature, ":")
-	sig, err := base64.StdEncoding.DecodeString(body)
-	digest := SignedDigest(format, r)
-	if !found || err != nil || !vault.Verify(out.Certificate, algorithm, digest[:], sig) {
-		return out, ErrSignatureInvalid
+	algorithm, body, found := strings.Cut(text, ":")
+	signature, err := base64.StdEncoding.DecodeString(body)
+	if !found || err != nil {
+		return "", nil, false
 	}
-	return out, nil
+	return algorithm, signature, true
 }
 
 // NewBatchID is a UUID version 7: the time in milliseconds, then random

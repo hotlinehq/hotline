@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/queuefiles"
 )
@@ -396,7 +397,7 @@ func (*queueFolderSUT) startError(exporters ...config.Exporter) error {
 // ExportCall exports one call, whose record waits.
 func (s *queueFolderSUT) ExportCall() {
 	at := time.Now()
-	s.exporters.Call(export.Call{At: at, Observed: at})
+	s.exporters.Call(evidence.Call{At: at, Observed: at})
 }
 
 // OldestRecordWaitedSeconds is how long the oldest record waiting for the

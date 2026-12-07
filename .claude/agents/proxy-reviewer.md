@@ -18,6 +18,7 @@ You review a change to the Hotline proxy (`src/hotline-proxy`, Go) that someone 
    - **Records and the ledger.** A field the record or its hash misses; a count that goes wrong when a batch fails.
    - **Limits.** Anything that grows with what a caller sends (a list, a count, the work on one value) has a named limit and a test that goes past it (security decision 5). Look for a loop, an append or a parse whose size the caller picks.
 4. Check that the tests would fail if the change were wrong: a test that only reruns the happy path proves little.
+5. Check the changed Go code against the "Go code" list in `.claude/skills/hotline-go-proxy/SKILL.md` (section 10): Go's own guides, a call's log fields in its context, every new type needed and well named, every new import between packages on the go-arch-lint list. Report each break with its file and line, apart from the bugs, under "Go standards" (Peter, 2026-12-08).
 
 ## What to report
 

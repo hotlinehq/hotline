@@ -22,11 +22,9 @@ import (
 	"syscall"
 	"time"
 
-	proxy "hotline-proxy"
-	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/overlay"
-	"hotline-proxy/internal/pathprobe"
+	proxy "hotline-proxy/internal/proxy"
+	"hotline-proxy/internal/verify"
 )
 
 // Exit codes.
@@ -103,8 +101,7 @@ func parse(flags *flag.FlagSet, args []string, stderr io.Writer) (int, bool) {
 func newLogger(f format, stderr io.Writer, level slog.Leveler) *slog.Logger {
 	handler := slog.Handler(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: level}))
 	if f == "console" {
-		plain := export.Console{Out: stderr, Terminal: terminal(asFile(stderr)), LookupEnv: os.LookupEnv}
-		handler = export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, handler)
+		handler = proxy.ConsoleLogger(stderr, terminal(asFile(stderr)), os.LookupEnv, handler)
 	}
 	return slog.New(handler)
 }
@@ -132,7 +129,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 	case "overlay":
 		return makeOverlay(args[1:], stdout, stderr)
 	case "verify":
-		return verify(args[1:], stdout, stderr)
+		return runVerify(args[1:], stdout, stderr)
 	case "run", "validate":
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", command, usage)
@@ -179,7 +176,6 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		ConfigPath:    *configPath,
 		Resolver:      net.DefaultResolver,
 		Dialer:        &net.Dialer{},
-		Packets:       pathprobe.Sender{},
 		RootCAs:       roots,
 		Clock:         proxy.SystemClock{},
 		Logger:        logger,
@@ -240,9 +236,9 @@ func (r *rootAuthorities) Set(path string) error {
 	return nil
 }
 
-// verify checks the records a file exporter wrote to a folder. It needs no
+// runVerify checks the records a file exporter wrote to a folder. It needs no
 // config, no key and no network. The folder comes first, then the flags.
-func verify(args []string, stdout, stderr io.Writer) int {
+func runVerify(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("hotline-proxy verify <folder>", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	integration := flags.String("integration", "", "check this integration's records alone")
@@ -272,7 +268,7 @@ func verify(args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return exitUsage
 	}
-	return proxy.Verify(stdout, proxy.VerifyOptions{
+	return verify.Run(stdout, verify.Options{
 		Folder: folder, Integration: *integration,
 		Body: *body, Span: *span, Side: *side,
 		JSON: *f == "json", RootAuthorities: roots, Require: requiredFacts(*require),

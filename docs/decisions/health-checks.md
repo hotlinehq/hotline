@@ -13,5 +13,5 @@ Full wording in [docs/proxy-health-checks.md](../proxy-health-checks.md).
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: `/readyz` in `proxy.go` looks only at whether the proxy is stopping, never at reloads or exporters.
+- Confirmation: `/readyz` in `internal/proxy/proxy.go` looks only at whether the proxy is stopping, never at reloads or exporters.
 - Revisit if a deployment needs a copy taken out of service when its exporter is down, or Kubernetes needs more than the 5 second drain delay.

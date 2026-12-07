@@ -23,5 +23,5 @@ Export queues, from the load test (Peter, 2026-11-09): a full queue keeps what w
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: the proxy adds no forwarding headers (`internal/forward/forward.go`), and an unknown config field is a warning, not an error.
+- Confirmation: the proxy adds no forwarding headers (`internal/ingress/forward.go`), and an unknown config field is a warning, not an error.
 - Revisit if a typo in a config reaches production unnoticed because unknown fields are only warned about, or the queues of 10,000 records fill in normal use.

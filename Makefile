@@ -32,7 +32,7 @@ e2e:
 	mkdir -p e2e-cover/data
 	cd src/hotline-proxy && go build -cover -covermode=atomic -coverpkg=./... -o ../../e2e-cover/hotline-proxy ./cmd
 	HOTLINE_PROXY=$(CURDIR)/e2e-cover/hotline-proxy GOCOVERDIR=$(CURDIR)/e2e-cover/data \
-		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-proxy/
+		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-proxy/internal/proxy/
 	go tool covdata textfmt -i=e2e-cover/data -o e2e-cover.out
 
 # load builds the proxy and k6 (make k6) and runs the load test: the fakes,
@@ -192,6 +192,7 @@ lint:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
 	cd src/hotline-proxy && go vet -tags fuzz ./...
+	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	golangci-lint run ./src/hotline/...
 	golangci-lint run ./src/hotline-proxy/...
 	golangci-lint run ./examples/aws-shop/...

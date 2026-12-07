@@ -43,7 +43,7 @@ make image
 
 ## Run
 
-1. Write a config file. Every setting is in [A full config](#a-full-config) below; a smaller working example, with its specs and sample calls, is in [src/hotline-proxy/testdata/proxy-example/](src/hotline-proxy/testdata/proxy-example/).
+1. Write a config file. Every setting is in [A full config](#a-full-config) below; a smaller working example, with its specs and sample calls, is in [src/hotline-proxy/internal/proxy/testdata/proxy-example/](src/hotline-proxy/internal/proxy/testdata/proxy-example/).
 2. Check it, then start the proxy:
 
    ```
@@ -199,7 +199,7 @@ ping tests fail. macOS and Docker need nothing:
 sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 ```
 
-For a quick loop on the proxy alone: `cd src/hotline-proxy && go test ./...`. The proxy's behaviour is written as Gherkin scenarios in [src/hotline-proxy/features/](src/hotline-proxy/features/).
+For a quick loop on the proxy alone: `cd src/hotline-proxy && go test ./...`. The proxy's behaviour is written as Gherkin scenarios in [src/hotline-proxy/internal/proxy/features/](src/hotline-proxy/internal/proxy/features/).
 
 ## Docs
 

@@ -4,7 +4,7 @@ Fuzzing makes up input after input, changing each one a little, and keeps any in
 
 1. **Three rules for every input.** The proxy never panics (stops on an error such as reading past the end of a list), it answers within 2 seconds, and a normal call still works after it. Since 2026-12-04 a panic fails only the work it happened in (security decision 1), and fuzzing still treats it as a failure: a fuzz test fails on the panic catcher's log line, as on Go's HTTP server's. A body's record must also arrive within the 2 seconds, its spec check included.
 2. **Both ways in (Peter, 2026-11-18).**
-   - *Through the proxy's ways in*, in `src/hotline-proxy/fuzz_test.go`: the real proxy with the test world's fakes, sent input the way an app or a vendor sends it. These follow the testing rule, and `go test` runs their saved inputs (the seeds and `testdata/fuzz/`), in well under a second.
+   - *Through the proxy's ways in*, in `src/hotline-proxy/internal/proxy/fuzz_test.go`: the real proxy with the test world's fakes, sent input the way an app or a vendor sends it. These follow the testing rule, and `go test` runs their saved inputs (the seeds and `testdata/fuzz/`), in well under a second.
      - `FuzzFirstBytes`: the first bytes on the transparent listener, and after a capture CONNECT on the capture socket file.
      - `FuzzRequest`: a raw request on the proxy port.
      - `FuzzRequestBody`: a JSON, form or XML body checked against a spec.

@@ -24,9 +24,8 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"hotline-proxy/internal/overlay"
-	"hotline-proxy/internal/santhosh"
+	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/vault"
 )
 
@@ -201,8 +200,32 @@ func (c *Config) Label() string {
 // Trace says how an integration's app sends its trace context, and whether
 // the proxy passes its own on to the vendor.
 type Trace struct {
-	Format  tracectx.Format
+	Format  TraceFormat
 	Forward bool
+}
+
+// TraceFormat is how an app sends its trace context: the name of a header
+// format, as traceFormat gives it. Config only checks and keeps the name;
+// package ingress reads and writes the headers (Peter, 2026-12-07, package
+// review Q20).
+type TraceFormat string
+
+// The formats an integration may pick with traceFormat.
+const (
+	// TraceW3C is the traceparent header of W3C Trace Context, the default.
+	TraceW3C TraceFormat = "w3c"
+	// TraceB3 is Zipkin's b3 header, or its X-B3-* headers.
+	TraceB3 TraceFormat = "b3"
+	// TraceXRay is the X-Amzn-Trace-Id header of AWS X-Ray.
+	TraceXRay TraceFormat = "xray"
+	// TraceJaeger is Jaeger's uber-trace-id header.
+	TraceJaeger TraceFormat = "jaeger"
+)
+
+// TraceFormats are the names an integration may give traceFormat, the
+// default first.
+func TraceFormats() []string {
+	return []string{string(TraceW3C), string(TraceB3), string(TraceXRay), string(TraceJaeger)}
 }
 
 // TLS is a certificate the proxy shows apps, or the certificate authority it signs them
@@ -452,7 +475,9 @@ const notPassed = "not-passed"
 // that has expired by now is refused.
 //
 // A refused config comes back with only Files set, next to the problems.
-func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*Config, error) {
+// newEngine makes the schema engine each spec is checked with: config knows
+// the engine only through spec.NewEngine, and its caller chooses it.
+func Load(path string, now time.Time, lookupEnv func(string) (string, bool), newEngine spec.NewEngine) (*Config, error) {
 	info, _ := os.Stat(path)
 	tried := &Config{Files: map[string]os.FileInfo{path: info}}
 	data, err := os.ReadFile(path) //nolint:gosec // the operator chooses the config file
@@ -478,6 +503,7 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 		specs:     map[string]*spec.Spec{},
 		files:     map[string][]byte{},
 		lookupEnv: lookupEnv,
+		newEngine: newEngine,
 		read:      map[string]os.FileInfo{path: info},
 		hashed:    map[string][]byte{path: data},
 	}
@@ -582,14 +608,14 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 			l.problem("an integration has no id")
 			continue
 		}
-		t := Trace{Format: tracectx.W3C, Forward: in.TraceForward}
+		t := Trace{Format: TraceW3C, Forward: in.TraceForward}
 		switch {
 		case in.TraceFormat == nil:
 		case *in.TraceFormat == "":
 			// Written but empty is a mistake, not the default.
 			l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
 		default:
-			t.Format = tracectx.Format(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
+			t.Format = TraceFormat(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
 		}
 		traces[in.ID] = t
 		if in.URLFull != nil {
@@ -659,7 +685,7 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 	// An unknown ID traces as the not-passed entry says, w3c otherwise.
 	t, set := traces[notPassed]
 	if !set {
-		t = Trace{Format: tracectx.W3C}
+		t = Trace{Format: TraceW3C}
 	}
 	c.notPassed = settle(notPassed, false, nil, t)
 	c.Ledger = l.ledger(f, c.Certs)
@@ -706,7 +732,7 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 	// Ed25519 still signs, but the NSA advisory of 2026-12-02 put 256-bit
 	// elliptic curves in doubt, and a broken key lets anyone forge old
 	// batches, since every folder holds its certificate (Peter, 2026-12-04).
-	if out.HourlyKeyType == vault.Ed25519 {
+	if out.HourlyKeyType == signature.Ed25519 {
 		l.warnings = append(l.warnings, "ledger.signing: hourlyKeyType ed25519 may be forged later, as 256-bit elliptic curves are in doubt; "+vault.DefaultHourlyKeyType+", the default, is not")
 	}
 	if written.Cert == "" {
@@ -749,9 +775,9 @@ func (l *loader) warnWeakKey(label, name string, t *TLS) {
 	for _, der := range t.Certificate.Certificate {
 		// A certificate that cannot be read is another check's problem.
 		c, err := x509.ParseCertificate(der)
-		if err == nil && vault.StrengthOf(c.PublicKey).Weak {
+		if err == nil && signature.StrengthOf(c.PublicKey).Weak {
 			l.warnings = append(l.warnings, fmt.Sprintf("%s: cert %s holds the %s key of %s, which could be forged later, as 256-bit elliptic curves are in doubt and RSA below 3072 bits is short; prefer ML-DSA, or P-384 or RSA 3072 until ML-DSA is offered",
-				label, name, vault.StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
+				label, name, signature.StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
 			return
 		}
 	}
@@ -781,6 +807,8 @@ type loader struct {
 	files     map[string][]byte
 	warnings  []string
 	lookupEnv func(string) (string, bool)
+	// newEngine makes the schema engine of each spec read.
+	newEngine spec.NewEngine
 	problems  []error
 	// read are the files the load read or tried to read, as they were
 	// just before, and hashed those the fingerprint covers, with what they
@@ -1103,7 +1131,7 @@ func (l *loader) spec(label, path string, overlays []string) *spec.Spec {
 		}
 		data = merged
 	}
-	s, err := spec.Parse(name, data, santhosh.NewEngine)
+	s, err := spec.Parse(name, data, l.newEngine)
 	if err != nil {
 		l.problems = append(l.problems, fmt.Errorf("%s: %w", label, err))
 	}

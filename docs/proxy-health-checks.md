@@ -1,6 +1,6 @@
 # Health checks on the admin port
 
-Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/features/health-checks.feature` (end to end, against the built program) and the admin rows in `features/config.feature`.
+Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/internal/proxy/features/health-checks.feature` (end to end, against the built program) and the admin rows in `features/config.feature`.
 
 ## What it does
 

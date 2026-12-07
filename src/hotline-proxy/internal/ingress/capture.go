@@ -1,0 +1,157 @@
+package ingress
+
+import (
+	"bufio"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"hotline-proxy/internal/config"
+)
+
+// The headers the macOS capture extension adds to its CONNECT
+// (hotline-macos-capture, docs/protocol.md). captureVersion is the one
+// version the proxy knows.
+const (
+	captureHeader        = "Hotline-Capture"
+	capturePIDHeader     = "Hotline-Capture-Pid"
+	captureProgramHeader = "Hotline-Capture-Program"
+	// maxProgram is the longest program path a record takes; the
+	// extension sends none longer.
+	maxProgram = 4096
+	// captureVersion 2 goes over listen.capture; 1 went to the proxy
+	// port and is refused (Peter, 2026-11-12).
+	captureVersion = "2"
+)
+
+var (
+	errBadCapture = errors.New("the capture headers are not usable")
+)
+
+// serveCapture serves a connection to a capture listener. Only a CONNECT is
+// taken; its capture headers name the program behind the tunnel. Only the
+// proxy's own user and root can open the socket file, so the headers are
+// believed (Peter, 2026-11-12).
+func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Listening) {
+	h.Calls.Add(1)
+	defer h.Calls.Done()
+	start := h.Clock.Now()
+	cfg := h.Config.Load()
+	id := integrationID(r.Header, cfg)
+	if r.Method != http.MethodConnect {
+		refuse(w, http.StatusMethodNotAllowed)
+		h.recordRefused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
+		return
+	}
+	t, ok := parseTunnel(r, cfg)
+	if !ok {
+		refuse(w, http.StatusBadRequest)
+		h.recordRefused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		return
+	}
+	h.captured(w, r, t, li, start, cfg)
+}
+
+// captureProcess reads the program from the capture headers. An unknown
+// version, or a header given twice or out of range, is refused.
+func captureProcess(h http.Header) (Process, error) {
+	version, pids, programs := h.Values(captureHeader), h.Values(capturePIDHeader), h.Values(captureProgramHeader)
+	if len(version) != 1 || version[0] != captureVersion || len(pids) > 1 || len(programs) > 1 {
+		return Process{}, errBadCapture
+	}
+	var p Process
+	if len(pids) == 1 {
+		pid, err := strconv.ParseInt(pids[0], 10, 32)
+		if err != nil || pid < 1 {
+			return Process{}, errBadCapture
+		}
+		p.PID = int(pid)
+	}
+	if len(programs) == 1 {
+		if len(programs[0]) > maxProgram {
+			return Process{}, errBadCapture
+		}
+		p.Path = programs[0]
+	}
+	return p, nil
+}
+
+// captured serves a CONNECT from the capture extension. The tunnel carries
+// an app's connection as the app sent it, to the address the app called, so
+// it is served like an intercepted connection: the site name comes from the
+// TLS handshake, with the CONNECT's host when the handshake names none.
+func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li *Listening, start time.Time, cfg *config.Config) {
+	c := li.settings(cfg).Capture
+	p, err := captureProcess(r.Header)
+	if err != nil {
+		refuse(w, http.StatusBadRequest)
+		h.recordRefused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		return
+	}
+	// A tunnel has no list of ECH outer names to relay: an empty list relays
+	// none, so a program offering ECH sees it rejected and retries without.
+	src := &source{
+		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: config.Passthrough(nil).Passes,
+		certificate: li.signer, port: t.Port, fallback: t.Host, process: p, cfg: cfg,
+	}
+	conn, done := open(w, r)
+	defer func() { <-done }()
+	reader := bufio.NewReaderSize(conn, maxHello)
+	inner := &bufferedConn{Conn: conn, r: reader}
+	// The extension hands over every connection of a captured program, on
+	// any port. The config names the ports read as calls; every other port
+	// is relayed untouched at once, so a server that speaks first, such as
+	// SSH, just works (Peter, 2026-11-13).
+	if !c.HTTP(t.Port) {
+		h.relay(src, inner, start, t.Host, "tcp")
+		return
+	}
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
+	first, err := reader.Peek(1)
+	stop()
+	switch {
+	case err != nil:
+		// The program left before sending anything, or the proxy is
+		// stopping. Like the extension's own check, that makes no record.
+		_ = conn.Close()
+	case first[0] == 0x16:
+		h.serveSource(conn, reader, src, start)
+	case !startsHTTP(reader):
+		// A wrong port list shows in the records instead of being hidden.
+		h.transparentRecord(src, conn, start, "", "not_http")
+		_ = conn.Close()
+	case c.Passthrough.Passes(t.Host):
+		h.relay(src, inner, start, t.Host, "passthrough")
+	default:
+		// Plain HTTP is served like any other call, as in an ordinary
+		// tunnel.
+		_ = conn.SetDeadline(time.Time{})
+		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
+	}
+}
+
+// startsHTTP says whether the bytes that came with the program's first
+// write start an HTTP request: a method and a space. It never waits for
+// more; a request split before its first space is relayed untouched, so
+// the program still works.
+func startsHTTP(r *bufio.Reader) bool {
+	b, _ := r.Peek(r.Buffered())
+	for _, m := range [...]string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "CONNECT ", "OPTIONS ", "TRACE ", "PATCH "} {
+		if strings.HasPrefix(string(b), m) {
+			return true
+		}
+	}
+	return false
+}
+
+// passedThrough relays an ordinary tunnel to a site listed in
+// listen.connect passthrough, untouched.
+func (h *Handler) passedThrough(conn net.Conn, t *Tunnel, start time.Time, cfg *config.Config) {
+	src := &source{ingress: "connect", id: t.ID, port: t.Port, cfg: cfg}
+	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
+}

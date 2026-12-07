@@ -1,0 +1,181 @@
+package ingress
+
+import (
+	"context"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"hotline-proxy/internal/config"
+)
+
+// Listening is one listener of the config, open and served. Its settings
+// change on a reload only while its shape stays the same: a listener that
+// moved, or gained or lost a part, keeps its old settings until a restart.
+type Listening struct {
+	Name string
+	// cfg is the settings it last took. A connection reads them only when
+	// its config has none of this shape: see settings.
+	cfg atomic.Pointer[config.Listener]
+	// shape is the shape it was opened with.
+	shape    string
+	listener net.Listener
+	// tls is the certificate shown on a tls listener; nil without tls.
+	tls *TLSHolder
+	// signer signs the certificates of connect, transparent and capture.
+	signer *interceptor
+	// signs names the part signer signs for: connect, transparent or
+	// capture.
+	signs string
+	// server serves a forward or capture listener; a transparent one is
+	// served by serveTransparent.
+	server *http.Server
+	served chan struct{}
+}
+
+// listeningKey puts the listener a connection came in on into the context
+// of every call on it.
+type listeningKey struct{}
+
+func listeningOf(r *http.Request) *Listening {
+	l, _ := r.Context().Value(listeningKey{}).(*Listening)
+	return l
+}
+
+// NewListening sets up a listener that is already open: its certificates
+// and, but for a transparent one, its HTTP server.
+func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *Listening {
+	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
+	li.cfg.Store(c)
+	if c.TLS != nil {
+		li.tls = NewTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
+	}
+	if part, authority := signing(c); authority != nil {
+		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
+	}
+	switch {
+	case c.Transparent != nil:
+	case c.Capture != nil:
+		li.server = newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.serveCapture(w, r, li) }))
+	default:
+		li.server = newServer(h)
+		li.server.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+			return ConnContext(context.WithValue(ctx, listeningKey{}, li), conn)
+		}
+	}
+	return li
+}
+
+// signing names the part of a listener that signs certificates for apps,
+// connect, transparent or capture, and the certificate authority it signs with; no certificate authority
+// when the listener has none of them, or relays with protocol tcp. It is
+// the one place that asks which part a listener has for signing (Peter,
+// 2026-11-16, from the decomplect review).
+func signing(c *config.Listener) (string, *config.TLS) {
+	switch {
+	case c.Connect != nil:
+		return "connect", c.Connect.Authority
+	case c.Transparent != nil:
+		return "transparent", c.Transparent.Authority
+	case c.Capture != nil:
+		return "capture", c.Capture.Authority
+	}
+	return "", nil
+}
+
+// Serve starts taking connections.
+func (li *Listening) Serve(h *Handler, where OriginalDestination) {
+	port := li.listener
+	if li.tls != nil {
+		// The proxy sets up TLS itself, so the server sees plain
+		// connections.
+		port = tlsOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Logger: h.Logger, Own: h.Own}
+	}
+	// uncaught: the listener's loop; the server catches a panic in a
+	// call, and serveTransparent hands each connection to the catcher.
+	go func() {
+		defer close(li.served)
+		if li.server == nil {
+			h.serveTransparent(port, where, li)
+			return
+		}
+		_ = li.server.Serve(port)
+	}()
+}
+
+// Shutdown stops taking connections and lets calls in flight finish, as
+// long as ctx allows.
+func (li *Listening) Shutdown(ctx context.Context) error {
+	var err error
+	if li.server == nil {
+		closeListener(li.listener)
+	} else {
+		err = li.server.Shutdown(ctx)
+	}
+	<-li.served
+	return err
+}
+
+// settings are the listener's settings in cfg, the config a connection
+// loaded when it arrived, so one connection sees one version of the config
+// even while a reload is under way. Where cfg moved the listener, gave it
+// or took away a part, or dropped it, the listener keeps the settings it
+// last took, until a restart (Peter, 2026-11-17, from the decomplect
+// review).
+func (li *Listening) settings(cfg *config.Config) *config.Listener {
+	if c := cfg.Listener(li.Name); c != nil && c.Shape() == li.shape {
+		return c
+	}
+	return li.cfg.Load()
+}
+
+// Reload takes the settings of a new config, when the listener keeps its
+// shape there.
+func (li *Listening) Reload(c *config.Listener) {
+	if c == nil || c.Shape() != li.shape {
+		return
+	}
+	li.cfg.Store(c)
+	if li.tls != nil {
+		li.tls.Set(c.TLS)
+	}
+	if _, authority := signing(c); authority != nil {
+		li.signer.Authority.Set(authority)
+	}
+}
+
+// NewHTTPServer is the HTTP server of a forward or capture listener, and of
+// the tunnels.
+func NewHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
+	// HTTP/1.1, and HTTP/2 from the first byte (prior knowledge), also
+	// after TLS, which the proxy sets up itself. The older Upgrade: h2c
+	// handshake is not offered.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetHTTP2(true)
+	protocols.SetUnencryptedHTTP2(true)
+	return &http.Server{
+		Handler:           handler,
+		Protocols:         protocols,
+		ReadHeaderTimeout: 30 * time.Second,
+		ErrorLog:          log.New(ServerLog{Logger: logger}, "", 0),
+		ConnContext:       ConnContext,
+	}
+}
+
+// Certificates adds when each certificate of the listener's expires to at,
+// by the listener's name and part.
+func (li *Listening) Certificates(at map[string]time.Time) {
+	if li.tls != nil {
+		at[li.Name+".tls"] = li.tls.NotAfter()
+	}
+	if li.signer != nil {
+		at[li.Name+"."+li.signs] = li.signer.Authority.Get().Leaf.NotAfter
+	}
+}
+
+// Addr is the address the listener listens on.
+func (li *Listening) Addr() string { return li.listener.Addr().String() }

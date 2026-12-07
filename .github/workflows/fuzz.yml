@@ -46,27 +46,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: FuzzFirstBytes, package: ., tags: '' }
-          - { target: FuzzRequest, package: ., tags: '' }
-          - { target: FuzzRequestBody, package: ., tags: '' }
-          - { target: FuzzResponse, package: ., tags: '' }
-          - { target: FuzzVerify, package: ., tags: '' }
-          - { target: FuzzStreamedResponse, package: ., tags: '' }
-          - { target: FuzzShippedSpecBody, package: ., tags: '' }
-          - { target: FuzzReadHello, package: ., tags: fuzz }
-          - { target: FuzzSentID, package: ., tags: fuzz }
-          - { target: FuzzWireFrames, package: ., tags: fuzz }
-          - { target: FuzzSSEEvents, package: ., tags: fuzz }
-          - { target: FuzzLineItems, package: ., tags: fuzz }
-          - { target: FuzzFormParts, package: ., tags: fuzz }
+          - { target: FuzzFirstBytes, package: ./internal/proxy, tags: '' }
+          - { target: FuzzRequest, package: ./internal/proxy, tags: '' }
+          - { target: FuzzRequestBody, package: ./internal/proxy, tags: '' }
+          - { target: FuzzResponse, package: ./internal/proxy, tags: '' }
+          - { target: FuzzVerify, package: ./internal/proxy, tags: '' }
+          - { target: FuzzStreamedResponse, package: ./internal/proxy, tags: '' }
+          - { target: FuzzShippedSpecBody, package: ./internal/proxy, tags: '' }
+          - { target: FuzzReadHello, package: ./internal/ingress, tags: fuzz }
+          - { target: FuzzSentID, package: ./internal/ingress, tags: fuzz }
+          - { target: FuzzWireFrames, package: ./internal/tap, tags: fuzz }
+          - { target: FuzzSSEEvents, package: ./internal/tap, tags: fuzz }
+          - { target: FuzzLineItems, package: ./internal/tap, tags: fuzz }
+          - { target: FuzzFormParts, package: ./internal/tap, tags: fuzz }
           - { target: FuzzForm, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzXML, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzDecodeJSON, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
           - { target: FuzzSiteNames, package: ./internal/config, tags: '' }
-          - { target: FuzzAddressGuard, package: ., tags: '' }
-          - { target: FuzzVerifyChange, package: ., tags: '' }
-          - { target: FuzzPassthroughSpellings, package: ., tags: '' }
+          - { target: FuzzAddressGuard, package: ./internal/egress, tags: '' }
+          - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
+          - { target: FuzzPassthroughSpellings, package: ./internal/proxy, tags: '' }
     defaults:
       run:
         working-directory: src/hotline-proxy
@@ -172,8 +172,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: address-guard, package: ., features: 'features/internal-guard.feature,features/timing.feature', files: dial.go, whole: '' }
-          - { target: verify, package: ., features: 'features/verify.feature,features/multipart-bodies.feature', files: verify.go, whole: '' }
+          - { target: address-guard, package: ./internal/egress, features: 'features/internal-guard.feature,features/timing.feature', files: dial.go, whole: '1' }
+          - { target: verify, package: ./internal/verify, features: 'features/verify.feature,features/multipart-bodies.feature', files: verify.go, whole: '1' }
           - { target: export-queue, package: ./internal/export, files: queue.go, whole: '1',
               features: 'features/export.feature,features/disk-queue.feature,features/memory.feature,features/export-protocols.feature,features/file-export.feature' }
           - { target: site-names, package: ./internal/config, features: '', files: transparent.go, whole: '' }

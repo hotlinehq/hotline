@@ -1,6 +1,6 @@
 # Each call's timings as a trace
 
-Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/features/timing.feature`, and the trace part of `ledger.feature`.
+Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/internal/proxy/features/timing.feature`, and the trace part of `ledger.feature`.
 
 A trace is a set of spans; a span is one step with a start time and an end time. The timings of a call used to be a few number attributes on its record (`hotline.timing.*_us`). They are a trace now: every call gets one, sent over OTLP to every exporter next to its record, so Grafana Cloud stores it in Tempo and draws the call as a timeline (Peter, 2026-10-31).
 
@@ -89,7 +89,7 @@ To check a call, take its record and its spans (found by trace id), and rebuild 
 
 ## Where it lives
 
-- `trace.go`: the spans of a call; `internal/ledger`: the trace hash.
+- `internal/record/trace.go`: the spans of a call; `internal/ledger`: the trace hash.
 - `internal/export/trace.go` and `wire.go`: the proxy writes each span as OTLP protobuf itself, since 2026-11-08 ([otlp-encoder-scope.md](otlp-encoder-scope.md)); before, it went through the SDK's `tracetest.SpanStub` and trace senders.
 - `internal/export/queue.go`: one queue type for records and spans.
 - New modules, at first: `go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc` and `otlptracehttp`, Apache-2.0, the OpenTelemetry trace senders. Removed again on 2026-11-08.

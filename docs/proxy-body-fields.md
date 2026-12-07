@@ -1,6 +1,6 @@
 # Body fields and headers in the record
 
-*Agreed with Peter and built, 2026-10-31. Scenarios: `src/hotline-proxy/features/record-body-fields.feature`.*
+*Agreed with Peter and built, 2026-10-31. Scenarios: `src/hotline-proxy/internal/proxy/features/record-body-fields.feature`.*
 
 The proxy never records bodies. But some body fields say something useful and safe, such as which SQS queue a message went to: SQS puts the queue address, `QueueUrl`, only in the body. A spec can mark such a field, and the proxy then copies that one field's value into the record.
 
