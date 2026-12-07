@@ -1014,6 +1014,24 @@ Feature: Checking records with hotline-proxy verify
       And the problems hold 1 with code batch_certificate_mismatch
       And the problems hold none with code batch_certificate_not_found
 
+    Scenario Outline: A certificate record whose copied names differ from its certificate is blamed alone
+      The record sits outside every batch, so no signature covers it. Its
+      subject, issuer and expiry are copied from the certificate it keeps,
+      so verify reads them from the certificate and blames a record whose
+      copy says otherwise (Peter, 2026-12-07).
+      Given the folder calls from a stopped proxy
+      When the batch certificate record's <field> is changed
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold 1 with code batch_certificate_mismatch
+      And the problems hold none with code batch_certificate_not_found
+
+      Examples:
+        | field                |
+        | tls.server.subject   |
+        | tls.server.issuer    |
+        | tls.server.not_after |
+
     Scenario: A copy of a certificate record with other authorities is blamed alone
       Every copy of one certificate's record is the same, so verify keeps
       the first and blames a changed copy, whichever file it is in.

@@ -603,9 +603,10 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 			semconv.HTTPResponseBodySize(int(got)))
 	}
 	if c.resp != nil && c.resp.TLS != nil {
+		// The expiry is kept once, in the vendor certificate record the
+		// call points to (Peter, 2026-12-07).
 		attrs = append(attrs,
-			semconv.TLSProtocolVersion(strings.TrimPrefix(tls.VersionName(c.resp.TLS.Version), "TLS ")),
-			semconv.TLSServerNotAfter(c.resp.TLS.PeerCertificates[0].NotAfter.UTC().Format(time.RFC3339)))
+			semconv.TLSProtocolVersion(strings.TrimPrefix(tls.VersionName(c.resp.TLS.Version), "TLS ")))
 	}
 	for name, values := range redacted.Header {
 		attrs = append(attrs, attribute.StringSlice("http.request.header."+name, values))

@@ -852,16 +852,6 @@ window.LINEAGE = {
      "id": "f:call:63"
     },
     {
-     "name": "tls.server.not_after",
-     "part": "build",
-     "from": [
-      "v.tls"
-     ],
-     "how": "copied",
-     "ex": "\"2027-03-14T23:59:59Z\"",
-     "id": "f:call:39"
-    },
-    {
      "name": "trace_id",
      "part": "ingress",
      "from": [

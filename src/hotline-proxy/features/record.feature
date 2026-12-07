@@ -15,6 +15,7 @@ Feature: Building the request record
     And the allowed headers, the total timing, network and TLS fields are recorded
     And hotline.client.cancelled and hotline.config.version are recorded
     And there is no error.type
+    And there is no tls.server.not_after, as the vendor certificate record keeps it
 
   Scenario: The sample call from proxy-example
     Given the config and specs from proxy-example

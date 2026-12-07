@@ -89,6 +89,12 @@ func batchCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT, result 
 	sc.Step(`^every batch certificate record is removed$`, func() error {
 		return sut.ledger.keepLines(func(line map[string]any) bool { return line["event"] != "hotline.batch_certificate" })
 	})
+	sc.Step(`^the batch certificate record's (tls.server.subject|tls.server.issuer|tls.server.not_after) is changed$`, func(name string) error {
+		return sut.ledger.changeFirstLine("hotline.batch_certificate", func(line map[string]any) {
+			attrs := line["attributes"].(map[string]any)
+			attrs[name] = sprint(attrs[name]) + "0"
+		})
+	})
 	sc.Step(`^the batch certificate record's (tls.server.certificate_chain is swapped for another|tls.server.certificate_chain is an empty list|tls.server.hash.sha256 is changed)$`, func(change string) error {
 		return sut.ledger.changeFirstLine("hotline.batch_certificate", func(line map[string]any) {
 			attrs := line["attributes"].(map[string]any)
