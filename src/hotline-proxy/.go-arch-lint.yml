@@ -1,3 +1,8 @@
+# The allowed arrows between the proxy's packages (Peter, 2026-12-07): an
+# import not listed here fails `make lint` and CI. A new arrow needs Peter's
+# agreement; then add it here and to the package picture. Deep scan is off:
+# it counts an interface value handed to a constructor as an arrow, which is
+# how the package that uses a dependency defines it (packages.md, rule 1).
 version: 3
 workdir: .
 

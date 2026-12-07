@@ -52,6 +52,12 @@ jobs:
       - name: fuzz tests build
         working-directory: src/hotline-proxy
         run: go vet -tags fuzz ./...
+      # Every arrow between the proxy's packages is on the allowed list in
+      # .go-arch-lint.yml; a new one fails here until Peter agrees to it
+      # (Peter, 2026-12-07).
+      - name: package arrows
+        working-directory: src/hotline-proxy
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: golangci-lint-hotline
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
