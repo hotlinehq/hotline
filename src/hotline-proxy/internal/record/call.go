@@ -76,10 +76,10 @@ func Call(f *Facts, h Hashes) notary.Finished {
 		// Each side was checked alongside the call, so its step may end
 		// after the call span (Peter, 2026-10-31).
 		if req.Ran {
-			spans = append(spans, checkSpans("request spec check", f.Trace.SpanID(), req, req.Found.Request, req.Found.Skipped)...)
+			spans = append(spans, checkSpans(f.SpanIDs, "request spec check", f.Trace.SpanID(), req, req.Found.Request, req.Found.Skipped)...)
 		}
 		if response.Ran {
-			spans = append(spans, checkSpans("response spec check", f.Trace.SpanID(), response, response.Found.Response, response.Found.Skipped)...)
+			spans = append(spans, checkSpans(f.SpanIDs, "response spec check", f.Trace.SpanID(), response, response.Found.Response, response.Found.Skipped)...)
 		}
 	} else {
 		// A minimal record carries the sizes too, counted as the bodies

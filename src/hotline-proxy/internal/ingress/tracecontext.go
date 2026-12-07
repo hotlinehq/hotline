@@ -1,16 +1,10 @@
-// Package tracectx reads the trace context an app sends with its call, in
-// one of four formats, and writes the proxy's own in the same format. A
-// trace is all the steps of one request, across services, tied together by
-// one trace id; a span is one of those steps.
-//
-// The app's span id is read too: the proxy's own spans sit under it. It is
-// not on the record (Peter, 2026-10-31).
-package tracectx
+package ingress
 
 import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"hotline-proxy/internal/config"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,79 +14,70 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Format is how an app sends its trace context.
-type Format string
+// Ingress reads the trace context an app sends with its call, in one of
+// four formats, and writes the proxy's own in the same format. A trace is
+// all the steps of one request, across services, tied together by one
+// trace id; a span is one of those steps.
+//
+// The app's span id is read too: the proxy's own spans sit under it. It is
+// not on the record (Peter, 2026-10-31). This was package tracectx until
+// Peter merged it into ingress, its only user (package review Q21,
+// 2026-12-07).
 
-// The formats an integration may pick with traceFormat.
-const (
-	// W3C is the traceparent header of W3C Trace Context, the default.
-	W3C Format = "w3c"
-	// B3 is Zipkin's b3 header, or its X-B3-* headers.
-	B3 Format = "b3"
-	// XRay is the X-Amzn-Trace-Id header of AWS X-Ray.
-	XRay Format = "xray"
-	// Jaeger is Jaeger's uber-trace-id header.
-	Jaeger Format = "jaeger"
-)
-
-// Formats are the names an integration may give traceFormat, the default
-// first.
-func Formats() []string { return []string{string(W3C), string(B3), string(XRay), string(Jaeger)} }
-
-// Read finds the app's trace id, span id and flags. It says false when the
+// readTrace finds the app's trace id, span id and flags. It says false when the
 // headers are missing or broken in any way, so the proxy makes a new trace
 // id. The span id is not valid when the app sent none: X-Ray may leave it
 // out.
-func (f Format) Read(h http.Header) (trace.SpanContext, bool) {
+func readTrace(f config.TraceFormat, h http.Header) (trace.SpanContext, bool) {
 	switch f {
-	case B3:
+	case config.TraceB3:
 		return readB3(h)
-	case XRay:
+	case config.TraceXRay:
 		return readXRay(h)
-	case Jaeger:
+	case config.TraceJaeger:
 		return readJaeger(h)
 	}
 	return readW3C(h)
 }
 
-// Write puts the proxy's trace context on a call to the vendor, in place of
+// writeTrace puts the proxy's trace context on a call to the vendor, in place of
 // the app's.
-func (f Format) Write(h http.Header, sc trace.SpanContext) {
+func writeTrace(f config.TraceFormat, h http.Header, sc trace.SpanContext) {
 	traceID, spanID := sc.TraceID().String(), sc.SpanID().String()
 	sampled := "0"
 	if sc.IsSampled() {
 		sampled = "1"
 	}
 	switch f {
-	case B3:
+	case config.TraceB3:
 		for _, name := range []string{"b3", "X-B3-ParentSpanId", "X-B3-Flags"} {
 			h.Del(name)
 		}
 		h.Set("X-B3-TraceId", traceID)
 		h.Set("X-B3-SpanId", spanID)
 		h.Set("X-B3-Sampled", sampled)
-	case XRay:
+	case config.TraceXRay:
 		h.Set("X-Amzn-Trace-Id", "Root=1-"+traceID[:8]+"-"+traceID[8:]+";Parent="+spanID+";Sampled="+sampled)
-	case Jaeger:
+	case config.TraceJaeger:
 		h.Set("uber-trace-id", traceID+":"+spanID+":0:"+sampled)
 	default:
 		h.Set("traceparent", "00-"+traceID+"-"+spanID+"-"+sc.TraceFlags().String())
 	}
 }
 
-// NewTraceID makes a random trace id. For X-Ray its first four bytes are
+// newTraceID makes a random trace id. For X-Ray its first four bytes are
 // the time in seconds, as X-Ray needs.
-func (f Format) NewTraceID(now time.Time) trace.TraceID {
+func newTraceID(f config.TraceFormat, now time.Time) trace.TraceID {
 	var id trace.TraceID
 	_, _ = rand.Read(id[:]) // never fails
-	if f == XRay {
+	if f == config.TraceXRay {
 		binary.BigEndian.PutUint32(id[:4], uint32(now.Unix())) //nolint:gosec // X-Ray holds the seconds in 32 bits
 	}
 	return id
 }
 
-// NewSpanID makes a random span id, for the proxy's own step.
-func NewSpanID() trace.SpanID {
+// newSpanID makes a random span id, for the proxy's own step.
+func newSpanID() trace.SpanID {
 	var id trace.SpanID
 	_, _ = rand.Read(id[:]) // never fails
 	return id

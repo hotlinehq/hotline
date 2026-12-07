@@ -13,7 +13,6 @@ import (
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
-	"hotline-proxy/internal/tracectx"
 )
 
 // session is a WebSocket after its 101: the bytes each side sends, counted
@@ -41,7 +40,7 @@ type session struct {
 // the session's messages in x-async-api, they are read too (Peter,
 // 2026-11-19, WebSocket slice 2).
 func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
-	span := tracectx.NewSpanID()
+	span := newSpanID()
 	s := &session{span: span}
 	vendor := resp.Body
 	if messages := c.route.Messages(); messages != nil {

@@ -46,7 +46,14 @@ type Who struct {
 	// the ingress knows it.
 	Process []attribute.KeyValue
 	Trace   trace.SpanContext
+	// SpanIDs makes the id of each step span the record's trace holds.
+	// Ingress gives it, so record holds no randomness of its own and a
+	// test can give fixed ids (Peter, 2026-12-07, package review Q20).
+	SpanIDs SpanIDs
 }
+
+// SpanIDs makes a new span id each time it is called.
+type SpanIDs func() trace.SpanID
 
 // Facts are what a forwarded call left behind once it ended, or once its
 // response's headers or 101 reached the app for a stream or a session.

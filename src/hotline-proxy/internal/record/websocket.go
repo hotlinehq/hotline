@@ -10,7 +10,6 @@ import (
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 )
 
 // Socket is a WebSocket session once it ended: the bytes each side sent,
@@ -148,7 +147,7 @@ type Message struct {
 // SessionMessage is a message's record and its span, with the check's step
 // under it.
 func SessionMessage(w *Who, m *Message) notary.Finished {
-	id := tracectx.NewSpanID()
+	id := w.SpanIDs()
 	direction := "from_vendor"
 	if m.FromApp {
 		direction = "from_app"
@@ -187,7 +186,7 @@ func SessionMessage(w *Who, m *Message) notary.Finished {
 		Start: m.Start, End: m.End, Attrs: paired,
 	}}
 	if m.Check != nil {
-		spans = append(spans, checkSpans("message spec check", id, *m.Check, append(m.Found.Request, m.Found.Response...), m.Found.Skipped)...)
+		spans = append(spans, checkSpans(w.SpanIDs, "message spec check", id, *m.Check, append(m.Found.Request, m.Found.Response...), m.Found.Skipped)...)
 	}
 	return notary.Finished{
 		Event: evidence.MessageEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(id),

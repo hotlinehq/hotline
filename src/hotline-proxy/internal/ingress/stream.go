@@ -16,7 +16,6 @@ import (
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tap"
-	"hotline-proxy/internal/tracectx"
 )
 
 // responseStream is a streamed response whose spec gives an itemSchema: its stream items,
@@ -61,7 +60,7 @@ type responseStream struct {
 // the tap its bytes pass through.
 func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body io.ReadCloser) *responseStream {
 	s := &responseStream{
-		c: c, span: tracectx.NewSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(config.PartResponseBody),
+		c: c, span: newSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(config.PartResponseBody),
 		called: make(chan struct{}),
 	}
 	s.bytes = &tap.Tap{

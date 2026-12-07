@@ -34,7 +34,6 @@ import (
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 )
 
 // Services serves the proxy port. It knows four ingresses: the forward
@@ -154,7 +153,7 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 		})
 	}
 	traced, parent, tracing := traceOf(integration, r.Header, start)
-	c.trace, c.parent, c.vendorSpan, c.tracing = traced, parent, tracectx.NewSpanID(), tracing
+	c.trace, c.parent, c.vendorSpan, c.tracing = traced, parent, newSpanID(), tracing
 	c.reqBody = &tap.Tap{
 		ReadCloser: r.Body,
 		MAC:        h.bodyHash("request", traced),
@@ -208,7 +207,7 @@ func (c *call) rewrite(out *http.Request) {
 	}
 	if c.tracing.Forward {
 		// The vendor's own spans sit under the proxy's vendor call.
-		c.tracing.Format.Write(out.Header, c.trace.WithSpanID(c.vendorSpan))
+		writeTrace(c.tracing.Format, out.Header, c.trace.WithSpanID(c.vendorSpan))
 	}
 }
 
@@ -332,14 +331,14 @@ func vendorScheme(r *http.Request, target *url.URL, api *config.API, settings co
 // integration's trace settings.
 func traceOf(integration *config.Integration, header http.Header, start time.Time) (trace.SpanContext, trace.SpanID, config.Trace) {
 	settings := integration.Trace
-	app, ok := settings.Format.Read(header)
+	app, ok := readTrace(settings.Format, header)
 	traceID, flags, parent := app.TraceID(), app.TraceFlags(), app.SpanID()
 	if !ok {
-		traceID, flags, parent = settings.Format.NewTraceID(start), trace.FlagsSampled, trace.SpanID{}
+		traceID, flags, parent = newTraceID(settings.Format, start), trace.FlagsSampled, trace.SpanID{}
 	}
 	return trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID:    traceID,
-		SpanID:     tracectx.NewSpanID(),
+		SpanID:     newSpanID(),
 		TraceFlags: flags,
 	}), parent, settings
 }

@@ -55,6 +55,11 @@ Feature: The code still follows the decision log
     Scenario: packages. Tap knows the ledger's body hash only through its own interface
       Then the proxy code in internal/tap/body.go does not import "hotline-proxy/internal/ledger"
 
+    Scenario: packages. The trace context is read and written in ingress alone
+      Then the proxy code in internal/record/facts.go holds "SpanIDs SpanIDs"
+      And the proxy code in internal/ingress/tracecontext.go holds "func readTrace("
+      And the proxy code in internal/probe/ids.go holds "func newTraceID("
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

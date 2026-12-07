@@ -26,7 +26,6 @@ import (
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
-	"hotline-proxy/internal/tracectx"
 )
 
 // A probe is a check of a vendor endpoint, its host and port, after calls
@@ -653,7 +652,7 @@ func verdictSentence(verdict, endpoint, where string) string {
 func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
 	port, _ := strconv.Atoi(t.Port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID: tracectx.W3C.NewTraceID(start), SpanID: tracectx.NewSpanID(), TraceFlags: trace.FlagsSampled,
+		TraceID: newTraceID(), SpanID: newSpanID(), TraceFlags: trace.FlagsSampled,
 	})
 	about := []attribute.KeyValue{
 		semconv.ServerAddress(t.Host),
@@ -685,7 +684,7 @@ func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time
 		if q.answer == answerNo {
 			pointsTo = q.pointsTo
 		}
-		id := tracectx.NewSpanID()
+		id := newSpanID()
 		spans = append(spans, evidence.Span{
 			ID: id, Parent: root.ID, Name: q.id, Kind: trace.SpanKindInternal,
 			Start: q.start, End: q.end, Status: questionStatus(q.answer),

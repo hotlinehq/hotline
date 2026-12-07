@@ -11,7 +11,6 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 )
 
 // Item is one stream item of a streamed response, once its check ended.
@@ -32,7 +31,7 @@ type Item struct {
 // StreamItem is a stream item's record and its span, with the check's
 // step under it.
 func StreamItem(w *Who, e *Item) notary.Finished {
-	id := tracectx.NewSpanID()
+	id := w.SpanIDs()
 	attrs := make([]attribute.KeyValue, 0, 12)
 	attrs = append(attrs,
 		attribute.String("hotline.integration.id", orNotPassed(w.ID)),
@@ -45,7 +44,7 @@ func StreamItem(w *Who, e *Item) notary.Finished {
 		ID: id, Parent: e.Stream, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.Start, End: e.End,
 	}}
 	if e.Check != nil {
-		spans = append(spans, checkSpans("item spec check", id, *e.Check, e.Found.Response, e.Found.Skipped)...)
+		spans = append(spans, checkSpans(w.SpanIDs, "item spec check", id, *e.Check, e.Found.Response, e.Found.Skipped)...)
 	}
 	return notary.Finished{
 		Event: evidence.StreamItemEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(id),

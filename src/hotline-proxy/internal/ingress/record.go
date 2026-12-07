@@ -70,6 +70,7 @@ func (c *call) who() record.Who {
 	return record.Who{
 		Config: c.cfg, Integration: c.integration, ID: c.id, Ingress: c.ingress,
 		Client: clientIP(c.in.RemoteAddr), Host: c.host, Process: c.process, Trace: c.trace,
+		SpanIDs: newSpanID,
 	}
 }
 
@@ -146,6 +147,7 @@ func (h *Services) recordRefused(r *http.Request, start time.Time, cfg *config.C
 // was no request.
 func (h *Services) recordShort(s record.Short, header http.Header) {
 	end := h.Clock.Now()
+	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
 	h.recordLater(recorded(record.Minimal(&s, traced, parent, end, &h.Hashes)))
 }

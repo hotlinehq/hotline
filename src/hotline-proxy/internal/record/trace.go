@@ -9,7 +9,6 @@ import (
 
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 )
 
 // The names of a call's steps, as its spans show them. The call names the
@@ -58,7 +57,7 @@ func (f *Facts) spans(opened time.Time, failed Failure) []evidence.Span {
 	spans = append(spans, call)
 	step := func(parent trace.SpanID, name string, from, to time.Time, attrs ...attribute.KeyValue) {
 		spans = append(spans, evidence.Span{
-			ID: tracectx.NewSpanID(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
+			ID: f.SpanIDs(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
 			Start: from, End: to, Status: evidence.FailedIf(name == failed.Step), Attrs: attrs,
 		})
 	}
@@ -121,20 +120,20 @@ func callSpan(sc trace.SpanContext, parent trace.SpanID, from, to time.Time, fai
 	}
 }
 
-// checkSpans are the step of one side's check, under parent, error when that side broke
+// checkSpans are the step of one side's check, with ids from ids, under parent, error when that side broke
 // the spec, ok when it passed, unset when part of it was skipped, and under
 // it the wait for a free worker. The wait is an error with error.type
 // overloaded when the check gave way in a full line (Peter, 2026-11-02).
-func checkSpans(name string, parent trace.SpanID, s Check, found []spec.Finding, skipped string) []evidence.Span {
+func checkSpans(ids SpanIDs, name string, parent trace.SpanID, s Check, found []spec.Finding, skipped string) []evidence.Span {
 	check := evidence.Span{
-		ID: tracectx.NewSpanID(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
+		ID: ids(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
 		Start: s.Start, End: s.End, Status: evidence.FailedIf(len(found) > 0),
 	}
 	if len(found) == 0 && skipped == "" {
 		check.Status = evidence.StatusOK
 	}
 	wait := evidence.Span{
-		ID: tracectx.NewSpanID(), Parent: check.ID, Name: "wait for check worker", Kind: trace.SpanKindInternal,
+		ID: ids(), Parent: check.ID, Name: "wait for check worker", Kind: trace.SpanKindInternal,
 		Start: s.Start, End: s.Waited, Status: evidence.FailedIf(s.Dropped),
 	}
 	if s.Dropped {

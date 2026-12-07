@@ -49,6 +49,12 @@ var _ = Describe("A call's record from its facts", func() {
 
 		Expect(sut.Attr(got, "hotline.probe.trace_id")).To(Equal("abc"))
 	})
+
+	It("gives the same facts the same trace, as the span ids come with the facts", func() {
+		first, second := forCall(), forCall()
+
+		Expect(first.Record().Spans).To(Equal(second.Record().Spans))
+	})
 })
 
 var _ = Describe("A WebSocket session's record from its facts", func() {
@@ -76,6 +82,7 @@ func forCall() *recordSUT {
 		Who: record.Who{
 			Config: &config.Config{}, Integration: &config.Integration{Name: "shop"},
 			Ingress: "connect", Client: "10.0.0.1", Host: "api.example.com", Trace: traced,
+			SpanIDs: countedSpanIDs(),
 		},
 		Start: start, End: start.Add(250 * time.Millisecond),
 		Target: &url.URL{Path: "/orders"}, Scheme: "https", Port: "443",
@@ -131,4 +138,14 @@ func (s *recordSUT) FailedSpans(f notary.Finished) []string {
 		}
 	}
 	return names
+}
+
+// countedSpanIDs gives span ids 1, 2, 3 and on, so a trace is the same
+// each time it is built from the same facts.
+func countedSpanIDs() record.SpanIDs {
+	var n byte
+	return func() trace.SpanID {
+		n++
+		return trace.SpanID{7: n}
+	}
 }

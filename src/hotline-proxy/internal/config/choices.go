@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/vault"
 )
 
@@ -34,7 +33,7 @@ func protocolChoice() choice { return choice{"protocol", []string{"http", "tcp"}
 
 func tlsModeChoice() choice { return choice{"mode", []string{"serve", "sign"}} }
 
-func traceFormatChoice() choice { return choice{"traceFormat", tracectx.Formats()} }
+func traceFormatChoice() choice { return choice{"traceFormat", TraceFormats()} }
 
 // Choices are the settings with a fixed set of values: by the place the
 // config writes each, the values it allows. A place is written as YAML

@@ -10,7 +10,6 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
-	"hotline-proxy/internal/tracectx"
 )
 
 // Short is a record of something that never became a forwarded call: a
@@ -46,6 +45,8 @@ type Short struct {
 	// AppTLS, when set, is when the failed TLS setup with the app started
 	// and ended, a step under the call span.
 	AppTLS *[2]time.Time
+	// SpanIDs makes the id of each step span, as Who's does.
+	SpanIDs SpanIDs
 }
 
 // Minimal is s's record, minimal, with a trace of the call span, traced,
@@ -79,7 +80,7 @@ func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.T
 	}
 	spans := []evidence.Span{callSpan(traced, parent, s.Start, end, s.ErrorType != "")}
 	if s.AppTLS != nil {
-		spans = append(spans, evidence.Span{ID: tracectx.NewSpanID(), Parent: traced.SpanID(), Name: StepAppTLS,
+		spans = append(spans, evidence.Span{ID: s.SpanIDs(), Parent: traced.SpanID(), Name: StepAppTLS,
 			Kind: trace.SpanKindInternal, Start: s.AppTLS[0], End: s.AppTLS[1], Status: evidence.StatusError})
 	}
 	return notary.Finished{Config: s.Config, Chain: s.Config.Integration(s.ID).Name, Trace: traced, At: s.Start, Attrs: attrs, Spans: spans}

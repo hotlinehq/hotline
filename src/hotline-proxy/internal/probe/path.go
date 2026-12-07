@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/tracectx"
 )
 
 // The path trace of a probe (slice 2, Peter, 2026-11-22). It runs only when
@@ -267,7 +266,7 @@ func (h hop) span(parent trace.SpanID) evidence.Span {
 			attribute.Int("hotline.probe.hop.icmp_code", int(h.answer.ICMPCode)))
 	}
 	return evidence.Span{
-		ID: tracectx.NewSpanID(), Parent: parent, Name: "hop", Kind: trace.SpanKindInternal,
+		ID: newSpanID(), Parent: parent, Name: "hop", Kind: trace.SpanKindInternal,
 		Start: h.start, End: h.end, Attrs: attrs,
 	}
 }

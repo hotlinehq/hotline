@@ -27,7 +27,6 @@ import (
 	"hotline-proxy/internal/santhosh"
 	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/vault"
 )
 
@@ -202,8 +201,32 @@ func (c *Config) Label() string {
 // Trace says how an integration's app sends its trace context, and whether
 // the proxy passes its own on to the vendor.
 type Trace struct {
-	Format  tracectx.Format
+	Format  TraceFormat
 	Forward bool
+}
+
+// TraceFormat is how an app sends its trace context: the name of a header
+// format, as traceFormat gives it. Config only checks and keeps the name;
+// package ingress reads and writes the headers (Peter, 2026-12-07, package
+// review Q20).
+type TraceFormat string
+
+// The formats an integration may pick with traceFormat.
+const (
+	// TraceW3C is the traceparent header of W3C Trace Context, the default.
+	TraceW3C TraceFormat = "w3c"
+	// TraceB3 is Zipkin's b3 header, or its X-B3-* headers.
+	TraceB3 TraceFormat = "b3"
+	// TraceXRay is the X-Amzn-Trace-Id header of AWS X-Ray.
+	TraceXRay TraceFormat = "xray"
+	// TraceJaeger is Jaeger's uber-trace-id header.
+	TraceJaeger TraceFormat = "jaeger"
+)
+
+// TraceFormats are the names an integration may give traceFormat, the
+// default first.
+func TraceFormats() []string {
+	return []string{string(TraceW3C), string(TraceB3), string(TraceXRay), string(TraceJaeger)}
 }
 
 // TLS is a certificate the proxy shows apps, or the certificate authority it signs them
@@ -583,14 +606,14 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 			l.problem("an integration has no id")
 			continue
 		}
-		t := Trace{Format: tracectx.W3C, Forward: in.TraceForward}
+		t := Trace{Format: TraceW3C, Forward: in.TraceForward}
 		switch {
 		case in.TraceFormat == nil:
 		case *in.TraceFormat == "":
 			// Written but empty is a mistake, not the default.
 			l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
 		default:
-			t.Format = tracectx.Format(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
+			t.Format = TraceFormat(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
 		}
 		traces[in.ID] = t
 		if in.URLFull != nil {
@@ -660,7 +683,7 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 	// An unknown ID traces as the not-passed entry says, w3c otherwise.
 	t, set := traces[notPassed]
 	if !set {
-		t = Trace{Format: tracectx.W3C}
+		t = Trace{Format: TraceW3C}
 	}
 	c.notPassed = settle(notPassed, false, nil, t)
 	c.Ledger = l.ledger(f, c.Certs)
