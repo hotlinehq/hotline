@@ -60,10 +60,10 @@ func (h *handler) newListening(c *config.Listener, l net.Listener, newServer fun
 	li := &listening{name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = newTLSHolder(c.TLS, h.clock, h.logger)
+		li.tls = newTLSHolder(c.TLS, h.hostCertificates, h.clock, h.logger)
 	}
 	if part, authority := signing(c); authority != nil {
-		li.signer, li.signs = newInterceptor(authority, h.clock, h.logger), part
+		li.signer, li.signs = newInterceptor(authority, h.hostCertificates, h.clock, h.logger), part
 	}
 	switch {
 	case c.Transparent != nil:
@@ -163,9 +163,9 @@ type tlsHolder struct {
 	signer *interceptor
 }
 
-func newTLSHolder(t *config.ListenerTLS, clock Clock, logger *slog.Logger) *tlsHolder {
+func newTLSHolder(t *config.ListenerTLS, slots uint64, clock Clock, logger *slog.Logger) *tlsHolder {
 	if t.Sign {
-		return &tlsHolder{signer: newInterceptor(t.Cert, clock, logger)}
+		return &tlsHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
 	}
 	return &tlsHolder{shown: newAppCert(t.Cert, logger)}
 }

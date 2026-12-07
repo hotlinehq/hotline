@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/cucumber/godog"
 
+	proxy "hotline-proxy"
 	"hotline-proxy/internal/vault"
 )
 
@@ -70,6 +72,40 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 	sc.Step(`^the first and the third tunnel show the same certificate, and the second another$`, func() error {
 		certs := sut.app.tunnelCerts
 		if len(certs) != 3 || !certs[0].Equal(certs[2]) || certs[0].Equal(certs[1]) {
+			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
+		}
+		return nil
+	})
+	sc.Step(`^the two tunnels show certificates for their own hosts with the same (ML-DSA-87|ECDSA P-384) key$`, func(kind string) error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 2 {
+			return failf("the tunnels showed %d certificates, want 2", len(certs))
+		}
+		if certs[0].VerifyHostname("api.stripe.com") != nil || certs[1].VerifyHostname("api.talon.one") != nil {
+			return failf("the certificates are for %v and %v", certs[0].DNSNames, certs[1].DNSNames)
+		}
+		if got := vault.StrengthOf(certs[0].PublicKey).Name; got != kind {
+			return failf("the first certificate's key is %s, want %s", got, kind)
+		}
+		if !bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {
+			return failf("the two certificates have different keys")
+		}
+		return nil
+	})
+	sc.Step(`^the two tunnels show certificates with different keys$`, func() error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 2 || bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {
+			return failf("the tunnels showed %d certificates, with one key", len(certs))
+		}
+		return nil
+	})
+	sc.Step(`^the proxy keeps the certificates of (\d+) hosts? of each kind$`, func(n int) error {
+		sut.proxy.options = append(sut.proxy.options, func(o *proxy.Options) { o.HostCertificates = n })
+		return nil
+	})
+	sc.Step(`^the first and the third tunnel show different certificates$`, func() error {
+		certs := sut.app.tunnelCerts
+		if len(certs) != 3 || certs[0].Equal(certs[2]) {
 			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
 		}
 		return nil
@@ -218,8 +254,11 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 			length:  len(signedBody),
 		})
 	})
-	sc.Step(`^the files of the certificate authority named customer are replaced with a second certificate authority$`, func() error {
+	sc.Step(`^the files of the certificate authority named customer are replaced with a second certificate authority(?: with an (ECDSA P-256|ML-DSA-87) key)?$`, func(kind string) error {
 		second := newAuthority()
+		if kind != "" {
+			second = newAuthorityOfKind(kind)
+		}
 		sut.proxy.replaceFile("ca/cert.pem", authorityCertPEM(second))
 		sut.proxy.replaceFile("ca/key.pem", authorityKeyPEM(second))
 		sut.app.tunnelRoots.AddCert(second.cert)
