@@ -1,4 +1,4 @@
-package pathprobe_test
+package probe_test
 
 import (
 	"testing"
@@ -7,7 +7,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-func TestPathprobe(t *testing.T) {
+func TestProbe(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Pathprobe Suite")
+	RunSpecs(t, "Probe Suite")
 }

@@ -1,15 +1,18 @@
-// Package pathprobe sends the small packets of a path probe: a TCP or UDP
-// packet that may cross only so many routers, or a ping, and says what came
-// back. It needs no root and no extra capability: on Linux it reads the
-// routers' answers (ICMP, the network's error messages) that the kernel
-// keeps for an ordinary socket, and on macOS it reads them from the ICMP
-// socket any user may open (docs/decisions/probe.md).
-package pathprobe
+package probe
 
 import (
 	"errors"
 	"net/netip"
 )
+
+// pathprobe.go, ping.go, poll.go and the send files send the small packets
+// of a path probe: a TCP or UDP packet that may cross only so many
+// routers, or a ping, and say what came back. They need no root and no
+// extra capability: on Linux they read the routers' answers (ICMP, the
+// network's error messages) that the kernel keeps for an ordinary socket,
+// and on macOS they read them from the ICMP socket any user may open
+// (docs/decisions/probe.md). They were package pathprobe until Peter
+// merged it into probe, its only user (Q15, 2026-12-07).
 
 // Transport is how a packet goes.
 type Transport string

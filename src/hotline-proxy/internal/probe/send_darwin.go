@@ -1,6 +1,6 @@
 //go:build darwin
 
-package pathprobe
+package probe
 
 import (
 	"context"

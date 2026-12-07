@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package pathprobe_test
+package probe_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/pathprobe"
+	"hotline-proxy/internal/probe"
 )
 
 // These send real packets on this machine's loopback, as an ordinary
@@ -22,22 +22,22 @@ var _ = Describe("Sending a path probe packet", func() {
 
 	It("says a listening TCP port connected", func() {
 		sut.forListeningTCPPort()
-		a := sut.Send(pathprobe.TCP)
-		Expect(a.Kind).To(Equal(pathprobe.Connected))
+		a := sut.Send(probe.TCP)
+		Expect(a.Kind).To(Equal(probe.Connected))
 		Expect(a.From).To(Equal(sut.Loopback()))
 	})
 
 	It("says a closed TCP port reset the connection", func() {
 		sut.forClosedPort()
-		a := sut.Send(pathprobe.TCP)
-		Expect(a.Kind).To(Equal(pathprobe.Reset))
+		a := sut.Send(probe.TCP)
+		Expect(a.Kind).To(Equal(probe.Reset))
 		Expect(a.From).To(Equal(sut.Loopback()))
 	})
 
 	It("reads the ICMP port unreachable a closed UDP port sends back, and who sent it", func() {
 		sut.forClosedPort()
-		a := sut.Send(pathprobe.UDP)
-		Expect(a.Kind).To(Equal(pathprobe.RouterError))
+		a := sut.Send(probe.UDP)
+		Expect(a.Kind).To(Equal(probe.RouterError))
 		Expect(a.From).To(Equal(sut.Loopback()))
 		Expect(a.ICMPType).To(BeEquivalentTo(3))
 		Expect(a.ICMPCode).To(BeEquivalentTo(3))
@@ -45,13 +45,13 @@ var _ = Describe("Sending a path probe packet", func() {
 
 	It("says a UDP port that answers connected", func() {
 		sut.forUDPPortThatAnswers()
-		Expect(sut.Send(pathprobe.UDP).Kind).To(Equal(pathprobe.Connected))
+		Expect(sut.Send(probe.UDP).Kind).To(Equal(probe.Connected))
 	})
 
 	It("hears silence when the wait has ended", func() {
 		sut.forUDPPortThatNeverAnswers()
-		for _, t := range []pathprobe.Transport{pathprobe.UDP, pathprobe.Ping} {
-			Expect(sut.SendWithTheWaitOver(t).Kind).To(Equal(pathprobe.Silence), string(t))
+		for _, t := range []probe.Transport{probe.UDP, probe.Ping} {
+			Expect(sut.SendWithTheWaitOver(t).Kind).To(Equal(probe.Silence), string(t))
 		}
 	})
 
@@ -60,29 +60,29 @@ var _ = Describe("Sending a path probe packet", func() {
 		// polls more than once before it ends, every time, not only when
 		// the machine happens to be slow (docs/flakes.md).
 		sut.forUDPPortThatNeverAnswers()
-		Expect(sut.SendWaiting(pathprobe.UDP, 100*time.Millisecond).Kind).To(Equal(pathprobe.Silence))
+		Expect(sut.SendWaiting(probe.UDP, 100*time.Millisecond).Kind).To(Equal(probe.Silence))
 	})
 
 	It("says why a packet with no routers to cross is not sent", func() {
 		sut.forPort(9)
-		for _, t := range []pathprobe.Transport{pathprobe.TCP, pathprobe.Ping} {
+		for _, t := range []probe.Transport{probe.TCP, probe.Ping} {
 			a := sut.SendCrossingRouters(t, 0)
-			Expect(a.Kind).To(Equal(pathprobe.NotSent), string(t))
-			Expect(a.Err).To(MatchError(pathprobe.ErrTTL), string(t))
+			Expect(a.Kind).To(Equal(probe.NotSent), string(t))
+			Expect(a.Err).To(MatchError(probe.ErrTTL), string(t))
 		}
 	})
 
 	It("sends nothing over IPv6 yet", func() {
 		sut.forIPv6Port(9)
-		a := sut.Send(pathprobe.TCP)
-		Expect(a.Kind).To(Equal(pathprobe.NotSent))
-		Expect(a.Err).To(MatchError(pathprobe.ErrIPv6))
+		a := sut.Send(probe.TCP)
+		Expect(a.Kind).To(Equal(probe.NotSent))
+		Expect(a.Err).To(MatchError(probe.ErrIPv6))
 	})
 
 	It("gets the reply to a ping, where the system lets the proxy's group ping", func() {
 		sut.forPort(0)
-		a := sut.Send(pathprobe.Ping)
-		Expect(a.Kind).To(Equal(pathprobe.Connected))
+		a := sut.Send(probe.Ping)
+		Expect(a.Kind).To(Equal(probe.Connected))
 		Expect(a.From).To(Equal(sut.Loopback()))
 	})
 })
@@ -144,31 +144,31 @@ func (*probeSendSUT) Loopback() netip.Addr { return netip.MustParseAddr("127.0.0
 
 // Send sends a probe that may cross 64 routers, waiting up to 2 seconds
 // for what comes back.
-func (s *probeSendSUT) Send(t pathprobe.Transport) pathprobe.Answer {
+func (s *probeSendSUT) Send(t probe.Transport) probe.Answer {
 	return s.SendCrossingRouters(t, 64)
 }
 
 // SendCrossingRouters sends a probe that may cross ttl routers.
-func (s *probeSendSUT) SendCrossingRouters(t pathprobe.Transport, ttl int) pathprobe.Answer {
+func (s *probeSendSUT) SendCrossingRouters(t probe.Transport, ttl int) probe.Answer {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return s.send(ctx, t, ttl)
 }
 
 // SendWaiting sends a probe, waiting up to wait for what comes back.
-func (s *probeSendSUT) SendWaiting(t pathprobe.Transport, wait time.Duration) pathprobe.Answer {
+func (s *probeSendSUT) SendWaiting(t probe.Transport, wait time.Duration) probe.Answer {
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	return s.send(ctx, t, 64)
 }
 
 // SendWithTheWaitOver sends a probe whose wait has already ended.
-func (s *probeSendSUT) SendWithTheWaitOver(t pathprobe.Transport) pathprobe.Answer {
+func (s *probeSendSUT) SendWithTheWaitOver(t probe.Transport) probe.Answer {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	return s.send(ctx, t, 64)
 }
 
-func (s *probeSendSUT) send(ctx context.Context, t pathprobe.Transport, ttl int) pathprobe.Answer {
-	return pathprobe.Sender{}.Send(ctx, pathprobe.Packet{Transport: t, To: s.to, TTL: ttl})
+func (s *probeSendSUT) send(ctx context.Context, t probe.Transport, ttl int) probe.Answer {
+	return probe.Sender{}.Send(ctx, probe.Packet{Transport: t, To: s.to, TTL: ttl})
 }

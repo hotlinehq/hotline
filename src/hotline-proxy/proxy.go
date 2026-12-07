@@ -34,7 +34,7 @@ import (
 type Resolver = ingress.Resolver
 
 // PacketSender sends the packets of a probe's path trace.
-// pathprobe.Sender is the real one.
+// probe.Sender is the real one.
 type PacketSender = probe.PacketSender
 
 // probeNetwork is the plain resolver and dialer a probe uses: not the

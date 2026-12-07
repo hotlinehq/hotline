@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"hotline-proxy/internal/probe"
 	"io"
 	"math/big"
 	"net"
@@ -22,8 +23,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"hotline-proxy/internal/pathprobe"
 )
 
 var errUnreachable = errors.New("fake network: no route to host")
@@ -286,7 +285,7 @@ type network struct {
 	// send path packets to.
 	paths map[netip.Addr]*path
 	// packets are the path packets the proxy sent.
-	packets []pathprobe.Packet
+	packets []probe.Packet
 	// conns are the connections the proxy opened to vendors.
 	conns []*fakeConn
 	// held stops calls at one step of their way to a vendor; nil when
@@ -648,34 +647,34 @@ var errPingNotAllowed = errors.New("this system does not let the proxy ping")
 
 // Send answers a path packet as the path to its vendor IP would. Every
 // answer comes at once: silence is a packet nothing answers.
-func (n *network) Send(_ context.Context, p pathprobe.Packet) pathprobe.Answer {
+func (n *network) Send(_ context.Context, p probe.Packet) probe.Answer {
 	n.mu.Lock()
 	route, found := n.paths[p.To.Addr()]
 	n.packets = append(n.packets, p)
 	n.mu.Unlock()
 	vendor := p.To.Addr()
-	silence := pathprobe.Answer{Kind: pathprobe.Silence}
+	silence := probe.Answer{Kind: probe.Silence}
 	switch {
 	case !found:
-		return pathprobe.Answer{Kind: pathprobe.NotSent, Err: errors.ErrUnsupported}
-	case p.Transport == pathprobe.Ping && route.pingNotAllowed:
-		return pathprobe.Answer{Kind: pathprobe.NotSent, Err: errPingNotAllowed}
-	case p.Transport == pathprobe.Ping && route.answersPing && route.diesAfter == 0:
-		return pathprobe.Answer{Kind: pathprobe.Connected, From: vendor}
-	case p.Transport == pathprobe.Ping:
+		return probe.Answer{Kind: probe.NotSent, Err: errors.ErrUnsupported}
+	case p.Transport == probe.Ping && route.pingNotAllowed:
+		return probe.Answer{Kind: probe.NotSent, Err: errPingNotAllowed}
+	case p.Transport == probe.Ping && route.answersPing && route.diesAfter == 0:
+		return probe.Answer{Kind: probe.Connected, From: vendor}
+	case p.Transport == probe.Ping:
 		return silence
 	case route.diesAfter > 0 && p.TTL > route.diesAfter:
 		return silence
-	case p.TTL == route.prohibitedBy && (p.Transport == pathprobe.TCP || !route.answersUDP):
-		return pathprobe.Answer{Kind: pathprobe.RouterError, From: route.routers[p.TTL-1], ICMPType: 3, ICMPCode: 13}
+	case p.TTL == route.prohibitedBy && (p.Transport == probe.TCP || !route.answersUDP):
+		return probe.Answer{Kind: probe.RouterError, From: route.routers[p.TTL-1], ICMPType: 3, ICMPCode: 13}
 	case p.TTL == route.unreachableBy:
-		return pathprobe.Answer{Kind: pathprobe.RouterError, From: route.routers[p.TTL-1], ICMPType: 3, ICMPCode: 1}
+		return probe.Answer{Kind: probe.RouterError, From: route.routers[p.TTL-1], ICMPType: 3, ICMPCode: 1}
 	case p.TTL <= len(route.routers) && route.routers[p.TTL-1].IsValid():
-		return pathprobe.Answer{Kind: pathprobe.RouterError, From: route.routers[p.TTL-1], ICMPType: 11}
+		return probe.Answer{Kind: probe.RouterError, From: route.routers[p.TTL-1], ICMPType: 11}
 	case p.TTL <= len(route.routers):
 		return silence
-	case p.Transport == pathprobe.UDP && route.answersUDP:
-		return pathprobe.Answer{Kind: pathprobe.RouterError, From: vendor, ICMPType: 3, ICMPCode: 3}
+	case p.Transport == probe.UDP && route.answersUDP:
+		return probe.Answer{Kind: probe.RouterError, From: vendor, ICMPType: 3, ICMPCode: 3}
 	}
 	return silence
 }

@@ -26,7 +26,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/overlay"
-	"hotline-proxy/internal/pathprobe"
+	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/verify"
 )
 
@@ -180,7 +180,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		ConfigPath:    *configPath,
 		Resolver:      net.DefaultResolver,
 		Dialer:        &net.Dialer{},
-		Packets:       pathprobe.Sender{},
+		Packets:       probe.Sender{},
 		RootCAs:       roots,
 		Clock:         proxy.SystemClock{},
 		Logger:        logger,

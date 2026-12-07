@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/pathprobe"
 	"hotline-proxy/internal/tracectx"
 )
 
@@ -41,15 +40,15 @@ const udpFirstPort = 33434
 const pingTTL = 64
 
 // PacketSender sends the packets of a path probe and says what came back.
-// pathprobe.Sender is the real one.
+// Sender is the real one.
 type PacketSender interface {
-	Send(ctx context.Context, p pathprobe.Packet) pathprobe.Answer
+	Send(ctx context.Context, p Packet) Answer
 }
 
 // hop is one packet of the path trace and what came back to it.
 type hop struct {
-	packet     pathprobe.Packet
-	answer     pathprobe.Answer
+	packet     Packet
+	answer     Answer
 	start, end time.Time
 	// timeout is how long it waited for an answer.
 	timeout time.Duration
@@ -65,14 +64,14 @@ func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 	// not a port reads as 0, or as 65535 when it is too big, as before.
 	vendorPort, _ := strconv.ParseUint(port, 10, 16)
 	path.start = p.clock.Now()
-	tcp := p.trace(ctx, pathprobe.TCP, ip, uint16(vendorPort), settings)
-	if tcp[0].answer.Kind == pathprobe.NotSent {
+	tcp := p.trace(ctx, TCP, ip, uint16(vendorPort), settings)
+	if tcp[0].answer.Kind == NotSent {
 		path.evidence = []string{"not checked: this machine cannot send path packets: " + tcp[0].answer.Err.Error()}
 		host.evidence = path.evidence
 		path.start = time.Time{}
 		return verdict
 	}
-	udp := p.trace(ctx, pathprobe.UDP, ip, udpFirstPort, settings)
+	udp := p.trace(ctx, UDP, ip, udpFirstPort, settings)
 	path.end = p.clock.Now()
 	path.hops = slices.Concat(tcp, udp)
 	path.evidence = hopLines(path.hops)
@@ -81,8 +80,8 @@ func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 	reached := slices.ContainsFunc(udp, func(h hop) bool { return h.answer.From == ip })
 	host.evidence = []string{"udp: " + answeredBy(reached, ip)}
 	if !reached {
-		ping := p.send(ctx, pathprobe.Packet{Transport: pathprobe.Ping, To: netip.AddrPortFrom(ip, 0), TTL: pingTTL}, settings.Timeout)
-		reached = ping.answer.Kind == pathprobe.Connected
+		ping := p.send(ctx, Packet{Transport: Ping, To: netip.AddrPortFrom(ip, 0), TTL: pingTTL}, settings.Timeout)
+		reached = ping.answer.Kind == Connected
 		host.evidence = append(host.evidence, hopLine(ping))
 	}
 	host.end = p.clock.Now()
@@ -99,7 +98,7 @@ func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 	firewall, prohibited := firstWith(path.hops, prohibitedAnswer)
 	// Before the vendor answered, a "destination unreachable" came from a
 	// router on the way.
-	unreachable, unreachableFound := firstWith(path.hops, func(a pathprobe.Answer) bool { return a.ICMPType == pathprobe.ICMPUnreachable })
+	unreachable, unreachableFound := firstWith(path.hops, func(a Answer) bool { return a.ICMPType == ICMPUnreachable })
 	switch {
 	case prohibited:
 		f.where = firewall.answer.From.String()
@@ -123,28 +122,28 @@ func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 // trace sends packets to ip with a growing TTL, until the vendor's machine
 // or a router turning the packets away answers, the packets cannot be
 // sent, maxHops routers have been asked, or three in a row stay silent.
-func (p *Probes) trace(ctx context.Context, transport pathprobe.Transport, ip netip.Addr, port uint16, settings config.Probe) []hop {
+func (p *Probes) trace(ctx context.Context, transport Transport, ip netip.Addr, port uint16, settings config.Probe) []hop {
 	var hops []hop
 	silent := 0
 	last := settings.MaxHops
-	if transport == pathprobe.UDP {
+	if transport == UDP {
 		// Each UDP packet goes to the next port, so the trace ends at the
 		// last port rather than wrapping round to port 0.
 		last = min(last, math.MaxUint16-int(port)+1)
 	}
 	for ttl := 1; ttl <= last && silent < silentHopsToStop; ttl++ {
 		to := int(port)
-		if transport == pathprobe.UDP {
+		if transport == UDP {
 			to += ttl - 1
 		}
 		toPort, _ := fits.Uint16(to) // always fits: port does, and the loop ends at the last port
-		h := p.send(ctx, pathprobe.Packet{Transport: transport, To: netip.AddrPortFrom(ip, toPort), TTL: ttl}, settings.Timeout)
+		h := p.send(ctx, Packet{Transport: transport, To: netip.AddrPortFrom(ip, toPort), TTL: ttl}, settings.Timeout)
 		hops = append(hops, h)
 		a := h.answer
-		if a.From == ip || a.Kind != pathprobe.Silence && a.ICMPType != pathprobe.ICMPTimeExceeded {
+		if a.From == ip || a.Kind != Silence && a.ICMPType != ICMPTimeExceeded {
 			break
 		}
-		if a.Kind == pathprobe.Silence {
+		if a.Kind == Silence {
 			silent++
 		} else {
 			silent = 0
@@ -154,7 +153,7 @@ func (p *Probes) trace(ctx context.Context, transport pathprobe.Transport, ip ne
 }
 
 // send sends one packet, waiting at most timeout by the proxy's clock.
-func (p *Probes) send(ctx context.Context, packet pathprobe.Packet, timeout time.Duration) hop {
+func (p *Probes) send(ctx context.Context, packet Packet, timeout time.Duration) hop {
 	ctx, _, done := p.stepContext(ctx, timeout)
 	defer done()
 	start := p.clock.Now()
@@ -165,12 +164,12 @@ func (p *Probes) send(ctx context.Context, packet pathprobe.Packet, timeout time
 // prohibitedAnswer is a firewall saying no and naming itself: ICMP
 // "destination unreachable", administratively prohibited (codes 9, 10 and
 // 13).
-func prohibitedAnswer(a pathprobe.Answer) bool {
-	return a.ICMPType == pathprobe.ICMPUnreachable && (a.ICMPCode == 9 || a.ICMPCode == 10 || a.ICMPCode == 13)
+func prohibitedAnswer(a Answer) bool {
+	return a.ICMPType == ICMPUnreachable && (a.ICMPCode == 9 || a.ICMPCode == 10 || a.ICMPCode == 13)
 }
 
 // firstWith is the first hop whose answer matches.
-func firstWith(hops []hop, match func(pathprobe.Answer) bool) (hop, bool) {
+func firstWith(hops []hop, match func(Answer) bool) (hop, bool) {
 	i := slices.IndexFunc(hops, func(h hop) bool { return match(h.answer) })
 	if i < 0 {
 		return hop{}, false
@@ -212,11 +211,11 @@ func answeredBy(answered bool, ip netip.Addr) string {
 }
 
 // hopWord is what came back to a packet, in one word.
-func hopWord(a pathprobe.Answer) string {
+func hopWord(a Answer) string {
 	switch {
-	case a.Kind != pathprobe.RouterError:
+	case a.Kind != RouterError:
 		return string(a.Kind)
-	case a.ICMPType == pathprobe.ICMPTimeExceeded:
+	case a.ICMPType == ICMPTimeExceeded:
 		return "time_exceeded"
 	case prohibitedAnswer(a):
 		return "prohibited"
@@ -239,14 +238,14 @@ func hopLines(hops []hop) []string {
 // exceeded from 198.51.100.2".
 func hopLine(h hop) string {
 	line := string(h.packet.Transport)
-	if h.packet.Transport != pathprobe.Ping {
+	if h.packet.Transport != Ping {
 		line += " ttl " + strconv.Itoa(h.packet.TTL)
 	}
 	line += ": "
 	switch h.answer.Kind {
-	case pathprobe.Silence:
+	case Silence:
 		return line + "no answer within " + h.timeout.String()
-	case pathprobe.NotSent:
+	case NotSent:
 		return line + "not sent: " + h.answer.Err.Error()
 	}
 	return line + strings.ReplaceAll(hopWord(h.answer), "_", " ") + " from " + h.answer.From.String()
@@ -262,7 +261,7 @@ func (h hop) span(parent trace.SpanID) evidence.Span {
 	if h.answer.From.IsValid() {
 		attrs = append(attrs, attribute.String("hotline.probe.hop.from", h.answer.From.String()))
 	}
-	if h.answer.Kind == pathprobe.RouterError {
+	if h.answer.Kind == RouterError {
 		attrs = append(attrs,
 			attribute.Int("hotline.probe.hop.icmp_type", int(h.answer.ICMPType)),
 			attribute.Int("hotline.probe.hop.icmp_code", int(h.answer.ICMPCode)))

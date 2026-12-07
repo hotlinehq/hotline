@@ -1,6 +1,6 @@
 //go:build linux
 
-package pathprobe
+package probe
 
 import (
 	"cmp"
