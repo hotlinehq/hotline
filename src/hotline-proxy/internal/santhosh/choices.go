@@ -169,9 +169,10 @@ type choiceCheck struct {
 	// of a file or of text too large to keep: a choice that fails only
 	// there is met, as the check of the form counts it, unless unread.
 	standIns []string
-	// unread says a form held text too large to keep: its empty stand-in
-	// may match a choice the real text would not, so no choice is met, and
-	// only a mark reached with no choice counts.
+	// unread says a form held text too large to keep, or a part that could
+	// not be read: its empty stand-in may match a choice the real value
+	// would not, so no choice is met, and only a mark reached with no
+	// choice counts.
 	unread bool
 	held   map[choiceKey]bool
 }

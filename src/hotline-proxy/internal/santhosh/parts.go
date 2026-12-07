@@ -33,7 +33,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 			value = ""
 			unchecked = append(unchecked, p.Name)
 		}
-		unread = unread || p.Unchecked == spec.UncheckedTooLarge
+		unread = unread || p.Unchecked == spec.UncheckedTooLarge || problem != ""
 		if p.JSON != nil && problem == "" {
 			asJSON[p.Name] = true
 		}
