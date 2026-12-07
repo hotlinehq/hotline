@@ -134,6 +134,7 @@ The proxy is a small core with the outside world kept behind interfaces (often c
 - One package per idea, named after what it provides, short and lower case: e.g. `ingress`, `forward`, `tap`, `check`, `redact`, `fingerprint`, `record`, `export`, `config`, `admin`. Never `util`, `common` or `helpers`.
 - Packages depend in one direction: the forwarding path knows nothing about exporters; it hands a finished record to a small interface.
 - Keep interfaces small (one or two methods) and declare them where they are *used*, not where they are implemented. Return concrete types.
+- **A package knows another only through what it needs** (Peter, 2026-12-07). When a package that does work (the notary, a checker) needs another that does work or holds state (the exporters, the vault), it declares an interface of just the methods it calls, and the other implements it without knowing it is there: `notary.Exporter`, which `export.Exporters` implements, and `notary.Keys` and `notary.Signer`, which the vault's keys implement. The proxy wires the two together. Plain values and pure rules shared by both sides (`internal/evidence`, `internal/ledger`, `internal/signature`) are imported directly: they hold no state to hide. Split a package that mixes state with pure rules, as the vault was split from `internal/signature`, so a reader of the rules never touches the state.
 - No package-level variables except sentinel errors, and no `init()` (the linter enforces this). Everything is passed in through constructors.
 
 ## 5. Errors

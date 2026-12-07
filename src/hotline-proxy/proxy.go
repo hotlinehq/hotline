@@ -186,7 +186,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.caught}
 	h.forward.Buffers = &h.buffers
 	h.cfg.Store(cfg)
-	h.notary = notary.New(o.Clock, exporters, cfg, o.Version, h.cfg.Load, o.Logger)
+	h.notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.cfg.Load, o.Clock.Now()), cfg, o.Version, h.cfg.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
 	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, h.catcher)

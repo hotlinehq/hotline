@@ -23,6 +23,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/vault"
 )
 
 var _ = Describe("A notary whose vault cannot make a key", func() {
@@ -67,6 +68,7 @@ var _ = Describe("A batch certificate that cannot be read back", func() {
 // exporter, a clock the test moves, and what the notary logged.
 type notarySUT struct {
 	notary    *Notary
+	keys      *vaultKeys
 	exporters *export.Exporters
 	clock     *testClock
 	dir       string
@@ -104,7 +106,8 @@ func (s *notarySUT) start(keyType string, otlp []config.Exporter) {
 	cfg := &config.Config{Ledger: config.Ledger{Every: 10 * time.Second, Signing: config.Signing{HourlyKeyType: keyType}}}
 	s.clock = &testClock{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	s.exporters = exporters
-	s.notary = New(s.clock, exporters, cfg, "test", func() *config.Config { return cfg }, logger)
+	s.keys = &vaultKeys{vault: vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Type: keyType}}
+	s.notary = New(s.clock, exporters, s.keys, cfg, "test", func() *config.Config { return cfg }, logger)
 	s.chain, s.stopped = &chain{name: "checkout"}, false
 	DeferCleanup(s.Stop)
 }
@@ -123,8 +126,7 @@ func (s *notarySUT) CloseBatches(n int) {
 // of the notary's key under an authority that is not a certificate, and
 // says whether it gave one.
 func (s *notarySUT) ReadBatchCertificateOfAnAuthorityThatCannotBeRead() bool {
-	signer := s.notary.vault.Signer(hourlyKeys(config.Signing{}), s.clock.Now())
-	signer.Authorities = []string{"not a certificate"}
+	signer := authoritiesOf{Signer: s.keys.SignerAt(s.clock.Now()), authorities: []string{"not a certificate"}}
 	return s.notary.readBatchCertificate(signer) != nil
 }
 
@@ -217,3 +219,20 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.b.Write(p)
 }
+
+// vaultKeys are a vault's keys, made under one setup, as the proxy hands
+// them to the notary.
+type vaultKeys struct {
+	vault *vault.Vault
+	setup vault.HourlyKeys
+}
+
+func (k *vaultKeys) SignerAt(now time.Time) Signer { return k.vault.Signer(k.setup, now) }
+
+// authoritiesOf is a signer whose authorities are others.
+type authoritiesOf struct {
+	Signer
+	authorities []string
+}
+
+func (a authoritiesOf) Authorities() []string { return a.authorities }

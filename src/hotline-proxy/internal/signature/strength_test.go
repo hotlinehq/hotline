@@ -1,4 +1,4 @@
-package vault_test
+package signature_test
 
 import (
 	"crypto"
@@ -9,11 +9,10 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"hotline-proxy/internal/signature"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-
-	"hotline-proxy/internal/vault"
 )
 
 var _ = Describe("A key's strength", func() {
@@ -22,7 +21,7 @@ var _ = Describe("A key's strength", func() {
 	DescribeTable("names the key and says whether it is weak or post-quantum",
 		func(kind, name string, weak, postQuantum bool) {
 			sut.forKey(kind)
-			Expect(sut.Strength()).To(Equal(vault.Strength{Name: name, Weak: weak, PostQuantum: postQuantum}))
+			Expect(sut.Strength()).To(Equal(signature.Strength{Name: name, Weak: weak, PostQuantum: postQuantum}))
 		},
 		Entry("Ed25519 is weak", "ed25519", "Ed25519", true, false),
 		Entry("ECDSA P-256 is weak", "p256", "ECDSA P-256", true, false),
@@ -67,8 +66,8 @@ func (s *strengthSUT) forChain(kinds []string) {
 	}
 }
 
-// ChainPostQuantum is what the vault says of the chain.
-func (s *strengthSUT) ChainPostQuantum() bool { return vault.ChainPostQuantum(s.chain) }
+// ChainPostQuantum is what the signature rules say of the chain.
+func (s *strengthSUT) ChainPostQuantum() bool { return signature.ChainPostQuantum(s.chain) }
 
 // forKey is a new public key of kind.
 func (s *strengthSUT) forKey(kind string) {
@@ -89,8 +88,8 @@ func (s *strengthSUT) forKey(kind string) {
 	}
 }
 
-// forUnknownKey is a value that is no public key vault knows.
+// forUnknownKey is a value that is no public key the rules know.
 func (s *strengthSUT) forUnknownKey() { s.public = "not a key" }
 
-// Strength is what the vault says the key is worth.
-func (s *strengthSUT) Strength() vault.Strength { return vault.StrengthOf(s.public) }
+// Strength is what the rules say the key is worth.
+func (s *strengthSUT) Strength() signature.Strength { return signature.StrengthOf(s.public) }

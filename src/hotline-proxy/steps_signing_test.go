@@ -13,13 +13,12 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
+	"hotline-proxy/internal/signature"
 	"math/big"
 	"strings"
 	"time"
 
 	"github.com/cucumber/godog"
-
-	"hotline-proxy/internal/vault"
 )
 
 // signingAuthority is a test certificate authority that signs the proxy's
@@ -89,7 +88,7 @@ func testCert(name string, key crypto.Signer, from, to time.Time, authority bool
 		template.KeyUsage = x509.KeyUsageCertSign
 	} else {
 		// A batch key's certificate, as the proxy marks it.
-		template.Policies = []x509.OID{vault.BatchSigningPolicy()}
+		template.Policies = []x509.OID{signature.BatchSigningPolicy()}
 	}
 	if parent == nil {
 		parent, parentKey = template, key

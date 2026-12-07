@@ -25,6 +25,7 @@ import (
 
 	"hotline-proxy/internal/overlay"
 	"hotline-proxy/internal/santhosh"
+	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 	"hotline-proxy/internal/vault"
@@ -706,7 +707,7 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 	// Ed25519 still signs, but the NSA advisory of 2026-12-02 put 256-bit
 	// elliptic curves in doubt, and a broken key lets anyone forge old
 	// batches, since every folder holds its certificate (Peter, 2026-12-04).
-	if out.HourlyKeyType == vault.Ed25519 {
+	if out.HourlyKeyType == signature.Ed25519 {
 		l.warnings = append(l.warnings, "ledger.signing: hourlyKeyType ed25519 may be forged later, as 256-bit elliptic curves are in doubt; "+vault.DefaultHourlyKeyType+", the default, is not")
 	}
 	if written.Cert == "" {
@@ -749,9 +750,9 @@ func (l *loader) warnWeakKey(label, name string, t *TLS) {
 	for _, der := range t.Certificate.Certificate {
 		// A certificate that cannot be read is another check's problem.
 		c, err := x509.ParseCertificate(der)
-		if err == nil && vault.StrengthOf(c.PublicKey).Weak {
+		if err == nil && signature.StrengthOf(c.PublicKey).Weak {
 			l.warnings = append(l.warnings, fmt.Sprintf("%s: cert %s holds the %s key of %s, which could be forged later, as 256-bit elliptic curves are in doubt and RSA below 3072 bits is short; prefer ML-DSA, or P-384 or RSA 3072 until ML-DSA is offered",
-				label, name, vault.StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
+				label, name, signature.StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
 			return
 		}
 	}

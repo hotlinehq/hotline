@@ -7,14 +7,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"hotline-proxy/internal/signature"
 	"math/big"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"github.com/cucumber/godog"
-
-	"hotline-proxy/internal/vault"
 )
 
 // verifyPolicySteps are the steps about the policy that marks a
@@ -37,7 +36,7 @@ func verifyPolicySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			if err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(certificate.Policies, vault.BatchSigningPolicy().Equal) {
+			if !slices.ContainsFunc(certificate.Policies, signature.BatchSigningPolicy().Equal) {
 				return failf("the certificate's policies are %v", certificate.Policies)
 			}
 		}

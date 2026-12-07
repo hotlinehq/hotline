@@ -26,7 +26,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	"hotline-proxy/internal/vault"
+	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/verify"
 )
 
@@ -1349,7 +1349,7 @@ func testCertificate(name string, from, to time.Time, self bool) (string, ed2551
 	// certificate of their own.
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, NotBefore: from, NotAfter: to,
-		Policies: []x509.OID{vault.BatchSigningPolicy()},
+		Policies: []x509.OID{signature.BatchSigningPolicy()},
 	}
 	der, _ := x509.CreateCertificate(rand.Reader, template, template, public, signer)
 	return base64.StdEncoding.EncodeToString(der), private

@@ -29,7 +29,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/vault"
+	"hotline-proxy/internal/signature"
 )
 
 // tunnel is what a CONNECT named: the vendor host and port, and the
@@ -343,7 +343,7 @@ func (i *interceptor) use(authority *tls.Certificate) {
 			chain = append(chain, c)
 		}
 	}
-	if len(chain) == len(authority.Certificate) && vault.ChainPostQuantum(chain) {
+	if len(chain) == len(authority.Certificate) && signature.ChainPostQuantum(chain) {
 		i.keys[leafMLDSA87] = newLeafKey(leafMLDSA87)
 	}
 }

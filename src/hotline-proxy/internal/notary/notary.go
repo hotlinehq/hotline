@@ -1,7 +1,7 @@
 // Package notary vouches for the proxy's records (Peter, 2026-12-07): it
 // gives each record its place in its integration's chain of batches,
 // closes each batch into a tree of record hashes linked to the batch
-// before, and signs it with the vault's hourly key, so anyone can later
+// before, and signs it with an hourly key, so anyone can later
 // check that no record was changed, added or removed
 // (docs/proxy-ledger.md). The rules it follows, the hashes, the tree and
 // the batch format, are in internal/ledger, which verify shares; the
@@ -29,7 +29,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/vault"
+	"hotline-proxy/internal/signature"
 )
 
 // ProbeChain is the ledger chain of the probes' records. They belong to no
@@ -89,9 +89,31 @@ type Exporter interface {
 	BatchCertificate(at time.Time, attrs []attribute.KeyValue) bool
 }
 
-// keyLife is how long the proxy signs with one key before it makes the next
-// (Peter, 2026-11-16).
-const keyLife = time.Hour
+// Keys gives the key each batch is signed with (Peter, 2026-12-07). The
+// notary defines what it needs, and the proxy hands it the vault's hourly
+// keys, so the notary knows the vault only through these two interfaces.
+// It is asked under the notary's lock, once per batch.
+type Keys interface {
+	// SignerAt is the key to sign with at now: the one in use, or a new
+	// one when the one in use is too old or the settings changed.
+	SignerAt(now time.Time) Signer
+}
+
+// Signer signs a batch with one key, and gives the certificates to keep
+// beside the signature.
+type Signer interface {
+	// Algorithm is the name of the signature algorithm, such as ml-dsa-87.
+	Algorithm() string
+	// Certificate is the key's certificate as base64 of its DER bytes;
+	// empty for a key that cannot sign.
+	Certificate() string
+	// Authorities are the certificates above the key's, the one that
+	// signed it first, each as Certificate is.
+	Authorities() []string
+	// Sign signs every digest in one go. With an error, the signatures are
+	// not to be used.
+	Sign(digests [][]byte) ([][]byte, error)
+}
 
 // Notary is the proxy's evidence ledger (docs/proxy-ledger.md). Every record
 // carries its hash and its place in a batch. Each integration has its own
@@ -113,16 +135,16 @@ type Notary struct {
 	hashes ledger.Hasher
 
 	mu sync.Mutex
-	// vault makes the key each batch is signed with, a new one every hour,
-	// and certificate is the newest key's, to tell when a key is new.
-	vault       *vault.Vault
+	// keys gives the key each batch is signed with, and certificate is
+	// the newest key's, to tell when a key is new.
+	keys        Keys
 	certificate string
 	// batchCertificate is that certificate with the authorities above it,
 	// kept in a record of its own that every batch record points to by its
 	// fingerprint (Peter, 2026-12-04, Q1), and batchCertificateSent says
 	// every exporter took that record. Until then each batch sends it again,
 	// at batchCertificateAt, so each copy is the same line. It is nil while
-	// the vault could not make a key, whose batches are let go.
+	// the key could not be made, whose batches are let go.
 	batchCertificate     *CertificateChain
 	batchCertificateSent bool
 	batchCertificateAt   time.Time
@@ -203,13 +225,13 @@ func VendorCertificate(state tls.ConnectionState) *CertificateChain {
 }
 
 // batchCertificateOf is the certificate of signer's key, then the
-// authorities above it. An authority from the config that the vault's
-// reader refuses, such as one with a key type it does not check, is an
+// authorities above it. An authority from the config that the signature
+// rules refuse, such as one with a key type it does not check, is an
 // error (from the code review).
-func batchCertificateOf(signer vault.Signer) (*CertificateChain, error) {
-	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities))
-	for _, text := range append([]string{signer.Certificate}, signer.Authorities...) {
-		certificate, err := vault.ParseCertificate(text)
+func batchCertificateOf(signer Signer) (*CertificateChain, error) {
+	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities()))
+	for _, text := range append([]string{signer.Certificate()}, signer.Authorities()...) {
+		certificate, err := signature.ParseCertificate(text)
 		if err != nil {
 			return nil, err
 		}
@@ -236,10 +258,11 @@ func (v *CertificateChain) attrs() []attribute.KeyValue {
 	}
 }
 
-func New(c clock.Clock, exporters Exporter, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
+// New is a notary that signs with keys and hands its records to exporters.
+func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
 	n := &Notary{
 		clock: c, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(c.Now()).UTC().Format(time.RFC3339Nano), version: version, config: current, logger: logger,
-		vault: vault.New(exporters.ServiceName(), keyLife, hourlyKeys(cfg.Ledger.Signing), c.Now()), chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
+		keys: keys, chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
 	}
 	n.timer = c.AfterFunc(n.every, n.tick)
 	return n
@@ -348,7 +371,7 @@ func (n *Notary) add(ctx context.Context, open *openBatch, f Finished, traceHash
 // for at each call, not when the batch closes, so the first call after a
 // new key writes its vendor's certificate again (Peter, 2026-12-02, Q13).
 func (n *Notary) keyInUse() string {
-	return n.vault.Signer(hourlyKeys(n.config().Ledger.Signing), n.clock.Now()).Certificate
+	return n.keys.SignerAt(n.clock.Now()).Certificate()
 }
 
 // forgetCertificatesUnless forgets the certificate records the chain wrote
@@ -444,11 +467,11 @@ func (n *Notary) close(ch *chain, last bool) {
 	root := ledger.Text(ledger.Root(open.leaves))
 	now := wholeMicros(n.clock.Now())
 	signing := n.config().Ledger.Signing
-	signer := n.vault.Signer(hourlyKeys(signing), now)
-	if signer.Certificate != n.certificate {
-		n.certificate = signer.Certificate
+	signer := n.keys.SignerAt(now)
+	if signer.Certificate() != n.certificate {
+		n.certificate = signer.Certificate()
 		n.batchCertificate = nil
-		if signer.Certificate != "" {
+		if signer.Certificate() != "" {
 			n.batchCertificate, n.batchCertificateSent, n.batchCertificateAt = n.readBatchCertificate(signer), false, now
 		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
@@ -490,8 +513,10 @@ func (n *Notary) close(ch *chain, last bool) {
 	batch := evidence.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
 	digest := ledger.SignedDigest(ledger.BatchFormat, n.exporters.BatchRecord(batch))
 	n.signing.Go(func() {
-		signed, err := ledger.Signed(batch.Attrs, digest, signer)
-		batch.Attrs = signed
+		signatures, err := signer.Sign([][]byte{digest[:]})
+		if err == nil {
+			batch.Attrs = ledger.WithSignature(batch.Attrs, signer.Algorithm(), signatures[0])
+		}
 		n.exporters.Batch(batch, err)
 	})
 	ch.previous = root
@@ -502,22 +527,12 @@ func (n *Notary) close(ch *chain, last bool) {
 // authorities above it, or nil with a warning when one cannot be read
 // back: its batches are signed and point to no certificate, so verify
 // refuses them as batch_certificate_not_found.
-func (n *Notary) readBatchCertificate(signer vault.Signer) *CertificateChain {
+func (n *Notary) readBatchCertificate(signer Signer) *CertificateChain {
 	certificate, err := batchCertificateOf(signer)
 	if err != nil {
 		n.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
 	}
 	return certificate
-}
-
-// hourlyKeys is how the vault makes keys under the config's signing
-// settings.
-func hourlyKeys(s config.Signing) vault.HourlyKeys {
-	keys := vault.HourlyKeys{Type: s.HourlyKeyType}
-	if s.Authority != nil {
-		keys.Authority = s.Authority.Certificate
-	}
-	return keys
 }
 
 // validText makes every text of the record and its trace valid UTF-8,

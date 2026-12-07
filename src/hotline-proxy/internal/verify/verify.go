@@ -32,7 +32,7 @@ import (
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/vault"
+	"hotline-proxy/internal/signature"
 )
 
 // The exit codes of verify, in both formats.
@@ -368,9 +368,9 @@ func keysOfRun(batches []*lineBatch) runKeys {
 			continue
 		}
 		checked = true
-		keys.postQuantum = keys.postQuantum && vault.ChainPostQuantum(b.chain)
+		keys.postQuantum = keys.postQuantum && signature.ChainPostQuantum(b.chain)
 		for _, c := range b.chain {
-			if keys.firstWeak == nil && vault.StrengthOf(c.PublicKey).Weak {
+			if keys.firstWeak == nil && signature.StrengthOf(c.PublicKey).Weak {
 				keys.firstWeak = c
 			}
 		}
@@ -541,7 +541,7 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 // cannot be read is left to the batches that point to it, which refuse
 // it.
 func copiedNameDiffers(attrs map[string]any, kept string) (string, bool) {
-	certificate, err := vault.ParseCertificate(kept)
+	certificate, err := signature.ParseCertificate(kept)
 	if err != nil {
 		return "", false
 	}
@@ -942,19 +942,19 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 			Message: fmt.Sprintf("%s points to the certificate %s, which no batch certificate record in the folder keeps", name, safe(b.text("tls.server.hash.sha256")))}, b)
 		return false
 	}
-	signed, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), chain)
+	signed, err := checkSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), chain)
 	certificate := signed.Certificate
 	service, _ := b.read.Resource["service.name"].(string)
 	switch {
-	case errors.Is(err, vault.ErrNotACertificate):
+	case errors.Is(err, signature.ErrNotACertificate):
 		v.problem(finding{Code: "batch_certificate_invalid", Message: "the certificate of " + name + " cannot be read"}, b)
-	case len(signed.Authorities) == 0 && !vault.SelfSigned(certificate):
+	case len(signed.Authorities) == 0 && !signature.SelfSigned(certificate):
 		v.problem(finding{Code: "batch_certificate_invalid", Message: "the certificate of " + name + " is not signed by its own key, and the batch record names no authority that signed it"}, b)
 	case err != nil:
 		v.problem(finding{Code: "batch_signature_invalid", Message: "the signature of " + name + " does not check out with its key"}, b)
 	case certificate.IsCA:
 		v.problem(finding{Code: "batch_certificate_invalid", Message: "the certificate of " + name + " is a certificate authority, which a batch's own certificate never is"}, b)
-	case !slices.ContainsFunc(certificate.Policies, vault.BatchSigningPolicy().Equal):
+	case !slices.ContainsFunc(certificate.Policies, signature.BatchSigningPolicy().Equal):
 		v.problem(finding{Code: "batch_certificate_policy", Message: "the certificate of " + name + " does not hold the policy that marks Hotline's hourly batch keys, so it was made for something else"}, b)
 	case service == "" || certificate.Subject.CommonName == "":
 		// The proxy always names its service, so a batch that names none is
@@ -986,7 +986,7 @@ func (v *verifier) checkCertificate(b *lineBatch, name string) bool {
 // root. Go's link check also refuses an authority whose certificate says
 // it is not one; an old version 1 certificate, which cannot say, passes
 // it as Go lets it pass.
-func (v *verifier) checkAuthorities(b *lineBatch, name string, signed ledger.SignedBy) {
+func (v *verifier) checkAuthorities(b *lineBatch, name string, signed signedBy) {
 	chain := append([]*x509.Certificate{signed.Certificate}, signed.Authorities...)
 	intermediates := x509.NewCertPool()
 	for i, authority := range signed.Authorities {
@@ -1056,7 +1056,7 @@ func sameButSignature(a, b map[string]any) bool {
 // signatureChecks says whether a batch record's signature checks out with
 // the key of the certificate it points to.
 func (v *verifier) signatureChecks(b *lineBatch) bool {
-	_, err := ledger.CheckSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), v.batchCertificates[b.text("tls.server.hash.sha256")])
+	_, err := checkSignature(ledger.BatchFormat, recordOf(b.read, attributes(b.attrs)), v.batchCertificates[b.text("tls.server.hash.sha256")])
 	return err == nil
 }
 
@@ -1145,7 +1145,7 @@ func (v *verifier) checkChains() {
 			run.Notes = append(run.Notes, "batch_key_weak")
 			v.notes = append(v.notes, v.about(finding{Code: "batch_key_weak",
 				Message: fmt.Sprintf("the run's batches are signed under the %s key of %s, which could be forged later: 256-bit elliptic curves are in doubt since 2026-12-02, and RSA below 3072 bits is short",
-					vault.StrengthOf(weak.PublicKey).Name, safe(weak.Subject.CommonName))}, last))
+					signature.StrengthOf(weak.PublicKey).Name, safe(weak.Subject.CommonName))}, last))
 		}
 		// A self-signed key is vouched for by nothing outside the folder.
 		if run.BatchSigning == selfSigned || run.BatchSigning == bothSignings {
@@ -1490,4 +1490,47 @@ func thousands(n int64) string {
 		text = text[:i] + "," + text[i:]
 	}
 	return text
+}
+
+// errSignatureInvalid is a batch record whose signature does not check
+// out with its certificate's key.
+var errSignatureInvalid = errors.New("verify: the signature does not check out with the certificate's key")
+
+// signedBy is what signed a batch record: its certificate, and the
+// authorities above it, the one that signed it first.
+type signedBy struct {
+	Certificate *x509.Certificate
+	Authorities []*x509.Certificate
+}
+
+// checkSignature checks a batch record of format against chain, the
+// certificates its batch certificate record keeps, each as base64 of its
+// DER bytes: the batch certificate first, then the authorities above it.
+// It reads them as signature.ParseCertificate reads them, and checks the
+// signature with the first one's key. It gives what signed it, and an
+// error that says which check failed: signature.ErrNotACertificate or
+// errSignatureInvalid. Whether the authorities link up and are trusted is
+// its caller's business.
+func checkSignature(format string, r ledger.Record, chain []string) (signedBy, error) {
+	if len(chain) == 0 {
+		return signedBy{}, signature.ErrNotACertificate
+	}
+	var out signedBy
+	var err error
+	if out.Certificate, err = signature.ParseCertificate(chain[0]); err != nil {
+		return signedBy{}, err
+	}
+	for _, text := range chain[1:] {
+		authority, err := signature.ParseCertificate(text)
+		if err != nil {
+			return signedBy{}, err
+		}
+		out.Authorities = append(out.Authorities, authority)
+	}
+	algorithm, sig, found := ledger.SignatureOf(r)
+	digest := ledger.SignedDigest(format, r)
+	if !found || !signature.Verify(out.Certificate, algorithm, digest[:], sig) {
+		return out, errSignatureInvalid
+	}
+	return out, nil
 }
