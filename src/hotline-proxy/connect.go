@@ -212,7 +212,7 @@ func (f flushWriter) Write(p []byte) (int, error) {
 // the CONNECT said, so the record tells which app is missing the certificate authority.
 func (h *handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Config, t *tunnel, a *appConn, err error) {
 	h.logger.Debug("app TLS setup inside a tunnel failed", "host", t.host, "reason", err.Error())
-	h.own.tlsFailed(err, attribute.String("hotline.ingress", "connect"))
+	h.own.TLSFailed(tlsFailure(err), attribute.String("hotline.ingress", "connect"))
 	// No HTTP call was sent inside the tunnel, so the record has no body
 	// hashes.
 	h.recordShort(short{

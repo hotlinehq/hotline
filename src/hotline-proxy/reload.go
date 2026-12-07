@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/telemetry"
 )
 
 // reloader loads the config again when asked to, and switches the proxy
@@ -20,7 +21,7 @@ type reloader struct {
 	clock     Clock
 	lookupEnv func(string) (string, bool)
 	logger    *slog.Logger
-	own       *own
+	own       *telemetry.Own
 	// started is the config the proxy started with: settings that need a
 	// restart are still as it says.
 	started *config.Config
@@ -79,7 +80,7 @@ func (p *Proxy) load() {
 		for _, problem := range strings.Split(err.Error(), "\n") {
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", problem)
 		}
-		r.own.reloaded(false, false)
+		r.own.Reloaded(false, false)
 		return
 	}
 	for _, setting := range needRestart(old, cfg) {
@@ -97,7 +98,7 @@ func (p *Proxy) load() {
 	p.handler.cfg.Store(cfg)
 	p.handler.notary.Reloaded(cfg)
 	p.handler.checks.Resize(cfg.CheckQueueMemory)
-	r.own.reloaded(true, len(needRestart(r.started, cfg)) > 0)
+	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 }
 

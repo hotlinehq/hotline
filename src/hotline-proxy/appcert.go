@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/telemetry"
 )
 
 // certHolder is a certificate the proxy shows: its own, from listen.tls,
@@ -87,7 +88,7 @@ type tlsOnlyListener struct {
 	config *tls.Config
 	clock  Clock
 	logger *slog.Logger
-	own    *own
+	own    *telemetry.Own
 }
 
 func (l tlsOnlyListener) Accept() (net.Conn, error) {
@@ -134,4 +135,26 @@ func (c *tlsOnlyConn) refusePlain(first []byte) {
 		"Content-Type: text/plain; charset=utf-8\r\n"+
 		"Connection: close\r\n"+
 		"Content-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body)
+}
+
+// tlsFailure says why an app's TLS setup failed: plain HTTP on the TLS
+// port, only TLS versions the proxy does not take, or the app not trusting
+// the certificate it was shown.
+func tlsFailure(err error) string {
+	switch {
+	case errors.Is(err, errPlainHTTP):
+		return "plain_http"
+	case strings.Contains(err.Error(), "unsupported versions"):
+		return "tls_version"
+	}
+	return untrustedOr(err)
+}
+
+// untrustedOr is tls_untrusted_by_app when the app refused the certificate
+// it was shown, else tls_handshake_failed.
+func untrustedOr(err error) string {
+	if text := err.Error(); strings.Contains(text, "remote error: tls: ") && strings.Contains(text, "certificate") {
+		return "tls_untrusted_by_app"
+	}
+	return "tls_handshake_failed"
 }

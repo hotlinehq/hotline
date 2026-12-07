@@ -1,17 +1,24 @@
-package proxy
+package dial
 
 // Fuzz tests on inner functions whose answer has a rule, at the unit level
 // (Peter, 2026-12-02). Plain go test runs their seeds and any input saved
-// in testdata/fuzz; the nightly workflow fuzz.yml makes up new ones. The
-// package's TestMain, which keeps a fuzz worker's output, is in
-// fuzz_test.go.
+// in testdata/fuzz; the nightly workflow fuzz.yml makes up new ones.
 
 import (
 	"net/netip"
+	"os"
 	"testing"
 
+	"hotline-proxy/internal/fuzzlog"
 	"hotline-proxy/internal/tricky"
 )
+
+// TestMain keeps each fuzz worker's output in a file, so a crash says why
+// (internal/fuzzlog). It does nothing outside a fuzz worker.
+func TestMain(m *testing.M) {
+	fuzzlog.Capture()
+	os.Exit(m.Run())
+}
 
 // reservedRanges are the address ranges the guard refuses, written out
 // here from the standards, apart from the code that checks them: IPv4
@@ -56,15 +63,15 @@ func FuzzAddressGuard(f *testing.F) {
 		if v4, form := carriedIPv4(ip); form {
 			want = reserved(v4)
 		}
-		if internal(ip) != want {
-			t.Fatalf("the guard says %v is internal: %v, the reserved ranges say %v", ip, internal(ip), want)
+		if Internal(ip) != want {
+			t.Fatalf("the guard says %v is internal: %v, the reserved ranges say %v", ip, Internal(ip), want)
 		}
 		if !ip.Is4() {
 			return
 		}
 		for _, form := range tricky.IPv6Forms(ip) {
-			if internal(form.Addr()) != want {
-				t.Fatalf("the guard says %v is internal: %v, but its IPv6 form %v: %v", ip, want, form.Addr(), internal(form.Addr()))
+			if Internal(form.Addr()) != want {
+				t.Fatalf("the guard says %v is internal: %v, but its IPv6 form %v: %v", ip, want, form.Addr(), Internal(form.Addr()))
 			}
 		}
 	})

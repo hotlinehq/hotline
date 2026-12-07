@@ -1,10 +1,9 @@
-package proxy
+package telemetry
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"sync/atomic"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -13,14 +12,14 @@ import (
 	"hotline-proxy/internal/labels"
 )
 
-// own are the numbers the proxy keeps about itself, for the telemetry
+// Own are the numbers the proxy keeps about itself, for the telemetry
 // exporter: calls in flight, how long calls take, failed TLS setups with
 // apps, config reloads and certificates. No number is split by
 // integration, vendor, host, URL or route, so they stay few however many
 // integrations a proxy serves (Peter, 2026-10-31). Each has a description
 // and a unit Grafana can chart; a 1 or 0 gauge has none, so its Prometheus
 // name gets no _ratio ending (Peter, 2026-11-01).
-type own struct {
+type Own struct {
 	meter    metric.Meter
 	active   metric.Int64UpDownCounter
 	duration metric.Float64Histogram
@@ -35,10 +34,10 @@ type own struct {
 	labels labels.Kept
 }
 
-// newOwn makes the instruments. Their names, units and ranges are fixed
+// New makes the instruments. Their names, units and ranges are fixed
 // and valid, so there is no error to handle.
-func newOwn(meter metric.Meter) *own {
-	o := &own{meter: meter}
+func New(meter metric.Meter) *Own {
+	o := &Own{meter: meter}
 	o.active, _ = meter.Int64UpDownCounter("http.server.active_requests", metric.WithUnit("{request}"),
 		metric.WithDescription("Calls from apps that the proxy has started and not yet finished. "+
 			"A number that keeps growing means calls are stuck, often on a vendor that does not answer."))
@@ -60,12 +59,15 @@ func newOwn(meter metric.Meter) *own {
 	return o
 }
 
-// checkDropped counts a spec check skipped as overloaded.
-func (o *own) checkDropped() { o.dropped.Add(context.Background(), 1) }
+// CheckDropped counts a spec check skipped as overloaded.
+// Caught counts the panics the catcher caught.
+func (o *Own) Caught() metric.Int64Counter { return o.caught }
 
-// observe sends what the proxy is now: whether the last reload failed,
+func (o *Own) CheckDropped() { o.dropped.Add(context.Background(), 1) }
+
+// Observe sends what the proxy is now: whether the last reload failed,
 // whether a change waits for a restart, and when its certificates expire.
-func (o *own) observe(p *Proxy) {
+func (o *Own) Observe(certificates func() map[string]time.Time, checkQueue func() (memory int64, waiting int)) {
 	failed, _ := o.meter.Int64ObservableGauge("hotline.config.reload_failed",
 		metric.WithDescription("1 while the last reload of the config files failed and the proxy still runs "+
 			"the config before it, else 0."))
@@ -85,26 +87,26 @@ func (o *own) observe(p *Proxy) {
 	_, _ = o.meter.RegisterCallback(func(_ context.Context, ob metric.Observer) error {
 		ob.ObserveInt64(failed, o.reloadFailed.Load())
 		ob.ObserveInt64(restart, o.restart.Load())
-		for use, at := range p.certificates() {
+		for use, at := range certificates() {
 			ob.ObserveInt64(notAfter, at.Unix(), metric.WithAttributes(attribute.String("hotline.certificate.use", use)))
 		}
-		held, size := p.handler.checks.Held()
+		held, size := checkQueue()
 		ob.ObserveInt64(memory, held)
 		ob.ObserveInt64(waiting, int64(size))
 		return nil
 	}, failed, restart, notAfter, memory, waiting)
 }
 
-// started counts a call in flight, until the returned func is called.
-func (o *own) started(ingress string) func() {
+// Started counts a call in flight, until the returned func is called.
+func (o *Own) Started(ingress string) func() {
 	labels := metric.WithAttributeSet(o.labels.Set(attribute.String("hotline.ingress", ingress)))
 	o.active.Add(context.Background(), 1, labels)
 	return func() { o.active.Add(context.Background(), -1, labels) }
 }
 
-// measureCall measures a finished call's total time from its record, by ingress,
+// MeasureCall measures a finished call's total time from its record, by ingress,
 // status code and error type.
-func (o *own) measureCall(attrs []attribute.KeyValue) {
+func (o *Own) MeasureCall(attrs []attribute.KeyValue) {
 	// Room for the three on the stack, so the list costs no memory to make.
 	labels := make([]attribute.KeyValue, 0, 3)
 	var total int64
@@ -119,16 +121,16 @@ func (o *own) measureCall(attrs []attribute.KeyValue) {
 	o.duration.Record(context.Background(), float64(total)/1e6, metric.WithAttributeSet(o.labels.Set(labels...)))
 }
 
-// tlsFailed counts an app connection whose TLS setup failed, inside a
+// TLSFailed counts an app connection whose TLS setup failed, inside a
 // tunnel or, with no ingress, on the TLS port.
-func (o *own) tlsFailed(err error, labels ...attribute.KeyValue) {
+func (o *Own) TLSFailed(errorType string, labels ...attribute.KeyValue) {
 	o.appTLS.Add(context.Background(), 1,
-		metric.WithAttributes(append(labels, semconv.ErrorTypeKey.String(tlsFailure(err)))...))
+		metric.WithAttributes(append(labels, semconv.ErrorTypeKey.String(errorType))...))
 }
 
-// reloaded keeps whether the last reload failed, and whether a setting a
+// Reloaded keeps whether the last reload failed, and whether a setting a
 // good one changed waits for a restart.
-func (o *own) reloaded(ok, restart bool) {
+func (o *Own) Reloaded(ok, restart bool) {
 	if !ok {
 		o.reloadFailed.Store(1)
 		return
@@ -138,26 +140,4 @@ func (o *own) reloaded(ok, restart bool) {
 	if restart {
 		o.restart.Store(1)
 	}
-}
-
-// tlsFailure says why an app's TLS setup failed: plain HTTP on the TLS
-// port, only TLS versions the proxy does not take, or the app not trusting
-// the certificate it was shown.
-func tlsFailure(err error) string {
-	switch {
-	case errors.Is(err, errPlainHTTP):
-		return "plain_http"
-	case strings.Contains(err.Error(), "unsupported versions"):
-		return "tls_version"
-	}
-	return untrustedOr(err)
-}
-
-// untrustedOr is tls_untrusted_by_app when the app refused the certificate
-// it was shown, else tls_handshake_failed.
-func untrustedOr(err error) string {
-	if text := err.Error(); strings.Contains(text, "remote error: tls: ") && strings.Contains(text, "certificate") {
-		return "tls_untrusted_by_app"
-	}
-	return "tls_handshake_failed"
 }

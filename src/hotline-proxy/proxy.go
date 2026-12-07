@@ -9,15 +9,16 @@ import (
 	"errors"
 	"expvar"
 	"hotline-proxy/internal/checks"
+	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
+	"hotline-proxy/internal/telemetry"
 	"io"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/pprof"
-	"net/netip"
 	"runtime"
 	"sync/atomic"
 	"time"
@@ -30,9 +31,7 @@ import (
 )
 
 // Resolver looks up the addresses of a vendor host. *net.Resolver is one.
-type Resolver interface {
-	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
-}
+type Resolver = dial.Resolver
 
 // PacketSender sends the packets of a probe's path trace.
 // pathprobe.Sender is the real one.
@@ -42,13 +41,11 @@ type PacketSender = probe.PacketSender
 // dialer calls use (Peter, 2026-12-07).
 type probeNetwork struct {
 	Resolver
-	Dialer
+	Connector
 }
 
-// Dialer opens connections to vendors. *net.Dialer is one.
-type Dialer interface {
-	DialContext(ctx context.Context, network, address string) (net.Conn, error)
-}
+// Connector opens connections to vendors. *net.Dialer is one.
+type Connector = dial.Connector
 
 // Clock tells the time and waits. SystemClock is the real one.
 type Clock = clock.Clock
@@ -70,7 +67,7 @@ type Options struct {
 	// ConfigPath is the hotline-proxy.yaml file.
 	ConfigPath string
 	Resolver   Resolver
-	Dialer     Dialer
+	Dialer     Connector
 	// Packets sends the packets of a probe's path trace.
 	Packets PacketSender
 	// RootCAs are the trusted certificate authorities, for vendors and for
@@ -178,14 +175,14 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	service := export.Service{Version: o.Version, InstanceID: o.InstanceID}
 	timing := export.Timing{Timeout: o.ExportTimeout}
-	telemetry := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
+	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
 	exporters, err := export.New(export.Setup{
 		OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: o.Console.export(o.LookupEnv),
-		Roots: o.RootCAs, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: telemetry.Meter(),
+		Roots: o.RootCAs, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(),
 	})
 	if err != nil {
 		closeAll(append(opened, adminListener)...)
-		_ = telemetry.Shutdown(ctx)
+		_ = ownExport.Shutdown(ctx)
 		return nil, err
 	}
 	h := &handler{
@@ -194,23 +191,23 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		logger:             o.Logger,
 		hostCertificates:   hostCertificates(o.HostCertificates),
 		exporters:          exporters,
-		own:                newOwn(telemetry.Meter()),
+		own:                telemetry.New(ownExport.Meter()),
 	}
-	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.caught}
+	h.catcher = panics.Catcher{Logger: o.Logger, Caught: h.own.Caught()}
 	h.forward.Buffers = &h.buffers
 	h.cfg.Store(cfg)
 	h.notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.cfg.Load, o.Clock.Now()), cfg, o.Version, h.cfg.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, internal, h.catcher)
+	h.probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, dial.Internal, h.catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	h.checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.checkDropped, h.catcher)
+	h.checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.CheckDropped, h.catcher)
 	// Transparent and connect listeners relay passthrough sites.
-	h.relays = &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}
+	h.relays = dial.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
 	// connection opened for them is never reused for a call that may not.
 	h.transport = newTransport(o, false)
@@ -222,7 +219,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		tunnelServer: newServer(h),
 		transports:   []*http.Transport{h.transport, h.internal},
 		exporters:    exporters,
-		telemetry:    telemetry,
+		telemetry:    ownExport,
 		tunnelServed: make(chan struct{}),
 	}
 	for i, c := range cfg.Listeners {
@@ -235,7 +232,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, so they are all set
 	// above, before it starts.
-	h.own.observe(p)
+	h.own.Observe(p.certificates, h.checks.Held)
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
@@ -273,9 +270,9 @@ func closeAll(listeners ...net.Listener) {
 }
 
 func newTransport(o Options, allowInternal bool) *http.Transport {
-	d := &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock, allowInternal: allowInternal}
+	d := dial.NewDialer(o.Resolver, o.Dialer, o.Clock, allowInternal)
 	return &http.Transport{
-		DialContext:         d.dial,
+		DialContext:         d.Dial,
 		TLSClientConfig:     &tls.Config{RootCAs: o.RootCAs, MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:   true,
 		DisableCompression:  true,

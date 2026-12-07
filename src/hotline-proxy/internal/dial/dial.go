@@ -1,9 +1,10 @@
-package proxy
+package dial
 
 import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"hotline-proxy/internal/clock"
 	"net"
 	"net/http/httptrace"
 	"net/netip"
@@ -11,25 +12,47 @@ import (
 	"time"
 )
 
-// errProhibited is a vendor address that resolves only to internal IPs.
-var errProhibited = errors.New("proxy: the vendor address is an internal IP")
+// ErrProhibited is a vendor address that resolves only to internal IPs.
+var ErrProhibited = errors.New("proxy: the vendor address is an internal IP")
+
+// Resolver looks up the addresses of a vendor host. *net.Resolver is one.
+type Resolver interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
+// Connector opens connections to vendors. *net.Dialer is one.
+type Connector interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// NewDialer is a dialer that looks up with r and connects with c, timed by
+// clk. allowInternal lets it reach internal IPs.
+func NewDialer(r Resolver, c Connector, clk clock.Clock, allowInternal bool) *Dialer {
+	return &Dialer{resolver: r, dialer: c, clock: clk, allowInternal: allowInternal}
+}
+
+// WithDeadline says, in a call's context, when the call's vendorTimeout
+// runs out by the proxy's clock, so each address tried gets its share.
+func WithDeadline(ctx context.Context, at time.Time) context.Context {
+	return context.WithValue(ctx, deadlineKey{}, at)
+}
 
 // deadlineKey holds, in a call's context, when the call's vendorTimeout
 // runs out by the proxy's clock.
 type deadlineKey struct{}
 
-// dialer opens connections to vendors. It looks up the host itself, so the
+// Dialer opens connections to vendors. It looks up the host itself, so the
 // call's trace sees the DNS and connect phases whichever resolver is used.
-type dialer struct {
+type Dialer struct {
 	resolver Resolver
-	dialer   Dialer
-	clock    Clock
+	dialer   Connector
+	clock    clock.Clock
 	// allowInternal lets it connect to internal IPs; otherwise they are
 	// left out, so nobody can use the proxy to reach them.
 	allowInternal bool
 }
 
-func (d *dialer) dial(ctx context.Context, network, address string) (net.Conn, error) {
+func (d *Dialer) Dial(ctx context.Context, network, address string) (net.Conn, error) {
 	trace := traceOrNone(ctx)
 	host, port, _ := net.SplitHostPort(address)
 	ip, err := netip.ParseAddr(host)
@@ -43,9 +66,9 @@ func (d *dialer) dial(ctx context.Context, network, address string) (net.Conn, e
 		return nil, err
 	}
 	if !d.allowInternal {
-		ips = slices.DeleteFunc(ips, internal)
+		ips = slices.DeleteFunc(ips, Internal)
 		if len(ips) == 0 {
-			return nil, errProhibited
+			return nil, ErrProhibited
 		}
 	}
 	// Addresses are tried one after another, so their connect phases never
@@ -84,7 +107,7 @@ func traceOrNone(ctx context.Context) *httptrace.ClientTrace {
 // opens its own connections to DNS servers, and the call's trace would see
 // them as connects to the vendor. So the lookup gets a context without the
 // trace, which still ends when the call's context does.
-func (d *dialer) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
+func (d *Dialer) lookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	untraced, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stop := context.AfterFunc(ctx, cancel)
@@ -94,7 +117,7 @@ func (d *dialer) lookup(ctx context.Context, host string) ([]netip.Addr, error) 
 
 // dialOne connects to one address, giving up after its share of the time
 // left when other addresses are still to try.
-func (d *dialer) dialOne(ctx context.Context, network, address string, left int) (net.Conn, error) {
+func (d *Dialer) dialOne(ctx context.Context, network, address string, left int) (net.Conn, error) {
 	deadline, found := ctx.Value(deadlineKey{}).(time.Time)
 	if !found {
 		// A relay has no vendorTimeout, only its context's own deadline,
@@ -118,13 +141,13 @@ func (d *dialer) dialOne(ctx context.Context, network, address string, left int)
 	return d.dialer.DialContext(ctx, network, address)
 }
 
-// internal says whether an IP is one the proxy must not reach unless an
+// Internal says whether an IP is one the proxy must not reach unless an
 // api allows it: loopback, link-local (which holds the cloud metadata
 // address), private, shared address space, benchmarking, reserved,
 // unspecified and multicast. An IPv4 address written in IPv6 form (mapped,
 // IPv4-compatible, NAT64 or 6to4) is judged by the IPv4 address inside it,
 // since a gateway on the way turns it back into that address.
-func internal(ip netip.Addr) bool {
+func Internal(ip netip.Addr) bool {
 	ip = embeddedIPv4(ip)
 	// One if per range, not one case listing them all: the coverage report
 	// counts a condition only on a line of its own (Peter, 2026-12-04).
@@ -167,9 +190,9 @@ func embeddedIPv4(ip netip.Addr) netip.Addr {
 	return ip
 }
 
-// isCertificateError says whether a TLS handshake failed on the vendor's
+// IsCertificateError says whether a TLS handshake failed on the vendor's
 // certificate rather than on the protocol.
-func isCertificateError(err error) bool {
+func IsCertificateError(err error) bool {
 	var cert *tls.CertificateVerificationError
 	return errors.As(err, &cert)
 }

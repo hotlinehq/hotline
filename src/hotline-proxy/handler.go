@@ -8,8 +8,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"hotline-proxy/internal/checks"
+	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
+	"hotline-proxy/internal/telemetry"
 	"hotline-proxy/internal/traffic"
 	"io"
 	"log/slog"
@@ -56,11 +58,11 @@ type handler struct {
 	internal *http.Transport
 	// relays dials the sites relayed untouched, from the passthrough of a
 	// transparent, connect or capture listener.
-	relays *dialer
+	relays *dial.Dialer
 	// tunnels takes each tunnel once it is set up.
 	tunnels *tunnels
 	// own are the proxy's own numbers.
-	own *own
+	own *telemetry.Own
 	// catcher runs the work on what apps and vendors sent that has no
 	// server of its own to catch a panic in it, so the panic fails only
 	// that work.
@@ -117,7 +119,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ingress, target, status = findIngress(r)
 	}
 	if ingress != "" {
-		defer h.own.started(ingress)()
+		defer h.own.Started(ingress)()
 	}
 	if status != 0 {
 		refuse(w, status)
@@ -187,7 +189,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	defer h.cutOpenConnections.AfterFire(cancel)()
 	c.cancel = cancel
-	ctx = context.WithValue(ctx, deadlineKey{}, h.clock.Now().Add(c.timeout))
+	ctx = dial.WithDeadline(ctx, h.clock.Now().Add(c.timeout))
 	ctx = httptrace.WithClientTrace(ctx, c.clientTrace())
 	defer c.finish()
 	app := &toApp{ResponseWriter: w, appLeft: r.Context().Done(), switched: c.Switched, flushed: c.flushed}
@@ -734,7 +736,7 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 	// A call refused before the vendor call started, such as one asking
 	// to switch to a protocol with a broken name, starts it as it fails.
 	c.vendorIn = orTime(c.vendorIn, c.vendorOut)
-	if !errors.Is(err, errProhibited) {
+	if !errors.Is(err, dial.ErrProhibited) {
 		c.failedStep = c.step()
 	}
 	c.mu.Unlock()
@@ -758,7 +760,7 @@ func (c *call) step() string {
 
 func classify(p phase, timedOut bool, err error) (int, string) {
 	switch {
-	case errors.Is(err, errProhibited):
+	case errors.Is(err, dial.ErrProhibited):
 		return http.StatusForbidden, "destination_ip_prohibited"
 	case p == phaseDNS && timedOut:
 		return http.StatusGatewayTimeout, "dns_timeout"
@@ -770,7 +772,7 @@ func classify(p phase, timedOut bool, err error) (int, string) {
 		return http.StatusBadGateway, "connection_refused"
 	case p == phaseConnect:
 		return http.StatusBadGateway, "destination_unavailable"
-	case p == phaseTLS && isCertificateError(err):
+	case p == phaseTLS && dial.IsCertificateError(err):
 		return http.StatusBadGateway, "tls_certificate_error"
 	case p == phaseTLS:
 		return http.StatusBadGateway, "tls_protocol_error"

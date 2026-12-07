@@ -450,7 +450,7 @@ func (h *handler) recordThen(build func() notary.Finished, then func()) {
 			h.notary.Record(recordContext(f.Trace), f)
 			if f.Event == "" {
 				// Only a call has a total time to measure.
-				h.own.measureCall(f.Attrs)
+				h.own.MeasureCall(f.Attrs)
 			}
 		})
 		if then != nil {

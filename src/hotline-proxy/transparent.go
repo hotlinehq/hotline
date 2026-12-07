@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/dial"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -205,7 +206,7 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	inner := &bufferedConn{Conn: conn, r: reader}
 	first, err := readHello(reader)
 	if err != nil {
-		h.own.tlsFailed(err, src.ingressAttr())
+		h.own.TLSFailed(tlsFailure(err), src.ingressAttr())
 		h.transparentRecord(src, conn, start, "", "not_tls")
 		_ = conn.Close()
 		return
@@ -242,7 +243,7 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	a.handshake, err = h.tunnels.handshake(secure, h.clock)
 	if err != nil {
 		h.logger.Debug("app TLS setup on an intercepting ingress failed", "ingress", src.ingress, "reason", err.Error())
-		h.own.tlsFailed(err, src.ingressAttr())
+		h.own.TLSFailed(tlsFailure(err), src.ingressAttr())
 		s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
 		s.appTLS = &a.handshake
 		h.recordShort(s)
@@ -259,7 +260,7 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, reason string) {
 	ctx, stopWaiting := h.tunnels.closed.Context(context.Background())
 	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
-	vendor, err := h.relays.dial(ctx, "tcp", net.JoinHostPort(host, src.port))
+	vendor, err := h.relays.Dial(ctx, "tcp", net.JoinHostPort(host, src.port))
 	cancel()
 	stopWaiting()
 	mode := []attribute.KeyValue{
@@ -268,7 +269,7 @@ func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, r
 	}
 	if err != nil {
 		errorType := "destination_unavailable"
-		if errors.Is(err, errProhibited) {
+		if errors.Is(err, dial.ErrProhibited) {
 			errorType = "destination_ip_prohibited"
 		}
 		h.transparentRecord(src, app.Conn, start, host, errorType, mode...)
