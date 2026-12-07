@@ -32,6 +32,8 @@ If `/claude-security` is not available in the session, say so in the pull reques
 
 This project uses **Test-Driven Development (TDD)**. Write tests before writing implementation code.
 
+**Question every type** (Peter, 2026-12-07). Before adding or keeping a type, check that it is needed at all: a wrapper that only carries values another type already holds, or that its user could take as plain arguments, goes. Then check that its name says what it is, not when it was made (`notary.Finished` failed both and was removed). Do the same in code reviews.
+
 ## Testing
 
 - **Proxy behaviour**: Gherkin feature files in `src/hotline-proxy/internal/proxy/features/`, run by [godog](https://github.com/cucumber/godog). See the `hotline-go-proxy` skill for the system under test approach.

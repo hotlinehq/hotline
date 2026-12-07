@@ -13,7 +13,6 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
 )
 
@@ -24,7 +23,6 @@ var _ = Describe("A call's record from its facts", func() {
 
 		got := sut.Record()
 
-		Expect(got.Chain).To(Equal("shop"))
 		Expect(sut.Attr(got, "hotline.integration.id")).To(Equal("not-passed"))
 		Expect(sut.Attr(got, "http.request.body.size")).To(Equal(int64(12)))
 		Expect(sut.Attr(got, "http.response.body.size")).To(Equal(int64(30)))
@@ -107,11 +105,11 @@ func (s *recordSUT) withProbe(attrs ...attribute.KeyValue) *recordSUT {
 	return s
 }
 
-func (s *recordSUT) Record() notary.Finished {
+func (s *recordSUT) Record() evidence.Call {
 	return record.Call(&s.facts, testHashes{&ledger.Hasher{}})
 }
 
-func (s *recordSUT) SessionClosedByApp(code int, reason string) notary.Finished {
+func (s *recordSUT) SessionClosedByApp(code int, reason string) evidence.Call {
 	return record.Session(&s.facts.Who, &record.Socket{
 		Opened: s.facts.Start, End: s.facts.End,
 		Read: &record.Read{Close: &record.Close{FromApp: true, Code: code, Reason: reason}},
@@ -120,7 +118,7 @@ func (s *recordSUT) SessionClosedByApp(code int, reason string) notary.Finished 
 
 // Attr is the value of the record's attribute with this name; nil when it
 // has none.
-func (s *recordSUT) Attr(f notary.Finished, name string) any {
+func (s *recordSUT) Attr(f evidence.Call, name string) any {
 	for _, a := range f.Attrs {
 		if string(a.Key) == name {
 			return a.Value.AsInterface()
@@ -130,7 +128,7 @@ func (s *recordSUT) Attr(f notary.Finished, name string) any {
 }
 
 // FailedSpans are the names of the trace's spans marked failed.
-func (s *recordSUT) FailedSpans(f notary.Finished) []string {
+func (s *recordSUT) FailedSpans(f evidence.Call) []string {
 	var names []string
 	for _, span := range f.Spans {
 		if span.Status == evidence.StatusError {

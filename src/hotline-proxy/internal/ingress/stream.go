@@ -12,7 +12,7 @@ import (
 
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tap"
@@ -95,7 +95,7 @@ func (c *call) streamOpened() {
 	c.mu.Unlock()
 	c.checkRequest(at)
 	c.checkResponse(at, resp)
-	c.h.recordThen(func() notary.Finished { return c.record(at) }, func() { close(c.stream.called) })
+	c.recordThen(func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
 }
 
 // appFailed says the app did not get the whole response. A stream's call
@@ -121,15 +121,15 @@ func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	s.recording.Add(1)
 	// The stream item is done once its record is handed on, so the stream
 	// record, which waits for every stream item, always comes after them.
-	s.c.h.recordThen(func() notary.Finished {
+	s.c.recordThen(func() (evidence.Call, *evidence.CertificateChain) {
 		<-s.called
-		return s.record(index, e, check)
+		return s.record(index, e, check), nil
 	}, s.recording.Done)
 }
 
 // record builds a stream item's record and its span, with the check's step under
 // it.
-func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Check) notary.Finished {
+func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Check) evidence.Call {
 	item := record.Item{Stream: s.span, Index: index, Size: e.Size, Start: e.Start, End: e.End, Ran: s.checked}
 	switch {
 	case check != nil:
@@ -147,7 +147,7 @@ func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Che
 
 // streamRecord builds the stream's record and span once it has ended and
 // every stream item is recorded.
-func (c *call) streamRecord(end time.Time) notary.Finished {
+func (c *call) streamRecord(end time.Time) evidence.Call {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()

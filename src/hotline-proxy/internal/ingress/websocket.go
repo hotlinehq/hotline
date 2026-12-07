@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
 )
@@ -70,11 +70,11 @@ func (c *call) Switched() {
 		c.checkRequest(at)
 	}
 	c.mark(func() { c.session.opened = at })
-	c.h.recordLater(func() notary.Finished { return c.record(at) })
+	c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) })
 }
 
 // sessionRecord builds the session's record and span, once it has ended.
-func (c *call) sessionRecord(end time.Time) notary.Finished {
+func (c *call) sessionRecord(end time.Time) evidence.Call {
 	c.mu.Lock()
 	s := c.session
 	opened := s.opened

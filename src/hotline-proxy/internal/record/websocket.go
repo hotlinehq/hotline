@@ -8,7 +8,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 )
 
@@ -53,7 +52,7 @@ type Close struct {
 }
 
 // Session is the session's record and span.
-func Session(w *Who, s *Socket) notary.Finished {
+func Session(w *Who, s *Socket) evidence.Call {
 	// Room for the ledger's four, as for a call's record.
 	attrs := make([]attribute.KeyValue, 0, 16)
 	attrs = append(attrs,
@@ -79,8 +78,8 @@ func Session(w *Who, s *Socket) notary.Finished {
 		attrs = append(attrs, read...)
 		span.Attrs = read
 	}
-	return notary.Finished{
-		Event: evidence.SessionEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(s.Span), At: s.Opened,
+	return evidence.Call{
+		Event: evidence.SessionEvent, Trace: w.Trace.WithSpanID(s.Span), At: s.Opened,
 		Attrs: attrs, Spans: []evidence.Span{span},
 	}
 }
@@ -146,7 +145,7 @@ type Message struct {
 
 // SessionMessage is a message's record and its span, with the check's step
 // under it.
-func SessionMessage(w *Who, m *Message) notary.Finished {
+func SessionMessage(w *Who, m *Message) evidence.Call {
 	id := w.SpanIDs()
 	direction := "from_vendor"
 	if m.FromApp {
@@ -188,8 +187,8 @@ func SessionMessage(w *Who, m *Message) notary.Finished {
 	if m.Check != nil {
 		spans = append(spans, checkSpans(w.SpanIDs, "message spec check", id, *m.Check, append(m.Found.Request, m.Found.Response...), m.Found.Skipped)...)
 	}
-	return notary.Finished{
-		Event: evidence.MessageEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(id),
+	return evidence.Call{
+		Event: evidence.MessageEvent, Trace: w.Trace.WithSpanID(id),
 		At: m.Start, Attrs: attrs, Spans: spans,
 	}
 }

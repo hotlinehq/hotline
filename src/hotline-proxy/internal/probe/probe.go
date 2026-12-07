@@ -24,7 +24,6 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 )
 
@@ -46,7 +45,7 @@ type Network interface {
 // Recorder records what a probe found, as the notary does, and gives the
 // record's hash.
 type Recorder interface {
-	Record(ctx context.Context, f notary.Finished) string
+	Record(ctx context.Context, cfg *config.Config, chain string, call evidence.Call, vendor *evidence.CertificateChain) string
 }
 
 // probeWorkers is how many probes run at once. A probe waits for a free
@@ -335,7 +334,7 @@ func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, cfg, start, p.clock.Now(), job.causeSpan)
-	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), f)
+	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), cfg, evidence.ProbeChain, f, nil)
 	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
 
@@ -649,7 +648,7 @@ func verdictSentence(verdict, endpoint, where string) string {
 // recordAndTrace is the probe's record and trace: a root span "probe", linked
 // to the failed call that made the probe due, and under it one span for
 // each question asked.
-func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
+func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) evidence.Call {
 	port, _ := strconv.Atoi(t.Port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: newTraceID(), SpanID: newSpanID(), TraceFlags: trace.FlagsSampled,
@@ -699,8 +698,8 @@ func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time
 			spans = append(spans, h.span(id))
 		}
 	}
-	return notary.Finished{
-		Event: evidence.ProbeEvent, Config: cfg, Chain: notary.ProbeChain, Trace: sc, At: start,
+	return evidence.Call{
+		Event: evidence.ProbeEvent, Trace: sc, At: start,
 		Attrs: attrs, Body: f.sentence, Spans: spans,
 	}
 }

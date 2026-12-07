@@ -36,7 +36,7 @@ Requirements: `connection-diagnosis/probe-slice-2/requirements.md` in the projec
 ## Its own package (Peter, 2026-12-07)
 
 26. The probes live in `internal/probe`, apart from the proxy's root. A probe knows the rest only through what it needs: `probe.Network` (look up a name, open one connection), which the proxy fills with the plain resolver and dialer it was given, never the dialer calls use with its tries and trace phases; `probe.Recorder` (`Record`), which the notary is; and the "is this IP internal" rule, passed to `probe.New` as a function, so calls and probes keep one list of internal ranges in `internal/egress/dial.go`. The proxy keeps two calls: `NoteCall` after each call and `Stop` at shutdown. Since Q14 (Peter, 2026-12-07) a call knows the probes only through `ingress.Prober`, an interface of the one method `NoteCall`, which takes plain values (endpoint, TLS, internal IPs allowed, error type, peer, the call's span) and gives back the record's `hotline.probe.*` attributes; the probes sort the error into an outcome themselves, so ingress does not import probe. From the package map review. Revisit if probes must judge addresses differently from calls.
-   Open (Peter, 2026-12-07): the probe still imports the notary, only for `notary.Finished` and `ProbeChain`. Moving `Finished` into `internal/evidence` (passing the config to `Record` as its own argument, and moving the certificate chain with it) is put off until the other packages move.
+   Done (Q28, packages.md decision 6): the probe no longer imports the notary. It records an `evidence.Call` in `evidence.ProbeChain`, with the config passed to `Record` as its own argument.
 
 ## Tripwires (2026-11-25)
 

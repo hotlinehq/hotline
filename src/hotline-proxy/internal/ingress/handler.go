@@ -9,6 +9,7 @@ import (
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/egress"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
@@ -28,7 +29,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
 )
@@ -90,10 +90,12 @@ type Counters interface {
 	MeasureCall(attrs []attribute.KeyValue)
 }
 
-// Recorder puts a finished record in the ledger and hands it to the
-// exporters. The notary is the real one.
+// Recorder puts a record in the ledger and hands it to the exporters,
+// and gives back its hash. cfg is the config the call started with, chain
+// the ledger chain it goes in, and vendor the certificate the vendor
+// showed, nil when the call was not secure. The notary is the real one.
 type Recorder interface {
-	Record(ctx context.Context, f notary.Finished) string
+	Record(ctx context.Context, cfg *config.Config, chain string, call evidence.Call, vendor *evidence.CertificateChain) string
 }
 
 // Dialer is what ingress needs of egress's guarded dialer to reach a site
@@ -463,7 +465,7 @@ type call struct {
 	// vendor is the certificate the vendor showed, known once the
 	// connection is set up, so a call that fails before its response still
 	// names it (Peter, 2026-12-02, Q13).
-	vendor    *notary.CertificateChain
+	vendor    *evidence.CertificateChain
 	looked    string
 	resp      *http.Response
 	status    int
@@ -649,7 +651,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 		}
 		c.peer, _, _ = net.SplitHostPort(info.Conn.RemoteAddr().String())
 		if secure, ok := info.Conn.(*tls.Conn); ok {
-			c.vendor = notary.VendorCertificate(secure.ConnectionState())
+			c.vendor = evidence.VendorCertificate(secure.ConnectionState())
 		}
 	})
 }

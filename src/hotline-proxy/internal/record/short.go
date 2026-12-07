@@ -9,7 +9,6 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/notary"
 )
 
 // Short is a record of something that never became a forwarded call: a
@@ -52,7 +51,7 @@ type Short struct {
 // Minimal is s's record, minimal, with a trace of the call span, traced,
 // under parent, and any step under it, ended at end. The call span failed
 // when something went wrong.
-func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.Time, h Hashes) notary.Finished {
+func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.Time, h Hashes) evidence.Call {
 	attrs := []attribute.KeyValue{attribute.String("hotline.integration.id", orNotPassed(s.ID))}
 	if s.Ingress != "" {
 		attrs = append(attrs, attribute.String("hotline.ingress", s.Ingress))
@@ -83,5 +82,5 @@ func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.T
 		spans = append(spans, evidence.Span{ID: s.SpanIDs(), Parent: traced.SpanID(), Name: StepAppTLS,
 			Kind: trace.SpanKindInternal, Start: s.AppTLS[0], End: s.AppTLS[1], Status: evidence.StatusError})
 	}
-	return notary.Finished{Config: s.Config, Chain: s.Config.Integration(s.ID).Name, Trace: traced, At: s.Start, Attrs: attrs, Spans: spans}
+	return evidence.Call{Trace: traced, At: s.Start, Attrs: attrs, Spans: spans}
 }

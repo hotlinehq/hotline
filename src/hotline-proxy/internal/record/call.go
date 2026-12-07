@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 )
 
@@ -40,7 +40,7 @@ func Failed(f *Facts) Failure {
 }
 
 // Call is the call's record and trace, once its checks have ended.
-func Call(f *Facts, h Hashes) notary.Finished {
+func Call(f *Facts, h Hashes) evidence.Call {
 	// A full record holds about 30 attributes; the room is made once, so the
 	// list is not copied again as it grows.
 	attrs := make([]attribute.KeyValue, 0, recordRoom)
@@ -112,7 +112,7 @@ func Call(f *Facts, h Hashes) notary.Finished {
 		attrs = append(attrs, attribute.String("hotline.content.hash", ledger.Text(h.Content(content))))
 		content = f.withBodies(content, request)
 	}
-	return notary.Finished{Config: f.Config, Chain: f.Integration.Name, Trace: f.Trace, At: f.Start, Attrs: attrs, Spans: spans, Content: content, Vendor: f.Vendor}
+	return evidence.Call{Trace: f.Trace, At: f.Start, Attrs: attrs, Spans: spans, Content: content}
 }
 
 // emptyBodyHash is the hash of a body of zero bytes, for a side no body

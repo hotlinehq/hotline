@@ -9,7 +9,6 @@ import (
 
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 )
 
@@ -30,7 +29,7 @@ type Item struct {
 
 // StreamItem is a stream item's record and its span, with the check's
 // step under it.
-func StreamItem(w *Who, e *Item) notary.Finished {
+func StreamItem(w *Who, e *Item) evidence.Call {
 	id := w.SpanIDs()
 	attrs := make([]attribute.KeyValue, 0, 12)
 	attrs = append(attrs,
@@ -46,8 +45,8 @@ func StreamItem(w *Who, e *Item) notary.Finished {
 	if e.Check != nil {
 		spans = append(spans, checkSpans(w.SpanIDs, "item spec check", id, *e.Check, e.Found.Response, e.Found.Skipped)...)
 	}
-	return notary.Finished{
-		Event: evidence.StreamItemEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(id),
+	return evidence.Call{
+		Event: evidence.StreamItemEvent, Trace: w.Trace.WithSpanID(id),
 		At: e.Start, Attrs: attrs, Spans: spans,
 	}
 }
@@ -73,7 +72,7 @@ type Streamed struct {
 // Stream is the stream's record and span: its stream items, how many broke
 // the spec, its bytes, their hash, and whether it ended whole or was cut,
 // by the vendor, the app or a stop.
-func Stream(w *Who, s *Streamed, h Hashes) notary.Finished {
+func Stream(w *Who, s *Streamed, h Hashes) evidence.Call {
 	how := "complete"
 	if s.Cut {
 		how = "cut"
@@ -104,8 +103,8 @@ func Stream(w *Who, s *Streamed, h Hashes) notary.Finished {
 		content, hash = streamContent(s.Bytes, h)
 		attrs = append(attrs, hash)
 	}
-	return notary.Finished{
-		Event: evidence.StreamEvent, Config: w.Config, Chain: w.Integration.Name, Trace: w.Trace.WithSpanID(s.Span), At: s.Opened,
+	return evidence.Call{
+		Event: evidence.StreamEvent, Trace: w.Trace.WithSpanID(s.Span), At: s.Opened,
 		Attrs: attrs, Spans: []evidence.Span{span}, Content: content,
 	}
 }

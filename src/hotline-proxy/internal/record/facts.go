@@ -2,7 +2,7 @@
 // the attributes the ledger hashes and the exporters send, and the spans
 // under the call. It holds no live call: each function takes plain facts,
 // gathered once the call, stream, session or message has ended, and gives
-// back a notary.Finished (Peter, 2026-12-07, Q9). Package call gathers the
+// back a evidence.Call (Peter, 2026-12-07, Q9). Package call gathers the
 // facts and decides when a record is made; this package decides what a
 // record says.
 package record
@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/spec"
 )
 
@@ -95,7 +95,7 @@ type Facts struct {
 	Peer string
 	// Vendor is the certificate the vendor showed, once the connection was
 	// set up.
-	Vendor *notary.CertificateChain
+	Vendor *evidence.CertificateChain
 	// AppFailed says the app did not get the whole response.
 	AppFailed bool
 	Timing    Timing

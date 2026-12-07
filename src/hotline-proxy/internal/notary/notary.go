@@ -11,9 +11,7 @@ package notary
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,7 +21,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
-	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
@@ -31,39 +28,6 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/signature"
 )
-
-// ProbeChain is the ledger chain of the probes' records. They belong to no
-// integration: an endpoint is shared by all of them.
-const ProbeChain = "hotline.probe"
-
-// Finished is what a call, a probe or a WebSocket message leaves: its
-// record and its trace, ready for the notary.
-type Finished struct {
-	// Event is the record's event name: empty for a call,
-	// evidence.SessionEvent for a WebSocket session, or evidence.MessageEvent
-	// for one of its messages.
-	Event string
-	// Config is the config the call started with. The notary puts the record
-	// in a batch of that config, even when a reload came before the
-	// record was made (Peter, 2026-11-16).
-	Config *config.Config
-	// Chain is the ledger chain the record goes in: its integration's
-	// name in that config, or not-passed.
-	Chain string
-	Trace trace.SpanContext
-	At    time.Time
-	Attrs []attribute.KeyValue
-	// Body is the record's text: a probe's verdict in a sentence. Calls
-	// have none.
-	Body  string
-	Spans []evidence.Span
-	// Content, under content: full, is what file exporters get besides the
-	// record.
-	Content []attribute.KeyValue
-	// Vendor is the certificate the vendor showed, which the record names
-	// and the batch record keeps; nil when the call was not secure.
-	Vendor *CertificateChain
-}
 
 // Exporter is where the notary hands each record and batch record, to send
 // to every exporter (Peter, 2026-12-07). The notary defines it and
@@ -145,7 +109,7 @@ type Notary struct {
 	// every exporter took that record. Until then each batch sends it again,
 	// at batchCertificateAt, so each copy is the same line. It is nil while
 	// the key could not be made, whose batches are let go.
-	batchCertificate     *CertificateChain
+	batchCertificate     *evidence.CertificateChain
 	batchCertificateSent bool
 	batchCertificateAt   time.Time
 	logger               *slog.Logger
@@ -193,42 +157,11 @@ type openBatch struct {
 	leaves     [][sha256.Size]byte
 }
 
-// CertificateChain is a certificate with the ones above it, its own first,
-// and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
-// writes tls.server.hash.sha256. It is what a vendor showed, or the
-// ledger's hourly key's certificate with its authorities.
-type CertificateChain struct {
-	Fingerprint string
-	chain       [][]byte
-	// subject, issuer and notAfter are read from the first certificate, as
-	// OpenTelemetry writes them.
-	subject, issuer, notAfter string
-}
-
-// chainOf is the chain of certificates, the first one's own first.
-func chainOf(certificates []*x509.Certificate) *CertificateChain {
-	chain := make([][]byte, len(certificates))
-	for i, certificate := range certificates {
-		chain[i] = certificate.Raw
-	}
-	leaf := certificates[0]
-	return &CertificateChain{
-		Fingerprint: ledger.Fingerprint(chain[0]), chain: chain,
-		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
-	}
-}
-
-// VendorCertificate is the certificate a secure connection's vendor
-// showed, its own first. A client's handshake always has one.
-func VendorCertificate(state tls.ConnectionState) *CertificateChain {
-	return chainOf(state.PeerCertificates)
-}
-
 // batchCertificateOf is the certificate of signer's key, then the
 // authorities above it. An authority from the config that the signature
 // rules refuse, such as one with a key type it does not check, is an
 // error (from the code review).
-func batchCertificateOf(signer Signer) (*CertificateChain, error) {
+func batchCertificateOf(signer Signer) (*evidence.CertificateChain, error) {
 	certificates := make([]*x509.Certificate, 0, 1+len(signer.Authorities()))
 	for _, text := range append([]string{signer.Certificate()}, signer.Authorities()...) {
 		certificate, err := signature.ParseCertificate(text)
@@ -237,25 +170,7 @@ func batchCertificateOf(signer Signer) (*CertificateChain, error) {
 		}
 		certificates = append(certificates, certificate)
 	}
-	return chainOf(certificates), nil
-}
-
-// attrs are what a certificate record holds, besides a vendor
-// certificate's place in the ledger: the certificates, base64, and what
-// names the first one, by OpenTelemetry's names (Peter, 2026-12-03, Q1,
-// and 2026-12-04 for the batch certificate).
-func (v *CertificateChain) attrs() []attribute.KeyValue {
-	chain := make([]string, len(v.chain))
-	for i, der := range v.chain {
-		chain[i] = base64.StdEncoding.EncodeToString(der)
-	}
-	return []attribute.KeyValue{
-		semconv.TLSServerHashSha256(v.Fingerprint),
-		semconv.TLSServerSubject(v.subject),
-		semconv.TLSServerIssuer(v.issuer),
-		semconv.TLSServerNotAfter(v.notAfter),
-		semconv.TLSServerCertificateChain(chain...),
-	}
+	return evidence.ChainOf(certificates), nil
 }
 
 // New is a notary that signs with keys and hands its records to exporters.
@@ -268,7 +183,7 @@ func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, versi
 	return n
 }
 
-// Record hands a finished call to the exporters with its trace's hash, its
+// Record hands a call's record to the exporters with its trace's hash, its
 // place in its integration's open batch and its own hash. A full batch
 // closes at once.
 //
@@ -279,19 +194,25 @@ func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, versi
 //
 // It gives back the Record's hash, so a later Record can point to it, as
 // every call Record points to the latest probe of its vendor.
-func (n *Notary) Record(ctx context.Context, f Finished) string {
-	f.validText()
-	cfg, name := f.Config, f.Chain
+//
+// cfg is the config the call started with, and name the chain the record
+// goes in: its integration's name in that config, not-passed, or
+// evidence.ProbeChain. vendor is the certificate the vendor showed, which
+// the record names and the batch keeps; nil when the call was not secure.
+// The notary sets the record's Observed time and Severity.
+func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, call evidence.Call, vendor *evidence.CertificateChain) string {
+	validText(&call)
 	// Every time is cut to whole microseconds, so the hashes cover each
 	// time as it is sent. The observed time is read once, here, so the
 	// time sent is the time hashed (Peter, 2026-11-25).
-	at, observed := wholeMicros(f.At), wholeMicros(n.clock.Now())
-	for i := range f.Spans {
-		f.Spans[i].Start, f.Spans[i].End = wholeMicros(f.Spans[i].Start), wholeMicros(f.Spans[i].End)
+	call.At = wholeMicros(call.At)
+	observed := wholeMicros(n.clock.Now())
+	for i := range call.Spans {
+		call.Spans[i].Start, call.Spans[i].End = wholeMicros(call.Spans[i].Start), wholeMicros(call.Spans[i].End)
 	}
 	// The trace's hash needs nothing from the batch, so it is worked out
 	// before the lock that every call's record waits for.
-	traceHash := ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), evidence.LedgerSpans(f.Trace, f.Spans)))
+	traceHash := ledger.Text(n.hashes.Trace(call.Trace.TraceID().String(), evidence.LedgerSpans(call.Trace, call.Spans)))
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	ch := n.chains[name]
@@ -305,9 +226,9 @@ func (n *Notary) Record(ctx context.Context, f Finished) string {
 		n.chains[name] = ch
 	}
 	newCertificate := false
-	if f.Vendor != nil {
+	if vendor != nil {
 		ch.forgetCertificatesUnless(n.keyInUse())
-		_, written := ch.certificates[f.Vendor.Fingerprint]
+		_, written := ch.certificates[vendor.Fingerprint]
 		newCertificate = !written
 	}
 	switch {
@@ -326,16 +247,16 @@ func (n *Notary) Record(ctx context.Context, f Finished) string {
 			id: ch.lastID, config: cfg.Digest, maxRecords: cfg.Ledger.MaxRecords,
 		}
 	}
-	if f.Vendor != nil {
+	if vendor != nil {
 		if newCertificate {
-			ch.certificates[f.Vendor.Fingerprint] = n.certificateRecord(ctx, ch.open, f, observed)
+			ch.certificates[vendor.Fingerprint] = n.certificateRecord(ctx, ch.open, call, vendor, observed)
 		}
 		// The call points to the record that keeps its vendor's
-		// certificate (Peter, 2026-12-03, Q1). f.attrs was made with room
-		// for it.
-		f.Attrs = append(f.Attrs, attribute.String("hotline.vendor_certificate.record_hash", ch.certificates[f.Vendor.Fingerprint]))
+		// certificate (Peter, 2026-12-03, Q1). call.Attrs was made with
+		// room for it.
+		call.Attrs = append(call.Attrs, attribute.String("hotline.vendor_certificate.record_hash", ch.certificates[vendor.Fingerprint]))
 	}
-	hash := n.add(ctx, ch.open, f, traceHash, at, observed)
+	hash := n.add(ctx, ch.open, call, traceHash, observed)
 	if open := ch.open; len(open.leaves) >= open.maxRecords {
 		n.close(ch, false)
 	}
@@ -345,16 +266,14 @@ func (n *Notary) Record(ctx context.Context, f Finished) string {
 // add puts a record in the open batch: it gives the record its trace's
 // hash, its place in the batch and its own hash, hands it to the
 // exporters, and gives back its hash.
-func (n *Notary) add(ctx context.Context, open *openBatch, f Finished, traceHash string, at, observed time.Time) string {
-	// f.attrs was made with room for these, so they need no new array.
-	attrs := append(f.Attrs, //nolint:gocritic // the caller's f.attrs keeps its length, so it never sees these
+func (n *Notary) add(ctx context.Context, open *openBatch, call evidence.Call, traceHash string, observed time.Time) string {
+	// call.Attrs was made with room for these, so they need no new array.
+	attrs := append(call.Attrs, //nolint:gocritic // the caller's call.Attrs keeps its length, so it never sees these
 		attribute.String("hotline.trace.hash", traceHash),
 		attribute.String("hotline.batch.id", open.id),
 		attribute.Int("hotline.batch.index", len(open.leaves)),
 	)
-	call := evidence.Call{
-		Event: f.Event, Trace: f.Trace, At: at, Observed: observed, Severity: evidence.Level(attrs), Attrs: attrs, Body: f.Body, Spans: f.Spans, Content: f.Content,
-	}
+	call.Attrs, call.Observed, call.Severity = attrs, observed, evidence.Level(attrs)
 	sum := n.hashes.Record(n.exporters.LedgerRecord(call))
 	hash := ledger.Text(sum)
 	attrs = append(attrs, attribute.String("hotline.record.hash", hash))
@@ -387,19 +306,19 @@ func (ch *chain) forgetCertificatesUnless(key string) {
 // call's own record (Peter, 2026-12-03, Q2), and gives back its hash.
 // Exporters queue it in the places kept for batch records, so a queue full
 // of calls does not drop it.
-func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, f Finished, observed time.Time) string {
-	attrs := f.Vendor.attrs()
+func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, call evidence.Call, vendor *evidence.CertificateChain, observed time.Time) string {
+	attrs := vendor.Attrs()
 	// It is filtered by integration like the call it came with.
-	for _, kv := range f.Attrs {
+	for _, kv := range call.Attrs {
 		if kv.Key == "hotline.integration.id" {
 			attrs = append(attrs, kv)
 		}
 	}
 	// add appends the ledger's four values.
 	attrs = slices.Grow(attrs, 4)
-	certificate := Finished{Event: evidence.VendorCertificateEvent, Trace: f.Trace, Attrs: attrs}
+	certificate := evidence.Call{Event: evidence.VendorCertificateEvent, Trace: call.Trace, At: call.At, Attrs: attrs}
 	// It has no steps of its own, so its trace's hash is of none.
-	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), nil)), wholeMicros(f.At), observed)
+	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(call.Trace.TraceID().String(), nil)), observed)
 }
 
 // tick closes every open batch, at the end of each window.
@@ -427,7 +346,7 @@ func (n *Notary) Reloaded(cfg *config.Config) {
 	// Once stopped, the notary has no chains left to end.
 	for name, ch := range n.chains {
 		// The probes' chain belongs to no integration, and goes on.
-		if name != ProbeChain && cfg.Integration(name).Name != name {
+		if name != evidence.ProbeChain && cfg.Integration(name).Name != name {
 			n.close(ch, true)
 			delete(n.chains, name)
 			n.closedChains[name] = ch
@@ -487,7 +406,7 @@ func (n *Notary) close(ch *chain, last bool) {
 		// and again ahead of the next one while an exporter had no room
 		// for it (from the code review). Each copy is the same line, so a
 		// file keeps the key before's record too (from the PR review).
-		n.batchCertificateSent = n.exporters.BatchCertificate(n.batchCertificateAt, n.batchCertificate.attrs())
+		n.batchCertificateSent = n.exporters.BatchCertificate(n.batchCertificateAt, n.batchCertificate.Attrs())
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
@@ -527,7 +446,7 @@ func (n *Notary) close(ch *chain, last bool) {
 // authorities above it, or nil with a warning when one cannot be read
 // back: its batches are signed and point to no certificate, so verify
 // refuses them as batch_certificate_not_found.
-func (n *Notary) readBatchCertificate(signer Signer) *CertificateChain {
+func (n *Notary) readBatchCertificate(signer Signer) *evidence.CertificateChain {
 	certificate, err := batchCertificateOf(signer)
 	if err != nil {
 		n.logger.Warn("the hourly key's certificate or an authority above it cannot be read back; no batch certificate record is sent", "error", err.Error())
@@ -541,12 +460,12 @@ func (n *Notary) readBatchCertificate(signer Signer) *CertificateChain {
 // bytes, and OTLP text must be UTF-8: a collector refuses the whole send
 // otherwise, losing every record in it (found by fuzzing, 2026-11-18). Each
 // byte that is not UTF-8 becomes the replacement character.
-func (f *Finished) validText() {
-	validAttrs(f.Attrs)
-	validAttrs(f.Content)
-	for i := range f.Spans {
-		f.Spans[i].Name = strings.ToValidUTF8(f.Spans[i].Name, "\uFFFD")
-		validAttrs(f.Spans[i].Attrs)
+func validText(call *evidence.Call) {
+	validAttrs(call.Attrs)
+	validAttrs(call.Content)
+	for i := range call.Spans {
+		call.Spans[i].Name = strings.ToValidUTF8(call.Spans[i].Name, "\uFFFD")
+		validAttrs(call.Spans[i].Attrs)
 	}
 }
 

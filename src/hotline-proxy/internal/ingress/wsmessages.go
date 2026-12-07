@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/checks"
-	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tap"
@@ -67,8 +67,8 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m tap.Message)
 			return r.messages.Check(named, w.fromApp, m.Data), spec.Route{}
 		})
 	}
-	r.c.h.recordLater(func() notary.Finished {
-		return r.record(w, seen, &m, named, check, "")
+	r.c.recordLater(func() (evidence.Call, *evidence.CertificateChain) {
+		return r.record(w, seen, &m, named, check, ""), nil
 	})
 }
 
@@ -80,14 +80,14 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 		r.unreadFrom = seen.index
 	}
 	r.mu.Unlock()
-	r.c.h.recordLater(func() notary.Finished {
-		return r.record(w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason)
+	r.c.recordLater(func() (evidence.Call, *evidence.CertificateChain) {
+		return r.record(w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason), nil
 	})
 }
 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
-func (r *messageReader) record(w *sessionSide, seen seenMessage, m *tap.Message, named spec.Message, check *checks.Check, skipped string) notary.Finished {
+func (r *messageReader) record(w *sessionSide, seen seenMessage, m *tap.Message, named spec.Message, check *checks.Check, skipped string) evidence.Call {
 	message := record.Message{
 		Session: r.session, Index: seen.index, FromApp: w.fromApp, Named: named,
 		Start: seen.start, End: seen.end, Ran: true,

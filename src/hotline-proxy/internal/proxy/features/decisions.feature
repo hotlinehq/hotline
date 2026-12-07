@@ -75,6 +75,12 @@ Feature: The code still follows the decision log
       And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/ledger"
       And the proxy code in internal/record/facts.go holds "Body(side string, traceID [16]byte, spanID [8]byte) Hash"
 
+    Scenario: packages. Only proxy knows the notary; a record is an evidence.Call
+      Then the proxy code in internal/ingress/handler.go does not import "hotline-proxy/internal/notary"
+      And the proxy code in internal/probe/probe.go does not import "hotline-proxy/internal/notary"
+      And the proxy code in internal/record/call.go does not import "hotline-proxy/internal/notary"
+      And the proxy code in internal/notary/notary.go holds "call evidence.Call, vendor *evidence.CertificateChain) string"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"
