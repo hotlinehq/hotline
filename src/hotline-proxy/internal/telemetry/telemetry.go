@@ -8,8 +8,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
-
-	"hotline-proxy/internal/labels"
 )
 
 // Own are the numbers the proxy keeps about itself, for the telemetry
@@ -31,7 +29,7 @@ type Own struct {
 	reloadFailed atomic.Int64
 	restart      atomic.Int64
 	// labels keeps the few label sets of calls, made once each.
-	labels labels.Kept
+	labels KeptLabels
 }
 
 // New makes the instruments. Their names, units and ranges are fixed

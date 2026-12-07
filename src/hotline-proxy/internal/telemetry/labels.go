@@ -1,16 +1,17 @@
-// Package labels keeps the label sets of the proxy's numbers. Making a set
-// sorts and hashes its labels, and the proxy made one for every call, though
-// few different ones come: the numbers are split by ingresses, status codes
-// and error types, never by anything that grows with each call (Peter,
-// 2026-10-31). The store still does not trust them to stay few, so a
-// label that one day comes from the app cannot fill the memory.
-package labels
+package telemetry
 
 import (
 	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 )
+
+// The label sets of the proxy's numbers are kept, not made again for each
+// call. Making a set sorts and hashes its labels, and the proxy made one for every call, though
+// few different ones come: the numbers are split by ingresses, status codes
+// and error types, never by anything that grows with each call (Peter,
+// 2026-10-31). The store still does not trust them to stay few, so a
+// label that one day comes from the app cannot fill the memory.
 
 // room is how many labels a kept set holds at most, more than the three a
 // call's duration carries; a list of more is made fresh each time.
@@ -29,15 +30,15 @@ const most = 4096
 // labels a number with an empty label.
 type key [room]attribute.KeyValue
 
-// Kept is a store of label sets; its zero value is ready to use. One lock
+// KeptLabels is a store of label sets; its zero value is ready to use. One lock
 // guards it: a look-up is short, and a set is made only the first time.
-type Kept struct {
+type KeptLabels struct {
 	mu   sync.Mutex
 	sets map[key]attribute.Set
 }
 
 // Set is the label set for kvs, made the first time and kept after.
-func (k *Kept) Set(kvs ...attribute.KeyValue) attribute.Set {
+func (k *KeptLabels) Set(kvs ...attribute.KeyValue) attribute.Set {
 	if len(kvs) > room {
 		return attribute.NewSet(kvs...)
 	}
@@ -57,7 +58,7 @@ func (k *Kept) Set(kvs ...attribute.KeyValue) attribute.Set {
 }
 
 // Len is how many sets are kept.
-func (k *Kept) Len() int {
+func (k *KeptLabels) Len() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return len(k.sets)

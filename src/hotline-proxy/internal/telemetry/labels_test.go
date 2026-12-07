@@ -1,11 +1,11 @@
-package labels_test
+package telemetry_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.opentelemetry.io/otel/attribute"
 
-	"hotline-proxy/internal/labels"
+	"hotline-proxy/internal/telemetry"
 )
 
 var _ = Describe("Kept label sets", func() {
@@ -59,12 +59,12 @@ var _ = Describe("Kept label sets", func() {
 })
 
 // keptSUT is one store of kept label sets.
-type keptSUT struct{ kept *labels.Kept }
+type keptSUT struct{ kept *telemetry.KeptLabels }
 
 // forEmptyStore is a store that keeps no set yet.
-func (s *keptSUT) forEmptyStore() { s.kept = &labels.Kept{} }
+func (s *keptSUT) forEmptyStore() { s.kept = &telemetry.KeptLabels{} }
 
-// SetOf is the set the store gives for these labels.
+// SetOf is the set the store gives for these telemetry.
 func (s *keptSUT) SetOf(kvs ...attribute.KeyValue) attribute.Set { return s.kept.Set(kvs...) }
 
 // SetOfLabels is the set the store gives for n labels named a, b, c and

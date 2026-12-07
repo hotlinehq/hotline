@@ -1,4 +1,4 @@
-package labels_test
+package telemetry_test
 
 import (
 	"testing"
@@ -7,7 +7,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-func TestLabels(t *testing.T) {
+func TestTelemetry(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Labels Suite")
+	RunSpecs(t, "Telemetry Suite")
 }
