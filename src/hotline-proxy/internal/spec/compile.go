@@ -466,7 +466,7 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 			ct.xml = xmlBody(summary)
 		}
 		if strings.EqualFold(mediaType, multipartForm) {
-			ct.multipart = partRulesOf(media, summary)
+			ct.multipart = b.partRulesOf(media, summary, ct.schema.pointer)
 		}
 		body.content = append(body.content, ct)
 	}

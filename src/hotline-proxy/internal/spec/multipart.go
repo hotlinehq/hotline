@@ -150,8 +150,9 @@ func propertyOf(name string) string {
 // schema are files: a property, or a list's items, with format binary or a
 // contentMediaType; each file's types come from the content's encoding. It
 // also reads which are sent as JSON. The properties come from the schema's
-// summary, so a property written under allOf counts too.
-func partRulesOf(media map[string]any, o *SchemaSummary) *partRules {
+// summary, so a property written under allOf counts too. pointer is
+// where the schema summarized is written in the spec.
+func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer string) *partRules {
 	rules := &partRules{files: map[string]fileRule{}, jsonParts: map[string]bool{}, jsonLists: map[string]bool{}}
 	if o == nil {
 		return rules
@@ -170,7 +171,10 @@ func partRulesOf(media map[string]any, o *SchemaSummary) *partRules {
 		kind := p.Types
 		switch {
 		case binary(p) || binary(p.Items):
-			rules.files[name] = fileRule{types: listed, showName: slices.ContainsFunc(p.Keywords["x-hotline-redact"], func(k Keyword) bool { return k.Value == false })}
+			// Two schemas here that disagree refuse the spec, so a file
+			// name is never shown because one of them allowed it.
+			redact, marked := b.oneMark(p, "x-hotline-redact", pointer)
+			rules.files[name] = fileRule{types: listed, showName: marked && redact.Value == false}
 		case style || explode:
 			// A style says the property is written as a form is, and
 			// OpenAPI then ignores its contentType, as Stripe's spec has it.

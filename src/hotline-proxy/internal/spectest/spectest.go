@@ -504,6 +504,19 @@ responses: {}
 					[]spec.Field{{Name: "shop.count", Value: int64(3)}}))
 			})
 
+			It("refuses a file whose name one schema hides and another shows", func() {
+				_, err := spec.Parse("test.yaml", []byte(Route(`requestBody:
+  content:
+    multipart/form-data:
+      schema:
+        allOf:
+          - { properties: { file: { type: string, format: binary, x-hotline-redact: false } } }
+          - { properties: { file: { x-hotline-redact: true } } }
+responses: {}
+`)), newEngine)
+				Expect(err).To(MatchError(ContainSubstring("x-hotline-redact")))
+			})
+
 			It("refuses a field two branches copy under different names, naming both", func() {
 				_, err := spec.Parse("test.yaml", []byte(Route(`requestBody:
   content:
