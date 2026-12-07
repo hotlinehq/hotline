@@ -59,14 +59,10 @@ func spots(n int) string {
 func remove(root *yaml.Node, targets []*yaml.Node) error {
 	holders := holdersOf(root)
 	for _, t := range targets {
-		if t == root {
+		// Only the top of the spec has no holder.
+		holder, held := holders[t]
+		if !held {
 			return fmt.Errorf("the whole spec cannot be removed: %w", errChange)
-		}
-		holder := holders[t]
-		if holder == nil {
-			// Every spot a query returns, other than the top, has a holder;
-			// this only guards against a query that returns something else.
-			continue
 		}
 		holder.Content = without(holder, t)
 	}
@@ -91,7 +87,8 @@ func holdersOf(root *yaml.Node) map[*yaml.Node]*yaml.Node {
 }
 
 // without returns the holder's content with the value t taken out, and its
-// key with it when the holder is an object.
+// key with it when the holder is an object. A target the action matched
+// twice is gone the second time, and the content stays as it is.
 func without(holder, t *yaml.Node) []*yaml.Node {
 	for i, child := range holder.Content {
 		if child != t {

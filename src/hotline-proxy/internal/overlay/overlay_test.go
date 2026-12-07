@@ -183,6 +183,14 @@ var _ = Describe("Applying an action", func() {
 		Expect(sut.KeysAt("info")).To(Equal([]string{"title", "version"}))
 	})
 
+	It("removes a spot a target matches twice only once", func() {
+		sut.ApplyActions(`
+  - target: $.components.schemas.Order.required[0,0]
+    remove: true
+`)
+		Expect(sut.ValueAt("components", "schemas", "Order", "required")).To(Equal([]any{}))
+	})
+
 	It("refuses to remove the whole spec", func() {
 		sut.ApplyActions(`
   - target: $
@@ -233,6 +241,17 @@ var _ = Describe("Applying an action", func() {
 		Expect(sut.Problem()).To(ContainSubstring("action 1: target is an alias, but update is an object"))
 	})
 
+	It("keeps a folded text with no indented line the same", func() {
+		sut.ApplyActions(`
+  - target: $.info
+    update:
+      description: >
+        First line
+        second line
+`)
+		Expect(sut.ValueAt("info", "description")).To(Equal("First line second line\n"))
+	})
+
 	It("keeps a folded text with a more indented line the same", func() {
 		sut.ApplyActions(`
   - target: $.info
@@ -259,9 +278,15 @@ var _ = Describe("Making an overlay from two specs", func() {
 		Entry("a changed value", "a: { b: 1 }", "a: { b: 2 }"),
 		Entry("a new key", "a: { b: 1 }", "a: { b: 1, c: 2 }"),
 		Entry("a removed key", "a: { b: 1, c: 2 }", "a: { b: 1 }"),
+		Entry("a changed item in a list", "a: [1, 2]", "a: [1, 3]"),
 		Entry("a list that grew", "a: [1, 2]", "a: [1, 2, 3]"),
 		Entry("a list that shrank", "a: [1, 2, 3]", "a: [1, 3]"),
 		Entry("a value changed to null", "a: { b: 1 }", "a: { b: null }"),
+		Entry("a list that grew, with a changed first item", "a: [1, 2]", "a: [3, 2, 4]"),
+		Entry("a spec that was empty", "", "a: 1"),
+		Entry("keys with a tab, a backspace and a form feed",
+			`{ "a\tb": 1, "a\bb": 1, "a\fb": 1 }`,
+			`{ "a\tb": 2, "a\bb": 2, "a\fb": 2 }`),
 		Entry("keys with a quote, a backslash, a slash and a line break",
 			`{ "it's": 1, 'back\slash': 1, /orders: 1, "two\nlines": 1 }`,
 			`{ "it's": 2, 'back\slash': 2, /orders: 2, "two\nlines": 2 }`),
@@ -281,10 +306,22 @@ var _ = Describe("Making an overlay from two specs", func() {
 		Expect(sut.MadeOverlay()).To(HavePrefix("overlay: 1.1.0\ninfo:\n  title: Made\n  version: \"1\"\n"))
 	})
 
+	It("refuses a spec that is not YAML, naming it", func() {
+		sut = forShopSpec()
+		sut.MakeOverlay("a: [1", "a: 1")
+		Expect(sut.Problem()).To(ContainSubstring("from.yaml is not YAML or JSON"))
+	})
+
 	It("refuses two specs that are the same", func() {
 		sut = forShopSpec()
 		sut.MakeOverlay("a: 1\nb: 2", "b: 2\na: 1")
 		Expect(sut.Problem()).To(ContainSubstring("the two specs are the same"))
+	})
+
+	It("refuses a change to a key the YAML or JSONPath library cannot write back", func() {
+		sut = forShopSpec()
+		sut.MakeOverlay(`{ "a\r\u0001b": 1 }`, `{ "a\r\u0001b": 2 }`)
+		Expect(sut.Problem()).To(ContainSubstring("does not turn it into"))
 	})
 
 	It("refuses a change an overlay cannot make", func() {

@@ -98,8 +98,6 @@ func (d document) write() ([]byte, error) {
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(2)
-	if err := enc.Encode(d); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), enc.Close()
+	err := enc.Encode(d)
+	return out.Bytes(), errors.Join(err, enc.Close())
 }

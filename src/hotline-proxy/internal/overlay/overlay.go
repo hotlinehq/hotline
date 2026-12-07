@@ -66,13 +66,10 @@ func Make(title string, from, to File) ([]byte, error) {
 		return nil, fmt.Errorf("%w: the two specs are the same, so there is nothing to overlay", ErrInvalid)
 	}
 	d := document{Overlay: "1.1.0", Info: info{Title: title, Version: "1"}, Actions: actions}
-	out, err := d.write()
-	if err != nil {
-		return nil, err
-	}
+	out, writeErr := d.write()
 	// The check reads the overlay as written, as whoever uses it will.
-	merged, _, err := Apply(from.Data, []File{{Name: "the made overlay", Data: out}})
-	if err != nil || !sameText(merged, nodes[1]) {
+	merged, _, applyErr := Apply(from.Data, []File{{Name: "the made overlay", Data: out}})
+	if writeErr != nil || applyErr != nil || !sameText(merged, nodes[1]) {
 		return nil, fmt.Errorf("%w: the overlay made from %s does not turn it into %s, so it is not written", ErrInvalid, from.Name, to.Name)
 	}
 	return out, nil
