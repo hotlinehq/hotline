@@ -518,5 +518,5 @@ func (s *formBodySUT) JSONPart(property, value string) spec.FormProperty {
 
 // File is a property sent as a file, which is never checked.
 func (s *formBodySUT) File(property string) spec.FormProperty {
-	return spec.FormProperty{Name: property, Unchecked: true}
+	return spec.FormProperty{Name: property, Unchecked: spec.UncheckedFile}
 }

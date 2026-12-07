@@ -574,10 +574,17 @@ responses: {}
 					Expect(fileName).To(Equal("REDACTED"))
 				})
 
-				It("copies nothing a choice marks when text was too large, though a mark outside the choice has the same name", func() {
-					sut.forBody("multipart/form-data", "{ type: object, properties: { other: { type: string, x-hotline-record: shop.note } }, anyOf: [ { properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note } } } ] }", "")
-					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")})
+				It("counts no mark inside a choice when a JSON part could not be read", func() {
+					sut.forBody("multipart/form-data", "{ type: object, anyOf: [ { required: [kind], properties: { kind: { type: object, required: [t], properties: { t: { const: invoice } } }, iban: { type: string, x-hotline-record: pay.iban }, file: { type: string, format: binary, x-hotline-redact: false } } } ] }", "")
+					copied, fileName := sut.Upload(spec.FormPart{Name: "kind", ContentType: "application/json", Value: []byte("{not json")}, spec.FormPart{Name: "iban", Value: []byte("DE123")})
 					Expect(copied).To(BeEmpty())
+					Expect(fileName).To(Equal("REDACTED"))
+				})
+
+				It("copies a mark outside the choice when text was too large, but not one inside it with the same name", func() {
+					sut.forBody("multipart/form-data", "{ type: object, properties: { other: { type: string, x-hotline-record: shop.note } }, anyOf: [ { properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note } } } ] }", "")
+					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")}, spec.FormPart{Name: "other", Value: []byte("fine")})
+					Expect(copied).To(ConsistOf(spec.Field{Name: "shop.note", Value: "fine"}))
 				})
 			})
 
