@@ -16,7 +16,6 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/traffic"
 )
 
 // recordRoom is the room made for a full record's attributes: the call's own,
@@ -209,7 +208,7 @@ func (f *Facts) keptRequest() savedCopy {
 		return savedCopy{data: data, cut: cut}
 	}
 	shown := f.spec().FileNameShown(f.Route, contentType, f.RequestCheck.Found.ShownFileNames)
-	hidden, redacted, shortened := traffic.HideFileNames(data, contentType, shown)
+	hidden, redacted, shortened := hideFileNames(data, contentType, shown)
 	return savedCopy{data: hidden, cut: cut || shortened, redacted: redacted, changed: !bytes.Equal(hidden, data)}
 }
 
