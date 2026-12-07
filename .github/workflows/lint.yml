@@ -46,6 +46,12 @@ jobs:
         run: bash .github/scripts/check-test-waits.sh
       - name: goroutines run through the panic catcher
         run: bash .github/scripts/check-goroutines.sh
+      # The fuzz targets build only with the fuzz tag, which the nightly
+      # fuzz workflow alone used, so a pull request could break them
+      # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
+      - name: fuzz tests build
+        working-directory: src/hotline-proxy
+        run: go vet -tags fuzz ./...
       - name: golangci-lint-hotline
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
