@@ -1,6 +1,6 @@
 //go:build fuzz
 
-package traffic
+package tap
 
 // Fuzz tests straight at the parsers, a written exception to testing only
 // through the proxy's ways in (docs/decisions/fuzzing.md). They are built

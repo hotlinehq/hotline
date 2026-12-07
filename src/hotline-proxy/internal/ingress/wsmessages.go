@@ -12,7 +12,7 @@ import (
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/traffic"
+	"hotline-proxy/internal/tap"
 )
 
 // messageReader is how a session whose route lists its messages reads them: one
@@ -42,7 +42,7 @@ type messageReader struct {
 	unreadFrom int64
 }
 
-func newMessageReader(c *call, session trace.SpanID, messages *spec.Messages, checked bool, app, vendor *traffic.Inflater) *messageReader {
+func newMessageReader(c *call, session trace.SpanID, messages *spec.Messages, checked bool, app, vendor *tap.Inflater) *messageReader {
 	r := &messageReader{c: c, session: session, messages: messages, checked: checked}
 	r.app = newSessionSide(r, true, app)
 	r.vendor = newSessionSide(r, false, vendor)
@@ -58,7 +58,7 @@ func (r *messageReader) end() {
 // message names a whole message, starts its check, and records it once
 // the check ends. Its name and correlation id are found here, in a step never dropped
 // (Q14).
-func (r *messageReader) message(w *sessionSide, seen seenMessage, m traffic.Message) {
+func (r *messageReader) message(w *sessionSide, seen seenMessage, m tap.Message) {
 	named := r.messages.Name(w.fromApp, m.Data)
 	body := spec.Body{Data: m.Data, TooLarge: m.Unpacked > int64(len(m.Data))}
 	var check *checks.Check
@@ -87,7 +87,7 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
-func (r *messageReader) record(w *sessionSide, seen seenMessage, m *traffic.Message, named spec.Message, check *checks.Check, skipped string) notary.Finished {
+func (r *messageReader) record(w *sessionSide, seen seenMessage, m *tap.Message, named spec.Message, check *checks.Check, skipped string) notary.Finished {
 	message := record.Message{
 		Session: r.session, Index: seen.index, FromApp: w.fromApp, Named: named,
 		Start: seen.start, End: seen.end, Ran: true,

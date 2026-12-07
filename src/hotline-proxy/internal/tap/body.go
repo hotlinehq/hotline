@@ -1,9 +1,11 @@
-// Package traffic reads a call's bytes as they pass, and never changes
-// them: it counts and hashes bodies, keeps the copies the checks and the
-// file exporters need, reads form parts, cuts streams into their items,
-// and reads WebSocket frames (Peter, 2026-12-07, from the package map
-// review).
-package traffic
+// Package tap reads a call's bytes as they pass, and never changes them,
+// as a tap on a line listens without touching it. It counts and hashes
+// bodies, keeps the copies the checks and the file exporters need, reads
+// form parts, cuts streams into their items, and reads WebSocket frames
+// (Peter, 2026-12-07, from the package map review). It was named traffic
+// until Peter renamed it, as that name said too little about what it does
+// (Q17).
+package tap
 
 import (
 	"errors"

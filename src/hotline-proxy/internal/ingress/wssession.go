@@ -3,7 +3,7 @@ package ingress
 import (
 	"bytes"
 	"errors"
-	"hotline-proxy/internal/traffic"
+	"hotline-proxy/internal/tap"
 	"io"
 	"sync"
 	"time"
@@ -41,12 +41,12 @@ type sessionSide struct {
 	r       *messageReader
 	fromApp bool
 	// unpack is set when the 101 agreed to permessage-deflate.
-	unpack *traffic.Inflater
+	unpack *tap.Inflater
 	done   chan struct{}
 
 	mu   sync.Mutex
 	more *sync.Cond
-	scan traffic.FrameScanner
+	scan tap.FrameScanner
 	// seen are the messages whose last byte passed, not yet read.
 	seen   []seenMessage
 	chunks []chunk
@@ -63,7 +63,7 @@ type sessionSide struct {
 	buf          []byte
 }
 
-func newSessionSide(r *messageReader, fromApp bool, unpack *traffic.Inflater) *sessionSide {
+func newSessionSide(r *messageReader, fromApp bool, unpack *tap.Inflater) *sessionSide {
 	w := &sessionSide{r: r, fromApp: fromApp, unpack: unpack, done: make(chan struct{})}
 	w.more = sync.NewCond(&w.mu)
 	// uncaught: read runs the reading of the frames through the catcher, and its own
@@ -187,7 +187,7 @@ func (w *sessionSide) messages() error {
 	if w.buf == nil {
 		w.buf = make([]byte, 32<<10)
 	}
-	return traffic.ReadMessages(w, w.unpack, w.buf, w.control, func(m traffic.Message) {
+	return tap.ReadMessages(w, w.unpack, w.buf, w.control, func(m tap.Message) {
 		// The frame scanner saw this message end before its bytes were copied, so
 		// it is first among those seen. It stays there until it is handed
 		// on, so a message whose handing on panics is recorded as unread.
@@ -205,11 +205,11 @@ func (w *sessionSide) messages() error {
 // session's first close message is kept.
 func (w *sessionSide) control(op byte, payload []byte) {
 	switch op {
-	case traffic.OpPing:
+	case tap.OpPing:
 		w.pings++
-	case traffic.OpPong:
+	case tap.OpPong:
 		w.pongs++
-	case traffic.OpClose:
+	case tap.OpClose:
 		w.r.closed(w.fromApp, payload)
 	}
 }

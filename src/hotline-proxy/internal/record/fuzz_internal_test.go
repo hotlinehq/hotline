@@ -4,8 +4,8 @@ package record
 
 // Fuzz test straight at the file name hiding, a written exception to
 // testing only through the proxy's ways in (docs/decisions/fuzzing.md),
-// built only with the fuzz tag. It moved here from traffic with the code
-// it checks.
+// built only with the fuzz tag. It moved here from tap, then named
+// traffic, with the code it checks.
 
 import (
 	"bytes"

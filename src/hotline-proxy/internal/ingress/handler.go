@@ -10,8 +10,8 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/record"
+	"hotline-proxy/internal/tap"
 	"hotline-proxy/internal/telemetry"
-	"hotline-proxy/internal/traffic"
 	"io"
 	"log/slog"
 	"net"
@@ -66,7 +66,7 @@ type Services struct {
 	// Forward passes every call on to its vendor and the response back.
 	Forward Forwarder
 	// Bodies hold the copies of Bodies kept for the checks.
-	Bodies traffic.BodyPool
+	Bodies tap.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
 	Hashes ledger.Hasher
 	// Checks run the spec Checks of every call.
@@ -154,10 +154,10 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	}
 	traced, parent, tracing := traceOf(integration, r.Header, start)
 	c.trace, c.parent, c.vendorSpan, c.tracing = traced, parent, tracectx.NewSpanID(), tracing
-	c.reqBody = &traffic.Tap{
+	c.reqBody = &tap.Tap{
 		ReadCloser: r.Body,
 		MAC:        h.bodyHash("request", traced),
-		Saver:      traffic.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
+		Saver:      tap.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
 		Copy:       c.requestCopy(r),
 	}
 	if in.AppTLS != nil {
@@ -390,8 +390,8 @@ type call struct {
 	cancel    context.CancelFunc
 	app       *toApp
 
-	reqBody  *traffic.Tap
-	respBody *traffic.Tap
+	reqBody  *tap.Tap
+	respBody *tap.Tap
 	timedOut atomic.Bool
 	// session is the WebSocket that follows a 101, if the vendor
 	// switched to one.
@@ -484,11 +484,11 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 		c.app.headersFirst = true
 		body = http.NoBody
 	}
-	c.respBody = &traffic.Tap{
+	c.respBody = &tap.Tap{
 		ReadCloser: body,
 		MAC:        c.h.bodyHash("response", c.trace),
-		Saver:      traffic.BodySaver{Limit: saved(c.integration), Expect: resp.ContentLength},
-		Copy:       &traffic.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.Bodies, Expect: resp.ContentLength},
+		Saver:      tap.BodySaver{Limit: saved(c.integration), Expect: resp.ContentLength},
+		Copy:       &tap.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.Bodies, Expect: resp.ContentLength},
 		Done: func() {
 			out := c.h.Clock.Now()
 			c.mark(func() { c.vendorOut = out })
@@ -689,21 +689,21 @@ func classify(p phase, timedOut bool, err error) (int, string) {
 // upgraded is the vendor's side of an upgraded connection: read through
 // the tap, written straight to the vendor.
 type upgraded struct {
-	*traffic.Tap
+	*tap.Tap
 	io.Writer
 }
 
 // requestCopy is how the request body is kept for its check: part by part
 // for a multipart body whose spec says so (Peter, 2026-11-24, M4), whole
 // otherwise.
-func (c *call) requestCopy(r *http.Request) traffic.BodyCopy {
+func (c *call) requestCopy(r *http.Request) tap.BodyCopy {
 	contentType := r.Header.Get("Content-Type")
 	if c.plan.keepRequest > 0 && !c.plan.routeInBody {
 		if isFile, ok := c.api.Spec.ReadAsFormParts(c.route, contentType); ok {
-			return traffic.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.Bodies)
+			return tap.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.Bodies)
 		}
 	}
-	return &traffic.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.Bodies, Expect: r.ContentLength}
+	return &tap.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.Bodies, Expect: r.ContentLength}
 }
 
 // checkPlan is what a call checks against its spec and what it keeps for
@@ -735,10 +735,10 @@ func planFor(api *config.API) checkPlan {
 	}
 	p.request = p.routeInBody || api.Checks.Any(config.RequestParts)
 	if p.routeInBody || api.Checks.Has(config.PartBody) {
-		p.keepRequest = traffic.KeptBody
+		p.keepRequest = tap.KeptBody
 	}
 	if api.Checks.Has(config.PartResponseBody) {
-		p.keepResponse = traffic.KeptBody
+		p.keepResponse = tap.KeptBody
 	}
 	return p
 }

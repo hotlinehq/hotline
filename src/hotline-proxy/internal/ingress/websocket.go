@@ -12,8 +12,8 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
+	"hotline-proxy/internal/tap"
 	"hotline-proxy/internal/tracectx"
-	"hotline-proxy/internal/traffic"
 )
 
 // session is a WebSocket after its 101: the bytes each side sends, counted
@@ -27,7 +27,7 @@ type session struct {
 	span trace.SpanID
 	// fromVendor reads the vendor's side, and fromApp writes the app's
 	// side to the vendor.
-	fromVendor *traffic.Tap
+	fromVendor *tap.Tap
 	fromApp    *countedWriter
 	// opened is when the 101 reached the app; zero while it has not.
 	opened time.Time
@@ -45,12 +45,12 @@ func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
 	s := &session{span: span}
 	vendor := resp.Body
 	if messages := c.route.Messages(); messages != nil {
-		app, fromVendor := traffic.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
+		app, fromVendor := tap.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
 		s.messageReader = newMessageReader(c, span, messages, c.api.Checks.Has(config.PartMessages), app, fromVendor)
 		vendor = &vendorSideTap{ReadCloser: vendor, r: s.messageReader}
 		toVendor = appSideTap{Writer: toVendor, r: s.messageReader}
 	}
-	s.fromVendor = &traffic.Tap{ReadCloser: vendor, MAC: c.h.bodyHash("from_vendor", c.trace.WithSpanID(span)), Copy: &traffic.BodyKeeper{}}
+	s.fromVendor = &tap.Tap{ReadCloser: vendor, MAC: c.h.bodyHash("from_vendor", c.trace.WithSpanID(span)), Copy: &tap.BodyKeeper{}}
 	s.fromApp = &countedWriter{Writer: toVendor, mac: c.h.bodyHash("from_app", c.trace.WithSpanID(span))}
 	return s
 }

@@ -15,8 +15,8 @@ import (
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
+	"hotline-proxy/internal/tap"
 	"hotline-proxy/internal/tracectx"
-	"hotline-proxy/internal/traffic"
 )
 
 // responseStream is a streamed response whose spec gives an itemSchema: its stream items,
@@ -35,10 +35,10 @@ type responseStream struct {
 	checked bool
 	// bytes is what the vendor sends after the headers, counted and hashed
 	// with the stream's span as it passes on to the app.
-	bytes *traffic.Tap
+	bytes *tap.Tap
 	// read cuts the bytes into stream items, by the response's media type;
 	// only the tap that passes them uses it.
-	read      traffic.StreamItemReader
+	read      tap.StreamItemReader
 	itemCount int64
 	// opened is when the headers reached the app; zero while they have not.
 	// appLeft says the app was gone by then: the call record says so,
@@ -64,12 +64,12 @@ func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body i
 		c: c, span: tracectx.NewSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(config.PartResponseBody),
 		called: make(chan struct{}),
 	}
-	s.bytes = &traffic.Tap{
+	s.bytes = &tap.Tap{
 		ReadCloser: body, MAC: c.h.bodyHash("stream", c.trace.WithSpanID(s.span)), Stream: s,
-		Saver: traffic.BodySaver{Limit: saved(c.integration), Expect: -1}, Copy: &traffic.BodyKeeper{},
+		Saver: tap.BodySaver{Limit: saved(c.integration), Expect: -1}, Copy: &tap.BodyKeeper{},
 	}
 	mediaType, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
-	s.read = traffic.NewStreamItemReader(mediaType, s.checkStreamItem)
+	s.read = tap.NewStreamItemReader(mediaType, s.checkStreamItem)
 	return s
 }
 
@@ -110,7 +110,7 @@ func (c *call) appFailed() bool {
 }
 
 // checkStreamItem starts the check of one stream item, and records it once the check ends.
-func (s *responseStream) checkStreamItem(e traffic.StreamItem) {
+func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	s.itemCount++
 	index := s.itemCount
 	var check *checks.Check
@@ -130,7 +130,7 @@ func (s *responseStream) checkStreamItem(e traffic.StreamItem) {
 
 // record builds a stream item's record and its span, with the check's step under
 // it.
-func (s *responseStream) record(index int64, e traffic.StreamItem, check *checks.Check) notary.Finished {
+func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Check) notary.Finished {
 	item := record.Item{Stream: s.span, Index: index, Size: e.Size, Start: e.Start, End: e.End, Ran: s.checked}
 	switch {
 	case check != nil:

@@ -38,11 +38,11 @@ model {
       description 'The only change to what the vendor gets: vendor address and Host, no offer to switch to HTTP/2, and traceparent when the integration says so'
     }
     tap = flowStep 'Body tap, one per side' {
-      technology 'internal/traffic Tap'
+      technology 'internal/tap Tap'
       description 'Passes every byte on unchanged and hands each piece to four parts: a byte count, a salted hash, a copy for the files, a copy for the checks'
     }
     split = flowStep 'Stream and WebSocket splitter' {
-      technology 'internal/ingress stream.go, wssession.go, wsmessages.go; internal/traffic'
+      technology 'internal/ingress stream.go, wssession.go, wsmessages.go; internal/tap'
       description 'Cuts streamed responses, WebSocket messages and multipart uploads into items as they pass. Each item is checked and recorded on its own'
     }
     checks = flowStep 'Spec checks' {

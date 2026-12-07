@@ -11,7 +11,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/record"
-	"hotline-proxy/internal/traffic"
+	"hotline-proxy/internal/tap"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -113,7 +113,7 @@ func waitCheck(s *checks.Check) record.Check {
 }
 
 // bodyFacts is what a body left behind once it passed.
-func bodyFacts(t *traffic.Tap) record.Body {
+func bodyFacts(t *tap.Tap) record.Body {
 	size, err := t.Counts()
 	saved, cut := t.SavedBody()
 	return record.Body{Size: size, Broken: err != nil, Hash: t.Hashed(), Saved: saved, Cut: cut, Files: t.FormFiles()}
