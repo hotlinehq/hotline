@@ -112,9 +112,9 @@ Feature: The code still follows the decision log
       And the file .github/workflows/load-test.yml holds "HEAD:src/hotline-proxy"
       And the file Makefile holds "small-json 20000 $(SSM_SPEC)"
 
-    Scenario: floci-example. Floci is pinned and its workflow starts only on main or by hand
+    Scenario: floci-example. Floci is pinned and its workflow starts on main, by hand, or on pull requests that change the shop
       Then the file examples/aws-shop/floci/up.sh matches "floci/floci:\d+\.\d+\.\d+"
-      And the workflow aws-shop-floci.yml starts only on a push to main or by hand
+      And the workflow aws-shop-floci.yml starts only on a push to main, by hand, or on a pull request that changes certain files
 
     Scenario: security. A goroutine runs its work through the panic catcher, or says why not
       Then the file .github/workflows/lint.yml holds ".github/scripts/check-goroutines.sh"

@@ -46,6 +46,12 @@ jobs:
         run: bash .github/scripts/check-test-waits.sh
       - name: goroutines run through the panic catcher
         run: bash .github/scripts/check-goroutines.sh
+      # The fuzz targets build only with the fuzz tag, which the nightly
+      # fuzz workflow alone used, so a pull request could break them
+      # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
+      - name: fuzz tests build
+        working-directory: src/hotline-proxy
+        run: go vet -tags fuzz ./...
       - name: golangci-lint-hotline
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -74,3 +80,30 @@ jobs:
       - name: hotline teardown
         if: ${{ always() && env.GRAFANA_OTLP_AUTH != '' }}
         uses: hotlinehq/hotline-github-action/teardown@7808f6513d8667a6375a1395974c9108ee6c3aeb # hotline-github-action main, for the latest Hotline
+
+  # The load test and the mutation tests run only on main and at night, so a
+  # pull request could break what they build unseen (Peter, 2026-12-07).
+  # This builds them without running them: the proxy and k6 as the load test
+  # builds them, and the mutation tool with a syntax check of its script.
+  tools-build:
+    name: load and mutation build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-proxy/go.sum
+            load/go.sum
+            load/k6ws/go.sum
+            go.work.sum
+      - name: build the proxy and k6 for the load test
+        run: make load-proxy k6
+      - name: build the load test runner
+        run: go build ./load/...
+      - name: install Gremlins, as the mutation tests do
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
+      - name: check the mutation script
+        run: bash -n .github/scripts/mutation.sh
