@@ -88,7 +88,7 @@ func (o *own) observe(p *Proxy) {
 		for use, at := range p.certificates() {
 			ob.ObserveInt64(notAfter, at.Unix(), metric.WithAttributes(attribute.String("hotline.certificate.use", use)))
 		}
-		held, size := p.handler.checks.held()
+		held, size := p.handler.checks.Held()
 		ob.ObserveInt64(memory, held)
 		ob.ObserveInt64(waiting, int64(size))
 		return nil

@@ -15,6 +15,7 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/tracectx"
+	"hotline-proxy/internal/traffic"
 )
 
 // session is a WebSocket after its 101: the bytes each side sends, counted
@@ -28,7 +29,7 @@ type session struct {
 	span trace.SpanID
 	// fromVendor reads the vendor's side, and fromApp writes the app's
 	// side to the vendor.
-	fromVendor *tap
+	fromVendor *traffic.Tap
 	fromApp    *countedWriter
 	// opened is when the 101 reached the app; zero while it has not.
 	opened time.Time
@@ -46,12 +47,12 @@ func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
 	s := &session{span: span}
 	vendor := resp.Body
 	if messages := c.route.Messages(); messages != nil {
-		app, fromVendor := deflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
+		app, fromVendor := traffic.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
 		s.messageReader = newMessageReader(c, span, messages, c.api.Checks.Has(config.PartMessages), app, fromVendor)
 		vendor = &vendorSideTap{ReadCloser: vendor, r: s.messageReader}
 		toVendor = appSideTap{Writer: toVendor, r: s.messageReader}
 	}
-	s.fromVendor = &tap{ReadCloser: vendor, mac: c.h.bodyHash("from_vendor", c.trace.WithSpanID(span)), copy: &bodyKeeper{}}
+	s.fromVendor = &traffic.Tap{ReadCloser: vendor, MAC: c.h.bodyHash("from_vendor", c.trace.WithSpanID(span)), Copy: &traffic.BodyKeeper{}}
 	s.fromApp = &countedWriter{Writer: toVendor, mac: c.h.bodyHash("from_app", c.trace.WithSpanID(span))}
 	return s
 }
@@ -83,7 +84,7 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 	opened := s.opened
 	c.mu.Unlock()
 	fromApp, appHash := s.fromApp.counts()
-	fromVendor, _ := s.fromVendor.counts()
+	fromVendor, _ := s.fromVendor.Counts()
 	sc := c.trace.WithSpanID(s.span)
 	// Room for the ledger's four, as for a call's record.
 	attrs := make([]attribute.KeyValue, 0, 16)
@@ -99,7 +100,7 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 		attribute.Int64("hotline.websocket.from_vendor.size", fromVendor),
 		attribute.Int64("hotline.websocket.duration_us", micros(opened, end)),
 		attribute.String("hotline.websocket.from_app.hash", appHash),
-		attribute.String("hotline.websocket.from_vendor.hash", s.fromVendor.hashed()),
+		attribute.String("hotline.websocket.from_vendor.hash", s.fromVendor.Hashed()),
 	)
 	span := evidence.Span{
 		ID: s.span, Parent: c.trace.SpanID(), Name: "websocket session", Kind: trace.SpanKindInternal,

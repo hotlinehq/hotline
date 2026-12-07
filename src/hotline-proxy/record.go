@@ -16,6 +16,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
@@ -23,6 +24,7 @@ import (
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
+	"hotline-proxy/internal/traffic"
 )
 
 // finish ends the call once the response has gone back to the app. A side not
@@ -81,7 +83,7 @@ type failure struct {
 // reads the call, which is locked.
 func (c *call) failure() failure {
 	if c.respBody != nil {
-		if _, err := c.respBody.counts(); err != nil {
+		if _, err := c.respBody.Counts(); err != nil {
 			return failure{errorType: "http_response_incomplete", step: stepReceive}
 		}
 	}
@@ -90,8 +92,8 @@ func (c *call) failure() failure {
 
 // record builds the call's record and trace, once its checks have ended.
 func (c *call) record(end time.Time) notary.Finished {
-	c.reqCheck.wait()
-	responded := c.responseCheck.wait()
+	c.reqCheck.Wait()
+	responded := c.responseCheck.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// A full record holds about 30 attributes; the room is made once, so the
@@ -124,8 +126,8 @@ func (c *call) record(end time.Time) notary.Finished {
 	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(opened, end)))
 	spans := c.spans(opened, end, failed)
 	if c.api != nil {
-		req, response := c.reqCheck.found, c.responseCheck.found
-		requested := c.reqCheck.started.Load()
+		req, response := c.reqCheck.Found(), c.responseCheck.Found()
+		requested := c.reqCheck.Started()
 		attrs = c.full(attrs, req.With(response), requested || responded)
 		// Each side was checked alongside the call, so its step may end
 		// after the call span (Peter, 2026-10-31).
@@ -139,10 +141,10 @@ func (c *call) record(end time.Time) notary.Finished {
 		// A minimal record carries the sizes too, counted as the bodies
 		// passed and never kept (Peter, 2026-11-08). The response's size is there
 		// only when a response came.
-		sent, _ := c.reqBody.counts()
+		sent, _ := c.reqBody.Counts()
 		attrs = append(attrs, semconv.HTTPRequestBodySize(int(sent)))
 		if c.respBody != nil {
-			got, _ := c.respBody.counts()
+			got, _ := c.respBody.Counts()
 			attrs = append(attrs, semconv.HTTPResponseBodySize(int(got)))
 		}
 		// The address as sent, when the integration asks for it; with no
@@ -154,10 +156,10 @@ func (c *call) record(end time.Time) notary.Finished {
 	attrs = probe.Attrs(attrs, c.h.probes.NoteCall(c.probeTarget(), c.outcome(failed), c.trace), failed.errorType != "")
 	// Every body that passed has its hash, minimal record or full, an
 	// empty one too, so each is in the ledger (Peter, 2026-11-16).
-	attrs = append(attrs, attribute.String("hotline.request.body.hash", c.reqBody.hashed()))
+	attrs = append(attrs, attribute.String("hotline.request.body.hash", c.reqBody.Hashed()))
 	response := c.h.emptyBodyHash("response", c.trace)
 	if c.respBody != nil {
-		response = c.respBody.hashed()
+		response = c.respBody.Hashed()
 	}
 	attrs = append(attrs, attribute.String("hotline.response.body.hash", response))
 	var content []attribute.KeyValue
@@ -229,7 +231,7 @@ func (c *call) content(request savedCopy) []attribute.KeyValue {
 		full = append(full, attribute.String("hotline.content.request.body.hash", c.copyHash(request.data)))
 	}
 	if c.respBody != nil {
-		if _, cut := c.respBody.savedBody(); cut {
+		if _, cut := c.respBody.SavedBody(); cut {
 			full = append(full, attribute.Bool("hotline.content.response.body.truncated", true))
 		}
 	}
@@ -243,7 +245,7 @@ func (c *call) withBodies(full []attribute.KeyValue, request savedCopy) []attrib
 		full = append(full, attribute.ByteSlice("hotline.content.request.body", request.data))
 	}
 	if c.respBody != nil {
-		if body, _ := c.respBody.savedBody(); len(body) > 0 {
+		if body, _ := c.respBody.SavedBody(); len(body) > 0 {
 			full = append(full, attribute.ByteSlice("hotline.content.response.body", body))
 		}
 	}
@@ -264,7 +266,7 @@ type savedCopy struct {
 // bytes as they passed, but in a multipart/form-data body each file name
 // the record hides is hidden too (Peter, 2026-11-26, Q1 to Q3).
 func (c *call) keptRequest() savedCopy {
-	data, cut := c.reqBody.savedBody()
+	data, cut := c.reqBody.SavedBody()
 	contentType := c.in.Header.Get("Content-Type")
 	if mediaType, _, err := mime.ParseMediaType(contentType); err != nil || mediaType != "multipart/form-data" {
 		return savedCopy{data: data, cut: cut}
@@ -273,7 +275,7 @@ func (c *call) keptRequest() savedCopy {
 	if c.api != nil {
 		api = c.api.Spec
 	}
-	hidden, redacted, shortened := hideFileNames(data, contentType, api.FileNameShown(c.specRoute(), contentType, c.reqCheck.found.ShownFileNames))
+	hidden, redacted, shortened := traffic.HideFileNames(data, contentType, api.FileNameShown(c.specRoute(), contentType, c.reqCheck.Found().ShownFileNames))
 	return savedCopy{data: hidden, cut: cut || shortened, redacted: redacted, changed: !bytes.Equal(hidden, data)}
 }
 
@@ -317,19 +319,19 @@ func (c *call) sentURL() url.URL {
 // the spec, ok when it passed, unset when part of it was skipped, and under
 // it the wait for a free worker. The wait is an error with error.type
 // overloaded when the check gave way in a full line (Peter, 2026-11-02).
-func (c *call) checkSpans(name string, parent trace.SpanID, s *specCheck, found []spec.Finding, skipped string) []evidence.Span {
+func (c *call) checkSpans(name string, parent trace.SpanID, s *checks.Check, found []spec.Finding, skipped string) []evidence.Span {
 	check := evidence.Span{
 		ID: tracectx.NewSpanID(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
-		Start: s.start, End: s.end, Status: evidence.FailedIf(len(found) > 0),
+		Start: s.Start(), End: s.End(), Status: evidence.FailedIf(len(found) > 0),
 	}
 	if len(found) == 0 && skipped == "" {
 		check.Status = evidence.StatusOK
 	}
 	wait := evidence.Span{
 		ID: tracectx.NewSpanID(), Parent: check.ID, Name: "wait for check worker", Kind: trace.SpanKindInternal,
-		Start: s.start, End: s.waited, Status: evidence.FailedIf(s.dropped),
+		Start: s.Start(), End: s.Waited(), Status: evidence.FailedIf(s.Dropped()),
 	}
-	if s.dropped {
+	if s.Dropped() {
 		wait.Attrs = []attribute.KeyValue{semconv.ErrorTypeKey.String("overloaded")}
 	}
 	return []evidence.Span{check, wait}
@@ -514,7 +516,7 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 		ResponseHeaders: responseHeaders,
 	})
 	port, _ := strconv.Atoi(c.port)
-	sent, _ := c.reqBody.counts()
+	sent, _ := c.reqBody.Counts()
 	// Room for the headers and found fields at once, in the record's own list.
 	attrs = slices.Grow(attrs, 16+len(redacted.Header)+len(redacted.ResponseHeaders)+len(found.Copied))
 	attrs = append(attrs,
@@ -528,7 +530,7 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 		attrs = append(attrs, semconv.URLFull(redacted.URLFull), semconv.URLTemplate(redacted.Template))
 	}
 	if c.resp != nil {
-		got, _ := c.respBody.counts()
+		got, _ := c.respBody.Counts()
 		attrs = append(attrs,
 			semconv.NetworkProtocolVersion(strings.TrimSuffix(strings.TrimPrefix(c.resp.Proto, "HTTP/"), ".0")),
 			semconv.HTTPResponseBodySize(int(got)))
@@ -547,7 +549,7 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 	}
 	// The file parts come from the reading of the body, so they are listed
 	// even when its check gave way in a full line.
-	if files := c.api.Spec.RecordFiles(c.specRoute(), c.in.Header.Get("Content-Type"), c.reqBody.formFiles(), found.ShownFileNames); files != nil {
+	if files := c.api.Spec.RecordFiles(c.specRoute(), c.in.Header.Get("Content-Type"), c.reqBody.FormFiles(), found.ShownFileNames); files != nil {
 		attrs = append(attrs, filesAttr(files))
 	}
 	return checked(attrs, found, ran, c.cfg.MaxRecordedErrors)

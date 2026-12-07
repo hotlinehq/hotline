@@ -48,7 +48,7 @@ Only the newest versions need support (Peter, 2026-11-21), so OpenAPI 3.0, Swagg
 |---|---|---|
 | Only JSON (and `+json`), XML, `application/x-www-form-urlencoded` and, since 2026-11-24 (M4), `multipart/form-data` request bodies are read. `text/plain`, `application/octet-stream` and NDJSON sent whole, with no `itemSchema`, are skipped as `unsupported_content_type`. | Medium to high: uploads are common | [code] `check.go` reads |
 | `encoding` is read for a multipart file part's types since 2026-11-24 (M4); its `headers`, and `encoding` in forms, are still ignored. | Low | [code] `multipart.go` |
-| Fixed on 2026-11-22 (M2): each Server-Sent Event (`text/event-stream`), each JSON Lines line and each JSON sequence record is checked against its `itemSchema`. A stream whose spec gives no `itemSchema` is still skipped as `streaming`. | High for AI vendors | [code] `stream.go`, `sse.go`, `lines.go` |
+| Fixed on 2026-11-22 (M2): each Server-Sent Event (`text/event-stream`), each JSON Lines line and each JSON sequence record is checked against its `itemSchema`. A stream whose spec gives no `itemSchema` is still skipped as `streaming`. | High for AI vendors | [code] `stream.go`, `internal/traffic/sse.go`, `internal/traffic/lines.go` |
 | Bodies over 2 MiB are skipped (`body_too_large`). | Medium | [code], a chosen limit |
 | Unknown response headers are not reported; a status the spec doesn't list is. | Low | [code] |
 

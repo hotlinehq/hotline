@@ -29,6 +29,8 @@ Decisions already made, so a new session does not have to dig through old thread
 - Stable vendor specs live in `specs/<vendor>/<api>/<vendor version>.openapi.yaml` (for example `specs/aws/sqs/2012-11-05.openapi.yaml`), the vendor's api only. Overlays are test or example specific and live with them, never in `specs/`. Rules: [specs/README.md](specs/README.md) (Peter, 2026-10-30).
 - The proxy is its own Go module, `hotline-proxy`, in `src/hotline-proxy/`: the `proxy` package at the top, then `cmd/` (the program), `features/`, `internal/` and `testdata/`. The metrics code stays in module `hotline`, in `src/hotline/metrics/`. Both are listed in `go.work` (Peter, 2026-10-30). The old OpenTelemetry Collector add-on (`src/otel-hotline`) and its collector build (`src/otelcol-dev`) were removed as not needed yet; `src/hotline` stays for the coming new metrics (Peter, 2026-12-06).
 
+- The proxy's packages know each other only through what they need: the user defines the interface (Peter, 2026-12-07). Package map so far: `internal/verify`, `notary`, `evidence`, `signature`, `clock` (ledger decisions 68 to 71), `probe` (probe decision 26), `checks` and `traffic` (spec-checks decision 71). Picture: `/mnt/project-files/package-map/`.
+
 ## Testing, in one line each
 
 - Proxy behaviour: Gherkin feature files in `src/hotline-proxy/features/`, run by godog. Everything else: Ginkgo and Gomega.

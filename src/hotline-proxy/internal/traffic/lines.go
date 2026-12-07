@@ -1,34 +1,34 @@
-package proxy
+package traffic
 
 import (
 	"bytes"
 	"time"
 )
 
-// streamItem is one stream item as it was read: written as JSON for its
+// StreamItem is one stream item as it was read: written as JSON for its
 // check, its size as sent, and when its first and last bytes passed.
-type streamItem struct {
-	// asJSON is the stream item as JSON: a Server-Sent Event's fields as an
+type StreamItem struct {
+	// AsJSON is the stream item as JSON: a Server-Sent Event's fields as an
 	// object, or a JSON line or record as sent. Nil when the stream item
-	// was over keptBody, so it was not kept.
-	asJSON     []byte
-	size       int64
-	start, end time.Time
+	// was over KeptBody, so it was not kept.
+	AsJSON     []byte
+	Size       int64
+	Start, End time.Time
 }
 
-// streamItemReader cuts a stream into its stream items as the bytes pass, and
+// StreamItemReader cuts a stream into its stream items as the bytes pass, and
 // hands each on as it ends.
-type streamItemReader interface {
-	// pass reads bytes that passed at a time.
-	pass(p []byte, at time.Time)
-	// end says the stream ended whole: a stream item it left open is
+type StreamItemReader interface {
+	// Pass reads bytes that passed at a time.
+	Pass(p []byte, at time.Time)
+	// End says the stream ended whole: a stream item it left open is
 	// handed on, or dropped, as its format says.
-	end()
+	End()
 }
 
-// newStreamItemReader is the reader of a streamed media type, which hands each
+// NewStreamItemReader is the reader of a streamed media type, which hands each
 // stream item to delivered.
-func newStreamItemReader(mediaType string, delivered func(streamItem)) streamItemReader {
+func NewStreamItemReader(mediaType string, delivered func(StreamItem)) StreamItemReader {
 	switch mediaType {
 	case "text/event-stream":
 		return &sseReader{delivered: delivered}
@@ -40,10 +40,10 @@ func newStreamItemReader(mediaType string, delivered func(streamItem)) streamIte
 	return &jsonSeqReader{current: openStreamItem{delivered: delivered}}
 }
 
-// openStreamItem is the stream item being read: at most keptBody of it, and its
+// openStreamItem is the stream item being read: at most KeptBody of it, and its
 // size whatever it is.
 type openStreamItem struct {
-	delivered func(streamItem)
+	delivered func(StreamItem)
 	open      bool
 	// start and last are when its first and last bytes passed.
 	start, last time.Time
@@ -60,7 +60,7 @@ func (h *openStreamItem) add(b byte, at time.Time, partOfJSON bool) {
 	}
 	h.last = at
 	h.size++
-	if h.size > keptBody {
+	if h.size > KeptBody {
 		h.tooBig, h.text = true, nil
 	}
 	if partOfJSON && !h.tooBig {
@@ -73,9 +73,9 @@ func (h *openStreamItem) add(b byte, at time.Time, partOfJSON bool) {
 func (h *openStreamItem) deliver() {
 	trimmed := bytes.TrimSpace(h.text)
 	if h.open && (h.tooBig || len(trimmed) > 0) {
-		e := streamItem{size: h.size, start: h.start, end: h.last}
+		e := StreamItem{Size: h.size, Start: h.start, End: h.last}
 		if !h.tooBig {
-			e.asJSON = append([]byte(nil), trimmed...)
+			e.AsJSON = append([]byte(nil), trimmed...)
 		}
 		h.delivered(e)
 	}
@@ -88,7 +88,7 @@ func (h *openStreamItem) deliver() {
 // needs no line end.
 type jsonLinesReader struct{ current openStreamItem }
 
-func (r *jsonLinesReader) pass(p []byte, at time.Time) {
+func (r *jsonLinesReader) Pass(p []byte, at time.Time) {
 	for _, b := range p {
 		r.current.add(b, at, b != '\n')
 		if b == '\n' {
@@ -97,7 +97,7 @@ func (r *jsonLinesReader) pass(p []byte, at time.Time) {
 	}
 }
 
-func (r *jsonLinesReader) end() { r.current.deliver() }
+func (r *jsonLinesReader) End() { r.current.deliver() }
 
 // jsonSeqReader reads JSON sequences (RFC 7464): one stream item per record,
 // each starting with the record separator, byte 0x1E, and ending with a
@@ -109,7 +109,7 @@ type jsonSeqReader struct{ current openStreamItem }
 // recordSeparator starts each record of a JSON sequence.
 const recordSeparator = 0x1e
 
-func (r *jsonSeqReader) pass(p []byte, at time.Time) {
+func (r *jsonSeqReader) Pass(p []byte, at time.Time) {
 	for _, b := range p {
 		if b == recordSeparator {
 			r.current.deliver()
@@ -118,4 +118,4 @@ func (r *jsonSeqReader) pass(p []byte, at time.Time) {
 	}
 }
 
-func (r *jsonSeqReader) end() { r.current.deliver() }
+func (r *jsonSeqReader) End() { r.current.deliver() }

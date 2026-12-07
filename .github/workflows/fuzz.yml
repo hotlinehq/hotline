@@ -55,10 +55,10 @@ jobs:
           - { target: FuzzShippedSpecBody, package: ., tags: '' }
           - { target: FuzzReadHello, package: ., tags: fuzz }
           - { target: FuzzSentID, package: ., tags: fuzz }
-          - { target: FuzzWireFrames, package: ., tags: fuzz }
-          - { target: FuzzSSEEvents, package: ., tags: fuzz }
-          - { target: FuzzLineItems, package: ., tags: fuzz }
-          - { target: FuzzFormParts, package: ., tags: fuzz }
+          - { target: FuzzWireFrames, package: ./internal/traffic, tags: fuzz }
+          - { target: FuzzSSEEvents, package: ./internal/traffic, tags: fuzz }
+          - { target: FuzzLineItems, package: ./internal/traffic, tags: fuzz }
+          - { target: FuzzFormParts, package: ./internal/traffic, tags: fuzz }
           - { target: FuzzForm, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzXML, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzDecodeJSON, package: ./internal/splitter, tags: fuzz }

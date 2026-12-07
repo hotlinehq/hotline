@@ -7,8 +7,10 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
+	"hotline-proxy/internal/traffic"
 	"io"
 	"log/slog"
 	"net"
@@ -68,11 +70,11 @@ type handler struct {
 	// forward passes every call on to its vendor and the response back.
 	forward forward.Forwarder
 	// bodies hold the copies of bodies kept for the checks.
-	bodies bodyPool
+	bodies traffic.BodyPool
 	// hashes makes the ledger's hashes, reusing its writers.
 	hashes ledger.Hasher
 	// checks run the spec checks of every call.
-	checks *checkLine
+	checks *checks.Line
 	// notary puts every record in the ledger and hands it to the exporters.
 	notary *notary.Notary
 	// probes check the vendor endpoints whose calls fail to connect.
@@ -157,8 +159,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		timeout:       settings.VendorTimeout,
 		transport:     transport,
 		plan:          planFor(api),
-		reqCheck:      newSpecCheck(),
-		responseCheck: newSpecCheck(),
+		reqCheck:      checks.NewCheck(),
+		responseCheck: checks.NewCheck(),
 	}
 	if api != nil && !c.plan.routeInBody {
 		// A search of a few microseconds, even for a spec as large as AWS
@@ -169,11 +171,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	traced, parent, tracing := traceOf(integration, r.Header, start)
 	c.trace, c.parent, c.vendorSpan, c.tracing = traced, parent, tracectx.NewSpanID(), tracing
-	c.reqBody = &tap{
+	c.reqBody = &traffic.Tap{
 		ReadCloser: r.Body,
-		mac:        h.bodyHash("request", traced),
-		saver:      bodySaver{limit: saved(integration), expect: r.ContentLength},
-		copy:       c.requestCopy(r),
+		MAC:        h.bodyHash("request", traced),
+		Saver:      traffic.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
+		Copy:       c.requestCopy(r),
 	}
 	c.appStart, c.appEnd, c.appTimed = a.handshakeTime()
 	r.Body = c.reqBody
@@ -488,8 +490,8 @@ type call struct {
 	cancel    context.CancelFunc
 	app       *toApp
 
-	reqBody  *tap
-	respBody *tap
+	reqBody  *traffic.Tap
+	respBody *traffic.Tap
 	timedOut atomic.Bool
 	// session is the WebSocket that follows a 101, if the vendor
 	// switched to one.
@@ -501,8 +503,8 @@ type call struct {
 	plan checkPlan
 	// reqCheck and responseCheck check each side against the spec as soon as
 	// it is whole.
-	reqCheck      *specCheck
-	responseCheck *specCheck
+	reqCheck      *checks.Check
+	responseCheck *checks.Check
 	// route is the call's route in the spec, found as the call starts,
 	// before any check exists, and never changed. A spec that names its
 	// action in the body has none here: the request's check finds it and
@@ -578,12 +580,12 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 		c.app.headersFirst = true
 		body = http.NoBody
 	}
-	c.respBody = &tap{
+	c.respBody = &traffic.Tap{
 		ReadCloser: body,
-		mac:        c.h.bodyHash("response", c.trace),
-		saver:      bodySaver{limit: saved(c.integration), expect: resp.ContentLength},
-		copy:       &bodyKeeper{limit: c.plan.keepResponse, pool: &c.h.bodies, expect: resp.ContentLength},
-		done: func() {
+		MAC:        c.h.bodyHash("response", c.trace),
+		Saver:      traffic.BodySaver{Limit: saved(c.integration), Expect: resp.ContentLength},
+		Copy:       &traffic.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.bodies, Expect: resp.ContentLength},
+		Done: func() {
 			out := c.h.clock.Now()
 			c.mark(func() { c.vendorOut = out })
 			c.checkResponse(out, resp)
@@ -592,18 +594,18 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 	c.mark(func() { c.resp = resp; c.status = resp.StatusCode })
 	switch {
 	case upgrade:
-		c.respBody.finish()
+		c.respBody.Finish()
 		// The session carries bytes both ways, so the proxy must be able
 		// to write to the vendor too. It may stay quiet for as long as
 		// both sides like.
-		resp.Body = upgraded{tap: c.session.fromVendor, Writer: c.session.fromApp}
+		resp.Body = upgraded{Tap: c.session.fromVendor, Writer: c.session.fromApp}
 	case c.stream != nil:
 		// The call's own, empty, body is never read: the call ends, and
 		// its response is checked, once the headers reach the app.
-		c.stream.bytes.wait = c.waitForVendor
+		c.stream.bytes.Wait = c.waitForVendor
 		resp.Body = c.stream.bytes
 	default:
-		c.respBody.wait = c.waitForVendor
+		c.respBody.Wait = c.waitForVendor
 		resp.Body = c.respBody
 	}
 	return resp, nil
@@ -781,25 +783,22 @@ func classify(p phase, timedOut bool, err error) (int, string) {
 // upgraded is the vendor's side of an upgraded connection: read through
 // the tap, written straight to the vendor.
 type upgraded struct {
-	*tap
+	*traffic.Tap
 	io.Writer
 }
 
 // requestCopy is how the request body is kept for its check: part by part
 // for a multipart body whose spec says so (Peter, 2026-11-24, M4), whole
 // otherwise.
-func (c *call) requestCopy(r *http.Request) bodyCopy {
+func (c *call) requestCopy(r *http.Request) traffic.BodyCopy {
 	contentType := r.Header.Get("Content-Type")
 	if c.plan.keepRequest > 0 && !c.plan.routeInBody {
 		if isFile, ok := c.api.Spec.ReadAsFormParts(c.route, contentType); ok {
-			return newPartReader(contentType, isFile, c.plan.keepRequest, &c.h.bodies)
+			return traffic.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.bodies)
 		}
 	}
-	return &bodyKeeper{limit: c.plan.keepRequest, pool: &c.h.bodies, expect: r.ContentLength}
+	return &traffic.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.bodies, Expect: r.ContentLength}
 }
-
-// keptBody is how much of each body the proxy keeps for the checks.
-const keptBody = 2 << 20
 
 // checkPlan is what a call checks against its spec and what it keeps for
 // that, worked out once from its api, so the rule lives in one place
@@ -830,10 +829,10 @@ func planFor(api *config.API) checkPlan {
 	}
 	p.request = p.routeInBody || api.Checks.Any(config.RequestParts)
 	if p.routeInBody || api.Checks.Has(config.PartBody) {
-		p.keepRequest = keptBody
+		p.keepRequest = traffic.KeptBody
 	}
 	if api.Checks.Has(config.PartResponseBody) {
-		p.keepResponse = keptBody
+		p.keepResponse = traffic.KeptBody
 	}
 	return p
 }

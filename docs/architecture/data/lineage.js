@@ -222,17 +222,17 @@ window.LINEAGE = {
   {
    "id": "tap",
    "label": "Body tap",
-   "file": "body.go tap"
+   "file": "internal/traffic/body.go Tap"
   },
   {
    "id": "split",
    "label": "Stream, WebSocket and upload reader",
-   "file": "stream.go, websocket.go, wsmessages.go, parts.go"
+   "file": "stream.go, websocket.go, wsmessages.go, internal/traffic"
   },
   {
    "id": "checks",
    "label": "Spec checks",
-   "file": "speccheck.go, internal/spec"
+   "file": "speccheck.go, internal/checks, internal/spec"
   },
   {
    "id": "redact",

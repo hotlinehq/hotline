@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"expvar"
+	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"io"
@@ -207,7 +208,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
-	h.checks = newCheckLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.checkDropped, h.catcher)
+	h.checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.own.checkDropped, h.catcher)
 	// Transparent and connect listeners relay passthrough sites.
 	h.relays = &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}
 	// Calls that may reach internal IPs get their own connections, so a
@@ -371,11 +372,11 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}()
 	select {
 	case <-finished:
-		p.handler.checks.stop(false)
+		p.handler.checks.Stop(false)
 	case <-ctx.Done():
 		// Checks still waiting are skipped, so their calls hand over their
 		// records now.
-		skipped := p.handler.checks.stop(true)
+		skipped := p.handler.checks.Stop(true)
 		p.handler.logger.Warn("stop ran out of time, skipped the spec checks still waiting", "skipped", skipped)
 	}
 	// Every call is recorded, so no failure makes a probe due any more;

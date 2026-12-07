@@ -9,10 +9,12 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
+	"hotline-proxy/internal/traffic"
 )
 
 // messageReader is how a session whose route lists its messages reads them: one
@@ -49,7 +51,7 @@ type closeMessage struct {
 	reason  string
 }
 
-func newMessageReader(c *call, session trace.SpanID, messages *spec.Messages, checked bool, app, vendor *inflater) *messageReader {
+func newMessageReader(c *call, session trace.SpanID, messages *spec.Messages, checked bool, app, vendor *traffic.Inflater) *messageReader {
 	r := &messageReader{c: c, session: session, messages: messages, checked: checked}
 	r.app = newSessionSide(r, true, app)
 	r.vendor = newSessionSide(r, false, vendor)
@@ -65,21 +67,13 @@ func (r *messageReader) end() {
 // message names a whole message, starts its check, and records it once
 // the check ends. Its name and correlation id are found here, in a step never dropped
 // (Q14).
-func (r *messageReader) message(w *sessionSide, seen seenMessage, m message) {
-	named := r.messages.Name(w.fromApp, m.data)
-	body := spec.Body{Data: m.data, TooLarge: m.unpacked > int64(len(m.data))}
-	var check *specCheck
+func (r *messageReader) message(w *sessionSide, seen seenMessage, m traffic.Message) {
+	named := r.messages.Name(w.fromApp, m.Data)
+	body := spec.Body{Data: m.Data, TooLarge: m.Unpacked > int64(len(m.Data))}
+	var check *checks.Check
 	if r.checked && named.Name != spec.Unknown && !body.TooLarge {
-		check = newSpecCheck()
-		check.start = seen.end
-		check.started.Store(true)
-		r.c.h.checks.add(&checkJob{
-			check: check,
-			run: func() (spec.Checked, spec.Route) {
-				return r.messages.Check(named, w.fromApp, m.data), spec.Route{}
-			},
-			bytes: int64(len(m.data)),
-			about: r.c.about(),
+		check = r.c.h.checks.Run(seen.end, int64(len(m.Data)), r.c.about(), func() (spec.Checked, spec.Route) {
+			return r.messages.Check(named, w.fromApp, m.Data), spec.Route{}
 		})
 	}
 	r.c.h.recordLater(func() notary.Finished {
@@ -102,13 +96,13 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
-func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, named spec.Message, check *specCheck, skipped string) notary.Finished {
+func (r *messageReader) record(w *sessionSide, seen seenMessage, m *traffic.Message, named spec.Message, check *checks.Check, skipped string) notary.Finished {
 	var found spec.Checked
 	ran := true
 	switch {
 	case check != nil:
-		check.wait()
-		found = check.found
+		check.Wait()
+		found = check.Found()
 	case !r.checked:
 		// A part left out of checks leaves no result and no reason (Q27).
 		ran = false
@@ -136,9 +130,9 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, nam
 		attribute.String("hotline.websocket.message.name", named.Name),
 	)
 	if m != nil {
-		attrs = append(attrs, attribute.Int64("hotline.websocket.message.size", m.size))
-		if m.packed {
-			attrs = append(attrs, attribute.Int64("hotline.websocket.message.unpacked_size", m.unpacked))
+		attrs = append(attrs, attribute.Int64("hotline.websocket.message.size", m.Size))
+		if m.Packed {
+			attrs = append(attrs, attribute.Int64("hotline.websocket.message.unpacked_size", m.Unpacked))
 		}
 	}
 	// The operation, role and correlation id go on the span too, so a trace

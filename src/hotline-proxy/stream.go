@@ -12,12 +12,14 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
+	"hotline-proxy/internal/traffic"
 )
 
 // responseStream is a streamed response whose spec gives an itemSchema: its stream items,
@@ -36,10 +38,10 @@ type responseStream struct {
 	checked bool
 	// bytes is what the vendor sends after the headers, counted and hashed
 	// with the stream's span as it passes on to the app.
-	bytes *tap
+	bytes *traffic.Tap
 	// read cuts the bytes into stream items, by the response's media type;
 	// only the tap that passes them uses it.
-	read      streamItemReader
+	read      traffic.StreamItemReader
 	itemCount int64
 	// opened is when the headers reached the app; zero while they have not.
 	// appLeft says the app was gone by then: the call record says so,
@@ -65,25 +67,25 @@ func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body i
 		c: c, span: tracectx.NewSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(config.PartResponseBody),
 		called: make(chan struct{}),
 	}
-	s.bytes = &tap{
-		ReadCloser: body, mac: c.h.bodyHash("stream", c.trace.WithSpanID(s.span)), stream: s,
-		saver: bodySaver{limit: saved(c.integration), expect: -1}, copy: &bodyKeeper{},
+	s.bytes = &traffic.Tap{
+		ReadCloser: body, MAC: c.h.bodyHash("stream", c.trace.WithSpanID(s.span)), Stream: s,
+		Saver: traffic.BodySaver{Limit: saved(c.integration), Expect: -1}, Copy: &traffic.BodyKeeper{},
 	}
 	mediaType, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
-	s.read = newStreamItemReader(mediaType, s.checkStreamItem)
+	s.read = traffic.NewStreamItemReader(mediaType, s.checkStreamItem)
 	return s
 }
 
-// pass reads the bytes of the response as they pass on to the app.
-func (s *responseStream) pass(p []byte) {
+// Pass reads the bytes of the response as they Pass on to the app.
+func (s *responseStream) Pass(p []byte) {
 	if len(p) > 0 {
-		s.read.pass(p, s.c.h.clock.Now())
+		s.read.Pass(p, s.c.h.clock.Now())
 	}
 }
 
-// endedWhole says the vendor ended the stream whole, so a stream item left open
+// EndedWhole says the vendor ended the stream whole, so a stream item left open
 // is read as its format says.
-func (s *responseStream) endedWhole() { s.read.end() }
+func (s *responseStream) EndedWhole() { s.read.End() }
 
 // streamOpened is called once the response's headers have reached the app: the call
 // ends there and is recorded now, while the stream goes on. The proxy keeps
@@ -111,19 +113,13 @@ func (c *call) appFailed() bool {
 }
 
 // checkStreamItem starts the check of one stream item, and records it once the check ends.
-func (s *responseStream) checkStreamItem(e streamItem) {
+func (s *responseStream) checkStreamItem(e traffic.StreamItem) {
 	s.itemCount++
 	index := s.itemCount
-	var check *specCheck
-	if s.checked && e.asJSON != nil {
-		check = newSpecCheck()
-		check.start = e.end
-		check.started.Store(true)
-		s.c.h.checks.add(&checkJob{
-			check: check,
-			run:   func() (spec.Checked, spec.Route) { return s.itemSchema.Check(e.asJSON), spec.Route{} },
-			bytes: int64(len(e.asJSON)),
-			about: s.c.about(),
+	var check *checks.Check
+	if s.checked && e.AsJSON != nil {
+		check = s.c.h.checks.Run(e.End, int64(len(e.AsJSON)), s.c.about(), func() (spec.Checked, spec.Route) {
+			return s.itemSchema.Check(e.AsJSON), spec.Route{}
 		})
 	}
 	s.recording.Add(1)
@@ -137,13 +133,13 @@ func (s *responseStream) checkStreamItem(e streamItem) {
 
 // record builds a stream item's record and its span, with the check's step under
 // it.
-func (s *responseStream) record(index int64, e streamItem, check *specCheck) notary.Finished {
+func (s *responseStream) record(index int64, e traffic.StreamItem, check *checks.Check) notary.Finished {
 	var found spec.Checked
 	ran := s.checked
 	switch {
 	case check != nil:
-		check.wait()
-		found = check.found
+		check.Wait()
+		found = check.Found()
 	case s.checked:
 		found.Skipped = "body_too_large"
 	}
@@ -157,18 +153,18 @@ func (s *responseStream) record(index int64, e streamItem, check *specCheck) not
 		attribute.String("hotline.integration.id", orNotPassed(c.id)),
 		attribute.String("hotline.ingress", c.ingress),
 		attribute.Int64("hotline.stream.item.index", index),
-		attribute.Int64("hotline.stream.item.size", e.size),
+		attribute.Int64("hotline.stream.item.size", e.Size),
 	)
 	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
 	spans := []evidence.Span{{
-		ID: id, Parent: s.span, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.start, End: e.end,
+		ID: id, Parent: s.span, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.Start, End: e.End,
 	}}
 	if check != nil {
 		spans = append(spans, c.checkSpans("item spec check", id, check, found.Response, found.Skipped)...)
 	}
 	return notary.Finished{
 		Event: evidence.StreamItemEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
-		At: e.start, Attrs: attrs, Spans: spans,
+		At: e.Start, Attrs: attrs, Spans: spans,
 	}
 }
 
@@ -182,7 +178,7 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 	c.mu.Lock()
 	opened := s.opened
 	c.mu.Unlock()
-	size, err := s.bytes.counts()
+	size, err := s.bytes.Counts()
 	how := "complete"
 	if err != nil || c.app.failed() {
 		how = "cut"
@@ -200,7 +196,7 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 		attribute.Int64("hotline.stream.items_invalid", s.invalid.Load()),
 		attribute.Int64("hotline.stream.size", size),
 		attribute.Int64("hotline.stream.duration_us", micros(opened, end)),
-		attribute.String("hotline.stream.hash", s.bytes.hashed()),
+		attribute.String("hotline.stream.hash", s.bytes.Hashed()),
 		attribute.String("hotline.stream.end", how),
 	)
 	span := evidence.Span{
@@ -225,7 +221,7 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 // hotline.content.hash covers the content but the body, which
 // hotline.stream.hash covers already.
 func (s *responseStream) content() (content []attribute.KeyValue, hash attribute.KeyValue) {
-	body, cut := s.bytes.savedBody()
+	body, cut := s.bytes.SavedBody()
 	if cut {
 		content = append(content, attribute.Bool("hotline.content.stream.body.truncated", true))
 	}

@@ -1,4 +1,4 @@
-package proxy
+package traffic
 
 import (
 	"bytes"
@@ -9,7 +9,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -20,9 +19,6 @@ import (
 // to be named, checked and recorded (Peter, 2026-11-19, WebSocket slice 2).
 
 var (
-	// errLost says the copy of a session side's bytes stopped, because it could not
-	// fit in the check line's memory.
-	errLost = errors.New("websocket: the copy of the messages did not fit in specChecks.queueMemory")
 	// errBrokenFrames says the bytes are not WebSocket frames the proxy can
 	// read.
 	errBrokenFrames = errors.New("websocket: the frames can't be read")
@@ -33,231 +29,46 @@ const (
 	opContinue = 0x0
 	opText     = 0x1
 	opBinary   = 0x2
-	opClose    = 0x8
-	opPing     = 0x9
-	opPong     = 0xa
+	OpClose    = 0x8
+	OpPing     = 0x9
+	OpPong     = 0xa
 )
 
-// seenMessage is a message whose last byte has passed: its place among
-// the session's messages, both ways together, and when its first and last
-// bytes passed.
-type seenMessage struct {
-	index      int64
-	start, end time.Time
-}
-
-// chunk is a copy of bytes that passed, waiting for the reader, and the
-// line's memory it holds.
-type chunk struct {
-	data []byte
-	off  int
-	held int64
-}
-
-// sessionSide is one way of a session: what the app sends, or what the vendor
-// sends.
-type sessionSide struct {
-	r       *messageReader
-	fromApp bool
-	// unpack is set when the 101 agreed to permessage-deflate.
-	unpack *inflater
-	done   chan struct{}
-
-	mu   sync.Mutex
-	more *sync.Cond
-	scan frameScanner
-	// seen are the messages whose last byte passed, not yet read.
-	seen   []seenMessage
-	chunks []chunk
-	// busy says the reader is reading, not waiting for bytes.
-	busy  bool
-	ended bool
-	// lost says the copy stopped; the messages from then on are recorded
-	// as overloaded.
-	lost bool
-
-	// pings and pongs are read by the reader alone, and by the session
-	// record once done is closed.
-	pings, pongs int64
-	buf          []byte
-}
-
-func newSessionSide(r *messageReader, fromApp bool, unpack *inflater) *sessionSide {
-	w := &sessionSide{r: r, fromApp: fromApp, unpack: unpack, done: make(chan struct{})}
-	w.more = sync.NewCond(&w.mu)
-	// uncaught: read runs the reading of the frames through the catcher, and its own
-	// ending only hands on what was seen.
-	go w.read()
-	return w
-}
-
-// pass is told each piece of bytes as it passes. It only copies them: a
-// reader that is waiting takes the copy whatever its size, as a free
-// check worker does; one that is behind holds it in the check line's
-// memory, and when that is full, the copy stops for good (Peter,
-// 2026-11-19, Q17 and Q26). It also finds where each message ends, so the
-// messages are numbered in the order they passed.
-func (w *sessionSide) pass(p []byte) {
-	if len(p) == 0 {
-		return
-	}
-	at := w.r.c.h.clock.Now()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.scan.feed(p, at, func(start time.Time) {
-		w.seen = append(w.seen, seenMessage{index: w.r.messageCount.Add(1), start: start, end: at})
-	})
-	defer w.more.Signal()
-	if w.lost {
-		return
-	}
-	var held int64
-	if w.busy || len(w.chunks) > 0 {
-		if !w.r.c.h.checks.reserve(int64(len(p))) {
-			w.lost = true
-			return
-		}
-		held = int64(len(p))
-	}
-	w.chunks = append(w.chunks, chunk{data: bytes.Clone(p), held: held})
-}
-
-// end says no more bytes come, which the forwarder makes sure of: the
-// reader reads what is left and stops.
-func (w *sessionSide) end() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.ended = true
-	w.more.Signal()
-}
-
-// Read gives the reader the copied bytes, in order, waiting for more.
-func (w *sessionSide) Read(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for len(w.chunks) == 0 {
-		w.busy = false
-		switch {
-		case w.lost:
-			return 0, errLost
-		case w.ended:
-			return 0, io.EOF
-		}
-		w.more.Wait()
-	}
-	w.busy = true
-	c := &w.chunks[0]
-	n := copy(p, c.data[c.off:])
-	c.off += n
-	if c.off == len(c.data) {
-		w.r.c.h.checks.release(c.held)
-		w.chunks[0] = chunk{}
-		w.chunks = w.chunks[1:]
-	}
-	return n, nil
-}
-
-// read reads the side's messages until it ends, then records the
-// messages it could not read.
-func (w *sessionSide) read() {
-	defer close(w.done)
-	fr := &frameReader{in: w, control: w.control}
-	// When reading panics, the messages from there on are recorded
-	// unchecked, with this reason.
-	reason := "check_failed"
-	w.r.c.h.catcher.Run("websocket", w.r.c.about(), func() {
-		err := w.messages(fr)
-		reason = ""
-		if errors.Is(err, errLost) {
-			reason = "overloaded"
-		}
-	})
-	w.mu.Lock()
-	// Bytes still coming are not kept: nothing reads them.
-	w.lost = true
-	w.release()
-	for {
-		for len(w.seen) > 0 {
-			seen := w.seen[0]
-			w.seen = w.seen[1:]
-			w.mu.Unlock()
-			w.r.unread(w, seen, reason)
-			w.mu.Lock()
-		}
-		if w.ended {
-			w.mu.Unlock()
-			return
-		}
-		w.more.Wait()
-	}
-}
-
-// release gives back the memory of the copies still waiting. It is
-// called locked.
-func (w *sessionSide) release() {
-	for _, c := range w.chunks {
-		w.r.c.h.checks.release(c.held)
-	}
-	w.chunks = nil
-}
-
-// messages reads each message and hands it on, until the bytes end or
-// can't be read.
-func (w *sessionSide) messages(fr *frameReader) error {
-	if w.buf == nil {
-		w.buf = make([]byte, 32<<10)
-	}
+// ReadMessages reads each message from in, unpacking it when it is
+// compressed and unpack is set, and hands it to each, until in ends or
+// can't be read. control gets each control frame. buf is the buffer the
+// copying uses.
+func ReadMessages(in io.Reader, unpack *Inflater, buf []byte, control func(op byte, payload []byte), each func(Message)) error {
+	fr := &frameReader{in: in, control: control}
 	for {
 		f, err := fr.message()
 		if err != nil {
 			return err
 		}
-		if f.rsv1 && w.unpack == nil {
+		if f.rsv1 && unpack == nil {
 			return errBrokenFrames
 		}
 		body := &messageBody{fr: fr, fin: f.fin}
-		kept := &keptMessage{limit: keptBody}
+		kept := &keptMessage{limit: KeptBody}
 		if f.rsv1 {
-			err = w.unpack.unpack(body, kept, w.buf)
+			err = unpack.unpack(body, kept, buf)
 		} else {
-			_, err = io.CopyBuffer(kept, body, w.buf)
+			_, err = io.CopyBuffer(kept, body, buf)
 		}
 		if err != nil {
 			return err
 		}
-		// The frame scanner saw this message end before its bytes were copied, so
-		// it is first among those seen. It stays there until it is handed
-		// on, so a message whose handing on panics is recorded as unread.
-		w.mu.Lock()
-		seen := w.seen[0]
-		w.mu.Unlock()
-		w.r.message(w, seen, message{data: kept.data, size: body.size, unpacked: kept.size, packed: f.rsv1})
-		w.mu.Lock()
-		w.seen = w.seen[1:]
-		w.mu.Unlock()
+		each(Message{Data: kept.data, Size: body.size, Unpacked: kept.size, Packed: f.rsv1})
 	}
 }
 
-// control handles a control frame: pings and pongs are counted, and the
-// session's first close message is kept.
-func (w *sessionSide) control(op byte, payload []byte) {
-	switch op {
-	case opPing:
-		w.pings++
-	case opPong:
-		w.pongs++
-	case opClose:
-		w.r.closed(w.fromApp, payload)
-	}
-}
-
-// message is one whole message, as read: the part kept for the check, its
+// Message is one whole Message, as read: the part kept for the check, its
 // size as sent, and its size once unpacked.
-type message struct {
-	data     []byte
-	size     int64
-	unpacked int64
-	packed   bool
+type Message struct {
+	Data     []byte
+	Size     int64
+	Unpacked int64
+	Packed   bool
 }
 
 // keptMessage keeps the first limit bytes of a message, and counts them
@@ -350,7 +161,7 @@ func (fr *frameReader) message() (frame, error) {
 			return f, err
 		}
 		switch {
-		case f.op >= opClose:
+		case f.op >= OpClose:
 			if err := fr.controlFrame(f); err != nil {
 				return f, err
 			}
@@ -407,7 +218,7 @@ func (b *messageBody) next() error {
 	switch {
 	case err != nil:
 		return err
-	case f.op >= opClose:
+	case f.op >= OpClose:
 		return b.fr.controlFrame(f)
 	case f.op != opContinue:
 		return errBrokenFrames
@@ -426,9 +237,9 @@ func unexpected(err error) error {
 	return err
 }
 
-// frameScanner finds where each message ends as the bytes pass, from the frame
+// FrameScanner finds where each message ends as the bytes pass, from the frame
 // headers alone. It neither unmasks nor keeps anything.
-type frameScanner struct {
+type FrameScanner struct {
 	head    [14]byte
 	have    int
 	need    int
@@ -440,9 +251,9 @@ type frameScanner struct {
 	started   time.Time
 }
 
-// feed reads p, which passed at at, and calls ended for each message
+// Feed reads p, which passed at at, and calls ended for each message
 // whose last byte is in it.
-func (s *frameScanner) feed(p []byte, at time.Time, ended func(start time.Time)) {
+func (s *FrameScanner) Feed(p []byte, at time.Time, ended func(start time.Time)) {
 	for len(p) > 0 {
 		if s.payload {
 			n := min(s.left, uint64(len(p)))
@@ -454,7 +265,7 @@ func (s *frameScanner) feed(p []byte, at time.Time, ended func(start time.Time))
 		}
 		if s.have == 0 {
 			s.need = 2
-			if op := p[0] & 0x0f; op < opClose && !s.inMessage {
+			if op := p[0] & 0x0f; op < OpClose && !s.inMessage {
 				s.inMessage, s.started = true, at
 			}
 		}
@@ -507,19 +318,19 @@ func payloadLength(head []byte) uint64 {
 
 // frameEnd is the end of a frame: the message ends with a final data or
 // continuation frame.
-func (s *frameScanner) frameEnd(ended func(start time.Time)) {
+func (s *FrameScanner) frameEnd(ended func(start time.Time)) {
 	s.payload, s.have = false, 0
-	if s.head[0]&0x0f < opClose && s.head[0]&0x80 != 0 {
+	if s.head[0]&0x0f < OpClose && s.head[0]&0x80 != 0 {
 		s.inMessage = false
 		ended(s.started)
 	}
 }
 
-// inflater unpacks one way's compressed messages (RFC 7692). When the way
+// Inflater unpacks one way's compressed messages (RFC 7692). When the way
 // packs against earlier messages, it keeps the last window bytes unpacked
 // for as long as the session is open, 32 KB unless the 101 agreed a
 // smaller window (Peter, 2026-11-19, Q6).
-type inflater struct {
+type Inflater struct {
 	takeover bool
 	window   int
 	dict     []byte
@@ -535,7 +346,7 @@ func deflateTail() []byte {
 
 // unpack unpacks one message into out. Every message is unpacked, whatever
 // out keeps of it, so the next one can be (Q6).
-func (d *inflater) unpack(body io.Reader, out io.Writer, buf []byte) error {
+func (d *Inflater) unpack(body io.Reader, out io.Writer, buf []byte) error {
 	src := io.MultiReader(body, bytes.NewReader(deflateTail()))
 	var dict []byte
 	if d.takeover {
@@ -563,7 +374,7 @@ func (d *inflater) unpack(body io.Reader, out io.Writer, buf []byte) error {
 // only when the list is full are the last window bytes moved to its
 // start. A new list for every message handed out most of a compressed
 // session's memory (load test, 2026-11-20).
-func (d *inflater) Write(p []byte) (int, error) {
+func (d *Inflater) Write(p []byte) (int, error) {
 	n := len(p)
 	if n >= d.window {
 		p = p[n-d.window:]
@@ -579,16 +390,16 @@ func (d *inflater) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// deflateAgreed reads the permessage-deflate the 101 agreed to, if any, as
+// DeflateAgreed reads the permessage-deflate the 101 agreed to, if any, as
 // the inflaters of each way: the app's, then the vendor's.
-func deflateAgreed(extensions []string) (app, vendor *inflater) {
+func DeflateAgreed(extensions []string) (app, vendor *Inflater) {
 	for _, offer := range strings.Split(strings.Join(extensions, ","), ",") {
 		params := strings.Split(offer, ";")
 		if !strings.EqualFold(strings.TrimSpace(params[0]), "permessage-deflate") {
 			continue
 		}
-		app = &inflater{takeover: true, window: 1 << 15}
-		vendor = &inflater{takeover: true, window: 1 << 15}
+		app = &Inflater{takeover: true, window: 1 << 15}
+		vendor = &Inflater{takeover: true, window: 1 << 15}
 		for _, param := range params[1:] {
 			name, value, _ := strings.Cut(strings.TrimSpace(param), "=")
 			bits, err := strconv.Atoi(strings.Trim(value, `"`))

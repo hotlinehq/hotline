@@ -1,4 +1,4 @@
-package proxy
+package traffic
 
 import (
 	"bufio"
@@ -33,7 +33,7 @@ type partReader struct {
 	// head is the line after a delimiter, or a part's headers, read so far.
 	head []byte
 	// textKeeper keeps the bytes of every text part, one after the other.
-	textKeeper bodyKeeper
+	textKeeper BodyKeeper
 	// text are the text parts, files the file parts, each in the order they
 	// came. current is the part being read, in one or the other. A text
 	// part's Value is set only when the parts are handed, as the buffer may
@@ -75,11 +75,11 @@ const (
 	maxBoundary = 70
 )
 
-// newPartReader reads a body sent with the multipart contentType, keeping
+// NewPartReader reads a body sent with the multipart contentType, keeping
 // its text parts in a buffer borrowed from pool. A body whose boundary is
 // missing or too long is broken from its first byte.
-func newPartReader(contentType string, isFile func(part spec.FormPart) bool, limit int, pool *bodyPool) *partReader {
-	r := &partReader{isFile: isFile, limit: limit, textKeeper: bodyKeeper{limit: limit, pool: pool, expect: -1}}
+func NewPartReader(contentType string, isFile func(part spec.FormPart) bool, limit int, pool *BodyPool) *partReader {
+	r := &partReader{isFile: isFile, limit: limit, textKeeper: BodyKeeper{Limit: limit, Pool: pool, Expect: -1}}
 	_, params, _ := mime.ParseMediaType(contentType)
 	boundary := params["boundary"]
 	if boundary == "" || len(boundary) > maxBoundary {

@@ -1,21 +1,26 @@
-package proxy
+// Package checks runs the spec checks of calls beside them, on a few
+// workers with a memory budget, so checking never slows a call down. The
+// rules themselves are internal/spec's (Peter, 2026-12-07, from the package
+// map review).
+package checks
 
 import (
 	"sync"
 
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/spec"
 )
 
-// checkLine runs the spec checks of every call on a few workers, one per
+// Line runs the spec checks of every call on a few workers, one per
 // processor core, apart from the calls, so a busy proxy never slows a call
 // down for its checks. A check that finds every worker busy waits in a
 // line, holding its body's copy in memory, never on disk. The memory the
 // waiting bodies hold is capped: when a new check does not fit, the oldest
 // waiting ones give way and are skipped as overloaded (Peter, 2026-11-02,
 // found by the load test).
-type checkLine struct {
-	clock Clock
+type Line struct {
+	clock clock.Clock
 	// dropped counts each check skipped as overloaded.
 	dropped func()
 	// catcher runs each check, so a check that panics fails alone.
@@ -38,7 +43,7 @@ type checkLine struct {
 
 // checkJob is one side of a call's check, waiting for a worker.
 type checkJob struct {
-	check *specCheck
+	check *Check
 	// run checks the side, and gives what it found and the route it
 	// used.
 	run func() (spec.Checked, spec.Route)
@@ -53,8 +58,8 @@ type checkJob struct {
 	about []any
 }
 
-func newCheckLine(workers int, limit int64, clock Clock, dropped func(), c panics.Catcher) *checkLine {
-	l := &checkLine{clock: clock, dropped: dropped, catcher: c, limit: limit, idle: workers}
+func NewLine(workers int, limit int64, now clock.Clock, dropped func(), c panics.Catcher) *Line {
+	l := &Line{clock: now, dropped: dropped, catcher: c, limit: limit, idle: workers}
 	l.ready = sync.NewCond(&l.mu)
 	for range workers {
 		// uncaught: the worker's loop reads no call data; each check it
@@ -67,7 +72,7 @@ func newCheckLine(workers int, limit int64, clock Clock, dropped func(), c panic
 // add hands a check to the line. A free worker takes it whatever its size;
 // otherwise it waits, and the oldest waiting bodies make room for it. A
 // body larger than the whole cap cannot wait, so its check is skipped.
-func (l *checkLine) add(job *checkJob) {
+func (l *Line) add(job *checkJob) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if job.late {
@@ -91,11 +96,11 @@ func (l *checkLine) add(job *checkJob) {
 	l.ready.Signal()
 }
 
-// reserve holds n bytes of the line's memory for a WebSocket's copy that
+// Reserve holds n bytes of the line's memory for a WebSocket's copy that
 // waits to be read and unpacked (Peter, 2026-11-19, WebSocket slice 2,
 // Q17). Waiting checks give way first; false says the copy can't fit at
 // all. release gives the bytes back once the copy is read.
-func (l *checkLine) reserve(n int64) bool {
+func (l *Line) Reserve(n int64) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if n <= l.limit {
@@ -108,7 +113,7 @@ func (l *checkLine) reserve(n int64) bool {
 	return true
 }
 
-func (l *checkLine) release(n int64) {
+func (l *Line) Release(n int64) {
 	if n == 0 {
 		return
 	}
@@ -117,9 +122,9 @@ func (l *checkLine) release(n int64) {
 	l.memory -= n
 }
 
-// resize sets a new cap, from a reloaded config. Waiting bodies beyond it
+// Resize sets a new cap, from a reloaded config. Waiting bodies beyond it
 // give way at once.
-func (l *checkLine) resize(limit int64) {
+func (l *Line) Resize(limit int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.limit = limit
@@ -128,7 +133,7 @@ func (l *checkLine) resize(limit int64) {
 
 // trim drops the oldest waiting checks that hold a body until the memory
 // held is at most limit. A limit below 0 drops every waiting check.
-func (l *checkLine) trim(limit int64) {
+func (l *Line) trim(limit int64) {
 	kept := l.waiting[:0]
 	for _, job := range l.waiting {
 		if l.memory > limit && (job.bytes > 0 || limit < 0) {
@@ -143,7 +148,7 @@ func (l *checkLine) trim(limit int64) {
 }
 
 // drop skips a check as overloaded: its call's record goes out without it.
-func (l *checkLine) drop(job *checkJob) {
+func (l *Line) drop(job *checkJob) {
 	now := l.clock.Now()
 	s := job.check
 	s.found, s.dropped, s.waited, s.end = spec.Checked{Skipped: "overloaded"}, true, now, now
@@ -155,16 +160,16 @@ func (l *checkLine) drop(job *checkJob) {
 }
 
 // expect says a check will join the line once another check ends.
-func (l *checkLine) expect() {
+func (l *Line) expect() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.later++
 }
 
-// stop lets the workers end once no check waits or is still to come. When
-// the time to stop ran out, now drops the checks still waiting, so their
+// Stop lets the workers end once no check waits or is still to come. When
+// the time to Stop ran out, now drops the checks still waiting, so their
 // calls send their records at once, and says how many.
-func (l *checkLine) stop(now bool) int {
+func (l *Line) Stop(now bool) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closed = true
@@ -176,15 +181,15 @@ func (l *checkLine) stop(now bool) int {
 	return waiting - len(l.waiting)
 }
 
-// held is the memory the waiting bodies hold, and how many checks wait.
-func (l *checkLine) held() (memory int64, waiting int) {
+// Held is the memory the waiting bodies hold, and how many checks wait.
+func (l *Line) Held() (memory int64, waiting int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.memory, len(l.waiting)
 }
 
 // work runs the oldest waiting check, one at a time, until the line stops.
-func (l *checkLine) work() {
+func (l *Line) work() {
 	for {
 		l.mu.Lock()
 		for len(l.waiting) == 0 && (!l.closed || l.later > 0) {

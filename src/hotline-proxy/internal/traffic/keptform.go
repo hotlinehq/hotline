@@ -1,4 +1,4 @@
-package proxy
+package traffic
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// hideFileNames is the copy content: full keeps of a multipart/form-data
+// HideFileNames is the copy content: full keeps of a multipart/form-data
 // request body, sent as contentType, with each part's file name REDACTED
 // unless shown says the spec shows that part's file name (Peter,
 // 2026-11-26, Q1 and Q2). Go's own multipart reader reads the parts, as a
@@ -21,7 +21,7 @@ import (
 // because the body broke or was cut at maxBodySize, the copy stops there, so
 // no file name the proxy could not find is kept (Q3). redacted says a file
 // name was hidden, and cut that the copy stops before the body's end.
-func hideFileNames(kept []byte, contentType string, shown func(partName string) bool) (hidden []byte, redacted, cut bool) {
+func HideFileNames(kept []byte, contentType string, shown func(partName string) bool) (hidden []byte, redacted, cut bool) {
 	_, params, _ := mime.ParseMediaType(contentType)
 	var out bytes.Buffer
 	w := multipart.NewWriter(&out)

@@ -118,7 +118,7 @@ Feature: The code still follows the decision log
 
     Scenario: security. A goroutine runs its work through the panic catcher, or says why not
       Then the file .github/workflows/lint.yml holds ".github/scripts/check-goroutines.sh"
-      And the proxy code in checkline.go holds "l.catcher.Run("
+      And the proxy code in internal/checks/line.go holds "l.catcher.Run("
 
     Scenario: security. The spec check has a limit on mistakes and on number length
       Then the proxy code in internal/santhosh/compile.go holds "c.MaxErrors(mostErrors)"

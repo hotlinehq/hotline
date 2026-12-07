@@ -2,71 +2,19 @@ package proxy
 
 import (
 	"net/http"
-	"sync/atomic"
 	"time"
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/spec"
 )
 
-// specCheck is one side of a call's check against the spec, run alongside
-// the call as soon as that side is whole, so it is never in the call's way
-// (Peter, 2026-10-31). It waits in the check line for a free worker.
-type specCheck struct {
-	started atomic.Bool
-	done    chan struct{}
-	start   time.Time
-	// waited is when a worker took the check, or when it was dropped.
-	waited time.Time
-	end    time.Time
-	found  spec.Checked
-	// route is the route the check used. It is set, like found, before
-	// done closes, and read only after.
-	route spec.Route
-	// dropped says the check gave way in a full line, and never ran.
-	dropped bool
-}
-
-func newSpecCheck() *specCheck { return &specCheck{done: make(chan struct{})} }
-
-// begin hands the check to the line at start, once: the first caller wins.
-// When after is set, the check joins the line only once after is closed.
-func (s *specCheck) begin(start time.Time, line *checkLine, body *tap, after <-chan struct{}, about []any, check func() (spec.Checked, spec.Route)) {
-	if !s.started.CompareAndSwap(false, true) {
-		return
-	}
-	s.start = start
-	job := &checkJob{check: s, run: check, release: body.drop, bytes: body.held(), about: about}
-	if after == nil {
-		line.add(job)
-		return
-	}
-	job.late = true
-	line.expect()
-	// uncaught: it only waits, then hands the check to the line, which
-	// runs it through the catcher.
-	go func() {
-		<-after
-		line.add(job)
-	}()
-}
-
-// wait waits for the check to end, and says whether it ran at all.
-func (s *specCheck) wait() bool {
-	if !s.started.Load() {
-		return false
-	}
-	<-s.done
-	return true
-}
-
 // checkRequest starts the check of the request.
 func (c *call) checkRequest(start time.Time) {
 	if !c.plan.request {
 		return
 	}
-	c.reqCheck.begin(start, c.h.checks, c.reqBody, nil, c.about(), func() (spec.Checked, spec.Route) {
-		body := c.reqBody.copied()
+	c.reqCheck.Begin(start, c.h.checks, c.reqBody, nil, c.about(), func() (spec.Checked, spec.Route) {
+		body := c.reqBody.Copied()
 		route := c.route
 		if c.plan.routeInBody {
 			// The route is in the body, so this check finds it, and hands
@@ -105,9 +53,9 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 		// body, so the response's check joins the line after it, and never
 		// holds a worker while it waits. finish starts the request check
 		// for every call.
-		after = c.reqCheck.done
+		after = c.reqCheck.Done()
 	}
-	c.responseCheck.begin(start, c.h.checks, c.respBody, after, c.about(), func() (spec.Checked, spec.Route) {
+	c.responseCheck.Begin(start, c.h.checks, c.respBody, after, c.about(), func() (spec.Checked, spec.Route) {
 		// For a spec that names its action in the body, the request's
 		// check has ended and found the route; when it gave way in a full
 		// line, there is no route.
@@ -115,7 +63,7 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 		found := c.api.Spec.CheckResponse(route, spec.Exchange{
 			Status:         status,
 			ResponseHeader: header,
-			ResponseBody:   c.respBody.copied(),
+			ResponseBody:   c.respBody.Copied(),
 		})
 		return picked(c.api.Checks, found, false), route
 	})
@@ -128,7 +76,7 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 // line found no route.
 func (c *call) specRoute() spec.Route {
 	if c.plan.routeInBody {
-		return c.reqCheck.route
+		return c.reqCheck.Route()
 	}
 	return c.route
 }
