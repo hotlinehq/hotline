@@ -59,6 +59,21 @@ func readOnce(newEngine spec.NewEngine) {
 			Entry("a file part is not checked as text", spec.FormPart{Name: "strategy", FileName: "s.txt", Value: []byte("manual")}, ""),
 		)
 
+		DescribeTable("a choice of fixed values says text, as a type would",
+			func(sent, want string) {
+				sut.forParameter("query", "strategy", "{ anyOf: [ { type: array, items: { type: integer } }, { enum: [auto] } ] }", "")
+				Expect(sut.QueryFindings(sent)).To(Equal(want))
+			},
+			Entry("the fixed value passes", "strategy=auto", ""),
+			Entry("a list passes", "strategy=1&strategy=2", ""),
+			Entry("a fixed value of each kind", "strategy=x", "query strategy anyOf"),
+		)
+
+		It("reads a choice of a fixed value of each kind as it came", func() {
+			sut.forParameter("query", "v", "{ anyOf: [ { const: 1 }, { const: true }, { const: null }, { enum: [ { a: 1 } ] }, { enum: [ [ 1 ] ] } ] }", "")
+			Expect(sut.QueryFindings("v=x")).To(Equal("query v anyOf"))
+		})
+
 		It("reads a query name sent twice as a list where the choices disagree", func() {
 			sut.forParameter("query", "tag", "{ anyOf: [ { type: string, maxLength: 1 }, { type: array, items: { type: integer } } ] }", "")
 			Expect(sut.QueryFindings("tag=1&tag=2")).To(BeEmpty())
@@ -262,6 +277,11 @@ func marksUsedOrRefused(newEngine spec.NewEngine) {
 			It("refuses a mapping to a schema every branch is", func() {
 				Expect(sut.BodyProblem("application/json", oneOf("pet: Pet"), shared)).To(MatchError(ContainSubstring("not one of its branches")))
 			})
+		})
+
+		It("takes two equal record marks on one field", func() {
+			sut.forJSONBody("{ type: object, properties: { id: { type: string, x-hotline-record: shop.id, allOf: [ { x-hotline-record: shop.id } ] } } }", "")
+			Expect(sut.CopiedFromJSON(`{"id":"x"}`)).To(ConsistOf(spec.Field{Name: "shop.id", Value: "x"}))
 		})
 
 		It("refuses a record mark inside a parameter's schema, as it goes on the parameter", func() {

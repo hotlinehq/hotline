@@ -165,7 +165,46 @@ func (o *summarizer) said(s *jsonschema.Schema, always bool) spec.Said {
 	kept := o.keywords[s.Location]
 	_, media := kept["contentMediaType"]
 	format, _ := kept["format"].(string)
-	return spec.Said{Types: typesOf([]*jsonschema.Schema{s}), Format: format, ContentMediaType: media, Always: always}
+	types := typesOf([]*jsonschema.Schema{s})
+	if types == nil {
+		types = valueTypes(s)
+	}
+	return spec.Said{Types: types, Format: format, ContentMediaType: media, Always: always}
+}
+
+// valueTypes are the types of the values an enum or const without a type
+// allows, null left out: {enum: [auto]} says text as plainly as
+// {type: string} does, so a choice of it is not left out of the reading.
+func valueTypes(s *jsonschema.Schema) []string {
+	var values []any
+	if s.Enum != nil {
+		values = s.Enum.Values
+	}
+	if s.Const != nil {
+		values = append(values, *s.Const)
+	}
+	var types []string
+	for _, v := range values {
+		t := ""
+		switch v.(type) {
+		case string:
+			t = "string"
+		case bool:
+			t = "boolean"
+		case map[string]any:
+			t = "object"
+		case []any:
+			t = "array"
+		case nil:
+			continue
+		default:
+			t = "number"
+		}
+		if !slices.Contains(types, t) {
+			types = append(types, t)
+		}
+	}
+	return types
 }
 
 // typesOf are the types the schemas name, null left out, each once.

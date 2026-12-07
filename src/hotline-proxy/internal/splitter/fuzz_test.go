@@ -29,7 +29,7 @@ func FuzzForm(f *testing.F) {
 	f.Add([]byte("0=x&1=y"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		start := time.Now()
-		_, _ = Form(data)
+		_, _ = Form(data, nil)
 		if took := time.Since(start); took > readWait {
 			t.Fatalf("reading the form took %v", took)
 		}

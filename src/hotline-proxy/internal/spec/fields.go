@@ -65,11 +65,14 @@ func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 			b.unusable(pointer, "x-hotline-record", at.place, "sits only inside a list, which has no one value to copy")
 			continue
 		}
+		// Every mark here is taken: oneMark refused any that disagree.
+		for _, k := range at.place.Keywords["x-hotline-record"] {
+			b.useKeyword(pointer, "x-hotline-record", k)
+		}
 		// One field for each place the mark is written, so it is copied
 		// when any choice that marks it matched. Each is judged by the
 		// types where its own schema applies (rule 4).
 		for _, k := range markedKeywords(at.place, "x-hotline-record") {
-			b.useKeyword(pointer, "x-hotline-record", k)
 			f, ok := b.mark(k.Value, k.Types, b.place(pointer, k))
 			if !ok {
 				continue
