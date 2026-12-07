@@ -68,13 +68,13 @@ hotline-proxy overlay --from ./specs/aws-sqs.openapi.yaml --to ./specs/aws-sqs-i
 3. A file that can't be read or isn't YAML or JSON exits with 1 and a clear message, as `validate` does. A wrong command line exits with 2.
 4. The proxy itself is not involved: no config, no listening. It is a helper for whoever writes the overlays.
 
-The chosen library already has this (its `Compare`). I tried it on the SQS case: the overlay it made, applied back to the plain spec, gave the changed spec exactly. Its output says version 1.0 with a tool-specific line, so the command rewrites it as 1.1 and drops that line.
+It walks both specs: a changed value becomes an `update`, a missing key a `remove`, a list that only grew gets its new items, and any other changed list is emptied and filled again. A value that changes kind, such as text that becomes a list, is a change an overlay cannot make, so the command refuses it.
 
 ## Library
 
-Chosen by Peter, 2026-10-30: [`github.com/speakeasy-api/openapi/overlay`](https://pkg.go.dev/github.com/speakeasy-api/openapi/overlay), MIT license. It supports 1.1 with `copy`, lists each target that matches nothing (which the proxy turns into warnings), and works on `go.yaml.in/yaml/v3` nodes, the same YAML library the proxy already uses; it also uses the same JSON Schema library. I tried it on the SQS case above: the three updates landed where expected, and a target that matched nothing was named clearly. One thing to handle on our side: its own docs still call the overlay part early ("alpha"), so our tests cover each rule above.
+Our own code, on top of [`github.com/speakeasy-api/jsonpath`](https://pkg.go.dev/github.com/speakeasy-api/jsonpath) for the JSONPath queries (MIT license, standard RFC 9535 only, no extras turned on) (Peter, 2026-12-07). It works on `go.yaml.in/yaml/v3` nodes, the YAML library the proxy already uses, so the spec keeps the order of its keys.
 
-The other choices: `pb33f/libopenapi` (also supports 1.1, but brings its own YAML library and a whole OpenAPI model we don't use), or our own small code on top of a JSONPath library (more code to own, for no gain).
+Until then the proxy used `speakeasy-api/openapi/overlay` (chosen 2026-10-30). We called only four things from it, and it brought about 1,400 lines plus an older, non-standard JSONPath library we never used. Our code in `internal/overlay` reads the file, applies `update`, `remove` and `copy` by the format's merge rules, and makes an overlay from two specs. It differs from the old library in three small ways: a JSONPath extra outside the standard (`~`) is refused; removing the whole spec (`$`) is refused instead of doing nothing; and `hotline-proxy overlay` writes targets in the standard form, `$['paths']['/orders']`. A plain value replaced by an update now takes the update's type too, so a value changed to `null` is an overlay the command can make. Aliases are written out as the values they name, and an update never lands on an alias in the spec. One known gap: a key holding a control character other than a tab or a line break cannot be written as a target the JSONPath library reads, so the command refuses such a change.
 
 ## What changes in the proxy spec
 
@@ -88,7 +88,7 @@ The behaviour is written down and tested in `src/hotline-proxy/features/overlays
 
 1. A target that matches nothing: a warning, not a refusal (requirement 6).
 2. Overlays on the api only (requirement 1).
-3. Library: `speakeasy-api/openapi/overlay`.
+3. Library: `speakeasy-api/openapi/overlay`. Replaced on 2026-12-07 by our own code on `speakeasy-api/jsonpath` (see Library).
 4. Version: only the latest, 1.1 (requirement 4).
 
 ## Not in this step

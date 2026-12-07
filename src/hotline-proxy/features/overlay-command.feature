@@ -58,8 +58,8 @@ Feature: Making an overlay, and overlays in validate
     And standard output is empty
 
   Scenario: An overlay that would not give the --to spec is not written
-    A value changed to null is one change an overlay cannot make.
-    Given the file to.yaml holds from.yaml with the title changed to null
+    A plain value changed to a list is one change an overlay cannot make.
+    Given the file to.yaml holds from.yaml with the title changed to a list
     When hotline-proxy is run with "overlay --from from.yaml --to to.yaml"
     Then it exits with code 1
     And standard error says "does not turn"
