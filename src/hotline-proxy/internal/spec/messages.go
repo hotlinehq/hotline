@@ -482,16 +482,18 @@ func (b *builder) message(r ref, operation, role string, fromApp bool, defaultTy
 		b.problem("%s: payload must be a $ref to components/schemas", msgWhere)
 		return placed{}, false
 	}
-	schema, schemaAt := b.object(payload, at+"/payload", where)
+	schema, pointer := b.object(payload, at+"/payload", where)
 	if schema == nil {
 		return placed{}, false
 	}
+	payloadAt := schemaAt{schema: map[string]any{"$ref": sharedPrefix + schemaName}, found: true, pointer: pointer, label: "the message " + r.name}
+	summary := b.summary(payloadAt, where)
 	k := messageSchema{name: r.name, operation: operation, role: role}
-	b.messageMarks(schema, schemaAt, nil, false, map[string]bool{}, &k)
+	b.messageMarks(summary, payloadAt.pointer, nil, false, map[*SchemaSummary]bool{}, &k)
 	if len(k.matches) == 0 {
 		b.problem("%s: the message %s has no x-hotline-match, so no message can be named %s", where, r.name, r.name)
 	}
-	k.check = b.messageCheck(payload, schemaAt, schemaName, r.name, where)
+	k.check = b.messageCheck(payloadAt, summary, where)
 	if v, has := m["correlationId"]; has {
 		k.correlation = b.correlation(v, at+"/correlationId", msgWhere)
 	}
@@ -558,43 +560,34 @@ func sideName(fromApp bool) string {
 	return "vendor"
 }
 
-// messageMarks walks a message schema's properties, through objects and
-// lists, for its x-hotline-match marks.
-func (b *builder) messageMarks(m map[string]any, pointer string, path []string, inList bool, seen map[string]bool, k *messageSchema) {
-	if seen[pointer] {
+// messageMarks walks a message schema's summary, through objects and
+// lists, for its x-hotline-match marks, so a mark is found under allOf,
+// oneOf and the rest too. pointer is where the schema summarized is written.
+func (b *builder) messageMarks(o *SchemaSummary, pointer string, path []string, inList bool, seen map[*SchemaSummary]bool, k *messageSchema) {
+	if o == nil || seen[o] {
 		return
 	}
-	seen[pointer] = true
-	defer delete(seen, pointer)
-	props, _ := m["properties"].(map[string]any)
-	for _, name := range slices.Sorted(maps.Keys(props)) {
-		propPointer := pointer + "/properties" + token(name)
-		raw, _ := props[name].(map[string]any)
-		resolved, resolvedAt := b.object(raw, propPointer, b.name)
-		if resolved == nil {
-			continue
-		}
+	seen[o] = true
+	defer delete(seen, o)
+	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
+		p := o.Properties[name]
 		inner := append(slices.Clone(path), name)
-		if mark, marked := raw["x-hotline-match"]; marked {
+		if mark, marked := b.oneMark(p, "x-hotline-match", pointer); marked {
 			switch {
-			case mark != true:
-				b.problem("%s: x-hotline-match at %s must be true", b.name, propPointer)
+			case mark.Value != true:
+				b.problem("%s: x-hotline-match at %s must be true", b.name, b.place(pointer, mark))
 			case inList:
-				b.problem("%s: x-hotline-match at %s sits inside a list, which has no one value to match", b.name, propPointer)
+				b.problem("%s: x-hotline-match at %s sits inside a list, which has no one value to match", b.name, b.place(pointer, mark))
 			default:
-				value, hasValue := resolved["const"]
-				k.matches = append(k.matches, matchMark{path: inner, value: value, hasValue: hasValue})
+				value, hasValue := p.First("const")
+				k.matches = append(k.matches, matchMark{path: inner, value: value.Value, hasValue: hasValue})
 			}
 		}
-		if _, marked := raw["x-hotline-id-tuple"]; marked {
-			b.problem("%s: x-hotline-id-tuple is replaced by the message's correlationId (at %s)", b.name, propPointer)
+		if tuple, marked := p.First("x-hotline-id-tuple"); marked {
+			b.problem("%s: x-hotline-id-tuple is replaced by the message's correlationId (at %s)", b.name, b.place(pointer, tuple))
 		}
-		b.messageMarks(resolved, resolvedAt, inner, inList, seen, k)
-		if items, ok := resolved["items"]; ok {
-			if item, itemAt := b.object(items, resolvedAt+"/items", b.name); item != nil {
-				b.messageMarks(item, itemAt, inner, true, seen, k)
-			}
-		}
+		b.messageMarks(p, pointer, inner, inList, seen, k)
+		b.messageMarks(p.Items, pointer, inner, true, seen, k)
 	}
 }
 
@@ -631,12 +624,8 @@ func covers(k, other messageSchema) bool {
 
 // messageCheck builds the check of one message as a response with a JSON
 // body of its payload schema, with that schema's x-hotline-record fields.
-func (b *builder) messageCheck(item any, pointer, schemaName, name, where string) ResponseCheck {
-	ct := content{
-		mediaType: "application/json",
-		schema:    schemaAt{schema: map[string]any{"$ref": sharedPrefix + schemaName}, found: true, pointer: pointer, label: "the message " + name},
-		fields:    b.fields(item, pointer),
-	}
+func (b *builder) messageCheck(payload schemaAt, summary *SchemaSummary, where string) ResponseCheck {
+	ct := content{mediaType: "application/json", schema: payload, fields: b.fields(summary, payload.pointer)}
 	return b.responseCheck(&response{body: &bodySpec{content: []content{ct}}}, where)
 }
 

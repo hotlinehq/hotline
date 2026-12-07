@@ -42,7 +42,7 @@ type Engine struct {
 	// { type: string } on a header, apart from the shared ones.
 	inline *jsonschema.Compiler
 	// compiled keeps each schema of a route compiled, by its text, so the
-	// same schema is compiled once, whether an outline or a check asks
+	// same schema is compiled once, whether a summary or a check asks
 	// for it first.
 	compiled map[string]compiledSchema
 	// next numbers the schemas given an address of their own.
@@ -51,9 +51,9 @@ type Engine struct {
 	notes branchNotes
 	// hints builds the hints of the compiled schemas, each schema once.
 	hints *hintBuilder
-	// outlines builds the outlines of the compiled schemas, each place
+	// summaries builds the summaries of the compiled schemas, each place
 	// once.
-	outlines *outliner
+	summaries *summarizer
 }
 
 // compiledSchema is one schema of a route as compiling it ended.
@@ -79,8 +79,8 @@ func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	e := &Engine{
 		compiler: newCompiler(notes, keywords), inline: newCompiler(notes, keywords),
 		compiled: map[string]compiledSchema{}, notes: notes,
-		hints:    &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}},
-		outlines: &outliner{keywords: keywords, made: map[string]*spec.Outline{}},
+		hints:     &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}},
+		summaries: &summarizer{keywords: keywords, made: map[string]*spec.SchemaSummary{}},
 	}
 	doc := make(map[string]any, len(defs))
 	for name, s := range defs {
@@ -105,7 +105,7 @@ func escapeToken(name string) string {
 
 // newCompiler makes a JSON Schema compiler set up the way the proxy
 // checks: draft 2020-12, formats and JSON text checked, nothing fetched.
-// The branch notes it finds go in notes, and the outline keywords in
+// The branch notes it finds go in notes, and the summary keywords in
 // keywords.
 func newCompiler(notes branchNotes, keywords keywordsFound) *jsonschema.Compiler {
 	c := jsonschema.NewCompiler()
@@ -130,7 +130,7 @@ func newCompiler(notes branchNotes, keywords keywordsFound) *jsonschema.Compiler
 	// Which branch a failed choice meant, from OpenAPI's discriminator
 	// (Peter, 2026-11-22, M3).
 	c.RegisterVocabulary(branchVocabulary(notes))
-	c.RegisterVocabulary(outlineVocabulary(keywords))
+	c.RegisterVocabulary(summaryVocabulary(keywords))
 	c.AssertVocabs()
 	for _, f := range ignoredFormats() {
 		c.RegisterFormat(&jsonschema.Format{Name: f, Validate: func(any) error { return nil }})
@@ -235,14 +235,14 @@ func (e *Engine) compileSchema(s spec.Schema) (*jsonschema.Schema, error) {
 	return c.schema, c.err
 }
 
-// Outline describes a schema of the spec, compiled once: nil when it has
+// SchemaSummary describes a schema of the spec, compiled once: nil when it has
 // none or cannot be compiled, which the check that uses it reports.
-func (e *Engine) Outline(s spec.Schema) *spec.Outline {
+func (e *Engine) SchemaSummary(s spec.Schema) *spec.SchemaSummary {
 	compiled, err := e.schema(s, "")
 	if compiled == nil || err != nil {
 		return nil
 	}
-	return e.outlines.outline([]*jsonschema.Schema{compiled})
+	return e.summaries.summary([]*jsonschema.Schema{compiled})
 }
 
 // onlyRef is the $ref of v, when v holds nothing but a $ref within the

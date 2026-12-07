@@ -146,19 +146,18 @@ func propertyOf(name string) string {
 	return property
 }
 
-// partRules reads which properties of a multipart/form-data content's
+// partRulesOf reads which properties of a multipart/form-data content's
 // schema are files: a property, or a list's items, with format binary or a
 // contentMediaType; each file's types come from the content's encoding. It
-// also reads which are sent as JSON.
-func (b *builder) partRules(media map[string]any, pointer string) *partRules {
+// also reads which are sent as JSON. The properties come from the schema's
+// summary, so a property written under allOf counts too.
+func partRulesOf(media map[string]any, o *SchemaSummary) *partRules {
 	rules := &partRules{files: map[string]fileRule{}, jsonParts: map[string]bool{}, jsonLists: map[string]bool{}}
-	schema, at := b.object(media["schema"], pointer+"/schema", b.name)
-	props, _ := schema["properties"].(map[string]any)
+	if o == nil {
+		return rules
+	}
 	encoding, _ := media["encoding"].(map[string]any)
-	for name, v := range props {
-		raw, _ := v.(map[string]any)
-		resolved, resolvedAt := b.object(raw, at+"/properties"+token(name), b.name)
-		items, _ := b.object(resolved["items"], resolvedAt+"/items", b.name)
+	for name, p := range o.Properties {
 		entry, _ := encoding[name].(map[string]any)
 		var listed []string
 		if types := str(entry, "contentType"); types != "" {
@@ -168,17 +167,17 @@ func (b *builder) partRules(media map[string]any, pointer string) *partRules {
 		}
 		_, style := entry["style"]
 		_, explode := entry["explode"]
-		kind := kinds(raw, resolved)
+		kind := p.Types
 		switch {
-		case binary(resolved) || binary(items):
-			rules.files[name] = fileRule{types: listed, showName: raw["x-hotline-redact"] == false || resolved["x-hotline-redact"] == false}
+		case binary(p) || binary(p.Items):
+			rules.files[name] = fileRule{types: listed, showName: slices.ContainsFunc(p.Keywords["x-hotline-redact"], func(k Keyword) bool { return k.Value == false })}
 		case style || explode:
 			// A style says the property is written as a form is, and
 			// OpenAPI then ignores its contentType, as Stripe's spec has it.
 		case listed != nil:
 			rules.jsonParts[name] = slices.ContainsFunc(listed, func(t string) bool { return isJSON(strings.ToLower(t)) })
 		default:
-			rules.jsonParts[name] = slices.Contains(kind, "object") || slices.Contains(kind, "array") && slices.Contains(kinds(items, items), "object")
+			rules.jsonParts[name] = slices.Contains(kind, "object") || slices.Contains(kind, "array") && p.Items != nil && slices.Contains(p.Items.Types, "object")
 		}
 		rules.jsonLists[name] = rules.jsonParts[name] && slices.Contains(kind, "array")
 	}
@@ -187,9 +186,12 @@ func (b *builder) partRules(media map[string]any, pointer string) *partRules {
 
 // binary says a schema describes a file: format binary, as specs written
 // the 3.0 way say, or a contentMediaType, as 3.1 and 3.2 say.
-func binary(schema map[string]any) bool {
-	_, media := schema["contentMediaType"]
-	return media || schema["format"] == "binary"
+func binary(o *SchemaSummary) bool {
+	if o == nil {
+		return false
+	}
+	_, media := o.First("contentMediaType")
+	return media || slices.ContainsFunc(o.Keywords["format"], func(k Keyword) bool { return k.Value == "binary" })
 }
 
 // fileFindings are the file parts whose type the spec does not list.

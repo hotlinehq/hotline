@@ -30,7 +30,8 @@ type acceptRequest struct{}
 
 type acceptResponse struct{}
 
-func acceptAll(map[string]spec.Schema) (spec.Engine, error) { return accepting{}, nil }
+func acceptAll(map[string]spec.Schema) (spec.Engine, error)     { return accepting{}, nil }
+func (accepting) SchemaSummary(spec.Schema) *spec.SchemaSummary { return nil }
 func (accepting) Request(spec.RequestSpec) (spec.RequestCheck, error) {
 	return acceptRequest{}, nil
 }
@@ -67,6 +68,7 @@ func (t *told) start(defs map[string]spec.Schema) (spec.Engine, error) {
 	return t, nil
 }
 
+func (t *told) SchemaSummary(spec.Schema) *spec.SchemaSummary { return nil }
 func (t *told) Request(r spec.RequestSpec) (spec.RequestCheck, error) {
 	t.requests = append(t.requests, r)
 	return toldRequest{t}, nil
@@ -213,15 +215,14 @@ components:
 		Expect(sut.RoutesTold()[0].Params[0].Required).To(BeTrue())
 	})
 
-	It("describes each content, its marked fields and its XML", func() {
+	// Which fields are marked, and an XML body's root, come from the
+	// engine's summary of each schema: spectest checks them with a real
+	// engine.
+	It("describes each content", func() {
 		sut.forToldSpec(spectest.Route(`requestBody:
   content:
     application/json:
-      schema:
-        type: object
-        properties:
-          id: { type: string, x-hotline-record: shop.id }
-          box: { type: object, properties: { count: { type: [integer, "null"], x-hotline-record: shop.count } } }
+      schema: { type: object }
     application/xml:
       schema: { type: object, xml: { name: Order } }
     text/plain: {}
@@ -233,13 +234,9 @@ responses:
 `))
 		body := sut.RoutesTold()[0].Body
 		Expect(body).To(HaveLen(3))
-		Expect(body[0].Marked).To(Equal([]spec.Marked{
-			{Path: []string{"box", "count"}, Name: "shop.count", Types: []string{"integer"}},
-			{Path: []string{"id"}, Name: "shop.id", Types: []string{"string"}},
-		}))
 		Expect(body[0].Label).To(Equal("the request body application/json"))
 		Expect(body[0].XML).To(BeNil())
-		Expect(body[1].XML.Root).To(Equal("Order"))
+		Expect(body[1].XML).NotTo(BeNil())
 		Expect(body[2].Schema).To(BeNil())
 		Expect(sut.ResponsesTold()).To(HaveLen(1))
 		Expect(sut.ResponsesTold()[0].Headers).To(Equal([]spec.Param{

@@ -458,20 +458,15 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 			xmlMark:   mark == "xml",
 			schema:    schemaOf(media, at, what+" "+mediaType),
 		}
-		schema, hasSchema := media["schema"]
-		if hasSchema {
-			ct.fields = b.fields(schema, at+"/schema")
-		}
+		summary := b.summary(ct.schema, where)
+		ct.fields = b.fields(summary, ct.schema.pointer)
 		// XML is read by the schema's shape, built only where a body can
 		// be XML: by the mark, by its type, or by a wildcard type.
 		if ct.xmlMark || splitter.IsXML(strings.ToLower(mediaType)) || strings.Contains(mediaType, "*") {
-			ct.xml = &splitter.XMLBody{}
-			if hasSchema {
-				ct.xml = b.xmlBody(schema, at+"/schema")
-			}
+			ct.xml = xmlBody(summary)
 		}
 		if strings.EqualFold(mediaType, multipartForm) {
-			ct.multipart = b.partRules(media, at)
+			ct.multipart = partRulesOf(media, summary)
 		}
 		body.content = append(body.content, ct)
 	}

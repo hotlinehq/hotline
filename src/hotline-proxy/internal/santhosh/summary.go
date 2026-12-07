@@ -12,20 +12,20 @@ import (
 	"hotline-proxy/internal/spec"
 )
 
-// keywordsFound are the outline keywords of one spec's schemas, by the
+// keywordsFound are the summary keywords of one spec's schemas, by the
 // location of the schema that writes them, as the compilers met them. They
 // are written while the spec is loaded and only read after.
 type keywordsFound map[string]map[string]any
 
-// outlineVocabulary keeps the outline keywords of every schema the
+// summaryVocabulary keeps the summary keywords of every schema the
 // library compiles. Like the branch note it checks nothing: the keywords
-// are only kept, so an outline can say where each one is.
-func outlineVocabulary(found keywordsFound) *jsonschema.Vocabulary {
+// are only kept, so a summary can say where each one is.
+func summaryVocabulary(found keywordsFound) *jsonschema.Vocabulary {
 	return &jsonschema.Vocabulary{
-		URL: "https://spec.hotline.invalid/vocab/outline",
+		URL: "https://spec.hotline.invalid/vocab/summary",
 		Compile: func(ctx *jsonschema.CompilerContext, obj map[string]any) (jsonschema.SchemaExt, error) {
 			var kept map[string]any
-			for _, keyword := range spec.OutlineKeywords() {
+			for _, keyword := range spec.SummaryKeywords() {
 				if v, ok := obj[keyword]; ok {
 					if kept == nil {
 						kept = map[string]any{}
@@ -36,7 +36,7 @@ func outlineVocabulary(found keywordsFound) *jsonschema.Vocabulary {
 			if kept != nil {
 				found[ctx.Enqueue(nil).Location] = kept
 			}
-			return nil, nil //nolint:nilnil // the keywords check nothing, so they need no compiled form
+			return nil, nil
 		},
 	}
 }
@@ -54,16 +54,16 @@ func sameSchemas(s *jsonschema.Schema) []*jsonschema.Schema {
 		func(same *jsonschema.Schema) bool { return same == nil })
 }
 
-// outliner builds the outlines of compiled schemas. A set of schemas is
-// outlined once, so a schema used in many places, or one that names itself,
-// costs one outline.
-type outliner struct {
+// summarizer builds the summaries of compiled schemas. A set of schemas is
+// summarized once, so a schema used in many places, or one that names itself,
+// costs one summary.
+type summarizer struct {
 	keywords keywordsFound
-	made     map[string]*spec.Outline
+	made     map[string]*spec.SchemaSummary
 }
 
-// outline is the outline of the place where the schemas apply.
-func (o *outliner) outline(schemas []*jsonschema.Schema) *spec.Outline {
+// summary is the summary of the place where the schemas apply.
+func (o *summarizer) summary(schemas []*jsonschema.Schema) *spec.SchemaSummary {
 	var here []*jsonschema.Schema
 	seen := map[*jsonschema.Schema]bool{}
 	var reach func(s *jsonschema.Schema)
@@ -84,7 +84,7 @@ func (o *outliner) outline(schemas []*jsonschema.Schema) *spec.Outline {
 	if out, ok := o.made[key]; ok {
 		return out
 	}
-	out := &spec.Outline{}
+	out := &spec.SchemaSummary{}
 	o.made[key] = out
 	properties := map[string][]*jsonschema.Schema{}
 	var items []*jsonschema.Schema
@@ -109,19 +109,19 @@ func (o *outliner) outline(schemas []*jsonschema.Schema) *spec.Outline {
 	}
 	for _, name := range slices.Sorted(maps.Keys(properties)) {
 		if out.Properties == nil {
-			out.Properties = map[string]*spec.Outline{}
+			out.Properties = map[string]*spec.SchemaSummary{}
 		}
-		out.Properties[name] = o.outline(properties[name])
+		out.Properties[name] = o.summary(properties[name])
 	}
 	if items != nil {
-		out.Items = o.outline(items)
+		out.Items = o.summary(items)
 	}
 	return out
 }
 
 // keep adds the keywords the schema at location writes.
-func (o *outliner) keep(out *spec.Outline, location string) {
-	for _, keyword := range spec.OutlineKeywords() {
+func (o *summarizer) keep(out *spec.SchemaSummary, location string) {
+	for _, keyword := range spec.SummaryKeywords() {
 		v, ok := o.keywords[location][keyword]
 		if !ok {
 			continue
@@ -133,9 +133,9 @@ func (o *outliner) keep(out *spec.Outline, location string) {
 	}
 }
 
-// pointerOf writes the location of a compiled schema as an Outline says
+// pointerOf writes the location of a compiled schema as a SchemaSummary says
 // it: #/$defs/... inside the shared schemas, else the place inside the
-// schema outlined.
+// schema summarized.
 func pointerOf(location string) string {
 	address, fragment, _ := strings.Cut(location, "#")
 	// The library writes the place percent-encoded, as in an address.

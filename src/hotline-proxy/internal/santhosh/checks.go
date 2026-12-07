@@ -29,7 +29,7 @@ type param struct {
 	hints  hints
 	notes  branchNotes
 	// wants is what the schema wants, as far as splitting needs to know,
-	// worked out once from its outline.
+	// worked out once from its summary.
 	wants splitter.Wants
 }
 
@@ -127,13 +127,13 @@ func (r *responseCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, b
 }
 
 // wants is what a parameter's compiled schema wants, as far as splitting
-// needs to know, from its outline: so a list or an object wrapped in allOf
+// needs to know, from its summary: so a list or an object wrapped in allOf
 // is split as one (Peter, 2026-12-07, Q1 C).
 func (e *Engine) wants(s *jsonschema.Schema) splitter.Wants {
 	if s == nil {
 		return splitter.Wants{}
 	}
-	o := e.outlines.outline([]*jsonschema.Schema{s})
+	o := e.summaries.summary([]*jsonschema.Schema{s})
 	return splitter.Wants{
 		List:       slices.Contains(o.Types, "array"),
 		Object:     slices.Contains(o.Types, "object"),

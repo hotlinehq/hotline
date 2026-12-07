@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,40 +43,73 @@ func ownExact() []string {
 	return []string{"messaging.message.conversation_id"}
 }
 
-// fields finds the marked fields of a body schema. Only properties are
-// followed, through objects; a field inside a list has no one value, so
-// it is never copied, but its mark is still checked.
-func (b *builder) fields(v any, pointer string) []field {
+// fields finds the marked fields of a body schema, from its summary, so a
+// mark is found wherever the schema check would look: through $ref, allOf,
+// anyOf, oneOf and the rest (Peter, 2026-12-07, Q1 C). Only properties are
+// followed, through objects; a field inside a list has no one value, so it
+// is never copied, but its mark is still checked. pointer is where the
+// schema summarized is written in the spec.
+func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 	var found []field
-	b.walk(v, pointer, nil, false, map[string]bool{}, &found)
+	b.walk(o, pointer, nil, false, map[*SchemaSummary]bool{}, &found)
 	return found
 }
 
-func (b *builder) walk(v any, pointer string, path []string, inList bool, seen map[string]bool, found *[]field) {
-	m, at := b.object(v, pointer, b.name)
-	if m == nil || seen[at] {
+func (b *builder) walk(o *SchemaSummary, pointer string, path []string, inList bool, seen map[*SchemaSummary]bool, found *[]field) {
+	if o == nil || seen[o] {
 		return
 	}
-	seen[at] = true
-	defer delete(seen, at)
-	props, _ := m["properties"].(map[string]any)
-	for _, name := range slices.Sorted(maps.Keys(props)) {
-		raw, _ := props[name].(map[string]any)
-		propPointer := at + "/properties" + token(name)
-		resolved, resolvedAt := b.object(raw, propPointer, b.name)
+	seen[o] = true
+	defer delete(seen, o)
+	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
+		p := o.Properties[name]
 		inner := append(slices.Clone(path), name)
-		if mark, marked := raw["x-hotline-record"]; marked {
-			f, ok := b.mark(mark, kinds(raw, resolved), propPointer)
+		if mark, marked := b.oneMark(p, "x-hotline-record", pointer); marked {
+			f, ok := b.mark(mark.Value, p.Types, b.place(pointer, mark))
 			if ok && !inList {
 				f.path = inner
 				*found = append(*found, f)
 			}
 		}
-		b.walk(raw, propPointer, inner, inList, seen, found)
-		if items, ok := resolved["items"]; ok {
-			b.walk(items, resolvedAt+"/items", inner, true, seen, found)
+		b.walk(p, pointer, inner, inList, seen, found)
+		b.walk(p.Items, pointer, inner, true, seen, found)
+	}
+}
+
+// oneMark is the value keyword gives a place. Two schemas there that give
+// it different values are a problem, naming both places, as a field is
+// copied or matched one way only.
+func (b *builder) oneMark(o *SchemaSummary, keyword, pointer string) (Keyword, bool) {
+	first, marked := o.First(keyword)
+	if !marked {
+		return Keyword{}, false
+	}
+	for _, other := range o.Keywords[keyword][1:] {
+		if !reflect.DeepEqual(other.Value, first.Value) && !b.reported[b.place(pointer, other)] {
+			b.reported[b.place(pointer, other)] = true
+			b.problem("%s: %s at %s is %v, but at %s it is %v: a field takes one", b.name, keyword,
+				b.place(pointer, first), first.Value, b.place(pointer, other), other.Value)
 		}
 	}
+	return first, true
+}
+
+// place is where a keyword is written in the spec: inside the shared
+// schemas, or inside the schema written at pointer.
+func (b *builder) place(pointer string, k Keyword) string {
+	if name, shared := strings.CutPrefix(k.At, "#/$defs/"); shared {
+		return "/components/schemas/" + name
+	}
+	return pointer + k.At
+}
+
+// summary is the summary of a schema of the spec, nil when the spec gives
+// none or its engine could not start.
+func (b *builder) summary(at schemaAt, where string) *SchemaSummary {
+	if b.engine == nil || !at.found {
+		return nil
+	}
+	return b.engine.SchemaSummary(b.schema(at, where))
 }
 
 // mark reads one x-hotline-record mark on a body field. A problem with it
@@ -144,27 +178,6 @@ func recordedAs(mark any) (string, string) {
 		return "", fmt.Sprintf("names %s, which is one of the proxy's own names", name)
 	}
 	return name, ""
-}
-
-// kinds are the types a property allows, null left out: its own, or those
-// of the schema its $ref points to.
-func kinds(raw, resolved map[string]any) []string {
-	t, ok := raw["type"]
-	if !ok {
-		t = resolved["type"]
-	}
-	var list []string
-	switch x := t.(type) {
-	case string:
-		list = []string{x}
-	case []any:
-		for _, item := range x {
-			if s, ok := item.(string); ok {
-				list = append(list, s)
-			}
-		}
-	}
-	return slices.DeleteFunc(list, func(s string) bool { return s == "null" })
 }
 
 // clashes reports a name marked twice on one route: on a header and in the

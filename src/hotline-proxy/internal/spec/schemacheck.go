@@ -53,56 +53,56 @@ type Engine interface {
 	Request(r RequestSpec) (RequestCheck, error)
 	// Response builds the check of one response the spec lists.
 	Response(r ResponseSpec) (ResponseCheck, error)
-	// Outline describes a schema the way spec's own readers need it: the
+	// SchemaSummary describes a schema the way spec's own readers need it: the
 	// x-hotline marks, the XML notes, files and parameter shapes. The
 	// schema is compiled once, and Request and Response use the same
 	// compiled form. It is nil when s is nil or cannot be compiled: Request
 	// or Response then reports why.
-	Outline(s Schema) *Outline
+	SchemaSummary(s Schema) *SchemaSummary
 }
 
-// OutlineKeywords are the keywords an Outline keeps: spec's own marks,
+// SummaryKeywords are the keywords a SchemaSummary keeps: spec's own marks,
 // OpenAPI's xml notes, and the JSON Schema keywords spec reads to tell a
 // file or a message apart.
-func OutlineKeywords() []string {
+func SummaryKeywords() []string {
 	return []string{
 		"x-hotline-record", "x-hotline-match", "x-hotline-redact", "x-hotline-id-tuple",
 		"xml", "format", "contentMediaType", "const",
 	}
 }
 
-// Outline is what the schemas at one place of a value say, gathered
+// SchemaSummary is what the schemas at one place of a value say, gathered
 // through $ref, allOf, anyOf, oneOf, then, else and dependentSchemas, as
 // the engine checks them (Peter, 2026-12-07, Q1 C). It is built once,
 // when the spec loads, and never changes. A schema that names itself gives
-// an Outline that holds itself.
-type Outline struct {
+// a SchemaSummary that holds itself.
+type SchemaSummary struct {
 	// Types are every type a schema here names, null left out, each once.
 	Types []string
-	// Keywords hold each of OutlineKeywords found here, by keyword, the
+	// Keywords hold each of SummaryKeywords found here, by keyword, the
 	// schema nearest the place first: a property's own before the one its
 	// $ref names.
 	Keywords map[string][]Keyword
 	// SharedNames are the shared schemas met here, such as Order, in the
 	// order they were met.
 	SharedNames []string
-	// Properties are the outlines of the properties any schema here names.
-	Properties map[string]*Outline
-	// Items is the outline of a list's items; nil when no schema here has
+	// Properties are the summaries of the properties any schema here names.
+	Properties map[string]*SchemaSummary
+	// Items is the summary of a list's items; nil when no schema here has
 	// items.
-	Items *Outline
+	Items *SchemaSummary
 }
 
 // Keyword is one keyword's value and where it is written: a JSON pointer
 // that starts #/$defs/ inside the shared schemas, or else / followed by the
-// place inside the schema outlined, such as /properties/metadata.
+// place inside the schema summarized, such as /properties/metadata.
 type Keyword struct {
 	Value any
 	At    string
 }
 
 // First is the first value of keyword here, and whether there is one.
-func (o *Outline) First(keyword string) (Keyword, bool) {
+func (o *SchemaSummary) First(keyword string) (Keyword, bool) {
 	if o == nil || len(o.Keywords[keyword]) == 0 {
 		return Keyword{}, false
 	}

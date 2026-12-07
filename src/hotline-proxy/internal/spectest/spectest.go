@@ -489,6 +489,21 @@ responses: {}
 					[]spec.Field{{Name: "pay.last4", Value: "1234"}}))
 			})
 
+			It("copies a marked field inside an object, its type allowing null", func() {
+				s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          box: { type: object, properties: { count: { type: [integer, "null"], x-hotline-record: shop.count } } }
+responses: {}
+`))
+				header, body := JSONBody(`{"box":{"count":3}}`)
+				Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: body}).Copied).To(Equal(
+					[]spec.Field{{Name: "shop.count", Value: int64(3)}}))
+			})
+
 			It("refuses a field two branches copy under different names, naming both", func() {
 				_, err := spec.Parse("test.yaml", []byte(Route(`requestBody:
   content:
