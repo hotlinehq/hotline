@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"hotline-proxy/internal/onetime"
+	"hotline-proxy/internal/probe"
 	"io"
 	"log/slog"
 	"net"
@@ -75,7 +76,7 @@ type handler struct {
 	// notary puts every record in the ledger and hands it to the exporters.
 	notary *notary.Notary
 	// probes check the vendor endpoints whose calls fail to connect.
-	probes *probes
+	probes *probe.Probes
 	// calls counts calls in flight, including upgraded ones, which the
 	// server stops tracking once they take over the connection.
 	calls sync.WaitGroup

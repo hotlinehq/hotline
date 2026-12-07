@@ -20,6 +20,7 @@ import (
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
+	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
 )
@@ -150,7 +151,7 @@ func (c *call) record(end time.Time) notary.Finished {
 			attrs = append(attrs, semconv.URLFull(c.sentAddress()))
 		}
 	}
-	attrs = probeAttrs(attrs, c.h.probes.noteCall(c.probeTarget(), c.outcome(failed), c.trace), failed.errorType != "")
+	attrs = probe.Attrs(attrs, c.h.probes.NoteCall(c.probeTarget(), c.outcome(failed), c.trace), failed.errorType != "")
 	// Every body that passed has its hash, minimal record or full, an
 	// empty one too, so each is in the ledger (Peter, 2026-11-16).
 	attrs = append(attrs, attribute.String("hotline.request.body.hash", c.reqBody.hashed()))
@@ -170,20 +171,20 @@ func (c *call) record(end time.Time) notary.Finished {
 }
 
 // probeTarget is the call's vendor endpoint, as a probe of it needs it.
-func (c *call) probeTarget() probeTarget {
-	return probeTarget{host: c.host, port: c.port, tls: c.scheme == "https", allowInternal: c.transport == c.h.internal}
+func (c *call) probeTarget() probe.Target {
+	return probe.Target{Host: c.host, Port: c.port, TLS: c.scheme == "https", AllowInternal: c.transport == c.h.internal}
 }
 
 // outcome is what the call tells the probes of its endpoint: it failed to
 // connect, it connected, or it never tried.
-func (c *call) outcome(failed failure) callOutcome {
+func (c *call) outcome(failed failure) probe.Outcome {
 	switch {
-	case connectFailure(failed.errorType):
-		return failedToConnect
+	case probe.ConnectFailure(failed.errorType):
+		return probe.FailedToConnect
 	case c.peer != "":
-		return connected
+		return probe.Connected
 	}
-	return neverTried
+	return probe.NeverTried
 }
 
 // content is what content: full adds to the record for the file

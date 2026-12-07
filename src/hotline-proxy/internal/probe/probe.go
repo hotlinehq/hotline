@@ -1,4 +1,4 @@
-package proxy
+package probe
 
 import (
 	"cmp"
@@ -21,6 +21,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
@@ -35,24 +36,41 @@ import (
 // its probes, and they back off while the failures go on, so a vendor
 // behind a firewall is not hammered (Peter, 2026-11-21).
 
+// Network is what a probe needs of the network: look up a name and open
+// one connection. It is not the dialer calls use, with its tries and trace
+// phases: a probe asks one plain question at a time (Peter, 2026-12-07).
+type Network interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// Recorder records what a probe found, as the notary does, and gives the
+// record's hash.
+type Recorder interface {
+	Record(ctx context.Context, f notary.Finished) string
+}
+
 // probeWorkers is how many probes run at once. A probe waits for a free
 // worker, so many failing vendors never make many probes at once.
 const probeWorkers = 2
 
-// probes keeps the probe schedule of every endpoint whose calls fail to
-// connect, and runs the probes on a fixed pool of workers, apart from the
+// Probes keeps the probe schedule of every endpoint whose calls fail to
+// connect, and runs the Probes on a fixed pool of workers, apart from the
 // calls.
-type probes struct {
-	clock Clock
-	// dial looks up and connects as calls do, with the same resolver and
-	// dialer.
-	dial *dialer
+type Probes struct {
+	clock clock.Clock
+	// network looks up names and opens connections for the probe alone: a
+	// plain resolver and dialer, not the one calls use (Peter, 2026-12-07).
+	network Network
+	// isInternal says whether an IP is internal, by the same list calls
+	// are held to.
+	isInternal func(netip.Addr) bool
 	// packets sends the packets of the path trace.
 	packets PacketSender
 	roots   *x509.CertPool
 	// config is the config in use now, for each endpoint's settings.
-	config func() *config.Config
-	notary *notary.Notary
+	config   func() *config.Config
+	recorder Recorder
 
 	mu        sync.Mutex
 	schedules map[string]*probeSchedule
@@ -71,7 +89,7 @@ type probes struct {
 // first failed call until a call connects, or no call fails for a while.
 type probeSchedule struct {
 	key    string
-	target probeTarget
+	target Target
 	// running says a probe is waiting for a worker or running.
 	running bool
 	// failedMeanwhile says a call failed while a probe ran or before the next was
@@ -83,24 +101,24 @@ type probeSchedule struct {
 	// start; zero before the first.
 	nextWait    time.Duration
 	dueAt       time.Time
-	dueTimer    Timer
+	dueTimer    clock.Timer
 	lastFailure time.Time
-	quietTimer  Timer
+	quietTimer  clock.Timer
 	// latestProbe is the latest probe that finished, which call records point
 	// to; nil until one has.
-	latestProbe *probeLink
+	latestProbe *Link
 }
 
-// probeTarget is what a probe needs to know about the endpoint, from the
+// Target is what a probe needs to know about the endpoint, from the
 // call that failed.
-type probeTarget struct {
-	host string
-	port string
-	// tls says calls go over https, so the probe checks TLS too.
-	tls bool
-	// allowInternal says the api lets calls reach internal IPs, so the
+type Target struct {
+	Host string
+	Port string
+	// TLS says calls go over https, so the probe checks TLS too.
+	TLS bool
+	// AllowInternal says the api lets calls reach internal IPs, so the
 	// probe may too.
-	allowInternal bool
+	AllowInternal bool
 }
 
 // probeJob is a probe waiting for a worker.
@@ -109,9 +127,9 @@ type probeJob struct {
 	causeSpan trace.SpanContext
 }
 
-// probeLink is what a call record carries of the latest probe of its
+// Link is what a call record carries of the latest probe of its
 // endpoint (Peter, 2026-11-22).
-type probeLink struct {
+type Link struct {
 	recordHash string
 	traceID    trace.TraceID
 	side       string
@@ -119,24 +137,24 @@ type probeLink struct {
 	ended      time.Time
 }
 
-// callOutcome is what a call's record tells the probes.
-type callOutcome int
+// Outcome is what a call's record tells the probes.
+type Outcome int
 
 const (
-	// failedToConnect is a call that could not reach its vendor: DNS, the
+	// FailedToConnect is a call that could not reach its vendor: DNS, the
 	// TCP connect or TLS failed.
-	failedToConnect callOutcome = iota
-	// connected is a call that reached its vendor, whatever it answered.
-	connected
-	// neverTried is a call that never tried, such as one to an internal
+	FailedToConnect Outcome = iota
+	// Connected is a call that reached its vendor, whatever it answered.
+	Connected
+	// NeverTried is a call that never tried, such as one to an internal
 	// IP the proxy refused.
-	neverTried
+	NeverTried
 )
 
-func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.CertPool, current func() *config.Config, b *notary.Notary, catcher panics.Catcher) *probes {
+func New(c clock.Clock, network Network, packets PacketSender, roots *x509.CertPool, current func() *config.Config, recorder Recorder, isInternal func(netip.Addr) bool, catcher panics.Catcher) *Probes {
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &probes{
-		clock: clock, dial: dial, packets: packets, roots: roots, config: current, notary: b,
+	p := &Probes{
+		clock: c, network: network, isInternal: isInternal, packets: packets, roots: roots, config: current, recorder: recorder,
 		schedules: map[string]*probeSchedule{}, cancel: cancel,
 	}
 	p.jobAdded = sync.NewCond(&p.mu)
@@ -161,7 +179,7 @@ func newProbes(clock Clock, dial *dialer, packets PacketSender, roots *x509.Cert
 
 // nextJob waits for a due probe. Once the probes stop, the ones still due are
 // handed out, then none.
-func (p *probes) nextJob() (probeJob, bool) {
+func (p *Probes) nextJob() (probeJob, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for len(p.dueJobs) == 0 && !p.stopped {
@@ -175,30 +193,30 @@ func (p *probes) nextJob() (probeJob, bool) {
 	return job, true
 }
 
-// noteCall tells the probes how a call to an endpoint went, from its record,
+// NoteCall tells the probes how a call to an endpoint went, from its record,
 // and gives back the latest probe of that endpoint for the record to carry,
 // or nil when there is none. A failed connection starts a probe, at once or
 // once the next is due; a call that connected ends the endpoint's
 // schedule.
-func (p *probes) noteCall(t probeTarget, outcome callOutcome, cause trace.SpanContext) *probeLink {
+func (p *Probes) NoteCall(t Target, outcome Outcome, cause trace.SpanContext) *Link {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	key := net.JoinHostPort(t.host, t.port)
+	key := net.JoinHostPort(t.Host, t.Port)
 	e := p.schedules[key]
-	var latest *probeLink
+	var latest *Link
 	if e != nil {
 		latest = e.latestProbe
 	}
 	switch outcome {
-	case connected:
+	case Connected:
 		if e != nil {
 			p.endSchedule(e)
 		}
 		return latest
-	case neverTried:
+	case NeverTried:
 		return latest
 	}
-	settings := p.config().ProbeFor(t.host)
+	settings := p.config().ProbeFor(t.Host)
 	if !settings.Enabled {
 		if e != nil {
 			p.endSchedule(e)
@@ -222,7 +240,7 @@ func (p *probes) noteCall(t probeTarget, outcome callOutcome, cause trace.SpanCo
 }
 
 // queueProbe hands a probe of e to the workers. It is called with p.mu held.
-func (p *probes) queueProbe(e *probeSchedule) {
+func (p *Probes) queueProbe(e *probeSchedule) {
 	e.running, e.failedMeanwhile = true, false
 	p.dueJobs = append(p.dueJobs, probeJob{e: e, causeSpan: e.causeSpan})
 	p.jobAdded.Signal()
@@ -230,7 +248,7 @@ func (p *probes) queueProbe(e *probeSchedule) {
 
 // endSchedule stops e's schedule: the next failure probes at once again. It is
 // called with p.mu held.
-func (p *probes) endSchedule(e *probeSchedule) {
+func (p *Probes) endSchedule(e *probeSchedule) {
 	e.dueTimer.Stop()
 	e.quietTimer.Stop()
 	delete(p.schedules, e.key)
@@ -243,13 +261,13 @@ func (noTimer) Stop() bool { return false }
 
 // stillScheduled says e is still the schedule of its endpoint, not one a
 // connected call or a quiet spell ended. It is called with p.mu held.
-func (p *probes) stillScheduled(e *probeSchedule) bool {
+func (p *Probes) stillScheduled(e *probeSchedule) bool {
 	return !p.stopped && p.schedules[e.key] == e
 }
 
 // dueNow runs when e's next probe is due: it starts when a call failed
 // since the last one. A schedule that ended has nothing due.
-func (p *probes) dueNow(e *probeSchedule) {
+func (p *Probes) dueNow(e *probeSchedule) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stillScheduled(e) && e.failedMeanwhile && !e.running {
@@ -259,10 +277,10 @@ func (p *probes) dueNow(e *probeSchedule) {
 
 // quietCheck ends e's schedule once no call to it has failed for
 // quietAfter, or waits again until then.
-func (p *probes) quietCheck(e *probeSchedule) {
+func (p *Probes) quietCheck(e *probeSchedule) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	left := e.lastFailure.Add(p.config().ProbeFor(e.target.host).QuietAfter).Sub(p.clock.Now())
+	left := e.lastFailure.Add(p.config().ProbeFor(e.target.Host).QuietAfter).Sub(p.clock.Now())
 	switch {
 	case !p.stillScheduled(e):
 		// A schedule that ended has nothing to wait for.
@@ -276,18 +294,18 @@ func (p *probes) quietCheck(e *probeSchedule) {
 // probeEnd is what one probe found, for its schedule: nothing when the
 // stop cut it or it panicked.
 type probeEnd struct {
-	link  *probeLink
+	link  *Link
 	start time.Time
 }
 
 // runProbe probes one endpoint and records what it found.
-func (p *probes) runProbe(ctx context.Context, job probeJob) probeEnd {
+func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 	e := job.e
 	p.mu.Lock()
 	t := e.target
 	p.mu.Unlock()
 	cfg := p.config()
-	settings := cfg.ProbeFor(t.host)
+	settings := cfg.ProbeFor(t.Host)
 	start := p.clock.Now()
 	found := p.probe(ctx, t, settings)
 	if ctx.Err() != nil {
@@ -296,15 +314,15 @@ func (p *probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, cfg, start, p.clock.Now(), job.causeSpan)
-	hash := p.notary.Record(recordContext(f.Trace), f)
-	return probeEnd{start: start, link: &probeLink{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
+	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), f)
+	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
 
 // probeEnded ends the probe of e's endpoint, in one step, so no new probe
 // of it can start before this one is marked done. When it found something,
 // it sets when the next probe may start: first after backoff.first, then
 // after twice as long each time, up to backoff.longest (Peter, 2026-11-21).
-func (p *probes) probeEnded(e *probeSchedule, ended probeEnd) {
+func (p *Probes) probeEnded(e *probeSchedule, ended probeEnd) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	e.running = false
@@ -315,7 +333,7 @@ func (p *probes) probeEnded(e *probeSchedule, ended probeEnd) {
 	// The waits of the config in use now: a reload applies from the next
 	// wait. One that turned the probe off ends the schedule at the next
 	// failure.
-	settings := p.config().ProbeFor(e.target.host)
+	settings := p.config().ProbeFor(e.target.Host)
 	wait := cmp.Or(e.nextWait, settings.First)
 	wait = min(wait, settings.Longest)
 	e.nextWait = min(2*wait, settings.Longest)
@@ -323,9 +341,9 @@ func (p *probes) probeEnded(e *probeSchedule, ended probeEnd) {
 	e.dueTimer = p.clock.AfterFunc(max(e.dueAt.Sub(p.clock.Now()), 0), func() { p.dueNow(e) })
 }
 
-// stop ends every schedule and lets the probes already due finish, within
+// Stop ends every schedule and lets the probes already due finish, within
 // the time ctx allows; those still running then are dropped.
-func (p *probes) stop(ctx context.Context) {
+func (p *Probes) Stop(ctx context.Context) {
 	p.mu.Lock()
 	for _, e := range p.schedules {
 		p.endSchedule(e)
@@ -398,8 +416,8 @@ type probeFound struct {
 // probe asks the endpoint its questions, one after the other, each step
 // waiting at most timeout by the proxy's clock: is the vendor's name right,
 // does its port accept us, and does TLS work. It sends no HTTP request.
-func (p *probes) probe(ctx context.Context, t probeTarget, settings config.Probe) probeFound {
-	endpoint, timeout := net.JoinHostPort(t.host, t.port), settings.Timeout
+func (p *Probes) probe(ctx context.Context, t Target, settings config.Probe) probeFound {
+	endpoint, timeout := net.JoinHostPort(t.Host, t.Port), settings.Timeout
 	f := probeFound{questions: [5]question{
 		{id: "name_resolves", text: "Is the vendor's name right?", pointsTo: sideOurs, answer: answerNotChecked},
 		{id: "path_reaches_vendor", text: "Does the network path reach the vendor?", pointsTo: sideBetween, answer: answerNotChecked},
@@ -418,55 +436,55 @@ func (p *probes) probe(ctx context.Context, t probeTarget, settings config.Probe
 	encryption.evidence = []string{"not checked: the vendor's port did not accept us"}
 	path.evidence = []string{"not checked: only a port that gives no answer, or cannot be reached, has its path traced"}
 	host.evidence = path.evidence
-	conn, verdict := p.connect(ctx, net.JoinHostPort(ips[0].String(), t.port), timeout, port)
+	conn, verdict := p.connect(ctx, net.JoinHostPort(ips[0].String(), t.Port), timeout, port)
 	if verdict == "no_answer" || verdict == "unreachable" {
-		verdict = p.tracePath(ctx, ips[0], t.port, settings, &f, verdict)
+		verdict = p.tracePath(ctx, ips[0], t.Port, settings, &f, verdict)
 	}
 	if verdict != "" {
 		return f.withVerdict(verdict, endpoint)
 	}
 	defer func() { _ = conn.Close() }()
-	if !t.tls {
+	if !t.TLS {
 		encryption.evidence = []string{"not checked: calls to " + endpoint + " use plain HTTP"}
 		return f.withVerdict("reachable_now", endpoint)
 	}
-	return f.withVerdict(p.handshake(ctx, conn, t.host, timeout, encryption), endpoint)
+	return f.withVerdict(p.handshake(ctx, conn, t.Host, timeout, encryption), endpoint)
 }
 
 // resolve answers name_resolves: it looks up the host as a call does, and
 // keeps only the addresses a call may use. It gives the verdict when the
 // answer is no.
-func (p *probes) resolve(ctx context.Context, t probeTarget, timeout time.Duration, q *question) ([]netip.Addr, string) {
-	if ip, err := netip.ParseAddr(t.host); err == nil {
-		q.answer, q.evidence = answerYes, []string{t.host + " is an IP address, so there is no name to look up"}
+func (p *Probes) resolve(ctx context.Context, t Target, timeout time.Duration, q *question) ([]netip.Addr, string) {
+	if ip, err := netip.ParseAddr(t.Host); err == nil {
+		q.answer, q.evidence = answerYes, []string{t.Host + " is an IP address, so there is no name to look up"}
 		return []netip.Addr{ip}, ""
 	}
 	ctx, _, done := p.stepContext(ctx, timeout)
 	q.start = p.clock.Now()
-	ips, err := p.dial.lookup(ctx, t.host)
+	ips, err := p.network.LookupNetIP(ctx, "ip", t.Host)
 	q.end = p.clock.Now()
 	done()
 	var dnsErr *net.DNSError
 	switch {
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		q.answer, q.evidence = answerNo, []string{"the name " + t.host + " does not exist: " + err.Error()}
+		q.answer, q.evidence = answerNo, []string{"the name " + t.Host + " does not exist: " + err.Error()}
 		return nil, "dns_name_not_found"
 	case err != nil:
-		q.answer, q.evidence = answerNo, []string{"the lookup of " + t.host + " failed: " + err.Error()}
+		q.answer, q.evidence = answerNo, []string{"the lookup of " + t.Host + " failed: " + err.Error()}
 		return nil, "dns_failed"
 	}
-	if !t.allowInternal {
-		ips = slices.DeleteFunc(ips, internal)
+	if !t.AllowInternal {
+		ips = slices.DeleteFunc(ips, p.isInternal)
 	}
 	if len(ips) == 0 {
-		q.answer, q.evidence = answerNo, []string{t.host + " resolves only to internal IPs, which its calls may not reach"}
+		q.answer, q.evidence = answerNo, []string{t.Host + " resolves only to internal IPs, which its calls may not reach"}
 		return nil, "dns_failed"
 	}
 	shown := make([]string, len(ips))
 	for i, ip := range ips {
 		shown[i] = ip.String()
 	}
-	q.answer, q.evidence = answerYes, []string{t.host + " is " + strings.Join(shown, ", ")}
+	q.answer, q.evidence = answerYes, []string{t.Host + " is " + strings.Join(shown, ", ")}
 	return ips, ""
 }
 
@@ -474,11 +492,11 @@ func (p *probes) resolve(ctx context.Context, t probeTarget, timeout time.Durati
 // first address. A refusal points to the vendor; silence, or a network
 // that has no way there, points between, as only the path probes of a
 // later slice can tell where it stops.
-func (p *probes) connect(ctx context.Context, address string, timeout time.Duration, q *question) (net.Conn, string) {
+func (p *Probes) connect(ctx context.Context, address string, timeout time.Duration, q *question) (net.Conn, string) {
 	ctx, timedOut, done := p.stepContext(ctx, timeout)
 	defer done()
 	q.start = p.clock.Now()
-	conn, err := p.dial.dialer.DialContext(ctx, "tcp", address)
+	conn, err := p.network.DialContext(ctx, "tcp", address)
 	q.end = p.clock.Now()
 	took := q.end.Sub(q.start)
 	switch {
@@ -501,7 +519,7 @@ func (p *probes) connect(ctx context.Context, address string, timeout time.Durat
 
 // handshake answers tls_works with one TLS handshake, checked as a call's
 // is, with the call's host name.
-func (p *probes) handshake(ctx context.Context, conn net.Conn, host string, timeout time.Duration, q *question) string {
+func (p *Probes) handshake(ctx context.Context, conn net.Conn, host string, timeout time.Duration, q *question) string {
 	ctx, timedOut, done := p.stepContext(ctx, timeout)
 	defer done()
 	client := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.roots, MinVersion: tls.VersionTLS12})
@@ -518,7 +536,7 @@ func (p *probes) handshake(ctx context.Context, conn net.Conn, host string, time
 	case timedOut():
 		q.answer, q.evidence = answerNo, []string{fmt.Sprintf("TLS with %s got no answer within %s", host, timeout)}
 		return "tls_failed"
-	case isCertificateError(err):
+	case errors.As(err, new(*tls.CertificateVerificationError)):
 		q.answer, q.evidence = answerNo, []string{"the certificate of " + host + " failed the check: " + err.Error()}
 		return "tls_certificate_failed"
 	case errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET):
@@ -531,7 +549,7 @@ func (p *probes) handshake(ctx context.Context, conn net.Conn, host string, time
 
 // stepContext is the context of one step of a probe, which ends after timeout by
 // the proxy's clock. timedOut says whether it did; done ends the wait.
-func (p *probes) stepContext(ctx context.Context, timeout time.Duration) (context.Context, func() bool, func()) {
+func (p *Probes) stepContext(ctx context.Context, timeout time.Duration) (context.Context, func() bool, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var mu sync.Mutex
 	over := false
@@ -610,13 +628,13 @@ func verdictSentence(verdict, endpoint, where string) string {
 // recordAndTrace is the probe's record and trace: a root span "probe", linked
 // to the failed call that made the probe due, and under it one span for
 // each question asked.
-func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
-	port, _ := strconv.Atoi(t.port)
+func (f probeFound) recordAndTrace(t Target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
+	port, _ := strconv.Atoi(t.Port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: tracectx.W3C.NewTraceID(start), SpanID: tracectx.NewSpanID(), TraceFlags: trace.FlagsSampled,
 	})
 	about := []attribute.KeyValue{
-		semconv.ServerAddress(t.host),
+		semconv.ServerAddress(t.Host),
 		semconv.ServerPort(port),
 		attribute.String("hotline.probe.side", f.side),
 		attribute.String("hotline.probe.verdict", f.verdict),
@@ -674,10 +692,10 @@ func questionStatus(answer string) evidence.Status {
 	return evidence.StatusError
 }
 
-// probeAttrs are what a call record carries of the latest probe of its
+// Attrs are what a call record carries of the latest probe of its
 // endpoint: its record's hash and its trace id, and for a failed call also
 // what it found and when (Peter, 2026-11-22).
-func probeAttrs(attrs []attribute.KeyValue, link *probeLink, failed bool) []attribute.KeyValue {
+func Attrs(attrs []attribute.KeyValue, link *Link, failed bool) []attribute.KeyValue {
 	if link == nil {
 		return attrs
 	}
@@ -693,10 +711,10 @@ func probeAttrs(attrs []attribute.KeyValue, link *probeLink, failed bool) []attr
 	return attrs
 }
 
-// connectFailure says the error type is of a call that could not connect
+// ConnectFailure says the error type is of a call that could not connect
 // to its vendor, which makes a probe due. A call the proxy refused by
 // its own rule, or whose connection worked, makes none.
-func connectFailure(errorType string) bool {
+func ConnectFailure(errorType string) bool {
 	switch errorType {
 	case "dns_error", "dns_timeout", "connection_refused", "connection_timeout",
 		"destination_unavailable", "tls_certificate_error", "tls_protocol_error":

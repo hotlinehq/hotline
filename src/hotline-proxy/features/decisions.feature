@@ -39,7 +39,7 @@ Feature: The code still follows the decision log
       And no proxy code holds "tls.VersionTLS11"
 
     Scenario: probe. Probes run on 2 workers
-      Then the proxy code in probe.go matches "probeWorkers = 2"
+      Then the proxy code in internal/probe/probe.go matches "probeWorkers = 2"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in connect.go matches "leafLife\s+= 24 \* time.Hour"

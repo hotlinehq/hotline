@@ -33,7 +33,11 @@ Requirements: `connection-diagnosis/probe-slice-2/requirements.md` in the projec
 24. Each packet of the trace is a span `hop` under the `path_reaches_vendor` span, with `hotline.probe.hop.ttl`, `.answer`, `.from`, `.icmp_type`, `.icmp_code` and `network.transport`. Child spans, not span events, because the exporters have none and adding them would change the ledger's trace hash.
 25. No root and no extra capability: `internal/pathprobe` uses an ordinary socket with `IP_RECVERR` on Linux, and the ICMP socket any user may open on macOS, matching each router's error to its packet by the ports it quotes. Elsewhere, and over IPv6, nothing is sent and both questions are `not_checked`, with the reason. New direct dependency: `golang.org/x/net` (BSD), for ICMP.
 
+## Its own package (Peter, 2026-12-07)
+
+26. The probes live in `internal/probe`, apart from the proxy's root. A probe knows the rest only through what it needs: `probe.Network` (look up a name, open one connection), which the proxy fills with the plain resolver and dialer it was given, never the dialer calls use with its tries and trace phases; `probe.Recorder` (`Record`), which the notary is; and the "is this IP internal" rule, passed to `probe.New` as a function, so calls and probes keep one list of internal ranges in `dial.go`. The proxy keeps two calls: `NoteCall` after each call and `Stop` at shutdown. From the package map review. Revisit if probes must judge addresses differently from calls.
+
 ## Tripwires (2026-11-25)
 
-- Confirmation: probes run on 2 workers (`probeWorkers` in `probe.go`), off the call path.
+- Confirmation: probes run on 2 workers (`probeWorkers` in `internal/probe/probe.go`), off the call path.
 - Revisit if probes often wait for a free worker, or a vendor complains about the probes, or customers ask for the vendor health check before calls fail.

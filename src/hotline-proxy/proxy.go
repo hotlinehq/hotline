@@ -9,6 +9,7 @@ import (
 	"errors"
 	"expvar"
 	"hotline-proxy/internal/onetime"
+	"hotline-proxy/internal/probe"
 	"io"
 	"log"
 	"log/slog"
@@ -30,6 +31,17 @@ import (
 // Resolver looks up the addresses of a vendor host. *net.Resolver is one.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
+// PacketSender sends the packets of a probe's path trace.
+// pathprobe.Sender is the real one.
+type PacketSender = probe.PacketSender
+
+// probeNetwork is the plain resolver and dialer a probe uses: not the
+// dialer calls use (Peter, 2026-12-07).
+type probeNetwork struct {
+	Resolver
+	Dialer
 }
 
 // Dialer opens connections to vendors. *net.Dialer is one.
@@ -189,7 +201,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.cfg.Load, o.Clock.Now()), cfg, o.Version, h.cfg.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.probes = newProbes(o.Clock, &dialer{resolver: o.Resolver, dialer: o.Dialer, clock: o.Clock}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, h.catcher)
+	h.probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.cfg.Load, h.notary, internal, h.catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
@@ -368,7 +380,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}
 	// Every call is recorded, so no failure makes a probe due any more;
 	// those already due finish, and their records go in the ledger too.
-	p.handler.probes.stop(ctx)
+	p.handler.probes.Stop(ctx)
 	for _, t := range p.transports {
 		t.CloseIdleConnections()
 	}

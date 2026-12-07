@@ -1,4 +1,4 @@
-package proxy
+package probe
 
 import (
 	"context"
@@ -59,7 +59,7 @@ type hop struct {
 // that replaces the connect's own: where the packets stop, and who turned
 // them away. Where this machine cannot send path packets, both questions
 // stay not checked and the connect's verdict stands.
-func (p *probes) tracePath(ctx context.Context, ip netip.Addr, port string, settings config.Probe, f *probeFound, verdict string) string {
+func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, settings config.Probe, f *probeFound, verdict string) string {
 	path, host, accepts := &f.questions[1], &f.questions[2], &f.questions[3]
 	// The port comes from an address the proxy already dialled. Text that is
 	// not a port reads as 0, or as 65535 when it is too big, as before.
@@ -93,7 +93,7 @@ func (p *probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 	accepts.pointsTo = sideVendor
 	last, lastFound := lastAnswered(path.hops)
 	path.answer = answerOf(reached)
-	if !reached && lastFound && internal(last.answer.From) {
+	if !reached && lastFound && p.isInternal(last.answer.From) {
 		path.pointsTo = sideOurs
 	}
 	firewall, prohibited := firstWith(path.hops, prohibitedAnswer)
@@ -123,7 +123,7 @@ func (p *probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 // trace sends packets to ip with a growing TTL, until the vendor's machine
 // or a router turning the packets away answers, the packets cannot be
 // sent, maxHops routers have been asked, or three in a row stay silent.
-func (p *probes) trace(ctx context.Context, transport pathprobe.Transport, ip netip.Addr, port uint16, settings config.Probe) []hop {
+func (p *Probes) trace(ctx context.Context, transport pathprobe.Transport, ip netip.Addr, port uint16, settings config.Probe) []hop {
 	var hops []hop
 	silent := 0
 	last := settings.MaxHops
@@ -154,7 +154,7 @@ func (p *probes) trace(ctx context.Context, transport pathprobe.Transport, ip ne
 }
 
 // send sends one packet, waiting at most timeout by the proxy's clock.
-func (p *probes) send(ctx context.Context, packet pathprobe.Packet, timeout time.Duration) hop {
+func (p *Probes) send(ctx context.Context, packet pathprobe.Packet, timeout time.Duration) hop {
 	ctx, _, done := p.stepContext(ctx, timeout)
 	defer done()
 	start := p.clock.Now()

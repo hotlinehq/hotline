@@ -252,7 +252,7 @@ window.LINEAGE = {
   {
    "id": "probes",
    "label": "Probes",
-   "file": "probe.go, path.go"
+   "file": "internal/probe/probe.go, internal/probe/path.go"
   },
   {
    "id": "ledger",
