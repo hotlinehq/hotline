@@ -4,11 +4,19 @@ name: aws-shop-floci
 # records every call in full to a file, and the file is kept as an artifact.
 # When the Grafana Cloud secrets are set, the proxy also sends its usual
 # records, counts and traces there. Runs after every merge to main, and by
-# hand (Peter, 2026-11-21).
+# hand (Peter, 2026-11-21), and on pull requests that change the proxy, the
+# AWS specs or the example, so a change that breaks the shop shows before it
+# merges (Peter, 2026-12-07).
 on:
   push:
     branches:
       - main
+  pull_request:
+    paths:
+      - 'src/hotline-proxy/**'
+      - 'specs/aws/**'
+      - 'examples/aws-shop/**'
+      - '.github/workflows/aws-shop-floci.yml'
   workflow_dispatch:
 
 permissions:
