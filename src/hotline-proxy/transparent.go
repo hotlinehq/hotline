@@ -13,6 +13,7 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/dial"
+	"hotline-proxy/internal/listen"
 
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -145,13 +146,13 @@ type source struct {
 	id          string
 	passes      func(host string) bool
 	relays      func(outer string) bool
-	certificate *interceptor
+	certificate *listen.Interceptor
 	// port is the port the program called; fallback is the host to use
 	// when the handshake names no site: the address the program called.
 	port     string
 	fallback string
 	// process is the program that made the connection.
-	process process
+	process listen.Process
 	// cfg is the config in use when the connection arrived, which its
 	// record belongs to however long a relay lasts.
 	cfg *config.Config
@@ -192,7 +193,7 @@ func (h *handler) intercepted(conn net.Conn, where OriginalDestination, li *list
 			h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, src.fallback, "tcp")
 			return
 		}
-		_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+		_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
 		reader := bufio.NewReaderSize(conn, maxHello)
 		h.serveSource(conn, reader, src, start)
 	})
@@ -206,7 +207,7 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	inner := &bufferedConn{Conn: conn, r: reader}
 	first, err := readHello(reader)
 	if err != nil {
-		h.own.TLSFailed(tlsFailure(err), src.ingressAttr())
+		h.own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
 		h.transparentRecord(src, conn, start, "", "not_tls")
 		_ = conn.Close()
 		return
@@ -224,8 +225,8 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	case first.ech:
 		// The real name is encrypted: answer as the outer name, offering
 		// no ECH keys. The program sees ECH rejected and retries without.
-		secure := tls.Server(inner, src.certificate.tlsConfig(host))
-		_, _ = h.tunnels.handshake(secure, h.clock)
+		secure := tls.Server(inner, src.certificate.TLSConfig(host))
+		_, _ = h.tunnels.Handshake(secure, h.clock)
 		h.transparentRecord(src, conn, start, host, "ech_rejected")
 		_ = conn.Close()
 		return
@@ -237,29 +238,29 @@ func (h *handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 		h.relay(src, inner, start, host, "passthrough")
 		return
 	}
-	t := &tunnel{host: host, port: src.port, id: src.id, ingress: src.ingress, process: src.process}
-	secure := tls.Server(inner, src.certificate.tlsConfig(host))
-	a := &appConn{Conn: secure, tunnel: t, secure: true}
-	a.handshake, err = h.tunnels.handshake(secure, h.clock)
+	t := &listen.Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
+	secure := tls.Server(inner, src.certificate.TLSConfig(host))
+	a := &listen.Conn{Conn: secure, Tunnel: t, Secure: true}
+	a.Handshake, err = h.tunnels.Handshake(secure, h.clock)
 	if err != nil {
 		h.logger.Debug("app TLS setup on an intercepting ingress failed", "ingress", src.ingress, "reason", err.Error())
-		h.own.TLSFailed(tlsFailure(err), src.ingressAttr())
-		s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
-		s.appTLS = &a.handshake
+		h.own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
+		s := src.unforwardedRecord(conn, start, host, listen.UntrustedOr(err))
+		s.appTLS = &a.Handshake
 		h.recordShort(s)
 		_ = conn.Close()
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
-	h.tunnels.hand(a)
+	h.tunnels.Hand(a)
 }
 
 // relay passes a connection on untouched to host, which the proxy looks up
 // itself, never using the address the program chose. The record is made
 // when the relay ends.
 func (h *handler) relay(src *source, app *bufferedConn, start time.Time, host, reason string) {
-	ctx, stopWaiting := h.tunnels.closed.Context(context.Background())
-	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	ctx, stopWaiting := h.tunnels.Closed.Context(context.Background())
+	ctx, cancel := context.WithTimeout(ctx, listen.HandshakeTimeout)
 	vendor, err := h.relays.Dial(ctx, "tcp", net.JoinHostPort(host, src.port))
 	cancel()
 	stopWaiting()

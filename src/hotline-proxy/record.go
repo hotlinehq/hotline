@@ -20,6 +20,7 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
+	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/spec"
@@ -107,7 +108,7 @@ func (c *call) record(end time.Time) notary.Finished {
 		semconv.HTTPRequestMethodKey.String(c.in.Method),
 		semconv.HTTPResponseStatusCode(c.status),
 	)
-	attrs = append(attrs, c.process.attributes()...)
+	attrs = append(attrs, c.process.Attributes()...)
 	failed := c.failure()
 	if failed.errorType != "" {
 		attrs = append(attrs, semconv.ErrorTypeKey.String(failed.errorType))
@@ -366,7 +367,7 @@ type short struct {
 	method    string
 	status    int
 	errorType string
-	process   process
+	process   listen.Process
 	// extra are the attributes only this kind of record has, such as
 	// hotline.intercept.mode.
 	extra []attribute.KeyValue
@@ -396,7 +397,7 @@ func (h *handler) recordShort(s short) {
 		attrs = append(attrs, attribute.String("hotline.ingress", s.ingress))
 	}
 	attrs = append(attrs, semconv.ClientAddress(s.client))
-	attrs = append(attrs, s.process.attributes()...)
+	attrs = append(attrs, s.process.Attributes()...)
 	if s.host != "" {
 		attrs = append(attrs, semconv.ServerAddress(s.host))
 	}

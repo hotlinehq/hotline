@@ -190,7 +190,7 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 		clientAddress(c.in),
 		semconv.ServerAddress(c.host),
 	)
-	attrs = append(attrs, c.process.attributes()...)
+	attrs = append(attrs, c.process.Attributes()...)
 	attrs = append(attrs,
 		attribute.Int64("hotline.stream.items", s.itemCount),
 		attribute.Int64("hotline.stream.items_invalid", s.invalid.Load()),

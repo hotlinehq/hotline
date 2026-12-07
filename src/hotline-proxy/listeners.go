@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"crypto/tls"
 	"log"
 	"log/slog"
 	"net"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/listen"
 )
 
 // listening is one listener of the config, open and served. Its settings
@@ -25,9 +25,9 @@ type listening struct {
 	shape    string
 	listener net.Listener
 	// tls is the certificate shown on a tls listener; nil without tls.
-	tls *tlsHolder
+	tls *listen.TLSHolder
 	// signer signs the certificates of connect, transparent and capture.
-	signer *interceptor
+	signer *listen.Interceptor
 	// signs names the part signer signs for: connect, transparent or
 	// capture.
 	signs string
@@ -46,24 +46,16 @@ func listeningOf(r *http.Request) *listening {
 	return l
 }
 
-// openListener opens a listener's port or socket file.
-func openListener(ctx context.Context, c *config.Listener) (net.Listener, error) {
-	if c.Network == "unix" {
-		return listenSocket(ctx, "listener "+c.Name, c.Address)
-	}
-	return (&net.ListenConfig{}).Listen(ctx, "tcp", c.Address)
-}
-
 // newListening sets up a listener that is already open: its certificates
 // and, but for a transparent one, its HTTP server.
 func (h *handler) newListening(c *config.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *listening {
 	li := &listening{name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = newTLSHolder(c.TLS, h.hostCertificates, h.clock, h.logger)
+		li.tls = listen.NewTLSHolder(c.TLS, h.hostCertificates, h.clock, h.logger)
 	}
 	if part, authority := signing(c); authority != nil {
-		li.signer, li.signs = newInterceptor(authority, h.hostCertificates, h.clock, h.logger), part
+		li.signer, li.signs = listen.NewInterceptor(authority, h.hostCertificates, h.clock, h.logger), part
 	}
 	switch {
 	case c.Transparent != nil:
@@ -72,7 +64,7 @@ func (h *handler) newListening(c *config.Listener, l net.Listener, newServer fun
 	default:
 		li.server = newServer(h)
 		li.server.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
-			return connContext(context.WithValue(ctx, listeningKey{}, li), conn)
+			return listen.ConnContext(context.WithValue(ctx, listeningKey{}, li), conn)
 		}
 	}
 	return li
@@ -101,7 +93,7 @@ func (li *listening) serve(h *handler, where OriginalDestination, o Options) {
 	if li.tls != nil {
 		// The proxy sets up TLS itself, so the server sees plain
 		// connections.
-		port = tlsOnlyListener{Listener: port, config: li.tls.config(), clock: o.Clock, logger: o.Logger, own: h.own}
+		port = listen.TLSOnlyListener{Listener: port, Config: li.tls.Config(), Clock: o.Clock, Logger: o.Logger, Own: h.own}
 	}
 	// uncaught: the listener's loop; the server catches a panic in a
 	// call, and serveTransparent hands each connection to the catcher.
@@ -149,65 +141,11 @@ func (li *listening) reload(c *config.Listener) {
 	}
 	li.cfg.Store(c)
 	if li.tls != nil {
-		li.tls.set(c.TLS)
+		li.tls.Set(c.TLS)
 	}
 	if _, authority := signing(c); authority != nil {
-		li.signer.authority.set(authority)
+		li.signer.Authority.Set(authority)
 	}
-}
-
-// tlsHolder is the certificate a listener or the admin port shows apps:
-// one shown as it is, or a certificate signed for the name the app calls.
-type tlsHolder struct {
-	shown  *certHolder
-	signer *interceptor
-}
-
-func newTLSHolder(t *config.ListenerTLS, slots uint64, clock Clock, logger *slog.Logger) *tlsHolder {
-	if t.Sign {
-		return &tlsHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
-	}
-	return &tlsHolder{shown: newAppCert(t.Cert, logger)}
-}
-
-// config is the TLS setup: TLS 1.2 and 1.3, offering HTTP/2 and HTTP/1.1.
-// A signed certificate is for the name the app asks for, or for the address
-// it called when it names none.
-func (t *tlsHolder) config() *tls.Config {
-	if t.shown != nil {
-		return t.shown.tlsConfig()
-	}
-	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
-		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			name := hello.ServerName
-			if name == "" {
-				name, _, _ = net.SplitHostPort(hello.Conn.LocalAddr().String())
-			}
-			if name == "" {
-				name = "localhost"
-			}
-			return t.signer.leaf(name, hello)
-		},
-	}
-}
-
-// set puts in the certificate of a new config.
-func (t *tlsHolder) set(c *config.ListenerTLS) {
-	if t.shown != nil {
-		t.shown.set(c.Cert)
-		return
-	}
-	t.signer.authority.set(c.Cert)
-}
-
-// notAfter is when the certificate shown, or the one signing, expires.
-func (t *tlsHolder) notAfter() time.Time {
-	if t.shown != nil {
-		return t.shown.get().Leaf.NotAfter
-	}
-	return t.signer.authority.get().Leaf.NotAfter
 }
 
 // newHTTPServer is the HTTP server of a forward or capture listener, and of
@@ -224,8 +162,8 @@ func newHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 		Handler:           handler,
 		Protocols:         protocols,
 		ReadHeaderTimeout: 30 * time.Second,
-		ErrorLog:          log.New(serverLog{logger: logger}, "", 0),
-		ConnContext:       connContext,
+		ErrorLog:          log.New(listen.ServerLog{Logger: logger}, "", 0),
+		ConnContext:       listen.ConnContext,
 	}
 }
 
@@ -234,14 +172,14 @@ func newHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 func (p *Proxy) certificates() map[string]time.Time {
 	at := map[string]time.Time{}
 	if p.adminTLS != nil {
-		at["admin.tls"] = p.adminTLS.notAfter()
+		at["admin.tls"] = p.adminTLS.NotAfter()
 	}
 	for _, li := range p.listeners {
 		if li.tls != nil {
-			at[li.name+".tls"] = li.tls.notAfter()
+			at[li.name+".tls"] = li.tls.NotAfter()
 		}
 		if li.signer != nil {
-			at[li.name+"."+li.signs] = li.signer.authority.get().Leaf.NotAfter
+			at[li.name+"."+li.signs] = li.signer.Authority.Get().Leaf.NotAfter
 		}
 	}
 	if signing := p.handler.cfg.Load().Ledger.Signing; signing.Authority != nil {

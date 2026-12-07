@@ -9,6 +9,7 @@ import (
 	"errors"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/dial"
+	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/telemetry"
@@ -60,7 +61,7 @@ type handler struct {
 	// transparent, connect or capture listener.
 	relays *dial.Dialer
 	// tunnels takes each tunnel once it is set up.
-	tunnels *tunnels
+	tunnels *listen.Tunnels
 	// own are the proxy's own numbers.
 	own *telemetry.Own
 	// catcher runs the work on what apps and vendors sent that has no
@@ -102,16 +103,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := h.clock.Now()
 	// The config this request runs under, from its start to its record.
 	cfg := h.cfg.Load()
-	a := appConnOf(r)
+	a := listen.ConnOf(r)
 	var ingress string
 	var target *url.URL
 	var status int
 	id := integrationID(r.Header, cfg)
 	switch {
-	case a != nil && a.tunnel != nil:
+	case a != nil && a.Tunnel != nil:
 		// The CONNECT carried the ID for every call in its tunnel.
-		ingress, id = cmp.Or(a.tunnel.ingress, "connect"), a.tunnel.id
-		target, status = a.tunnel.find(r, a)
+		ingress, id = cmp.Or(a.Tunnel.Ingress, "connect"), a.Tunnel.ID
+		target, status = findInTunnel(a.Tunnel, r, a)
 	case r.Method == http.MethodConnect && connects(listeningOf(r), cfg):
 		h.connect(w, r, start, cfg, listeningOf(r))
 		return
@@ -179,7 +180,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Saver:      traffic.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
 		Copy:       c.requestCopy(r),
 	}
-	c.appStart, c.appEnd, c.appTimed = a.handshakeTime()
+	c.appStart, c.appEnd, c.appTimed = a.HandshakeTime()
 	r.Body = c.reqBody
 	// The call's context, made once: it ignores the app leaving, ends on
 	// cancel or when a stop cuts what is still open, and carries the
@@ -462,7 +463,7 @@ type call struct {
 	start       time.Time
 	ingress     string
 	// process is the program that made the call, when the ingress knows.
-	process process
+	process listen.Process
 	// trace is the call's trace context, which its record carries; its
 	// span id is the call span's. parent is the app's span, the call
 	// span's parent, and vendorSpan the id of the vendor call's span.
@@ -863,9 +864,9 @@ func (h *handler) emptyBodyHash(side string, sc trace.SpanContext) string {
 
 // tunnelProcess is the program the tunnel an app connection came through
 // says made it; unknown for a connection that came by no tunnel.
-func tunnelProcess(a *appConn) process {
-	if a == nil || a.tunnel == nil {
-		return process{}
+func tunnelProcess(a *listen.Conn) listen.Process {
+	if a == nil || a.Tunnel == nil {
+		return listen.Process{}
 	}
-	return a.tunnel.process
+	return a.Tunnel.Process
 }

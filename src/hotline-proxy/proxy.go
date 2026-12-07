@@ -10,6 +10,7 @@ import (
 	"expvar"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/dial"
+	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/telemetry"
@@ -141,7 +142,7 @@ type Proxy struct {
 	// address, and adminTLS is its certificate when it takes TLS.
 	admin       *http.Server
 	adminServed chan struct{}
-	adminTLS    *tlsHolder
+	adminTLS    *listen.TLSHolder
 	// stopping is set from the first stop signal on, so /readyz says no.
 	stopping atomic.Bool
 	reload   *reloader
@@ -156,7 +157,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	opened := make([]net.Listener, 0, len(cfg.Listeners))
 	for _, c := range cfg.Listeners {
-		l, err := openListener(ctx, c)
+		l, err := listen.OpenListener(ctx, c)
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -167,7 +168,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// listeners listen, so until then Kubernetes finds the proxy not ready.
 	var adminListener net.Listener
 	if cfg.Admin != nil {
-		adminListener, err = openListener(ctx, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
+		adminListener, err = listen.OpenListener(ctx, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -189,7 +190,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		cutOpenConnections: onetime.NewEvent(),
 		clock:              o.Clock,
 		logger:             o.Logger,
-		hostCertificates:   hostCertificates(o.HostCertificates),
+		hostCertificates:   listen.HostCertificates(o.HostCertificates),
 		exporters:          exporters,
 		own:                telemetry.New(ownExport.Meter()),
 	}
@@ -212,7 +213,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// connection opened for them is never reused for a call that may not.
 	h.transport = newTransport(o, false)
 	h.internal = newTransport(o, true)
-	h.tunnels = newTunnels()
+	h.tunnels = listen.NewTunnels()
 	newServer := func(handler http.Handler) *http.Server { return newHTTPServer(handler, o.Logger) }
 	p := &Proxy{
 		handler:      h,
@@ -226,7 +227,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		p.listeners = append(p.listeners, h.newListening(c, opened[i], newServer))
 	}
 	if adminListener != nil && cfg.Admin.TLS != nil {
-		p.adminTLS = newTLSHolder(cfg.Admin.TLS, h.hostCertificates, o.Clock, o.Logger)
+		p.adminTLS = listen.NewTLSHolder(cfg.Admin.TLS, h.hostCertificates, o.Clock, o.Logger)
 	}
 	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
@@ -249,7 +250,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	if adminListener != nil {
 		if p.adminTLS != nil {
-			adminListener = tls.NewListener(adminListener, p.adminTLS.config())
+			adminListener = tls.NewListener(adminListener, p.adminTLS.Config())
 		}
 		p.serveAdmin(adminListener, o.Logger, cfg.Pprof)
 	}
@@ -320,7 +321,7 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 	p.admin = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
-		ErrorLog:          log.New(serverLog{logger: logger}, "", 0),
+		ErrorLog:          log.New(listen.ServerLog{Logger: logger}, "", 0),
 	}
 	p.adminServed = make(chan struct{})
 	// uncaught: the admin server's loop, which catches a panic in a call.

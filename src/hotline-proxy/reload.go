@@ -90,7 +90,7 @@ func (p *Proxy) load() {
 		r.logger.Warn("config warning", "reason", w)
 	}
 	if p.adminTLS != nil && cfg.Admin != nil && cfg.Admin.TLS != nil && cfg.Admin.TLS.Sign == r.started.Admin.TLS.Sign {
-		p.adminTLS.set(cfg.Admin.TLS)
+		p.adminTLS.Set(cfg.Admin.TLS)
 	}
 	for _, li := range p.listeners {
 		li.reload(cfg.Listener(li.name))

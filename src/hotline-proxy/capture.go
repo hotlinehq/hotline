@@ -2,19 +2,16 @@ package proxy
 
 import (
 	"bufio"
-	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/listen"
 )
 
 // The headers the macOS capture extension adds to its CONNECT
@@ -34,43 +31,7 @@ const (
 
 var (
 	errBadCapture = errors.New("the capture headers are not usable")
-	// errSocketInUse and errNotSocket stop the proxy from starting on a
-	// socket file that is not its own.
-	errSocketInUse = errors.New("is in use by another program")
-	errNotSocket   = errors.New("is not a socket file, so the proxy leaves it")
 )
-
-// listenSocket opens the socket file of a listener, such as the one the
-// capture extension sends its CONNECT to. A socket file left by an earlier
-// run is replaced; one another program still listens on, or a file that is
-// not a socket, stops the proxy. Only the proxy's own user, and root, can
-// open the file.
-func listenSocket(ctx context.Context, label, path string) (net.Listener, error) {
-	// A folder that cannot be made shows as the listen failing below.
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", path); err == nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("%s: %s %w", label, path, errSocketInUse)
-	}
-	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return nil, fmt.Errorf("%s: %s %w", label, path, errNotSocket)
-		}
-		// A file that cannot be removed shows as the listen failing below.
-		_ = os.Remove(path)
-	}
-	l, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
-	if err == nil {
-		// The mode is what keeps other users out: only the proxy's own
-		// user, and root, as the capture extension runs, can open the file.
-		err = os.Chmod(path, 0o600)
-	}
-	if err != nil {
-		closeAll(l)
-		return nil, fmt.Errorf("%s: %w", label, err)
-	}
-	return l, nil
-}
 
 // serveCapture serves a connection to a capture listener. Only a CONNECT is
 // taken; its capture headers name the program behind the tunnel. Only the
@@ -90,7 +51,7 @@ func (h *handler) serveCapture(w http.ResponseWriter, r *http.Request, li *liste
 	t, ok := parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
-		h.refused(r, start, cfg, "capture", t.id, &url.URL{Host: t.host}, http.StatusBadRequest)
+		h.refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	h.captured(w, r, t, li, start, cfg)
@@ -98,24 +59,24 @@ func (h *handler) serveCapture(w http.ResponseWriter, r *http.Request, li *liste
 
 // captureProcess reads the program from the capture headers. An unknown
 // version, or a header given twice or out of range, is refused.
-func captureProcess(h http.Header) (process, error) {
+func captureProcess(h http.Header) (listen.Process, error) {
 	version, pids, programs := h.Values(captureHeader), h.Values(capturePIDHeader), h.Values(captureProgramHeader)
 	if len(version) != 1 || version[0] != captureVersion || len(pids) > 1 || len(programs) > 1 {
-		return process{}, errBadCapture
+		return listen.Process{}, errBadCapture
 	}
-	var p process
+	var p listen.Process
 	if len(pids) == 1 {
 		pid, err := strconv.ParseInt(pids[0], 10, 32)
 		if err != nil || pid < 1 {
-			return process{}, errBadCapture
+			return listen.Process{}, errBadCapture
 		}
-		p.pid = int(pid)
+		p.PID = int(pid)
 	}
 	if len(programs) == 1 {
 		if len(programs[0]) > maxProgram {
-			return process{}, errBadCapture
+			return listen.Process{}, errBadCapture
 		}
-		p.path = programs[0]
+		p.Path = programs[0]
 	}
 	return p, nil
 }
@@ -124,19 +85,19 @@ func captureProcess(h http.Header) (process, error) {
 // an app's connection as the app sent it, to the address the app called, so
 // it is served like an intercepted connection: the site name comes from the
 // TLS handshake, with the CONNECT's host when the handshake names none.
-func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *tunnel, li *listening, start time.Time, cfg *config.Config) {
+func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tunnel, li *listening, start time.Time, cfg *config.Config) {
 	c := li.settings(cfg).Capture
 	p, err := captureProcess(r.Header)
 	if err != nil {
 		refuse(w, http.StatusBadRequest)
-		h.refused(r, start, cfg, "capture", t.id, &url.URL{Host: t.host}, http.StatusBadRequest)
+		h.refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	// A tunnel has no list of ECH outer names to relay: an empty list relays
 	// none, so a program offering ECH sees it rejected and retries without.
 	src := &source{
-		ingress: "capture", id: t.id, passes: c.Passthrough.Passes, relays: config.Passthrough(nil).Passes,
-		certificate: li.signer, port: t.port, fallback: t.host, process: p, cfg: cfg,
+		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: config.Passthrough(nil).Passes,
+		certificate: li.signer, port: t.Port, fallback: t.Host, process: p, cfg: cfg,
 	}
 	conn, done := open(w, r)
 	defer func() { <-done }()
@@ -146,12 +107,12 @@ func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *tunnel, li
 	// any port. The config names the ports read as calls; every other port
 	// is relayed untouched at once, so a server that speaks first, such as
 	// SSH, just works (Peter, 2026-11-13).
-	if !c.HTTP(t.port) {
-		h.relay(src, inner, start, t.host, "tcp")
+	if !c.HTTP(t.Port) {
+		h.relay(src, inner, start, t.Host, "tcp")
 		return
 	}
-	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
-	stop := h.tunnels.closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
+	_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
+	stop := h.tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, err := reader.Peek(1)
 	stop()
 	switch {
@@ -165,13 +126,13 @@ func (h *handler) captured(w http.ResponseWriter, r *http.Request, t *tunnel, li
 		// A wrong port list shows in the records instead of being hidden.
 		h.transparentRecord(src, conn, start, "", "not_http")
 		_ = conn.Close()
-	case c.Passthrough.Passes(t.host):
-		h.relay(src, inner, start, t.host, "passthrough")
+	case c.Passthrough.Passes(t.Host):
+		h.relay(src, inner, start, t.Host, "passthrough")
 	default:
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.tunnels.hand(&appConn{Conn: inner, tunnel: &tunnel{host: t.host, port: t.port, id: t.id, ingress: "capture", process: p}})
+		h.tunnels.Hand(&listen.Conn{Conn: inner, Tunnel: &listen.Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
 	}
 }
 
@@ -191,7 +152,7 @@ func startsHTTP(r *bufio.Reader) bool {
 
 // passedThrough relays an ordinary tunnel to a site listed in
 // listen.connect passthrough, untouched.
-func (h *handler) passedThrough(conn net.Conn, t *tunnel, start time.Time, cfg *config.Config) {
-	src := &source{ingress: "connect", id: t.id, port: t.port, cfg: cfg}
-	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.host, "passthrough")
+func (h *handler) passedThrough(conn net.Conn, t *listen.Tunnel, start time.Time, cfg *config.Config) {
+	src := &source{ingress: "connect", id: t.ID, port: t.Port, cfg: cfg}
+	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
 }

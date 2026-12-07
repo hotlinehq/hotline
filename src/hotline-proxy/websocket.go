@@ -94,7 +94,7 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 		clientAddress(c.in),
 		semconv.ServerAddress(c.host),
 	)
-	attrs = append(attrs, c.process.attributes()...)
+	attrs = append(attrs, c.process.Attributes()...)
 	attrs = append(attrs,
 		attribute.Int64("hotline.websocket.from_app.size", fromApp),
 		attribute.Int64("hotline.websocket.from_vendor.size", fromVendor),
