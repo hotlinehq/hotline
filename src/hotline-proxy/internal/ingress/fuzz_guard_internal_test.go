@@ -1,4 +1,4 @@
-package dial
+package ingress
 
 // Fuzz tests on inner functions whose answer has a rule, at the unit level
 // (Peter, 2026-12-02). Plain go test runs their seeds and any input saved
@@ -6,19 +6,10 @@ package dial
 
 import (
 	"net/netip"
-	"os"
 	"testing"
 
-	"hotline-proxy/internal/fuzzlog"
 	"hotline-proxy/internal/tricky"
 )
-
-// TestMain keeps each fuzz worker's output in a file, so a crash says why
-// (internal/fuzzlog). It does nothing outside a fuzz worker.
-func TestMain(m *testing.M) {
-	fuzzlog.Capture()
-	os.Exit(m.Run())
-}
 
 // reservedRanges are the address ranges the guard refuses, written out
 // here from the standards, apart from the code that checks them: IPv4

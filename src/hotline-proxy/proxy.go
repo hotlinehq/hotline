@@ -9,7 +9,6 @@ import (
 	"errors"
 	"expvar"
 	"hotline-proxy/internal/checks"
-	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/ingress"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
@@ -32,7 +31,7 @@ import (
 )
 
 // Resolver looks up the addresses of a vendor host. *net.Resolver is one.
-type Resolver = dial.Resolver
+type Resolver = ingress.Resolver
 
 // PacketSender sends the packets of a probe's path trace.
 // pathprobe.Sender is the real one.
@@ -50,7 +49,7 @@ type probeNetwork struct {
 type OriginalDestination = ingress.OriginalDestination
 
 // Connector opens connections to vendors. *net.Dialer is one.
-type Connector = dial.Connector
+type Connector = ingress.Connector
 
 // Clock tells the time and waits. SystemClock is the real one.
 type Clock = clock.Clock
@@ -203,7 +202,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.Probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, dial.Internal, h.Catcher)
+	h.Probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, ingress.Internal, h.Catcher)
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
@@ -211,7 +210,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	h.Checks = checks.NewLine(workers, cfg.CheckQueueMemory, o.Clock, h.Own.CheckDropped, h.Catcher)
 	// Transparent and connect listeners relay passthrough sites.
-	h.Relays = dial.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
+	h.Relays = ingress.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
 	// connection opened for them is never reused for a call that may not.
 	h.Transport = newTransport(o, false)
@@ -274,7 +273,7 @@ func closeAll(listeners ...net.Listener) {
 }
 
 func newTransport(o Options, allowInternal bool) *http.Transport {
-	d := dial.NewDialer(o.Resolver, o.Dialer, o.Clock, allowInternal)
+	d := ingress.NewDialer(o.Resolver, o.Dialer, o.Clock, allowInternal)
 	return &http.Transport{
 		DialContext:         d.Dial,
 		TLSClientConfig:     &tls.Config{RootCAs: o.RootCAs, MinVersion: tls.VersionTLS12},

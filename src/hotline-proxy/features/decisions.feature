@@ -25,7 +25,7 @@ Feature: The code still follows the decision log
       And the text "captureProcess(" is in proxy code only in internal/ingress/capture.go
 
     Scenario: internal-guard. Every connection to a vendor goes through the guard
-      The guarded dialer in internal/dial/dial.go opens every connection to a vendor. The
+      The guarded dialer in internal/ingress/dial.go opens every connection to a vendor. The
       only other dialers are the one the program hands to it, and the check
       of the proxy's own socket file.
       Then the text "net.Dial" is in proxy code only in cmd/main.go and internal/ingress/listen.go

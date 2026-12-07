@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/record"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -270,7 +269,7 @@ func (h *Handler) relay(src *source, app *bufferedConn, start time.Time, host, r
 	}
 	if err != nil {
 		errorType := "destination_unavailable"
-		if errors.Is(err, dial.ErrProhibited) {
+		if errors.Is(err, ErrProhibited) {
 			errorType = "destination_ip_prohibited"
 		}
 		h.transparentRecord(src, app.Conn, start, host, errorType, mode...)

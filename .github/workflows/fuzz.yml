@@ -64,7 +64,7 @@ jobs:
           - { target: FuzzDecodeJSON, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
           - { target: FuzzSiteNames, package: ./internal/config, tags: '' }
-          - { target: FuzzAddressGuard, package: ./internal/dial, tags: '' }
+          - { target: FuzzAddressGuard, package: ./internal/ingress, tags: '' }
           - { target: FuzzVerifyChange, package: ., tags: '' }
           - { target: FuzzPassthroughSpellings, package: ., tags: '' }
     defaults:
@@ -172,7 +172,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: address-guard, package: ./internal/dial, features: 'features/internal-guard.feature,features/timing.feature', files: dial.go, whole: '1' }
+          - { target: address-guard, package: ./internal/ingress, features: 'features/internal-guard.feature,features/timing.feature', files: dial.go, whole: '1' }
           - { target: verify, package: ./internal/verify, features: 'features/verify.feature,features/multipart-bodies.feature', files: verify.go, whole: '1' }
           - { target: export-queue, package: ./internal/export, files: queue.go, whole: '1',
               features: 'features/export.feature,features/disk-queue.feature,features/memory.feature,features/export-protocols.feature,features/file-export.feature' }

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
@@ -56,7 +55,7 @@ type Services struct {
 	Internal *http.Transport
 	// Relays dials the sites relayed untouched, from the passthrough of a
 	// transparent, connect or capture listener.
-	Relays *dial.Dialer
+	Relays *Dialer
 	// Own are the proxy's Own numbers.
 	Own *telemetry.Own
 	// Catcher runs the work on what apps and vendors sent that has no
@@ -174,7 +173,7 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	defer cancel()
 	defer h.CutOpenConnections.AfterFire(cancel)()
 	c.cancel = cancel
-	ctx = dial.WithDeadline(ctx, h.Clock.Now().Add(c.timeout))
+	ctx = WithDeadline(ctx, h.Clock.Now().Add(c.timeout))
 	ctx = httptrace.WithClientTrace(ctx, c.clientTrace())
 	defer c.finish()
 	app := &toApp{ResponseWriter: w, appLeft: r.Context().Done(), switched: c.Switched, flushed: c.flushed}
@@ -642,7 +641,7 @@ func (c *call) fail(w http.ResponseWriter, err error) {
 	if c.vendorIn.IsZero() {
 		c.vendorIn = c.vendorOut
 	}
-	if !errors.Is(err, dial.ErrProhibited) {
+	if !errors.Is(err, ErrProhibited) {
 		c.failedStep = c.step()
 	}
 	c.mu.Unlock()
@@ -666,7 +665,7 @@ func (c *call) step() string {
 
 func classify(p phase, timedOut bool, err error) (int, string) {
 	switch {
-	case errors.Is(err, dial.ErrProhibited):
+	case errors.Is(err, ErrProhibited):
 		return http.StatusForbidden, "destination_ip_prohibited"
 	case p == phaseDNS && timedOut:
 		return http.StatusGatewayTimeout, "dns_timeout"
@@ -678,7 +677,7 @@ func classify(p phase, timedOut bool, err error) (int, string) {
 		return http.StatusBadGateway, "connection_refused"
 	case p == phaseConnect:
 		return http.StatusBadGateway, "destination_unavailable"
-	case p == phaseTLS && dial.IsCertificateError(err):
+	case p == phaseTLS && IsCertificateError(err):
 		return http.StatusBadGateway, "tls_certificate_error"
 	case p == phaseTLS:
 		return http.StatusBadGateway, "tls_protocol_error"

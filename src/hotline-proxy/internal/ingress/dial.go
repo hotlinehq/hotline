@@ -1,4 +1,4 @@
-package dial
+package ingress
 
 import (
 	"context"

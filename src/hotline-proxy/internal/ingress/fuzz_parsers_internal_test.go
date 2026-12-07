@@ -12,18 +12,9 @@ package ingress
 import (
 	"bufio"
 	"bytes"
-	"hotline-proxy/internal/fuzzlog"
-	"os"
 	"testing"
 	"time"
 )
-
-// TestMain keeps each fuzz worker's output in a file, so a crash says why
-// (internal/fuzzlog). It does nothing outside a fuzz worker.
-func TestMain(m *testing.M) {
-	fuzzlog.Capture()
-	os.Exit(m.Run())
-}
 
 // parseWait is the longest one parser may take over one input.
 const parseWait = time.Second
