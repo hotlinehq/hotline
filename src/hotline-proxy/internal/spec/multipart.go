@@ -184,8 +184,8 @@ func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer st
 			// name is never shown because one of them allowed it.
 			redact, marked := b.oneMark(p, "x-hotline-redact", pointer)
 			shown := marked && redact.Value == false
-			written := markedAt(p, "x-hotline-redact")
-			always := shown && slices.ContainsFunc(p.Keywords["x-hotline-redact"], func(k Keyword) bool { return k.Always })
+			written, always := markedAt(p, "x-hotline-redact")
+			always = shown && always
 			if shown && !always {
 				for _, at := range written {
 					rules.inChoice = append(rules.inChoice, ShownFileName{Property: name, At: at})
