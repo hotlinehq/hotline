@@ -96,6 +96,16 @@ type checks struct {
 	// messages are the WebSocket messages each side may send, for a route
 	// that answers 101 with x-async-api; nil otherwise.
 	messages *Messages
+	// knownHeaders are the names, in lower case, of the route's header
+	// parameters, and knownCookies the names of the cookies its cookie
+	// parameters read: an object cookie read one cookie per property reads
+	// its properties. A header or cookie outside them is reported as unknown.
+	knownHeaders, knownCookies map[string]bool
+	// knownQuery are the query names an object query parameter written
+	// one name per property reads; anyQuery says a free-form one reads
+	// every name.
+	knownQuery map[string]bool
+	anyQuery   bool
 }
 
 type param struct {
@@ -151,6 +161,9 @@ type content struct {
 	xmlMark bool
 	// xml is how the body is read as XML; nil when it can't be XML.
 	xml *splitter.XMLBody
+	// form is how a form or multipart/form-data body is read; nil for
+	// any other type.
+	form *splitter.FormShape
 	// schema is not found when the spec gives the type but no schema.
 	schema schemaAt
 	// forEngine is the schema as the engine is given it, made once, so a
@@ -215,6 +228,8 @@ func (s *Spec) CheckRequest(found Route, e Exchange) Checked {
 	c.Request = append(c.Request, r.checks.unknownQuery(appQuery)...)
 	query, _ := url.ParseQuery(e.RawQuery)
 	cookies := splitter.Cookies(e.Header)
+	c.Request = append(c.Request, s.unknownHeaders(r, e.Header)...)
+	c.Request = append(c.Request, s.unknownCookies(r, cookies)...)
 	c.Request = append(c.Request, r.checks.loggedIn(e.Header, query, cookies)...)
 	findings, skipped, contentIndex, reads := r.checks.body.gate(e.Header.Get("Content-Type"), e.Body)
 	c.Request = append(c.Request, findings...)
@@ -342,11 +357,69 @@ func (c *checks) unknownQuery(appQuery string) []Finding {
 	query, _ := url.ParseQuery(appQuery)
 	var findings []Finding
 	for _, key := range slices.Sorted(maps.Keys(query)) {
-		if !queryParam(c.params, key) {
+		if !queryParam(c.params, key) && !c.knownQuery[key] && !c.anyQuery {
 			findings = append(findings, Finding{Part: "query", Place: key, Rule: "not_in_spec"})
 		}
 	}
 	return findings
+}
+
+// unknownHeaders reports the request headers the route's spec does not
+// list, by their names in lower case, never their values (Peter,
+// 2026-12-07). The headers HTTP, clients, proxies and tracing add, the
+// spec's login headers and its action header are never unknown.
+func (s *Spec) unknownHeaders(r route, header http.Header) []Finding {
+	var names []string
+	for name := range header {
+		lower := strings.ToLower(name)
+		if !r.checks.knownHeaders[lower] && !standardHeader(lower) && !s.secretHeaders[lower] && !strings.EqualFold(name, s.actionHeader) {
+			names = append(names, lower)
+		}
+	}
+	slices.Sort(names)
+	findings := make([]Finding, len(names))
+	for i, name := range names {
+		findings[i] = Finding{Part: partHeader, Place: name, Rule: "not_in_spec"}
+	}
+	return findings
+}
+
+// unknownCookies reports the cookies the route's spec does not list, by
+// their names, never their values (Peter, 2026-12-07). A cookie the spec's
+// security section logs in with is never unknown.
+func (s *Spec) unknownCookies(r route, cookies map[string][]string) []Finding {
+	var findings []Finding
+	for _, name := range slices.Sorted(maps.Keys(cookies)) {
+		if !r.checks.knownCookies[name] && !s.loginCookies[name] {
+			findings = append(findings, Finding{Part: "cookie", Place: name, Rule: "not_in_spec"})
+		}
+	}
+	return findings
+}
+
+// standardHeader says whether a request header, in lower case, is one that
+// HTTP itself, clients, proxies, the proxy's ingresses or tracing add, so
+// no spec lists it and it is never unknown (Peter, 2026-12-07, Q1 B).
+// Accept, Content-Type and Authorization are here too, as OpenAPI says a
+// spec does not list them as parameters.
+func standardHeader(name string) bool {
+	switch name {
+	case "host", "user-agent", "accept", "accept-encoding", "accept-language", "accept-charset",
+		"content-type", "content-length", "content-encoding", "content-language",
+		"transfer-encoding", "te", "trailer", "connection", "keep-alive", "upgrade", "expect",
+		"cache-control", "pragma", "date", "origin", "referer", "range",
+		"via", "forwarded", "proxy-authorization", "proxy-connection",
+		"hotline-capture", "hotline-capture-pid", "hotline-capture-program",
+		"traceparent", "tracestate", "baggage",
+		"authorization", "cookie":
+		return true
+	}
+	for _, prefix := range []string{"if-", "x-forwarded-", "sec-websocket-"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // queryHasNames says whether the query is read name by name: false for a

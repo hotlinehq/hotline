@@ -21,7 +21,7 @@ type partReader struct {
 	// delimiter starts every part and ends the last: a line break, two
 	// dashes and the boundary (RFC 2046).
 	delimiter []byte
-	isFile    func(name string) bool
+	isFile    func(part spec.FormPart) bool
 	limit     int
 	state     partState
 	// matched is how many bytes of a delimiter the bytes so far end with.
@@ -78,7 +78,7 @@ const (
 // newPartReader reads a body sent with the multipart contentType, keeping
 // its text parts in a buffer borrowed from pool. A body whose boundary is
 // missing or too long is broken from its first byte.
-func newPartReader(contentType string, isFile func(name string) bool, limit int, pool *bodyPool) *partReader {
+func newPartReader(contentType string, isFile func(part spec.FormPart) bool, limit int, pool *bodyPool) *partReader {
 	r := &partReader{isFile: isFile, limit: limit, textKeeper: bodyKeeper{limit: limit, pool: pool, expect: -1}}
 	_, params, _ := mime.ParseMediaType(contentType)
 	boundary := params["boundary"]
@@ -224,7 +224,7 @@ func (r *partReader) start(block []byte) {
 	}
 	part := spec.FormPart{Name: params["name"], FileName: params["filename"], ContentType: header.Get("Content-Type")}
 	list := &r.text
-	if r.inFile = r.isFile(part.Name); r.inFile {
+	if r.inFile = r.isFile(part); r.inFile {
 		list = &r.files
 	} else {
 		r.textStarts = append(r.textStarts, len(r.textKeeper.kept))

@@ -482,6 +482,9 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 		if strings.EqualFold(mediaType, multipartForm) {
 			ct.multipart = b.partRulesOf(media, summary, ct.schema.pointer)
 		}
+		// A body is read as a form by the call's content type, which a
+		// wildcard type here may match, so every content has its shape.
+		ct.form = formShape(summary, map[*SchemaSummary]*splitter.FormShape{})
 		body.content = append(body.content, ct)
 	}
 	return body

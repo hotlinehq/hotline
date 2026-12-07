@@ -168,7 +168,7 @@ func textShape() *splitter.XMLShape { return &splitter.XMLShape{Kind: splitter.T
 type xmlReadSUT struct{ body splitter.XMLBody }
 
 // forRoot is a body whose root element must be named root.
-func (s *xmlReadSUT) forRoot(root string) { s.body = splitter.XMLBody{Root: root} }
+func (s *xmlReadSUT) forRoot(root string) { s.body = splitter.XMLBody{Roots: []string{root}} }
 
 // forShape is a body of this shape.
 func (s *xmlReadSUT) forShape(shape *splitter.XMLShape) { s.body = splitter.XMLBody{Shape: shape} }

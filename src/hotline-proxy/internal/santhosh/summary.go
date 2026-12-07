@@ -130,8 +130,13 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 			}
 		}
 		o.keep(out, s.Location, applies[s])
-		if name, ok := sharedName(s.Location); ok && !slices.Contains(out.SharedNames, name) {
-			out.SharedNames = append(out.SharedNames, name)
+		for _, reading := range o.readings(s) {
+			if said := (spec.Said{Reading: reading, Always: applies[s]}); !slices.Contains(out.Said, said) {
+				out.Said = append(out.Said, said)
+			}
+		}
+		if name, ok := sharedName(s.Location); ok {
+			out.SharedNames = append(out.SharedNames, spec.SharedName{Name: name, At: pointerOf(s.Location), Always: applies[s]})
 		}
 		for name, p := range s.Properties {
 			if properties[name] == nil {
@@ -153,6 +158,35 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 		out.Items = o.summary(items.always, items.sometimes)
 	}
 	return out
+}
+
+// readings are how the schema s alone says its place is read: by its
+// types, with a string of format binary or with a contentMediaType a file.
+func (o *summarizer) readings(s *jsonschema.Schema) []spec.Reading {
+	kept := o.keywords[s.Location]
+	_, media := kept["contentMediaType"]
+	file := media || kept["format"] == "binary"
+	if s.Types == nil {
+		if file {
+			return []spec.Reading{spec.AsFile}
+		}
+		return nil
+	}
+	var readings []spec.Reading
+	for _, t := range s.Types.ToStrings() {
+		switch t {
+		case "null":
+		case "array":
+			readings = append(readings, spec.AsList)
+		case "object":
+			readings = append(readings, spec.AsObject)
+		case "string":
+			readings = append(readings, map[bool]spec.Reading{true: spec.AsFile, false: spec.AsText}[file])
+		default:
+			readings = append(readings, spec.AsText)
+		}
+	}
+	return readings
 }
 
 // keep adds the keywords the schema at location writes; always says the

@@ -81,7 +81,7 @@ func (e *Engine) params(list []spec.Param) ([]param, error) {
 		s, err := e.schema(p.Schema, p.Label)
 		problems = append(problems, err)
 		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, wants: e.wants(s)}
-		if p.Spread && out[i].wants.Object && out[i].wants.Properties == nil {
+		if p.In == "cookie" && p.Spread && out[i].wants.Object && out[i].wants.Properties == nil {
 			// One cookie per property needs the property names.
 			problems = append(problems, fmt.Errorf("%w: %s", errNoProperties, p.Label))
 		}
@@ -137,24 +137,19 @@ func (r *responseCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, b
 }
 
 // wants is what a parameter's compiled schema wants, as far as splitting
-// needs to know: so a list or an object wrapped in allOf is split as one
-// (Peter, 2026-12-07, Q1 C). Only the schemas that apply to every value
-// count, through $ref and allOf: a "one value or a list" oneOf must not
-// split a single value as a list.
+// needs to know, from its summary, so it is read the way every other place
+// is (Peter, 2026-12-07, rules 2 and 3): split as a list or an object when
+// the schema says so, or read as it came when its choices disagree.
 func (e *Engine) wants(s *jsonschema.Schema) splitter.Wants {
-	var w splitter.Wants
-	properties := map[string]bool{}
-	for _, always := range alwaysReached([]*jsonschema.Schema{s}) {
-		if always.Types != nil {
-			w.List = w.List || slices.Contains(always.Types.ToStrings(), "array")
-			w.Object = w.Object || slices.Contains(always.Types.ToStrings(), "object")
-		}
-		for name := range always.Properties {
-			properties[name] = true
-		}
-	}
-	if len(properties) > 0 {
-		w.Properties = slices.Sorted(maps.Keys(properties))
+	summary := e.summaries.summary([]*jsonschema.Schema{s}, nil)
+	w := splitter.Wants{AsItCame: true}
+	switch summary.Reading() {
+	case spec.AsList:
+		w = splitter.Wants{List: true}
+	case spec.AsObject:
+		w = splitter.Wants{Object: true, Properties: slices.Sorted(maps.Keys(summary.Properties))}
+	case spec.AsText, spec.AsFile:
+		w = splitter.Wants{}
 	}
 	return w
 }
@@ -232,7 +227,7 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 		}
 	case spec.ReadsForm:
 		var err error
-		if instance, err = splitter.Form(data); err != nil {
+		if instance, err = splitter.Form(data, c.Form); err != nil {
 			return []spec.Finding{{Part: partBody, Place: whole, Rule: "form"}}, nil
 		}
 	default: // spec.ReadsJSON

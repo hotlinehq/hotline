@@ -58,7 +58,7 @@ func DeepObject(query url.Values, name string) any {
 	if len(found) == 0 {
 		return nil
 	}
-	return nest(found)["v"]
+	return nest(found, nil)["v"]
 }
 
 // Shape turns the text values of a parameter into what its schema wants:

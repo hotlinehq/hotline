@@ -62,6 +62,7 @@ func (b *builder) requestCheck(c *checks, segments []string, where string) Reque
 		return nil
 	}
 	r := RequestSpec{Params: b.paramSpecs(c.params, segments, where), Body: b.contents(c.body, where)}
+	b.knownNames(c, r.Params)
 	check, err := b.engine.Request(r)
 	if err != nil {
 		b.problem("%s: %v", where, err)
@@ -84,6 +85,12 @@ func (b *builder) responseCheck(rp *response, where string) ResponseCheck {
 
 func (b *builder) paramSpecs(params []param, segments []string, where string) []Param {
 	out := make([]Param, len(params))
+	var queryNames []string
+	for _, p := range params {
+		if p.in == "query" && p.whole == 0 {
+			queryNames = append(queryNames, p.name)
+		}
+	}
 	for i, p := range params {
 		out[i] = Param{
 			Name: p.name, In: p.in, Required: p.required, Segment: -1,
@@ -92,12 +99,15 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 			ItemSeparator: p.itemSeparator, ValuePrefix: p.valuePrefix,
 			ItemPrefix: p.itemPrefix, ObjectWrittenNameEqualsValue: p.objectWrittenNameEqualsValue,
 			ContentReads: p.contentReads,
-			Spread:       p.in == "cookie" && p.explode,
+			Spread:       p.explode && (p.in == "cookie" || p.in == "query" && p.whole == 0 && !p.deepObject),
 			Schema:       b.schema(p.schema, where),
 			Label:        p.schema.label,
 		}
 		if p.whole != 0 {
 			out[i].In = "query"
+		}
+		if p.in == "query" {
+			out[i].Taken = slices.DeleteFunc(slices.Clone(queryNames), func(name string) bool { return name == p.name })
 		}
 		if p.in == "path" {
 			for at, segment := range segments {
@@ -111,13 +121,46 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 	return out
 }
 
+// knownNames are the names a route's parameters read besides their own:
+// header names in lower case, cookie names, and query names. An object
+// cookie or query parameter written one name per property reads the names
+// of its properties, from its schema's summary, any choice's included:
+// they are names the spec lists. A free-form query object, one that names
+// no properties, reads every query name.
+func (b *builder) knownNames(c *checks, params []Param) {
+	c.knownHeaders, c.knownCookies, c.knownQuery = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, p := range params {
+		var known map[string]bool
+		switch p.In {
+		case partHeader:
+			c.knownHeaders[strings.ToLower(p.Name)] = true
+			continue
+		case "cookie":
+			c.knownCookies[p.Name] = true
+			known = c.knownCookies
+		case "query":
+			known = c.knownQuery
+		default:
+			continue
+		}
+		summary := b.engine.SchemaSummary(p.Schema)
+		if !p.Spread || summary.Reading() != AsObject {
+			continue
+		}
+		for name := range summary.Properties {
+			known[name] = true
+		}
+		c.anyQuery = c.anyQuery || p.In == "query" && summary.Properties == nil
+	}
+}
+
 func (b *builder) contents(body *bodySpec, where string) []Content {
 	if body == nil {
 		return nil
 	}
 	out := make([]Content, len(body.content))
 	for i, c := range body.content {
-		out[i] = Content{Schema: c.forEngine, XML: c.xml, Label: c.schema.label}
+		out[i] = Content{Schema: c.forEngine, XML: c.xml, Form: c.form, Label: c.schema.label}
 		for _, f := range c.fields {
 			out[i].Marked = append(out[i].Marked, Marked{Path: f.path, Name: f.name, Types: f.types, At: f.at})
 		}

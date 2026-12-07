@@ -3,6 +3,7 @@ package splitter
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -70,8 +71,14 @@ type Written struct {
 	// before its check. The style fields are then all empty.
 	ContentReads Reads
 	// Spread says an object cookie is one cookie per property, each named
-	// by the property. Only the schema's own properties are read.
+	// by the property, and an exploded query object one query name per
+	// property, as OpenAPI's form style writes it: ?lat=1&lng=2. Only the
+	// schema's own properties are read, except by a query object that
+	// names none, a free-form one, which reads every name in the query
+	// that Taken does not hold.
 	Spread bool
+	// Taken are the query names the route's other parameters read.
+	Taken []string
 	// Decode says each cookie value is percent-decoded before it is
 	// checked; without it a cookie is checked as written.
 	Decode bool
@@ -83,6 +90,9 @@ type Wants struct {
 	List       bool
 	Object     bool
 	Properties []string
+	// AsItCame says the schema leaves it open, so a name sent more than
+	// once is a list, and one sent once is its text.
+	AsItCame bool
 }
 
 // Call is the parts of a request that parameters are read from.
@@ -128,6 +138,9 @@ func (w Written) Text(c Call, wants Wants) any {
 		if w.DeepObject {
 			return DeepObject(c.query, w.Name)
 		}
+		if wants.Object && w.Spread {
+			return w.spread(c.query, wants)
+		}
 		if values, ok := c.query[w.Name]; ok {
 			return values
 		}
@@ -145,18 +158,7 @@ func (w Written) Text(c Call, wants Wants) any {
 // schema wants one; nil when it is missing.
 func (w Written) cookie(cookies map[string][]string, wants Wants) any {
 	if wants.Object && w.Spread {
-		// One cookie per property. Only the schema's own properties are
-		// taken, so other cookies of the call are never extra properties.
-		object := map[string]any{}
-		for _, name := range wants.Properties {
-			if values, ok := cookies[name]; ok {
-				object[name] = w.decoded(values[0])
-			}
-		}
-		if len(object) == 0 {
-			return nil
-		}
-		return object
+		return w.spread(cookies, wants)
 	}
 	values, ok := cookies[w.Name]
 	if !ok {
@@ -170,6 +172,31 @@ func (w Written) cookie(cookies map[string][]string, wants Wants) any {
 		out[i] = w.decoded(v)
 	}
 	return out
+}
+
+// spread is an object written one name per property, read from the
+// call's cookies or query names; nil when none came. Only the schema's own
+// properties are taken, so other names of the call are never extra
+// properties, except by a free-form query object, which takes every name
+// no other parameter reads.
+func (w Written) spread(names map[string][]string, wants Wants) any {
+	object := map[string]any{}
+	for _, name := range wants.Properties {
+		if values, ok := names[name]; ok {
+			object[name] = w.decoded(values[0])
+		}
+	}
+	if wants.Properties == nil && w.In == "query" {
+		for name, values := range names {
+			if !slices.Contains(w.Taken, name) {
+				object[name] = values[0]
+			}
+		}
+	}
+	if len(object) == 0 {
+		return nil
+	}
+	return object
 }
 
 // decoded is a cookie value percent-decoded when its style says so. A
@@ -207,6 +234,11 @@ func (w Written) Value(text any, wants Wants) (any, *Problem) {
 		}
 		list = []string{rest}
 	}
+	if w.In == "header" && w.ItemSeparator != "" {
+		// HTTP allows spaces around a header's commas, and a header sent
+		// twice comes joined by ", " (RFC 9110, section 5.6.1).
+		list = []string{spacesAroundTrimmed(list[0], w.ItemSeparator)}
+	}
 	if wants.Object && w.ItemSeparator != "" {
 		if w.ObjectWrittenNameEqualsValue {
 			return NameEqualsValue(list[0], w.ItemSeparator), nil
@@ -214,6 +246,9 @@ func (w Written) Value(text any, wants Wants) (any, *Problem) {
 		return Pairs(list[0], w.ItemSeparator), nil
 	}
 	value := Shape(list, wants.List, w.ItemSeparator)
+	if wants.AsItCame && len(list) > 1 {
+		value = Shape(list, true, "")
+	}
 	if w.ItemPrefix != "" {
 		var ok bool
 		if value, ok = withoutItemPrefix(value, w.ItemPrefix); !ok {
@@ -221,6 +256,16 @@ func (w Written) Value(text any, wants Wants) (any, *Problem) {
 		}
 	}
 	return value, nil
+}
+
+// spacesAroundTrimmed is text with the spaces and tabs around each item
+// between separators taken off.
+func spacesAroundTrimmed(text, separator string) string {
+	items := strings.Split(text, separator)
+	for i, item := range items {
+		items[i] = strings.Trim(item, " \t")
+	}
+	return strings.Join(items, separator)
 }
 
 // withoutItemPrefix takes prefix off the one value, or off each item of a
@@ -249,7 +294,7 @@ func withoutItemPrefix(value any, prefix string) (any, bool) {
 func readContent(text string, reads Reads) (any, error) {
 	switch reads {
 	case ReadsForm:
-		return Form([]byte(text))
+		return Form([]byte(text), nil)
 	case ReadsJSON:
 		return JSON([]byte(text))
 	}
@@ -260,7 +305,7 @@ func readContent(text string, reads Reads) (any, error) {
 // as a form is, with + a space, as browsers and Go's url package write it.
 func WholeQuery(rawQuery string, reads Reads) (any, error) {
 	if reads == ReadsForm {
-		form, err := Form([]byte(rawQuery))
+		form, err := Form([]byte(rawQuery), nil)
 		return form, err
 	}
 	text, err := url.QueryUnescape(rawQuery)

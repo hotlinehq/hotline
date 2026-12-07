@@ -10,19 +10,62 @@ import (
 // How an XML body is read is worked out here, from the schema's summary
 // and its OpenAPI xml notes; the reading itself is in the splitter.
 
-// xmlBody builds how a body schema reads XML. The root element is the one
-// the schema's xml name gives, or else the name of the shared schema it
-// names, as OpenAPI tools write it. With no summary, the body is read with
-// no shape.
+// xmlBody builds how a body schema reads XML. The root element is decided
+// as every other place is read (Peter, 2026-12-07, rule 3): the name the
+// schemas that always apply give, their xml name or else the name of the
+// shared schema they name, as OpenAPI tools write it; else the names the
+// choices give, any one of them. With no summary, the body is read with no
+// shape.
 func xmlBody(o *SchemaSummary) *splitter.XMLBody {
 	if o == nil {
 		return &splitter.XMLBody{}
 	}
-	fallback := ""
-	if len(o.SharedNames) > 0 {
-		fallback = o.SharedNames[0]
+	return &splitter.XMLBody{Shape: xmlShape(o, map[*SchemaSummary]*splitter.XMLShape{}), Roots: rootNames(o)}
+}
+
+// rootNames are the names an XML body's root element may have: the
+// nearest name the schemas that always apply give, or else every name the
+// choices give. None when no schema gives one.
+func rootNames(o *SchemaSummary) []string {
+	for _, always := range []bool{true, false} {
+		var names []string
+		add := func(name string) {
+			if name != "" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+		for _, k := range o.Keywords["xml"] {
+			if notes, ok := k.Value.(map[string]any); ok && k.Always == always {
+				name, _ := notes["name"].(string)
+				add(name)
+			}
+		}
+		for _, shared := range o.SharedNames {
+			if shared.Always == always {
+				add(sharedElementName(o, shared))
+			}
+		}
+		if always && len(names) > 0 {
+			return names[:1]
+		}
+		if len(names) > 0 {
+			return names
+		}
 	}
-	return &splitter.XMLBody{Shape: xmlShape(o, map[*SchemaSummary]*splitter.XMLShape{}), Root: elementName(o, fallback)}
+	return nil
+}
+
+// sharedElementName is the xml name the shared schema gives itself, or
+// else its own name.
+func sharedElementName(o *SchemaSummary, shared SharedName) string {
+	for _, k := range o.Keywords["xml"] {
+		if notes, ok := k.Value.(map[string]any); ok && k.At == shared.At {
+			if name, ok := notes["name"].(string); ok && name != "" {
+				return name
+			}
+		}
+	}
+	return shared.Name
 }
 
 // xmlShape builds the shape of the place o summarizes. A place met again,
@@ -36,13 +79,13 @@ func xmlShape(o *SchemaSummary, seen map[*SchemaSummary]*splitter.XMLShape) *spl
 	}
 	s := &splitter.XMLShape{}
 	seen[o] = s
-	switch {
-	case slices.Contains(o.Types, "array") || o.Items != nil && len(o.Types) == 0:
+	switch o.Reading() {
+	case AsList:
 		s.Kind = splitter.Array
 		s.Wrapped, _ = xmlNote(o, "wrapped").(bool)
 		s.Item = xmlShape(o.Items, seen)
 		s.ItemName = elementName(o.Items, "")
-	case slices.Contains(o.Types, "object") || o.Properties != nil && len(o.Types) == 0:
+	case AsObject:
 		s.Kind = splitter.Object
 		for _, key := range slices.Sorted(maps.Keys(o.Properties)) {
 			p := o.Properties[key]
@@ -54,7 +97,34 @@ func xmlShape(o *SchemaSummary, seen map[*SchemaSummary]*splitter.XMLShape) *spl
 				Shape:     xmlShape(p, seen),
 			})
 		}
-	case len(o.Types) > 0:
+	case AsText, AsFile:
+		s.Kind = splitter.Text
+	}
+	return s
+}
+
+// formShape builds the shape of the place o summarizes in a form, as
+// xmlShape does for XML. A nil summary leaves everything open.
+func formShape(o *SchemaSummary, seen map[*SchemaSummary]*splitter.FormShape) *splitter.FormShape {
+	if o == nil {
+		return nil
+	}
+	if s, ok := seen[o]; ok {
+		return s
+	}
+	s := &splitter.FormShape{}
+	seen[o] = s
+	switch o.Reading() {
+	case AsList:
+		s.Kind = splitter.Array
+		s.Item = formShape(o.Items, seen)
+	case AsObject:
+		s.Kind = splitter.Object
+		s.Props = map[string]*splitter.FormShape{}
+		for key, p := range o.Properties {
+			s.Props[key] = formShape(p, seen)
+		}
+	case AsText, AsFile:
 		s.Kind = splitter.Text
 	}
 	return s

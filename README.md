@@ -131,6 +131,7 @@ integrations:                           # who calls; an app names its id as the 
 
 specChecks:
   queueMemory: 64MiB                    # memory the bodies waiting for a check may take; past it, the oldest are skipped
+  maxRecordedErrors: 20                 # problems a record lists for each side, 1 to 1000; past it, the record gives the total
 
 ledger:                                 # the evidence ledger; the values shown are the defaults
   batch:

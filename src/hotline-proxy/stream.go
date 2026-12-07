@@ -158,7 +158,7 @@ func (s *responseStream) record(index int64, e streamItem, check *specCheck) fin
 		attribute.Int64("hotline.stream.item.index", index),
 		attribute.Int64("hotline.stream.item.size", e.size),
 	)
-	attrs = checked(attrs, found, ran)
+	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
 	spans := []export.Span{{
 		ID: id, Parent: s.span, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.start, End: e.end,
 	}}
