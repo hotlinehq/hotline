@@ -545,7 +545,9 @@ func copiedNameDiffers(attrs map[string]any, kept string) (string, bool) {
 		{"tls.server.issuer", certificate.Issuer.String()},
 		{"tls.server.not_after", certificate.NotAfter.UTC().Format(time.RFC3339)},
 	} {
-		if got, _ := attrs[copied.name].(string); got != copied.want {
+		// A missing or non-text copy is a change too, even of a name the
+		// certificate leaves empty (from the code review).
+		if got, isText := attrs[copied.name].(string); !isText || got != copied.want {
 			return copied.name, true
 		}
 	}
