@@ -14,6 +14,8 @@ import (
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
+	"hotline-proxy/internal/record"
+	"hotline-proxy/internal/santhosh"
 	"hotline-proxy/internal/telemetry"
 	"io"
 	"log"
@@ -164,7 +166,7 @@ type Proxy struct {
 // Start loads the config, opens its listeners and serves calls until
 // Shutdown. A config with problems is refused with all of them listed.
 func Start(ctx context.Context, o Options) (*Proxy, error) {
-	cfg, err := config.Load(o.ConfigPath, o.Clock.Now(), o.LookupEnv)
+	cfg, err := loadConfig(o.ConfigPath, o.Clock.Now(), o.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +205,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		CutOpenConnections: onetime.NewEvent(),
 		Clock:              o.Clock,
 		Logger:             o.Logger,
-		Hashes:             &ledger.Hasher{},
+		Hashes:             ledgerHashes{&ledger.Hasher{}},
 	}, HostCertificates: ingress.HostCertificates(o.HostCertificates)}
 	own := telemetry.New(ownExport.Meter())
 	h.Own = own
@@ -297,7 +299,7 @@ func closeAll(listeners ...net.Listener) {
 // without starting anything. A config with problems is refused with all of
 // them listed. A valid config may still come with warnings, as at start.
 func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool)) ([]string, error) {
-	cfg, err := config.Load(configPath, clock.Now(), lookupEnv)
+	cfg, err := loadConfig(configPath, clock.Now(), lookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -444,4 +446,19 @@ func (p *Proxy) certificates() map[string]time.Time {
 func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(string) (string, bool), next slog.Handler) slog.Handler {
 	plain := export.Console{Out: out, Terminal: terminal, LookupEnv: lookupEnv}
 	return export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, next)
+}
+
+// loadConfig loads the config at path, its specs checked with the
+// santhosh schema engine: the proxy is where the engine is chosen.
+func loadConfig(path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
+	return config.Load(path, now, lookupEnv, santhosh.NewEngine)
+}
+
+// ledgerHashes is the ledger's hasher as a record and an ingress know it:
+// its body hash given as record.Hash, which Go does not do by itself.
+type ledgerHashes struct{ *ledger.Hasher }
+
+// Body is the ledger's hash of a body, salted with its trace and span.
+func (h ledgerHashes) Body(side string, traceID [16]byte, spanID [8]byte) record.Hash {
+	return h.Hasher.Body(side, traceID, spanID)
 }

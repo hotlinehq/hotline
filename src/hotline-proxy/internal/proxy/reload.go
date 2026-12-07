@@ -64,7 +64,7 @@ func (p *Proxy) load() {
 	// its own files the same way.
 	old := p.handler.Config.Load()
 	before := stat(old.Files)
-	cfg, err := config.Load(r.path, r.clock.Now(), r.lookupEnv)
+	cfg, err := loadConfig(r.path, r.clock.Now(), r.lookupEnv)
 	// From now on the files of this load are watched, and after a failed
 	// one also those of the config still in use.
 	r.seen = maps.Clone(cfg.Files)

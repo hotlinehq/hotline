@@ -24,7 +24,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"hotline-proxy/internal/overlay"
-	"hotline-proxy/internal/santhosh"
 	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/vault"
@@ -476,7 +475,9 @@ const notPassed = "not-passed"
 // that has expired by now is refused.
 //
 // A refused config comes back with only Files set, next to the problems.
-func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*Config, error) {
+// newEngine makes the schema engine each spec is checked with: config knows
+// the engine only through spec.NewEngine, and its caller chooses it.
+func Load(path string, now time.Time, lookupEnv func(string) (string, bool), newEngine spec.NewEngine) (*Config, error) {
 	info, _ := os.Stat(path)
 	tried := &Config{Files: map[string]os.FileInfo{path: info}}
 	data, err := os.ReadFile(path) //nolint:gosec // the operator chooses the config file
@@ -502,6 +503,7 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 		specs:     map[string]*spec.Spec{},
 		files:     map[string][]byte{},
 		lookupEnv: lookupEnv,
+		newEngine: newEngine,
 		read:      map[string]os.FileInfo{path: info},
 		hashed:    map[string][]byte{path: data},
 	}
@@ -805,6 +807,8 @@ type loader struct {
 	files     map[string][]byte
 	warnings  []string
 	lookupEnv func(string) (string, bool)
+	// newEngine makes the schema engine of each spec read.
+	newEngine spec.NewEngine
 	problems  []error
 	// read are the files the load read or tried to read, as they were
 	// just before, and hashed those the fingerprint covers, with what they
@@ -1127,7 +1131,7 @@ func (l *loader) spec(label, path string, overlays []string) *spec.Spec {
 		}
 		data = merged
 	}
-	s, err := spec.Parse(name, data, santhosh.NewEngine)
+	s, err := spec.Parse(name, data, l.newEngine)
 	if err != nil {
 		l.problems = append(l.problems, fmt.Errorf("%s: %w", label, err))
 	}

@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 )
@@ -26,7 +25,14 @@ import (
 // body, salted with the trace and span it belongs to.
 type Hashes interface {
 	Content(attrs []attribute.KeyValue) [sha256.Size]byte
-	Body(side string, traceID [16]byte, spanID [8]byte) *ledger.BodyHash
+	Body(side string, traceID [16]byte, spanID [8]byte) Hash
+}
+
+// Hash is a body's hash as it is written: the bytes go in, and Sum is its
+// text, as the record names it.
+type Hash interface {
+	Write(p []byte) (int, error)
+	Sum() string
 }
 
 // Who is what every record of a call names: the config and integration it

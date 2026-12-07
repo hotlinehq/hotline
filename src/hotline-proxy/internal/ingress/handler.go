@@ -50,7 +50,7 @@ type Services struct {
 	Internal *http.Transport
 	// Relays dials the sites relayed untouched, from the passthrough of a
 	// transparent, connect or capture listener.
-	Relays *egress.Dialer
+	Relays Dialer
 	// Own are the proxy's Own numbers.
 	Own Counters
 	// Catcher runs the work on what apps and vendors sent that has no
@@ -94,6 +94,13 @@ type Counters interface {
 // exporters. The notary is the real one.
 type Recorder interface {
 	Record(ctx context.Context, f notary.Finished) string
+}
+
+// Dialer is what ingress needs of egress's guarded dialer to reach a site
+// it relays untouched: a connection to the address, refused when the
+// address is one nobody may reach through the proxy.
+type Dialer interface {
+	Dial(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 // CheckLine runs the spec checks beside the calls, on its workers and

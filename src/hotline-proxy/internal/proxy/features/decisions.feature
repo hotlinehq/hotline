@@ -68,6 +68,12 @@ Feature: The code still follows the decision log
       And the proxy code in internal/ingress/handler.go holds "Notary Recorder"
       And the proxy code in internal/ingress/handler.go holds "Checks CheckLine"
       And the proxy code in internal/checks/check.go holds "func (l *Line) NewCheck() *Check"
+      And the proxy code in internal/ingress/handler.go holds "Relays Dialer"
+
+    Scenario: packages. Config, record and ingress know other packages only through what they need
+      Then the proxy code in internal/config/config.go does not import "hotline-proxy/internal/santhosh"
+      And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/ledger"
+      And the proxy code in internal/record/facts.go holds "Body(side string, traceID [16]byte, spanID [8]byte) Hash"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"

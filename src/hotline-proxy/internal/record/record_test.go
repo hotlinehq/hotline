@@ -108,7 +108,7 @@ func (s *recordSUT) withProbe(attrs ...attribute.KeyValue) *recordSUT {
 }
 
 func (s *recordSUT) Record() notary.Finished {
-	return record.Call(&s.facts, &ledger.Hasher{})
+	return record.Call(&s.facts, testHashes{&ledger.Hasher{}})
 }
 
 func (s *recordSUT) SessionClosedByApp(code int, reason string) notary.Finished {
@@ -148,4 +148,11 @@ func countedSpanIDs() record.SpanIDs {
 		n++
 		return trace.SpanID{7: n}
 	}
+}
+
+// testHashes is the ledger's hasher, its body hash given as record.Hash.
+type testHashes struct{ *ledger.Hasher }
+
+func (h testHashes) Body(side string, traceID [16]byte, spanID [8]byte) record.Hash {
+	return h.Hasher.Body(side, traceID, spanID)
 }
