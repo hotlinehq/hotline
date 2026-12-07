@@ -497,7 +497,7 @@ func (s *formBodySUT) forBodySchema(schema spec.Schema) {
 
 // FindingsFor is what the check finds in a body of these properties.
 func (s *formBodySUT) FindingsFor(properties ...spec.FormProperty) []spec.Finding {
-	findings, _ := s.check.FormBody(0, properties)
+	findings, _, _ := s.check.FormBody(0, properties)
 	return findings
 }
 

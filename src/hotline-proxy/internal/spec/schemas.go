@@ -117,9 +117,12 @@ func (b *builder) contents(body *bodySpec, where string) []Content {
 	}
 	out := make([]Content, len(body.content))
 	for i, c := range body.content {
-		out[i] = Content{Schema: b.schema(c.schema, where), XML: c.xml, Label: c.schema.label}
+		out[i] = Content{Schema: c.forEngine, XML: c.xml, Label: c.schema.label}
 		for _, f := range c.fields {
-			out[i].Marked = append(out[i].Marked, Marked{Path: f.path, Name: f.name, Types: f.types})
+			out[i].Marked = append(out[i].Marked, Marked{Path: f.path, Name: f.name, Types: f.types, At: f.at})
+		}
+		if c.multipart != nil {
+			out[i].ShownFileNames = c.multipart.inChoice
 		}
 	}
 	return out

@@ -59,6 +59,10 @@ type partRules struct {
 	// jsonLists are the JSON properties that are lists, each part one item,
 	// so their parts are always read as a list, even when one came.
 	jsonLists map[string]bool
+	// inChoice are the files whose names a choice shows: x-hotline-redact
+	// false inside a oneOf, anyOf, then or else. The check of each call
+	// says which of them it matched (Peter, 2026-12-07, Q3).
+	inChoice []ShownFileName
 }
 
 // fileRule is what the spec says about one file part.
@@ -67,8 +71,8 @@ type fileRule struct {
 	// empty when it lists none, and any type passes (Peter, 2026-11-24,
 	// Q2).
 	types []string
-	// showName says the spec marks the part x-hotline-redact false, so the
-	// record shows its file name; hidden otherwise (Q4).
+	// showName says the spec marks the part x-hotline-redact false outside
+	// any choice, so the record shows its file name; hidden otherwise (Q4).
 	showName bool
 }
 
@@ -91,13 +95,14 @@ func (s *Spec) ReadAsFormParts(found Route, contentType string) (isFile func(nam
 
 // RecordFiles lists the file parts of a request on the route, sent as
 // contentType, as the record holds them: the file name REDACTED unless the
-// spec marks the file x-hotline-redact false (Q4).
-func (s *Spec) RecordFiles(found Route, contentType string, files []FormPart) []RecordedFile {
+// spec marks the file x-hotline-redact false (Q4), outside any choice or in
+// one the call matched, as its check gave them in matched.
+func (s *Spec) RecordFiles(found Route, contentType string, files []FormPart, matched []ShownFileName) []RecordedFile {
 	rules := found.partRules(contentType)
 	if rules == nil || len(files) == 0 {
 		return nil
 	}
-	shown := s.FileNameShown(found, contentType)
+	shown := s.FileNameShown(found, contentType, matched)
 	recorded := make([]RecordedFile, len(files))
 	for i, f := range files {
 		name := redacted
@@ -112,12 +117,16 @@ func (s *Spec) RecordFiles(found Route, contentType string, files []FormPart) []
 // FileNameShown says, by a part's name, whether the file name it gives may
 // be shown, in the record and in the copy content: full keeps: only when the
 // spec marks its file property x-hotline-redact false (Peter, 2026-11-24,
-// Q4, and 2026-11-26). With no spec, or no multipart content on the route,
-// no file name is shown. s may be nil, for a call with no spec.
-func (s *Spec) FileNameShown(found Route, contentType string) func(partName string) bool {
+// Q4, and 2026-11-26), outside any choice, or inside one the call
+// matched, as its check gave them in matched (2026-12-07, Q3). With no
+// spec, or no multipart content on the route, no file name is shown. s may
+// be nil, for a call with no spec.
+func (s *Spec) FileNameShown(found Route, contentType string, matched []ShownFileName) func(partName string) bool {
 	rules := found.partRules(contentType)
 	return func(partName string) bool {
-		return rules != nil && rules.files[propertyOf(partName)].showName
+		property := propertyOf(partName)
+		return rules != nil && (rules.files[property].showName ||
+			slices.ContainsFunc(matched, func(m ShownFileName) bool { return m.Property == property }))
 	}
 }
 
@@ -146,19 +155,19 @@ func propertyOf(name string) string {
 	return property
 }
 
-// partRules reads which properties of a multipart/form-data content's
+// partRulesOf reads which properties of a multipart/form-data content's
 // schema are files: a property, or a list's items, with format binary or a
 // contentMediaType; each file's types come from the content's encoding. It
-// also reads which are sent as JSON.
-func (b *builder) partRules(media map[string]any, pointer string) *partRules {
+// also reads which are sent as JSON. The properties come from the schema's
+// summary, so a property written under allOf counts too. pointer is
+// where the schema summarized is written in the spec.
+func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer string) *partRules {
 	rules := &partRules{files: map[string]fileRule{}, jsonParts: map[string]bool{}, jsonLists: map[string]bool{}}
-	schema, at := b.object(media["schema"], pointer+"/schema", b.name)
-	props, _ := schema["properties"].(map[string]any)
+	if o == nil {
+		return rules
+	}
 	encoding, _ := media["encoding"].(map[string]any)
-	for name, v := range props {
-		raw, _ := v.(map[string]any)
-		resolved, resolvedAt := b.object(raw, at+"/properties"+token(name), b.name)
-		items, _ := b.object(resolved["items"], resolvedAt+"/items", b.name)
+	for name, p := range o.Properties {
 		entry, _ := encoding[name].(map[string]any)
 		var listed []string
 		if types := str(entry, "contentType"); types != "" {
@@ -168,17 +177,28 @@ func (b *builder) partRules(media map[string]any, pointer string) *partRules {
 		}
 		_, style := entry["style"]
 		_, explode := entry["explode"]
-		kind := kinds(raw, resolved)
+		kind := p.Types
 		switch {
-		case binary(resolved) || binary(items):
-			rules.files[name] = fileRule{types: listed, showName: raw["x-hotline-redact"] == false || resolved["x-hotline-redact"] == false}
+		case binary(p) || binary(p.Items):
+			// Two schemas here that disagree refuse the spec, so a file
+			// name is never shown because one of them allowed it.
+			redact, marked := b.oneMark(p, "x-hotline-redact", pointer)
+			shown := marked && redact.Value == false
+			written, always := markedAt(p, "x-hotline-redact")
+			always = shown && always
+			if shown && !always {
+				for _, at := range written {
+					rules.inChoice = append(rules.inChoice, ShownFileName{Property: name, At: at})
+				}
+			}
+			rules.files[name] = fileRule{types: listed, showName: always}
 		case style || explode:
 			// A style says the property is written as a form is, and
 			// OpenAPI then ignores its contentType, as Stripe's spec has it.
 		case listed != nil:
 			rules.jsonParts[name] = slices.ContainsFunc(listed, func(t string) bool { return isJSON(strings.ToLower(t)) })
 		default:
-			rules.jsonParts[name] = slices.Contains(kind, "object") || slices.Contains(kind, "array") && slices.Contains(kinds(items, items), "object")
+			rules.jsonParts[name] = slices.Contains(kind, "object") || slices.Contains(kind, "array") && p.Items != nil && slices.Contains(p.Items.Types, "object")
 		}
 		rules.jsonLists[name] = rules.jsonParts[name] && slices.Contains(kind, "array")
 	}
@@ -187,9 +207,12 @@ func (b *builder) partRules(media map[string]any, pointer string) *partRules {
 
 // binary says a schema describes a file: format binary, as specs written
 // the 3.0 way say, or a contentMediaType, as 3.1 and 3.2 say.
-func binary(schema map[string]any) bool {
-	_, media := schema["contentMediaType"]
-	return media || schema["format"] == "binary"
+func binary(o *SchemaSummary) bool {
+	if o == nil {
+		return false
+	}
+	_, media := o.First("contentMediaType")
+	return media || slices.ContainsFunc(o.Keywords["format"], func(k Keyword) bool { return k.Value == "binary" })
 }
 
 // fileFindings are the file parts whose type the spec does not list.

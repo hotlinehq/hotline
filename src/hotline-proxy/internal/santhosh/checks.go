@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,9 +28,9 @@ type param struct {
 	schema *jsonschema.Schema
 	hints  hints
 	notes  branchNotes
-	// list says the schema wants a list, and object an object.
-	list   bool
-	object bool
+	// wants is what the schema wants, as far as splitting needs to know,
+	// worked out once from its summary.
+	wants splitter.Wants
 }
 
 // content is one type a body may be sent as, with its compiled schema.
@@ -38,6 +39,9 @@ type content struct {
 	schema *jsonschema.Schema
 	hints  hints
 	notes  branchNotes
+	// markWays and fileWays are the ways to each of Content.Marked and
+	// Content.ShownFileNames, in the same order.
+	markWays, fileWays []ways
 }
 
 // requestCheck checks the request side of one route, a spec.RequestCheck.
@@ -76,8 +80,8 @@ func (e *Engine) params(list []spec.Param) ([]param, error) {
 	for i, p := range list {
 		s, err := e.schema(p.Schema, p.Label)
 		problems = append(problems, err)
-		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, list: slices.Contains(types(s), "array"), object: slices.Contains(types(s), "object")}
-		if p.Spread && out[i].object && properties(s) == nil {
+		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, wants: e.wants(s)}
+		if p.Spread && out[i].wants.Object && out[i].wants.Properties == nil {
 			// One cookie per property needs the property names.
 			problems = append(problems, fmt.Errorf("%w: %s", errNoProperties, p.Label))
 		}
@@ -92,6 +96,13 @@ func (e *Engine) contents(list []spec.Content) ([]content, error) {
 		s, err := e.schema(c.Schema, c.Label)
 		problems = append(problems, err)
 		out[i] = content{Content: c, schema: s, hints: e.hints.hints(s), notes: e.notes}
+		finder := &wayFinder{root: s, places: map[string][]toMark{}}
+		for _, m := range c.Marked {
+			out[i].markWays = append(out[i].markWays, finder.waysTo(m.Path, m.At))
+		}
+		for _, f := range c.ShownFileNames {
+			out[i].fileWays = append(out[i].fileWays, finder.waysTo([]string{f.Property}, f.At))
+		}
 	}
 	return out, errors.Join(problems...)
 }
@@ -104,7 +115,7 @@ func (q *requestCheck) Params(escapedPath, rawQuery string, header http.Header) 
 			findings = append(findings, p.checkWhole(rawQuery)...)
 			continue
 		}
-		findings = append(findings, p.check(p.Text(call, p.wants()))...)
+		findings = append(findings, p.check(p.Text(call, p.wants))...)
 	}
 	return findings
 }
@@ -116,7 +127,7 @@ func (q *requestCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, bo
 func (r *responseCheck) Headers(header http.Header) []spec.Finding {
 	var findings []spec.Finding
 	for _, h := range r.headers {
-		findings = append(findings, h.check(h.Text(splitter.Headers(header), h.wants()))...)
+		findings = append(findings, h.check(h.Text(splitter.Headers(header), h.wants))...)
 	}
 	return findings
 }
@@ -125,24 +136,27 @@ func (r *responseCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, b
 	return r.body[contentIndex].check(reads, body)
 }
 
-// wants is what the parameter's schema wants, as far as splitting needs
-// to know.
-func (p param) wants() splitter.Wants {
-	w := splitter.Wants{List: p.list, Object: p.object}
-	for name := range properties(p.schema) {
-		w.Properties = append(w.Properties, name)
-	}
-	return w
-}
-
-// properties are the properties a schema names, following $ref.
-func properties(s *jsonschema.Schema) map[string]*jsonschema.Schema {
-	for ; s != nil; s = s.Ref {
-		if s.Properties != nil {
-			return s.Properties
+// wants is what a parameter's compiled schema wants, as far as splitting
+// needs to know: so a list or an object wrapped in allOf is split as one
+// (Peter, 2026-12-07, Q1 C). Only the schemas that apply to every value
+// count, through $ref and allOf: a "one value or a list" oneOf must not
+// split a single value as a list.
+func (e *Engine) wants(s *jsonschema.Schema) splitter.Wants {
+	var w splitter.Wants
+	properties := map[string]bool{}
+	for _, always := range alwaysReached([]*jsonschema.Schema{s}) {
+		if always.Types != nil {
+			w.List = w.List || slices.Contains(always.Types.ToStrings(), "array")
+			w.Object = w.Object || slices.Contains(always.Types.ToStrings(), "object")
+		}
+		for name := range always.Properties {
+			properties[name] = true
 		}
 	}
-	return nil
+	if len(properties) > 0 {
+		w.Properties = slices.Sorted(maps.Keys(properties))
+	}
+	return w
 }
 
 func (p param) check(values any) []spec.Finding {
@@ -155,7 +169,7 @@ func (p param) check(values any) []spec.Finding {
 	if p.schema == nil {
 		return nil
 	}
-	instance, problem := p.Value(values, p.wants())
+	instance, problem := p.Value(values, p.wants)
 	if problem != nil {
 		return []spec.Finding{{Part: p.In, Place: p.Name, Rule: problem.Rule, Expected: problem.Expected}}
 	}
@@ -246,11 +260,36 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 	}
 	// The marked fields are picked from the value santhosh needs whole
 	// anyway, so the body is read once.
+	return findings, c.copied(&choiceCheck{value: instance})
+}
+
+// copied are the marked fields of the value choices checks, each once: a
+// mark inside a choice only when the value matched that choice. A field
+// in one of the choices' stand-ins is not copied.
+func (c content) copied(choices *choiceCheck) []spec.Field {
 	var fields []spec.Field
-	for _, m := range c.Marked {
-		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(instance, m.Path)), m.Types); ok {
+	done := map[string]bool{}
+	for i, m := range c.Marked {
+		id := strings.Join(append(slices.Clone(m.Path), m.Name), "\x00")
+		if done[id] || slices.Contains(choices.standIns, m.Path[0]) || !choices.any(c.markWays[i]) {
+			continue
+		}
+		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(choices.value, m.Path)), m.Types); ok {
+			done[id] = true
 			fields = append(fields, spec.Field{Name: m.Name, Value: value})
 		}
 	}
-	return findings, fields
+	return fields
+}
+
+// shownFileNames are the file names a choice shows whose choice the value
+// matched.
+func (c content) shownFileNames(choices *choiceCheck) []spec.ShownFileName {
+	var shown []spec.ShownFileName
+	for i, f := range c.ShownFileNames {
+		if choices.any(c.fileWays[i]) {
+			shown = append(shown, f)
+		}
+	}
+	return shown
 }

@@ -17,7 +17,7 @@ import (
 // applies: oneOf, if and then, rules across properties. A property not
 // checked holds empty text as a stand-in; the rules about which names came
 // see it, and nothing found in its value is reported.
-func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field) {
+func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field, []spec.ShownFileName) {
 	c := q.body[contentIndex]
 	object := map[string]any{}
 	asJSON := map[string]bool{}
@@ -43,16 +43,8 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 		checked, err = checkText(c.schema, c.hints, object, asJSON)
 		findings = append(findings, findingsOf(withoutStandIns(err, unchecked), c.notes, checked, partBody, whole)...)
 	}
-	var fields []spec.Field
-	for _, m := range c.Marked {
-		if slices.Contains(unchecked, m.Path[0]) {
-			continue
-		}
-		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(checked, m.Path)), m.Types); ok {
-			fields = append(fields, spec.Field{Name: m.Name, Value: value})
-		}
-	}
-	return findings, fields
+	choices := &choiceCheck{value: checked, standIns: unchecked}
+	return findings, c.copied(choices), c.shownFileNames(choices)
 }
 
 // formValue is one property's value: its JSON, or its text parts read as

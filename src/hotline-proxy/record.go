@@ -272,7 +272,7 @@ func (c *call) keptRequest() savedCopy {
 	if c.api != nil {
 		api = c.api.Spec
 	}
-	hidden, redacted, shortened := hideFileNames(data, contentType, api.FileNameShown(c.specRoute(), contentType))
+	hidden, redacted, shortened := hideFileNames(data, contentType, api.FileNameShown(c.specRoute(), contentType, c.reqCheck.found.ShownFileNames))
 	return savedCopy{data: hidden, cut: cut || shortened, redacted: redacted, changed: !bytes.Equal(hidden, data)}
 }
 
@@ -616,7 +616,7 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 	}
 	// The file parts come from the reading of the body, so they are listed
 	// even when its check gave way in a full line.
-	if files := c.api.Spec.RecordFiles(c.specRoute(), c.in.Header.Get("Content-Type"), c.reqBody.formFiles()); files != nil {
+	if files := c.api.Spec.RecordFiles(c.specRoute(), c.in.Header.Get("Content-Type"), c.reqBody.formFiles(), found.ShownFileNames); files != nil {
 		attrs = append(attrs, filesAttr(files))
 	}
 	return checked(attrs, found, ran)

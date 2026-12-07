@@ -53,6 +53,64 @@ type Engine interface {
 	Request(r RequestSpec) (RequestCheck, error)
 	// Response builds the check of one response the spec lists.
 	Response(r ResponseSpec) (ResponseCheck, error)
+	// SchemaSummary describes a schema the way spec's own readers need it: the
+	// x-hotline marks, the XML notes, files and parameter shapes. The
+	// schema is compiled once, and Request and Response use the same
+	// compiled form. It is nil when s is nil or cannot be compiled: Request
+	// or Response then reports why.
+	SchemaSummary(s Schema) *SchemaSummary
+}
+
+// SummaryKeywords are the keywords a SchemaSummary keeps: spec's own marks,
+// OpenAPI's xml notes, and the JSON Schema keywords spec reads to tell a
+// file or a message apart.
+func SummaryKeywords() []string {
+	return []string{
+		"x-hotline-record", "x-hotline-match", "x-hotline-redact", "x-hotline-id-tuple",
+		"xml", "format", "contentMediaType", "const",
+	}
+}
+
+// SchemaSummary is what the schemas at one place of a value say, gathered
+// through $ref, allOf, anyOf, oneOf, then, else and dependentSchemas, as
+// the engine checks them (Peter, 2026-12-07, Q1 C). It is built once,
+// when the spec loads, and never changes. A schema that names itself gives
+// a SchemaSummary that holds itself.
+type SchemaSummary struct {
+	// Types are every type a schema here names, null left out, each once.
+	Types []string
+	// Keywords hold each of SummaryKeywords found here, by keyword, the
+	// schema nearest the place first: a property's own before the one its
+	// $ref names.
+	Keywords map[string][]Keyword
+	// SharedNames are the shared schemas met here, such as Order, in the
+	// order they were met.
+	SharedNames []string
+	// Properties are the summaries of the properties any schema here names.
+	Properties map[string]*SchemaSummary
+	// Items is the summary of a list's items; nil when no schema here has
+	// items.
+	Items *SchemaSummary
+}
+
+// Keyword is one keyword's value and where it is written: a JSON pointer
+// that starts #/$defs/ inside the shared schemas, or else / followed by the
+// place inside the schema summarized, such as /properties/metadata.
+type Keyword struct {
+	Value any
+	At    string
+	// Always says the schema that writes it applies to every value at
+	// the place: the place's own, or one its $ref or allOf names, never a
+	// branch of anyOf, oneOf, then or else.
+	Always bool
+}
+
+// First is the first value of keyword here, and whether there is one.
+func (o *SchemaSummary) First(keyword string) (Keyword, bool) {
+	if o == nil || len(o.Keywords[keyword]) == 0 {
+		return Keyword{}, false
+	}
+	return o.Keywords[keyword][0], true
 }
 
 // RequestCheck checks the request side of one route. It is safe to use
@@ -75,8 +133,9 @@ type RequestCheck interface {
 	// findings place a property as $.model, and a field inside one as
 	// $.session.type. A property not checked, a file or a text part too
 	// large to keep, is still there, so the rules about which names came
-	// see it, but nothing about its value is reported.
-	FormBody(contentIndex ContentIndex, properties []FormProperty) ([]Finding, []Field)
+	// see it, but nothing about its value is reported. It also gives the
+	// ShownFileNames whose choice the body matched.
+	FormBody(contentIndex ContentIndex, properties []FormProperty) ([]Finding, []Field, []ShownFileName)
 }
 
 // ResponseCheck checks one response the spec lists, the way RequestCheck
@@ -158,6 +217,9 @@ type Content struct {
 	XML *splitter.XMLBody
 	// Marked are the fields the spec marks x-hotline-record.
 	Marked []Marked
+	// ShownFileNames are the file properties marked x-hotline-redact
+	// false inside a choice. FormBody says which of them the call matched.
+	ShownFileNames []ShownFileName
 	// Label names the content in a problem, such as "the request body
 	// application/json".
 	Label string
@@ -174,4 +236,15 @@ type Marked struct {
 	Name string
 	// Types are string, number, integer or boolean; null is left out.
 	Types []string
+	// At is where the mark is written, as SchemaSummary gives it. A mark
+	// inside a choice (oneOf, anyOf, then, else) is copied only when the
+	// value matched that choice (Peter, 2026-12-07, Q3).
+	At string
+}
+
+// ShownFileName is a file property whose file name the spec shows inside a
+// choice, and where that mark is written, as SchemaSummary gives it.
+type ShownFileName struct {
+	Property string
+	At       string
 }

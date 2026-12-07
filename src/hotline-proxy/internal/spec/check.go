@@ -68,6 +68,9 @@ type Checked struct {
 	Skipped  string
 	// Copied are the marked fields of both bodies.
 	Copied []Field
+	// ShownFileNames are the marks inside a choice, of a multipart
+	// request's files, whose choice the call matched.
+	ShownFileNames []ShownFileName
 }
 
 // checks are what the spec says about one route: its parameters, who may
@@ -150,11 +153,23 @@ type content struct {
 	xml *splitter.XMLBody
 	// schema is not found when the spec gives the type but no schema.
 	schema schemaAt
+	// forEngine is the schema as the engine is given it, made once, so a
+	// problem with it is reported once; nil when there is none.
+	forEngine Schema
 	// fields are the body fields marked x-hotline-record.
 	fields []field
 	// multipart is what a multipart/form-data content says about its
 	// parts; nil for any other type.
 	multipart *partRules
+}
+
+// markedInChoice says a mark inside a choice copies to the field's name.
+// A copied value does not say which mark it came by, so a name a mark
+// outside choices shares is counted too.
+func (ct content) markedInChoice(f Field) bool {
+	return slices.ContainsFunc(ct.fields, func(marked field) bool {
+		return marked.name == f.Name && marked.inChoice
+	})
 }
 
 type response struct {
@@ -234,7 +249,9 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		checked.Request = append(checked.Request, Finding{Part: partBody, Place: whole, Rule: "multipart"})
 		return checked
 	}
-	rules := c.body.content[contentIndex].multipart
+	ct := c.body.content[contentIndex]
+	rules := ct.multipart
+	unread := false
 	var properties []FormProperty
 	for _, p := range parts.Files {
 		properties = append(properties, FormProperty{Name: propertyOf(p.Name), Unchecked: true})
@@ -245,6 +262,7 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		case slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }):
 			checked.Skipped = cmp.Or(checked.Skipped, "body_too_large")
 			property.Unchecked = true
+			unread = true
 		case isJSON:
 			property.JSON = value
 		default:
@@ -252,9 +270,18 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		}
 		properties = append(properties, property)
 	}
-	findings, copied := c.request.FormBody(contentIndex, properties)
+	findings, copied, shown := c.request.FormBody(contentIndex, properties)
+	if unread {
+		// Text too large to keep is checked as empty text, which may match
+		// a choice the real text would not: no mark inside a choice
+		// counts, so no name a choice marks is copied, and no file name is
+		// shown.
+		copied = slices.DeleteFunc(copied, ct.markedInChoice)
+		shown = nil
+	}
 	checked.Request = append(checked.Request, findings...)
 	checked.Copied = append(checked.Copied, copied...)
+	checked.ShownFileNames = shown
 	checked.Request = append(checked.Request, rules.fileFindings(parts.Files)...)
 	return checked
 }

@@ -5,8 +5,11 @@
 package spectest
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -329,6 +332,262 @@ responses: {}
 			)
 		})
 
+		// Hotline's own readers of a schema, for how a parameter is split and
+		// for the x-hotline marks and XML names, find the same whether a
+		// schema is written as a $ref or wrapped in allOf, as the library's
+		// own checks do (Peter, 2026-12-07, Q1 C).
+		Describe("Reading a schema wrapped in allOf as one written as a $ref", func() {
+			var sut schemaReadingSUT
+			BeforeEach(func() { sut = schemaReadingSUT{newEngine: newEngine} })
+			shared := `components:
+  schemas:
+    Ids: { type: array, items: { type: integer } }
+    Rgb: { type: object, properties: { R: { type: integer }, G: { type: integer } } }
+    Order:
+      type: object
+      xml: { name: Order }
+      properties:
+        id: { type: string, x-hotline-record: shop.id }
+        qty: { type: integer }
+    Upload: { type: object, properties: { file: { type: string, format: binary } } }
+    Ping: { type: object, properties: { type: { const: ping, x-hotline-match: true } } }
+`
+			// written gives the schema named name as a $ref, or wrapped in
+			// allOf.
+			written := func(wrapped bool, name string) string {
+				ref := "{ $ref: '#/components/schemas/" + name + "' }"
+				if wrapped {
+					return "{ allOf: [ " + ref + " ] }"
+				}
+				return ref
+			}
+			// bothWays adds each case twice: as a $ref, and wrapped in allOf.
+			bothWays := func(entry func(wrapped bool, how string) TableEntry) []any {
+				return []any{entry(false, "as a $ref"), entry(true, "wrapped in allOf")}
+			}
+
+			DescribeTable("a parameter is split as its schema wants",
+				append([]any{func(wrapped bool, where, name, schema, sent, want string) {
+					sut.forParameter(where, name, written(wrapped, schema), shared)
+					Expect(sut.ParameterFindings(where, name, sent)).To(Equal(want))
+				}},
+					slices.Concat(
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a query list "+how, w, "query", "ids", "Ids", "1,2", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a wrong item of a query list "+how, w, "query", "ids", "Ids", "1,x", "query ids[1] type integer")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a header object "+how, w, "header", "X-Rgb", "Rgb", "R=100,G=200", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a cookie object, one cookie a property, "+how, w, "cookie", "rgb", "Rgb", "R=1", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a wrong property of a cookie object "+how, w, "cookie", "rgb", "Rgb", "R=x", "cookie rgb.R type integer")
+						}),
+					)...)...,
+			)
+
+			DescribeTable("a response header object is split as its schema wants",
+				append([]any{func(wrapped bool) {
+					sut.forRoute("responses:\n  \"200\":\n    description: Fine\n    headers:\n      X-Rgb: { explode: true, schema: "+written(wrapped, "Rgb")+" }\n", shared)
+					Expect(sut.ResponseHeaderFindings("X-Rgb", "R=100,G=x")).To(Equal("header X-Rgb.G type integer"))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a marked body field is copied",
+				append([]any{func(wrapped bool, mediaType, body string) {
+					sut.forBody(mediaType, written(wrapped, "Order"), shared)
+					Expect(sut.BodyFindings(mediaType, body)).To(BeEmpty())
+					Expect(sut.Copied(mediaType, body)).To(Equal([]spec.Field{{Name: "shop.id", Value: "a1"}}))
+				}}, slices.Concat(
+					bothWays(func(w bool, how string) TableEntry {
+						return Entry("from JSON "+how, w, "application/json", `{"id":"a1","qty":5}`)
+					}),
+					bothWays(func(w bool, how string) TableEntry {
+						return Entry("from XML "+how, w, "application/xml", `<Order><id>a1</id><qty>5</qty></Order>`)
+					}),
+				)...)...,
+			)
+
+			It("copies marked fields spread over two allOf entries", func() {
+				sut.forJSONBody("{ allOf: [ { $ref: '#/components/schemas/Order' }, { properties: { note: { type: string, x-hotline-record: shop.note } } } ] }", shared)
+				Expect(sut.CopiedFromJSON(`{"id":"a1","note":"gift"}`)).To(ConsistOf(
+					spec.Field{Name: "shop.id", Value: "a1"}, spec.Field{Name: "shop.note", Value: "gift"}))
+			})
+
+			DescribeTable("an XML body's root element is the one its schema names",
+				append([]any{func(wrapped bool) {
+					sut.forBody("application/xml", written(wrapped, "Order"), shared)
+					Expect(sut.BodyFindings("application/xml", `<Cart/>`)).To(Equal("body $ xml_root Order"))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a multipart property with format binary is a file",
+				append([]any{func(wrapped bool) {
+					sut.forBody("multipart/form-data", written(wrapped, "Upload"), shared)
+					Expect(sut.IsFile("file")).To(BeTrue())
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a WebSocket message is named by its marked field",
+				append([]any{func(wrapped bool) {
+					sut.forWebSocketMessage("ping", written(wrapped, "Ping"), strings.TrimPrefix(shared, "components:\n  schemas:\n"))
+					Expect(sut.MessageName(`{"type":"ping"}`)).To(Equal("ping"))
+					Expect(sut.MessageName(`{"type":"pong"}`)).To(Equal(spec.Unknown))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			It("copies a marked field found in one branch of a oneOf", func() {
+				sut.forJSONBody("{ oneOf: [ { type: object, required: [last4], properties: { last4: { type: string, x-hotline-record: pay.last4 } } }, { type: object, required: [iban] } ] }", "")
+				Expect(sut.CopiedFromJSON(`{"last4":"1234"}`)).To(Equal([]spec.Field{{Name: "pay.last4", Value: "1234"}}))
+			})
+
+			It("copies a marked field inside an object, its type allowing null", func() {
+				sut.forJSONBody(`{ type: object, properties: { box: { type: object, properties: { count: { type: [integer, "null"], x-hotline-record: shop.count } } } } }`, "")
+				Expect(sut.CopiedFromJSON(`{"box":{"count":3}}`)).To(Equal([]spec.Field{{Name: "shop.count", Value: int64(3)}}))
+			})
+
+			It("refuses a file whose name one schema hides and another shows", func() {
+				Expect(sut.BodyProblem("multipart/form-data", "{ allOf: [ { properties: { file: { type: string, format: binary, x-hotline-redact: false } } }, { properties: { file: { x-hotline-redact: true } } } ] }", "")).
+					To(MatchError(ContainSubstring("x-hotline-redact")))
+			})
+
+			It("loads a spec whose fields each may be an id or a whole object, many levels deep, quickly", func(ctx SpecContext) {
+				// Each level's two fields name the next level through anyOf,
+				// so there are 2^40 paths to the last level: each place must
+				// be read once, not once per path.
+				sut.forJSONBody("{ $ref: '#/components/schemas/L0' }", idOrObjectLevels(40, "{ type: string }"))
+				Expect(sut.BodyFindings("application/json", `{"x":"id_1"}`)).To(BeEmpty())
+			}, NodeTimeout(time.Minute))
+
+			It("refuses a mark reached by more paths than a spec may mark", func(ctx SpecContext) {
+				Expect(sut.BodyProblem("application/json", "{ $ref: '#/components/schemas/L0' }", idOrObjectLevels(40, "{ type: string, x-hotline-record: shop.id }"))).
+					To(MatchError(ContainSubstring("marks more than 1000 places with x-hotline-record")))
+			}, NodeTimeout(time.Minute))
+
+			It("names a WebSocket message whose marked field may be any of several consts", func() {
+				sut.forWebSocketMessage("ev", "{ type: object, properties: { type: { x-hotline-match: true, anyOf: [ { const: created }, { const: updated } ] } } }", "")
+				Expect(sut.MessageName(`{"type":"created"}`)).To(Equal("ev"))
+				Expect(sut.MessageName(`{"type":"updated"}`)).To(Equal("ev"))
+			})
+
+			It("names a WebSocket message by a const two schemas both give", func() {
+				sut.forWebSocketMessage("ping", "{ type: object, properties: { type: { x-hotline-match: true, const: ping, allOf: [ { const: ping } ] } } }", "")
+				Expect(sut.MessageName(`{"type":"ping"}`)).To(Equal("ping"))
+				Expect(sut.MessageName(`{"type":"pong"}`)).To(Equal(spec.Unknown))
+			})
+
+			It("reads a multipart body with no schema as having no files", func() {
+				sut.forRoute("requestBody:\n  content:\n    multipart/form-data: {}\nresponses: {}\n", "")
+				Expect(sut.IsFile("file")).To(BeFalse())
+			})
+
+			DescribeTable("a parameter that is one value or a list is split only as its every schema wants",
+				func(where, schema, sent, want string) {
+					sut.forParameter(where, "v", schema, "")
+					Expect(sut.ParameterFindings(where, "v", sent)).To(Equal(want))
+				},
+				Entry("a single query value", "query", "{ oneOf: [ { type: string, enum: [all] }, { type: array, items: { enum: [a, b] } } ] }", "all", ""),
+				Entry("a header too long for text, when an object is the other choice", "header", "{ oneOf: [ { type: string, maxLength: 3 }, { type: object, properties: { a: { type: string } } } ] }", "hello", "header v oneOf"),
+			)
+
+			It("loads a cookie that is text or an object", func() {
+				sut.forParameter("cookie", "c", "{ oneOf: [ { type: string }, { type: object } ] }", "")
+			})
+
+			It("reports a broken body schema once", func() {
+				err := sut.BodyProblem("application/json", "5", "")
+				Expect(strings.Count(err.Error(), "a schema must be an object")).To(Equal(1))
+			})
+
+			Describe("a mark inside a choice counts only when the call matched that choice", func() {
+				It("copies an invoice's number, but never a card's of the same name", func() {
+					sut.forJSONBody("{ oneOf: [ { type: object, required: [kind], properties: { kind: { const: invoice }, number: { type: string, x-hotline-record: shop.invoice_number } } }, { type: object, required: [kind], properties: { kind: { const: card }, number: { type: string } } } ] }", "")
+					Expect(sut.CopiedFromJSON(`{"kind":"invoice","number":"INV-7"}`)).To(Equal([]spec.Field{{Name: "shop.invoice_number", Value: "INV-7"}}))
+					Expect(sut.CopiedFromJSON(`{"kind":"card","number":"4111111111111111"}`)).To(BeEmpty())
+				})
+
+				It("copies a field marked in then only when the if passes, and in else only when it fails", func() {
+					sut.forJSONBody("{ type: object, properties: { kind: { type: string } }, if: { properties: { kind: { const: a } } }, then: { properties: { x: { type: string, x-hotline-record: shop.x } } }, else: { properties: { y: { type: string, x-hotline-record: shop.y } } } }", "")
+					Expect(sut.CopiedFromJSON(`{"kind":"a","x":"1","y":"2"}`)).To(Equal([]spec.Field{{Name: "shop.x", Value: "1"}}))
+					Expect(sut.CopiedFromJSON(`{"kind":"b","x":"1","y":"2"}`)).To(Equal([]spec.Field{{Name: "shop.y", Value: "2"}}))
+				})
+
+				It("copies a field a choice inside a property marks, when that property matched it", func() {
+					sut.forJSONBody("{ type: object, properties: { payment: { anyOf: [ { type: object, required: [last4], properties: { last4: { type: string, x-hotline-record: pay.last4 } } }, { type: object, required: [iban], properties: { iban: { type: string } } } ] } } }", "")
+					Expect(sut.CopiedFromJSON(`{"payment":{"last4":"1234"}}`)).To(Equal([]spec.Field{{Name: "pay.last4", Value: "1234"}}))
+				})
+
+				DescribeTable("copies a field only by a choice the body matched",
+					func(schema, body string, want []spec.Field) {
+						sut.forJSONBody(schema, `components:
+  schemas:
+    Base: { type: object, properties: { number: { type: string, x-hotline-record: shop.number } } }
+    Pay: { type: object, properties: { last4: { type: string, x-hotline-record: pay.last4 } } }
+`)
+						Expect(sut.CopiedFromJSON(body)).To(Equal(want))
+					},
+					Entry("a shared base, through the second branch that names it",
+						"{ oneOf: [ { allOf: [ { $ref: '#/components/schemas/Base' }, { properties: { kind: { const: a } } } ] }, { allOf: [ { $ref: '#/components/schemas/Base' }, { properties: { kind: { const: b } } } ] } ] }",
+						`{"kind":"b","number":"2"}`, []spec.Field{{Name: "shop.number", Value: "2"}}),
+					Entry("a property both branches name the same way, through the second",
+						"{ anyOf: [ { required: [kind], properties: { kind: { const: a }, pay: { $ref: '#/components/schemas/Pay' } } }, { required: [kind], properties: { kind: { const: b }, pay: { $ref: '#/components/schemas/Pay' } } } ] }",
+						`{"kind":"b","pay":{"last4":"9"}}`, []spec.Field{{Name: "pay.last4", Value: "9"}}),
+					Entry("not a dependent schema's field when its property is missing",
+						"{ type: object, dependentSchemas: { card: { properties: { number: { type: string, x-hotline-record: shop.card_number } } } } }",
+						`{"number":"secret"}`, nil),
+					Entry("a dependent schema's field when its property is there",
+						"{ type: object, dependentSchemas: { card: { properties: { number: { type: string, x-hotline-record: shop.card_number } } } } }",
+						`{"card":true,"number":"7"}`, []spec.Field{{Name: "shop.card_number", Value: "7"}}),
+					Entry("a field of a shared schema named twice, once",
+						"{ allOf: [ { $ref: '#/components/schemas/Base' }, { $ref: '#/components/schemas/Base' } ] }",
+						`{"number":"3"}`, []spec.Field{{Name: "shop.number", Value: "3"}}),
+					Entry("two fields of one branch, its choice checked once",
+						"{ anyOf: [ { required: [a], properties: { a: { type: string, x-hotline-record: t.a }, b: { type: string, x-hotline-record: t.b } } }, { required: [c] } ] }",
+						`{"a":"1","b":"2"}`, []spec.Field{{Name: "t.a", Value: "1"}, {Name: "t.b", Value: "2"}}),
+					Entry("nothing when the property a choice sits in is missing",
+						"{ type: object, properties: { pay: { anyOf: [ { $ref: '#/components/schemas/Pay' } ] } } }",
+						`{}`, nil),
+					Entry("nothing when the body is not an object",
+						"{ properties: { pay: { anyOf: [ { $ref: '#/components/schemas/Pay' } ] } } }",
+						`[1]`, nil),
+					Entry("not a oneOf branch's field when another branch passes too",
+						"{ oneOf: [ { properties: { number: { type: string, x-hotline-record: shop.invoice_number } } }, { properties: { number: { type: string } } } ] }",
+						`{"number":"4111"}`, nil),
+				)
+
+				It("shows an uploaded file's name only when the form matched the choice that shows it", func() {
+					sut.forBody("multipart/form-data", "{ oneOf: [ { type: object, required: [kind], properties: { kind: { const: evidence }, file: { type: string, format: binary, x-hotline-redact: false } } }, { type: object, required: [kind], properties: { kind: { const: passport }, file: { type: string, format: binary } } } ] }", "")
+					_, evidence := sut.Upload(spec.FormPart{Name: "kind", Value: []byte("evidence")})
+					_, passport := sut.Upload(spec.FormPart{Name: "kind", Value: []byte("passport")})
+					Expect(evidence).To(Equal("jane-doe.pdf"))
+					Expect(passport).To(Equal("REDACTED"))
+				})
+
+				It("counts no mark inside a choice when a text part was too large to read", func() {
+					sut.forBody("multipart/form-data", "{ anyOf: [ { type: object, properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note }, file: { type: string, format: binary, x-hotline-redact: false } } } ] }", "")
+					copied, fileName := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("hi")})
+					Expect(copied).To(BeEmpty())
+					Expect(fileName).To(Equal("REDACTED"))
+				})
+
+				It("copies nothing a choice marks when text was too large, though a mark outside the choice has the same name", func() {
+					sut.forBody("multipart/form-data", "{ type: object, properties: { other: { type: string, x-hotline-record: shop.note } }, anyOf: [ { properties: { kind: { maxLength: 9 }, note: { type: string, x-hotline-record: shop.note } } } ] }", "")
+					copied, _ := sut.Upload(spec.FormPart{Name: "kind", TooLarge: true}, spec.FormPart{Name: "note", Value: []byte("secret")})
+					Expect(copied).To(BeEmpty())
+				})
+			})
+
+			It("refuses a field two branches copy under different names, naming both", func() {
+				err := sut.BodyProblem("application/json", "{ oneOf: [ { properties: { id: { type: string, x-hotline-record: a.id } } }, { properties: { id: { type: string, x-hotline-record: b.id } } } ] }", "")
+				Expect(err).To(MatchError(ContainSubstring("a.id")))
+				Expect(err).To(MatchError(ContainSubstring("b.id")))
+			})
+		})
+
 		Describe("Checking the response", func() {
 			doc := Route(`responses:
   2XX:
@@ -492,4 +751,153 @@ func Written(findings []spec.Finding) string {
 // JSONBody is a JSON body with its Content-Type header.
 func JSONBody(body string) (http.Header, spec.Body) {
 	return http.Header{"Content-Type": {"application/json"}}, spec.Body{Data: []byte(body)}
+}
+
+// schemaReadingSUT is a spec loaded with the engine under test, for
+// checking how its schemas are read: through $ref, allOf and the choices.
+type schemaReadingSUT struct {
+	newEngine spec.NewEngine
+	spec      *spec.Spec
+}
+
+const formContentType = "multipart/form-data; boundary=b"
+
+func (s *schemaReadingSUT) forSpec(doc string) {
+	var err error
+	s.spec, err = spec.Parse("test.yaml", []byte(doc), s.newEngine)
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
+}
+
+// forRoute loads a spec whose one route, GET /a, is operation, with the
+// components given after it.
+func (s *schemaReadingSUT) forRoute(operation, components string) {
+	s.forSpec(Route(operation) + components)
+}
+
+func (s *schemaReadingSUT) forBody(mediaType, schema, components string) {
+	s.forSpec(bodyRoute(mediaType, schema) + components)
+}
+
+func (s *schemaReadingSUT) forJSONBody(schema, components string) {
+	s.forSpec(bodyRoute("application/json", schema) + components)
+}
+
+// forParameter loads a route with one parameter; a header or cookie is
+// exploded, a query is not.
+func (s *schemaReadingSUT) forParameter(where, name, schema, components string) {
+	explode := map[bool]string{true: "true", false: "false"}[where != "query"]
+	s.forSpec(Route("parameters:\n  - { name: "+name+", in: "+where+", explode: "+explode+", schema: "+schema+" }\nresponses: {}\n") + components)
+}
+
+// forWebSocketMessage loads a WebSocket route whose one message, name, has
+// the payload schema given, beside the shared schemas listed in schemas.
+func (s *schemaReadingSUT) forWebSocketMessage(name, payload, schemas string) {
+	s.forSpec(`openapi: 3.2.0
+paths:
+  /a:
+    get:
+      responses: { "101": { description: Up } }
+      x-async-api:
+        operations:
+          ` + name + `: { action: receive, messages: [ { $ref: '#/components/x-async-api/messages/` + name + `' } ] }
+components:
+  x-async-api:
+    messages:
+      ` + name + `: { payload: { $ref: '#/components/schemas/Message' } }
+  schemas:
+    Message: ` + payload + "\n" + schemas)
+}
+
+// BodyProblem is why a spec whose route takes a body of this schema is
+// refused.
+func (s *schemaReadingSUT) BodyProblem(mediaType, schema, components string) error {
+	_, err := spec.Parse("test.yaml", []byte(bodyRoute(mediaType, schema)+components), s.newEngine)
+	return err
+}
+
+func (s *schemaReadingSUT) send(e spec.Exchange) spec.Checked {
+	e.Method, e.EscapedPath = "GET", "/a"
+	if e.Header == nil {
+		e.Header = http.Header{}
+	}
+	return s.spec.Check(e)
+}
+
+// ParameterFindings are what the check finds in a parameter sent as text.
+func (s *schemaReadingSUT) ParameterFindings(where, name, sent string) string {
+	e := spec.Exchange{Header: http.Header{}}
+	switch where {
+	case "query":
+		e.RawQuery = name + "=" + sent
+	case "header":
+		e.Header.Set(name, sent)
+	case "cookie":
+		e.Header.Set("Cookie", sent)
+	}
+	return Written(s.send(e).Request)
+}
+
+func (s *schemaReadingSUT) ResponseHeaderFindings(name, value string) string {
+	return Written(s.send(spec.Exchange{Status: 200, ResponseHeader: http.Header{name: {value}}}).Response)
+}
+
+func (s *schemaReadingSUT) sendBody(mediaType, body string) spec.Checked {
+	return s.send(spec.Exchange{Header: http.Header{"Content-Type": {mediaType}}, Body: spec.Body{Data: []byte(body)}})
+}
+
+func (s *schemaReadingSUT) BodyFindings(mediaType, body string) string {
+	return Written(s.sendBody(mediaType, body).Request)
+}
+
+// Copied are the marked fields the check copies from a body.
+func (s *schemaReadingSUT) Copied(mediaType, body string) []spec.Field {
+	return s.sendBody(mediaType, body).Copied
+}
+
+func (s *schemaReadingSUT) CopiedFromJSON(body string) []spec.Field {
+	return s.Copied("application/json", body)
+}
+
+// IsFile says whether a multipart part of this name is read as a file.
+func (s *schemaReadingSUT) IsFile(name string) bool {
+	isFile, readAsParts := s.spec.ReadAsFormParts(s.spec.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}), formContentType)
+	Expect(readAsParts).WithOffset(1).To(BeTrue())
+	return isFile(name)
+}
+
+// MessageName is the name the WebSocket route gives a message the vendor
+// sends.
+func (s *schemaReadingSUT) MessageName(message string) string {
+	return s.spec.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}).Messages().Name(true, []byte(message)).Name
+}
+
+// Upload sends a form of these text parts and a file named jane-doe.pdf,
+// and answers with the fields copied and the file name the record shows.
+func (s *schemaReadingSUT) Upload(text ...spec.FormPart) (copied []spec.Field, fileName string) {
+	parts := spec.FormParts{
+		Text:  text,
+		Files: []spec.FormPart{{Name: "file", FileName: "jane-doe.pdf", ContentType: "application/pdf", Size: 3}},
+	}
+	e := spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {formContentType}}, Body: spec.Body{Parts: &parts}}
+	checked := s.spec.Check(e)
+	return checked.Copied, s.spec.RecordFiles(s.spec.Find(e), formContentType, parts.Files, checked.ShownFileNames)[0].FileName
+}
+
+// bodyRoute is a spec's start whose route takes a body of this schema.
+func bodyRoute(mediaType, schema string) string {
+	return Route("requestBody:\n  content:\n    " + mediaType + ":\n      schema: " + schema + "\nresponses: {}\n")
+}
+
+// idOrObjectLevels are shared schemas L0 to L<levels>, each level's fields
+// x and y holding an id or the next level, through anyOf; the last level's
+// field id has the schema last.
+func idOrObjectLevels(levels int, last string) string {
+	var b strings.Builder
+	b.WriteString("components:\n  schemas:\n")
+	for i := range levels {
+		next := fmt.Sprintf("{ anyOf: [ { type: string }, { $ref: '#/components/schemas/L%d' } ] }", i+1)
+		fmt.Fprintf(&b, "    L%d: { type: object, properties: { x: %s, y: %s } }\n", i, next, next)
+	}
+	fmt.Fprintf(&b, "    L%d: { type: object, properties: { id: %s } }\n", levels, last)
+	return b.String()
 }

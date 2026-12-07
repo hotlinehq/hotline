@@ -68,8 +68,8 @@ func (b *builder) itemSchemas(m map[string]any, pointer, where, code string) map
 		ct := content{
 			mediaType: "application/json",
 			schema:    schemaAt{schema: schema, found: true, pointer: at, label: "an item of the " + code + " response " + mediaType},
-			fields:    b.fields(schema, at),
 		}
+		ct.fields = b.fields(b.summarize(&ct, where), at)
 		if found == nil {
 			found = map[string]*ItemSchema{}
 		}

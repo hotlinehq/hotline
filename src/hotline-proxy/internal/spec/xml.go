@@ -3,89 +3,83 @@ package spec
 import (
 	"maps"
 	"slices"
-	"strings"
 
 	"hotline-proxy/internal/splitter"
 )
 
-// How an XML body is read is worked out here, from the schema and its
-// OpenAPI xml notes; the reading itself is in the read package.
+// How an XML body is read is worked out here, from the schema's summary
+// and its OpenAPI xml notes; the reading itself is in the splitter.
 
 // xmlBody builds how a body schema reads XML. The root element is the one
-// the schema's xml name gives, or else the name of the shared schema its
-// $ref points to, as OpenAPI tools write it.
-func (b *builder) xmlBody(schema any, pointer string) *splitter.XMLBody {
-	raw, _ := schema.(map[string]any)
-	x := &splitter.XMLBody{Shape: b.xmlShape(schema, pointer, map[string]*splitter.XMLShape{})}
-	resolved, at := b.object(schema, pointer, b.name)
-	component := ""
-	if name, ok := strings.CutPrefix(at, "/components/schemas/"); ok && !strings.Contains(name, "/") {
-		component = strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
+// the schema's xml name gives, or else the name of the shared schema it
+// names, as OpenAPI tools write it. With no summary, the body is read with
+// no shape.
+func xmlBody(o *SchemaSummary) *splitter.XMLBody {
+	if o == nil {
+		return &splitter.XMLBody{}
 	}
-	x.Root = elementName(raw, resolved, component)
-	return x
+	fallback := ""
+	if len(o.SharedNames) > 0 {
+		fallback = o.SharedNames[0]
+	}
+	return &splitter.XMLBody{Shape: xmlShape(o, map[*SchemaSummary]*splitter.XMLShape{}), Root: elementName(o, fallback)}
 }
 
-// xmlShape builds the shape of the schema at pointer. A schema met again,
-// through a $ref that goes round, shares its shape.
-func (b *builder) xmlShape(v any, pointer string, seen map[string]*splitter.XMLShape) *splitter.XMLShape {
-	raw, _ := v.(map[string]any)
-	m, at := b.object(v, pointer, b.name)
-	if m == nil {
+// xmlShape builds the shape of the place o summarizes. A place met again,
+// through a schema that names itself, shares its shape.
+func xmlShape(o *SchemaSummary, seen map[*SchemaSummary]*splitter.XMLShape) *splitter.XMLShape {
+	if o == nil {
 		return &splitter.XMLShape{}
 	}
-	if s, ok := seen[at]; ok {
+	if s, ok := seen[o]; ok {
 		return s
 	}
 	s := &splitter.XMLShape{}
-	seen[at] = s
-	types := kinds(raw, m)
-	props, hasProps := m["properties"].(map[string]any)
-	items, hasItems := m["items"]
+	seen[o] = s
 	switch {
-	case slices.Contains(types, "array") || hasItems && len(types) == 0:
+	case slices.Contains(o.Types, "array") || o.Items != nil && len(o.Types) == 0:
 		s.Kind = splitter.Array
-		s.Wrapped, _ = notes(raw)["wrapped"].(bool)
-		if !s.Wrapped {
-			s.Wrapped, _ = notes(m)["wrapped"].(bool)
-		}
-		s.Item = b.xmlShape(items, at+"/items", seen)
-		itemRaw, _ := items.(map[string]any)
-		itemResolved, _ := b.object(items, at+"/items", b.name)
-		s.ItemName = elementName(itemRaw, itemResolved, "")
-	case slices.Contains(types, "object") || hasProps && len(types) == 0:
+		s.Wrapped, _ = xmlNote(o, "wrapped").(bool)
+		s.Item = xmlShape(o.Items, seen)
+		s.ItemName = elementName(o.Items, "")
+	case slices.Contains(o.Types, "object") || o.Properties != nil && len(o.Types) == 0:
 		s.Kind = splitter.Object
-		for _, key := range slices.Sorted(maps.Keys(props)) {
-			propPointer := at + "/properties" + token(key)
-			propRaw, _ := props[key].(map[string]any)
-			propResolved, _ := b.object(props[key], propPointer, b.name)
-			attribute, _ := notes(propRaw)["attribute"].(bool)
+		for _, key := range slices.Sorted(maps.Keys(o.Properties)) {
+			p := o.Properties[key]
+			attribute, _ := xmlNote(p, "attribute").(bool)
 			s.Props = append(s.Props, splitter.XMLProp{
 				Key:       key,
-				Name:      elementName(propRaw, propResolved, key),
+				Name:      elementName(p, key),
 				Attribute: attribute,
-				Shape:     b.xmlShape(props[key], propPointer, seen),
+				Shape:     xmlShape(p, seen),
 			})
 		}
-	case len(types) > 0:
+	case len(o.Types) > 0:
 		s.Kind = splitter.Text
 	}
 	return s
 }
 
-// notes are a schema's OpenAPI xml notes.
-func notes(m map[string]any) map[string]any {
-	n, _ := m["xml"].(map[string]any)
-	return n
+// xmlNote is the value of one of the place's OpenAPI xml notes, the
+// nearest schema's first; nil when none gives it.
+func xmlNote(o *SchemaSummary, note string) any {
+	if o == nil {
+		return nil
+	}
+	for _, k := range o.Keywords["xml"] {
+		if notes, ok := k.Value.(map[string]any); ok {
+			if v, ok := notes[note]; ok {
+				return v
+			}
+		}
+	}
+	return nil
 }
 
-// elementName is the name the xml notes give, the property's own first,
-// or else fallback.
-func elementName(raw, resolved map[string]any, fallback string) string {
-	for _, m := range []map[string]any{raw, resolved} {
-		if name, ok := notes(m)["name"].(string); ok && name != "" {
-			return name
-		}
+// elementName is the name the xml notes give, or else fallback.
+func elementName(o *SchemaSummary, fallback string) string {
+	if name, ok := xmlNote(o, "name").(string); ok && name != "" {
+		return name
 	}
 	return fallback
 }

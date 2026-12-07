@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,11 @@ type field struct {
 	path  []string
 	name  string
 	types []string
+	// at is where the mark is written, as SchemaSummary gives it.
+	at string
+	// inChoice says the mark is only inside choices, so it counts only
+	// when the call matched one.
+	inChoice bool
 }
 
 // recordName is what a copied field's name may hold.
@@ -42,40 +48,164 @@ func ownExact() []string {
 	return []string{"messaging.message.conversation_id"}
 }
 
-// fields finds the marked fields of a body schema. Only properties are
-// followed, through objects; a field inside a list has no one value, so
-// it is never copied, but its mark is still checked.
-func (b *builder) fields(v any, pointer string) []field {
+// fields finds the marked fields of a body schema, from its summary, so a
+// mark is found wherever the schema check would look: through $ref, allOf,
+// anyOf, oneOf and the rest (Peter, 2026-12-07, Q1 C). Only properties are
+// followed, through objects; a field inside a list has no one value, so it
+// is never copied, but its mark is still checked. pointer is where the
+// schema summarized is written in the spec.
+func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 	var found []field
-	b.walk(v, pointer, nil, false, map[string]bool{}, &found)
+	for _, at := range b.markedPlaces(o, "x-hotline-record", pointer) {
+		mark, _ := b.oneMark(at.place, "x-hotline-record", pointer)
+		f, ok := b.mark(mark.Value, at.place.Types, b.place(pointer, mark))
+		if !ok || at.inList {
+			continue
+		}
+		// One field for each place the mark is written, so it is copied
+		// when any choice that marks it matched.
+		written, always := markedAt(at.place, "x-hotline-record")
+		for _, place := range written {
+			f.path, f.at, f.inChoice = at.path, place, !always
+			found = append(found, f)
+		}
+	}
 	return found
 }
 
-func (b *builder) walk(v any, pointer string, path []string, inList bool, seen map[string]bool, found *[]field) {
-	m, at := b.object(v, pointer, b.name)
-	if m == nil || seen[at] {
-		return
-	}
-	seen[at] = true
-	defer delete(seen, at)
-	props, _ := m["properties"].(map[string]any)
-	for _, name := range slices.Sorted(maps.Keys(props)) {
-		raw, _ := props[name].(map[string]any)
-		propPointer := at + "/properties" + token(name)
-		resolved, resolvedAt := b.object(raw, propPointer, b.name)
-		inner := append(slices.Clone(path), name)
-		if mark, marked := raw["x-hotline-record"]; marked {
-			f, ok := b.mark(mark, kinds(raw, resolved), propPointer)
-			if ok && !inList {
-				f.path = inner
-				*found = append(*found, f)
-			}
+// markedAt are the places a keyword is written at o, as SchemaSummary gives
+// them: only the first when one of them applies always, as a choice then
+// adds nothing, and always says so.
+func markedAt(o *SchemaSummary, keyword string) (at []string, always bool) {
+	for _, k := range o.Keywords[keyword] {
+		if k.Always {
+			return []string{k.At}, true
 		}
-		b.walk(raw, propPointer, inner, inList, seen, found)
-		if items, ok := resolved["items"]; ok {
-			b.walk(items, resolvedAt+"/items", inner, true, seen, found)
+		at = append(at, k.At)
+	}
+	return at, false
+}
+
+// mostMarkedPlaces is how many places one schema may mark with one
+// keyword. A schema whose fields may each be an id or a whole object
+// reaches a deep place by as many paths as it has branches multiplied, and
+// each path is its own field: without a limit, a spec could make loading
+// run out of memory.
+const mostMarkedPlaces = 1000
+
+// markedPlace is a place below a schema that a keyword marks.
+type markedPlace struct {
+	// path is the property names from the schema to the place.
+	path   []string
+	place  *SchemaSummary
+	inList bool
+}
+
+// markedPlaces lists the places below o that keyword marks, through
+// properties and list items, by their names in order. Each place is
+// walked once and what is below it kept: a place reached by many paths,
+// as a schema whose anyOf names a large shared one is, costs one visit,
+// not one per path, and once for the whole spec. A place met again
+// inside itself, through a schema that names itself, adds nothing.
+// Past mostMarkedPlaces, the spec is refused. pointer is where the schema
+// summarized is written, to name it in the problem.
+func (b *builder) markedPlaces(o *SchemaSummary, keyword, pointer string) []markedPlace {
+	w, ok := b.marked[keyword]
+	if !ok {
+		w = markWalk{keyword: keyword, below: map[walkAt][]markedPlace{}, walking: map[walkAt]bool{}}
+		b.marked[keyword] = w
+	}
+	found := w.walk(o, false)
+	if len(found) > mostMarkedPlaces {
+		b.problemOnce("%s: the schema at %s marks more than %d places with %s, counting each path through anyOf, oneOf and the rest", b.name, pointer, mostMarkedPlaces, keyword)
+		return found[:mostMarkedPlaces]
+	}
+	return found
+}
+
+type markWalk struct {
+	keyword string
+	// below holds what was found under each place, paths from it.
+	below map[walkAt][]markedPlace
+	// walking holds the places being walked now, the ones the place in
+	// hand is inside.
+	walking map[walkAt]bool
+}
+
+// walkAt is one place of the walk, and whether it is inside a list.
+type walkAt struct {
+	o      *SchemaSummary
+	inList bool
+}
+
+func (w markWalk) walk(o *SchemaSummary, inList bool) []markedPlace {
+	at := walkAt{o, inList}
+	if found, done := w.below[at]; o == nil || done || w.walking[at] {
+		return found
+	}
+	w.walking[at] = true
+	defer delete(w.walking, at)
+	var found []markedPlace
+	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
+		p := o.Properties[name]
+		if w.walking[walkAt{p, inList}] {
+			// A place inside itself, through a schema that names itself,
+			// adds nothing: its marks are already found.
+			continue
+		}
+		if _, marked := p.First(w.keyword); marked {
+			found = append(found, markedPlace{path: []string{name}, place: p, inList: inList})
+		}
+		for _, inner := range slices.Concat(w.walk(p, inList), w.walk(p.Items, true)) {
+			inner.path = append([]string{name}, inner.path...)
+			found = append(found, inner)
+		}
+		// One past the limit is kept, so the caller knows it was crossed,
+		// and no place holds more.
+		if len(found) > mostMarkedPlaces {
+			found = found[:mostMarkedPlaces+1]
+			break
 		}
 	}
+	w.below[at] = found
+	return found
+}
+
+// oneMark is the value keyword gives a place. Two schemas there that give
+// it different values are a problem, naming both places, as a field is
+// copied or matched one way only.
+func (b *builder) oneMark(o *SchemaSummary, keyword, pointer string) (Keyword, bool) {
+	first, marked := o.First(keyword)
+	if !marked {
+		return Keyword{}, false
+	}
+	for _, other := range o.Keywords[keyword][1:] {
+		if !reflect.DeepEqual(other.Value, first.Value) {
+			b.problemOnce("%s: %s at %s is %v, but at %s it is %v: a field takes one", b.name, keyword,
+				b.place(pointer, first), first.Value, b.place(pointer, other), other.Value)
+		}
+	}
+	return first, true
+}
+
+// place is where a keyword is written in the spec: inside the shared
+// schemas, or inside the schema written at pointer.
+func (b *builder) place(pointer string, k Keyword) string {
+	if name, shared := strings.CutPrefix(k.At, "#/$defs/"); shared {
+		return "/components/schemas/" + name
+	}
+	return pointer + k.At
+}
+
+// summarize gives ct its schema as the engine is given it, and returns
+// that schema's summary: nil when the spec gives none or its engine could
+// not start.
+func (b *builder) summarize(ct *content, where string) *SchemaSummary {
+	ct.forEngine = b.schema(ct.schema, where)
+	if b.engine == nil || ct.forEngine == nil {
+		return nil
+	}
+	return b.engine.SchemaSummary(ct.forEngine)
 }
 
 // mark reads one x-hotline-record mark on a body field. A problem with it
@@ -90,10 +220,7 @@ func (b *builder) mark(mark any, types []string, pointer string) (field, bool) {
 	if problem == "" {
 		return field{name: name, types: types}, true
 	}
-	if !b.reported[pointer] {
-		b.reported[pointer] = true
-		b.problem("%s: x-hotline-record at %s %s", b.name, pointer, problem)
-	}
+	b.problemOnce("%s: x-hotline-record at %s %s", b.name, pointer, problem)
 	return field{}, false
 }
 
@@ -144,27 +271,6 @@ func recordedAs(mark any) (string, string) {
 		return "", fmt.Sprintf("names %s, which is one of the proxy's own names", name)
 	}
 	return name, ""
-}
-
-// kinds are the types a property allows, null left out: its own, or those
-// of the schema its $ref points to.
-func kinds(raw, resolved map[string]any) []string {
-	t, ok := raw["type"]
-	if !ok {
-		t = resolved["type"]
-	}
-	var list []string
-	switch x := t.(type) {
-	case string:
-		list = []string{x}
-	case []any:
-		for _, item := range x {
-			if s, ok := item.(string); ok {
-				list = append(list, s)
-			}
-		}
-	}
-	return slices.DeleteFunc(list, func(s string) bool { return s == "null" })
 }
 
 // clashes reports a name marked twice on one route: on a header and in the

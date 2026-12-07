@@ -307,6 +307,10 @@ type stepHold struct {
 	once    sync.Once
 	// release closes when the calls may go on.
 	release chan struct{}
+	// appDone, when set, closes once the app's part has ended, and a call
+	// reaches the step only after it: the order that load brings now and
+	// then, made to happen every time.
+	appDone chan struct{}
 }
 
 // holdAt makes calls wait at step until goOn.
@@ -338,6 +342,12 @@ func (n *network) waitAt(step string) {
 	n.mu.Unlock()
 	if h == nil || h.step != step {
 		return
+	}
+	if h.appDone != nil {
+		select {
+		case <-h.appDone:
+		case <-time.After(waitLimit):
+		}
 	}
 	h.once.Do(func() { close(h.reached) })
 	select {
