@@ -68,6 +68,9 @@ type Checked struct {
 	Skipped  string
 	// Copied are the marked fields of both bodies.
 	Copied []Field
+	// ShownFileNames are the marks inside a choice, of a multipart
+	// request's files, whose choice the call matched.
+	ShownFileNames []ShownFileName
 }
 
 // checks are what the spec says about one route: its parameters, who may
@@ -255,9 +258,10 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		}
 		properties = append(properties, property)
 	}
-	findings, copied := c.request.FormBody(contentIndex, properties)
+	findings, copied, shown := c.request.FormBody(contentIndex, properties)
 	checked.Request = append(checked.Request, findings...)
 	checked.Copied = append(checked.Copied, copied...)
+	checked.ShownFileNames = shown
 	checked.Request = append(checked.Request, rules.fileFindings(parts.Files)...)
 	return checked
 }

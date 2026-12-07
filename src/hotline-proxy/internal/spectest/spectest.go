@@ -618,6 +618,89 @@ components:
 				Expect(strings.Count(err.Error(), "a schema must be an object")).To(Equal(1))
 			})
 
+			Describe("a mark inside a choice counts only when the call matched that choice", func() {
+				It("copies an invoice's number, but never a card's of the same name", func() {
+					s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - { type: object, required: [kind], properties: { kind: { const: invoice }, number: { type: string, x-hotline-record: shop.invoice_number } } }
+          - { type: object, required: [kind], properties: { kind: { const: card }, number: { type: string } } }
+responses: {}
+`))
+					copied := func(body string) []spec.Field {
+						header, b := JSONBody(body)
+						return s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: b}).Copied
+					}
+					Expect(copied(`{"kind":"invoice","number":"INV-7"}`)).To(Equal([]spec.Field{{Name: "shop.invoice_number", Value: "INV-7"}}))
+					Expect(copied(`{"kind":"card","number":"4111111111111111"}`)).To(BeEmpty())
+				})
+
+				It("copies a field marked in then only when the if passes, and in else only when it fails", func() {
+					s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties: { kind: { type: string } }
+        if: { properties: { kind: { const: a } } }
+        then: { properties: { x: { type: string, x-hotline-record: shop.x } } }
+        else: { properties: { y: { type: string, x-hotline-record: shop.y } } }
+responses: {}
+`))
+					copied := func(body string) []spec.Field {
+						header, b := JSONBody(body)
+						return s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: b}).Copied
+					}
+					Expect(copied(`{"kind":"a","x":"1","y":"2"}`)).To(Equal([]spec.Field{{Name: "shop.x", Value: "1"}}))
+					Expect(copied(`{"kind":"b","x":"1","y":"2"}`)).To(Equal([]spec.Field{{Name: "shop.y", Value: "2"}}))
+				})
+
+				It("copies a field a choice inside a property marks, when that property matched it", func() {
+					s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        type: object
+        properties:
+          payment:
+            anyOf:
+              - { type: object, required: [last4], properties: { last4: { type: string, x-hotline-record: pay.last4 } } }
+              - { type: object, required: [iban], properties: { iban: { type: string } } }
+responses: {}
+`))
+					header, b := JSONBody(`{"payment":{"last4":"1234"}}`)
+					Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: b}).Copied).To(Equal(
+						[]spec.Field{{Name: "pay.last4", Value: "1234"}}))
+				})
+
+				It("shows an uploaded file's name only when the form matched the choice that shows it", func() {
+					s := parsed(Route(`requestBody:
+  content:
+    multipart/form-data:
+      schema:
+        oneOf:
+          - { type: object, required: [kind], properties: { kind: { const: evidence }, file: { type: string, format: binary, x-hotline-redact: false } } }
+          - { type: object, required: [kind], properties: { kind: { const: passport }, file: { type: string, format: binary } } }
+responses: {}
+`))
+					const contentType = "multipart/form-data; boundary=b"
+					shown := func(kind string) string {
+						parts := spec.FormParts{
+							Text:  []spec.FormPart{{Name: "kind", Value: []byte(kind)}},
+							Files: []spec.FormPart{{Name: "file", FileName: "jane-doe.pdf", ContentType: "application/pdf", Size: 3}},
+						}
+						e := spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {contentType}}, Body: spec.Body{Parts: &parts}}
+						checked := s.Check(e)
+						Expect(checked.Request).To(BeEmpty())
+						return s.RecordFiles(s.Find(e), contentType, parts.Files, checked.ShownFileNames)[0].FileName
+					}
+					Expect(shown("evidence")).To(Equal("jane-doe.pdf"))
+					Expect(shown("passport")).To(Equal("REDACTED"))
+				})
+			})
+
 			It("refuses a field two branches copy under different names, naming both", func() {
 				_, err := spec.Parse("test.yaml", []byte(Route(`requestBody:
   content:

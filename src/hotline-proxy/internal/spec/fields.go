@@ -23,6 +23,8 @@ type field struct {
 	path  []string
 	name  string
 	types []string
+	// at is where the mark is written, as SchemaSummary gives it.
+	at string
 }
 
 // recordName is what a copied field's name may hold.
@@ -54,12 +56,31 @@ func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 	for _, at := range b.markedPlaces(o, "x-hotline-record", pointer) {
 		mark, _ := b.oneMark(at.place, "x-hotline-record", pointer)
 		f, ok := b.mark(mark.Value, at.place.Types, b.place(pointer, mark))
-		if ok && !at.inList {
-			f.path = at.path
+		if !ok || at.inList {
+			continue
+		}
+		// One field for each place the mark is written, so it is copied
+		// when any choice that marks it matched.
+		for _, written := range markedAt(at.place, "x-hotline-record") {
+			f.path, f.at = at.path, written
 			found = append(found, f)
 		}
 	}
 	return found
+}
+
+// markedAt are the places a keyword is written at o, as SchemaSummary gives
+// them: only the first when one of them applies always, as a choice then
+// adds nothing.
+func markedAt(o *SchemaSummary, keyword string) []string {
+	var at []string
+	for _, k := range o.Keywords[keyword] {
+		if k.Always {
+			return []string{k.At}
+		}
+		at = append(at, k.At)
+	}
+	return at
 }
 
 // mostMarkedPlaces is how many places one schema may mark with one

@@ -39,6 +39,9 @@ type content struct {
 	schema *jsonschema.Schema
 	hints  hints
 	notes  branchNotes
+	// markWays and fileWays are the ways to each of Content.Marked and
+	// Content.ShownFileNames, in the same order.
+	markWays, fileWays []ways
 }
 
 // requestCheck checks the request side of one route, a spec.RequestCheck.
@@ -93,6 +96,12 @@ func (e *Engine) contents(list []spec.Content) ([]content, error) {
 		s, err := e.schema(c.Schema, c.Label)
 		problems = append(problems, err)
 		out[i] = content{Content: c, schema: s, hints: e.hints.hints(s), notes: e.notes}
+		for _, m := range c.Marked {
+			out[i].markWays = append(out[i].markWays, waysTo(s, m.Path, m.At))
+		}
+		for _, f := range c.ShownFileNames {
+			out[i].fileWays = append(out[i].fileWays, waysTo(s, []string{f.Property}, f.At))
+		}
 	}
 	return out, errors.Join(problems...)
 }
@@ -250,11 +259,36 @@ func (c content) check(reads spec.Reads, data []byte) ([]spec.Finding, []spec.Fi
 	}
 	// The marked fields are picked from the value santhosh needs whole
 	// anyway, so the body is read once.
+	return findings, c.copied(&choiceCheck{value: instance})
+}
+
+// copied are the marked fields of the value choices checks, each once: a
+// mark inside a choice only when the value matched that choice. A field
+// in one of the choices' stand-ins is not copied.
+func (c content) copied(choices *choiceCheck) []spec.Field {
 	var fields []spec.Field
-	for _, m := range c.Marked {
-		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(instance, m.Path)), m.Types); ok {
+	done := map[string]bool{}
+	for i, m := range c.Marked {
+		id := strings.Join(append(slices.Clone(m.Path), m.Name), "\x00")
+		if done[id] || slices.Contains(choices.standIns, m.Path[0]) || !choices.any(c.markWays[i]) {
+			continue
+		}
+		if value, ok := spec.RecordValue(readNumber(spec.ValueAt(choices.value, m.Path)), m.Types); ok {
+			done[id] = true
 			fields = append(fields, spec.Field{Name: m.Name, Value: value})
 		}
 	}
-	return findings, fields
+	return fields
+}
+
+// shownFileNames are the file names a choice shows whose choice the value
+// matched.
+func (c content) shownFileNames(choices *choiceCheck) []spec.ShownFileName {
+	var shown []spec.ShownFileName
+	for i, f := range c.ShownFileNames {
+		if choices.any(c.fileWays[i]) {
+			shown = append(shown, f)
+		}
+	}
+	return shown
 }

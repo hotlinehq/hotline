@@ -133,8 +133,9 @@ type RequestCheck interface {
 	// findings place a property as $.model, and a field inside one as
 	// $.session.type. A property not checked, a file or a text part too
 	// large to keep, is still there, so the rules about which names came
-	// see it, but nothing about its value is reported.
-	FormBody(contentIndex ContentIndex, properties []FormProperty) ([]Finding, []Field)
+	// see it, but nothing about its value is reported. It also gives the
+	// ShownFileNames whose choice the body matched.
+	FormBody(contentIndex ContentIndex, properties []FormProperty) ([]Finding, []Field, []ShownFileName)
 }
 
 // ResponseCheck checks one response the spec lists, the way RequestCheck
@@ -216,6 +217,9 @@ type Content struct {
 	XML *splitter.XMLBody
 	// Marked are the fields the spec marks x-hotline-record.
 	Marked []Marked
+	// ShownFileNames are the file properties marked x-hotline-redact
+	// false inside a choice. FormBody says which of them the call matched.
+	ShownFileNames []ShownFileName
 	// Label names the content in a problem, such as "the request body
 	// application/json".
 	Label string
@@ -232,4 +236,15 @@ type Marked struct {
 	Name string
 	// Types are string, number, integer or boolean; null is left out.
 	Types []string
+	// At is where the mark is written, as SchemaSummary gives it. A mark
+	// inside a choice (oneOf, anyOf, then, else) is copied only when the
+	// value matched that choice (Peter, 2026-12-07, Q3).
+	At string
+}
+
+// ShownFileName is a file property whose file name the spec shows inside a
+// choice, and where that mark is written, as SchemaSummary gives it.
+type ShownFileName struct {
+	Property string
+	At       string
 }

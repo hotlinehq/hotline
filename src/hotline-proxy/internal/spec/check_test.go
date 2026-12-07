@@ -42,8 +42,8 @@ func (acceptRequest) Params(string, string, http.Header) []spec.Finding { return
 func (acceptRequest) Body(spec.ContentIndex, spec.Reads, []byte) ([]spec.Finding, []spec.Field) {
 	return nil, nil
 }
-func (acceptRequest) FormBody(spec.ContentIndex, []spec.FormProperty) ([]spec.Finding, []spec.Field) {
-	return nil, nil
+func (acceptRequest) FormBody(spec.ContentIndex, []spec.FormProperty) ([]spec.Finding, []spec.Field, []spec.ShownFileName) {
+	return nil, nil, nil
 }
 func (acceptResponse) Headers(http.Header) []spec.Finding { return nil }
 func (acceptResponse) Body(spec.ContentIndex, spec.Reads, []byte) ([]spec.Finding, []spec.Field) {
@@ -93,8 +93,9 @@ func (c toldRequest) Body(contentIndex spec.ContentIndex, reads spec.Reads, body
 	return c.t.body(int(contentIndex), reads, body)
 }
 
-func (c toldRequest) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field) {
-	return c.t.body(int(contentIndex), spec.ReadsFormParts, []byte(fmt.Sprint("properties ", len(properties))))
+func (c toldRequest) FormBody(contentIndex spec.ContentIndex, properties []spec.FormProperty) ([]spec.Finding, []spec.Field, []spec.ShownFileName) {
+	findings, fields := c.t.body(int(contentIndex), spec.ReadsFormParts, []byte(fmt.Sprint("properties ", len(properties))))
+	return findings, fields, nil
 }
 
 type toldResponse struct{ t *told }

@@ -4,7 +4,7 @@ Hotline reads our copy of each vendor's OpenAPI spec. Where plain OpenAPI can't 
 
 This page lists every mark, what it is for, and an example. Marks live only in our copy of a spec or in an overlay (a small file that changes a spec when it is loaded), never in the config. A mark the proxy can't use stops it at start, and `hotline-proxy validate` reports it.
 
-**Where a mark on a schema is found.** A mark inside a body or message schema counts wherever the schema check looks: through `$ref`, `allOf`, `anyOf`, `oneOf`, `then` and `else`. Two schemas at one field that give it different values stop the proxy at start, naming both places (Peter, 2026-12-07).
+**Where a mark on a schema is found.** A mark inside a body or message schema counts wherever the schema check looks: through `$ref`, `allOf`, `anyOf`, `oneOf`, `then` and `else`. A mark inside a choice (`oneOf`, `anyOf`, `then`, `else`) counts only when the call matched that choice: an invoice's marked `number` is never copied from a card's `number`, and a file name a choice shows stays hidden when the form matched another. Two schemas at one field that give it different values stop the proxy at start, naming both places (Peter, 2026-12-07).
 
 **Adding a mark.** Only when a real example needs it (Peter, 2026-11-01). Add it to this page in the same pull request.
 
