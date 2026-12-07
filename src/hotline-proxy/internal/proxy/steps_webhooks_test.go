@@ -12,8 +12,8 @@ import (
 // The vendor specs as the repository holds them, made by tools/stripe-openapi
 // and written by hand.
 const (
-	stripeSpec = "../../specs/stripe/api/2026-09-30.endive.openapi.yaml"
-	slackSpec  = "../../specs/slack/incoming-webhooks/2026-11-23.openapi.yaml"
+	stripeSpec = "../../../../specs/stripe/api/2026-09-30.endive.openapi.yaml"
+	slackSpec  = "../../../../specs/slack/incoming-webhooks/2026-11-23.openapi.yaml"
 )
 
 // The made-up parts of the app's Slack webhook address: each is part of

@@ -78,7 +78,7 @@ const (
 )
 
 // anthropicSpec is the Anthropic spec, as the repository holds it.
-const anthropicSpec = "../../specs/anthropic/messages/2023-06-01.openapi.yaml"
+const anthropicSpec = "../../../../specs/anthropic/messages/2023-06-01.openapi.yaml"
 
 // The made-up order feed, streamed as JSON Lines or JSON sequences.
 const (

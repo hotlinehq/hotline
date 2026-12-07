@@ -72,7 +72,7 @@ The exception is passing in what the proxy needs from the world anyway: the cloc
 
 ### Feature files
 
-Behaviour is written as Gherkin feature files (plain-language test cases in Given, When, Then form) in `src/hotline-proxy/features/`, one file per behaviour, e.g. `redaction.feature`. They are run by [godog](https://github.com/cucumber/godog), the official Cucumber tool for Go (MIT license), from `src/hotline-proxy/features_test.go` (Peter, 2026-10-28).
+Behaviour is written as Gherkin feature files (plain-language test cases in Given, When, Then form) in `src/hotline-proxy/internal/proxy/features/`, one file per behaviour, e.g. `redaction.feature`. They are run by [godog](https://github.com/cucumber/godog), the official Cucumber tool for Go (MIT license), from `src/hotline-proxy/internal/proxy/features_test.go` (Peter, 2026-10-28).
 
 - **Given** sets up the starting state (config, specs, fake vendors), **When** is what an app or vendor does, **Then** is what can be seen from outside. Use `And` to add more lines of the same kind.
 - Use `Scenario Outline` with an `Examples` table when the same behaviour has several inputs.

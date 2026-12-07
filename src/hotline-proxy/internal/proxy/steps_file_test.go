@@ -22,7 +22,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 )
 
 // fileExporter is one file exporter of the config: its folder, and more

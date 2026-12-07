@@ -22,8 +22,8 @@ import (
 	"syscall"
 	"time"
 
-	proxy "hotline-proxy"
 	"hotline-proxy/internal/overlay"
+	proxy "hotline-proxy/internal/proxy"
 	"hotline-proxy/internal/verify"
 )
 

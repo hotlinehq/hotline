@@ -1,6 +1,6 @@
 # Writing every call to a local file
 
-A file exporter writes each call the proxy sees to a file on the local disk, one line per call. It is for local use: trying Hotline on a laptop without a collector, or reading exactly what an app sent and got back. All of it was agreed with Peter on 2026-11-11; the behaviour is written down in `src/hotline-proxy/features/file-export.feature`.
+A file exporter writes each call the proxy sees to a file on the local disk, one line per call. It is for local use: trying Hotline on a laptop without a collector, or reading exactly what an app sent and got back. All of it was agreed with Peter on 2026-11-11; the behaviour is written down in `src/hotline-proxy/internal/proxy/features/file-export.feature`.
 
 ## Config
 

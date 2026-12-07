@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 	"net/http"
 	"slices"
 	"strings"

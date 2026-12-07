@@ -2,7 +2,7 @@
 
 The proxy is built in small slices, tests first. This page says what slice 1 covers, what waits for later, and which parts of the spec need an answer before building starts. The source of truth is `proxy-spec.md` and `proxy-example/`.
 
-Slice 1 is built. The test cases are Gherkin feature files (plain-language cases in Given, When, Then form) in `src/hotline-proxy/features/`, run by godog, and the code in `src/hotline-proxy/` makes them pass. Peter answered the 14 open questions on 2026-10-28; the answers are listed at the end of this page.
+Slice 1 is built. The test cases are Gherkin feature files (plain-language cases in Given, When, Then form) in `src/hotline-proxy/internal/proxy/features/`, run by godog, and the code in `src/hotline-proxy/` makes them pass. Peter answered the 14 open questions on 2026-10-28; the answers are listed at the end of this page.
 
 ## What slice 1 covers
 

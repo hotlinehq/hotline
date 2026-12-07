@@ -17,7 +17,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 )
 
 // fakeTerminal is what standard output is in a scenario: a terminal so

@@ -95,4 +95,4 @@ The old `listen` section and `issuers` are not read any more; each gives a warni
 | `listen.capture: { path, issuer, http }` | a listener `unix://path` with `capture: { cert: name, ports }` |
 | `issuers:` | `certs:` |
 
-Scenarios: `src/hotline-proxy/features/listeners.feature`. Decisions: [docs/decisions/listeners.md](decisions/listeners.md).
+Scenarios: `src/hotline-proxy/internal/proxy/features/listeners.feature`. Decisions: [docs/decisions/listeners.md](decisions/listeners.md).

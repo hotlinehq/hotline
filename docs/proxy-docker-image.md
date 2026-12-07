@@ -1,6 +1,6 @@
 # The proxy's Docker image
 
-Agreed with Peter on 2026-11-01. Files: `src/hotline-proxy/Dockerfile`, `.github/workflows/binary-build.yml`, `binary-package.yml`, `binary-pr.yml`, `binary-release.yml`, `image-cleanup.yml`, `.github/dependabot.yml` and the sidecar example in `deploy/kubernetes/sidecar/`. Test: the version scenario in `src/hotline-proxy/features/program.feature`, and the smoke test in the image workflow.
+Agreed with Peter on 2026-11-01. Files: `src/hotline-proxy/Dockerfile`, `.github/workflows/binary-build.yml`, `binary-package.yml`, `binary-pr.yml`, `binary-release.yml`, `image-cleanup.yml`, `.github/dependabot.yml` and the sidecar example in `deploy/kubernetes/sidecar/`. Test: the version scenario in `src/hotline-proxy/internal/proxy/features/program.feature`, and the smoke test in the image workflow.
 
 ## What it is
 

@@ -7,7 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 	"io"
 	"net"
 	"net/netip"

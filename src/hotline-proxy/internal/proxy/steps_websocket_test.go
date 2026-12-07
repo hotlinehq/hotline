@@ -53,7 +53,7 @@ func websocketSteps(sc *godog.ScenarioContext, sut *webSocketSUT) {
 	})
 	sc.Step(`^an app opens a WebSocket to the shop through the (\w+) ingress$`, sut.openWebSocket)
 	sc.Step(`^the integration shop-assistant uses Gemini Live with the spec in specs/google$`, func() error {
-		spec, err := os.ReadFile(filepath.Join("..", "..", "specs", "google", "gemini-live", "v1beta.openapi.yaml"))
+		spec, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "specs", "google", "gemini-live", "v1beta.openapi.yaml"))
 		if err != nil {
 			return err
 		}

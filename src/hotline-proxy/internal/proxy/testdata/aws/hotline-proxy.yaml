@@ -23,84 +23,84 @@ telemetry:                         # the proxy's own numbers, to the same collec
 apis:
   aws-sqs-invoices:                # the invoices queue: the order-paid topic puts jobs on it, the worker takes them
     hosts: [sqs.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sqs/2012-11-05.openapi.yaml
+    spec: ../../../../../../specs/aws/sqs/2012-11-05.openapi.yaml
     overlays: [./invoices.overlay.yaml]
     vendorTimeout: 25s             # above SQS's 20 second long polling
 
   aws-sqs-mail:                    # the mail queue, fed by the shop bus
     hosts: [sqs.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sqs/2012-11-05.openapi.yaml
+    spec: ../../../../../../specs/aws/sqs/2012-11-05.openapi.yaml
     overlays: [./mail-queue.overlay.yaml]
     vendorTimeout: 25s
 
   aws-s3-invoices:                 # the invoices bucket
     hosts: [shop-invoices-192325781350.s3.eu-west-1.amazonaws.com]   # the bucket is in the host name
-    spec: ../../../../specs/aws/s3/2006-03-01.openapi.yaml
+    spec: ../../../../../../specs/aws/s3/2006-03-01.openapi.yaml
     overlays: [./invoices-bucket.overlay.yaml]
 
   aws-dynamodb-orders:             # the orders table
     hosts: [dynamodb.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/dynamodb/2012-08-10.openapi.yaml
+    spec: ../../../../../../specs/aws/dynamodb/2012-08-10.openapi.yaml
     overlays: [./orders-table.overlay.yaml]
 
   aws-dynamodb-invoices:           # the invoices table
     hosts: [dynamodb.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/dynamodb/2012-08-10.openapi.yaml
+    spec: ../../../../../../specs/aws/dynamodb/2012-08-10.openapi.yaml
     overlays: [./invoices-table.overlay.yaml]
 
   aws-kinesis-shop-events:         # the shop-events stream
     hosts: [kinesis.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/kinesis/2013-12-02.openapi.yaml
+    spec: ../../../../../../specs/aws/kinesis/2013-12-02.openapi.yaml
     overlays: [./shop-events-stream.overlay.yaml]
 
   aws-eventbridge-shop:            # the shop event bus
     hosts: [events.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/eventbridge/2015-10-07.openapi.yaml
+    spec: ../../../../../../specs/aws/eventbridge/2015-10-07.openapi.yaml
     overlays: [./shop-bus.overlay.yaml]
 
   aws-ssm-shop:                    # the shop's settings
     hosts: [ssm.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/ssm/2014-11-06.openapi.yaml
+    spec: ../../../../../../specs/aws/ssm/2014-11-06.openapi.yaml
     overlays: [./shop-settings.overlay.yaml]
 
   aws-secrets-payment:             # the payment key
     hosts: [secretsmanager.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/secrets-manager/2017-10-17.openapi.yaml
+    spec: ../../../../../../specs/aws/secrets-manager/2017-10-17.openapi.yaml
     overlays: [./payment-secret.overlay.yaml]
 
   aws-kms-invoice-signing:         # the invoice signing key
     hosts: [kms.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/kms/2014-11-01.openapi.yaml
+    spec: ../../../../../../specs/aws/kms/2014-11-01.openapi.yaml
     overlays: [./invoice-signing-key.overlay.yaml]
 
   aws-logs-shop:                   # the shop's log group
     hosts: [logs.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/cloudwatch-logs/2014-03-28.openapi.yaml
+    spec: ../../../../../../specs/aws/cloudwatch-logs/2014-03-28.openapi.yaml
     overlays: [./shop-logs.overlay.yaml]
 
   aws-sfn-credit-note:             # the credit note workflow
     hosts: [states.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sfn/2016-11-23.openapi.yaml
+    spec: ../../../../../../specs/aws/sfn/2016-11-23.openapi.yaml
     overlays: [./credit-note-workflow.overlay.yaml]
 
   aws-sns-order-paid:              # the order-paid topic: checkout publishes, the invoices queue is subscribed
     hosts: [sns.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sns/2010-03-31.openapi.yaml
+    spec: ../../../../../../specs/aws/sns/2010-03-31.openapi.yaml
     overlays: [./order-paid-topic.overlay.yaml]
 
   aws-sts-invoice-worker:          # the role the invoices worker takes on when it starts
     hosts: [sts.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sts/2011-06-15.openapi.yaml
+    spec: ../../../../../../specs/aws/sts/2011-06-15.openapi.yaml
     overlays: [./invoice-worker-role.overlay.yaml]
 
   aws-lambda-payment-qr:           # the function that writes the payment text for the invoice
     hosts: [lambda.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/lambda/2015-03-31.openapi.yaml
+    spec: ../../../../../../specs/aws/lambda/2015-03-31.openapi.yaml
     overlays: [./payment-qr-function.overlay.yaml]
 
   aws-ses-invoice-email:           # the invoice email, sent by the mailer
     hosts: [email.eu-west-1.amazonaws.com]
-    spec: ../../../../specs/aws/sesv2/2019-09-27.openapi.yaml
+    spec: ../../../../../../specs/aws/sesv2/2019-09-27.openapi.yaml
     overlays: [./invoice-email.overlay.yaml]
 
 # Each app is one integration: its ID is the user name the app puts in the

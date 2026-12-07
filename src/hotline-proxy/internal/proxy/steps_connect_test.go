@@ -29,7 +29,7 @@ import (
 
 	"github.com/cucumber/godog"
 
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 )
 
 func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {

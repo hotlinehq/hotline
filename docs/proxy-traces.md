@@ -1,6 +1,6 @@
 # Each call's timings as a trace
 
-Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/features/timing.feature`, and the trace part of `ledger.feature`.
+Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/internal/proxy/features/timing.feature`, and the trace part of `ledger.feature`.
 
 A trace is a set of spans; a span is one step with a start time and an end time. The timings of a call used to be a few number attributes on its record (`hotline.timing.*_us`). They are a trace now: every call gets one, sent over OTLP to every exporter next to its record, so Grafana Cloud stores it in Tempo and draws the call as a timeline (Peter, 2026-10-31).
 

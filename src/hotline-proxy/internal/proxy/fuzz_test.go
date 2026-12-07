@@ -252,8 +252,8 @@ func FuzzRequestBody(f *testing.F) {
 func FuzzShippedSpecBody(f *testing.F) {
 	// The shipped specs, by the api name each gets.
 	shippedSpecs := []struct{ api, file string }{
-		{"aws-sqs", "../../deploy/kubernetes/sidecar/aws-sqs.openapi.yaml"},
-		{"aws-dynamodb", "../../specs/aws/dynamodb/2012-08-10.openapi.yaml"},
+		{"aws-sqs", "../../../../deploy/kubernetes/sidecar/aws-sqs.openapi.yaml"},
+		{"aws-dynamodb", "../../../../specs/aws/dynamodb/2012-08-10.openapi.yaml"},
 	}
 	// The actions an input picks from, each with its host and X-Amz-Target.
 	shippedActions := []struct{ host, target string }{

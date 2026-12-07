@@ -22,7 +22,7 @@ Every app also writes its log lines to CloudWatch Logs, in a log stream named af
 [run-shop.sh](run-shop.sh) runs it all against the AWS resources that already exist, through Hotline: checkout pays a new order each run (such as A-20261101221714, from the date and time; any `A-` number is a sample order with A-1001's lines, and `ORDER` picks one), invoices makes the invoice (trying a few times, as the topic passes the job on a moment later), the mailer mails it (with SES when `MAIL_FROM` is set, to AWS's test inbox `success@simulator.amazonses.com`, which accepts the email and delivers nothing), refunds starts a credit note, and then two mistakes on purpose (a broken invoice job, and an order written to a table that is not checkout's own). It prints a summary, and stops at the first step that fails. It never creates or removes anything.
 
 ```
-go run ../../src/hotline-proxy/cmd run --config ../../src/hotline-proxy/testdata/aws/hotline-proxy.yaml   # Hotline, in its own terminal
+go run ../../src/hotline-proxy/cmd run --config ../../src/hotline-proxy/internal/proxy/testdata/aws/hotline-proxy.yaml   # Hotline, in its own terminal
 export AWS_PROFILE=<your profile> AWS_REGION=eu-west-1
 MAIL_FROM=<an address verified in SES> HOTLINE_PROXY=http://localhost:8080 ./run-shop.sh
 ```
@@ -140,7 +140,7 @@ The files these commands read are in [aws](aws/): the queue's policy letting the
 
 ## The Hotline config
 
-[hotline-proxy.yaml](../../src/hotline-proxy/testdata/aws/hotline-proxy.yaml) is the config the proxy's tests use, and a good start. Each AWS resource is an api, with the stable spec for its AWS service from [specs/aws](../../specs/aws/) and an overlay naming that resource and the shape of what is sent to it, such as [orders-table.overlay.yaml](../../src/hotline-proxy/testdata/aws/orders-table.overlay.yaml). Each app is an integration listing only the apis it uses. No key is needed: the proxy makes its own and signs batches of records ([proxy-ledger.md](../../docs/proxy-ledger.md)). The overlays name the resources above, so change them for another account or region.
+[hotline-proxy.yaml](../../src/hotline-proxy/internal/proxy/testdata/aws/hotline-proxy.yaml) is the config the proxy's tests use, and a good start. Each AWS resource is an api, with the stable spec for its AWS service from [specs/aws](../../specs/aws/) and an overlay naming that resource and the shape of what is sent to it, such as [orders-table.overlay.yaml](../../src/hotline-proxy/internal/proxy/testdata/aws/orders-table.overlay.yaml). Each app is an integration listing only the apis it uses. No key is needed: the proxy makes its own and signs batches of records ([proxy-ledger.md](../../docs/proxy-ledger.md)). The overlays name the resources above, so change them for another account or region.
 
 ## How the clients reach Hotline
 

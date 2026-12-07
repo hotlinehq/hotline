@@ -1,6 +1,6 @@
 # Printing every call to the console
 
-A console exporter prints each call to the proxy's standard output as two short lines, like `mitmdump` (mitmproxy's command line tool): the request, then the response under it. An invalid call gets a third line with what the checks found. It is for watching calls go by on a laptop, without a collector. All of it was agreed with Peter on 2026-11-11; the behaviour is written down in `src/hotline-proxy/features/console-export.feature`.
+A console exporter prints each call to the proxy's standard output as two short lines, like `mitmdump` (mitmproxy's command line tool): the request, then the response under it. An invalid call gets a third line with what the checks found. It is for watching calls go by on a laptop, without a collector. All of it was agreed with Peter on 2026-11-11; the behaviour is written down in `src/hotline-proxy/internal/proxy/features/console-export.feature`.
 
 ## Config
 

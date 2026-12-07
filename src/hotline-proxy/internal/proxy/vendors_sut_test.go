@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"time"
 
-	proxy "hotline-proxy"
 	"hotline-proxy/internal/config"
+	proxy "hotline-proxy/internal/proxy"
 )
 
 // vendorsSUT is the world outside the proxy: the fake vendors, the fake

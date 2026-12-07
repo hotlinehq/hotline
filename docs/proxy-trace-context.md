@@ -1,6 +1,6 @@
 # Trace context on records
 
-Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/features/trace-context.feature`.
+Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/internal/proxy/features/trace-context.feature`.
 
 A trace is all the steps of one request, across services, tied together by one trace id. A span is one of those steps, with its own span id. When an app's call carries a trace id, the proxy puts it on the call's record, so Grafana can show the record next to the app's own logs and traces.
 

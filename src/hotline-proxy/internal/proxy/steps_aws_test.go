@@ -120,7 +120,7 @@ func awsSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 // sqsAPI adds an api for SQS with the stable spec from the specs folder,
 // and the integration id that uses it.
 func (sut *awsSUT) sqsAPI(id, name, extra string) error {
-	spec, err := os.ReadFile(filepath.Join("..", "..", "specs", "aws", "sqs", "2012-11-05.openapi.yaml"))
+	spec, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "specs", "aws", "sqs", "2012-11-05.openapi.yaml"))
 	sut.proxy.writeFile("specs/aws-sqs.openapi.yaml", string(spec))
 	line := sut.apis.api(name, "    hosts: ["+sqsHost+"]\n    spec: ./specs/aws-sqs.openapi.yaml\n"+extra)
 	sut.apis.addIntegration(integration(id, line))

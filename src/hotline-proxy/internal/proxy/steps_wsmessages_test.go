@@ -53,7 +53,7 @@ type scriptedVendor struct {
 }
 
 // krakenSpec is the shared Kraken spec, as the repository holds it.
-const krakenSpec = "../../specs/kraken/spot-websocket/v2.openapi.yaml"
+const krakenSpec = "../../../../specs/kraken/spot-websocket/v2.openapi.yaml"
 
 func websocketMessageSteps(sc *godog.ScenarioContext, sut *webSocketSUT) {
 	sc.Step(`^the Kraken spec$`, func() error {

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 )
 
 // fakeClock runs with the real time, but its waits end only when the test

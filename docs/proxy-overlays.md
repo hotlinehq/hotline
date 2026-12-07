@@ -1,6 +1,6 @@
 # Overlays on an api's spec: requirements draft
 
-*Agreed with Peter, 2026-10-30, and built. Scenarios: `src/hotline-proxy/features/overlays.feature` and `overlay-command.feature`. It comes before the SQS example ([proxy-sqs-example.md](proxy-sqs-example.md), pull request #33), which needs it. His answers are at the end.*
+*Agreed with Peter, 2026-10-30, and built. Scenarios: `src/hotline-proxy/internal/proxy/features/overlays.feature` and `overlay-command.feature`. It comes before the SQS example ([proxy-sqs-example.md](proxy-sqs-example.md), pull request #33), which needs it. His answers are at the end.*
 
 ## Why
 
@@ -82,7 +82,7 @@ Section 2 (config file): the `apis` example gains `overlays`, and a new rule say
 
 ## Scenarios
 
-The behaviour is written down and tested in `src/hotline-proxy/features/overlays.feature` (overlays in the config) and `src/hotline-proxy/features/overlay-command.feature` (the `overlay` command, and warnings in `validate`, run against the built program).
+The behaviour is written down and tested in `src/hotline-proxy/internal/proxy/features/overlays.feature` (overlays in the config) and `src/hotline-proxy/internal/proxy/features/overlay-command.feature` (the `overlay` command, and warnings in `validate`, run against the built program).
 
 ## Answers (Peter, 2026-10-30)
 

@@ -18,7 +18,7 @@ import (
 
 // openAIAudioSpec is the OpenAI audio spec as the repository holds it,
 // written by hand.
-const openAIAudioSpec = "../../specs/openai/audio/2026-11-24.openapi.yaml"
+const openAIAudioSpec = "../../../../specs/openai/audio/2026-11-24.openapi.yaml"
 
 // openAILogin is the app's made-up OpenAI key, which the spec's security
 // section asks for.

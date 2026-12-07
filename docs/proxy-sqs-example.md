@@ -1,6 +1,6 @@
 # A Go app sending to AWS SQS through Hotline, with a checked message
 
-*Agreed with Peter and built, 2026-10-30. Scenarios: `src/hotline-proxy/features/aws-sqs.feature` (fast, with a fake SQS) and `end-to-end-aws.feature` (the example app and the real program). It builds on [proxy-aws.md](proxy-aws.md), [proxy-spec-checks.md](proxy-spec-checks.md) and [proxy-overlays.md](proxy-overlays.md). Peter's answers are at the end.*
+*Agreed with Peter and built, 2026-10-30. Scenarios: `src/hotline-proxy/internal/proxy/features/aws-sqs.feature` (fast, with a fake SQS) and `end-to-end-aws.feature` (the example app and the real program). It builds on [proxy-aws.md](proxy-aws.md), [proxy-spec-checks.md](proxy-spec-checks.md) and [proxy-overlays.md](proxy-overlays.md). Peter's answers are at the end.*
 
 ## What Peter asked for
 
@@ -147,8 +147,8 @@ It sets up the SQS client exactly as the AWS setup guide says. Its own tests use
 
 ## Tests
 
-- `aws-sqs.feature` drives the proxy with a fake SQS: each action is its own route; a call with no or an unknown `X-Amz-Target` has no route; SQS's content type is read as JSON only where the spec marks it `x-hotline-body: json`, and another mark refuses the spec; AWS's error response is checked and its headers kept; a spec whose routes name a header it doesn't declare is refused; the recorded signed call reaches the vendor with every signed part unchanged, over the forward proxy and the Host header ingress, on HTTP/1.1 and plain HTTP/2; and, with the invoices overlay ([testdata/aws/invoices.overlay.yaml](../src/hotline-proxy/testdata/aws/invoices.overlay.yaml)), each mistake in the job is reported at its place inside `MessageBody`, in the `ReceiveMessage` response too, a message to another queue is reported, results never hold a value, and the plain spec doesn't check the message.
-- `end-to-end-aws.feature` builds the example app and runs it against the real `hotline-proxy` program, started with the test's config ([testdata/aws/hotline-proxy.yaml](../src/hotline-proxy/testdata/aws/hotline-proxy.yaml), only its addresses changed), and a fake SQS over TLS: a job goes there and back with records for `SendMessage`, `ReceiveMessage` and `DeleteMessage` and no results; a broken job is still delivered, and reported.
+- `aws-sqs.feature` drives the proxy with a fake SQS: each action is its own route; a call with no or an unknown `X-Amz-Target` has no route; SQS's content type is read as JSON only where the spec marks it `x-hotline-body: json`, and another mark refuses the spec; AWS's error response is checked and its headers kept; a spec whose routes name a header it doesn't declare is refused; the recorded signed call reaches the vendor with every signed part unchanged, over the forward proxy and the Host header ingress, on HTTP/1.1 and plain HTTP/2; and, with the invoices overlay ([testdata/aws/invoices.overlay.yaml](../src/hotline-proxy/internal/proxy/testdata/aws/invoices.overlay.yaml)), each mistake in the job is reported at its place inside `MessageBody`, in the `ReceiveMessage` response too, a message to another queue is reported, results never hold a value, and the plain spec doesn't check the message.
+- `end-to-end-aws.feature` builds the example app and runs it against the real `hotline-proxy` program, started with the test's config ([testdata/aws/hotline-proxy.yaml](../src/hotline-proxy/internal/proxy/testdata/aws/hotline-proxy.yaml), only its addresses changed), and a fake SQS over TLS: a job goes there and back with records for `SendMessage`, `ReceiveMessage` and `DeleteMessage` and no results; a broken job is still delivered, and reported.
 
 ## Found while building
 

@@ -310,5 +310,5 @@ func shopConfig(changes ...[2]string) (string, error) {
 	}
 	config = strings.ReplaceAll(config, "[./", "["+dir+"/")
 	config = strings.ReplaceAll(config, "file: ./", "file: "+dir+"/")
-	return strings.ReplaceAll(config, "../../../../specs/", filepath.Join(dir, "..", "..", "..", "..", "specs")+"/"), nil
+	return strings.ReplaceAll(config, "../../../../../../specs/", filepath.Join(dir, "..", "..", "..", "..", "..", "..", "specs")+"/"), nil
 }

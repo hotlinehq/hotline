@@ -1,6 +1,6 @@
 # The hotline-proxy program
 
-The proxy from slice 1 runs as one program, `hotline-proxy`, in `src/hotline-proxy/cmd/`. It stays thin: it reads its command line, connects the real network, clock and log to the `proxy` package, starts the proxy and stops it. All decisions below are Peter's, 2026-10-28. The behaviour is written down in `src/hotline-proxy/features/program.feature`.
+The proxy from slice 1 runs as one program, `hotline-proxy`, in `src/hotline-proxy/cmd/`. It stays thin: it reads its command line, connects the real network, clock and log to the `proxy` package, starts the proxy and stops it. All decisions below are Peter's, 2026-10-28. The behaviour is written down in `src/hotline-proxy/internal/proxy/features/program.feature`.
 
 ## What it does
 

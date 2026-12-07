@@ -1,6 +1,6 @@
 # Config reload without a restart
 
-Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/features/reload.feature`, the renewal scenarios in `tls-from-apps.feature` and `connect.feature`, and `end-to-end-reload.feature` (the program, with SIGHUP and the timed check).
+Agreed with Peter on 2026-10-31. Tests: `src/hotline-proxy/internal/proxy/features/reload.feature`, the renewal scenarios in `tls-from-apps.feature` and `connect.feature`, and `end-to-end-reload.feature` (the program, with SIGHUP and the timed check).
 
 ## What it does
 

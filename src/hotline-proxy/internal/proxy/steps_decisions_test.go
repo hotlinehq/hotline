@@ -20,9 +20,16 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// repoRoot is the repository's root, seen from this module, where the
-// tests run.
-const repoRoot = "../.."
+// repoRoot is the repository's root, and moduleRoot the proxy's module,
+// seen from this package's folder, where the tests run.
+const (
+	repoRoot   = "../../../.."
+	moduleRoot = "../.."
+)
+
+// inModule is a path from the module's folder, seen from where the tests
+// run.
+func inModule(path string) string { return filepath.Join(moduleRoot, path) }
 
 // errNotFollowed is a Confirmation line that does not hold.
 var errNotFollowed = errors.New("the decision is not followed")
@@ -164,7 +171,7 @@ func everyDecisionHasAScenario() error {
 // from the module, read without its comments.
 func proxyCode() (map[string]string, error) {
 	code := map[string]string{}
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(moduleRoot, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -173,21 +180,26 @@ func proxyCode() (map[string]string, error) {
 		case d.IsDir(), !strings.HasSuffix(path, ".go"), strings.HasSuffix(path, "_test.go"):
 			return nil
 		}
-		text, err := withoutComments(path)
-		code[filepath.ToSlash(path)] = text
+		rel, err := filepath.Rel(moduleRoot, path)
+		if err != nil {
+			return err
+		}
+		text, err := withoutComments(rel)
+		code[filepath.ToSlash(rel)] = text
 		return err
 	})
-	if _, found := code["proxy.go"]; err == nil && !found {
+	if _, found := code["internal/proxy/proxy.go"]; err == nil && !found {
 		// Run from another folder, every "no proxy code" check would pass.
-		return nil, fmt.Errorf("%w: found no proxy.go: the checks must run in the proxy's module folder", errNotFollowed)
+		return nil, fmt.Errorf("%w: found no internal/proxy/proxy.go: the checks must run in the proxy package's folder", errNotFollowed)
 	}
 	return code, err
 }
 
-// withoutComments is a Go file printed again with its comments left out.
+// withoutComments is a Go file, by its path from the module, printed again
+// with its comments left out.
 func withoutComments(path string) (string, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(fset, inModule(path), nil, parser.SkipObjectResolution)
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +257,7 @@ func noProxyCodeImports(path string) error {
 	}
 	var importers []string
 	for file := range code {
-		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		f, err := parser.ParseFile(token.NewFileSet(), inModule(file), nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
@@ -481,7 +493,7 @@ func everyLinkExists(path string) error {
 }
 
 func proxyFileDoesNotImport(path, pkg string) error {
-	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+	f, err := parser.ParseFile(token.NewFileSet(), inModule(path), nil, parser.ImportsOnly)
 	if err != nil {
 		return err
 	}
@@ -519,7 +531,7 @@ func linterIsOn(name string) error {
 // called in one of its tests.
 func everyFuzzPackageCapturesLogs() error {
 	fuzz, capture := map[string]bool{}, map[string]bool{}
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(moduleRoot, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -528,8 +540,12 @@ func everyFuzzPackageCapturesLogs() error {
 		case d.IsDir(), !strings.HasSuffix(path, "_test.go"):
 			return nil
 		}
-		src, err := withoutComments(path)
-		dir := filepath.ToSlash(filepath.Dir(path))
+		rel, err := filepath.Rel(moduleRoot, path)
+		if err != nil {
+			return err
+		}
+		src, err := withoutComments(rel)
+		dir := filepath.ToSlash(filepath.Dir(rel))
 		fuzz[dir] = fuzz[dir] || strings.Contains(src, "\nfunc Fuzz")
 		capture[dir] = capture[dir] || strings.Contains(src, "fuzzlog.Capture()")
 		return err
@@ -559,7 +575,7 @@ func repoFileExists(path string) error {
 }
 
 func packageDeclaresNoType(dir, name string) error {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	paths, err := filepath.Glob(filepath.Join(moduleRoot, dir, "*.go"))
 	if err != nil {
 		return err
 	}

@@ -61,7 +61,7 @@ Requirements: `spec-gaps/second-sweep-requirements.md` in the project files. Roa
 
 ## Edge proxy: minimal webhooks (Peter, 2026-11-23, roadmap M5; built)
 
-Requirements: `webhooks-minimal/requirements.md` in the project files. Scenarios: `src/hotline-proxy/features/webhooks.feature`.
+Requirements: `webhooks-minimal/requirements.md` in the project files. Scenarios: `src/hotline-proxy/internal/proxy/features/webhooks.feature`.
 
 35. Stripe's whole spec is brought in, not only its webhook endpoint calls (Q1 = B): `specs/stripe/api/2026-09-30.endive.openapi.yaml`, made from Stripe's own OpenAPI 3.0 spec by `tools/stripe-openapi`, never by hand, with a test that fails when the file differs from what the tool makes. The tool rewrites only what 3.0 and 3.2 say differently, "may be null", and stops on a shape it does not know rather than guess. Revisit if its rewrite rules grow past that.
 36. The spec is taken as Stripe wrote it (Q3): Stripe's own `x-` fields are dropped, so every list of allowed values is checked as given, including the 587 places Stripe marks `x-stripeBypassValidation`, which Stripe does not document. Revisit if good calls are reported at those places.
@@ -72,7 +72,7 @@ Requirements: `webhooks-minimal/requirements.md` in the project files. Scenarios
 
 ## Edge proxy: multipart request bodies (Peter, 2026-11-24, roadmap M4; built)
 
-Requirements and the claims check: `multipart-bodies/requirements.md` in the project files. Scenarios: `src/hotline-proxy/features/multipart-bodies.feature`.
+Requirements and the claims check: `multipart-bodies/requirements.md` in the project files. Scenarios: `src/hotline-proxy/internal/proxy/features/multipart-bodies.feature`.
 
 41. A `multipart/form-data` request body whose spec content is `multipart/form-data` is read part by part as it passes, like WebSocket messages and stream items, so an upload of any size is checked (Q1). Only the text parts are held; the bytes go on to the vendor untouched and the ledger's body hash covers them all. A body that breaks the framing (no boundary, a part with no name, cut off before its closing boundary) is a finding `multipart` at `$`. Revisit if real uploads turn out to stay under 2 MiB.
 42. A part is a file part when its property, or a list's items, has `format: binary` or a `contentMediaType`; the spec decides, not whether the app gave a file name. A file part is counted, never read, whatever its size.

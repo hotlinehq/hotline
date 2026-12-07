@@ -5,7 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	proxy "hotline-proxy"
+	proxy "hotline-proxy/internal/proxy"
 	"log/slog"
 	"net"
 	"net/url"

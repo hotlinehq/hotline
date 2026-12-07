@@ -1,6 +1,6 @@
 # AWS's query form: routes picked by a body field
 
-*Agreed with Peter, 2026-11-01; built the same day. Scenarios: `src/hotline-proxy/features/body-field-routes.feature`, and the shop's use in `aws-shop.feature`. The spec mark is described in [spec-marks.md](spec-marks.md#x-hotline-action-field). Part of step 3 of [the shop example](proxy-shop-example.md).*
+*Agreed with Peter, 2026-11-01; built the same day. Scenarios: `src/hotline-proxy/internal/proxy/features/body-field-routes.feature`, and the shop's use in `aws-shop.feature`. The spec mark is described in [spec-marks.md](spec-marks.md#x-hotline-action-field). Part of step 3 of [the shop example](proxy-shop-example.md).*
 
 ## What we checked
 
