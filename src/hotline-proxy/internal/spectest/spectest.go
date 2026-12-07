@@ -726,6 +726,8 @@ responses: {}
 
 		readOnce(newEngine)
 		writtenTheSameWay(newEngine)
+		marksUsedOrRefused(newEngine)
+		smallOnes(newEngine)
 	})
 }
 
@@ -797,7 +799,14 @@ func (s *schemaReadingSUT) forParameter(where, name, schema, components string) 
 // forWebSocketMessage loads a WebSocket route whose one message, name, has
 // the payload schema given, beside the shared schemas listed in schemas.
 func (s *schemaReadingSUT) forWebSocketMessage(name, payload, schemas string) {
-	s.forSpec(`openapi: 3.2.0
+	s.forSpec(webSocketRoute(name, payload, schemas))
+}
+
+// webSocketRoute is a spec whose WebSocket route, GET /a, has one message,
+// name, of the payload schema given, beside the shared schemas listed in
+// schemas.
+func webSocketRoute(name, payload, schemas string) string {
+	return `openapi: 3.2.0
 paths:
   /a:
     get:
@@ -810,7 +819,7 @@ components:
     messages:
       ` + name + `: { payload: { $ref: '#/components/schemas/Message' } }
   schemas:
-    Message: ` + payload + "\n" + schemas)
+    Message: ` + payload + "\n" + schemas
 }
 
 // BodyProblem is why a spec whose route takes a body of this schema is
@@ -818,6 +827,24 @@ components:
 func (s *schemaReadingSUT) BodyProblem(mediaType, schema, components string) error {
 	_, err := spec.Parse("test.yaml", []byte(bodyRoute(mediaType, schema)+components), s.newEngine)
 	return err
+}
+
+// Problem is why a spec is refused.
+func (s *schemaReadingSUT) Problem(doc string) error {
+	_, err := spec.Parse("test.yaml", []byte(doc), s.newEngine)
+	return err
+}
+
+// WebSocketProblem is why a spec whose WebSocket route has one message,
+// name, of the payload schema given, is refused.
+func (s *schemaReadingSUT) WebSocketProblem(name, payload, schemas string) error {
+	return s.Problem(webSocketRoute(name, payload, schemas))
+}
+
+// RedactedQuery is a query string as the record holds it.
+func (s *schemaReadingSUT) RedactedQuery(rawQuery string) string {
+	found := s.spec.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"})
+	return s.spec.Redact(found, spec.Call{Origin: "https://x", EscapedPath: "/a", RawQuery: rawQuery}).URLFull
 }
 
 func (s *schemaReadingSUT) send(e spec.Exchange) spec.Checked {

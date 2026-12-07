@@ -36,10 +36,10 @@ Only the newest versions need support (Peter, 2026-11-21), so OpenAPI 3.0, Swagg
 | Gap | Matters | Source |
 |---|---|---|
 | Fixed on 2026-11-23 (second sweep): every style OpenAPI lists is read, `matrix` and `label` path values (`;id=5`, `.5`) and `spaceDelimited` and `pipeDelimited` query lists included. A style OpenAPI does not allow where the parameter lives refuses the spec. | Low: rare in vendor APIs | [code] `compile.go` param |
-| An exploded query object that is not `deepObject` (`?lat=1&lng=2` as one object) is not built into an object before its check. Since 2026-11-23, objects written in one value are: `a,1,b,2`, and `a=1,b=2` in an exploded path or header. | Low | [code] santhosh `checks.go` read |
+| Fixed on 2026-12-07 (schema rules, decision 68): an exploded query object that is not `deepObject` (`?lat=1&lng=2`) is read as one object, and a free-form one takes every query name no other parameter reads. | None | [code] splitter `written.go` spread |
 | Fixed on 2026-11-23 (second sweep): a parameter or response header described with `content` instead of `schema` is read by its one media type (JSON, form or text) and checked. Both, or `content` without exactly one media type, refuse the spec. | Low | [code] `compile.go` schemaOrContent |
 | `allowReserved` and `allowEmptyValue` are ignored. | Low | [code] |
-| Unknown request headers and unknown cookies are not reported; only unknown query names are. | Low: by design, apps send many headers | [code] `unknownQuery` |
+| Fixed on 2026-12-07 (decision 62): unknown request headers and cookies are reported as `not_in_spec`, except a fixed list of standard headers. Unknown response headers are still not. | Low | [code] `unknownHeaders` |
 | `Accept`, `Content-Type` and `Authorization` header parameters are skipped, as OpenAPI says. | None | [code] |
 
 ## 4. OpenAPI: request and response bodies

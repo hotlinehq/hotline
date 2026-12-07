@@ -174,6 +174,11 @@ var _ = Describe("Converting an AWS JSON service from Smithy to OpenAPI", func()
 		Expect(doc["security"]).To(Equal([]any{map[string]any{"aws_sigv4": []any{}}}))
 	})
 
+	It("lists the headers AWS SDKs add to sign and retry a call, on every path", func() {
+		Expect(at(doc, "components", "parameters", "XAmzDate")).To(Equal(map[string]any{"name": "X-Amz-Date", "in": "header", "description": "Added by AWS SDKs.", "schema": map[string]any{"type": "string"}}))
+		Expect(at(doc, "paths", "/#X-Amz-Target=Queues.Send", "parameters")).To(ContainElement(map[string]any{"$ref": "#/components/parameters/AmzSdkInvocationId"}))
+	})
+
 	It("turns structures into objects with their required members", func() {
 		send := at(doc, "components", "schemas", "SendRequest")
 		Expect(at(send, "type")).To(Equal("object"))

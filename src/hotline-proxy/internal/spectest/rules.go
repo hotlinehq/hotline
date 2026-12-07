@@ -1,6 +1,8 @@
 package spectest
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -168,3 +170,101 @@ func writtenTheSameWay(newEngine spec.NewEngine) {
 	})
 }
 
+// marksUsedOrRefused holds the cases of rules 4 and 5 of the schema rules
+// (Peter, 2026-12-07): a mark inside a choice counts only when the call
+// matched that choice and is judged by that choice's own schema; a match
+// mark sits outside choices; and a mark Hotline cannot use refuses the
+// spec, always.
+func marksUsedOrRefused(newEngine spec.NewEngine) {
+	Describe("Using every mark, or refusing the spec", func() {
+		var sut schemaReadingSUT
+		BeforeEach(func() { sut = schemaReadingSUT{newEngine: newEngine} })
+
+		It("judges a record mark in a choice by that choice's own schema", func() {
+			sut.forJSONBody(`
+        oneOf:
+          - { type: object, required: [kind], properties: { kind: { const: a }, n: { type: string, x-hotline-record: shop.n } } }
+          - { type: object, required: [kind], properties: { kind: { const: b }, n: { type: object } } }`, "")
+			Expect(sut.CopiedFromJSON(`{"kind":"a","n":"hello"}`)).To(ConsistOf(spec.Field{Name: "shop.n", Value: "hello"}))
+			Expect(sut.CopiedFromJSON(`{"kind":"b","n":{}}`)).To(BeEmpty())
+		})
+
+		DescribeTable("refuses a spec with a mark it cannot use, and names the mark",
+			func(mediaType, schema, mark string) {
+				Expect(sut.BodyProblem(mediaType, schema, "")).To(MatchError(ContainSubstring(mark)))
+			},
+			Entry("a record mark inside a list", "application/json", "{ type: array, items: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } } }", "x-hotline-record"),
+			Entry("a record mark on the body itself", "application/json", "{ type: string, x-hotline-record: shop.body }", "x-hotline-record"),
+			Entry("a mark under additionalProperties", "application/json", "{ type: object, additionalProperties: { type: string, x-hotline-record: shop.x } }", "x-hotline-record"),
+			Entry("a mark under patternProperties", "application/json", "{ type: object, patternProperties: { '^a': { type: string, x-hotline-record: shop.x } } }", "x-hotline-record"),
+			Entry("a mark under prefixItems", "application/json", "{ type: array, prefixItems: [ { type: string, x-hotline-record: shop.x } ] }", "x-hotline-record"),
+			Entry("a mark under not", "application/json", "{ type: object, properties: { a: { not: { type: string, x-hotline-record: shop.x } } } }", "x-hotline-record"),
+			Entry("a mark under if", "application/json", "{ type: object, properties: { a: { if: { type: string, x-hotline-record: shop.x } } } }", "x-hotline-record"),
+			Entry("a mark in JSON inside a string", "application/json", "{ type: object, properties: { job: { type: string, contentMediaType: application/json, contentSchema: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } } } } }", "x-hotline-record"),
+			Entry("a redact mark on a JSON field", "application/json", "{ type: object, properties: { name: { type: string, x-hotline-redact: false } } }", "x-hotline-redact"),
+			Entry("a match mark in a body that is not a WebSocket message", "application/json", "{ type: object, properties: { type: { const: a, x-hotline-match: true } } }", "x-hotline-match"),
+			Entry("a mark Hotline does not know", "application/json", "{ type: object, properties: { id: { type: string, x-hotline-recrod: shop.id } } }", "x-hotline-recrod"),
+		)
+
+		DescribeTable("finds a discriminator's branch wrapped in allOf, as one named by $ref",
+			func(mapping, body, want string) {
+				sut.forJSONBody("{ oneOf: [ { allOf: [ { $ref: '#/components/schemas/Cat' } ] }, { allOf: [ { $ref: '#/components/schemas/Dog' } ] } ], discriminator: { propertyName: kind"+mapping+" } }", `components:
+  schemas:
+    Cat: { type: object, required: [kind, meow], properties: { kind: { type: string }, meow: { type: string } } }
+    Dog: { type: object, required: [kind, bark], properties: { kind: { type: string }, bark: { type: string } } }
+`)
+				Expect(sut.BodyFindings("application/json", body)).To(Equal(want))
+			},
+			Entry("with a mapping", ", mapping: { cat: Cat, dog: Dog }", `{"kind":"cat","meow":5}`, "body $.meow type string"),
+			Entry("by the branch's own name", "", `{"kind":"Dog"}`, "body $.bark required"),
+		)
+
+		It("refuses a record mark inside a parameter's schema, as it goes on the parameter", func() {
+			Expect(sut.Problem(Route("parameters:\n  - { name: X-Id, in: header, schema: { type: string, x-hotline-record: shop.id } }\nresponses: {}\n"))).
+				To(MatchError(ContainSubstring("x-hotline-record")))
+		})
+
+		It("refuses a mark in a shared schema a body uses, where the readers do not look", func() {
+			Expect(sut.BodyProblem("application/json", "{ $ref: '#/components/schemas/Order' }", "components:\n  schemas:\n    Order: { type: object, additionalProperties: { type: string, x-hotline-record: shop.x } }\n")).
+				To(MatchError(ContainSubstring("/components/schemas/Order/additionalProperties")))
+		})
+
+		DescribeTable("refuses a WebSocket match mark inside a choice",
+			func(payload string) {
+				Expect(sut.WebSocketProblem("start", payload, "")).To(MatchError(ContainSubstring("x-hotline-match")))
+			},
+			Entry("in a oneOf", "{ oneOf: [ { properties: { start: { x-hotline-match: true } } }, { properties: { stop: { x-hotline-match: true } } } ] }"),
+			Entry("in a then", "{ if: { required: [a] }, then: { properties: { type: { const: x, x-hotline-match: true } } } }"),
+		)
+
+		It("refuses a mark reached by more ways through choices than it can check", func() {
+			branches := strings.Repeat("{ allOf: [ { $ref: '#/components/schemas/Base' } ] }, ", 17)
+			Expect(sut.BodyProblem("application/json", "{ anyOf: [ "+branches+"] }", "components:\n  schemas:\n    Base: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } }\n")).
+				To(MatchError(ContainSubstring("more than 16 ways")))
+		})
+
+		It("keeps a deepObject query value its mark shows", func() {
+			sut.forRoute("parameters:\n  - { name: filter, in: query, style: deepObject, x-hotline-redact: false, schema: { type: object } }\nresponses: {}\n", "")
+			Expect(sut.RedactedQuery("filter[status]=paid")).To(Equal("https://x/a?filter[status]=paid"))
+		})
+
+		It("keeps a query object's value its mark shows, when written as its properties", func() {
+			sut.forRoute("parameters:\n  - { name: coords, in: query, x-hotline-redact: false, schema: { type: object, properties: { lat: { type: number } } } }\nresponses: {}\n", "")
+			Expect(sut.RedactedQuery("lat=1")).To(Equal("https://x/a?lat=1"))
+		})
+	})
+}
+
+// smallOnes holds the cases of the small findings of the schema rules
+// review (Peter, 2026-12-07).
+func smallOnes(newEngine spec.NewEngine) {
+	Describe("Reading a content type the spec writes with parameters", func() {
+		var sut schemaReadingSUT
+		BeforeEach(func() { sut = schemaReadingSUT{newEngine: newEngine} })
+
+		It("matches a call by the type alone", func() {
+			sut.forBody("'application/json; charset=utf-8'", "{ type: object, required: [id] }", "")
+			Expect(sut.BodyFindings("application/json", "{}")).To(Equal("body $.id required"))
+		})
+	})
+}

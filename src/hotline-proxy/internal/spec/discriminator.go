@@ -53,15 +53,15 @@ func (b *builder) branchNote(d map[string]any, keyword string, choice []any, whe
 		b.problem("%s: its discriminator has no propertyName", where)
 		return nil, false
 	}
-	// The branches by the shared schema they name, as "#/$defs/<name>",
-	// which is how the engine's copy writes them.
+	// The branches by the shared schemas they always are, as
+	// "#/$defs/<name>", which is how the engine's copy writes them: named
+	// by $ref, or wrapped in allOf, as the summary looks (Peter,
+	// 2026-12-07, rule 2).
 	branches := map[string]int{}
 	for i, branch := range choice {
-		if m, ok := branch.(map[string]any); ok {
-			if ref, ok := m["$ref"].(string); ok {
-				if name, shared := strings.CutPrefix(ref, defsPrefix); shared {
-					branches[name] = i
-				}
+		for _, name := range alwaysShared(branch) {
+			if _, taken := branches[name]; !taken {
+				branches[name] = i
 			}
 		}
 	}
@@ -93,6 +93,26 @@ func (b *builder) branchNote(d map[string]any, keyword string, choice []any, whe
 		ok = ok && found
 	}
 	return note, ok
+}
+
+// alwaysShared are the shared schemas a schema always is: the one its $ref
+// names, and those its allOf entries always are, nearest first.
+func alwaysShared(v any) []string {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	var names []string
+	if ref, ok := m["$ref"].(string); ok {
+		if name, shared := strings.CutPrefix(ref, defsPrefix); shared {
+			names = append(names, name)
+		}
+	}
+	all, _ := m["allOf"].([]any)
+	for _, entry := range all {
+		names = append(names, alwaysShared(entry)...)
+	}
+	return names
 }
 
 // branchIndex finds the position of the branch a mapping value names: a

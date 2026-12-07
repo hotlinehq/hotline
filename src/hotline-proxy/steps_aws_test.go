@@ -51,6 +51,8 @@ func awsSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 		}
 		spec := "openapi: 3.2.0\ninfo: { title: SQS, version: '1' }\nx-hotline-action-header: X-Amz-Target\n" +
 			"paths:\n  /#X-Amz-Target=AmazonSQS.SendMessage:\n    post:\n" +
+			// The header the SDK signs with, which AWS specs list.
+			"      parameters: [ { name: X-Amz-Date, in: header } ]\n" +
 			"      requestBody:\n        content:\n          " + mediaType + ":\n            " + mark + "\n" +
 			"            schema: { type: object, properties: { DelaySeconds: { type: integer } } }\n" +
 			"      responses:\n        '200': { description: done }\n"

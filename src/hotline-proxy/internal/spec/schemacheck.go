@@ -178,6 +178,11 @@ type Keyword struct {
 	// the place: the place's own, or one its $ref or allOf names, never a
 	// branch of anyOf, oneOf, then or else.
 	Always bool
+	// Types are the types the place has where the schema that writes it
+	// applies, null left out: those it names itself or through its $ref
+	// and allOf, and those every value at the place has. A keyword in a
+	// choice is judged by that choice alone (Peter, 2026-12-07, rule 4).
+	Types []string
 }
 
 // First is the first value of keyword here, and whether there is one.

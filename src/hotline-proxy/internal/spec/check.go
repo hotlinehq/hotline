@@ -101,11 +101,11 @@ type checks struct {
 	// parameters read: an object cookie read one cookie per property reads
 	// its properties. A header or cookie outside them is reported as unknown.
 	knownHeaders, knownCookies map[string]bool
-	// knownQuery are the query names an object query parameter written
-	// one name per property reads; anyQuery says a free-form one reads
-	// every name.
-	knownQuery map[string]bool
-	anyQuery   bool
+	// queryObjects are the query names an object query parameter written
+	// one name per property reads, each with the parameter's name; and
+	// freeFormQuery the name of a free-form one, which reads every name.
+	queryObjects  map[string]string
+	freeFormQuery string
 }
 
 type param struct {
@@ -357,7 +357,7 @@ func (c *checks) unknownQuery(appQuery string) []Finding {
 	query, _ := url.ParseQuery(appQuery)
 	var findings []Finding
 	for _, key := range slices.Sorted(maps.Keys(query)) {
-		if !queryParam(c.params, key) && !c.knownQuery[key] && !c.anyQuery {
+		if c.queryOwner(key) == "" {
 			findings = append(findings, Finding{Part: "query", Place: key, Rule: "not_in_spec"})
 		}
 	}
@@ -437,6 +437,22 @@ func queryParam(params []param, key string) bool {
 		}
 	}
 	return false
+}
+
+// queryOwner is the name of the query parameter that reads the query name
+// key: the one of that name, a deepObject one it is written inside, an
+// object one written one name per property, or a free-form one. Empty
+// when none does.
+func (c *checks) queryOwner(key string) string {
+	for _, p := range c.params {
+		if p.in == "query" && (p.name == key || p.deepObject && strings.HasPrefix(key, p.name+"[")) {
+			return p.name
+		}
+	}
+	if owner, ok := c.queryObjects[key]; ok {
+		return owner
+	}
+	return c.freeFormQuery
 }
 
 // loggedIn reports the credentials of the first way to log in when no way
@@ -521,7 +537,9 @@ func (b *bodySpec) find(mediaType string) (*content, ContentIndex) {
 	major, _, _ := strings.Cut(mediaType, "/")
 	for _, want := range []string{mediaType, major + "/*", "*/*"} {
 		for i, c := range b.content {
-			if strings.EqualFold(c.mediaType, want) {
+			// The spec may write the type with parameters, such as
+			// application/json; charset=utf-8: they never tell types apart.
+			if listed, _, _ := strings.Cut(c.mediaType, ";"); strings.EqualFold(strings.TrimSpace(listed), want) {
 				return &b.content[i], ContentIndex(i)
 			}
 		}

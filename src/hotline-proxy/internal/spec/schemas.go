@@ -122,35 +122,36 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 }
 
 // knownNames are the names a route's parameters read besides their own:
-// header names in lower case, cookie names, and query names. An object
+// header names in lower case, cookie names, and query names with the
+// parameter that reads each. An object
 // cookie or query parameter written one name per property reads the names
 // of its properties, from its schema's summary, any choice's included:
 // they are names the spec lists. A free-form query object, one that names
 // no properties, reads every query name.
 func (b *builder) knownNames(c *checks, params []Param) {
-	c.knownHeaders, c.knownCookies, c.knownQuery = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	c.knownHeaders, c.knownCookies, c.queryObjects = map[string]bool{}, map[string]bool{}, map[string]string{}
 	for _, p := range params {
-		var known map[string]bool
 		switch p.In {
 		case partHeader:
 			c.knownHeaders[strings.ToLower(p.Name)] = true
 			continue
 		case "cookie":
 			c.knownCookies[p.Name] = true
-			known = c.knownCookies
-		case "query":
-			known = c.knownQuery
-		default:
-			continue
 		}
 		summary := b.engine.SchemaSummary(p.Schema)
 		if !p.Spread || summary.Reading() != AsObject {
 			continue
 		}
 		for name := range summary.Properties {
-			known[name] = true
+			if p.In == "cookie" {
+				c.knownCookies[name] = true
+			} else {
+				c.queryObjects[name] = p.Name
+			}
 		}
-		c.anyQuery = c.anyQuery || p.In == "query" && summary.Properties == nil
+		if p.In == "query" && summary.Properties == nil {
+			c.freeFormQuery = p.Name
+		}
 	}
 }
 

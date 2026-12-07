@@ -96,12 +96,20 @@ func (e *Engine) contents(list []spec.Content) ([]content, error) {
 		s, err := e.schema(c.Schema, c.Label)
 		problems = append(problems, err)
 		out[i] = content{Content: c, schema: s, hints: e.hints.hints(s), notes: e.notes}
-		finder := &wayFinder{root: s, places: map[string][]toMark{}}
+		finder := &wayFinder{root: s, places: map[string][]toMark{}, cut: map[string][]*jsonschema.Schema{}}
 		for _, m := range c.Marked {
-			out[i].markWays = append(out[i].markWays, finder.waysTo(m.Path, m.At))
+			ways, err := finder.waysTo(m.Path, m.At)
+			out[i].markWays = append(out[i].markWays, ways)
+			if err != nil {
+				problems = append(problems, fmt.Errorf("%s: the x-hotline-record mark %s at %s %w", c.Label, m.Name, m.At, err))
+			}
 		}
 		for _, f := range c.ShownFileNames {
-			out[i].fileWays = append(out[i].fileWays, finder.waysTo([]string{f.Property}, f.At))
+			ways, err := finder.waysTo([]string{f.Property}, f.At)
+			out[i].fileWays = append(out[i].fileWays, ways)
+			if err != nil {
+				problems = append(problems, fmt.Errorf("%s: the x-hotline-redact mark at %s %w", c.Label, f.At, err))
+			}
 		}
 	}
 	return out, errors.Join(problems...)

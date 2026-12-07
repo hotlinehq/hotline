@@ -108,7 +108,8 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 	out := &spec.SchemaSummary{}
 	o.made[key] = out
 	applies := map[*jsonschema.Schema]bool{}
-	for _, s := range alwaysReached(always) {
+	placeAlways := alwaysReached(always)
+	for _, s := range placeAlways {
 		applies[s] = true
 	}
 	type parts struct{ always, sometimes []*jsonschema.Schema }
@@ -129,7 +130,7 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 				}
 			}
 		}
-		o.keep(out, s.Location, applies[s])
+		o.keep(out, s.Location, applies[s], typesOf(slices.Concat(alwaysReached([]*jsonschema.Schema{s}), placeAlways)))
 		for _, reading := range o.readings(s) {
 			if said := (spec.Said{Reading: reading, Always: applies[s]}); !slices.Contains(out.Said, said) {
 				out.Said = append(out.Said, said)
@@ -189,9 +190,26 @@ func (o *summarizer) readings(s *jsonschema.Schema) []spec.Reading {
 	return readings
 }
 
+// typesOf are the types the schemas name, null left out, each once.
+func typesOf(schemas []*jsonschema.Schema) []string {
+	var types []string
+	for _, s := range schemas {
+		if s.Types == nil {
+			continue
+		}
+		for _, t := range s.Types.ToStrings() {
+			if t != "null" && !slices.Contains(types, t) {
+				types = append(types, t)
+			}
+		}
+	}
+	return types
+}
+
 // keep adds the keywords the schema at location writes; always says the
-// schema applies to every value at the place.
-func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool) {
+// schema applies to every value at the place, and types are the types the
+// place has where it applies.
+func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool, types []string) {
 	for _, keyword := range spec.SummaryKeywords() {
 		v, ok := o.keywords[location][keyword]
 		if !ok {
@@ -200,7 +218,7 @@ func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool)
 		if out.Keywords == nil {
 			out.Keywords = map[string][]spec.Keyword{}
 		}
-		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location), Always: always})
+		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location), Always: always, Types: types})
 	}
 }
 

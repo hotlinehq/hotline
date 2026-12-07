@@ -14,7 +14,8 @@ Feature: Marked body fields and headers are copied into the record
 
   A mark is the spec author's promise that the field holds no secret and
   no personal data. Only plain values are copied: text, numbers, and true
-  or false, and never from inside a list, where a field has many values. The copied fields are signed with the rest of the record.
+  or false. A field only ever inside a list, where it has many values,
+  can't be marked: the proxy refuses the mark when it starts. The copied fields are signed with the rest of the record.
 
   Background:
     Given the overlay marks.overlay.yaml:
@@ -32,8 +33,6 @@ Feature: Marked body fields and headers are copied into the record
               type: object
               properties:
                 country: { type: string, x-hotline-record: shop.customer.country }
-        - target: $.components.schemas.Line.properties.sku
-          update: { x-hotline-record: shop.line.sku }
         - target: $.paths['/payments'].post.requestBody.content['application/x-www-form-urlencoded'].schema.properties.currency
           update: { x-hotline-record: shop.payment.currency }
       """
@@ -86,11 +85,6 @@ Feature: Marked body fields and headers are copied into the record
     Scenario: A field of a form body
       When the app sends POST /payments and the form body amount=100&currency=EUR
       Then the record holds hotline.recorded.shop.payment.currency = EUR
-
-    Scenario: A field inside a list is not copied, since it has no one value
-      Given the vendor answers 201
-      When the app sends POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1","quantity":2,"lines":[{"sku":"S1"}]}
-      Then the record has no attribute hotline.recorded.shop.line.sku
 
     Scenario Outline: Nothing is copied when <case>
       Given the vendor answers 201
@@ -170,6 +164,7 @@ Feature: Marked body fields and headers are copied into the record
         | case                         | mark                | field                                                                                                         | place                       | problem                      |
         | A mark on an object          | shop.metadata       | $.paths['/payments'].post.requestBody.content['application/x-www-form-urlencoded'].schema.properties.metadata | properties/metadata         | text, a number               |
         | A mark on a list             | shop.orders         | $.components.schemas.OrderList.properties.orders                                                              | OrderList/properties/orders | text, a number               |
+        | A mark only inside a list    | shop.line.sku       | $.components.schemas.Line.properties.sku                                                                      | Line/properties/sku         | inside a list                |
         | A mark that is not a name    | true                | $.components.schemas.Order.properties.item                                                                    | Order/properties/item       | must be a name               |
         | A name with a space          | "shop item"         | $.components.schemas.Order.properties.item                                                                    | Order/properties/item       | letters, digits              |
         | A name the proxy uses itself | http.request.method | $.components.schemas.Order.properties.item                                                                    | Order/properties/item       | the proxy's own              |

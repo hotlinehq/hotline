@@ -30,7 +30,7 @@ None. All nine were answered; see the decisions below.
 
 ## Decisions
 
-1. **Extra values not in the spec** (Peter, 2026-10-29). A query value the spec doesn't name is reported. Extra body fields follow the schema's own rule (`additionalProperties`). *Since 2026-12-07 (Peter), a request header or cookie the route's spec does not list is reported too*, as `{part: header, place: x-team-id, rule: not_in_spec}` (the header's name in lower case) or `{part: cookie, place: theme, rule: not_in_spec}`, never its value. Never unknown: the headers HTTP, clients, proxies, the proxy's ingresses and tracing add (`Host`, `User-Agent`, `Accept` and its kin, the `Content-` headers that carry the body, `Transfer-Encoding`, `TE`, `Trailer`, `Connection`, `Keep-Alive`, `Upgrade`, `Expect`, `Cache-Control`, `Pragma`, `Date`, `Origin`, `Referer`, `Range`, every `If-` header, `Via`, `Forwarded`, every `X-Forwarded-` header, `Proxy-Authorization`, `Proxy-Connection`, the capture headers, `traceparent`, `tracestate`, `baggage`, every `Sec-WebSocket-` header, `Authorization` and `Cookie`), the login headers and cookies of the spec's security section, and its `x-hotline-action-header`. An object cookie read one cookie per property knows its properties' names. Response headers stay unchecked for unknown names. The findings follow `checks`: no `headers`, no unknown header; no `cookies`, no unknown cookie.
+1. **Extra values not in the spec** (Peter, 2026-10-29). A query value the spec doesn't name is reported. Extra body fields follow the schema's own rule (`additionalProperties`). *Since 2026-12-07 (Peter), a request header or cookie the route's spec does not list is reported too*, as `{part: header, place: x-team-id, rule: not_in_spec}` (the header's name in lower case) or `{part: cookie, place: theme, rule: not_in_spec}`, never its value. Never unknown: the headers HTTP, clients, proxies, the proxy's ingresses and tracing add (`Host`, `User-Agent`, `Accept` and its kin, the `Content-` headers that carry the body, `Transfer-Encoding`, `TE`, `Trailer`, `Connection`, `Keep-Alive`, `Upgrade`, `Expect`, `Cache-Control`, `Pragma`, `Date`, `Origin`, `Referer`, `Range`, every `If-` header, `Via`, `Forwarded`, every `X-Forwarded-` header, `Proxy-Authorization`, `Proxy-Connection`, the capture headers, `traceparent`, `tracestate`, `baggage`, every `Sec-WebSocket-` header, `Authorization` and `Cookie`), the login headers and cookies of the spec's security section, and its `x-hotline-action-header`. An object cookie read one cookie per property knows its properties' names. The headers AWS SDKs add to sign and retry a call (`X-Amz-Date`, `Amz-Sdk-Invocation-Id` and the rest) are listed in our AWS specs instead, by `tools/aws-openapi`, on every path. Response headers stay unchecked for unknown names. The findings follow `checks`: no `headers`, no unknown header; no `cookies`, no unknown cookie.
 2. **How a result names the part** (Peter, 2026-10-29; made structured the same day). Each result is a small structured entry, not a sentence, so nobody has to parse text later:
    - `part`: `path`, `query`, `header`, `cookie`, `body` or `status`;
    - `place`: the name (`page`, `Idempotency-Key`) or, in a body, where in it (`$.cartItems[0].quantity`); none for `status`;
@@ -76,6 +76,33 @@ None. All nine were answered; see the decisions below.
     - An integration naming an api that doesn't exist, or two of its apis sharing a host, is a config problem: refused at start and by `validate`.
     - `not-passed` stays an entry under `integrations`, with its settings written on itself, since it has no apis. An `apis` list on it is ignored with a warning, as today.
     - The old form (hosts and spec written inside each integration) is dropped, since nothing has been released yet.
+
+## How a schema is read: seven rules (Peter, 2026-12-07)
+
+The checks follow these rules, with few written exceptions. The reasons are decisions 64 to 70 in [decisions/spec-checks.md](decisions/spec-checks.md).
+
+1. **The schema library alone decides pass or fail.** Hotline only turns the call into a value and reads its own marks.
+2. **One reader.** Every question Hotline asks of a schema goes through one summary of it, built once when the spec loads. A discriminator's branch is found through `$ref` and `allOf`, as the summary looks.
+3. **How a place is read is decided once.** A place is read as a list, an object, a file, a JSON part, or an XML shape or root name by one rule. Leave `null` out, then: the schemas that always apply decide; else the choices (`anyOf`, `oneOf`, `then`, `else`) decide when they all agree; else the value is read as it came (a name sent more than once is a list, bracket names or child elements are an object, a part with a file name is a file, a part sent as JSON is JSON, anything else is text), and the library says whether it passes.
+4. **A mark inside a choice counts only when the call matched that choice**, and is judged by that choice's own schema. A WebSocket match mark sits outside choices, or the spec is refused.
+5. **A mark Hotline cannot use refuses the spec, always**: an unknown `x-hotline-` key, one in the wrong kind of place, one inside a list or on the body itself, one where the reader does not look, or one past a limit.
+6. **Lists and objects are written as OpenAPI's styles say, the same in every part.** Spaces around a header's commas are dropped. In a form or upload, a name sent more than once is a list where the schema says list. A query object written as its properties (`?lat=1&lng=2`) is one object. Where one value is wanted and a name comes twice, the first value is checked; a header sent twice is joined by `, `.
+7. **Every limit is in the table below, and reaching one is never silent.**
+
+The exceptions kept: Stripe's bracket names in forms and uploads; files and text too large to keep stand in as empty text; `007`, `+5`, `1e3` and `1.0` are numbers, and only `true` and `false` are booleans; a place that allows text and a number reads digits as a number; WebSocket names are read before the check, from the marked fields only, and a `const` is compared as written; a discriminator never changes pass or fail.
+
+### Limits
+
+| Limit | Where | When it is reached |
+|---|---|---|
+| 2 MiB | a body, a WebSocket message, a stream item, an upload's text part | skipped as `body_too_large`; an upload's text part is not checked |
+| 64 levels | a form or an XML body | finding `form` or `xml` |
+| 10,000 levels | a JSON body (Go's own reader) | finding `json` |
+| 1,000 parts, 16 KiB of headers a part | an upload | finding `multipart` |
+| 1,000 errors | one check | the check stops; the record says `errors_cut` |
+| `specChecks.maxRecordedErrors`, 20 unless set | findings a record lists, each side | the rest are counted in `errors_total` |
+| 1,000 places | places one schema marks with one mark | the spec is refused |
+| 16 ways | ways through choices to one mark | the spec is refused |
 
 ## Details settled while building
 

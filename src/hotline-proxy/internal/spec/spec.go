@@ -180,6 +180,7 @@ func Parse(name string, data []byte, newEngine NewEngine) (*Spec, error) {
 			s.loginCookies[cred.name] = true
 		}
 	}
+	b.unusedMarks()
 	problems = append(problems, b.problems...)
 	if len(problems) > 0 {
 		return nil, errors.Join(problems...)

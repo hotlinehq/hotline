@@ -238,7 +238,7 @@ func (s *Spec) redactQuery(r route, rawQuery string) string {
 	// A name that does not unescape matches no mark, so it is redacted,
 	// and a word's value fixed by the route is no secret.
 	return replaceQuery(rawQuery, func(name, value string) bool {
-		return !r.fixedWord(name, value) && (s.secretQuery[name] || r.marks["query"][name] != keep)
+		return !r.fixedWord(name, value) && (s.secretQuery[name] || r.marks["query"][r.checks.queryOwner(name)] != keep)
 	})
 }
 

@@ -51,39 +51,62 @@ func ownExact() []string {
 // fields finds the marked fields of a body schema, from its summary, so a
 // mark is found wherever the schema check would look: through $ref, allOf,
 // anyOf, oneOf and the rest (Peter, 2026-12-07, Q1 C). Only properties are
-// followed, through objects; a field inside a list has no one value, so it
-// is never copied, but its mark is still checked. pointer is where the
-// schema summarized is written in the spec.
+// followed, through objects. A mark on the body itself, or on a field
+// inside a list, which has no one value, refuses the spec (rule 5).
+// pointer is where the schema summarized is written in the spec.
 func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 	var found []field
 	for _, at := range b.markedPlaces(o, "x-hotline-record", pointer) {
-		mark, _ := b.oneMark(at.place, "x-hotline-record", pointer)
-		f, ok := b.mark(mark.Value, at.place.Types, b.place(pointer, mark))
-		if !ok || at.inList {
+		b.oneMark(at.place, "x-hotline-record", pointer)
+		// A schema met here on the body itself, or inside a list, may be
+		// met elsewhere as a field: its mark is refused only when no body
+		// uses it as one.
+		switch {
+		case len(at.path) == 0:
+			b.unusable(pointer, "x-hotline-record", at.place, "is on the body itself: a mark goes on a field of text, a number, or true or false")
+			continue
+		case at.inList:
+			b.unusable(pointer, "x-hotline-record", at.place, "sits only inside a list, which has no one value to copy")
 			continue
 		}
 		// One field for each place the mark is written, so it is copied
-		// when any choice that marks it matched.
-		written, always := markedAt(at.place, "x-hotline-record")
-		for _, place := range written {
-			f.path, f.at, f.inChoice = at.path, place, !always
+		// when any choice that marks it matched. Each is judged by the
+		// types where its own schema applies (rule 4).
+		for _, k := range markedKeywords(at.place, "x-hotline-record") {
+			b.useKeyword(pointer, "x-hotline-record", k)
+			f, ok := b.mark(k.Value, k.Types, b.place(pointer, k))
+			if !ok {
+				continue
+			}
+			f.path, f.at, f.inChoice = at.path, k.At, !k.Always
 			found = append(found, f)
 		}
 	}
 	return found
 }
 
-// markedAt are the places a keyword is written at o, as SchemaSummary gives
+// markedKeywords are the keywords written at o, as SchemaSummary gives
 // them: only the first when one of them applies always, as a choice then
-// adds nothing, and always says so.
-func markedAt(o *SchemaSummary, keyword string) (at []string, always bool) {
+// adds nothing.
+func markedKeywords(o *SchemaSummary, keyword string) []Keyword {
+	var found []Keyword
 	for _, k := range o.Keywords[keyword] {
 		if k.Always {
-			return []string{k.At}, true
+			return []Keyword{k}
 		}
-		at = append(at, k.At)
+		found = append(found, k)
 	}
-	return at, false
+	return found
+}
+
+// markedAt are the places a keyword is written at o, as markedKeywords
+// gives them, and whether the one place applies always.
+func markedAt(o *SchemaSummary, keyword string) (at []string, always bool) {
+	for _, k := range markedKeywords(o, keyword) {
+		at = append(at, k.At)
+		always = k.Always
+	}
+	return at, always
 }
 
 // mostMarkedPlaces is how many places one schema may mark with one
@@ -205,7 +228,9 @@ func (b *builder) summarize(ct *content, where string) *SchemaSummary {
 	if b.engine == nil || ct.forEngine == nil {
 		return nil
 	}
-	return b.engine.SchemaSummary(ct.forEngine)
+	summary := b.engine.SchemaSummary(ct.forEngine)
+	b.bodies = append(b.bodies, summary)
+	return summary
 }
 
 // mark reads one x-hotline-record mark on a body field. A problem with it

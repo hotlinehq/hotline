@@ -154,7 +154,47 @@ func Convert(data []byte, options Options) ([]byte, error) {
 			"schemas": c.schemas,
 		},
 	}
+	withSDKHeaders(doc.Paths, doc.Components, sdkHeaders())
 	return yaml.Marshal(doc)
+}
+
+// sdkHeaders are the headers every AWS SDK adds to a call to sign it and to
+// retry it. No Smithy model lists them, so every operation would report
+// them as unknown (Peter, 2026-12-07, Q4 B).
+func sdkHeaders() []string {
+	return []string{
+		"X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256", "X-Amz-User-Agent",
+		"Amz-Sdk-Invocation-Id", "Amz-Sdk-Request", "X-Amzn-Query-Mode",
+	}
+}
+
+// sdkUploadHeaders are the headers AWS SDKs add to an S3 call's body:
+// its checksum, sent first or as a trailer after a body sent in chunks.
+func sdkUploadHeaders() []string {
+	return []string{
+		"X-Amz-Trailer", "X-Amz-Decoded-Content-Length",
+		"X-Amz-Checksum-Crc32", "X-Amz-Checksum-Crc32c", "X-Amz-Checksum-Crc64nvme",
+		"X-Amz-Checksum-Sha1", "X-Amz-Checksum-Sha256",
+	}
+}
+
+// withSDKHeaders lists the headers given on every path of paths, each a
+// shared parameter in components, so a call the SDK signed has no header
+// the spec does not list.
+func withSDKHeaders(paths, components map[string]any, headers []string) {
+	shared := map[string]any{}
+	var refs []any
+	for _, h := range headers {
+		key := strings.ReplaceAll(h, "-", "")
+		shared[key] = map[string]any{"name": h, "in": "header", "description": "Added by AWS SDKs.", "schema": map[string]any{"type": "string"}}
+		refs = append(refs, map[string]any{"$ref": "#/components/parameters/" + key})
+	}
+	components["parameters"] = shared
+	for _, key := range sortedKeys(paths) {
+		item, _ := paths[key].(map[string]any)
+		listed, _ := item["parameters"].([]any)
+		item["parameters"] = append(listed, refs...)
+	}
 }
 
 func (m model) service() (string, shape, error) {

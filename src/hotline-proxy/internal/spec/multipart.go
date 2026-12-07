@@ -193,6 +193,9 @@ func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer st
 			// Two schemas here that disagree refuse the spec, so a file
 			// name is never shown because one of them allowed it.
 			redact, marked := b.oneMark(p, "x-hotline-redact", pointer)
+			for _, k := range p.Keywords["x-hotline-redact"] {
+				b.useKeyword(pointer, "x-hotline-redact", k)
+			}
 			shown := marked && redact.Value == false
 			written, always := markedAt(p, "x-hotline-redact")
 			always = shown && always
@@ -219,16 +222,6 @@ func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer st
 		rules.jsonLists[name] = rules.jsonParts[name] && list
 	}
 	return rules
-}
-
-// binary says a schema describes a file: format binary, as specs written
-// the 3.0 way say, or a contentMediaType, as 3.1 and 3.2 say.
-func binary(o *SchemaSummary) bool {
-	if o == nil {
-		return false
-	}
-	_, media := o.First("contentMediaType")
-	return media || slices.ContainsFunc(o.Keywords["format"], func(k Keyword) bool { return k.Value == "binary" })
 }
 
 // fileFindings are the file parts whose type the spec does not list.
