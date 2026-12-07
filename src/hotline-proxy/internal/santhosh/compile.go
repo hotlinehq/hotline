@@ -39,17 +39,27 @@ var errBits = errors.New("does not fit")
 type Engine struct {
 	compiler *jsonschema.Compiler
 	// inline compiles schemas that need nothing else, such as
-	// { type: string } on a header, apart from the shared ones, and
-	// inlined keeps each one by its text, so the same schema is compiled
-	// once.
-	inline  *jsonschema.Compiler
-	inlined map[string]*jsonschema.Schema
+	// { type: string } on a header, apart from the shared ones.
+	inline *jsonschema.Compiler
+	// compiled keeps each schema of a route compiled, by its text, so the
+	// same schema is compiled once, whether an outline or a check asks
+	// for it first.
+	compiled map[string]compiledSchema
 	// next numbers the schemas given an address of their own.
 	next int
 	// notes are the branch notes both compilers found.
 	notes branchNotes
 	// hints builds the hints of the compiled schemas, each schema once.
 	hints *hintBuilder
+	// outlines builds the outlines of the compiled schemas, each place
+	// once.
+	outlines *outliner
+}
+
+// compiledSchema is one schema of a route as compiling it ended.
+type compiledSchema struct {
+	schema *jsonschema.Schema
+	err    error
 }
 
 // outside refuses every document but the shared schemas, so a $ref to
@@ -65,8 +75,13 @@ func (outside) Load(address string) (any, error) {
 // schema is a problem, even when no route uses it.
 func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	notes := branchNotes{}
-	e := &Engine{compiler: newCompiler(notes), inline: newCompiler(notes), inlined: map[string]*jsonschema.Schema{}, notes: notes,
-		hints: &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}}}
+	keywords := keywordsFound{}
+	e := &Engine{
+		compiler: newCompiler(notes, keywords), inline: newCompiler(notes, keywords),
+		compiled: map[string]compiledSchema{}, notes: notes,
+		hints:    &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}},
+		outlines: &outliner{keywords: keywords, made: map[string]*spec.Outline{}},
+	}
 	doc := make(map[string]any, len(defs))
 	for name, s := range defs {
 		doc[name] = s
@@ -90,8 +105,9 @@ func escapeToken(name string) string {
 
 // newCompiler makes a JSON Schema compiler set up the way the proxy
 // checks: draft 2020-12, formats and JSON text checked, nothing fetched.
-// The branch notes it finds go in notes.
-func newCompiler(notes branchNotes) *jsonschema.Compiler {
+// The branch notes it finds go in notes, and the outline keywords in
+// keywords.
+func newCompiler(notes branchNotes, keywords keywordsFound) *jsonschema.Compiler {
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
 	c.UseLoader(outside{})
@@ -114,6 +130,7 @@ func newCompiler(notes branchNotes) *jsonschema.Compiler {
 	// Which branch a failed choice meant, from OpenAPI's discriminator
 	// (Peter, 2026-11-22, M3).
 	c.RegisterVocabulary(branchVocabulary(notes))
+	c.RegisterVocabulary(outlineVocabulary(keywords))
 	c.AssertVocabs()
 	for _, f := range ignoredFormats() {
 		c.RegisterFormat(&jsonschema.Format{Name: f, Validate: func(any) error { return nil }})
@@ -193,31 +210,39 @@ func (e *Engine) compileSchema(s spec.Schema) (*jsonschema.Schema, error) {
 	if target, ok := onlyRef(s); ok {
 		return e.compile(defsURL + target)
 	}
-	if !standsAlone(s) {
-		// It names shared schemas: given an address of its own, with
-		// each $ref pointing into the shared ones.
-		e.next++
-		address := fmt.Sprintf("%s/route/%d.json", base, e.next)
-		// AddResource fails only for an address that is not absolute or
-		// was added before, and each address here is new.
-		_ = e.compiler.AddResource(address, toShared(s))
-		return e.compile(address)
-	}
 	// Printed with Go's syntax, maps in key order, so the same schema
 	// always gives the same text.
 	text := fmt.Sprintf("%#v", s)
-	if compiled, ok := e.inlined[text]; ok {
-		return compiled, nil
+	if c, ok := e.compiled[text]; ok {
+		return c.schema, c.err
 	}
 	e.next++
-	address := fmt.Sprintf("%s/inline/%d.json", base, e.next)
-	_ = e.inline.AddResource(address, s) // a new address, as above
-	compiled, err := e.inline.Compile(address)
-	if err != nil {
-		return nil, err
+	var c compiledSchema
+	if standsAlone(s) {
+		address := fmt.Sprintf("%s/inline/%d.json", base, e.next)
+		// AddResource fails only for an address that is not absolute or
+		// was added before, and each address here is new.
+		_ = e.inline.AddResource(address, s)
+		c.schema, c.err = e.inline.Compile(address)
+	} else {
+		// It names shared schemas: given an address of its own, with
+		// each $ref pointing into the shared ones.
+		address := fmt.Sprintf("%s/route/%d.json", base, e.next)
+		_ = e.compiler.AddResource(address, toShared(s)) // a new address, as above
+		c.schema, c.err = e.compile(address)
 	}
-	e.inlined[text] = compiled
-	return compiled, nil
+	e.compiled[text] = c
+	return c.schema, c.err
+}
+
+// Outline describes a schema of the spec, compiled once: nil when it has
+// none or cannot be compiled, which the check that uses it reports.
+func (e *Engine) Outline(s spec.Schema) *spec.Outline {
+	compiled, err := e.schema(s, "")
+	if compiled == nil || err != nil {
+		return nil
+	}
+	return e.outlines.outline([]*jsonschema.Schema{compiled})
 }
 
 // onlyRef is the $ref of v, when v holds nothing but a $ref within the

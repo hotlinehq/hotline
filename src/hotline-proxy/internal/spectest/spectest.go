@@ -6,6 +6,7 @@ package spectest
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -327,6 +328,180 @@ responses: {}
 				Entry("a list's items", "{ type: array, items: { maxLength: 2 } }", "q=123", "query q[0] maxLength 2"),
 				Entry("a type in another branch", "{ anyOf: [ { type: integer }, { pattern: '^[a-z]+$' } ] }", "q=5", ""),
 			)
+		})
+
+		// Hotline's own readers of a schema, for how a parameter is split and
+		// for the x-hotline marks and XML names, find the same whether a
+		// schema is written as a $ref or wrapped in allOf, as the library's
+		// own checks do (Peter, 2026-12-07, Q1 C).
+		Describe("Reading a schema wrapped in allOf as one written as a $ref", func() {
+			shared := `components:
+  schemas:
+    Ids: { type: array, items: { type: integer } }
+    Rgb: { type: object, properties: { R: { type: integer }, G: { type: integer } } }
+    Order:
+      type: object
+      xml: { name: Order }
+      properties:
+        id: { type: string, x-hotline-record: shop.id }
+        qty: { type: integer }
+    Upload: { type: object, properties: { file: { type: string, format: binary } } }
+    Ping: { type: object, properties: { type: { const: ping, x-hotline-match: true } } }
+`
+			// written gives the schema named name as a $ref, or wrapped in
+			// allOf.
+			written := func(wrapped bool, name string) string {
+				ref := "{ $ref: '#/components/schemas/" + name + "' }"
+				if wrapped {
+					return "{ allOf: [ " + ref + " ] }"
+				}
+				return ref
+			}
+			// bothWays adds each case twice: as a $ref, and wrapped in allOf.
+			bothWays := func(entry func(wrapped bool, how string) TableEntry) []any {
+				return []any{entry(false, "as a $ref"), entry(true, "wrapped in allOf")}
+			}
+
+			DescribeTable("a parameter is split as its schema wants",
+				append([]any{func(wrapped bool, where, name, schema, sent, want string) {
+					s := parsed(Route("parameters:\n  - { name: "+name+", in: "+where+", explode: "+map[bool]string{true: "true", false: "false"}[where != "query"]+", schema: "+written(wrapped, schema)+" }\nresponses: {}\n") + shared)
+					e := spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{}}
+					switch where {
+					case "query":
+						e.RawQuery = name + "=" + sent
+					case "header":
+						e.Header.Set(name, sent)
+					case "cookie":
+						e.Header.Set("Cookie", sent)
+					}
+					Expect(Written(s.Check(e).Request)).To(Equal(want))
+				}},
+					slices.Concat(
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a query list "+how, w, "query", "ids", "Ids", "1,2", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a wrong item of a query list "+how, w, "query", "ids", "Ids", "1,x", "query ids[1] type integer")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a header object "+how, w, "header", "X-Rgb", "Rgb", "R=100,G=200", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a cookie object, one cookie a property, "+how, w, "cookie", "rgb", "Rgb", "R=1", "")
+						}),
+						bothWays(func(w bool, how string) TableEntry {
+							return Entry("a wrong property of a cookie object "+how, w, "cookie", "rgb", "Rgb", "R=x", "cookie rgb.R type integer")
+						}),
+					)...)...,
+			)
+
+			DescribeTable("a response header object is split as its schema wants",
+				append([]any{func(wrapped bool) {
+					s := parsed(Route("responses:\n  \"200\":\n    description: Fine\n    headers:\n      X-Rgb: { explode: true, schema: "+written(wrapped, "Rgb")+" }\n") + shared)
+					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Status: 200, ResponseHeader: http.Header{"X-Rgb": {"R=100,G=x"}}})
+					Expect(Written(got.Response)).To(Equal("header X-Rgb.G type integer"))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a marked body field is copied",
+				append([]any{func(wrapped bool, mediaType, body string) {
+					s := parsed(Route("requestBody:\n  content:\n    "+mediaType+":\n      schema: "+written(wrapped, "Order")+"\nresponses: {}\n") + shared)
+					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {mediaType}}, Body: spec.Body{Data: []byte(body)}})
+					Expect(got.Request).To(BeEmpty())
+					Expect(got.Copied).To(Equal([]spec.Field{{Name: "shop.id", Value: "a1"}}))
+				}}, slices.Concat(
+					bothWays(func(w bool, how string) TableEntry {
+						return Entry("from JSON "+how, w, "application/json", `{"id":"a1","qty":5}`)
+					}),
+					bothWays(func(w bool, how string) TableEntry {
+						return Entry("from XML "+how, w, "application/xml", `<Order><id>a1</id><qty>5</qty></Order>`)
+					}),
+				)...)...,
+			)
+
+			It("copies marked fields spread over two allOf entries", func() {
+				s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        allOf:
+          - { $ref: '#/components/schemas/Order' }
+          - { properties: { note: { type: string, x-hotline-record: shop.note } } }
+responses: {}
+`) + shared)
+				header, body := JSONBody(`{"id":"a1","note":"gift"}`)
+				Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: body}).Copied).To(ConsistOf(
+					spec.Field{Name: "shop.id", Value: "a1"}, spec.Field{Name: "shop.note", Value: "gift"}))
+			})
+
+			DescribeTable("an XML body's root element is the one its schema names",
+				append([]any{func(wrapped bool) {
+					s := parsed(Route("requestBody:\n  content:\n    application/xml:\n      schema: "+written(wrapped, "Order")+"\nresponses: {}\n") + shared)
+					got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {"application/xml"}}, Body: spec.Body{Data: []byte(`<Cart/>`)}})
+					Expect(Written(got.Request)).To(Equal("body $ xml_root Order"))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a multipart property with format binary is a file",
+				append([]any{func(wrapped bool) {
+					s := parsed(Route("requestBody:\n  content:\n    multipart/form-data:\n      schema: "+written(wrapped, "Upload")+"\nresponses: {}\n") + shared)
+					route := s.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"})
+					isFile, readAsParts := s.ReadAsFormParts(route, "multipart/form-data; boundary=b")
+					Expect(readAsParts).To(BeTrue())
+					Expect(isFile("file")).To(BeTrue())
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			DescribeTable("a WebSocket message is named by its marked field",
+				append([]any{func(wrapped bool) {
+					s := parsed(`openapi: 3.2.0
+paths:
+  /a:
+    get:
+      responses: { "101": { description: Up } }
+      x-async-api:
+        operations:
+          ping: { action: receive, messages: [ { $ref: '#/components/x-async-api/messages/ping' } ] }
+components:
+  x-async-api:
+    messages:
+      ping: { payload: { $ref: '#/components/schemas/PingMessage' } }
+  schemas:
+    PingMessage: ` + written(wrapped, "Ping") + "\n" + strings.TrimPrefix(shared, "components:\n  schemas:\n"))
+					messages := s.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}).Messages()
+					Expect(messages.Name(true, []byte(`{"type":"ping"}`)).Name).To(Equal("ping"))
+					Expect(messages.Name(true, []byte(`{"type":"pong"}`)).Name).To(Equal(spec.Unknown))
+				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
+			)
+
+			It("copies a marked field found in one branch of a oneOf", func() {
+				s := parsed(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - { type: object, required: [last4], properties: { last4: { type: string, x-hotline-record: pay.last4 } } }
+          - { type: object, required: [iban] }
+responses: {}
+`))
+				header, body := JSONBody(`{"last4":"1234"}`)
+				Expect(s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: header, Body: body}).Copied).To(Equal(
+					[]spec.Field{{Name: "pay.last4", Value: "1234"}}))
+			})
+
+			It("refuses a field two branches copy under different names, naming both", func() {
+				_, err := spec.Parse("test.yaml", []byte(Route(`requestBody:
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - { properties: { id: { type: string, x-hotline-record: a.id } } }
+          - { properties: { id: { type: string, x-hotline-record: b.id } } }
+responses: {}
+`)), newEngine)
+				Expect(err).To(MatchError(ContainSubstring("a.id")))
+				Expect(err).To(MatchError(ContainSubstring("b.id")))
+			})
 		})
 
 		Describe("Checking the response", func() {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,9 +28,9 @@ type param struct {
 	schema *jsonschema.Schema
 	hints  hints
 	notes  branchNotes
-	// list says the schema wants a list, and object an object.
-	list   bool
-	object bool
+	// wants is what the schema wants, as far as splitting needs to know,
+	// worked out once from its outline.
+	wants splitter.Wants
 }
 
 // content is one type a body may be sent as, with its compiled schema.
@@ -76,8 +77,8 @@ func (e *Engine) params(list []spec.Param) ([]param, error) {
 	for i, p := range list {
 		s, err := e.schema(p.Schema, p.Label)
 		problems = append(problems, err)
-		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, list: slices.Contains(types(s), "array"), object: slices.Contains(types(s), "object")}
-		if p.Spread && out[i].object && properties(s) == nil {
+		out[i] = param{Param: p, schema: s, hints: e.hints.hints(s), notes: e.notes, wants: e.wants(s)}
+		if p.Spread && out[i].wants.Object && out[i].wants.Properties == nil {
 			// One cookie per property needs the property names.
 			problems = append(problems, fmt.Errorf("%w: %s", errNoProperties, p.Label))
 		}
@@ -104,7 +105,7 @@ func (q *requestCheck) Params(escapedPath, rawQuery string, header http.Header) 
 			findings = append(findings, p.checkWhole(rawQuery)...)
 			continue
 		}
-		findings = append(findings, p.check(p.Text(call, p.wants()))...)
+		findings = append(findings, p.check(p.Text(call, p.wants))...)
 	}
 	return findings
 }
@@ -116,7 +117,7 @@ func (q *requestCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, bo
 func (r *responseCheck) Headers(header http.Header) []spec.Finding {
 	var findings []spec.Finding
 	for _, h := range r.headers {
-		findings = append(findings, h.check(h.Text(splitter.Headers(header), h.wants()))...)
+		findings = append(findings, h.check(h.Text(splitter.Headers(header), h.wants))...)
 	}
 	return findings
 }
@@ -125,24 +126,19 @@ func (r *responseCheck) Body(contentIndex spec.ContentIndex, reads spec.Reads, b
 	return r.body[contentIndex].check(reads, body)
 }
 
-// wants is what the parameter's schema wants, as far as splitting needs
-// to know.
-func (p param) wants() splitter.Wants {
-	w := splitter.Wants{List: p.list, Object: p.object}
-	for name := range properties(p.schema) {
-		w.Properties = append(w.Properties, name)
+// wants is what a parameter's compiled schema wants, as far as splitting
+// needs to know, from its outline: so a list or an object wrapped in allOf
+// is split as one (Peter, 2026-12-07, Q1 C).
+func (e *Engine) wants(s *jsonschema.Schema) splitter.Wants {
+	if s == nil {
+		return splitter.Wants{}
 	}
-	return w
-}
-
-// properties are the properties a schema names, following $ref.
-func properties(s *jsonschema.Schema) map[string]*jsonschema.Schema {
-	for ; s != nil; s = s.Ref {
-		if s.Properties != nil {
-			return s.Properties
-		}
+	o := e.outlines.outline([]*jsonschema.Schema{s})
+	return splitter.Wants{
+		List:       slices.Contains(o.Types, "array"),
+		Object:     slices.Contains(o.Types, "object"),
+		Properties: slices.Sorted(maps.Keys(o.Properties)),
 	}
-	return nil
 }
 
 func (p param) check(values any) []spec.Finding {
@@ -155,7 +151,7 @@ func (p param) check(values any) []spec.Finding {
 	if p.schema == nil {
 		return nil
 	}
-	instance, problem := p.Value(values, p.wants())
+	instance, problem := p.Value(values, p.wants)
 	if problem != nil {
 		return []spec.Finding{{Part: p.In, Place: p.Name, Rule: problem.Rule, Expected: problem.Expected}}
 	}

@@ -16,16 +16,6 @@ import (
 	"hotline-proxy/internal/splitter"
 )
 
-// types are the types a schema allows, following $ref.
-func types(s *jsonschema.Schema) []string {
-	for ; s != nil; s = s.Ref {
-		if s.Types != nil {
-			return s.Types.ToStrings()
-		}
-	}
-	return nil
-}
-
 // validate checks a value against a schema and turns what is wrong into
 // findings about part, sorted by place. base names the value: a
 // parameter's name, or $ for a body.
