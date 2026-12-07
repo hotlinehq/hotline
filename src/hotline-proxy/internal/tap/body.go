@@ -13,7 +13,6 @@ import (
 	"slices"
 	"sync"
 
-	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/spec"
 )
 
@@ -25,6 +24,16 @@ const KeptBody = 2 << 20
 type ItemStream interface {
 	Pass(p []byte)
 	EndedWhole()
+}
+
+// Hash is the keyed hash every byte of a body goes through, for the
+// record. Tap needs only to feed it and read it once the body ends, so it
+// knows the ledger's body hash only as these two methods (Peter,
+// 2026-12-07: the user defines the interface). Write never fails, and Sum
+// gives the hash as text, the same text when asked again.
+type Hash interface {
+	Write(p []byte) (int, error)
+	Sum() string
 }
 
 // Tap passes a body straight on, and hands each piece that passes to the
@@ -42,7 +51,7 @@ type Tap struct {
 	// Wait, if set, runs before each read and limits how long it may take.
 	Wait func() func() bool
 
-	MAC   *ledger.BodyHash
+	MAC   Hash
 	Saver BodySaver
 	// Copy keeps the body for the checks: whole, or a multipart request
 	// body part by part. Never nil.
