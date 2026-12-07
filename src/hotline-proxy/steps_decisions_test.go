@@ -61,7 +61,12 @@ func decisionSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the proxy code in (\S+) matches "([^"]+)"$`, proxyFileMatches)
 	sc.Step(`^the proxy code in (\S+) holds "([^"]+)"$`, proxyFileHolds)
 	sc.Step(`^the proxy code in (\S+) does not hold "([^"]+)"$`, proxyFileDoesNotHold)
-	sc.Step(`^the workflow (\S+) starts only on a push to main or by hand$`, workflowStartsOnlyOnMainOrByHand)
+	sc.Step(`^the workflow (\S+) starts only on a push to main or by hand$`, func(name string) error {
+		return workflowStartsOn(name, false)
+	})
+	sc.Step(`^the workflow (\S+) starts only on a push to main, by hand, or on a pull request that changes certain files$`, func(name string) error {
+		return workflowStartsOn(name, true)
+	})
 	sc.Step(`^the workflow (\S+) has no concurrency group$`, workflowHasNoConcurrency)
 	sc.Step(`^only the workflow (\S+) names the runner "([^"]+)"$`, onlyWorkflowNamesRunner)
 	sc.Step(`^the file (\S+) matches "([^"]+)"$`, repoFileMatches)
@@ -328,7 +333,10 @@ func readWorkflow(name string) (workflow, error) {
 	return w, err
 }
 
-func workflowStartsOnlyOnMainOrByHand(name string) error {
+// workflowStartsOn checks that a workflow starts only on a push to main or
+// by hand, and, when pullRequests says so, on a pull request that changes
+// the files its paths name, never on every pull request.
+func workflowStartsOn(name string, pullRequests bool) error {
 	w, err := readWorkflow(name)
 	if err != nil {
 		return err
@@ -346,6 +354,16 @@ func workflowStartsOnlyOnMainOrByHand(name string) error {
 			}
 			if !slices.Equal(push.Branches, []string{"main"}) || len(push.Tags) > 0 {
 				return fmt.Errorf("%w: %s starts on a push to %v, not only to main", errNotFollowed, name, append(push.Branches, push.Tags...))
+			}
+		case "pull_request":
+			var pr struct {
+				Paths []string `yaml:"paths"`
+			}
+			if err := node.Decode(&pr); err != nil {
+				return err
+			}
+			if !pullRequests || len(pr.Paths) == 0 {
+				return fmt.Errorf("%w: %s starts on every pull request, or on one it should not", errNotFollowed, name)
 			}
 		default:
 			return fmt.Errorf("%w: %s also starts on %s", errNotFollowed, name, event)
