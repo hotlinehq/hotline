@@ -28,8 +28,13 @@ type choice struct {
 
 // mostWaysToMark is how many ways one schema at one place keeps, as a
 // shared schema can be reached through every branch that names it. Past
-// it, a mark reached only that way is not used, so its value stays out.
+// it, a mark written there refuses the spec, as its value could not be
+// copied every way it is reached (Peter, 2026-12-07, rule 7).
 const mostWaysToMark = 16
+
+// errTooManyWays marks a mark reached by more ways through choices than
+// mostWaysToMark.
+var errTooManyWays = fmt.Errorf("is reached by more than %d ways through anyOf, oneOf and the rest, more than the proxy follows", mostWaysToMark)
 
 // ways are the ways to reach a mark: in each, every choice must hold. A
 // way with no choices means the mark applies always; no way at all means
@@ -49,21 +54,78 @@ type toMark struct {
 type wayFinder struct {
 	root   *jsonschema.Schema
 	places map[string][]toMark
+	// cut holds, by place, the schemas reached by more ways than kept.
+	cut map[string][]*jsonschema.Schema
 }
 
 // waysTo are the ways to the mark written at, a place as SchemaSummary
 // gives it, along path: the schemas at each place are followed through
 // $ref, allOf, anyOf, oneOf, then, else and dependentSchemas, as the
 // summary was, and the last place's schemas written at at are the ways.
-// root is never nil: a mark comes only from a schema that compiled.
-func (w *wayFinder) waysTo(path []string, at string) ways {
+// root is never nil: a mark comes only from a schema that compiled. The
+// error says the mark is reached by more ways than are kept.
+func (w *wayFinder) waysTo(path []string, at string) (ways, error) {
 	var found ways
 	for _, r := range w.place(path) {
 		if pointerOf(r.schema.Location) == at {
 			found = append(found, r.needs)
 		}
 	}
-	return found
+	for i := range len(path) + 1 {
+		for _, s := range w.cut[strings.Join(path[:i], "\x00")] {
+			if reaches(s, path[i:], at) {
+				return found, errTooManyWays
+			}
+		}
+	}
+	return found, nil
+}
+
+// reaches says whether the schema s leads, along path, to the schema
+// written at at, by any way. Each place keeps each schema once, whatever
+// the ways to it, so a spec whose choices name a schema many times at
+// many places costs no more than its schemas.
+func reaches(s *jsonschema.Schema, path []string, at string) bool {
+	here := []*jsonschema.Schema{s}
+	for i := 0; ; i++ {
+		here = applying(here)
+		if i == len(path) {
+			return slices.ContainsFunc(here, func(s *jsonschema.Schema) bool { return pointerOf(s.Location) == at })
+		}
+		var next []*jsonschema.Schema
+		for _, s := range here {
+			if p := s.Properties[path[i]]; p != nil && !slices.Contains(next, p) {
+				next = append(next, p)
+			}
+		}
+		if next == nil {
+			return false
+		}
+		here = next
+	}
+}
+
+// applying are the schemas that apply at the place of from, through every
+// $ref, allOf and choice, each once.
+func applying(from []*jsonschema.Schema) []*jsonschema.Schema {
+	seen := map[*jsonschema.Schema]bool{}
+	var out []*jsonschema.Schema
+	queue := from
+	for len(queue) > 0 {
+		s := queue[0]
+		queue = queue[1:]
+		if s == nil || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		queue = append(queue, alwaysSchemas(s)...)
+		queue = append(queue, s.OneOf...)
+		queue = append(queue, s.AnyOf...)
+		queue = append(queue, s.Then, s.Else)
+		queue = slices.AppendSeq(queue, maps.Values(s.DependentSchemas))
+	}
+	return out
 }
 
 // place are the schemas at path, with the choices that reach each.
@@ -72,36 +134,40 @@ func (w *wayFinder) place(path []string) []toMark {
 	if place, done := w.places[key]; done {
 		return place
 	}
-	var place []toMark
-	if len(path) == 0 {
-		place = sameMarkSchemas([]toMark{{schema: w.root}}, nil)
-	} else {
-		var next []toMark
+	from := []toMark{{schema: w.root}}
+	if len(path) > 0 {
+		from = nil
 		for _, r := range w.place(path[:len(path)-1]) {
 			if p := r.schema.Properties[path[len(path)-1]]; p != nil {
-				next = append(next, toMark{schema: p, needs: r.needs})
+				from = append(from, toMark{schema: p, needs: r.needs})
 			}
 		}
-		place = sameMarkSchemas(next, path)
 	}
-	w.places[key] = place
+	place, cut := sameMarkSchemas(from, path)
+	w.places[key], w.cut[key] = place, cut
 	return place
 }
 
 // sameMarkSchemas are the schemas that apply at the place of from, at
 // path, each with every distinct list of choices that reaches it, up to
-// mostWaysToMark. A schema reached with no new choice, through $ref or
-// allOf, is followed before one behind a choice, and once a schema is
-// reached with no choice at all, other ways to it add nothing.
-func sameMarkSchemas(from []toMark, path []string) []toMark {
-	var out []toMark
+// mostWaysToMark; cut are the schemas reached by more. A schema reached
+// with no new choice, through $ref or allOf, is followed before one behind
+// a choice, and once a schema is reached with no choice at all, other ways
+// to it add nothing.
+func sameMarkSchemas(from []toMark, path []string) (out []toMark, cut []*jsonschema.Schema) {
 	seen := map[*jsonschema.Schema][]string{}
 	queue := from
 	for len(queue) > 0 {
 		r := queue[0]
 		queue = queue[1:]
 		ways, needs := seen[r.schema], signature(r.needs)
-		if slices.Contains(ways, "") || slices.Contains(ways, needs) || len(ways) >= mostWaysToMark {
+		if slices.Contains(ways, "") || slices.Contains(ways, needs) {
+			continue
+		}
+		if len(ways) >= mostWaysToMark {
+			if !slices.Contains(cut, r.schema) {
+				cut = append(cut, r.schema)
+			}
 			continue
 		}
 		seen[r.schema] = append(ways, needs)
@@ -138,7 +204,7 @@ func sameMarkSchemas(from []toMark, path []string) []toMark {
 			behind(s, choice{path: path, key: name}, choice{path: path, schema: s, pass: true})
 		}
 	}
-	return out
+	return out, cut
 }
 
 // withChoices is needs with the choices it does not hold yet, leaving

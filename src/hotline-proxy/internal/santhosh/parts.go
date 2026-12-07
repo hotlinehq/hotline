@@ -25,7 +25,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 	unread := false
 	var findings []spec.Finding
 	for _, p := range properties {
-		value, problem := formValue(p)
+		value, problem := formValue(p, c.Form)
 		if problem != "" {
 			findings = append(findings, spec.Finding{Part: partBody, Place: whole + "." + p.Name, Rule: problem})
 		}
@@ -51,7 +51,7 @@ func (q *requestCheck) FormBody(contentIndex spec.ContentIndex, properties []spe
 
 // formValue is one property's value: its JSON, or its text parts read as
 // a form is. problem names what could not be read: json or form.
-func formValue(p spec.FormProperty) (value any, problem string) {
+func formValue(p spec.FormProperty, shape *splitter.FormShape) (value any, problem string) {
 	switch {
 	case p.Unchecked != "":
 		return "", ""
@@ -66,7 +66,7 @@ func formValue(p spec.FormProperty) (value any, problem string) {
 	for _, part := range p.Text {
 		values.Add(part.Name, string(part.Value))
 	}
-	form, err := splitter.FormValues(values)
+	form, err := splitter.FormValues(values, shape)
 	if err != nil {
 		return nil, "form"
 	}

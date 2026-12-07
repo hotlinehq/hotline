@@ -155,8 +155,8 @@ var _ = Describe("Shaping parameter values", func() {
 
 	It("reads a deep object from the query", func() {
 		query, _ := url.ParseQuery("filter[status]=open&filter[tags][]=a&other=1")
-		Expect(splitter.DeepObject(query, "filter")).To(Equal(map[string]any{"status": "open", "tags": []any{"a"}}))
-		Expect(splitter.DeepObject(query, "none")).To(BeNil())
+		Expect(splitter.DeepObject(query, "filter", nil)).To(Equal(map[string]any{"status": "open", "tags": []any{"a"}}))
+		Expect(splitter.DeepObject(query, "none", nil)).To(BeNil())
 	})
 })
 
@@ -168,7 +168,7 @@ func textShape() *splitter.XMLShape { return &splitter.XMLShape{Kind: splitter.T
 type xmlReadSUT struct{ body splitter.XMLBody }
 
 // forRoot is a body whose root element must be named root.
-func (s *xmlReadSUT) forRoot(root string) { s.body = splitter.XMLBody{Root: root} }
+func (s *xmlReadSUT) forRoot(root string) { s.body = splitter.XMLBody{Roots: []string{root}} }
 
 // forShape is a body of this shape.
 func (s *xmlReadSUT) forShape(shape *splitter.XMLShape) { s.body = splitter.XMLBody{Shape: shape} }

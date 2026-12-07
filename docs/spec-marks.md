@@ -4,7 +4,7 @@ Hotline reads our copy of each vendor's OpenAPI spec. Where plain OpenAPI can't 
 
 This page lists every mark, what it is for, and an example. Marks live only in our copy of a spec or in an overlay (a small file that changes a spec when it is loaded), never in the config. A mark the proxy can't use stops it at start, and `hotline-proxy validate` reports it.
 
-**Where a mark on a schema is found.** A mark inside a body or message schema counts wherever the schema check looks: through `$ref`, `allOf`, `anyOf`, `oneOf`, `then` and `else`. A mark inside a choice (`oneOf`, `anyOf`, `then`, `else`) counts only when the call matched that choice: an invoice's marked `number` is never copied from a card's `number`, and a file name a choice shows stays hidden when the form matched another. Two schemas at one field that give it different values stop the proxy at start, naming both places (Peter, 2026-12-07).
+**Where a mark on a schema is found.** A mark inside a body or message schema counts wherever the schema check looks: through `$ref`, `allOf`, `anyOf`, `oneOf`, `then` and `else`. A mark inside a choice (`oneOf`, `anyOf`, `then`, `else`) counts only when the call matched that choice: an invoice's marked `number` is never copied from a card's `number`, and a file name a choice shows stays hidden when the form matched another. Two schemas at one field that give it different values stop the proxy at start, naming both places (Peter, 2026-12-07). A mark in a choice is judged by that choice's own schema, so another choice may give the same field another type. A mark the proxy cannot use stops it at start, always, naming where it is: an unknown `x-hotline-` key, a mark in the wrong kind of place (such as `x-hotline-record` inside a parameter's `schema`, or `x-hotline-redact` on a JSON field), a mark under `additionalProperties`, `patternProperties`, `prefixItems`, `if`, `not` or a `contentSchema`, where the proxy does not look, and a mark reached by more than 16 ways through choices. Marks in a component no call uses (a spare shared schema, parameter, header, response or body), and in example values, are not looked at; a property named like a mark, such as `x-hotline-id`, is a name, not a mark (Peter, 2026-12-07, rules 4 and 5).
 
 **Adding a mark.** Only when a real example needs it (Peter, 2026-11-01). Add it to this page in the same pull request.
 
@@ -74,7 +74,7 @@ parameters:
 **Rules.**
 
 1. On a body field of the call or the response (JSON, XML or form bodies), or of a WebSocket message, or on a header of the call. Never on a path, query or cookie value, a response header, or a login header.
-2. Only plain values: text, a number, true or false. Never an object or a list, and never a field inside a list.
+2. Only plain values: text, a number, true or false. Never an object or a list. A mark that no body meets as a plain field, only inside a list or as the body itself, stops the proxy at start.
 3. The name uses letters, digits, dots and underscores. Names starting like the proxy's own (`hotline.`, `http.`, `url.`, `server.`, `client.`, `network.`, `error.`, `dns.`, `tls.`, `log.`), and `messaging.message.conversation_id`, are refused. Prefer OpenTelemetry's standard names, such as `messaging.destination.name` or `db.collection.name`: the record holds them as `hotline.recorded.messaging.destination.name`, and a user who needs the plain name can take the prefix off in their own pipeline.
 4. Text is cut at 256 characters. The value goes into full records only, signed with the rest, never into the counter.
 5. A mark is a promise that the field holds no secret and no personal data.
@@ -217,7 +217,7 @@ sessionUpdate:
 
 1. It goes on a property of a message's payload schema and takes `true`. With a `const` beside it, the field must have that value; without, it must be there.
 2. A message schema may mark several fields; a message is that message only when all of them match. No match: `unknown`, recorded but not checked.
-3. The spec is refused when a message schema has no mark, when a mark sits inside a list, or when every mark of one message of a side is among another's, so the two would match the same messages.
+3. The spec is refused when a message schema has no mark, when a mark sits inside a list or inside a choice (`anyOf`, `oneOf`, `then`, `else`: a message is named before it is checked, so the proxy cannot know which choice it matched), or when every mark of one message of a side is among another's, so the two would match the same messages.
 
 ## Other spec words the proxy reads
 

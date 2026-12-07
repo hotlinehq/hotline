@@ -29,7 +29,7 @@ func FuzzForm(f *testing.F) {
 	f.Add([]byte("0=x&1=y"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		start := time.Now()
-		_, _ = Form(data)
+		_, _ = Form(data, nil)
 		if took := time.Since(start); took > readWait {
 			t.Fatalf("reading the form took %v", took)
 		}
@@ -42,7 +42,7 @@ func FuzzXML(f *testing.F) {
 		{Key: "id", Name: "id", Attribute: true, Shape: &XMLShape{Kind: Text}},
 		{Key: "Contents", Name: "Contents", Shape: &XMLShape{Kind: Array, Item: &XMLShape{Kind: Any}}},
 	}}
-	body := &XMLBody{Root: "ListBucketResult", Shape: shape}
+	body := &XMLBody{Roots: []string{"ListBucketResult"}, Shape: shape}
 	f.Add([]byte(`<ListBucketResult id="1"><Name>a</Name><Contents><Key>k</Key></Contents><Other><a/></Other></ListBucketResult>`))
 	f.Add([]byte(`<?xml version="1.0"?><ListBucketResult/>`))
 	f.Fuzz(func(t *testing.T, data []byte) {

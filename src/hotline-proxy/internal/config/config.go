@@ -59,6 +59,10 @@ type Config struct {
 	// CheckQueueMemory is how much memory, in bytes, the bodies of spec
 	// checks waiting for a worker may hold (Peter, 2026-11-02).
 	CheckQueueMemory int64
+	// MaxRecordedErrors is how many of the problems a spec check found a
+	// record lists for each side of a call, the request and the response
+	// (Peter, 2026-12-07). When there are more, the record says how many.
+	MaxRecordedErrors int
 	// Name is the config file's name, without its folder.
 	Name string
 	// Fingerprint is the first 12 hex characters of a SHA-256 of the
@@ -277,6 +281,9 @@ type file struct {
 	Telemetry  *telemetryFile           `yaml:"telemetry"`
 	SpecChecks struct {
 		QueueMemory string `yaml:"queueMemory"`
+		// MaxRecordedErrors is a node, so that a value that is not a whole
+		// number is reported with the key's name.
+		MaxRecordedErrors yaml.Node `yaml:"maxRecordedErrors"`
 	} `yaml:"specChecks"`
 	// APIs are the vendor apis, each written once and named by the
 	// integrations that use it.
@@ -542,6 +549,7 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool)) (*C
 		}
 	}
 	c.CheckQueueMemory = l.size("specChecks.queueMemory", f.SpecChecks.QueueMemory, 64<<20)
+	c.MaxRecordedErrors = l.maxRecordedErrors(f.SpecChecks.MaxRecordedErrors)
 	apis := map[string]*API{}
 	hosts := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(f.APIs)) {
@@ -1123,6 +1131,29 @@ func (l *loader) size(label, text string, def int64) int64 {
 		l.problem("%s must be at least 1 byte", label)
 	}
 	return n * unit
+}
+
+// defaultRecordedErrors is how many problems of one side a record lists
+// when the config does not say.
+const defaultRecordedErrors = 20
+
+// mostRecordedErrors is the largest specChecks.maxRecordedErrors: a spec
+// check stops collecting problems near this many (santhosh's mostErrors),
+// so a larger number could never be filled.
+const mostRecordedErrors = 1000
+
+// maxRecordedErrors reads specChecks.maxRecordedErrors: a whole number from
+// 1 to mostRecordedErrors, defaultRecordedErrors when left out.
+func (l *loader) maxRecordedErrors(node yaml.Node) int {
+	if node.IsZero() {
+		return defaultRecordedErrors
+	}
+	var most int
+	if node.Decode(&most) != nil || most < 1 || most > mostRecordedErrors {
+		l.problem("specChecks.maxRecordedErrors must be a whole number from 1 to %d", mostRecordedErrors)
+		return defaultRecordedErrors
+	}
+	return most
 }
 
 // minQueueDisk is the smallest disk queue: two queue files of 16 MiB for

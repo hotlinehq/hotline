@@ -31,10 +31,18 @@ type builder struct {
 	// it, found once for the whole spec: shared schemas are met by many
 	// bodies.
 	marked map[string]markWalk
+	// used holds the x-hotline marks the spec's readers took, by where
+	// each is written: a JSON pointer, then the mark's name.
+	used map[string]bool
+	// whyUnused says, for a mark met only where it cannot be used, why.
+	whyUnused map[string]string
+	// bodies are the summaries of every body and message schema, to tell
+	// the shared schemas they use.
+	bodies []*SchemaSummary
 }
 
 func newBuilder(name string, data []byte, newEngine NewEngine) *builder {
-	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}, marked: map[string]markWalk{}}
+	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}, marked: map[string]markWalk{}, used: map[string]bool{}, whyUnused: map[string]string{}}
 	var raw any
 	_ = yaml.Unmarshal(data, &raw)
 	plain, err := json.Marshal(normalize(raw))
@@ -84,6 +92,151 @@ func normalize(v any) any {
 
 func (b *builder) problem(format string, args ...any) {
 	b.problems = append(b.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+}
+
+// use notes that a reader took the marks named, written in the object at
+// pointer, whether or not the object has them.
+func (b *builder) use(pointer string, marks ...string) {
+	for _, mark := range marks {
+		b.used[pointer+"/"+mark] = true
+	}
+}
+
+// unusable notes why the marks a summary gives at o cannot be used where
+// they were met, for unusedMarks to say if no reader takes them elsewhere.
+func (b *builder) unusable(pointer, mark string, o *SchemaSummary, why string) {
+	for _, k := range o.Keywords[mark] {
+		b.whyUnused[b.place(pointer, k)+"/"+mark] = why
+	}
+}
+
+// useKeyword notes that a reader took a mark a schema summary gives;
+// pointer is where the schema summarized is written.
+func (b *builder) useKeyword(pointer, mark string, k Keyword) {
+	b.use(b.place(pointer, k), mark)
+}
+
+// unusedMarks refuses every x-hotline mark in the spec that no reader took:
+// a mark Hotline cannot use is never quietly ignored (Peter, 2026-12-07,
+// rule 5). That is a mark it does not know, one in the wrong kind of
+// place, or one somewhere in a schema the readers do not look, such as
+// under additionalProperties or not. A component no call uses, of any kind,
+// is not looked in: tests and specs keep spare ones. Example values are
+// data, not marks, and are not looked in either. The keys of a map of names,
+// such as properties or headers, are names, not marks.
+func (b *builder) unusedMarks() {
+	used := b.componentsUsed()
+	var walk func(v any, pointer string, names bool)
+	walk = func(v any, pointer string, names bool) {
+		switch v := v.(type) {
+		case map[string]any:
+			for _, key := range slices.Sorted(maps.Keys(v)) {
+				at := pointer + token(key)
+				switch {
+				case names:
+					if strings.Count(pointer, "/") == 2 && strings.HasPrefix(pointer, "/components/") && !used[at] {
+						continue
+					}
+					walk(v[key], at, false)
+				case strings.HasPrefix(key, "x-hotline-") && !b.used[at]:
+					why, known := b.whyUnused[at]
+					if !known {
+						why = "is not used: Hotline reads its marks only where docs/spec-marks.md says"
+					}
+					b.problem("%s: %s at %s %s", b.name, key, pointer, why)
+				case slices.Contains([]string{"example", "examples", "default", "const", "enum"}, key):
+				default:
+					walk(v[key], at, isNameMap(key) || pointer == "/components")
+				}
+			}
+		case []any:
+			for i, item := range v {
+				walk(item, fmt.Sprintf("%s/%d", pointer, i), false)
+			}
+		}
+	}
+	b.use("", "x-hotline-action-header", "x-hotline-action-field")
+	walk(b.doc, "", false)
+}
+
+// isNameMap says the key's object maps names to what they name.
+func isNameMap(key string) bool {
+	return slices.Contains([]string{"properties", "patternProperties", "dependentSchemas", "$defs", "headers", "encoding"}, key)
+}
+
+// componentsUsed are the components the spec's calls use, by pointer: each
+// one a $ref outside the components reaches, at any depth, and each shared
+// schema a body's summary meets, which covers the branches a discriminator
+// finds by name.
+func (b *builder) componentsUsed() map[string]bool {
+	used := map[string]bool{}
+	var todo []any
+	meet := func(component string) {
+		if !used[component] {
+			used[component] = true
+			v, _ := b.at(component)
+			todo = append(todo, v)
+		}
+	}
+	var refs func(v any)
+	refs = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if ref, ok := v["$ref"].(string); ok {
+				if parts := strings.SplitN(ref, "/", 5); len(parts) >= 4 && parts[0] == "#" && parts[1] == "components" {
+					meet("/" + strings.Join(parts[1:4], "/"))
+				}
+			}
+			for _, child := range v {
+				refs(child)
+			}
+		case []any:
+			for _, child := range v {
+				refs(child)
+			}
+		}
+	}
+	for name := range sharedNamesMet(b.bodies) {
+		meet("/components/schemas/" + name)
+	}
+	if doc, ok := b.doc.(map[string]any); ok {
+		for key, child := range doc {
+			if key != "components" {
+				refs(child)
+			}
+		}
+	}
+	for len(todo) > 0 {
+		next := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		refs(next)
+	}
+	return used
+}
+
+// sharedNamesMet are the names of the shared schemas the summaries meet,
+// at any place below them.
+func sharedNamesMet(summaries []*SchemaSummary) map[string]bool {
+	met := map[string]bool{}
+	seen := map[*SchemaSummary]bool{}
+	var walk func(o *SchemaSummary)
+	walk = func(o *SchemaSummary) {
+		if o == nil || seen[o] {
+			return
+		}
+		seen[o] = true
+		for _, shared := range o.SharedNames {
+			met[shared.Name] = true
+		}
+		for _, p := range o.Properties {
+			walk(p)
+		}
+		walk(o.Items)
+	}
+	for _, o := range summaries {
+		walk(o)
+	}
+	return met
 }
 
 // problemOnce adds a problem unless the same one was added before, as a
@@ -207,6 +360,7 @@ func (b *builder) checks(template string, operationKeys []string, where string) 
 			c.responses[code] = b.response(c.marks, r, pointer, where, code)
 		}
 	}
+	b.use(opPointer, "x-hotline-messages")
 	if _, ok := op["x-hotline-messages"]; ok {
 		b.problem("%s: x-hotline-messages is replaced by x-async-api, see docs/spec-marks.md", where)
 	}
@@ -230,6 +384,7 @@ func (b *builder) params(marks map[string]map[string]mark, where string, itemPar
 		for i, v := range list {
 			m, pointer := b.object(v, fmt.Sprintf("%s/%d", set.pointer, i), where)
 			b.redactMark(marks, where, str(m, "in"), str(m, "name"), m)
+			b.use(pointer, "x-hotline-redact", "x-hotline-record")
 			p := b.param(m, pointer, where)
 			if p == nil {
 				continue
@@ -462,6 +617,7 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 	for _, mediaType := range slices.Sorted(maps.Keys(listed)) {
 		media, _ := listed[mediaType].(map[string]any)
 		mark, marked := media["x-hotline-body"]
+		b.use(pointer+"/content"+token(mediaType), "x-hotline-body")
 		if marked && mark != "json" && mark != "xml" {
 			b.problem("%s: x-hotline-body of %s %s must be json or xml", where, what, mediaType)
 		}
@@ -482,6 +638,9 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 		if strings.EqualFold(mediaType, multipartForm) {
 			ct.multipart = b.partRulesOf(media, summary, ct.schema.pointer)
 		}
+		// A body is read as a form by the call's content type, which a
+		// wildcard type here may match, so every content has its shape.
+		ct.form = formShape(summary, map[*SchemaSummary]*splitter.FormShape{})
 		body.content = append(body.content, ct)
 	}
 	return body
@@ -496,6 +655,7 @@ func (b *builder) response(marks map[string]map[string]mark, m map[string]any, p
 		}
 		h, hp := b.object(headers[name], pointer+"/headers"+token(name), where)
 		b.redactMark(marks, where, "response", name, h)
+		b.use(hp, "x-hotline-redact", "x-hotline-record")
 		if _, marked := h["x-hotline-record"]; marked {
 			b.problem("%s: x-hotline-record on the %s response header %s: a mark goes only on a header of the call", where, code, name)
 		}

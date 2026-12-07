@@ -2,6 +2,7 @@ package spec
 
 import (
 	"net/http"
+	"slices"
 
 	"hotline-proxy/internal/splitter"
 )
@@ -85,12 +86,115 @@ type SchemaSummary struct {
 	Keywords map[string][]Keyword
 	// SharedNames are the shared schemas met here, such as Order, in the
 	// order they were met.
-	SharedNames []string
+	SharedNames []SharedName
+	// Said is what each schema here writes that tells how the place is
+	// read, for Reading to decide by.
+	Said []Said
 	// Properties are the summaries of the properties any schema here names.
 	Properties map[string]*SchemaSummary
 	// Items is the summary of a list's items; nil when no schema here has
 	// items.
 	Items *SchemaSummary
+}
+
+// SharedName is a shared schema met at a place: its name, where it is
+// written, and whether it applies to every value there, as Keyword's
+// Always says.
+type SharedName struct {
+	Name   string
+	At     string
+	Always bool
+}
+
+// Reading is how a place of a call is read before its check: as a list,
+// an object, a file, text, or as it came.
+type Reading int
+
+const (
+	// AsItCame reads a value the way it was sent: a name repeated is a
+	// list, bracket names or child elements are an object, a part with a
+	// file name is a file, a part sent as JSON is JSON, and anything else
+	// is text. The schema library alone then says whether it passes.
+	AsItCame Reading = iota
+	AsText
+	AsList
+	AsObject
+	AsFile
+)
+
+// Said is what one schema at a place writes that tells how the place is
+// read: its types, null left out, its format, and whether it gives a
+// contentMediaType; and whether it applies to every value there. The
+// engine reports these as written, and spec alone reads them.
+type Said struct {
+	Types            []string
+	Format           string
+	ContentMediaType bool
+	Always           bool
+}
+
+// readings are how one schema's words read its place: by its types, with
+// a string of format binary, or any schema with a contentMediaType, a
+// file, as OpenAPI 3.0 and 3.1 write a file.
+func (s Said) readings() []Reading {
+	file := s.ContentMediaType || s.Format == "binary"
+	if len(s.Types) == 0 && file {
+		return []Reading{AsFile}
+	}
+	var readings []Reading
+	for _, t := range s.Types {
+		switch {
+		case t == "array":
+			readings = append(readings, AsList)
+		case t == "object":
+			readings = append(readings, AsObject)
+		case t == "string" && file:
+			readings = append(readings, AsFile)
+		default:
+			readings = append(readings, AsText)
+		}
+	}
+	return readings
+}
+
+// Reading is how the place is read, decided once by one rule (Peter,
+// 2026-12-07, rule 3): what the schemas that always apply say, when they
+// agree; else what the choices say, when they all agree; else as it came.
+// Schemas that always apply and say file and text agree on file, as
+// allOf [{type: string}, {format: binary}] means one; choices that do
+// leave it open. With no type named at all, properties say an object and
+// items a list.
+func (o *SchemaSummary) Reading() Reading {
+	if o == nil {
+		return AsItCame
+	}
+	for _, always := range []bool{true, false} {
+		var readings []Reading
+		for _, said := range o.Said {
+			for _, r := range said.readings() {
+				if said.Always == always && !slices.Contains(readings, r) {
+					readings = append(readings, r)
+				}
+			}
+		}
+		if always && slices.Contains(readings, AsFile) {
+			readings = slices.DeleteFunc(readings, func(r Reading) bool { return r == AsText })
+		}
+		switch len(readings) {
+		case 0:
+			continue
+		case 1:
+			return readings[0]
+		}
+		return AsItCame
+	}
+	switch {
+	case o.Properties != nil && o.Items == nil:
+		return AsObject
+	case o.Items != nil && o.Properties == nil:
+		return AsList
+	}
+	return AsItCame
 }
 
 // Keyword is one keyword's value and where it is written: a JSON pointer
@@ -103,6 +207,11 @@ type Keyword struct {
 	// the place: the place's own, or one its $ref or allOf names, never a
 	// branch of anyOf, oneOf, then or else.
 	Always bool
+	// Types are the types the place has where the schema that writes it
+	// applies, null left out: those it names itself or through its $ref
+	// and allOf, and those every value at the place has. A keyword in a
+	// choice is judged by that choice alone (Peter, 2026-12-07, rule 4).
+	Types []string
 }
 
 // First is the first value of keyword here, and whether there is one.
@@ -229,6 +338,10 @@ type Content struct {
 	Schema Schema
 	// XML is how the body is read as XML, nil when it can't be XML.
 	XML *splitter.XMLBody
+	// Form is how a form or multipart/form-data body is read, nil for any
+	// other type: where a name sent more than once is a list, and where
+	// names that are all numbers stay an object.
+	Form *splitter.FormShape
 	// Marked are the fields the spec marks x-hotline-record.
 	Marked []Marked
 	// ShownFileNames are the file properties marked x-hotline-redact

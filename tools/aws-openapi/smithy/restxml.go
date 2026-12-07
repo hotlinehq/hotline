@@ -123,6 +123,7 @@ func convertRestXML(m model, serviceID string, service shape, options Options) (
 			"schemas": c.schemas,
 		},
 	}
+	withSDKHeaders(doc.Paths, doc.Components, append(sdkHeaders(), sdkUploadHeaders()...))
 	return yaml.Marshal(doc)
 }
 

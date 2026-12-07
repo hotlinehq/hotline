@@ -73,6 +73,7 @@ func convertQuery(m model, serviceID string, service shape, options Options) ([]
 			"schemas": c.schemas,
 		},
 	}
+	withSDKHeaders(doc.Paths, doc.Components, sdkHeaders())
 	return yaml.Marshal(doc)
 }
 

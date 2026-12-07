@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -12,8 +13,8 @@ import (
 // proxy is willing to read.
 var ErrNotXML = errors.New("not readable XML")
 
-// RootError marks an XML body whose root is not the element the schema
-// names.
+// RootError marks an XML body whose root is none of the elements the
+// schema names; Want lists them.
 type RootError struct {
 	Want string
 }
@@ -55,11 +56,11 @@ type XMLProp struct {
 	Shape     *XMLShape
 }
 
-// XMLBody is how an XML body is read: the root element's name the schema
-// expects (empty when it names none) and the root's shape (nil when the
-// spec gives no schema, so the body is only checked to be XML).
+// XMLBody is how an XML body is read: the names the root element may
+// have (none when the schema names none) and the root's shape (nil when
+// the spec gives no schema, so the body is only checked to be XML).
 type XMLBody struct {
-	Root  string
+	Roots []string
 	Shape *XMLShape
 }
 
@@ -79,8 +80,8 @@ func (x *XMLBody) Read(data []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if x.Root != "" && root.Name.Local != x.Root {
-		return nil, &RootError{Want: x.Root}
+	if len(x.Roots) > 0 && !slices.Contains(x.Roots, root.Name.Local) {
+		return nil, &RootError{Want: strings.Join(x.Roots, ", ")}
 	}
 	var v any
 	if x.Shape == nil {

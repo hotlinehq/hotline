@@ -119,7 +119,7 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 			return err
 		}
 		all := fmt.Sprint(record["hotline.schema.request.errors"], record["hotline.schema.response.errors"])
-		if !strings.Contains(all, "query") {
+		if record["hotline.schema.request.errors"] == nil {
 			return failf("the record has no request results to look at")
 		}
 		if strings.Contains(all, first) || strings.Contains(all, second) {

@@ -31,6 +31,9 @@ type Spec struct {
 	actionField   string
 	secretHeaders map[string]bool
 	secretQuery   map[string]bool
+	// loginCookies are the cookies the security section says apps log in
+	// with, so they are never reported as unknown.
+	loginCookies map[string]bool
 }
 
 // mark is what an x-hotline-redact mark says about one value.
@@ -133,7 +136,7 @@ func Parse(name string, data []byte, newEngine NewEngine) (*Spec, error) {
 		return nil, fmt.Errorf("%w: %s %s, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0", ErrInvalid, name, found)
 	}
 	b := newBuilder(name, data, newEngine)
-	s := &Spec{actionHeader: doc.ActionHeader, actionField: doc.ActionField, secretHeaders: map[string]bool{}, secretQuery: map[string]bool{}}
+	s := &Spec{actionHeader: doc.ActionHeader, actionField: doc.ActionField, secretHeaders: map[string]bool{}, secretQuery: map[string]bool{}, loginCookies: map[string]bool{}}
 	var problems []error
 	// A template two methods share is read for each, but its problems are
 	// told once.
@@ -173,8 +176,11 @@ func Parse(name string, data []byte, newEngine NewEngine) (*Spec, error) {
 			s.secretHeaders[strings.ToLower(cred.name)] = true
 		case "query":
 			s.secretQuery[cred.name] = true
+		case "cookie":
+			s.loginCookies[cred.name] = true
 		}
 	}
+	b.unusedMarks()
 	problems = append(problems, b.problems...)
 	if len(problems) > 0 {
 		return nil, errors.Join(problems...)

@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"hotline-proxy/internal/splitter"
 )
 
 // sharedPrefix starts a $ref to a shared schema of the spec, and defsPrefix
@@ -62,6 +64,7 @@ func (b *builder) requestCheck(c *checks, segments []string, where string) Reque
 		return nil
 	}
 	r := RequestSpec{Params: b.paramSpecs(c.params, segments, where), Body: b.contents(c.body, where)}
+	b.knownNames(c, r.Params)
 	check, err := b.engine.Request(r)
 	if err != nil {
 		b.problem("%s: %v", where, err)
@@ -92,12 +95,15 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 			ItemSeparator: p.itemSeparator, ValuePrefix: p.valuePrefix,
 			ItemPrefix: p.itemPrefix, ObjectWrittenNameEqualsValue: p.objectWrittenNameEqualsValue,
 			ContentReads: p.contentReads,
-			Spread:       p.in == "cookie" && p.explode,
+			Spread:       p.explode && (p.in == "cookie" || p.in == "query" && p.whole == 0 && !p.deepObject),
 			Schema:       b.schema(p.schema, where),
 			Label:        p.schema.label,
 		}
 		if p.whole != 0 {
 			out[i].In = "query"
+		}
+		if out[i].Schema != nil && (p.deepObject || p.whole == splitter.ReadsForm || p.contentReads == splitter.ReadsForm) {
+			out[i].Form = formShape(b.engine.SchemaSummary(out[i].Schema), map[*SchemaSummary]*splitter.FormShape{})
 		}
 		if p.in == "path" {
 			for at, segment := range segments {
@@ -111,13 +117,64 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 	return out
 }
 
+// knownNames are the names a route's parameters read besides their own:
+// header names in lower case, cookie names, and query names with the
+// parameter that reads each. An object
+// cookie or query parameter written one name per property reads the names
+// of its properties, from its schema's summary, any choice's included:
+// they are names the spec lists. A free-form query object, one that names
+// no properties, reads every query name no other parameter reads; it is
+// told them in Taken and TakenInside, the same ones queryOwner gives to
+// others.
+func (b *builder) knownNames(c *checks, params []Param) {
+	c.knownHeaders, c.knownCookies, c.queryObjects = map[string]bool{}, map[string]bool{}, map[string]string{}
+	freeForm := -1
+	for i, p := range params {
+		switch p.In {
+		case partHeader:
+			c.knownHeaders[strings.ToLower(p.Name)] = true
+			continue
+		case "cookie":
+			c.knownCookies[p.Name] = true
+		}
+		summary := b.engine.SchemaSummary(p.Schema)
+		if !p.Spread || summary.Reading() != AsObject {
+			continue
+		}
+		for name := range summary.Properties {
+			if p.In == "cookie" {
+				c.knownCookies[name] = true
+			} else {
+				c.queryObjects[name] = p.Name
+			}
+		}
+		if p.In == "query" && summary.Properties == nil {
+			c.freeFormQuery, freeForm = p.Name, i
+		}
+	}
+	if freeForm < 0 {
+		return
+	}
+	free := &params[freeForm]
+	for _, p := range params {
+		switch {
+		case p.In != "query" || p.WholeQuery != 0 || p.Name == free.Name:
+		case p.DeepObject:
+			free.TakenInside = append(free.TakenInside, p.Name)
+		default:
+			free.Taken = append(free.Taken, p.Name)
+		}
+	}
+	free.Taken = append(free.Taken, slices.Sorted(maps.Keys(c.queryObjects))...)
+}
+
 func (b *builder) contents(body *bodySpec, where string) []Content {
 	if body == nil {
 		return nil
 	}
 	out := make([]Content, len(body.content))
 	for i, c := range body.content {
-		out[i] = Content{Schema: c.forEngine, XML: c.xml, Label: c.schema.label}
+		out[i] = Content{Schema: c.forEngine, XML: c.xml, Form: c.form, Label: c.schema.label}
 		for _, f := range c.fields {
 			out[i].Marked = append(out[i].Marked, Marked{Path: f.path, Name: f.name, Types: f.types, At: f.at})
 		}

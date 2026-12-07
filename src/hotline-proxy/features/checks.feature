@@ -97,13 +97,70 @@ Feature: Checking calls against the vendor's spec
       When the app sends GET /orders?limit=abc&lmit=5
       Then the request results are query limit type integer; query lmit not_in_spec
 
-    Scenario: Headers the spec doesn't name are ignored
-      When the app sends GET /orders with "User-Agent: shop/1; traceparent: 00-abc-def-01"
-      Then the record has no request results
-
     Scenario: Calls are matched to the route before they are checked
       When the app sends GET /nowhere
       Then the record says hotline.schema.skipped=no_spec_route
+
+  Rule: A header or cookie the spec does not list is reported
+
+    A request header or cookie the route's spec does not list is reported,
+    as an unknown query name is: part header or cookie, the name as the
+    place (a header's in lower case), and rule not_in_spec, never its value
+    (Peter, 2026-12-07). A fixed list of headers that HTTP, clients, proxies
+    and tracing add is never reported, nor are the login headers the spec's
+    security section names. A cookie has no such list.
+
+    Scenario Outline: A header or cookie the spec does not list is reported by name
+      When the app sends <call>
+      Then the request results are <results>
+
+      Examples:
+        | call                                                        | results                                              |
+        | GET /orders with "X-Team-Id: t1"                            | header x-team-id not_in_spec                         |
+        | GET /orders with "X-Team-Id: t1; X-Team-Id: t2"             | header x-team-id not_in_spec                         |
+        | GET /orders with "X-Team-Id: t1; X-Debug: 1"                | header x-debug not_in_spec; header x-team-id not_in_spec |
+        | GET /orders with "Cookie: theme=dark"                       | cookie theme not_in_spec                             |
+        | GET /orders with "Cookie: session=5; Cookie: theme=dark"            | cookie theme not_in_spec                             |
+        | GET /orders?lmit=5 with "X-Team-Id: t1"                     | query lmit not_in_spec; header x-team-id not_in_spec |
+
+    Scenario: An unknown header or cookie never shows its value
+      When the app sends GET /orders with "X-Team-Id: secret-value; Cookie: theme=other-secret"
+      Then no result holds secret-value or other-secret
+
+    Scenario Outline: A header the spec lists is not reported, in any letter case
+      Given the vendor answers 201
+      When the app sends POST /orders with "<header>: k1" and the json body {"item":"A1","quantity":2}
+      Then the record has no request results
+
+      Examples:
+        | header          |
+        | Idempotency-Key |
+        | idempotency-key |
+        | IDEMPOTENCY-KEY |
+
+    Scenario Outline: A header that HTTP, clients, proxies or tracing add is never reported
+      When the app sends GET /orders with "<header>"
+      Then the record has no request results
+
+      Examples:
+        | header                                                            |
+        | User-Agent: shop/1                                                |
+        | Accept: application/json                                          |
+        | Accept-Encoding: gzip                                             |
+        | Accept-Language: cs                                               |
+        | Cache-Control: no-cache                                           |
+        | If-None-Match: abc                                                |
+        | If-Modified-Since: Mon, 07 Dec 2026 10:00:00 GMT                  |
+        | Range: bytes=0-10                                                 |
+        | Origin: https://shop.test                                         |
+        | Referer: https://shop.test/                                       |
+        | Via: 1.1 gateway                                                  |
+        | Forwarded: for=10.0.0.1                                           |
+        | X-Forwarded-For: 10.0.0.1                                         |
+        | X-Forwarded-Proto: https                                          |
+        | traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01 |
+        | tracestate: shop=1                                                |
+        | baggage: team=shop                                                |
 
   Rule: The body's type must be one the spec lists
 
@@ -231,7 +288,13 @@ Feature: Checking calls against the vendor's spec
       Then the record says hotline.schema.skipped=streaming
       And the record has no response results
 
-  Rule: At most 20 results each way
+  Rule: At most 20 results each way, unless the config says more
+
+    A record lists at most specChecks.maxRecordedErrors results for each
+    side, the request and the response, 20 unless set. When there are more,
+    the record says how many in errors_total. The number is a whole number
+    from 1 to 1,000, since a check stops collecting near 1,000 (Peter,
+    2026-12-07).
 
     Scenario: Many mistakes are capped, with the total
       When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
@@ -243,6 +306,37 @@ Feature: Checking calls against the vendor's spec
       Then the record has 3 request results
       And the record has no hotline.schema.request.errors_total
       And the record has no hotline.schema.request.errors_cut
+
+    Scenario: The config can raise the cap
+      Given specChecks.maxRecordedErrors is 30
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
+      Then the record has 25 request results
+      And the record has no hotline.schema.request.errors_total
+
+    Scenario: The config can lower the cap
+      Given specChecks.maxRecordedErrors is 5
+      When the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
+      Then the record has 5 request results
+      And the record says hotline.schema.request.errors_total=25
+
+    Scenario Outline: The cap is a whole number from 1 to 1,000
+      Given specChecks.maxRecordedErrors is <value>
+      Then the proxy <starts>
+
+      Examples:
+        | value | starts                                                                                     |
+        | 1     | starts                                                                                     |
+        | 1000  | starts                                                                                     |
+        | 0     | refuses the config: specChecks.maxRecordedErrors must be a whole number from 1 to 1000     |
+        | 1001  | refuses the config: specChecks.maxRecordedErrors must be a whole number from 1 to 1000     |
+        | many  | refuses the config: specChecks.maxRecordedErrors must be a whole number from 1 to 1000     |
+
+    Scenario: A new cap applies on reload
+      Given specChecks.maxRecordedErrors is 30
+      And the proxy starts
+      When specChecks.maxRecordedErrors is changed to 5 and the proxy is told to reload
+      And the app sends POST /orders with "Idempotency-Key: k1" and an order with 25 lines without a sku
+      Then the record has 5 request results
 
     Scenario: A check stops counting near 1,000 mistakes, and the record says the total was cut
       One check stops collecting mistakes once it has found 1,000, so a
@@ -311,8 +405,8 @@ Feature: Checking calls against the vendor's spec
         | left out         | picked                                                                   | answer                                                                   | call                                                                    |
         | path             | [query, headers, cookies, body, status, response-headers, response-body] | 200 with "X-Request-Id: r1" and the json body {"item":"A1","quantity":1} | GET /orders/1234                                                        |
         | query            | [path, headers, cookies, body, status, response-headers, response-body]  | 200                                                                      | GET /orders?limit=abc                                                   |
-        | headers          | [path, query, cookies, body, status, response-headers, response-body]    | 201                                                                      | POST /orders and the json body {"item":"A1","quantity":2}               |
-        | cookies          | [path, query, headers, body, status, response-headers, response-body]    | 200                                                                      | GET /orders with "Cookie: session=abc"                                  |
+        | headers          | [path, query, cookies, body, status, response-headers, response-body]    | 201                                                                      | POST /orders with "X-Team-Id: t1" and the json body {"item":"A1","quantity":2} |
+        | cookies          | [path, query, headers, body, status, response-headers, response-body]    | 200                                                                      | GET /orders with "Cookie: session=abc; Cookie: theme=dark"                      |
         | body             | [path, query, headers, cookies, status, response-headers, response-body] | 201                                                                      | POST /orders with "Idempotency-Key: k1" and the json body {"item":"A1"} |
         | status           | [path, query, headers, cookies, body, response-headers, response-body]   | 418                                                                      | GET /orders                                                             |
         | response-headers | [path, query, headers, cookies, body, status, response-body]             | 200 and the json body {"item":"A1","quantity":1}                         | GET /orders/0b4e7d2a-5c55-4b36-9f6e-8a0d1f2b3c4d                        |

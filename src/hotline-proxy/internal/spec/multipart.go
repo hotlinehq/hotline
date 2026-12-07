@@ -59,6 +59,13 @@ type partRules struct {
 	// jsonLists are the JSON properties that are lists, each part one item,
 	// so their parts are always read as a list, even when one came.
 	jsonLists map[string]bool
+	// text are the properties the schema decides are not files. A part
+	// of any other property is read as it came: a file when it gives a
+	// file name (Peter, 2026-12-07, rule 3).
+	text map[string]bool
+	// asItCame are the properties whose schemas leave open how they are
+	// read: a part of one sent as JSON is read as JSON.
+	asItCame map[string]bool
 	// inChoice are the files whose names a choice shows: x-hotline-redact
 	// false inside a oneOf, anyOf, then or else. The check of each call
 	// says which of them it matched (Peter, 2026-12-07, Q3).
@@ -80,16 +87,18 @@ const multipartForm = "multipart/form-data"
 
 // ReadAsFormParts says whether a request on the route, sent as contentType,
 // is read part by part as it passes: a multipart/form-data body whose spec
-// content is multipart/form-data. isFile says, by a part's name, whether
-// the spec calls it a file, whose content is counted and never kept.
-func (s *Spec) ReadAsFormParts(found Route, contentType string) (isFile func(name string) bool, ok bool) {
+// content is multipart/form-data. isFile says, from a part's headers,
+// whether it is a file, whose content is counted and never kept: one the
+// spec calls a file, or one the spec leaves open that gives a file name.
+func (s *Spec) ReadAsFormParts(found Route, contentType string) (isFile func(part FormPart) bool, ok bool) {
 	rules := found.partRules(contentType)
 	if rules == nil {
 		return nil, false
 	}
-	return func(name string) bool {
-		_, file := rules.files[propertyOf(name)]
-		return file
+	return func(part FormPart) bool {
+		property := propertyOf(part.Name)
+		_, file := rules.files[property]
+		return file || !rules.text[property] && part.FileName != ""
 	}, true
 }
 
@@ -162,7 +171,7 @@ func propertyOf(name string) string {
 // summary, so a property written under allOf counts too. pointer is
 // where the schema summarized is written in the spec.
 func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer string) *partRules {
-	rules := &partRules{files: map[string]fileRule{}, jsonParts: map[string]bool{}, jsonLists: map[string]bool{}}
+	rules := &partRules{files: map[string]fileRule{}, jsonParts: map[string]bool{}, jsonLists: map[string]bool{}, text: map[string]bool{}, asItCame: map[string]bool{}}
 	if o == nil {
 		return rules
 	}
@@ -177,12 +186,16 @@ func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer st
 		}
 		_, style := entry["style"]
 		_, explode := entry["explode"]
-		kind := p.Types
+		reading := p.Reading()
+		list := reading == AsList
 		switch {
-		case binary(p) || binary(p.Items):
+		case reading == AsFile || list && p.Items.Reading() == AsFile:
 			// Two schemas here that disagree refuse the spec, so a file
 			// name is never shown because one of them allowed it.
 			redact, marked := b.oneMark(p, "x-hotline-redact", pointer)
+			for _, k := range p.Keywords["x-hotline-redact"] {
+				b.useKeyword(pointer, "x-hotline-redact", k)
+			}
 			shown := marked && redact.Value == false
 			written, always := markedAt(p, "x-hotline-redact")
 			always = shown && always
@@ -192,27 +205,23 @@ func (b *builder) partRulesOf(media map[string]any, o *SchemaSummary, pointer st
 				}
 			}
 			rules.files[name] = fileRule{types: listed, showName: always}
+			continue
 		case style || explode:
 			// A style says the property is written as a form is, and
 			// OpenAPI then ignores its contentType, as Stripe's spec has it.
 		case listed != nil:
 			rules.jsonParts[name] = slices.ContainsFunc(listed, func(t string) bool { return isJSON(strings.ToLower(t)) })
+		case reading == AsItCame:
+			// The schemas leave it open: read the part as it came.
+			rules.asItCame[name] = true
+			continue
 		default:
-			rules.jsonParts[name] = slices.Contains(kind, "object") || slices.Contains(kind, "array") && p.Items != nil && slices.Contains(p.Items.Types, "object")
+			rules.jsonParts[name] = reading == AsObject || list && p.Items.Reading() == AsObject
 		}
-		rules.jsonLists[name] = rules.jsonParts[name] && slices.Contains(kind, "array")
+		rules.text[name] = true
+		rules.jsonLists[name] = rules.jsonParts[name] && list
 	}
 	return rules
-}
-
-// binary says a schema describes a file: format binary, as specs written
-// the 3.0 way say, or a contentMediaType, as 3.1 and 3.2 say.
-func binary(o *SchemaSummary) bool {
-	if o == nil {
-		return false
-	}
-	_, media := o.First("contentMediaType")
-	return media || slices.ContainsFunc(o.Keywords["format"], func(k Keyword) bool { return k.Value == "binary" })
 }
 
 // fileFindings are the file parts whose type the spec does not list.
@@ -258,7 +267,8 @@ func textByProperty(parts FormParts) []propertyParts {
 // when the property is not sent as JSON, or a part names a place inside it,
 // as session[type] does: such parts are read as text.
 func (f *partRules) jsonValue(group propertyParts) (value []byte, ok bool) {
-	if !f.jsonParts[group.property] || slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.Name != group.property }) {
+	sentAsJSON := f.asItCame[group.property] && !slices.ContainsFunc(group.parts, func(p FormPart) bool { return !isJSON(mediaTypeOf(p.ContentType)) })
+	if !f.jsonParts[group.property] && !sentAsJSON || slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.Name != group.property }) {
 		return nil, false
 	}
 	if len(group.parts) == 1 && !f.jsonLists[group.property] {
@@ -272,6 +282,13 @@ func (f *partRules) jsonValue(group propertyParts) (value []byte, ok bool) {
 		value = append(value, p.Value...)
 	}
 	return append(value, ']'), true
+}
+
+// mediaTypeOf is a part's media type, in lower case, without its
+// parameters; empty when it has none or it does not parse.
+func mediaTypeOf(contentType string) string {
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	return mediaType
 }
 
 // typeListed says whether a part's content type is one of types, which may

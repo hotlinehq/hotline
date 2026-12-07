@@ -25,6 +25,14 @@ func specLineSteps(sc *godog.ScenarioContext, sut *checkQueueSUT) {
 		sut.queueMemory = size
 		return sut.proxy.reloadConfig()
 	})
+	sc.Step(`^specChecks\.maxRecordedErrors is (\S+)$`, func(most string) error {
+		sut.maxRecordedErrors = most
+		return nil
+	})
+	sc.Step(`^specChecks\.maxRecordedErrors is changed to (\S+) and the proxy is told to reload$`, func(most string) error {
+		sut.maxRecordedErrors = most
+		return sut.proxy.reloadConfig()
+	})
 	sc.Step(`^the proxy is stopped with no time left$`, func() error {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -208,15 +216,25 @@ type checkQueueSUT struct {
 	checkWorkers int
 	// queueMemory is the config's specChecks.queueMemory, when set.
 	queueMemory string
+	// maxRecordedErrors is the config's specChecks.maxRecordedErrors, when
+	// set. This area owns the specChecks section, so it writes it.
+	maxRecordedErrors string
 }
 
 func newCheckQueueSUT(root *proxySUT, vendors *vendorsSUT, app *appSUT, otlp *otlpSUT, telemetry *telemetrySUT) *checkQueueSUT {
 	sut := &checkQueueSUT{proxy: root, vendors: vendors, app: app, otlp: otlp, telemetry: telemetry}
 	root.addConfig(configSpecChecks, func() string {
-		if sut.queueMemory == "" {
+		if sut.queueMemory == "" && sut.maxRecordedErrors == "" {
 			return ""
 		}
-		return "specChecks:\n  queueMemory: " + sut.queueMemory + "\n"
+		section := "specChecks:\n"
+		if sut.queueMemory != "" {
+			section += "  queueMemory: " + sut.queueMemory + "\n"
+		}
+		if sut.maxRecordedErrors != "" {
+			section += "  maxRecordedErrors: " + sut.maxRecordedErrors + "\n"
+		}
+		return section
 	})
 	root.addOption(func(o *proxy.Options) { o.CheckWorkers = sut.checkWorkers })
 	return sut

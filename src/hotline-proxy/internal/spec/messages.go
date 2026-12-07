@@ -571,7 +571,14 @@ func (b *builder) messageMarks(o *SchemaSummary, pointer string, k *messageSchem
 	for _, at := range b.markedPlaces(o, "x-hotline-match", pointer) {
 		mark, _ := b.oneMark(at.place, "x-hotline-match", pointer)
 		place := b.place(pointer, mark)
+		for _, k := range at.place.Keywords["x-hotline-match"] {
+			b.useKeyword(pointer, "x-hotline-match", k)
+		}
 		switch {
+		case slices.ContainsFunc(at.place.Keywords["x-hotline-match"], func(k Keyword) bool { return !k.Always }):
+			// A message is named before it is checked, so the proxy cannot
+			// know which choice it matched (Peter, 2026-12-07, rule 4).
+			b.problemOnce("%s: x-hotline-match at %s sits inside a choice (anyOf, oneOf, then or else): a match mark goes outside choices", b.name, b.place(pointer, firstInChoice(at.place.Keywords["x-hotline-match"])))
 		case mark.Value != true:
 			b.problemOnce("%s: x-hotline-match at %s must be true", b.name, place)
 		case at.inList:
@@ -584,8 +591,15 @@ func (b *builder) messageMarks(o *SchemaSummary, pointer string, k *messageSchem
 	for _, at := range b.markedPlaces(o, "x-hotline-id-tuple", pointer) {
 		tuple, _ := at.place.First("x-hotline-id-tuple")
 		place := b.place(pointer, tuple)
+		b.useKeyword(pointer, "x-hotline-id-tuple", tuple)
 		b.problemOnce("%s: x-hotline-id-tuple is replaced by the message's correlationId (at %s)", b.name, place)
 	}
+}
+
+// firstInChoice is the first of the keywords written inside a choice.
+func firstInChoice(keywords []Keyword) Keyword {
+	i := slices.IndexFunc(keywords, func(k Keyword) bool { return !k.Always })
+	return keywords[i]
 }
 
 // onlyConst is the one value a place must hold: the const of the schemas

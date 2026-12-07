@@ -273,12 +273,6 @@ responses: {}
 				Expect(Written(got.Request)).To(Equal("query ids[1] type integer"))
 			})
 
-			It("splits a list in a header with commas", func() {
-				s := parsed(Route("parameters:\n  - { name: X-Ids, in: header, schema: { type: array, items: { type: integer } } }\nresponses: {}\n"))
-				got := s.Check(spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"X-Ids": {"1, 2"}}})
-				Expect(Written(got.Request)).To(Equal("header X-Ids[1] type integer"))
-			})
-
 			// The library decides: text written as a number is tried as a
 			// number, under any allOf, anyOf, oneOf or $ref (Peter,
 			// 2026-12-06, Q1 and Q5).
@@ -428,7 +422,7 @@ responses: {}
 			DescribeTable("a multipart property with format binary is a file",
 				append([]any{func(wrapped bool) {
 					sut.forBody("multipart/form-data", written(wrapped, "Upload"), shared)
-					Expect(sut.IsFile("file")).To(BeTrue())
+					Expect(sut.IsFile(spec.FormPart{Name: "file", FileName: "a.pdf"})).To(BeTrue())
 				}}, bothWays(func(w bool, how string) TableEntry { return Entry(how, w) })...)...,
 			)
 
@@ -480,9 +474,10 @@ responses: {}
 				Expect(sut.MessageName(`{"type":"pong"}`)).To(Equal(spec.Unknown))
 			})
 
-			It("reads a multipart body with no schema as having no files", func() {
+			It("reads the parts of a multipart body with no schema as they came", func() {
 				sut.forRoute("requestBody:\n  content:\n    multipart/form-data: {}\nresponses: {}\n", "")
-				Expect(sut.IsFile("file")).To(BeFalse())
+				Expect(sut.IsFile(spec.FormPart{Name: "file", FileName: "a.pdf"})).To(BeTrue())
+				Expect(sut.IsFile(spec.FormPart{Name: "note"})).To(BeFalse())
 			})
 
 			DescribeTable("a parameter that is one value or a list is split only as its every schema wants",
@@ -728,6 +723,11 @@ responses: {}
 				Expect(got.Skipped).To(Equal("body_too_large"))
 			})
 		})
+
+		readOnce(newEngine)
+		writtenTheSameWay(newEngine)
+		marksUsedOrRefused(newEngine)
+		smallOnes(newEngine)
 	})
 }
 
@@ -799,7 +799,14 @@ func (s *schemaReadingSUT) forParameter(where, name, schema, components string) 
 // forWebSocketMessage loads a WebSocket route whose one message, name, has
 // the payload schema given, beside the shared schemas listed in schemas.
 func (s *schemaReadingSUT) forWebSocketMessage(name, payload, schemas string) {
-	s.forSpec(`openapi: 3.2.0
+	s.forSpec(webSocketRoute(name, payload, schemas))
+}
+
+// webSocketRoute is a spec whose WebSocket route, GET /a, has one message,
+// name, of the payload schema given, beside the shared schemas listed in
+// schemas.
+func webSocketRoute(name, payload, schemas string) string {
+	return `openapi: 3.2.0
 paths:
   /a:
     get:
@@ -812,7 +819,7 @@ components:
     messages:
       ` + name + `: { payload: { $ref: '#/components/schemas/Message' } }
   schemas:
-    Message: ` + payload + "\n" + schemas)
+    Message: ` + payload + "\n" + schemas
 }
 
 // BodyProblem is why a spec whose route takes a body of this schema is
@@ -820,6 +827,32 @@ components:
 func (s *schemaReadingSUT) BodyProblem(mediaType, schema, components string) error {
 	_, err := spec.Parse("test.yaml", []byte(bodyRoute(mediaType, schema)+components), s.newEngine)
 	return err
+}
+
+// ParseTime is how long a spec whose route takes a body of this schema
+// takes to read, whether it is refused or not.
+func (s *schemaReadingSUT) ParseTime(mediaType, schema, components string) time.Duration {
+	start := time.Now()
+	_ = s.BodyProblem(mediaType, schema, components)
+	return time.Since(start)
+}
+
+// Problem is why a spec is refused.
+func (s *schemaReadingSUT) Problem(doc string) error {
+	_, err := spec.Parse("test.yaml", []byte(doc), s.newEngine)
+	return err
+}
+
+// WebSocketProblem is why a spec whose WebSocket route has one message,
+// name, of the payload schema given, is refused.
+func (s *schemaReadingSUT) WebSocketProblem(name, payload, schemas string) error {
+	return s.Problem(webSocketRoute(name, payload, schemas))
+}
+
+// RedactedQuery is a query string as the record holds it.
+func (s *schemaReadingSUT) RedactedQuery(rawQuery string) string {
+	found := s.spec.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"})
+	return s.spec.Redact(found, spec.Call{Origin: "https://x", EscapedPath: "/a", RawQuery: rawQuery}).URLFull
 }
 
 func (s *schemaReadingSUT) send(e spec.Exchange) spec.Checked {
@@ -844,6 +877,17 @@ func (s *schemaReadingSUT) ParameterFindings(where, name, sent string) string {
 	return Written(s.send(e).Request)
 }
 
+// HeaderFindings are what the check finds in a header sent once for each
+// value given.
+func (s *schemaReadingSUT) HeaderFindings(name string, values ...string) string {
+	return Written(s.send(spec.Exchange{Header: http.Header{name: values}}).Request)
+}
+
+// QueryFindings are what the check finds in a query string.
+func (s *schemaReadingSUT) QueryFindings(rawQuery string) string {
+	return Written(s.send(spec.Exchange{RawQuery: rawQuery}).Request)
+}
+
 func (s *schemaReadingSUT) ResponseHeaderFindings(name, value string) string {
 	return Written(s.send(spec.Exchange{Status: 200, ResponseHeader: http.Header{name: {value}}}).Response)
 }
@@ -865,11 +909,25 @@ func (s *schemaReadingSUT) CopiedFromJSON(body string) []spec.Field {
 	return s.Copied("application/json", body)
 }
 
-// IsFile says whether a multipart part of this name is read as a file.
-func (s *schemaReadingSUT) IsFile(name string) bool {
+// IsFile says whether a multipart part is read as a file.
+func (s *schemaReadingSUT) IsFile(part spec.FormPart) bool {
 	isFile, readAsParts := s.spec.ReadAsFormParts(s.spec.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}), formContentType)
 	Expect(readAsParts).WithOffset(1).To(BeTrue())
-	return isFile(name)
+	return isFile(part)
+}
+
+// FormFindings are what the check finds in a form of these parts, each
+// read as a file or as text as the spec says.
+func (s *schemaReadingSUT) FormFindings(sent ...spec.FormPart) string {
+	var parts spec.FormParts
+	for _, p := range sent {
+		if s.IsFile(p) {
+			parts.Files = append(parts.Files, p)
+		} else {
+			parts.Text = append(parts.Text, p)
+		}
+	}
+	return Written(s.send(spec.Exchange{Header: http.Header{"Content-Type": {formContentType}}, Body: spec.Body{Parts: &parts}}).Request)
 }
 
 // MessageName is the name the WebSocket route gives a message the vendor

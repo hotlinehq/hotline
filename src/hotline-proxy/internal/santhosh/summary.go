@@ -108,7 +108,8 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 	out := &spec.SchemaSummary{}
 	o.made[key] = out
 	applies := map[*jsonschema.Schema]bool{}
-	for _, s := range alwaysReached(always) {
+	placeAlways := alwaysReached(always)
+	for _, s := range placeAlways {
 		applies[s] = true
 	}
 	type parts struct{ always, sometimes []*jsonschema.Schema }
@@ -129,9 +130,12 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 				}
 			}
 		}
-		o.keep(out, s.Location, applies[s])
-		if name, ok := sharedName(s.Location); ok && !slices.Contains(out.SharedNames, name) {
-			out.SharedNames = append(out.SharedNames, name)
+		o.keep(out, s.Location, applies[s], typesOf(slices.Concat(alwaysReached([]*jsonschema.Schema{s}), placeAlways)))
+		if said := o.said(s, applies[s]); said.Types != nil || said.Format != "" || said.ContentMediaType {
+			out.Said = append(out.Said, said)
+		}
+		if name, ok := sharedName(s.Location); ok {
+			out.SharedNames = append(out.SharedNames, spec.SharedName{Name: name, At: pointerOf(s.Location), Always: applies[s]})
 		}
 		for name, p := range s.Properties {
 			if properties[name] == nil {
@@ -155,9 +159,74 @@ func (o *summarizer) summary(always, sometimes []*jsonschema.Schema) *spec.Schem
 	return out
 }
 
+// said is what the schema s writes that tells how its place is read;
+// always says it applies to every value there.
+func (o *summarizer) said(s *jsonschema.Schema, always bool) spec.Said {
+	kept := o.keywords[s.Location]
+	_, media := kept["contentMediaType"]
+	format, _ := kept["format"].(string)
+	types := typesOf([]*jsonschema.Schema{s})
+	if types == nil {
+		types = valueTypes(s)
+	}
+	return spec.Said{Types: types, Format: format, ContentMediaType: media, Always: always}
+}
+
+// valueTypes are the types of the values an enum or const without a type
+// allows, null left out: {enum: [auto]} says text as plainly as
+// {type: string} does, so a choice of it is not left out of the reading.
+func valueTypes(s *jsonschema.Schema) []string {
+	var values []any
+	if s.Enum != nil {
+		values = s.Enum.Values
+	}
+	if s.Const != nil {
+		values = append(values, *s.Const)
+	}
+	var types []string
+	for _, v := range values {
+		t := ""
+		switch v.(type) {
+		case string:
+			t = "string"
+		case bool:
+			t = "boolean"
+		case map[string]any:
+			t = "object"
+		case []any:
+			t = "array"
+		case nil:
+			continue
+		default:
+			t = "number"
+		}
+		if !slices.Contains(types, t) {
+			types = append(types, t)
+		}
+	}
+	return types
+}
+
+// typesOf are the types the schemas name, null left out, each once.
+func typesOf(schemas []*jsonschema.Schema) []string {
+	var types []string
+	for _, s := range schemas {
+		if s.Types == nil {
+			continue
+		}
+		for _, t := range s.Types.ToStrings() {
+			if t != "null" && !slices.Contains(types, t) {
+				types = append(types, t)
+			}
+		}
+	}
+	return types
+}
+
 // keep adds the keywords the schema at location writes; always says the
-// schema applies to every value at the place.
-func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool) {
+// schema applies to every value at the place, and types are the types the
+// place has where it applies.
+func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool, types []string) {
 	for _, keyword := range spec.SummaryKeywords() {
 		v, ok := o.keywords[location][keyword]
 		if !ok {
@@ -166,7 +235,7 @@ func (o *summarizer) keep(out *spec.SchemaSummary, location string, always bool)
 		if out.Keywords == nil {
 			out.Keywords = map[string][]spec.Keyword{}
 		}
-		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location), Always: always})
+		out.Keywords[keyword] = append(out.Keywords[keyword], spec.Keyword{Value: v, At: pointerOf(location), Always: always, Types: types})
 	}
 }
 

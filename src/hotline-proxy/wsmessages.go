@@ -153,7 +153,7 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, nam
 		paired = append(paired, attribute.String("messaging.message.conversation_id", named.ConversationID))
 	}
 	attrs = append(attrs, paired...)
-	attrs = checked(attrs, found, ran)
+	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
 	spans := []export.Span{{
 		ID: id, Parent: r.session, Name: "websocket message", Kind: trace.SpanKindInternal,
 		Start: seen.start, End: seen.end, Attrs: paired,

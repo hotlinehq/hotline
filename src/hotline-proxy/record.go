@@ -619,7 +619,7 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 	if files := c.api.Spec.RecordFiles(c.specRoute(), c.in.Header.Get("Content-Type"), c.reqBody.formFiles(), found.ShownFileNames); files != nil {
 		attrs = append(attrs, filesAttr(files))
 	}
-	return checked(attrs, found, ran)
+	return checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
 }
 
 // recordedPrefix starts the name of every field copied because the spec
@@ -630,13 +630,11 @@ func (c *call) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) []
 // this prefix taken off never clashes with one of the proxy's own.
 const recordedPrefix = "hotline.recorded."
 
-// shownFindings is how many findings of one side a record holds at most.
-const shownFindings = 20
-
 // checked is what the checks found, as the record holds it, with the
 // status: valid, invalid, or skipped when nothing was found but part of
-// the check did not run (Peter, 2026-10-31).
-func checked(attrs []attribute.KeyValue, found spec.Checked, ran bool) []attribute.KeyValue {
+// the check did not run (Peter, 2026-10-31). most is how many findings of
+// one side the record lists, specChecks.maxRecordedErrors.
+func checked(attrs []attribute.KeyValue, found spec.Checked, ran bool, most int) []attribute.KeyValue {
 	for _, f := range found.Copied {
 		name := recordedPrefix + f.Name
 		switch v := f.Value.(type) {
@@ -674,9 +672,9 @@ func checked(attrs []attribute.KeyValue, found spec.Checked, ran bool) []attribu
 		if cut {
 			attrs = append(attrs, attribute.Bool(key+"_cut", true))
 		}
-		if len(findings) > shownFindings || cut {
+		if len(findings) > most || cut {
 			attrs = append(attrs, attribute.Int(key+"_total", len(findings)))
-			findings = findings[:min(len(findings), shownFindings)]
+			findings = findings[:min(len(findings), most)]
 		}
 		values := make([]attribute.Value, len(findings))
 		for i, r := range findings {

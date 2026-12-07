@@ -96,6 +96,16 @@ type checks struct {
 	// messages are the WebSocket messages each side may send, for a route
 	// that answers 101 with x-async-api; nil otherwise.
 	messages *Messages
+	// knownHeaders are the names, in lower case, of the route's header
+	// parameters, and knownCookies the names of the cookies its cookie
+	// parameters read: an object cookie read one cookie per property reads
+	// its properties. A header or cookie outside them is reported as unknown.
+	knownHeaders, knownCookies map[string]bool
+	// queryObjects are the query names an object query parameter written
+	// one name per property reads, each with the parameter's name; and
+	// freeFormQuery the name of a free-form one, which reads every name.
+	queryObjects  map[string]string
+	freeFormQuery string
 }
 
 type param struct {
@@ -151,6 +161,9 @@ type content struct {
 	xmlMark bool
 	// xml is how the body is read as XML; nil when it can't be XML.
 	xml *splitter.XMLBody
+	// form is how a form or multipart/form-data body is read; nil for
+	// any other type.
+	form *splitter.FormShape
 	// schema is not found when the spec gives the type but no schema.
 	schema schemaAt
 	// forEngine is the schema as the engine is given it, made once, so a
@@ -215,6 +228,8 @@ func (s *Spec) CheckRequest(found Route, e Exchange) Checked {
 	c.Request = append(c.Request, r.checks.unknownQuery(appQuery)...)
 	query, _ := url.ParseQuery(e.RawQuery)
 	cookies := splitter.Cookies(e.Header)
+	c.Request = append(c.Request, s.unknownHeaders(r, e.Header)...)
+	c.Request = append(c.Request, s.unknownCookies(r, cookies, e.Header)...)
 	c.Request = append(c.Request, r.checks.loggedIn(e.Header, query, cookies)...)
 	findings, skipped, contentIndex, reads := r.checks.body.gate(e.Header.Get("Content-Type"), e.Body)
 	c.Request = append(c.Request, findings...)
@@ -342,11 +357,79 @@ func (c *checks) unknownQuery(appQuery string) []Finding {
 	query, _ := url.ParseQuery(appQuery)
 	var findings []Finding
 	for _, key := range slices.Sorted(maps.Keys(query)) {
-		if !queryParam(c.params, key) {
+		if c.queryOwner(key) == "" {
 			findings = append(findings, Finding{Part: "query", Place: key, Rule: "not_in_spec"})
 		}
 	}
 	return findings
+}
+
+// unknownHeaders reports the request headers the route's spec does not
+// list, by their names in lower case, never their values (Peter,
+// 2026-12-07). The headers HTTP, clients, proxies and tracing add, the
+// spec's login headers and its action header are never unknown.
+func (s *Spec) unknownHeaders(r route, header http.Header) []Finding {
+	var names []string
+	for name := range header {
+		lower := strings.ToLower(name)
+		if !r.checks.knownHeaders[lower] && !standardHeader(lower) && !s.secretHeaders[lower] && !strings.EqualFold(name, s.actionHeader) {
+			names = append(names, lower)
+		}
+	}
+	slices.Sort(names)
+	findings := make([]Finding, len(names))
+	for i, name := range names {
+		findings[i] = Finding{Part: partHeader, Place: name, Rule: "not_in_spec"}
+	}
+	return findings
+}
+
+// unknownCookies reports the cookies the route's spec does not list, by
+// their names, never their values (Peter, 2026-12-07). A cookie the spec's
+// security section logs in with is never unknown. Only a cookie written as
+// name=value is reported: a bare word in the Cookie header, which Go reads
+// as a name with no value, may be a token, and is not written to the
+// record.
+func (s *Spec) unknownCookies(r route, cookies map[string][]string, header http.Header) []Finding {
+	named := map[string]bool{}
+	for _, line := range header.Values("Cookie") {
+		for part := range strings.SplitSeq(line, ";") {
+			if name, _, written := strings.Cut(strings.TrimSpace(part), "="); written {
+				named[name] = true
+			}
+		}
+	}
+	var findings []Finding
+	for _, name := range slices.Sorted(maps.Keys(cookies)) {
+		if named[name] && !r.checks.knownCookies[name] && !s.loginCookies[name] {
+			findings = append(findings, Finding{Part: "cookie", Place: name, Rule: "not_in_spec"})
+		}
+	}
+	return findings
+}
+
+// standardHeader says whether a request header, in lower case, is one that
+// HTTP itself, clients, proxies, the proxy's ingresses or tracing add, so
+// no spec lists it and it is never unknown (Peter, 2026-12-07, Q1 B).
+// Accept, Content-Type and Authorization are here too, as OpenAPI says a
+// spec does not list them as parameters.
+func standardHeader(name string) bool {
+	switch name {
+	case "host", "user-agent", "accept", "accept-encoding", "accept-language", "accept-charset",
+		"content-type", "content-length", "content-encoding", "content-language",
+		"transfer-encoding", "te", "trailer", "connection", "keep-alive", "upgrade", "expect",
+		"cache-control", "pragma", "date", "origin", "referer", "range",
+		"via", "forwarded", "proxy-authorization", "proxy-connection",
+		"traceparent", "tracestate", "baggage",
+		"authorization", "cookie":
+		return true
+	}
+	for _, prefix := range []string{"if-", "x-forwarded-", "sec-websocket-"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // queryHasNames says whether the query is read name by name: false for a
@@ -364,6 +447,22 @@ func queryParam(params []param, key string) bool {
 		}
 	}
 	return false
+}
+
+// queryOwner is the name of the query parameter that reads the query name
+// key: the one of that name, a deepObject one it is written inside, an
+// object one written one name per property, or a free-form one. Empty
+// when none does.
+func (c *checks) queryOwner(key string) string {
+	for _, p := range c.params {
+		if p.in == "query" && (p.name == key || p.deepObject && strings.HasPrefix(key, p.name+"[")) {
+			return p.name
+		}
+	}
+	if owner, ok := c.queryObjects[key]; ok {
+		return owner
+	}
+	return c.freeFormQuery
 }
 
 // loggedIn reports the credentials of the first way to log in when no way
@@ -448,7 +547,9 @@ func (b *bodySpec) find(mediaType string) (*content, ContentIndex) {
 	major, _, _ := strings.Cut(mediaType, "/")
 	for _, want := range []string{mediaType, major + "/*", "*/*"} {
 		for i, c := range b.content {
-			if strings.EqualFold(c.mediaType, want) {
+			// The spec may write the type with parameters, such as
+			// application/json; charset=utf-8: they never tell types apart.
+			if listed, _, _ := strings.Cut(c.mediaType, ";"); strings.EqualFold(strings.TrimSpace(listed), want) {
 				return &b.content[i], ContentIndex(i)
 			}
 		}

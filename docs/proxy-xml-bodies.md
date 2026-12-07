@@ -13,7 +13,7 @@ One step, driven by S3 in the invoice example (Peter, 2026-10-31). It builds thr
 5. **Which bodies are XML.** `application/xml`, `text/xml` and any type ending in `+xml`. Any other type is XML only where the spec marks it `x-hotline-body: xml`, as `x-hotline-body: json` does for AWS's JSON type. The mark takes `json` or `xml`; anything else refuses the spec.
 6. **New results.**
    - `body $ xml`: the body isn't well-formed XML (broken, cut off, two root elements, or a `<!DOCTYPE`).
-   - `body $ xml_root <name>`: the root element isn't the one the schema names, such as `<Error>` where `<ListBucketResult>` was expected.
+   - `body $ xml_root <names>`: the root element isn't the one the schema names, such as `<Error>` where `<ListBucketResult>` was expected. When the body is one of several shared schemas, any of their names passes and the finding lists them all, such as `xml_root A, B`.
 7. **Ignored on purpose.**
    - Namespaces (the `xmlns="…"` web addresses): elements match by their name only.
    - Elements the schema doesn't name, unless the schema says `additionalProperties: false`; then each is reported, like an extra JSON field.

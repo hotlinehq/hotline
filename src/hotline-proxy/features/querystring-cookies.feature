@@ -107,11 +107,18 @@ Feature: The whole query string, and cookie styles
     Scenario: An exploded object cookie reads one cookie per property
       Given the cookie spec with prefs as an exploded object
       When a call carries the header "Cookie: size=big; session=abc"
-      Then the request results are cookie prefs.size type integer
+      Then the request results are cookie prefs.size type integer; cookie session not_in_spec
 
     Scenario: Other cookies are not extra properties of an exploded object
+      They are reported as cookies the spec does not list.
+
       Given the cookie spec with prefs as an exploded object
       When a call carries the header "Cookie: size=3; session=abc"
+      Then the request results are cookie session not_in_spec
+
+    Scenario: A bare word in the Cookie header is not reported, as it may be a token
+      Given the cookie spec with prefs as an exploded object
+      When a call carries the header "Cookie: size=3; sk_live_abc123"
       Then the record has no request results
 
     Scenario: An exploded object cookie whose schema names no properties is refused
