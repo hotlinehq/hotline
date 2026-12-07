@@ -29,12 +29,12 @@ info: { version: "1", title: Shop }
 openapi: 3.2.0
 `)
 	})
-	sc.Step(`^the file to.yaml holds from.yaml with the title changed to null$`, func() error {
+	sc.Step(`^the file to.yaml holds from.yaml with the title changed to a list$`, func() error {
 		data, err := os.ReadFile(filepath.Join(p.dir, "from.yaml"))
 		if err != nil {
 			return err
 		}
-		return p.writeFile("to.yaml", strings.Replace(string(data), "title: Shop", "title: null", 1))
+		return p.writeFile("to.yaml", strings.Replace(string(data), "title: Shop", "title: [Shop]", 1))
 	})
 	sc.Step(`^standard output says "(.*)"$`, func(text string) error {
 		if !strings.Contains(p.stdout.String(), text) {
