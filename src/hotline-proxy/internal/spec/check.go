@@ -229,7 +229,7 @@ func (s *Spec) CheckRequest(found Route, e Exchange) Checked {
 	query, _ := url.ParseQuery(e.RawQuery)
 	cookies := splitter.Cookies(e.Header)
 	c.Request = append(c.Request, s.unknownHeaders(r, e.Header)...)
-	c.Request = append(c.Request, s.unknownCookies(r, cookies)...)
+	c.Request = append(c.Request, s.unknownCookies(r, cookies, e.Header)...)
 	c.Request = append(c.Request, r.checks.loggedIn(e.Header, query, cookies)...)
 	findings, skipped, contentIndex, reads := r.checks.body.gate(e.Header.Get("Content-Type"), e.Body)
 	c.Request = append(c.Request, findings...)
@@ -386,11 +386,22 @@ func (s *Spec) unknownHeaders(r route, header http.Header) []Finding {
 
 // unknownCookies reports the cookies the route's spec does not list, by
 // their names, never their values (Peter, 2026-12-07). A cookie the spec's
-// security section logs in with is never unknown.
-func (s *Spec) unknownCookies(r route, cookies map[string][]string) []Finding {
+// security section logs in with is never unknown. Only a cookie written as
+// name=value is reported: a bare word in the Cookie header, which Go reads
+// as a name with no value, may be a token, and is not written to the
+// record.
+func (s *Spec) unknownCookies(r route, cookies map[string][]string, header http.Header) []Finding {
+	named := map[string]bool{}
+	for _, line := range header.Values("Cookie") {
+		for part := range strings.SplitSeq(line, ";") {
+			if name, _, written := strings.Cut(strings.TrimSpace(part), "="); written {
+				named[name] = true
+			}
+		}
+	}
 	var findings []Finding
 	for _, name := range slices.Sorted(maps.Keys(cookies)) {
-		if !r.checks.knownCookies[name] && !s.loginCookies[name] {
+		if named[name] && !r.checks.knownCookies[name] && !s.loginCookies[name] {
 			findings = append(findings, Finding{Part: "cookie", Place: name, Rule: "not_in_spec"})
 		}
 	}

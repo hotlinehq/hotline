@@ -100,25 +100,21 @@ func (b *builder) branchNames(choice []any) map[string]int {
 	further := map[string][]int{}
 	for i, branch := range choice {
 		own := alwaysShared(branch)
+		seen := map[string]bool{}
 		for _, name := range own {
 			if _, taken := branches[name]; !taken {
 				branches[name] = i
 			}
+			seen[name] = true
 		}
-		seen := map[string]bool{}
 		for len(own) > 0 {
 			name := own[0]
 			own = own[1:]
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
 			for _, down := range alwaysShared(shared[name]) {
 				if !seen[down] {
+					seen[down] = true
 					own = append(own, down)
-					if !slices.Contains(further[down], i) {
-						further[down] = append(further[down], i)
-					}
+					further[down] = append(further[down], i)
 				}
 			}
 		}
@@ -135,10 +131,7 @@ func (b *builder) branchNames(choice []any) map[string]int {
 // and its allOf entries', nearest first; the shared schemas themselves are
 // not looked in.
 func alwaysShared(v any) []string {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return nil
-	}
+	m, _ := v.(map[string]any)
 	var names []string
 	if ref, ok := m["$ref"].(string); ok {
 		for _, prefix := range []string{defsPrefix, sharedPrefix} {

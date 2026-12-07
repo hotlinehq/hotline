@@ -56,7 +56,13 @@ func readOnce(newEngine spec.NewEngine) {
 			Entry("a part sent as JSON is read as JSON", spec.FormPart{Name: "strategy", ContentType: "application/json", Value: []byte(`{"type":"static"}`)}, ""),
 			Entry("bracket names are an object", spec.FormPart{Name: "strategy[type]", Value: []byte("static")}, ""),
 			Entry("other text fails both choices", spec.FormPart{Name: "strategy", Value: []byte("manual")}, "body $.strategy anyOf"),
+			Entry("a file part is not checked as text", spec.FormPart{Name: "strategy", FileName: "s.txt", Value: []byte("manual")}, ""),
 		)
+
+		It("reads a query name sent twice as a list where the choices disagree", func() {
+			sut.forParameter("query", "tag", "{ anyOf: [ { type: string, maxLength: 1 }, { type: array, items: { type: integer } } ] }", "")
+			Expect(sut.QueryFindings("tag=1&tag=2")).To(BeEmpty())
+		})
 
 		DescribeTable("an upload part that is a file in one choice and text in another is read as it came",
 			func(part spec.FormPart, file bool) {
@@ -133,6 +139,7 @@ func writtenTheSameWay(newEngine spec.NewEngine) {
 				Expect(sut.BodyFindings("application/x-www-form-urlencoded", body)).To(Equal(want))
 			},
 			Entry("every value is an item", "tag=a&tag=b", ""),
+			Entry("every value is an item, however many", "tag=a&tag=b&tag=cd", "body $.tag[2] maxLength 1"),
 			Entry("every value is checked", "tag=a&tag=bc", "body $.tag[1] maxLength 1"),
 			Entry("one value is a list of one", "tag=a", ""),
 			Entry("Stripe's brackets still work", "tag[]=a&tag[]=b", ""),
@@ -295,6 +302,19 @@ func marksUsedOrRefused(newEngine spec.NewEngine) {
 			branches := strings.Repeat("{ allOf: [ { $ref: '#/components/schemas/Base' } ] }, ", 17)
 			Expect(sut.BodyProblem("application/json", "{ anyOf: [ "+branches+"] }", "components:\n  schemas:\n    Base: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } }\n")).
 				To(MatchError(ContainSubstring("more than 16 ways")))
+		})
+
+		It("refuses a shown file name reached by more ways through choices than it can check", func() {
+			branches := strings.Repeat("{ allOf: [ { $ref: '#/components/schemas/Upload' } ] }, ", 17)
+			Expect(sut.BodyProblem("multipart/form-data", "{ anyOf: [ "+branches+"] }", "components:\n  schemas:\n    Upload: { type: object, properties: { file: { type: string, format: binary, x-hotline-redact: false } } }\n")).
+				To(MatchError(ContainSubstring("more than 16 ways")))
+		})
+
+		It("keeps a mark beside a schema reached by more ways than it keeps", func() {
+			branches := strings.Repeat("{ $ref: '#/components/schemas/Base' }, ", 17)
+			sut.forJSONBody("{ allOf: [ { type: object, properties: { a: { type: object, properties: { id: { type: string, x-hotline-record: shop.id } } } } }, { anyOf: [ "+branches+"] } ] }",
+				"components:\n  schemas:\n    Base: { type: object, properties: { b: { type: string } } }\n")
+			Expect(sut.CopiedFromJSON(`{"a":{"id":"x"}}`)).To(ConsistOf(spec.Field{Name: "shop.id", Value: "x"}))
 		})
 
 		It("refuses a mark reached by many ways at many places quickly", func() {

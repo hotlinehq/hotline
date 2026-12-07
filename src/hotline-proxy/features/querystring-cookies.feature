@@ -116,6 +116,11 @@ Feature: The whole query string, and cookie styles
       When a call carries the header "Cookie: size=3; session=abc"
       Then the request results are cookie session not_in_spec
 
+    Scenario: A bare word in the Cookie header is not reported, as it may be a token
+      Given the cookie spec with prefs as an exploded object
+      When a call carries the header "Cookie: size=3; sk_live_abc123"
+      Then the record has no request results
+
     Scenario: An exploded object cookie whose schema names no properties is refused
       Its cookies could not be found, so it would always look missing.
       Given the cookie spec with prefs as an exploded object with no properties

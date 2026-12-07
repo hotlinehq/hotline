@@ -58,14 +58,10 @@ func (b *builder) fields(o *SchemaSummary, pointer string) []field {
 	var found []field
 	for _, at := range b.markedPlaces(o, "x-hotline-record", pointer) {
 		b.oneMark(at.place, "x-hotline-record", pointer)
-		// A schema met here on the body itself, or inside a list, may be
-		// met elsewhere as a field: its mark is refused only when no body
-		// uses it as one.
-		switch {
-		case len(at.path) == 0:
-			b.unusable(pointer, "x-hotline-record", at.place, "is on the body itself: a mark goes on a field of text, a number, or true or false")
-			continue
-		case at.inList:
+		// A schema met here inside a list may be met elsewhere as a field:
+		// its mark is refused only when no body uses it as one. A mark on
+		// the body itself is never a place, so no reader takes it.
+		if at.inList {
 			b.unusable(pointer, "x-hotline-record", at.place, "sits only inside a list, which has no one value to copy")
 			continue
 		}
