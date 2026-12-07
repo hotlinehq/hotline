@@ -566,6 +566,34 @@ components:
 				Expect(messages.Name(true, []byte(`{"type":"updated"}`)).Name).To(Equal("ev"))
 			})
 
+			It("names a WebSocket message by a const two schemas both give", func() {
+				s := parsed(`openapi: 3.2.0
+paths:
+  /a:
+    get:
+      responses: { "101": { description: Up } }
+      x-async-api:
+        operations:
+          ping: { action: receive, messages: [ { $ref: '#/components/x-async-api/messages/ping' } ] }
+components:
+  x-async-api:
+    messages:
+      ping: { payload: { $ref: '#/components/schemas/Ping' } }
+  schemas:
+    Ping: { type: object, properties: { type: { x-hotline-match: true, const: ping, allOf: [ { const: ping } ] } } }
+`)
+				messages := s.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}).Messages()
+				Expect(messages.Name(true, []byte(`{"type":"ping"}`)).Name).To(Equal("ping"))
+				Expect(messages.Name(true, []byte(`{"type":"pong"}`)).Name).To(Equal(spec.Unknown))
+			})
+
+			It("reads a multipart body with no schema as having no files", func() {
+				s := parsed(Route("requestBody:\n  content:\n    multipart/form-data: {}\nresponses: {}\n"))
+				isFile, readAsParts := s.ReadAsFormParts(s.Find(spec.Exchange{Method: "GET", EscapedPath: "/a"}), "multipart/form-data; boundary=b")
+				Expect(readAsParts).To(BeTrue())
+				Expect(isFile("file")).To(BeFalse())
+			})
+
 			DescribeTable("a parameter that is one value or a list is split only as its every schema wants",
 				func(where, schema, sent, want string) {
 					s := parsed(Route("parameters:\n  - { name: v, in: " + where + ", schema: " + schema + " }\nresponses: {}\n"))

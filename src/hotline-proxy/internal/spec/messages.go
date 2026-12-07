@@ -491,7 +491,9 @@ func (b *builder) message(r ref, operation, role string, fromApp bool, defaultTy
 	summary := b.summarize(&ct, where)
 	k := messageSchema{name: r.name, operation: operation, role: role}
 	b.messageMarks(summary, payloadAt.pointer, &k)
-	if len(k.matches) == 0 {
+	// A payload that cannot be read is reported by its check, so it is not
+	// also said to have no mark.
+	if summary != nil && len(k.matches) == 0 {
 		b.problem("%s: the message %s has no x-hotline-match, so no message can be named %s", where, r.name, r.name)
 	}
 	k.check = b.messageCheck(ct, summary, where)

@@ -31,6 +31,9 @@ const defsURL = base + "/defs.json"
 // errOutside marks a $ref to a document other than the shared schemas.
 var errOutside = errors.New("outside the spec")
 
+// errNowhere marks a $ref within the spec to a place it does not have.
+var errNowhere = errors.New("points nowhere")
+
 // errBits marks a whole number too large for its format.
 var errBits = errors.New("does not fit")
 
@@ -92,10 +95,22 @@ func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	var problems []error
 	for _, name := range slices.Sorted(maps.Keys(defs)) {
 		if _, err := e.compile(defsURL + "#" + (&url.URL{Fragment: "/$defs/" + escapeToken(name)}).EscapedFragment()); err != nil {
-			problems = append(problems, fmt.Errorf("the schema %s cannot be used: %w", name, err))
+			problems = append(problems, fmt.Errorf("the schema %s cannot be used: %w", name, inSpecWords(err)))
 		}
 	}
 	return e, errors.Join(problems...)
+}
+
+// inSpecWords says a $ref that points nowhere as the spec writes it,
+// #/components/schemas/..., not as the address the engine gave the shared
+// schemas.
+func inSpecWords(err error) error {
+	var missing *jsonschema.JSONPointerNotFoundError
+	if !errors.As(err, &missing) || !strings.HasPrefix(missing.URL, defsURL+"#") {
+		return err
+	}
+	ref := strings.Replace(pointerOf(missing.URL), "#/$defs/", "#/components/schemas/", 1)
+	return fmt.Errorf("the $ref %s %w", ref, errNowhere)
 }
 
 // escapeToken writes a name as one step of a JSON pointer.
@@ -201,7 +216,7 @@ func (e *Engine) schema(s spec.Schema, what string) (*jsonschema.Schema, error) 
 	}
 	compiled, err := e.compileSchema(s)
 	if err != nil {
-		return nil, fmt.Errorf("the schema of %s cannot be used: %w", what, err)
+		return nil, fmt.Errorf("the schema of %s cannot be used: %w", what, inSpecWords(err))
 	}
 	return compiled, nil
 }

@@ -88,7 +88,7 @@ type markedPlace struct {
 func (b *builder) markedPlaces(o *SchemaSummary, keyword, pointer string) []markedPlace {
 	w, ok := b.marked[keyword]
 	if !ok {
-		w = markWalk{keyword: keyword, below: map[walkAt][]markedPlace{}}
+		w = markWalk{keyword: keyword, below: map[walkAt][]markedPlace{}, walking: map[walkAt]bool{}}
 		b.marked[keyword] = w
 	}
 	found := w.walk(o, false)
@@ -101,9 +101,11 @@ func (b *builder) markedPlaces(o *SchemaSummary, keyword, pointer string) []mark
 
 type markWalk struct {
 	keyword string
-	// below holds what was found under each place, paths from it; a
-	// place still being walked holds nil.
+	// below holds what was found under each place, paths from it.
 	below map[walkAt][]markedPlace
+	// walking holds the places being walked now, the ones the place in
+	// hand is inside.
+	walking map[walkAt]bool
 }
 
 // walkAt is one place of the walk, and whether it is inside a list.
@@ -114,13 +116,19 @@ type walkAt struct {
 
 func (w markWalk) walk(o *SchemaSummary, inList bool) []markedPlace {
 	at := walkAt{o, inList}
-	if found, done := w.below[at]; o == nil || done {
+	if found, done := w.below[at]; o == nil || done || w.walking[at] {
 		return found
 	}
-	w.below[at] = nil
+	w.walking[at] = true
+	defer delete(w.walking, at)
 	var found []markedPlace
 	for _, name := range slices.Sorted(maps.Keys(o.Properties)) {
 		p := o.Properties[name]
+		if w.walking[walkAt{p, inList}] {
+			// A place inside itself, through a schema that names itself,
+			// adds nothing: its marks are already found.
+			continue
+		}
 		if _, marked := p.First(w.keyword); marked {
 			found = append(found, markedPlace{path: []string{name}, place: p, inList: inList})
 		}
