@@ -3,7 +3,7 @@
 // certificates for hosts inside tunnels, and hands on each app connection
 // and tunnel (Peter, 2026-12-07, from the package map review). What to do
 // with a call that comes in is the ingress's job.
-package listen
+package ingress
 
 import (
 	"context"
@@ -71,13 +71,13 @@ func OpenListener(ctx context.Context, c *config.Listener) (net.Listener, error)
 // TLSHolder is the certificate a listener or the admin port shows apps:
 // one shown as it is, or a certificate signed for the name the app calls.
 type TLSHolder struct {
-	shown  *CertHolder
-	signer *Interceptor
+	shown  *certHolder
+	signer *interceptor
 }
 
 func NewTLSHolder(t *config.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *TLSHolder {
 	if t.Sign {
-		return &TLSHolder{signer: NewInterceptor(t.Cert, slots, clock, logger)}
+		return &TLSHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
 	}
 	return &TLSHolder{shown: newAppCert(t.Cert, logger)}
 }

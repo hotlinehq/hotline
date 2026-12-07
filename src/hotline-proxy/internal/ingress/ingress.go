@@ -3,19 +3,23 @@ package ingress
 import (
 	"cmp"
 	"encoding/base64"
-	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/listen"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Handler serves what comes in on every listener: it finds the ingress and
 // the vendor of each call, refuses what it can't serve, and hands each call
 // to the services that run and record it.
 type Handler struct {
-	*call.Services
+	*Services
+	// HostCertificates is how many certificates of each kind a listener
+	// that signs keeps.
+	HostCertificates uint64
+	// Tunnels takes each tunnel once it is set up.
+	Tunnels *Tunnels
 }
 
 // connects says whether CONNECT is an ingress on the listener, in cfg.
@@ -29,7 +33,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := h.Clock.Now()
 	// The config this request runs under, from its start to its record.
 	cfg := h.Config.Load()
-	a := listen.ConnOf(r)
+	a := connOf(r)
 	var ingress string
 	var target *url.URL
 	var status int
@@ -50,10 +54,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if status != 0 {
 		refuse(w, status)
-		h.Refused(r, start, cfg, ingress, id, target, status)
+		h.recordRefused(r, start, cfg, ingress, id, target, status)
 		return
 	}
-	h.ServeCall(w, r, call.Arrival{Start: start, Config: cfg, Ingress: ingress, ID: id, Target: target, App: a})
+	in := arrival{Start: start, Config: cfg, Ingress: ingress, ID: id, Target: target}
+	if a != nil && a.Tunnel != nil {
+		in.Process = a.Tunnel.Process.Attributes()
+	}
+	if from, to, timed := a.HandshakeTime(); timed {
+		in.AppTLS = &[2]time.Time{from, to}
+	}
+	h.serveCall(w, r, in)
 }
 
 // findIngress works out which ingress a request used and the vendor address

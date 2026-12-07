@@ -8,5 +8,5 @@ Full wording in [docs/proxy-internal-guard.md](../proxy-internal-guard.md).
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: every connection to a vendor is opened by `dial.Dialer.Dial` in `internal/dial/dial.go`, which drops internal IPs. The only other dialers in `src/hotline-proxy` are the `net.Dialer` that `cmd/main.go` hands to it and the check in `internal/listen/listen.go` of the proxy's own socket file.
+- Confirmation: every connection to a vendor is opened by `dial.Dialer.Dial` in `internal/dial/dial.go`, which drops internal IPs. The only other dialers in `src/hotline-proxy` are the `net.Dialer` that `cmd/main.go` hands to it and the check in `internal/ingress/listen.go` of the proxy's own socket file.
 - Revisit if an api needs only some internal addresses allowed, such as one private range, rather than all of them or none.

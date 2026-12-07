@@ -1,4 +1,4 @@
-package listen
+package ingress
 
 import (
 	"crypto"
@@ -35,11 +35,11 @@ const (
 	leafSlots = 4096
 )
 
-// Interceptor makes the certificates the proxy shows apps inside tunnels:
+// interceptor makes the certificates the proxy shows apps inside tunnels:
 // one per vendor host, signed by the interception certificate authority, kept in memory
 // only and reused until shortly before it ends or the certificate authority changes.
-type Interceptor struct {
-	Authority *CertHolder
+type interceptor struct {
+	Authority *certHolder
 	// slots is how many certificates of each kind it keeps.
 	slots  uint64
 	clock  clock.Clock
@@ -81,8 +81,8 @@ const (
 	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
-func NewInterceptor(t *config.TLS, slots uint64, clock clock.Clock, logger *slog.Logger) *Interceptor {
-	i := &Interceptor{
+func newInterceptor(t *config.TLS, slots uint64, clock clock.Clock, logger *slog.Logger) *interceptor {
+	i := &interceptor{
 		Authority: newCertHolder(t, logger, "new interception certificate authority in use"),
 		slots:     slots,
 		clock:     clock,
@@ -97,7 +97,7 @@ func NewInterceptor(t *config.TLS, slots uint64, clock clock.Clock, logger *slog
 // empties every slot and makes the keys its certificates use, an ML-DSA-87
 // one only when its file is post-quantum. The keys are new and never leave
 // memory. The caller holds the lock, or is the constructor.
-func (i *Interceptor) use(authority *tls.Certificate) {
+func (i *interceptor) use(authority *tls.Certificate) {
 	i.checkLife(authority)
 	i.signer, i.leaves = authority, map[slotKey]leafSlot{}
 	i.keys = map[leafKind]crypto.Signer{leafP384: newLeafKey(leafP384)}
@@ -125,7 +125,7 @@ func newLeafKey(kind leafKind) crypto.Signer {
 // checkLife warns about a certificate authority valid for more than a year: whoever
 // holds its key can pose as any website to every app that trusts it, so
 // it is best kept short-lived.
-func (i *Interceptor) checkLife(authority *tls.Certificate) {
+func (i *interceptor) checkLife(authority *tls.Certificate) {
 	if authority.Leaf.NotAfter.Sub(authority.Leaf.NotBefore) > 365*24*time.Hour {
 		i.logger.Warn("the interception certificate authority is valid for more than a year; a shorter one limits the harm if its key leaks",
 			"not_after", authority.Leaf.NotAfter)
@@ -134,7 +134,7 @@ func (i *Interceptor) checkLife(authority *tls.Certificate) {
 
 // TLSConfig is the TLS setup inside a tunnel to host: the same versions
 // and HTTP versions as the proxy port, with a certificate for host.
-func (i *Interceptor) TLSConfig(host string) *tls.Config {
+func (i *interceptor) TLSConfig(host string) *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		NextProtos: []string{"h2", "http/1.1"},
@@ -155,7 +155,7 @@ func (i *Interceptor) TLSConfig(host string) *tls.Config {
 // before it makes a certificate: most apps do not offer it yet, and signing
 // one for them costs time and memory per host for nothing (Peter,
 // 2026-12-04).
-func (i *Interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (i *interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	now := i.clock.Now()
 	// The authority is read under the lock: a handshake that read it before
 	// a reload, and took the lock after one that saw the new authority,
@@ -180,7 +180,7 @@ func (i *Interceptor) leaf(host string, hello *tls.ClientHelloInfo) (*tls.Certif
 // Each kind has slots of its own. A new one is signed outside the lock, so
 // other handshakes do not wait for it; two handshakes that both miss each
 // make one, and the last is kept.
-func (i *Interceptor) kept(authority *tls.Certificate, key crypto.Signer, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
+func (i *interceptor) kept(authority *tls.Certificate, key crypto.Signer, host string, now time.Time, kind leafKind) (*tls.Certificate, error) {
 	slot := slotKey{kind: kind, index: maphash.String(i.seed, host) % i.slots}
 	// The slots may hold another authority's certificates by now: a
 	// handshake that began before a reload can have taken them back.

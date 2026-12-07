@@ -1,4 +1,4 @@
-package call
+package ingress
 
 import (
 	"bufio"
@@ -9,7 +9,6 @@ import (
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/dial"
-	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
@@ -27,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
@@ -48,21 +48,16 @@ import (
 type Services struct {
 	// Config is the config in use. Each call takes it once as it starts, so
 	// a reload never changes a call in progress.
-	Config atomic.Pointer[config.Config]
-	Clock  clock.Clock
-	Logger *slog.Logger
-	// HostCertificates is how many certificates of each kind a listener
-	// that signs keeps.
-	HostCertificates uint64
-	Exporters        *export.Exporters
-	Transport        *http.Transport
+	Config    atomic.Pointer[config.Config]
+	Clock     clock.Clock
+	Logger    *slog.Logger
+	Exporters *export.Exporters
+	Transport *http.Transport
 	// Internal is the transport for calls that may reach Internal IPs.
 	Internal *http.Transport
 	// Relays dials the sites relayed untouched, from the passthrough of a
 	// transparent, connect or capture listener.
 	Relays *dial.Dialer
-	// Tunnels takes each tunnel once it is set up.
-	Tunnels *listen.Tunnels
 	// Own are the proxy's Own numbers.
 	Own *telemetry.Own
 	// Catcher runs the work on what apps and vendors sent that has no
@@ -93,22 +88,28 @@ type Services struct {
 	CutOpenConnections *onetime.Event
 }
 
-// Arrival is what the ingress found out about a call as it came in: when,
+// arrival is what the ingress found out about a call as it came in: when,
 // under which config, through which ingress, for which integration and
-// vendor address, and on which app connection.
-type Arrival struct {
+// vendor address, from which program, and when TLS with the app was set
+// up.
+type arrival struct {
 	Start   time.Time
 	Config  *config.Config
 	Ingress string
 	ID      string
 	Target  *url.URL
-	App     *listen.Conn
+	// Process are the attributes of the program that made the call, when
+	// the ingress knows it.
+	Process []attribute.KeyValue
+	// AppTLS is when setting up TLS with the app started and ended, for
+	// the first call on an app's TLS connection; nil for any other.
+	AppTLS *[2]time.Time
 }
 
-// ServeCall runs a call the ingress let in: it passes it on to the vendor,
+// serveCall runs a call the ingress let in: it passes it on to the vendor,
 // sends the answer back, and records it.
-func (h *Services) ServeCall(w http.ResponseWriter, r *http.Request, in Arrival) {
-	start, cfg, ingress, id, target, a := in.Start, in.Config, in.Ingress, in.ID, in.Target, in.App
+func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival) {
+	start, cfg, ingress, id, target := in.Start, in.Config, in.Ingress, in.ID, in.Target
 	host := strings.ToLower(target.Hostname())
 	// The call's integration, looked up once, with the not-passed entry's
 	// settings where it says nothing.
@@ -133,7 +134,7 @@ func (h *Services) ServeCall(w http.ResponseWriter, r *http.Request, in Arrival)
 		integration:   integration,
 		start:         start,
 		ingress:       ingress,
-		process:       tunnelProcess(a),
+		process:       in.Process,
 		target:        target,
 		id:            id,
 		api:           api,
@@ -162,7 +163,9 @@ func (h *Services) ServeCall(w http.ResponseWriter, r *http.Request, in Arrival)
 		Saver:      traffic.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
 		Copy:       c.requestCopy(r),
 	}
-	c.appStart, c.appEnd, c.appTimed = a.HandshakeTime()
+	if in.AppTLS != nil {
+		c.appStart, c.appEnd, c.appTimed = in.AppTLS[0], in.AppTLS[1], true
+	}
 	r.Body = c.reqBody
 	// The call's context, made once: it ignores the app leaving, ends on
 	// cancel or when a stop cuts what is still open, and carries the
@@ -358,8 +361,9 @@ type call struct {
 	integration *config.Integration
 	start       time.Time
 	ingress     string
-	// process is the program that made the call, when the ingress knows.
-	process listen.Process
+	// process are the attributes of the program that made the call, when
+	// the ingress knows it.
+	process []attribute.KeyValue
 	// trace is the call's trace context, which its record carries; its
 	// span id is the call span's. parent is the app's span, the call
 	// span's parent, and vendorSpan the id of the vendor call's span.
@@ -756,13 +760,4 @@ func saved(integration *config.Integration) int64 {
 // in the ledger (Peter, 2026-11-16).
 func (h *Services) bodyHash(side string, sc trace.SpanContext) *ledger.BodyHash {
 	return h.Hashes.Body(side, sc.TraceID(), sc.SpanID())
-}
-
-// tunnelProcess is the program the tunnel an app connection came through
-// says made it; unknown for a connection that came by no tunnel.
-func tunnelProcess(a *listen.Conn) listen.Process {
-	if a == nil || a.Tunnel == nil {
-		return listen.Process{}
-	}
-	return a.Tunnel.Process
 }

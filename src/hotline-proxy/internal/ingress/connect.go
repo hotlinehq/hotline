@@ -16,9 +16,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/record"
 )
 
@@ -32,7 +30,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 	t, ok := parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
-		h.Refused(r, start, cfg, "connect", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.recordRefused(r, start, cfg, "connect", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	var err error
@@ -42,7 +40,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 		<-done
 		return
 	}
-	_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	reader := bufio.NewReader(conn)
 	inner := &bufferedConn{Conn: conn, r: reader}
 	// The app's first byte tells TLS, which starts with a handshake
@@ -51,7 +49,7 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, _ := reader.Peek(1)
 	stop()
-	a := &listen.Conn{Conn: inner, Tunnel: t}
+	a := &Conn{Conn: inner, Tunnel: t}
 	if len(first) == 1 && first[0] == 0x16 {
 		secure := tls.Server(inner, li.signer.TLSConfig(t.Host))
 		a.Conn, a.Secure = secure, true
@@ -72,8 +70,8 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 // ID as cfg knows it. The ID is judged once, for the whole tunnel: a reload
 // that adds or removes the integration applies from the next connection,
 // as passthrough changes do. A host or port that is not usable is refused.
-func parseTunnel(r *http.Request, cfg *config.Config) (*listen.Tunnel, bool) {
-	t := &listen.Tunnel{ID: integrationID(r.Header, cfg)}
+func parseTunnel(r *http.Request, cfg *config.Config) (*Tunnel, bool) {
+	t := &Tunnel{ID: integrationID(r.Header, cfg)}
 	var err error
 	t.Host, t.Port, err = net.SplitHostPort(r.Host)
 	// The name is trimmed before it is checked, so "." counts as empty.
@@ -169,14 +167,14 @@ func (f flushWriter) Write(p []byte) (int, error) {
 
 // tunnelFailed records a tunnel in which TLS failed to set up, with what
 // the CONNECT said, so the record tells which app is missing the certificate authority.
-func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Config, t *listen.Tunnel, a *listen.Conn, err error) {
+func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Config, t *Tunnel, a *Conn, err error) {
 	h.Logger.Debug("app TLS setup inside a tunnel failed", "host", t.Host, "reason", err.Error())
-	h.Own.TLSFailed(listen.TLSFailure(err), attribute.String("hotline.ingress", "connect"))
+	h.Own.TLSFailed(tlsFailure(err), attribute.String("hotline.ingress", "connect"))
 	// No HTTP call was sent inside the tunnel, so the record has no body
 	// hashes.
-	h.RecordShort(record.Short{
-		ID: t.ID, Ingress: "connect", Client: call.ClientIP(r.RemoteAddr), Host: t.Host, Method: r.Method,
-		ErrorType: listen.UntrustedOr(err), Start: start, Config: cfg, AppTLS: &a.Handshake,
+	h.recordShort(record.Short{
+		ID: t.ID, Ingress: "connect", Client: clientIP(r.RemoteAddr), Host: t.Host, Method: r.Method,
+		ErrorType: untrustedOr(err), Start: start, Config: cfg, AppTLS: &a.Handshake,
 	}, r.Header)
 }
 
@@ -184,7 +182,7 @@ func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Con
 // goes to the host and port the CONNECT named, so its Host must name the
 // same; a call for another host gets 421, as HTTP says for a call sent on
 // the wrong connection.
-func findInTunnel(t *listen.Tunnel, r *http.Request, a *listen.Conn) (*url.URL, int) {
+func findInTunnel(t *Tunnel, r *http.Request, a *Conn) (*url.URL, int) {
 	scheme, defaultPort := "http", "80"
 	if a.Secure {
 		scheme, defaultPort = "https", "443"

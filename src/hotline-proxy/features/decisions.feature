@@ -28,7 +28,7 @@ Feature: The code still follows the decision log
       The guarded dialer in internal/dial/dial.go opens every connection to a vendor. The
       only other dialers are the one the program hands to it, and the check
       of the proxy's own socket file.
-      Then the text "net.Dial" is in proxy code only in cmd/main.go and internal/listen/listen.go
+      Then the text "net.Dial" is in proxy code only in cmd/main.go and internal/ingress/listen.go
 
     Scenario: otlp-encoder. No gRPC
       Then no proxy code imports "google.golang.org/grpc"
@@ -42,13 +42,13 @@ Feature: The code still follows the decision log
       Then the proxy code in internal/probe/probe.go matches "probeWorkers = 2"
 
     Scenario: packages. A record is built from plain facts, in one place
-      Then the text "record.Call(" is in proxy code only in internal/call/record.go
+      Then the text "record.Call(" is in proxy code only in internal/ingress/record.go
       And the proxy code in internal/record/call.go does not import "sync"
       And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/clock"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
-      Then the proxy code in internal/listen/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
-      And the proxy code in internal/listen/interceptor.go does not import "os"
+      Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
+      And the proxy code in internal/ingress/interceptor.go does not import "os"
 
     Scenario: config-reload. One check every 5 seconds, and SIGHUP
       Then the proxy code in cmd/main.go matches "checkEvery\s+= 5 \* time.Second"
@@ -59,7 +59,7 @@ Feature: The code still follows the decision log
 
     Scenario: forwarder. Our own forwarder, not Go's reverse proxy
       Then no proxy code holds "httputil.ReverseProxy"
-      And the proxy code in internal/call/handler.go holds "h.Forward.Forward("
+      And the proxy code in internal/ingress/handler.go holds "h.Forward.Forward("
 
     Scenario: glossary. One word per thing
       Then the file GLOSSARY.md exists

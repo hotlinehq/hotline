@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/listen"
 )
 
 // The headers the macOS capture extension adds to its CONNECT
@@ -45,13 +44,13 @@ func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Liste
 	id := integrationID(r.Header, cfg)
 	if r.Method != http.MethodConnect {
 		refuse(w, http.StatusMethodNotAllowed)
-		h.Refused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
+		h.recordRefused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
 		return
 	}
 	t, ok := parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
-		h.Refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.recordRefused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	h.captured(w, r, t, li, start, cfg)
@@ -59,22 +58,22 @@ func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Liste
 
 // captureProcess reads the program from the capture headers. An unknown
 // version, or a header given twice or out of range, is refused.
-func captureProcess(h http.Header) (listen.Process, error) {
+func captureProcess(h http.Header) (Process, error) {
 	version, pids, programs := h.Values(captureHeader), h.Values(capturePIDHeader), h.Values(captureProgramHeader)
 	if len(version) != 1 || version[0] != captureVersion || len(pids) > 1 || len(programs) > 1 {
-		return listen.Process{}, errBadCapture
+		return Process{}, errBadCapture
 	}
-	var p listen.Process
+	var p Process
 	if len(pids) == 1 {
 		pid, err := strconv.ParseInt(pids[0], 10, 32)
 		if err != nil || pid < 1 {
-			return listen.Process{}, errBadCapture
+			return Process{}, errBadCapture
 		}
 		p.PID = int(pid)
 	}
 	if len(programs) == 1 {
 		if len(programs[0]) > maxProgram {
-			return listen.Process{}, errBadCapture
+			return Process{}, errBadCapture
 		}
 		p.Path = programs[0]
 	}
@@ -85,12 +84,12 @@ func captureProcess(h http.Header) (listen.Process, error) {
 // an app's connection as the app sent it, to the address the app called, so
 // it is served like an intercepted connection: the site name comes from the
 // TLS handshake, with the CONNECT's host when the handshake names none.
-func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tunnel, li *Listening, start time.Time, cfg *config.Config) {
+func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li *Listening, start time.Time, cfg *config.Config) {
 	c := li.settings(cfg).Capture
 	p, err := captureProcess(r.Header)
 	if err != nil {
 		refuse(w, http.StatusBadRequest)
-		h.Refused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
+		h.recordRefused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)
 		return
 	}
 	// A tunnel has no list of ECH outer names to relay: an empty list relays
@@ -111,7 +110,7 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tun
 		h.relay(src, inner, start, t.Host, "tcp")
 		return
 	}
-	_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, err := reader.Peek(1)
 	stop()
@@ -132,7 +131,7 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *listen.Tun
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.Tunnels.Hand(&listen.Conn{Conn: inner, Tunnel: &listen.Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
+		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
 	}
 }
 
@@ -152,7 +151,7 @@ func startsHTTP(r *bufio.Reader) bool {
 
 // passedThrough relays an ordinary tunnel to a site listed in
 // listen.connect passthrough, untouched.
-func (h *Handler) passedThrough(conn net.Conn, t *listen.Tunnel, start time.Time, cfg *config.Config) {
+func (h *Handler) passedThrough(conn net.Conn, t *Tunnel, start time.Time, cfg *config.Config) {
 	src := &source{ingress: "connect", id: t.ID, port: t.Port, cfg: cfg}
 	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
 }

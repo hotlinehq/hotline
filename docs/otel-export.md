@@ -2,7 +2,7 @@
 
 This page lists every piece of data the Hotline proxy sends out over OTLP, as the code does it today. OTLP is the OpenTelemetry protocol: the standard way to ship telemetry (records, traces, metrics) to a collector, which is a server that receives and forwards it.
 
-The rules come from the spec, `proxy-spec.md` section 4. The code lives in `src/hotline-proxy/internal/record/` (what each record says), `internal/call/record.go` (when it is made) and `internal/export/`. Where the two differ, the last section says so.
+The rules come from the spec, `proxy-spec.md` section 4. The code lives in `src/hotline-proxy/internal/record/` (what each record says), `internal/ingress/record.go` (when it is made) and `internal/export/`. Where the two differ, the last section says so.
 
 In short, the proxy sends two things to every exporter under `exporters`:
 

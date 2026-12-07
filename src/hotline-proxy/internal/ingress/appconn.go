@@ -1,4 +1,4 @@
-package listen
+package ingress
 
 import (
 	"context"
@@ -65,7 +65,7 @@ func secureAppConn(raw net.Conn, config *tls.Config, clock clock.Clock, logger *
 		a.Handshake, err = timeHandshake(context.Background(), conn, clock)
 		if err != nil {
 			logger.Debug("app TLS setup failed", "address", raw.RemoteAddr().String(), "reason", err.Error())
-			own.TLSFailed(TLSFailure(err))
+			own.TLSFailed(tlsFailure(err))
 		}
 	}
 	return a
@@ -90,7 +90,7 @@ func ConnContext(ctx context.Context, c net.Conn) context.Context {
 	return ctx
 }
 
-func ConnOf(r *http.Request) *Conn {
+func connOf(r *http.Request) *Conn {
 	a, _ := r.Context().Value(appConnKey{}).(*Conn)
 	return a
 }

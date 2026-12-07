@@ -11,10 +11,8 @@ import (
 	"strconv"
 	"time"
 
-	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/dial"
-	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/record"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -148,13 +146,13 @@ type source struct {
 	id          string
 	passes      func(host string) bool
 	relays      func(outer string) bool
-	certificate *listen.Interceptor
+	certificate *interceptor
 	// port is the port the program called; fallback is the host to use
 	// when the handshake names no site: the address the program called.
 	port     string
 	fallback string
 	// process is the program that made the connection.
-	process listen.Process
+	process Process
 	// cfg is the config in use when the connection arrived, which its
 	// record belongs to however long a relay lasts.
 	cfg *config.Config
@@ -195,7 +193,7 @@ func (h *Handler) intercepted(conn net.Conn, where OriginalDestination, li *List
 			h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, src.fallback, "tcp")
 			return
 		}
-		_ = conn.SetDeadline(time.Now().Add(listen.HandshakeTimeout))
+		_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 		reader := bufio.NewReaderSize(conn, maxHello)
 		h.serveSource(conn, reader, src, start)
 	})
@@ -209,7 +207,7 @@ func (h *Handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 	inner := &bufferedConn{Conn: conn, r: reader}
 	first, err := readHello(reader)
 	if err != nil {
-		h.Own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
+		h.Own.TLSFailed(tlsFailure(err), src.ingressAttr())
 		h.transparentRecord(src, conn, start, "", "not_tls")
 		_ = conn.Close()
 		return
@@ -240,16 +238,16 @@ func (h *Handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 		h.relay(src, inner, start, host, "passthrough")
 		return
 	}
-	t := &listen.Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
+	t := &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
 	secure := tls.Server(inner, src.certificate.TLSConfig(host))
-	a := &listen.Conn{Conn: secure, Tunnel: t, Secure: true}
+	a := &Conn{Conn: secure, Tunnel: t, Secure: true}
 	a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
 	if err != nil {
 		h.Logger.Debug("app TLS setup on an intercepting ingress failed", "ingress", src.ingress, "reason", err.Error())
-		h.Own.TLSFailed(listen.TLSFailure(err), src.ingressAttr())
-		s := src.unforwardedRecord(conn, start, host, listen.UntrustedOr(err))
+		h.Own.TLSFailed(tlsFailure(err), src.ingressAttr())
+		s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
 		s.AppTLS = &a.Handshake
-		h.RecordShort(s, nil)
+		h.recordShort(s, nil)
 		_ = conn.Close()
 		return
 	}
@@ -262,7 +260,7 @@ func (h *Handler) serveSource(conn net.Conn, reader *bufio.Reader, src *source, 
 // when the relay ends.
 func (h *Handler) relay(src *source, app *bufferedConn, start time.Time, host, reason string) {
 	ctx, stopWaiting := h.Tunnels.Closed.Context(context.Background())
-	ctx, cancel := context.WithTimeout(ctx, listen.HandshakeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	vendor, err := h.Relays.Dial(ctx, "tcp", net.JoinHostPort(host, src.port))
 	cancel()
 	stopWaiting()
@@ -318,14 +316,14 @@ func closeWrite(c net.Conn) {
 func (h *Handler) transparentRecord(src *source, conn net.Conn, start time.Time, host, errorType string, extra ...attribute.KeyValue) {
 	s := src.unforwardedRecord(conn, start, host, errorType)
 	s.Extra = extra
-	h.RecordShort(s, nil)
+	h.recordShort(s, nil)
 }
 
 // unforwardedRecord is the record of a connection from src that never
 // became a forwarded call, to host, with the error type when it failed.
 func (src *source) unforwardedRecord(conn net.Conn, start time.Time, host, errorType string) record.Short {
 	return record.Short{
-		ID: src.id, Ingress: src.ingress, Client: call.ClientIP(conn.RemoteAddr().String()), Host: host,
+		ID: src.id, Ingress: src.ingress, Client: clientIP(conn.RemoteAddr().String()), Host: host,
 		ErrorType: errorType, Process: src.process.Attributes(), Start: start, Config: src.cfg,
 	}
 }

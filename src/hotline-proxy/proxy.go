@@ -8,11 +8,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"expvar"
-	"hotline-proxy/internal/call"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/dial"
 	"hotline-proxy/internal/ingress"
-	"hotline-proxy/internal/listen"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/telemetry"
@@ -148,7 +146,7 @@ type Proxy struct {
 	// address, and adminTLS is its certificate when it takes TLS.
 	admin       *http.Server
 	adminServed chan struct{}
-	adminTLS    *listen.TLSHolder
+	adminTLS    *ingress.TLSHolder
 	// stopping is set from the first stop signal on, so /readyz says no.
 	stopping atomic.Bool
 	reload   *reloader
@@ -163,7 +161,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	opened := make([]net.Listener, 0, len(cfg.Listeners))
 	for _, c := range cfg.Listeners {
-		l, err := listen.OpenListener(ctx, c)
+		l, err := ingress.OpenListener(ctx, c)
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -174,7 +172,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// listeners listen, so until then Kubernetes finds the proxy not ready.
 	var adminListener net.Listener
 	if cfg.Admin != nil {
-		adminListener, err = listen.OpenListener(ctx, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
+		adminListener, err = ingress.OpenListener(ctx, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -192,14 +190,13 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		_ = ownExport.Shutdown(ctx)
 		return nil, err
 	}
-	h := &ingress.Handler{Services: &call.Services{
+	h := &ingress.Handler{Services: &ingress.Services{
 		CutOpenConnections: onetime.NewEvent(),
 		Clock:              o.Clock,
 		Logger:             o.Logger,
-		HostCertificates:   listen.HostCertificates(o.HostCertificates),
 		Exporters:          exporters,
 		Own:                telemetry.New(ownExport.Meter()),
-	}}
+	}, HostCertificates: ingress.HostCertificates(o.HostCertificates)}
 	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: h.Own.Caught()}
 	h.Forward.Buffers = &h.Buffers
 	h.Config.Store(cfg)
@@ -219,7 +216,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// connection opened for them is never reused for a call that may not.
 	h.Transport = newTransport(o, false)
 	h.Internal = newTransport(o, true)
-	h.Tunnels = listen.NewTunnels()
+	h.Tunnels = ingress.NewTunnels()
 	newServer := func(handler http.Handler) *http.Server { return ingress.NewHTTPServer(handler, o.Logger) }
 	p := &Proxy{
 		handler:      h,
@@ -233,7 +230,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		p.listeners = append(p.listeners, h.NewListening(c, opened[i], newServer))
 	}
 	if adminListener != nil && cfg.Admin.TLS != nil {
-		p.adminTLS = listen.NewTLSHolder(cfg.Admin.TLS, h.HostCertificates, o.Clock, o.Logger)
+		p.adminTLS = ingress.NewTLSHolder(cfg.Admin.TLS, h.HostCertificates, o.Clock, o.Logger)
 	}
 	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: h.Own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
@@ -327,7 +324,7 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 	p.admin = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
-		ErrorLog:          log.New(listen.ServerLog{Logger: logger}, "", 0),
+		ErrorLog:          log.New(ingress.ServerLog{Logger: logger}, "", 0),
 	}
 	p.adminServed = make(chan struct{})
 	// uncaught: the admin server's loop, which catches a panic in a call.

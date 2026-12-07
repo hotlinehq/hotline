@@ -1,4 +1,4 @@
-package call
+package ingress
 
 import (
 	"net"
@@ -68,7 +68,7 @@ func (c *call) record(end time.Time) notary.Finished {
 func (c *call) who() record.Who {
 	return record.Who{
 		Config: c.cfg, Integration: c.integration, ID: c.id, Ingress: c.ingress,
-		Client: ClientIP(c.in.RemoteAddr), Host: c.host, Process: c.process.Attributes(), Trace: c.trace,
+		Client: clientIP(c.in.RemoteAddr), Host: c.host, Process: c.process, Trace: c.trace,
 	}
 }
 
@@ -135,25 +135,25 @@ func outcome(failed record.Failure, peer string) probe.Outcome {
 	return probe.NeverTried
 }
 
-// Refused records a request the proxy read but did not forward, with a
+// recordRefused records a request the proxy read but did not forward, with a
 // minimal record and a trace of the call span alone. The vendor host is in
 // it only when the request named one.
-func (h *Services) Refused(r *http.Request, start time.Time, cfg *config.Config, ingress, id string, target *url.URL, status int) {
+func (h *Services) recordRefused(r *http.Request, start time.Time, cfg *config.Config, ingress, id string, target *url.URL, status int) {
 	s := record.Short{
-		ID: id, Ingress: ingress, Client: ClientIP(r.RemoteAddr), Method: r.Method, Status: status,
+		ID: id, Ingress: ingress, Client: clientIP(r.RemoteAddr), Method: r.Method, Status: status,
 		ErrorType: "http_request_error", Start: start, Config: cfg, Exchange: true,
 	}
 	if target != nil {
 		s.Host = strings.ToLower(target.Hostname())
 	}
-	h.RecordShort(s, r.Header)
+	h.recordShort(s, r.Header)
 }
 
-// RecordShort records s, minimal, with a trace of the call span and any
+// recordShort records s, minimal, with a trace of the call span and any
 // step under it. The call span failed when something went wrong. header is
 // the request's headers, read for the app's trace context; nil when there
 // was no request.
-func (h *Services) RecordShort(s record.Short, header http.Header) {
+func (h *Services) recordShort(s record.Short, header http.Header) {
 	end := h.Clock.Now()
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
 	h.recordLater(recorded(record.Minimal(&s, traced, parent, end, &h.Hashes)))
@@ -195,8 +195,8 @@ func (h *Services) recordThen(build func() notary.Finished, then func()) {
 // recorded is a record already made, for recordLater.
 func recorded(f notary.Finished) func() notary.Finished { return func() notary.Finished { return f } }
 
-// ClientIP is the IP of an address with a port.
-func ClientIP(address string) string {
+// clientIP is the IP of an address with a port.
+func clientIP(address string) string {
 	host, _, _ := net.SplitHostPort(address)
 	return host
 }

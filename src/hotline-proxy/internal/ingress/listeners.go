@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/listen"
 )
 
 // Listening is one listener of the config, open and served. Its settings
@@ -25,9 +24,9 @@ type Listening struct {
 	shape    string
 	listener net.Listener
 	// tls is the certificate shown on a tls listener; nil without tls.
-	tls *listen.TLSHolder
+	tls *TLSHolder
 	// signer signs the certificates of connect, transparent and capture.
-	signer *listen.Interceptor
+	signer *interceptor
 	// signs names the part signer signs for: connect, transparent or
 	// capture.
 	signs string
@@ -52,10 +51,10 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = listen.NewTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
+		li.tls = NewTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
 	}
 	if part, authority := signing(c); authority != nil {
-		li.signer, li.signs = listen.NewInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
+		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
 	}
 	switch {
 	case c.Transparent != nil:
@@ -64,7 +63,7 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 	default:
 		li.server = newServer(h)
 		li.server.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
-			return listen.ConnContext(context.WithValue(ctx, listeningKey{}, li), conn)
+			return ConnContext(context.WithValue(ctx, listeningKey{}, li), conn)
 		}
 	}
 	return li
@@ -93,7 +92,7 @@ func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 	if li.tls != nil {
 		// The proxy sets up TLS itself, so the server sees plain
 		// connections.
-		port = listen.TLSOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Logger: h.Logger, Own: h.Own}
+		port = tlsOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Logger: h.Logger, Own: h.Own}
 	}
 	// uncaught: the listener's loop; the server catches a panic in a
 	// call, and serveTransparent hands each connection to the catcher.
@@ -162,8 +161,8 @@ func NewHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 		Handler:           handler,
 		Protocols:         protocols,
 		ReadHeaderTimeout: 30 * time.Second,
-		ErrorLog:          log.New(listen.ServerLog{Logger: logger}, "", 0),
-		ConnContext:       listen.ConnContext,
+		ErrorLog:          log.New(ServerLog{Logger: logger}, "", 0),
+		ConnContext:       ConnContext,
 	}
 }
 
