@@ -163,6 +163,16 @@ type content struct {
 	multipart *partRules
 }
 
+// onlyInChoice says the field is copied only by marks inside choices.
+func (ct content) onlyInChoice(f Field) bool {
+	for _, marked := range ct.fields {
+		if marked.name == f.Name && !marked.inChoice {
+			return false
+		}
+	}
+	return true
+}
+
 type response struct {
 	headers []param
 	body    *bodySpec
@@ -240,7 +250,9 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		checked.Request = append(checked.Request, Finding{Part: partBody, Place: whole, Rule: "multipart"})
 		return checked
 	}
-	rules := c.body.content[contentIndex].multipart
+	ct := c.body.content[contentIndex]
+	rules := ct.multipart
+	unread := false
 	var properties []FormProperty
 	for _, p := range parts.Files {
 		properties = append(properties, FormProperty{Name: propertyOf(p.Name), Unchecked: true})
@@ -251,6 +263,7 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		case slices.ContainsFunc(group.parts, func(p FormPart) bool { return p.TooLarge }):
 			checked.Skipped = cmp.Or(checked.Skipped, "body_too_large")
 			property.Unchecked = true
+			unread = true
 		case isJSON:
 			property.JSON = value
 		default:
@@ -259,6 +272,13 @@ func (c *checks) checkParts(checked Checked, contentIndex ContentIndex, parts Fo
 		properties = append(properties, property)
 	}
 	findings, copied, shown := c.request.FormBody(contentIndex, properties)
+	if unread {
+		// Text too large to keep is checked as empty text, which may match
+		// a choice the real text would not: no mark inside a choice
+		// counts, so nothing a choice alone marks is copied or shown.
+		copied = slices.DeleteFunc(copied, ct.onlyInChoice)
+		shown = nil
+	}
 	checked.Request = append(checked.Request, findings...)
 	checked.Copied = append(checked.Copied, copied...)
 	checked.ShownFileNames = shown
