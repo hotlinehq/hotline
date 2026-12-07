@@ -199,6 +199,40 @@ var _ = Describe("Applying an action", func() {
 		Expect(sut.ValueAt("openapi")).To(Equal("3.2.1"))
 	})
 
+	It("keeps a value's anchor when it updates the value, so its aliases still read", func() {
+		sut.ApplyToSpec("a: &limit 100\nb: *limit\n", `
+  - target: $.a
+    update: 10
+`)
+		Expect(sut.ValueAt("b")).To(Equal(10))
+	})
+
+	It("writes the value an alias in the overlay names, not the alias", func() {
+		sut.ApplyToSpec("a: 1\n", `
+  - target: $.unused
+    update: &five 5
+  - target: $.a
+    update: *five
+`)
+		Expect(sut.ValueAt("a")).To(Equal(5))
+	})
+
+	It("writes a copied part in full, without the anchors and aliases of the source", func() {
+		sut.ApplyToSpec("a: &shared { k: 1 }\nb: { inner: *shared }\nc: {}\n", `
+  - target: $.c
+    copy: $.b
+`)
+		Expect(sut.ValueAt("c")).To(Equal(map[string]any{"inner": map[string]any{"k": 1}}))
+	})
+
+	It("refuses to update an alias in the spec", func() {
+		sut.ApplyToSpec("a: &shared { k: 1 }\nb: *shared\n", `
+  - target: $.b
+    update: { k: 2 }
+`)
+		Expect(sut.Problem()).To(ContainSubstring("action 1: target is an alias, but update is an object"))
+	})
+
 	It("keeps a folded text with a more indented line the same", func() {
 		sut.ApplyActions(`
   - target: $.info
@@ -232,6 +266,13 @@ var _ = Describe("Making an overlay from two specs", func() {
 			`{ "it's": 1, 'back\slash': 1, /orders: 1, "two\nlines": 1 }`,
 			`{ "it's": 2, 'back\slash': 2, /orders: 2, "two\nlines": 2 }`),
 	)
+
+	It("writes an overlay that holds values, not aliases to anchors it does not have", func() {
+		sut = forShopSpec()
+		sut.MakeOverlay("a: &x 1\nc: 5\n", "a: &x 1\nc: *x\n")
+		Expect(sut.Problem()).To(BeEmpty())
+		Expect(sut.ApplyMadeOverlayTo("a: &x 1\nc: 5\n")).To(MatchYAML("a: 1\nc: 1\n"))
+	})
 
 	It("writes targets in the standard form with single quotes", func() {
 		sut = forShopSpec()
@@ -285,6 +326,13 @@ components:
 // items.
 func (s *overlaySUT) ApplyActions(actions string) {
 	s.ApplyFile("overlay: 1.1.0\ninfo: { title: T, version: \"1\" }\nactions:" + actions)
+}
+
+// ApplyToSpec applies an overlay with these actions to another spec than
+// the shop's.
+func (s *overlaySUT) ApplyToSpec(spec, actions string) {
+	s.spec = spec
+	s.ApplyActions(actions)
 }
 
 func (s *overlaySUT) ApplyFile(content string) {

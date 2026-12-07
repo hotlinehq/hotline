@@ -111,6 +111,9 @@ func without(holder, t *yaml.Node) []*yaml.Node {
 // one kind, as the format says. At the top an object or a plain value is
 // added to the end of a list as one item; deeper, kinds must match.
 func mergeInto(targets []*yaml.Node, value *yaml.Node) error {
+	// The value may hold aliases to anchors of the overlay file, which the
+	// spec does not have; its copy holds the values instead.
+	value = clone(value)
 	for _, t := range targets[1:] {
 		if t.Kind != targets[0].Kind {
 			return fmt.Errorf("target matches spots of different kinds, %s and %s: %w", kind(targets[0]), kind(t), errChange)
@@ -141,7 +144,11 @@ func merge(target, value *yaml.Node) error {
 	case yaml.SequenceNode:
 		target.Content = append(target.Content, clone(value).Content...)
 	default:
+		// Aliases elsewhere in the spec may name this value by its anchor,
+		// so the anchor stays.
+		anchor := target.Anchor
 		*target = *clone(value)
+		target.Anchor = anchor
 	}
 	return nil
 }
@@ -170,10 +177,13 @@ func valueOf(object *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// kind names a node's kind in plain words. An alias counts as a plain
-// value, since the proxy does not follow it here.
+// kind names a node's kind in plain words. An alias in the spec is a kind
+// of its own: it names a value held elsewhere, and changing it would change
+// that value too, so no update or copy matches it.
 func kind(n *yaml.Node) string {
 	switch n.Kind {
+	case yaml.AliasNode:
+		return "an alias"
 	case yaml.MappingNode:
 		return "an object"
 	case yaml.SequenceNode:
@@ -184,9 +194,15 @@ func kind(n *yaml.Node) string {
 }
 
 // clone copies a node and everything under it, so a change to the copy
-// never reaches the original. An alias keeps pointing at its anchor.
+// never reaches the original. An alias is replaced by a copy of the value it
+// names, and the copy defines no anchors, so it reads the same wherever it
+// is written.
 func clone(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		return clone(n.Alias)
+	}
 	c := *n
+	c.Anchor = ""
 	if n.Content != nil {
 		c.Content = make([]*yaml.Node, len(n.Content))
 		for i, child := range n.Content {

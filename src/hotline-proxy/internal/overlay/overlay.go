@@ -53,24 +53,36 @@ func Apply(spec []byte, files []File) ([]byte, []string, error) {
 // spec to. It applies the overlay to from before returning it, and refuses
 // one that does not give to.
 func Make(title string, from, to File) ([]byte, error) {
-	var nodes [3]*yaml.Node
-	for i, f := range []File{from, to, from} {
+	var nodes [2]*yaml.Node
+	for i, f := range []File{from, to} {
 		node, err := readSpec(f.Data)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s is not YAML or JSON: %w", ErrInvalid, f.Name, err)
 		}
 		nodes[i] = node
 	}
-	a, b, check := nodes[0], nodes[1], nodes[2]
-	actions := compare(path{}, a, b)
+	actions := compare(path{}, nodes[0], nodes[1])
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: the two specs are the same, so there is nothing to overlay", ErrInvalid)
 	}
 	d := document{Overlay: "1.1.0", Info: info{Title: title, Version: "1"}, Actions: actions}
-	if _, err := d.applyTo(check); err != nil || !same(check, b) {
+	out, err := d.write()
+	if err != nil {
+		return nil, err
+	}
+	// The check reads the overlay as written, as whoever uses it will.
+	merged, _, err := Apply(from.Data, []File{{Name: "the made overlay", Data: out}})
+	if err != nil || !sameText(merged, nodes[1]) {
 		return nil, fmt.Errorf("%w: the overlay made from %s does not turn it into %s, so it is not written", ErrInvalid, from.Name, to.Name)
 	}
-	return d.write()
+	return out, nil
+}
+
+// sameText says whether the YAML text holds the same values as the
+// document.
+func sameText(text []byte, doc *yaml.Node) bool {
+	node, err := readSpec(text)
+	return err == nil && same(node, doc)
 }
 
 // readSpec reads a YAML or JSON document and returns its top value. An empty

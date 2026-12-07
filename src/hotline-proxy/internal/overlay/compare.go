@@ -62,7 +62,7 @@ func escape(k string) string {
 // its new items; any other changed list is emptied and filled again.
 func compare(p path, a, b *yaml.Node) []action {
 	if a.Kind != b.Kind {
-		return []action{{Target: p.String(), Update: *b}}
+		return []action{{Target: p.String(), Update: *clone(b)}}
 	}
 	switch a.Kind {
 	case yaml.MappingNode:
@@ -71,7 +71,7 @@ func compare(p path, a, b *yaml.Node) []action {
 		return compareLists(p, a, b)
 	default:
 		if a.Value != b.Value || a.Tag != b.Tag {
-			return []action{{Target: p.String(), Update: *b}}
+			return []action{{Target: p.String(), Update: *clone(b)}}
 		}
 		return nil
 	}
@@ -85,7 +85,7 @@ func compareObjects(p path, a, b *yaml.Node) []action {
 			actions = append(actions, compare(p.key(key.Value), old, v)...)
 			continue
 		}
-		added := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{key, v}}
+		added := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{clone(key), clone(v)}}
 		actions = append(actions, action{Target: p.String(), Update: added})
 	}
 	for i := 0; i+1 < len(a.Content); i += 2 {
@@ -106,10 +106,10 @@ func compareLists(p path, a, b *yaml.Node) []action {
 	}
 	items := yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	if len(b.Content) > len(a.Content) && sameItems(a.Content, b.Content[:len(a.Content)]) {
-		items.Content = b.Content[len(a.Content):]
+		items.Content = cloneAll(b.Content[len(a.Content):])
 		return []action{{Target: p.String(), Update: items}}
 	}
-	items.Content = b.Content
+	items.Content = cloneAll(b.Content)
 	return []action{
 		{Target: p.String() + "[*]", Remove: true},
 		{Target: p.String(), Update: items},
@@ -123,4 +123,13 @@ func sameItems(a, b []*yaml.Node) bool {
 		}
 	}
 	return true
+}
+
+// cloneAll copies each node, so the overlay holds values, not aliases.
+func cloneAll(nodes []*yaml.Node) []*yaml.Node {
+	copies := make([]*yaml.Node, len(nodes))
+	for i, n := range nodes {
+		copies[i] = clone(n)
+	}
+	return copies
 }
