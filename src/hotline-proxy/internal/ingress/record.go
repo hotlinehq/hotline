@@ -10,9 +10,11 @@ import (
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/notary"
-	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/traffic"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // finish ends the call once the response has gone back to the app. A side not
@@ -58,9 +60,8 @@ func (c *call) finish() {
 // probes of its endpoint how it went, and builds its record and trace.
 func (c *call) record(end time.Time) notary.Finished {
 	f := c.facts(end)
-	failed := record.Failed(&f)
-	link := c.h.Probes.NoteCall(c.probeTarget(), outcome(failed, f.Peer), c.trace)
-	f.Probe = probe.Attrs(nil, link, failed.ErrorType != "")
+	endpoint := net.JoinHostPort(c.host, c.port)
+	f.Probe = c.h.Probes.NoteCall(endpoint, c.scheme == "https", c.transport == c.h.Internal, record.Failed(&f).ErrorType, f.Peer, c.trace)
 	return record.Call(&f, &c.h.Hashes)
 }
 
@@ -118,21 +119,11 @@ func bodyFacts(t *traffic.Tap) record.Body {
 	return record.Body{Size: size, Broken: err != nil, Hash: t.Hashed(), Saved: saved, Cut: cut, Files: t.FormFiles()}
 }
 
-// probeTarget is the call's vendor endpoint, as a probe of it needs it.
-func (c *call) probeTarget() probe.Target {
-	return probe.Target{Host: c.host, Port: c.port, TLS: c.scheme == "https", AllowInternal: c.transport == c.h.Internal}
-}
-
-// outcome is what the call tells the probes of its endpoint: it failed to
-// connect, it connected to peer, or it never tried.
-func outcome(failed record.Failure, peer string) probe.Outcome {
-	switch {
-	case probe.ConnectFailure(failed.ErrorType):
-		return probe.FailedToConnect
-	case peer != "":
-		return probe.Connected
-	}
-	return probe.NeverTried
+// Prober is what a call needs of the probes of its vendor's endpoint: it
+// tells them how the call went and gets back what its record carries of
+// the latest probe (Peter, 2026-12-07, Q14). The probe package is one.
+type Prober interface {
+	NoteCall(endpoint string, tls, allowInternal bool, errorType, peer string, cause trace.SpanContext) []attribute.KeyValue
 }
 
 // recordRefused records a request the proxy read but did not forward, with a

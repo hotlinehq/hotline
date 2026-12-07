@@ -89,7 +89,7 @@ type Probes struct {
 // first failed call until a call connects, or no call fails for a while.
 type probeSchedule struct {
 	key    string
-	target Target
+	target target
 	// running says a probe is waiting for a worker or running.
 	running bool
 	// failedMeanwhile says a call failed while a probe ran or before the next was
@@ -109,9 +109,9 @@ type probeSchedule struct {
 	latestProbe *Link
 }
 
-// Target is what a probe needs to know about the endpoint, from the
+// target is what a probe needs to know about the endpoint, from the
 // call that failed.
-type Target struct {
+type target struct {
 	Host string
 	Port string
 	// TLS says calls go over https, so the probe checks TLS too.
@@ -137,18 +137,18 @@ type Link struct {
 	ended      time.Time
 }
 
-// Outcome is what a call's record tells the probes.
-type Outcome int
+// outcome is what a call's record tells the probes.
+type outcome int
 
 const (
-	// FailedToConnect is a call that could not reach its vendor: DNS, the
+	// failedToConnect is a call that could not reach its vendor: DNS, the
 	// TCP connect or TLS failed.
-	FailedToConnect Outcome = iota
-	// Connected is a call that reached its vendor, whatever it answered.
-	Connected
-	// NeverTried is a call that never tried, such as one to an internal
+	failedToConnect outcome = iota
+	// connected is a call that reached its vendor, whatever it answered.
+	connected
+	// neverTried is a call that never tried, such as one to an internal
 	// IP the proxy refused.
-	NeverTried
+	neverTried
 )
 
 func New(c clock.Clock, network Network, packets PacketSender, roots *x509.CertPool, current func() *config.Config, recorder Recorder, isInternal func(netip.Addr) bool, catcher panics.Catcher) *Probes {
@@ -193,12 +193,34 @@ func (p *Probes) nextJob() (probeJob, bool) {
 	return job, true
 }
 
-// NoteCall tells the probes how a call to an endpoint went, from its record,
+// NoteCall is told how a call to endpoint, its vendor's host and port,
+// went, and is what the call's record carries of the latest probe of that
+// endpoint (Peter, 2026-11-22). tls says the call went over https, and
+// allowInternal that its api lets it reach internal IPs, so a probe may
+// too. errorType is the call's error, empty when it did not fail, and peer
+// the IP it connected to, empty when it connected to none. cause is the
+// call's span, which a probe it makes due links to. It takes plain values,
+// so the proxy's calls know the probes only through the one method they
+// need (Peter, 2026-12-07, Q14).
+func (p *Probes) NoteCall(endpoint string, tls, allowInternal bool, errorType, peer string, cause trace.SpanContext) []attribute.KeyValue {
+	host, port, _ := net.SplitHostPort(endpoint)
+	how := neverTried
+	switch {
+	case connectFailure(errorType):
+		how = failedToConnect
+	case peer != "":
+		how = connected
+	}
+	link := p.note(target{Host: host, Port: port, TLS: tls, AllowInternal: allowInternal}, how, cause)
+	return linkAttrs(nil, link, errorType != "")
+}
+
+// note tells the probes how a call to an endpoint went, from its record,
 // and gives back the latest probe of that endpoint for the record to carry,
 // or nil when there is none. A failed connection starts a probe, at once or
 // once the next is due; a call that connected ends the endpoint's
 // schedule.
-func (p *Probes) NoteCall(t Target, outcome Outcome, cause trace.SpanContext) *Link {
+func (p *Probes) note(t target, how outcome, cause trace.SpanContext) *Link {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := net.JoinHostPort(t.Host, t.Port)
@@ -207,13 +229,13 @@ func (p *Probes) NoteCall(t Target, outcome Outcome, cause trace.SpanContext) *L
 	if e != nil {
 		latest = e.latestProbe
 	}
-	switch outcome {
-	case Connected:
+	switch how {
+	case connected:
 		if e != nil {
 			p.endSchedule(e)
 		}
 		return latest
-	case NeverTried:
+	case neverTried:
 		return latest
 	}
 	settings := p.config().ProbeFor(t.Host)
@@ -416,7 +438,7 @@ type probeFound struct {
 // probe asks the endpoint its questions, one after the other, each step
 // waiting at most timeout by the proxy's clock: is the vendor's name right,
 // does its port accept us, and does TLS work. It sends no HTTP request.
-func (p *Probes) probe(ctx context.Context, t Target, settings config.Probe) probeFound {
+func (p *Probes) probe(ctx context.Context, t target, settings config.Probe) probeFound {
 	endpoint, timeout := net.JoinHostPort(t.Host, t.Port), settings.Timeout
 	f := probeFound{questions: [5]question{
 		{id: "name_resolves", text: "Is the vendor's name right?", pointsTo: sideOurs, answer: answerNotChecked},
@@ -454,7 +476,7 @@ func (p *Probes) probe(ctx context.Context, t Target, settings config.Probe) pro
 // resolve answers name_resolves: it looks up the host as a call does, and
 // keeps only the addresses a call may use. It gives the verdict when the
 // answer is no.
-func (p *Probes) resolve(ctx context.Context, t Target, timeout time.Duration, q *question) ([]netip.Addr, string) {
+func (p *Probes) resolve(ctx context.Context, t target, timeout time.Duration, q *question) ([]netip.Addr, string) {
 	if ip, err := netip.ParseAddr(t.Host); err == nil {
 		q.answer, q.evidence = answerYes, []string{t.Host + " is an IP address, so there is no name to look up"}
 		return []netip.Addr{ip}, ""
@@ -628,7 +650,7 @@ func verdictSentence(verdict, endpoint, where string) string {
 // recordAndTrace is the probe's record and trace: a root span "probe", linked
 // to the failed call that made the probe due, and under it one span for
 // each question asked.
-func (f probeFound) recordAndTrace(t Target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
+func (f probeFound) recordAndTrace(t target, cfg *config.Config, start, end time.Time, cause trace.SpanContext) notary.Finished {
 	port, _ := strconv.Atoi(t.Port)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: tracectx.W3C.NewTraceID(start), SpanID: tracectx.NewSpanID(), TraceFlags: trace.FlagsSampled,
@@ -692,10 +714,10 @@ func questionStatus(answer string) evidence.Status {
 	return evidence.StatusError
 }
 
-// Attrs are what a call record carries of the latest probe of its
+// linkAttrs are what a call record carries of the latest probe of its
 // endpoint: its record's hash and its trace id, and for a failed call also
 // what it found and when (Peter, 2026-11-22).
-func Attrs(attrs []attribute.KeyValue, link *Link, failed bool) []attribute.KeyValue {
+func linkAttrs(attrs []attribute.KeyValue, link *Link, failed bool) []attribute.KeyValue {
 	if link == nil {
 		return attrs
 	}
@@ -711,10 +733,10 @@ func Attrs(attrs []attribute.KeyValue, link *Link, failed bool) []attribute.KeyV
 	return attrs
 }
 
-// ConnectFailure says the error type is of a call that could not connect
+// connectFailure says the error type is of a call that could not connect
 // to its vendor, which makes a probe due. A call the proxy refused by
 // its own rule, or whose connection worked, makes none.
-func ConnectFailure(errorType string) bool {
+func connectFailure(errorType string) bool {
 	switch errorType {
 	case "dns_error", "dns_timeout", "connection_refused", "connection_timeout",
 		"destination_unavailable", "tls_certificate_error", "tls_protocol_error":

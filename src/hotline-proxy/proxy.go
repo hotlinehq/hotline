@@ -136,8 +136,10 @@ type Proxy struct {
 	// tunnelServer serves the calls inside tunnels opened by CONNECT.
 	tunnelServer *http.Server
 	handler      *ingress.Handler
-	transports   []*http.Transport
-	exporters    *export.Exporters
+	// probes are stopped at shutdown, after the last call.
+	probes     *probe.Probes
+	transports []*http.Transport
+	exporters  *export.Exporters
 	// telemetry sends the proxy's own numbers.
 	telemetry    *export.Own
 	tunnelServed chan struct{}
@@ -202,7 +204,8 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Notary = notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
 	// Probes connect as calls do, with the same resolver, dialer and
 	// certificate authorities.
-	h.Probes = probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, ingress.Internal, h.Catcher)
+	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, o.Packets, o.RootCAs, h.Config.Load, h.Notary, ingress.Internal, h.Catcher)
+	h.Probes = probes
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
 	if workers == 0 {
@@ -219,6 +222,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	newServer := func(handler http.Handler) *http.Server { return ingress.NewHTTPServer(handler, o.Logger) }
 	p := &Proxy{
 		handler:      h,
+		probes:       probes,
 		tunnelServer: newServer(h),
 		transports:   []*http.Transport{h.Transport, h.Internal},
 		exporters:    exporters,
@@ -381,7 +385,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}
 	// Every call is recorded, so no failure makes a probe due any more;
 	// those already due finish, and their records go in the ledger too.
-	p.handler.Probes.Stop(ctx)
+	p.probes.Stop(ctx)
 	for _, t := range p.transports {
 		t.CloseIdleConnections()
 	}

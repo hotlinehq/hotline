@@ -9,7 +9,6 @@ import (
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/onetime"
-	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/telemetry"
 	"hotline-proxy/internal/traffic"
@@ -75,7 +74,7 @@ type Services struct {
 	// Notary puts every record in the ledger and hands it to the exporters.
 	Notary *notary.Notary
 	// Probes check the vendor endpoints whose calls fail to connect.
-	Probes *probe.Probes
+	Probes Prober
 	// Calls counts Calls in flight, including upgraded ones, which the
 	// server stops tracking once they take over the connection.
 	Calls sync.WaitGroup
