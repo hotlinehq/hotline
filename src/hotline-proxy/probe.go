@@ -22,7 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
 	"hotline-proxy/internal/tracectx"
@@ -624,17 +624,17 @@ func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end
 	// Room for the ledger's four attributes too.
 	attrs := make([]attribute.KeyValue, 0, len(about)+2*len(f.questions)+4)
 	attrs = append(attrs, about...)
-	root := export.Span{
+	root := evidence.Span{
 		ID: sc.SpanID(), Name: "probe", Kind: trace.SpanKindInternal, Start: start, End: end,
-		Status: export.StatusError, Attrs: about,
+		Status: evidence.StatusError, Attrs: about,
 	}
 	if f.side == sideNone {
-		root.Status = export.StatusOK
+		root.Status = evidence.StatusOK
 	}
 	if cause.IsValid() {
 		root.Links = []trace.SpanContext{cause}
 	}
-	spans := []export.Span{root}
+	spans := []evidence.Span{root}
 	for _, q := range f.questions {
 		prefix := "hotline.probe." + q.id
 		attrs = append(attrs, attribute.String(prefix+".answer", q.answer), attribute.StringSlice(prefix+".evidence", q.evidence))
@@ -646,7 +646,7 @@ func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end
 			pointsTo = q.pointsTo
 		}
 		id := tracectx.NewSpanID()
-		spans = append(spans, export.Span{
+		spans = append(spans, evidence.Span{
 			ID: id, Parent: root.ID, Name: q.id, Kind: trace.SpanKindInternal,
 			Start: q.start, End: q.end, Status: questionStatus(q.answer),
 			Attrs: []attribute.KeyValue{
@@ -661,17 +661,17 @@ func (f probeFound) recordAndTrace(t probeTarget, cfg *config.Config, start, end
 		}
 	}
 	return notary.Finished{
-		Event: export.ProbeEvent, Config: cfg, Chain: notary.ProbeChain, Trace: sc, At: start,
+		Event: evidence.ProbeEvent, Config: cfg, Chain: notary.ProbeChain, Trace: sc, At: start,
 		Attrs: attrs, Body: f.sentence, Spans: spans,
 	}
 }
 
 // questionStatus is a question's span status: ok for yes, error for no.
-func questionStatus(answer string) export.Status {
+func questionStatus(answer string) evidence.Status {
 	if answer == answerYes {
-		return export.StatusOK
+		return evidence.StatusOK
 	}
-	return export.StatusError
+	return evidence.StatusError
 }
 
 // probeAttrs are what a call record carries of the latest probe of its

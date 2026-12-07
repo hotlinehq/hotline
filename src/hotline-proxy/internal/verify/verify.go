@@ -29,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/log"
 
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/vault"
@@ -462,7 +463,7 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		return nil
 	}
 	switch line.Event {
-	case export.BatchEvent:
+	case evidence.BatchEvent:
 		v.recordsAndBatchesRead++
 		b := &lineBatch{place: at, read: line, at: line.Time, attrs: line.Attributes, records: map[int64]*lineRecord{}}
 		if format := b.text("hotline.batch.format"); format != ledger.BatchFormat {
@@ -472,9 +473,9 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		if v.o.Integration == "" || b.text("hotline.batch.integration") == v.o.Integration {
 			v.batches = append(v.batches, b)
 		}
-	case export.BatchCertificateEvent:
+	case evidence.BatchCertificateEvent:
 		v.readBatchCertificate(at, line)
-	case export.CallEvent, export.SessionEvent, export.MessageEvent, export.StreamEvent, export.StreamItemEvent, export.ProbeEvent, export.VendorCertificateEvent:
+	case evidence.CallEvent, evidence.SessionEvent, evidence.MessageEvent, evidence.StreamEvent, evidence.StreamItemEvent, evidence.ProbeEvent, evidence.VendorCertificateEvent:
 		v.recordsAndBatchesRead++
 		r := &lineRecord{place: at, read: line, traceID: line.TraceID, spanID: line.SpanID, attrs: line.Attributes}
 		r.batchID = r.text("hotline.batch.id")
@@ -880,7 +881,7 @@ func (v *verifier) checkVendorCertificates(run *verifiedRun) {
 		for _, index := range slices.Sorted(maps.Keys(b.records)) {
 			r := b.records[index]
 			switch {
-			case r.read.Event == export.VendorCertificateEvent:
+			case r.read.Event == evidence.VendorCertificateEvent:
 				if got, read := keptFingerprint(r.attrs["tls.server.certificate_chain"]); !read || got != r.text("tls.server.hash.sha256") {
 					v.problem(finding{Code: "vendor_certificate_mismatch", SpanID: r.spanID, File: r.file, Line: r.line,
 						Message: "the certificate record with span id " + safe(r.spanID) + " keeps a certificate whose fingerprint is not its tls.server.hash.sha256"}, b)
@@ -1165,7 +1166,7 @@ func (v *verifier) checkBody() {
 		return
 	}
 	for _, r := range v.records {
-		if r.read.Event == export.VendorCertificateEvent {
+		if r.read.Event == evidence.VendorCertificateEvent {
 			// A certificate record shares its call's span id, and holds no
 			// body: the body is the call's (Peter, 2026-12-03, Q2).
 			continue

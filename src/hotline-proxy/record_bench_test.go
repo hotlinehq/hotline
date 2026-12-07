@@ -7,13 +7,13 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 )
 
 // benchRecord is what a full record of one call holds, about as many
 // attributes and spans as the load test's small call makes.
-func benchRecord() (trace.SpanContext, time.Time, []attribute.KeyValue, []export.Span) {
+func benchRecord() (trace.SpanContext, time.Time, []attribute.KeyValue, []evidence.Span) {
 	at := time.Unix(1_700_000_000, 0)
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID:    trace.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
@@ -46,12 +46,12 @@ func benchRecord() (trace.SpanContext, time.Time, []attribute.KeyValue, []export
 		attribute.String("hotline.schema.status", "valid"),
 	}
 	call := trace.SpanID{9, 9, 9, 9, 9, 9, 9, 9}
-	spans := []export.Span{
-		{ID: call, Name: "POST", Kind: trace.SpanKindServer, Start: at, End: at.Add(800 * time.Microsecond), Status: export.StatusOK,
+	spans := []evidence.Span{
+		{ID: call, Name: "POST", Kind: trace.SpanKindServer, Start: at, End: at.Add(800 * time.Microsecond), Status: evidence.StatusOK,
 			Attrs: []attribute.KeyValue{attribute.String("http.request.method", "PUT"), attribute.Int("http.response.status_code", 200)}},
-		{ID: trace.SpanID{1, 1, 1, 1, 1, 1, 1, 1}, Parent: call, Name: "request spec check", Kind: trace.SpanKindInternal, Start: at, End: at.Add(300 * time.Microsecond), Status: export.StatusOK},
+		{ID: trace.SpanID{1, 1, 1, 1, 1, 1, 1, 1}, Parent: call, Name: "request spec check", Kind: trace.SpanKindInternal, Start: at, End: at.Add(300 * time.Microsecond), Status: evidence.StatusOK},
 		{ID: trace.SpanID{2, 2, 2, 2, 2, 2, 2, 2}, Parent: trace.SpanID{1, 1, 1, 1, 1, 1, 1, 1}, Name: "wait for check worker", Kind: trace.SpanKindInternal, Start: at, End: at.Add(5 * time.Microsecond)},
-		{ID: trace.SpanID{3, 3, 3, 3, 3, 3, 3, 3}, Parent: call, Name: "response spec check", Kind: trace.SpanKindInternal, Start: at, End: at.Add(400 * time.Microsecond), Status: export.StatusOK},
+		{ID: trace.SpanID{3, 3, 3, 3, 3, 3, 3, 3}, Parent: call, Name: "response spec check", Kind: trace.SpanKindInternal, Start: at, End: at.Add(400 * time.Microsecond), Status: evidence.StatusOK},
 		{ID: trace.SpanID{4, 4, 4, 4, 4, 4, 4, 4}, Parent: trace.SpanID{3, 3, 3, 3, 3, 3, 3, 3}, Name: "wait for check worker", Kind: trace.SpanKindInternal, Start: at, End: at.Add(5 * time.Microsecond)},
 	}
 	return sc, at, attrs, spans

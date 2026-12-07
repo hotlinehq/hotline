@@ -69,8 +69,8 @@ Feature: The code still follows the decision log
       And the proxy code in internal/splitter/doc.go matches "maxDepth\s+= 64"
 
     Scenario: websockets. Sessions and messages have records of their own
-      Then the proxy code in internal/export/readline.go holds "hotline.websocket.session"
-      And the proxy code in internal/export/readline.go holds "hotline.websocket.message"
+      Then the proxy code in internal/evidence/evidence.go holds "hotline.websocket.session"
+      And the proxy code in internal/evidence/evidence.go holds "hotline.websocket.message"
 
     Scenario: program. No context kept in a struct, and long-lived signals close once
       Then the linter containedctx is on in .golangci.yaml

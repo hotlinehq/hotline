@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"hotline-proxy/internal/evidence"
 	"strconv"
 	"strings"
 	"time"
@@ -31,14 +32,14 @@ func (w lineWriter) put(tokens ...jsontext.Token) {
 // needs no escaping. Under content: full, what the record holds in full
 // follows the record's own attributes, under hotline.content.* names, so
 // the record's hash still rebuilds from the line (Peter, 2026-11-16).
-func appendLine(buf *bytes.Buffer, resource []attribute.KeyValue, c Call, withContent bool) {
+func appendLine(buf *bytes.Buffer, resource []attribute.KeyValue, c evidence.Call, withContent bool) {
 	w := lineWriter{jsontext.NewEncoder(buf, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))}
 	w.put(
 		jsontext.BeginObject,
 		jsontext.String("time"), jsontext.String(timeText(c.At)),
 		jsontext.String("observed_time"), jsontext.String(timeText(c.Observed)),
 		jsontext.String("severity"), jsontext.String(c.Severity.String()),
-		jsontext.String("event"), jsontext.String(c.event()),
+		jsontext.String("event"), jsontext.String(callEvent(c)),
 		jsontext.String("trace_id"), jsontext.String(c.Trace.TraceID().String()),
 		jsontext.String("span_id"), jsontext.String(c.Trace.SpanID().String()),
 	)
@@ -63,14 +64,14 @@ func appendLine(buf *bytes.Buffer, resource []attribute.KeyValue, c Call, withCo
 // appendBatchLine writes a ledger batch record, or the record of its
 // certificate, as a line of flat JSON: its times, level, event, resource
 // and attributes, every field a batch record's signature covers.
-func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) {
+func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b evidence.Batch) {
 	w := lineWriter{jsontext.NewEncoder(buf, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))}
 	w.put(
 		jsontext.BeginObject,
 		jsontext.String("time"), jsontext.String(timeText(b.At)),
 		jsontext.String("observed_time"), jsontext.String(timeText(b.Observed)),
 		jsontext.String("severity"), jsontext.String(log.SeverityInfo.String()),
-		jsontext.String("event"), jsontext.String(b.event()),
+		jsontext.String("event"), jsontext.String(b.EventName()),
 		jsontext.String("resource"),
 	)
 	w.object(resource)
@@ -81,7 +82,7 @@ func appendBatchLine(buf *bytes.Buffer, resource []attribute.KeyValue, b Batch) 
 
 // span writes one step of the call, in the trace sc, which is the line's
 // own.
-func (w lineWriter) span(sc trace.SpanContext, s Span) {
+func (w lineWriter) span(sc trace.SpanContext, s evidence.Span) {
 	parent := jsontext.Null
 	if s.Parent.IsValid() {
 		parent = jsontext.String(s.Parent.String())
@@ -95,7 +96,7 @@ func (w lineWriter) span(sc trace.SpanContext, s Span) {
 		jsontext.String("start_time"), jsontext.String(timeText(s.Start)),
 		jsontext.String("end_time"), jsontext.String(timeText(s.End)),
 		jsontext.String("status"), jsontext.String(s.Status.String()),
-		jsontext.String("flags"), jsontext.Uint(uint64(s.flags(sc))),
+		jsontext.String("flags"), jsontext.Uint(uint64(s.Flags(sc))),
 		jsontext.String("attributes"),
 	)
 	w.object(s.Attrs)
@@ -105,7 +106,7 @@ func (w lineWriter) span(sc trace.SpanContext, s Span) {
 			w.put(jsontext.BeginObject,
 				jsontext.String("trace_id"), jsontext.String(link.TraceID().String()),
 				jsontext.String("span_id"), jsontext.String(link.SpanID().String()),
-				jsontext.String("flags"), jsontext.Uint(uint64(linkFlags(link))),
+				jsontext.String("flags"), jsontext.Uint(uint64(evidence.LinkFlags(link))),
 				jsontext.EndObject)
 		}
 		w.put(jsontext.EndArray)

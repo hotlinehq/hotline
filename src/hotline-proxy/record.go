@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
@@ -316,22 +316,22 @@ func (c *call) sentURL() url.URL {
 // the spec, ok when it passed, unset when part of it was skipped, and under
 // it the wait for a free worker. The wait is an error with error.type
 // overloaded when the check gave way in a full line (Peter, 2026-11-02).
-func (c *call) checkSpans(name string, parent trace.SpanID, s *specCheck, found []spec.Finding, skipped string) []export.Span {
-	check := export.Span{
+func (c *call) checkSpans(name string, parent trace.SpanID, s *specCheck, found []spec.Finding, skipped string) []evidence.Span {
+	check := evidence.Span{
 		ID: tracectx.NewSpanID(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
-		Start: s.start, End: s.end, Status: export.FailedIf(len(found) > 0),
+		Start: s.start, End: s.end, Status: evidence.FailedIf(len(found) > 0),
 	}
 	if len(found) == 0 && skipped == "" {
-		check.Status = export.StatusOK
+		check.Status = evidence.StatusOK
 	}
-	wait := export.Span{
+	wait := evidence.Span{
 		ID: tracectx.NewSpanID(), Parent: check.ID, Name: "wait for check worker", Kind: trace.SpanKindInternal,
-		Start: s.start, End: s.waited, Status: export.FailedIf(s.dropped),
+		Start: s.start, End: s.waited, Status: evidence.FailedIf(s.dropped),
 	}
 	if s.dropped {
 		wait.Attrs = []attribute.KeyValue{semconv.ErrorTypeKey.String("overloaded")}
 	}
-	return []export.Span{check, wait}
+	return []evidence.Span{check, wait}
 }
 
 // refused records a request the proxy read but did not forward, with a
@@ -415,10 +415,10 @@ func (h *handler) recordShort(s short) {
 			attribute.String("hotline.request.body.hash", h.emptyBodyHash("request", traced)),
 			attribute.String("hotline.response.body.hash", h.emptyBodyHash("response", traced)))
 	}
-	spans := []export.Span{callSpan(traced, parent, s.start, end, s.errorType != "")}
+	spans := []evidence.Span{callSpan(traced, parent, s.start, end, s.errorType != "")}
 	if s.appTLS != nil {
-		spans = append(spans, export.Span{ID: tracectx.NewSpanID(), Parent: traced.SpanID(), Name: stepAppTLS,
-			Kind: trace.SpanKindInternal, Start: s.appTLS[0], End: s.appTLS[1], Status: export.StatusError})
+		spans = append(spans, evidence.Span{ID: tracectx.NewSpanID(), Parent: traced.SpanID(), Name: stepAppTLS,
+			Kind: trace.SpanKindInternal, Start: s.appTLS[0], End: s.appTLS[1], Status: evidence.StatusError})
 	}
 	h.recordLater(recorded(notary.Finished{Config: s.cfg, Chain: integration.Name, Trace: traced, At: s.start, Attrs: attrs, Spans: spans}))
 }

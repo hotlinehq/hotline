@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/tracectx"
@@ -101,7 +101,7 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 		attribute.String("hotline.websocket.from_app.hash", appHash),
 		attribute.String("hotline.websocket.from_vendor.hash", s.fromVendor.hashed()),
 	)
-	span := export.Span{
+	span := evidence.Span{
 		ID: s.span, Parent: c.trace.SpanID(), Name: "websocket session", Kind: trace.SpanKindInternal,
 		Start: opened, End: end,
 	}
@@ -111,8 +111,8 @@ func (c *call) sessionRecord(end time.Time) notary.Finished {
 		span.Attrs = read
 	}
 	return notary.Finished{
-		Event: export.SessionEvent, Config: c.cfg, Chain: c.integration.Name, Trace: sc, At: opened,
-		Attrs: attrs, Spans: []export.Span{span},
+		Event: evidence.SessionEvent, Config: c.cfg, Chain: c.integration.Name, Trace: sc, At: opened,
+		Attrs: attrs, Spans: []evidence.Span{span},
 	}
 }
 

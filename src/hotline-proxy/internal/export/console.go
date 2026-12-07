@@ -20,6 +20,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 )
 
 // Console is where the console exporter prints, from the world outside
@@ -130,15 +131,15 @@ func (l *consoleLines) word(text string, codes ...string) {
 
 // lines writes the call, or the end of a WebSocket session. Every value
 // that came with the call is escaped, so it cannot change the terminal.
-func (c *consoleExporter) lines(call Call) []byte {
+func (c *consoleExporter) lines(call evidence.Call) []byte {
 	switch call.Event {
-	case SessionEvent:
+	case evidence.SessionEvent:
 		return c.sessionLines(call)
-	case StreamEvent:
+	case evidence.StreamEvent:
 		return c.streamLines(call)
-	case ProbeEvent:
+	case evidence.ProbeEvent:
 		return c.probeLine(call)
-	case MessageEvent, StreamItemEvent:
+	case evidence.MessageEvent, evidence.StreamItemEvent:
 		// A session may send many messages a second, such as audio, and a
 		// model's answer streams hundreds of stream items: the console shows the
 		// session or the stream, not each message or stream item (Peter,
@@ -228,7 +229,7 @@ func (c *consoleExporter) lines(call Call) []byte {
 // probeLine writes a probe in one line: when, PROBE, the vendor endpoint,
 // the side of the connection the problem is on, and the verdict in a
 // sentence (Peter, 2026-11-22).
-func (c *consoleExporter) probeLine(call Call) []byte {
+func (c *consoleExporter) probeLine(call evidence.Call) []byte {
 	l := &consoleLines{color: c.color}
 	var host, side string
 	var port int64
@@ -258,7 +259,7 @@ func (c *consoleExporter) probeLine(call Call) []byte {
 // sessionLines writes the end of a WebSocket session in the call's two
 // lines: who and where, then the bytes the app sent and received after the
 // 101, and how long the session was open.
-func (c *consoleExporter) sessionLines(call Call) []byte {
+func (c *consoleExporter) sessionLines(call evidence.Call) []byte {
 	l := &consoleLines{color: c.color}
 	var id, host string
 	var sent, received, open int64
@@ -299,7 +300,7 @@ func (c *consoleExporter) sessionLines(call Call) []byte {
 // streamLines writes the end of a streamed response in the call's two lines:
 // who and where, then how many stream items came, how many broke the spec, the
 // stream's size and how long it was open.
-func (c *consoleExporter) streamLines(call Call) []byte {
+func (c *consoleExporter) streamLines(call evidence.Call) []byte {
 	l := &consoleLines{color: c.color}
 	var id, host string
 	var items, invalid, size, open int64

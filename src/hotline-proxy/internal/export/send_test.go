@@ -17,7 +17,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 )
 
 var _ = Describe("sending over HTTP", func() {
@@ -131,7 +131,7 @@ func (s *sendSUT) ExportCallsWithASpan(n int) {
 		sc := trace.NewSpanContext(trace.SpanContextConfig{
 			TraceID: trace.TraceID{1, byte(i >> 8), byte(i)}, SpanID: trace.SpanID{2, byte(i >> 8), byte(i)}, TraceFlags: trace.FlagsSampled,
 		})
-		s.exporters.Call(export.Call{Trace: sc, At: at, Observed: at, Spans: []export.Span{{
+		s.exporters.Call(evidence.Call{Trace: sc, At: at, Observed: at, Spans: []evidence.Span{{
 			ID: sc.SpanID(), Name: "vendor call", Kind: trace.SpanKindClient, Start: at, End: at.Add(time.Millisecond),
 		}}})
 	}

@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 )
 
@@ -40,7 +41,7 @@ var _ = Describe("A full queue", func() {
 
 	It("refuses a record that does not fit, and counts it as queue_full", func() {
 		sut.forFileExporterWithQueueMemory(1)
-		sut.Call(export.Call{At: time.UnixMicro(1_700_000_000_000_000)})
+		sut.Call(evidence.Call{At: time.UnixMicro(1_700_000_000_000_000)})
 		sut.Stop()
 		Expect(sut.DroppedFor("record", "queue_full")).To(Equal(int64(1)))
 	})
@@ -162,12 +163,12 @@ func (s *exportersSUT) Close() {
 }
 
 // Call exports one finished call.
-func (s *exportersSUT) Call(c export.Call) { s.exporters.Call(context.Background(), c) }
+func (s *exportersSUT) Call(c evidence.Call) { s.exporters.Call(context.Background(), c) }
 
 // Batch exports the signed record of the ledger batch id.
 func (s *exportersSUT) Batch(id string) {
 	at := time.UnixMicro(1_700_000_000_000_000)
-	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, nil)
+	s.exporters.Batch(evidence.Batch{ID: id, At: at, Observed: at}, nil)
 }
 
 // BatchCertificate hands over the batch certificate record of the
@@ -180,7 +181,7 @@ func (s *exportersSUT) BatchCertificate(fingerprint string) bool {
 // ledger could not sign.
 func (s *exportersSUT) UnsignedBatch(id string) {
 	at := time.UnixMicro(1_700_000_000_000_000)
-	s.exporters.Batch(export.Batch{ID: id, At: at, Observed: at}, errKeyCannotSign)
+	s.exporters.Batch(evidence.Batch{ID: id, At: at, Observed: at}, errKeyCannotSign)
 }
 
 // Stop sends what waits and stops the exporters, failing the test if they

@@ -7,6 +7,7 @@ package export
 // opentelemetry-proto: logs/v1, trace/v1, common/v1 and resource/v1.
 
 import (
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/fits"
 	"math"
 	"time"
@@ -150,7 +151,7 @@ func appendRecord(b []byte, event string, at, observed time.Time, severity log.S
 
 // appendSpan writes the content of one Span message, without its own tag
 // and length.
-func appendSpan(b []byte, sc trace.SpanContext, s Span) []byte {
+func appendSpan(b []byte, sc trace.SpanContext, s evidence.Span) []byte {
 	traceID := sc.TraceID()
 	b = appendBytes(b, 1, traceID[:])
 	b = appendBytes(b, 2, s.ID[:])
@@ -171,19 +172,19 @@ func appendSpan(b []byte, sc trace.SpanContext, s Span) []byte {
 		traceID, spanID := link.TraceID(), link.SpanID()
 		b = appendBytes(b, 1, traceID[:])
 		b = appendBytes(b, 2, spanID[:])
-		b = appendFixed32(b, 6, linkFlags(link))
+		b = appendFixed32(b, 6, evidence.LinkFlags(link))
 		b = closeField(b, start)
 	}
 	var status int
 	b, status = openField(b, 15)
 	// OTLP numbers the statuses as Status does: unset 0, ok 1, error 2.
 	// Unset is written as nothing.
-	if s.Status != StatusUnset {
+	if s.Status != evidence.StatusUnset {
 		code, _ := fits.Uint64(int(s.Status)) // a status is 1 or 2
 		b = appendVarint(b, 3, code)
 	}
 	b = closeField(b, status)
-	return appendFixed32(b, 16, s.flags(sc))
+	return appendFixed32(b, 16, s.Flags(sc))
 }
 
 // resourceOf writes the content of a Resource message.

@@ -27,7 +27,7 @@ import (
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/vault"
 )
@@ -40,7 +40,7 @@ const ProbeChain = "hotline.probe"
 // record and its trace, ready for the notary.
 type Finished struct {
 	// Event is the record's event name: empty for a call,
-	// export.SessionEvent for a WebSocket session, or export.MessageEvent
+	// evidence.SessionEvent for a WebSocket session, or evidence.MessageEvent
 	// for one of its messages.
 	Event string
 	// Config is the config the call started with. The notary puts the record
@@ -56,13 +56,37 @@ type Finished struct {
 	// Body is the record's text: a probe's verdict in a sentence. Calls
 	// have none.
 	Body  string
-	Spans []export.Span
+	Spans []evidence.Span
 	// Content, under content: full, is what file exporters get besides the
 	// record.
 	Content []attribute.KeyValue
 	// Vendor is the certificate the vendor showed, which the record names
 	// and the batch record keeps; nil when the call was not secure.
 	Vendor *CertificateChain
+}
+
+// Exporter is where the notary hands each record and batch record, to send
+// to every exporter (Peter, 2026-12-07). The notary defines it and
+// export.Exporters implements it, so the notary knows nothing of how
+// records are sent. The hashes cover what LedgerRecord and BatchRecord
+// give: every field as it is sent, with the resource it is sent with.
+type Exporter interface {
+	// ServiceName names the service the hourly key's certificate is for.
+	ServiceName() string
+	// ServiceInstanceID tells this proxy's batches from another's.
+	ServiceInstanceID() string
+	// LedgerRecord is a record as its hash covers it.
+	LedgerRecord(c evidence.Call) ledger.Record
+	// Call sends a record and its steps. It never blocks.
+	Call(ctx context.Context, c evidence.Call)
+	// BatchRecord is a batch record as its signature covers it.
+	BatchRecord(b evidence.Batch) ledger.Record
+	// Batch sends a signed batch record, or warns with signErr that it
+	// could not be signed. It never blocks.
+	Batch(b evidence.Batch, signErr error)
+	// BatchCertificate sends the record that keeps the hourly key's
+	// certificate, and says whether every exporter took it.
+	BatchCertificate(at time.Time, attrs []attribute.KeyValue) bool
 }
 
 // keyLife is how long the proxy signs with one key before it makes the next
@@ -78,7 +102,7 @@ const keyLife = time.Hour
 // 2026-12-03).
 type Notary struct {
 	clock     clock.Clock
-	exporters *export.Exporters
+	exporters Exporter
 	instance  string
 	// runStarted is when this run started, so two runs of the same
 	// instance are told apart (Peter, 2026-11-27).
@@ -212,7 +236,7 @@ func (v *CertificateChain) attrs() []attribute.KeyValue {
 	}
 }
 
-func New(c clock.Clock, exporters *export.Exporters, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
+func New(c clock.Clock, exporters Exporter, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
 	n := &Notary{
 		clock: c, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(c.Now()).UTC().Format(time.RFC3339Nano), version: version, config: current, logger: logger,
 		vault: vault.New(exporters.ServiceName(), keyLife, hourlyKeys(cfg.Ledger.Signing), c.Now()), chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
@@ -244,7 +268,7 @@ func (n *Notary) Record(ctx context.Context, f Finished) string {
 	}
 	// The trace's hash needs nothing from the batch, so it is worked out
 	// before the lock that every call's record waits for.
-	traceHash := ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), export.LedgerSpans(f.Trace, f.Spans)))
+	traceHash := ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), evidence.LedgerSpans(f.Trace, f.Spans)))
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	ch := n.chains[name]
@@ -305,8 +329,8 @@ func (n *Notary) add(ctx context.Context, open *openBatch, f Finished, traceHash
 		attribute.String("hotline.batch.id", open.id),
 		attribute.Int("hotline.batch.index", len(open.leaves)),
 	)
-	call := export.Call{
-		Event: f.Event, Trace: f.Trace, At: at, Observed: observed, Severity: export.Level(attrs), Attrs: attrs, Body: f.Body, Spans: f.Spans, Content: f.Content,
+	call := evidence.Call{
+		Event: f.Event, Trace: f.Trace, At: at, Observed: observed, Severity: evidence.Level(attrs), Attrs: attrs, Body: f.Body, Spans: f.Spans, Content: f.Content,
 	}
 	sum := n.hashes.Record(n.exporters.LedgerRecord(call))
 	hash := ledger.Text(sum)
@@ -350,7 +374,7 @@ func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, f Finis
 	}
 	// add appends the ledger's four values.
 	attrs = slices.Grow(attrs, 4)
-	certificate := Finished{Event: export.VendorCertificateEvent, Trace: f.Trace, Attrs: attrs}
+	certificate := Finished{Event: evidence.VendorCertificateEvent, Trace: f.Trace, Attrs: attrs}
 	// It has no steps of its own, so its trace's hash is of none.
 	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(f.Trace.TraceID().String(), nil)), wholeMicros(f.At), observed)
 }
@@ -463,7 +487,7 @@ func (n *Notary) close(ch *chain, last bool) {
 	if last {
 		attrs = append(attrs, attribute.Bool("hotline.batch.last", true))
 	}
-	batch := export.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
+	batch := evidence.Batch{ID: open.id, At: now, Observed: now, Attrs: attrs}
 	digest := ledger.SignedDigest(ledger.BatchFormat, n.exporters.BatchRecord(batch))
 	n.signing.Go(func() {
 		signed, err := ledger.Signed(batch.Attrs, digest, signer)

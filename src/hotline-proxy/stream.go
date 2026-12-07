@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
@@ -160,14 +160,14 @@ func (s *responseStream) record(index int64, e streamItem, check *specCheck) not
 		attribute.Int64("hotline.stream.item.size", e.size),
 	)
 	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
-	spans := []export.Span{{
+	spans := []evidence.Span{{
 		ID: id, Parent: s.span, Name: "stream item", Kind: trace.SpanKindInternal, Start: e.start, End: e.end,
 	}}
 	if check != nil {
 		spans = append(spans, c.checkSpans("item spec check", id, check, found.Response, found.Skipped)...)
 	}
 	return notary.Finished{
-		Event: export.StreamItemEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
+		Event: evidence.StreamItemEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
 		At: e.start, Attrs: attrs, Spans: spans,
 	}
 }
@@ -203,9 +203,9 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 		attribute.String("hotline.stream.hash", s.bytes.hashed()),
 		attribute.String("hotline.stream.end", how),
 	)
-	span := export.Span{
+	span := evidence.Span{
 		ID: s.span, Parent: c.trace.SpanID(), Name: "stream", Kind: trace.SpanKindInternal,
-		Start: opened, End: end, Status: export.FailedIf(how == "cut"),
+		Start: opened, End: end, Status: evidence.FailedIf(how == "cut"),
 	}
 	var content []attribute.KeyValue
 	if c.integration.Content.Full {
@@ -214,8 +214,8 @@ func (c *call) streamRecord(end time.Time) notary.Finished {
 		attrs = append(attrs, hash)
 	}
 	return notary.Finished{
-		Event: export.StreamEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(s.span), At: opened,
-		Attrs: attrs, Spans: []export.Span{span}, Content: content,
+		Event: evidence.StreamEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(s.span), At: opened,
+		Attrs: attrs, Spans: []evidence.Span{span}, Content: content,
 	}
 }
 

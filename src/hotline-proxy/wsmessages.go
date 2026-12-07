@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/spec"
 	"hotline-proxy/internal/tracectx"
@@ -155,7 +155,7 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, nam
 	}
 	attrs = append(attrs, paired...)
 	attrs = checked(attrs, found, ran, c.cfg.MaxRecordedErrors)
-	spans := []export.Span{{
+	spans := []evidence.Span{{
 		ID: id, Parent: r.session, Name: "websocket message", Kind: trace.SpanKindInternal,
 		Start: seen.start, End: seen.end, Attrs: paired,
 	}}
@@ -163,7 +163,7 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *message, nam
 		spans = append(spans, c.checkSpans("message spec check", id, check, append(found.Request, found.Response...), found.Skipped)...)
 	}
 	return notary.Finished{
-		Event: export.MessageEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
+		Event: evidence.MessageEvent, Config: c.cfg, Chain: c.integration.Name, Trace: c.trace.WithSpanID(id),
 		At: seen.start, Attrs: attrs, Spans: spans,
 	}
 }

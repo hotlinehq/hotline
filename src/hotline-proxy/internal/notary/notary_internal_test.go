@@ -21,6 +21,7 @@ import (
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 )
 
@@ -32,7 +33,7 @@ var _ = Describe("A notary whose vault cannot make a key", func() {
 		sut.CloseBatches(2)
 		sut.Stop()
 		Expect(sut.Logs()).To(ContainSubstring("could not sign a batch record, it is let go"))
-		Expect(sut.FileText()).NotTo(ContainSubstring(export.BatchCertificateEvent))
+		Expect(sut.FileText()).NotTo(ContainSubstring(evidence.BatchCertificateEvent))
 	})
 })
 
@@ -65,12 +66,13 @@ var _ = Describe("A batch certificate that cannot be read back", func() {
 // notarySUT is the notary, with a file exporter, maybe an OTLP
 // exporter, a clock the test moves, and what the notary logged.
 type notarySUT struct {
-	notary *Notary
-	clock  *testClock
-	dir    string
-	logs   *bytes.Buffer
-	mu     *sync.Mutex
-	chain  *chain
+	notary    *Notary
+	exporters *export.Exporters
+	clock     *testClock
+	dir       string
+	logs      *bytes.Buffer
+	mu        *sync.Mutex
+	chain     *chain
 	// stopped says the exporters were stopped.
 	stopped bool
 }
@@ -101,6 +103,7 @@ func (s *notarySUT) start(keyType string, otlp []config.Exporter) {
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	cfg := &config.Config{Ledger: config.Ledger{Every: 10 * time.Second, Signing: config.Signing{HourlyKeyType: keyType}}}
 	s.clock = &testClock{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
+	s.exporters = exporters
 	s.notary = New(s.clock, exporters, cfg, "test", func() *config.Config { return cfg }, logger)
 	s.chain, s.stopped = &chain{name: "checkout"}, false
 	DeferCleanup(s.Stop)
@@ -138,7 +141,7 @@ func (s *notarySUT) Stop() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	// The OTLP collector never answers, so the stop may run out of time.
-	_ = s.notary.exporters.Shutdown(ctx)
+	_ = s.exporters.Shutdown(ctx)
 }
 
 // Logs is what the notary and the exporters logged.
@@ -170,7 +173,7 @@ func (s *notarySUT) LinesOfTheNewestBatchCertificateRecord() []string {
 	fingerprint := s.notary.batchCertificate.Fingerprint
 	var found []string
 	for _, line := range strings.Split(s.FileText(), "\n") {
-		if strings.Contains(line, export.BatchCertificateEvent) && strings.Contains(line, fingerprint) {
+		if strings.Contains(line, evidence.BatchCertificateEvent) && strings.Contains(line, fingerprint) {
 			found = append(found, line)
 		}
 	}

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/fits"
 	"math"
 	"net/netip"
@@ -15,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/config"
-	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/pathprobe"
 	"hotline-proxy/internal/tracectx"
 )
@@ -253,7 +253,7 @@ func hopLine(h hop) string {
 }
 
 // span is the hop as a span under the path question's span.
-func (h hop) span(parent trace.SpanID) export.Span {
+func (h hop) span(parent trace.SpanID) evidence.Span {
 	attrs := []attribute.KeyValue{
 		attribute.Int("hotline.probe.hop.ttl", h.packet.TTL),
 		attribute.String("hotline.probe.hop.answer", hopWord(h.answer)),
@@ -267,7 +267,7 @@ func (h hop) span(parent trace.SpanID) export.Span {
 			attribute.Int("hotline.probe.hop.icmp_type", int(h.answer.ICMPType)),
 			attribute.Int("hotline.probe.hop.icmp_code", int(h.answer.ICMPCode)))
 	}
-	return export.Span{
+	return evidence.Span{
 		ID: tracectx.NewSpanID(), Parent: parent, Name: "hop", Kind: trace.SpanKindInternal,
 		Start: h.start, End: h.end, Attrs: attrs,
 	}

@@ -7,7 +7,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/tracectx"
 )
 
@@ -55,16 +55,16 @@ func phaseSteps() [3]phaseStep {
 // spans are the steps of the call, as its trace (Peter, 2026-10-31). A step
 // that did not happen has no span. Spans hold nothing the record holds, so
 // only two of them have an attribute.
-func (c *call) spans(opened, end time.Time, failed failure) []export.Span {
+func (c *call) spans(opened, end time.Time, failed failure) []evidence.Span {
 	call := callSpan(c.trace, c.parent, opened, end, failed.errorType != "" || c.appFailed())
 	// Room for every step at once, the check spans too, so the list is
 	// made once and never copied as it grows.
-	spans := make([]export.Span, 0, spanRoom)
+	spans := make([]evidence.Span, 0, spanRoom)
 	spans = append(spans, call)
 	step := func(parent trace.SpanID, name string, from, to time.Time, attrs ...attribute.KeyValue) {
-		spans = append(spans, export.Span{
+		spans = append(spans, evidence.Span{
 			ID: tracectx.NewSpanID(), Parent: parent, Name: name, Kind: trace.SpanKindInternal,
-			Start: from, End: to, Status: export.FailedIf(name == failed.step), Attrs: attrs,
+			Start: from, End: to, Status: evidence.FailedIf(name == failed.step), Attrs: attrs,
 		})
 	}
 	if c.appTimed {
@@ -74,9 +74,9 @@ func (c *call) spans(opened, end time.Time, failed failure) []export.Span {
 	// The response ends when the vendor's response ended, or when the call
 	// failed.
 	out := orTime(c.vendorOut, end)
-	vendor := export.Span{
+	vendor := evidence.Span{
 		ID: c.vendorSpan, Parent: call.ID, Name: "vendor call", Kind: trace.SpanKindClient,
-		Start: c.vendorIn, End: out, Status: export.FailedIf(failed.errorType != ""),
+		Start: c.vendorIn, End: out, Status: evidence.FailedIf(failed.errorType != ""),
 	}
 	if c.connected {
 		vendor.Attrs = []attribute.KeyValue{attribute.Bool("hotline.connection.reused", c.reused)}
@@ -108,7 +108,7 @@ func (c *call) spans(opened, end time.Time, failed failure) []export.Span {
 	step(call.ID, stepResponse, out, end)
 	// The app hung up: the vendor did nothing wrong, so only the last step
 	// fails (Peter, 2026-10-31).
-	spans[len(spans)-1].Status = export.FailedIf(c.appFailed())
+	spans[len(spans)-1].Status = evidence.FailedIf(c.appFailed())
 	return spans
 }
 
@@ -122,9 +122,9 @@ func orTime(t, instead time.Time) time.Time {
 
 // callSpan is the span of the whole call, under the app's span when the app
 // sent one. Its id is the record's span id, which links the two.
-func callSpan(sc trace.SpanContext, parent trace.SpanID, from, to time.Time, failed bool) export.Span {
-	return export.Span{
+func callSpan(sc trace.SpanContext, parent trace.SpanID, from, to time.Time, failed bool) evidence.Span {
+	return evidence.Span{
 		ID: sc.SpanID(), Parent: parent, Name: "hotline call", Kind: trace.SpanKindServer,
-		Start: from, End: to, Status: export.FailedIf(failed),
+		Start: from, End: to, Status: evidence.FailedIf(failed),
 	}
 }
