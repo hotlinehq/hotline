@@ -96,11 +96,12 @@ func (e *Engine) contents(list []spec.Content) ([]content, error) {
 		s, err := e.schema(c.Schema, c.Label)
 		problems = append(problems, err)
 		out[i] = content{Content: c, schema: s, hints: e.hints.hints(s), notes: e.notes}
+		finder := &wayFinder{root: s, places: map[string][]toMark{}}
 		for _, m := range c.Marked {
-			out[i].markWays = append(out[i].markWays, waysTo(s, m.Path, m.At))
+			out[i].markWays = append(out[i].markWays, finder.waysTo(m.Path, m.At))
 		}
 		for _, f := range c.ShownFileNames {
-			out[i].fileWays = append(out[i].fileWays, waysTo(s, []string{f.Property}, f.At))
+			out[i].fileWays = append(out[i].fileWays, finder.waysTo([]string{f.Property}, f.At))
 		}
 	}
 	return out, errors.Join(problems...)

@@ -43,31 +43,49 @@ type toMark struct {
 	needs  []choice
 }
 
+// wayFinder finds the ways to the marks of one content, keeping the
+// schemas at each place it met, as many marks share the places above
+// them.
+type wayFinder struct {
+	root   *jsonschema.Schema
+	places map[string][]toMark
+}
+
 // waysTo are the ways to the mark written at, a place as SchemaSummary
-// gives it, from root along path: the schemas at each place are followed
-// through $ref, allOf, anyOf, oneOf, then, else and dependentSchemas, as
-// the summary was, and the last place's schemas written at at are the ways.
-func waysTo(root *jsonschema.Schema, path []string, at string) ways {
-	if root == nil {
-		return nil
-	}
-	place := sameMarkSchemas([]toMark{{schema: root}}, nil)
-	for i, name := range path {
-		var next []toMark
-		for _, r := range place {
-			if p := r.schema.Properties[name]; p != nil {
-				next = append(next, toMark{schema: p, needs: r.needs})
-			}
-		}
-		place = sameMarkSchemas(next, path[:i+1])
-	}
+// gives it, along path: the schemas at each place are followed through
+// $ref, allOf, anyOf, oneOf, then, else and dependentSchemas, as the
+// summary was, and the last place's schemas written at at are the ways.
+// root is never nil: a mark comes only from a schema that compiled.
+func (w *wayFinder) waysTo(path []string, at string) ways {
 	var found ways
-	for _, r := range place {
+	for _, r := range w.place(path) {
 		if pointerOf(r.schema.Location) == at {
 			found = append(found, r.needs)
 		}
 	}
 	return found
+}
+
+// place are the schemas at path, with the choices that reach each.
+func (w *wayFinder) place(path []string) []toMark {
+	key := strings.Join(path, "\x00")
+	if place, done := w.places[key]; done {
+		return place
+	}
+	var place []toMark
+	if len(path) == 0 {
+		place = sameMarkSchemas([]toMark{{schema: w.root}}, nil)
+	} else {
+		var next []toMark
+		for _, r := range w.place(path[:len(path)-1]) {
+			if p := r.schema.Properties[path[len(path)-1]]; p != nil {
+				next = append(next, toMark{schema: p, needs: r.needs})
+			}
+		}
+		place = sameMarkSchemas(next, path)
+	}
+	w.places[key] = place
+	return place
 }
 
 // sameMarkSchemas are the schemas that apply at the place of from, at
