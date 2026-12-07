@@ -3,15 +3,12 @@ package ingress
 import (
 	"context"
 	"errors"
-	"fmt"
+	"hotline-proxy/internal/egress"
 	"io"
 	"mime"
 	"net/http"
-	"net/http/httptrace"
 	"net/http/httputil"
-	"net/textproto"
 	"strings"
-	"sync"
 )
 
 // Forwarder passes one call on to the vendor and the response back to the app.
@@ -20,11 +17,8 @@ import (
 // its bugs with trailers and early responses. It was package forward until
 // Peter merged it into ingress, its only user (Q12, 2026-12-07).
 //
-// The app's request is never changed: the outgoing request is one shallow
-// copy of it with a header map filled once, leaving out what must not travel
-// onward, so the app's own headers stay whole for the record. Header value
-// lists are shared between the two maps, not copied, and are cut to their
-// length so an append to one never writes into the other.
+// It is the app's half: what reaches the vendor, and how, is egress.Send's
+// (Peter, package review Q18). Forward writes what comes back to the app.
 //
 // One Forwarder serves every call: what differs between calls comes in as
 // Forward's parameters.
@@ -38,32 +32,6 @@ type Forwarder struct {
 // 101, before any byte passes either way after it (Peter, 2026-11-18).
 type Switcher interface {
 	Switched()
-}
-
-// Errors that Forward returns, wrapped with detail.
-var (
-	errBrokenProtocol = errors.New("forward: a protocol name that is not plain text")
-	errUnwritable     = errors.New("forward: an upgrade response without a writable body")
-	errUnasked        = errors.New("forward: the vendor switched to a protocol the app did not ask for")
-)
-
-// skipped says whether a header applies to one connection only (RFC 9110,
-// section 7.6.1), or is one of the X-Forwarded ones, which are the proxy's
-// to set, as with ReverseProxy.Rewrite.
-func skipped(name string) bool {
-	switch name {
-	case "Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
-		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
-		"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto":
-		return true
-	}
-	return false
-}
-
-// hopHeaders are the headers that apply to one connection only.
-func hopHeaders() [9]string {
-	return [9]string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
-		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
 }
 
 // forbiddenTrailer says whether a field must not be sent after the body
@@ -81,78 +49,30 @@ func forbiddenTrailer(name string) bool {
 	return false
 }
 
-// Forward sends in to the vendor through vendor, with the context ctx, which
-// carries the call's cancel signal and any trace hooks, and writes the response
-// to w. vendor also sets what the outgoing request needs before it sends it:
-// the vendor address, Host and any header the proxy adds. Forward never
-// changes in. It returns an error only when no response reached the app;
-// the caller then answers the app itself.
+// Forward sends in to the vendor through vendor, with egress.Send, and
+// writes the response to w. It never changes in. It returns an error only
+// when no response reached the app; the caller then answers the app itself.
 func (f *Forwarder) Forward(ctx context.Context, w http.ResponseWriter, in *http.Request, vendor http.RoundTripper) error {
-	var (
-		mu   sync.Mutex
-		done bool
-	)
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		Got1xxResponse: func(code int, header textproto.MIMEHeader) error {
-			mu.Lock()
-			defer mu.Unlock()
-			if done {
-				return nil
-			}
-			// Hop-by-hop headers go no further on an early response either
-			// (Go issue 81319).
-			dropHop(http.Header(header))
-			h := w.Header()
-			for k, v := range header {
-				h[k] = v
-			}
-			w.WriteHeader(code)
-			clear(h)
-			return nil
-		},
-	})
-
-	out := in.WithContext(ctx) // the one copy
-	out.Close = false
-	out.RequestURI = ""
-	if in.ContentLength == 0 {
-		out.Body = nil // a nil body lets the transport retry
-	}
-	if out.Body != nil {
+	if in.Body != nil && in.ContentLength != 0 {
 		// The transport may still be reading the body when the vendor has
 		// answered early; it must stop before the handler returns (Go issue
 		// 46866), as ReverseProxy does.
-		defer func() { _ = out.Body.Close() }()
+		defer func() { _ = in.Body.Close() }()
 	}
-	out.Header = outgoing(in.Header)
-	upType := upgradeType(in.Header)
-	if !printable(upType) {
-		return fmt.Errorf("%w: the app asked for %q", errBrokenProtocol, upType)
-	}
-	if upType != "" {
-		out.Header.Set("Connection", "Upgrade")
-		out.Header.Set("Upgrade", upType)
-	}
-	if hasToken(in.Header["Te"], "trailers") {
-		out.Header.Set("Te", "trailers")
-	}
-	if _, ok := out.Header["User-Agent"]; !ok {
-		// Stops the transport adding its own.
-		out.Header["User-Agent"] = []string{""}
-	}
-
-	res, err := vendor.RoundTrip(out)
-	mu.Lock()
-	done = true
-	mu.Unlock()
+	res, err := egress.Send(ctx, in, vendor, func(code int, header http.Header) {
+		h := w.Header()
+		for k, v := range header {
+			h[k] = v
+		}
+		w.WriteHeader(code)
+		clear(h)
+	})
 	if err != nil {
 		return err
 	}
-
 	if res.StatusCode == http.StatusSwitchingProtocols {
-		return f.upgrade(ctx, w, in, res)
+		return f.upgrade(ctx, w, res)
 	}
-	dropHop(res.Header)
 	h := w.Header()
 	for k, v := range res.Header {
 		if len(h[k]) == 0 {
@@ -199,74 +119,6 @@ func (f *Forwarder) Forward(ctx context.Context, w http.ResponseWriter, in *http
 	return nil
 }
 
-// outgoing is the header map of the outgoing request.
-func outgoing(in http.Header) http.Header {
-	out := make(http.Header, len(in))
-	var listed []string
-	for _, v := range in["Connection"] {
-		for f := range strings.SplitSeq(v, ",") {
-			if f = textproto.TrimString(f); f != "" {
-				listed = append(listed, textproto.CanonicalMIMEHeaderKey(f))
-			}
-		}
-	}
-next:
-	for k, v := range in {
-		if skipped(k) {
-			continue
-		}
-		for _, l := range listed {
-			if l == k {
-				continue next
-			}
-		}
-		out[k] = v[:len(v):len(v)]
-	}
-	return out
-}
-
-func dropHop(h http.Header) {
-	for _, v := range h["Connection"] {
-		for f := range strings.SplitSeq(v, ",") {
-			if f = textproto.TrimString(f); f != "" {
-				h.Del(f)
-			}
-		}
-	}
-	for _, k := range hopHeaders() {
-		h.Del(k)
-	}
-}
-
-func upgradeType(h http.Header) string {
-	if !hasToken(h["Connection"], "upgrade") {
-		return ""
-	}
-	return h.Get("Upgrade")
-}
-
-// printable says whether a protocol name holds only visible ASCII
-// characters and spaces, as ReverseProxy demands.
-func printable(s string) bool {
-	for i := range len(s) {
-		if s[i] < ' ' || s[i] > '~' {
-			return false
-		}
-	}
-	return true
-}
-
-func hasToken(values []string, token string) bool {
-	for _, v := range values {
-		for f := range strings.SplitSeq(v, ",") {
-			if strings.EqualFold(textproto.TrimString(f), token) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // streamed says the response's headers go to the app before its body: events,
 // or a response whose length is not known, may be slow to send their first
 // part. Any other response's headers go with its first part, in one network
@@ -303,20 +155,11 @@ func (f *Forwarder) copy(w io.Writer, rc *http.ResponseController, src io.Reader
 }
 
 // upgrade passes an upgraded connection, such as a WebSocket, both ways until
-// either side ends. It returns an error only when the app got no answer.
-func (f *Forwarder) upgrade(ctx context.Context, w http.ResponseWriter, in *http.Request, res *http.Response) error {
-	vendor, ok := res.Body.(io.ReadWriteCloser)
-	if !ok {
-		return errUnwritable
-	}
+// either side ends. egress.Send has checked the switch. It returns an error
+// only when the app got no answer.
+func (f *Forwarder) upgrade(ctx context.Context, w http.ResponseWriter, res *http.Response) error {
+	vendor, _ := res.Body.(io.ReadWriteCloser)
 	defer func() { _ = vendor.Close() }()
-	resType := upgradeType(res.Header)
-	if !printable(resType) {
-		return fmt.Errorf("%w: the vendor switched to %q", errBrokenProtocol, resType)
-	}
-	if upgradeType(in.Header) == "" || !strings.EqualFold(resType, upgradeType(in.Header)) {
-		return fmt.Errorf("%w: %q", errUnasked, resType)
-	}
 	h := w.Header()
 	for k, v := range res.Header {
 		h[k] = v

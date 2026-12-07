@@ -1,4 +1,4 @@
-package ingress
+package egress
 
 // Fuzz tests on inner functions whose answer has a rule, at the unit level
 // (Peter, 2026-12-02). Plain go test runs their seeds and any input saved

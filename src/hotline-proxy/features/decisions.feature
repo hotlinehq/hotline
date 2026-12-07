@@ -25,7 +25,7 @@ Feature: The code still follows the decision log
       And the text "captureProcess(" is in proxy code only in internal/ingress/capture.go
 
     Scenario: internal-guard. Every connection to a vendor goes through the guard
-      The guarded dialer in internal/ingress/dial.go opens every connection to a vendor. The
+      The guarded dialer in internal/egress/dial.go opens every connection to a vendor. The
       only other dialers are the one the program hands to it, and the check
       of the proxy's own socket file.
       Then the text "net.Dial" is in proxy code only in cmd/main.go and internal/ingress/listen.go
@@ -45,6 +45,12 @@ Feature: The code still follows the decision log
       Then the text "record.Call(" is in proxy code only in internal/ingress/record.go
       And the proxy code in internal/record/call.go does not import "sync"
       And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/clock"
+
+    Scenario: packages. Egress sends to the vendor and never writes to the app
+      Then the text "egress.Send(" is in proxy code only in internal/ingress/forward.go
+      And the proxy code in internal/egress/send.go does not hold "ResponseWriter"
+      And the proxy code in internal/egress/egress.go does not hold "ResponseWriter"
+      And the proxy code in internal/egress/dial.go does not hold "ResponseWriter"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
