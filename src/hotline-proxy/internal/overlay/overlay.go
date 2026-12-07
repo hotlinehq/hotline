@@ -61,6 +61,10 @@ func Make(title string, from, to File) ([]byte, error) {
 		}
 		nodes[i] = node
 	}
+	// The overlay writes the to spec's values out in full.
+	if !fitsCopy(nodes[1]) {
+		return nil, fmt.Errorf("%w: %s: %s", ErrInvalid, to.Name, tooLarge)
+	}
 	actions := compare(path{}, nodes[0], nodes[1])
 	if len(actions) == 0 {
 		return nil, fmt.Errorf("%w: the two specs are the same, so there is nothing to overlay", ErrInvalid)

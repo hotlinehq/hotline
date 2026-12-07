@@ -110,6 +110,9 @@ func mergeInto(targets []*yaml.Node, value *yaml.Node) error {
 	// source holds a target does not copy its own change. The copy also
 	// holds values in place of aliases, whose anchors may be in the overlay
 	// file and not in the spec.
+	if !fitsCopy(value) {
+		return fmt.Errorf("%s: %w", tooLarge, errChange)
+	}
 	value = clone(value)
 	for _, t := range targets[1:] {
 		if t.Kind != targets[0].Kind {
@@ -188,6 +191,37 @@ func kind(n *yaml.Node) string {
 	default:
 		return "a plain value"
 	}
+}
+
+// maxCopied is the most nodes one copy may hold once its aliases are
+// written out. A few lines of YAML can name an anchor that names others,
+// growing to billions of nodes; about a million is far more than any real
+// part of a spec.
+const maxCopied = 1_000_000
+
+const tooLarge = "the value is too large once its aliases are written out"
+
+// fitsCopy says whether a copy of the node, its aliases written out, holds
+// at most maxCopied nodes. It stops counting at the limit.
+func fitsCopy(n *yaml.Node) bool {
+	left := maxCopied
+	return countWithin(n, &left)
+}
+
+func countWithin(n *yaml.Node, left *int) bool {
+	*left--
+	if *left < 0 {
+		return false
+	}
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		return countWithin(n.Alias, left)
+	}
+	for _, child := range n.Content {
+		if !countWithin(child, left) {
+			return false
+		}
+	}
+	return true
 }
 
 // clone copies a node and everything under it, so a change to the copy

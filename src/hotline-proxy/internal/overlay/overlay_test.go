@@ -233,6 +233,14 @@ var _ = Describe("Applying an action", func() {
 		Expect(sut.ValueAt("c")).To(Equal(map[string]any{"inner": map[string]any{"k": 1}}))
 	})
 
+	It("refuses to copy a part that grows past a million values once its aliases are written out", func() {
+		sut.ApplyToSpec(laughs+"z: []\n", `
+  - target: $.z
+    copy: $.i
+`)
+		Expect(sut.Problem()).To(ContainSubstring("action 1: the value is too large once its aliases are written out"))
+	})
+
 	It("refuses to update an alias in the spec", func() {
 		sut.ApplyToSpec("a: &shared { k: 1 }\nb: *shared\n", `
   - target: $.b
@@ -312,6 +320,12 @@ var _ = Describe("Making an overlay from two specs", func() {
 		Expect(sut.Problem()).To(ContainSubstring("from.yaml is not YAML or JSON"))
 	})
 
+	It("refuses a to spec that grows past a million values once its aliases are written out", func() {
+		sut = forShopSpec()
+		sut.MakeOverlay("a: 1", laughs)
+		Expect(sut.Problem()).To(ContainSubstring("to.yaml: the value is too large once its aliases are written out"))
+	})
+
 	It("refuses two specs that are the same", func() {
 		sut = forShopSpec()
 		sut.MakeOverlay("a: 1\nb: 2", "b: 2\na: 1")
@@ -330,6 +344,18 @@ var _ = Describe("Making an overlay from two specs", func() {
 		Expect(sut.Problem()).To(ContainSubstring("the overlay made from from.yaml does not turn it into to.yaml"))
 	})
 })
+
+// laughs is a short YAML text whose aliases name a billion values.
+const laughs = `a: &a [x, x, x, x, x, x, x, x, x, x]
+b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]
+f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
+g: &g [*f, *f, *f, *f, *f, *f, *f, *f, *f, *f]
+h: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g, *g]
+i: &i [*h, *h, *h, *h, *h, *h, *h, *h, *h, *h]
+`
 
 // overlaySUT applies overlays to a small shop spec, and makes overlays
 // from two specs, through the package's two functions.
