@@ -1,8 +1,4 @@
-// Package forward passes one call from an app on to its vendor, and the
-// vendor's response back to the app. It does what httputil.ReverseProxy does for
-// the proxy, but copies the request once instead of five times (Peter,
-// 2026-11-09), and fixes three of its bugs with trailers and early responses.
-package forward
+package ingress
 
 import (
 	"context"
@@ -19,6 +15,10 @@ import (
 )
 
 // Forwarder passes one call on to the vendor and the response back to the app.
+// It does what httputil.ReverseProxy does for the proxy, but copies the
+// request once instead of five times (Peter, 2026-11-09), and fixes three of
+// its bugs with trailers and early responses. It was package forward until
+// Peter merged it into ingress, its only user (Q12, 2026-12-07).
 //
 // The app's request is never changed: the outgoing request is one shallow
 // copy of it with a header map filled once, leaving out what must not travel

@@ -31,7 +31,6 @@ import (
 
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
-	"hotline-proxy/internal/forward"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/notary"
 	"hotline-proxy/internal/panics"
@@ -67,7 +66,7 @@ type Services struct {
 	// Buffers are the copy Buffers calls borrow.
 	Buffers bufferPool
 	// Forward passes every call on to its vendor and the response back.
-	Forward forward.Forwarder
+	Forward Forwarder
 	// Bodies hold the copies of Bodies kept for the checks.
 	Bodies traffic.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
@@ -258,7 +257,7 @@ type toApp struct {
 	headersFirst bool
 }
 
-// Switched passes on that the app has the 101 (see forward.Switcher).
+// Switched passes on that the app has the 101 (see Switcher).
 func (a *toApp) Switched() { a.switched() }
 
 func (a *toApp) WriteHeader(status int) {

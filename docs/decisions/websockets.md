@@ -10,7 +10,7 @@ From the WebSocket interview in the project thread. Requirements: `shop-assistan
 6. A session still open when the proxy stops is ended and recorded within the stop's time. *Since program item 8, a stop lets it run; four fifths into the time left once the drain delay ends, it is cut and recorded.*
 7. Who ended the session and its close code are left to milestone 2, read from the close message itself (Q10). *Settled by item 28 (2026-11-19).* The proxy can see only which connection closed first, which in a WebSocket is nearly always the vendor's.
 8. The exporters tell a session record from a call record by `evidence.Call.Event` (`export.Call.Event` until 2026-12-07), empty for a call (Q14). Only a call counts in `hotline.requests`, and the console shows a session in two lines of its own. Revisit if a session record needs things a call never has inside the sink, such as its own queue; then a separate type. *Since 2026-11-21 there is no `hotline.requests` counter ([proxy-telemetry.md](proxy-telemetry.md)); the rest stands.*
-9. The forwarder tells the handler when the `101` has reached the app, with the optional `forward.Switcher` (Q15; [forwarder.md](forwarder.md), item 8).
+9. The forwarder tells the handler when the `101` has reached the app, with the optional `Switcher` (then `forward.Switcher`) (Q15; [forwarder.md](forwarder.md), item 8).
 10. Revisit if a WebSocket must be checked over HTTP/2, or plain `ws://` on the transparent listeners: both are left for later.
 
 ## The shop assistant (Peter, 2026-11-18)

@@ -53,7 +53,7 @@ model {
         description 'Six ingresses: forward_proxy, url_in_path, host_header, connect, transparent, capture. Finds the integration and the vendor api'
       }
       forwarder = component 'Forwarder' {
-        technology 'internal/forward'
+        technology 'internal/ingress forward.go'
         description 'Calls the vendor with the bytes unchanged, times DNS, connect, TLS and first byte'
       }
       guard = component 'Address guard' 'Refuses loopback and private addresses unless allowInternalIPs'

@@ -92,7 +92,7 @@ Open only the file for the topic at hand.
 - Profile pages on the admin port, `telemetry.pprof`, off by default: [docs/decisions/profile-pages.md](docs/decisions/profile-pages.md)
 - Trace context: [docs/decisions/trace-context.md](docs/decisions/trace-context.md)
 - Own OTLP encoder for records and spans, `h2c`, and no more gRPC: [docs/decisions/otlp-encoder.md](docs/decisions/otlp-encoder.md)
-- Own forwarder, `internal/forward`, instead of Go's reverse proxy; one request copy: [docs/decisions/forwarder.md](docs/decisions/forwarder.md)
+- Own forwarder, `Forwarder` in `internal/ingress` (was `internal/forward`), instead of Go's reverse proxy; one request copy: [docs/decisions/forwarder.md](docs/decisions/forwarder.md)
 - Tests in CI (no race detector; ports picked again when taken): [docs/decisions/tests-in-ci.md](docs/decisions/tests-in-ci.md)
 - Fuzzing (nightly `fuzz.yml`; rules about the answer, mostly at the unit level, a little through the ingresses; shared unusual inputs in `internal/tricky`): [docs/decisions/fuzzing.md](docs/decisions/fuzzing.md)
 - Mutation testing (nightly Gremlins on the core files; a planted bug no test catches fails the job): [docs/decisions/mutation.md](docs/decisions/mutation.md)

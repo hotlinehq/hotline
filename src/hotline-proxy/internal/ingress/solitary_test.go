@@ -1,4 +1,4 @@
-package forward_test
+package ingress_test
 
 import (
 	"bufio"
@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/forward"
+	"hotline-proxy/internal/ingress"
 )
 
 var _ = Describe("Forwarding without a server", func() {
@@ -250,7 +250,7 @@ func (s *soloSUT) forward(in *http.Request) error {
 	if s.app != nil {
 		w = s.app
 	}
-	return (&forward.Forwarder{Buffers: &buffers{}}).Forward(GinkgoT().Context(), w, in, s.vendor)
+	return (&ingress.Forwarder{Buffers: &buffers{}}).Forward(GinkgoT().Context(), w, in, s.vendor)
 }
 
 // fakeVendor answers every call with what response gives, without a network.

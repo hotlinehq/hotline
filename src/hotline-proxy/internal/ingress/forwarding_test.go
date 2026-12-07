@@ -1,4 +1,4 @@
-package forward_test
+package ingress_test
 
 import (
 	"bufio"
@@ -19,7 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/forward"
+	"hotline-proxy/internal/ingress"
 )
 
 type buffers struct{ p sync.Pool }
@@ -583,7 +583,7 @@ func (s *forwardingSUT) recording(vendor http.Handler) http.Handler {
 // answering 502 when no response came, and keeps the app's headers when
 // keepHeaders is set.
 func (s *forwardingSUT) forwarding(keepHeaders bool, vendorCall http.RoundTripper) http.Handler {
-	f := &forward.Forwarder{Buffers: &buffers{}}
+	f := &ingress.Forwarder{Buffers: &buffers{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, in *http.Request) {
 		before := in.Header.Clone()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(in.Context()), s.calls)
