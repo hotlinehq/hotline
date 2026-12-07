@@ -130,12 +130,16 @@ The proxy is a small core with the outside world kept behind interfaces (often c
 
 ## 4. Layout and packages
 
-- Proxy code lives under `src/hotline-proxy/` in module `hotline-proxy`; the `proxy` package sits at the top of that folder, next to `cmd/`, `features/`, `internal/` and `testdata/`. The metrics code stays in `src/hotline/metrics/`, module `hotline`. The program entry point goes in `src/hotline-proxy/cmd/`; build it with `-o hotline-proxy` so the program isn't named `cmd`; it only reads flags, wires parts together and starts. All logic lives in packages it imports.
+- **Go's own guides decide where this skill is silent** (Peter, 2026-12-08): [Effective Go](https://go.dev/doc/effective_go), [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) and the [Google Go Style Guide](https://google.github.io/styleguide/go/). Before inventing a shape (a list of log fields passed by hand, a wrapper type, a helper), check how they, or the standard library, already do it.
+
+- Proxy code lives under `src/hotline-proxy/` in module `hotline-proxy`: the program in `cmd/`, everything else under `internal/`, with the wiring and the whole-proxy tests (`features/`, `testdata/`) in `internal/proxy` (Peter, 2026-12-07). The metrics code stays in `src/hotline/metrics/`, module `hotline`. The program entry point goes in `src/hotline-proxy/cmd/`; build it with `-o hotline-proxy` so the program isn't named `cmd`; it only reads flags, wires parts together and starts. All logic lives in packages it imports.
 - One package per idea, named after what it provides, short and lower case: e.g. `ingress`, `forward`, `tap`, `check`, `redact`, `fingerprint`, `record`, `export`, `config`, `admin`. Never `util`, `common` or `helpers`.
 - Packages depend in one direction: the forwarding path knows nothing about exporters; it hands a finished record to a small interface.
 - Keep interfaces small (one or two methods) and declare them where they are *used*, not where they are implemented. Return concrete types.
 - **A package knows another only through what it needs** (Peter, 2026-12-07). When a package that does work (the notary, a checker) needs another that does work or holds state (the exporters, the vault), it declares an interface of just the methods it calls, and the other implements it without knowing it is there: `notary.Exporter`, which `export.Exporters` implements, and `notary.Keys` and `notary.Signer`, which the vault's keys implement. The proxy wires the two together. Plain values and pure rules shared by both sides (`internal/evidence`, `internal/ledger`, `internal/signature`) are imported directly: they hold no state to hide. Split a package that mixes state with pure rules, as the vault was split from `internal/signature`, so a reader of the rules never touches the state.
 - No package-level variables except sentinel errors, and no `init()` (the linter enforces this). Everything is passed in through constructors.
+- **Every type earns its place and its name** (Peter, 2026-12-07). A type that only wraps values its user could take as plain arguments, or that another type already holds, goes. A name says what the thing is, not when it was made (`notary.Finished` failed both).
+- **Every arrow between packages is on a list.** `src/hotline-proxy/.go-arch-lint.yml` lists the imports each package may have; `make lint` and CI fail on any other. A new arrow needs Peter's agreement: add it there and to the package picture. See `docs/decisions/packages.md`.
 
 ## 5. Errors
 
@@ -163,6 +167,7 @@ These protect the customer's traffic. Breaking one is a bug even if tests pass.
 
 - Every goroutine has an owner and a way to stop: it ends when its `context` is cancelled, and the owner waits for it (`sync.WaitGroup`) on shutdown.
 - Pass `context.Context` as the first argument; never store it in a struct.
+- Values that belong to one call and that its log lines name (its ingress, its integration) travel in its `context.Context`, under an unexported key type, and a `slog.Handler` adds them to each line logged with `slog.*Context(ctx, ...)`. Do not pass lists of log fields (`about []any`) through functions that never read them. The context carries nothing a function needs to do its work: that is an argument.
 - The vendor call uses its own context bound by `vendorTimeout`, not the app's request context: if the app gives up, keep waiting and set `hotline.client.cancelled=true`.
 - Share config by swapping an immutable snapshot (`atomic.Pointer`), so calls in flight finish on the config they started with.
 - Pick the simplest tool: a channel to hand work to another goroutine, a mutex to guard shared fields, `sync/atomic` for counters and flags.
@@ -240,7 +245,9 @@ Use this when asked to review a change, your own or someone else's. For a plain 
 - Interfaces are small and declared where they are used; constructors return concrete types; names are private unless needed outside.
 - Errors use the package's sentinel errors with `%w`; error strings are lower case with no full stop at the end; no `panic` on outside input; no error is thrown away with `_` without a reason.
 - Every goroutine has an owner and stops on `ctx.Done()`; `context.Context` comes first and is never stored in a struct; only the sender closes a channel.
-- Logs use `log/slog` with a fixed message and key-value fields, not `fmt.Sprintf` messages.
+- Logs use `log/slog` with a fixed message and key-value fields, not `fmt.Sprintf` messages; a call's own fields come from its context (section 7), not from a field list passed along.
+- Every new type is needed and named for what it is; every new import between packages is on the go-arch-lint list, and the pull request says so (section 4).
+- Where this skill says nothing, the change follows Effective Go, Go Code Review Comments and the Google Go Style Guide (section 4).
 - Naming follows Go habits: `MixedCaps`, initialisms kept in one case (`URL`, `ID`, `HTTP`), short receiver names used the same way in every method, no package name repeated in a type name (`ingress.Finder`, not `ingress.IngressFinder`).
 - Opinions about OpenTelemetry names are checked against `semconv` and the spec's tables (section 8), not memory.
 
