@@ -103,6 +103,16 @@ var _ = Describe("Reading back a call's line", func() {
 		Entry("a span's attributes that are a list", withSpan(func(s map[string]any) { s["attributes"] = []any{} }), export.ErrSpansUnreadable),
 		Entry("a span with no status", withSpan(func(s map[string]any) { delete(s, "status") }), export.ErrSpansUnreadable),
 		Entry("a span with a field the exporter never writes", withSpan(func(s map[string]any) { s["verdict"] = "ok" }), export.ErrSpansUnreadable),
+		// Same count of fields, but one renamed: the count alone would pass it.
+		Entry("a span with a field renamed to one the exporter never writes", withSpan(func(s map[string]any) {
+			s["verdict"] = s["name"]
+			delete(s, "name")
+		}), export.ErrSpansUnreadable),
+		Entry("a link with a field renamed to one the exporter never writes", withSpan(func(s map[string]any) {
+			link := s["links"].([]any)[0].(map[string]any)
+			link["verdict"] = link["span_id"]
+			delete(link, "span_id")
+		}), export.ErrSpansUnreadable),
 		Entry("a span's links that are an object", withSpan(func(s map[string]any) { s["links"] = map[string]any{} }), export.ErrSpansUnreadable),
 		Entry("a span's links that are an empty list", withSpan(func(s map[string]any) { s["links"] = []any{} }), export.ErrSpansUnreadable),
 		Entry("a link whose flags are text", withSpan(func(s map[string]any) {
