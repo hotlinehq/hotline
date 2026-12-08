@@ -46,7 +46,7 @@ exporters:
 13. **Retries keep the collector's wait.** A `Retry-After` the collector sends is kept. The waits have no random part.
 14. **Compression** with gzip uses its fastest level for records and spans: in the spike benchmark (docs/otlp-encoder-scope.md) about 20% less processor time per call than the default level, for somewhat more bytes.
 15. **A partial success**, where the collector keeps some items and refuses others, counts as sent, as it did with the library.
-16. **No gRPC** (Peter, 2026-11-08). The proxy sends only over HTTP, for records, spans and counts, and the `protocol` setting is gone. HTTP with HTTP/2 or h2c gives what gRPC gave (one connection, many sends at once) with one sender instead of two. The proxy's code no longer uses grpc-go, but the program still carries it: the OpenTelemetry metrics HTTP exporter and the official OTLP types bring it in. Dropping it too would mean writing the counts ourselves.
+16. **No gRPC** (Peter, 2026-11-08). The proxy sends only over HTTP, for records, spans and counts, and the `protocol` setting is gone. HTTP with HTTP/2 or h2c gives what gRPC gave (one connection, many sends at once) with one sender instead of two. The proxy's code no longer uses grpc-go, and since 2026-12-08 the program no longer carries it either: OpenTelemetry 1.48 dropped it from the metrics HTTP exporter, and the tests read OTLP with the gRPC-free `go.opentelemetry.io/proto/slim/otlp` types.
 
 ## Tests
 

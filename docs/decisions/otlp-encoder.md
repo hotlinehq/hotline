@@ -11,7 +11,7 @@ Scope, spike and numbers: [docs/otlp-encoder-scope.md](../otlp-encoder-scope.md)
 7. `h2c: true` per exporter, for a plain `http://` endpoint only; HTTP/2 over TLS needs no setting.
 8. Only the call span's parent, the app's span, is marked remote.
 9. One pull request for the encoder, the sender, `h2c` and the removal of gRPC.
-10. No gRPC: the proxy sends only over HTTP, for records, spans and counts. The `protocol` setting is gone, endpoints must be `http://` or `https://` URLs, and old configs get no special handling: a leftover `protocol` is warned about and ignored. grpc-go is still in the program through the OpenTelemetry metrics HTTP exporter and the official OTLP types.
+10. No gRPC: the proxy sends only over HTTP, for records, spans and counts. The `protocol` setting is gone, endpoints must be `http://` or `https://` URLs, and old configs get no special handling: a leftover `protocol` is warned about and ignored. grpc-go left the program and go.mod on 2026-12-08: OpenTelemetry 1.48's metrics HTTP exporter no longer imports it, and the tests use the gRPC-free `go.opentelemetry.io/proto/slim/otlp` types. Revisit if a new dependency brings `google.golang.org/grpc` back into `go list -deps ./cmd`.
 11. Every text of a record and its trace is valid UTF-8 (found by fuzzing, 2026-11-18). OTLP text must be UTF-8, and a collector refuses a whole send that holds anything else, so a vendor header with one stray byte lost every record in the send. Before the ledger hashes a record, each byte that is not UTF-8 becomes the replacement character, `U+FFFD`, so the hash, the file lines and the OTLP send all hold the same text.
 
 ## Tripwires (2026-11-25)

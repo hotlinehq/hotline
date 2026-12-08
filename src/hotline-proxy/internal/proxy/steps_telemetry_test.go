@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
-	metrics "go.opentelemetry.io/proto/otlp/metrics/v1"
+	metrics "go.opentelemetry.io/proto/slim/otlp/metrics/v1"
 )
 
 func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
