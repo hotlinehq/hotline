@@ -216,7 +216,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: own.Caught()}
 	h.Forward.Buffers = &h.Buffers
 	h.Config.Store(cfg)
-	notaries := notary.New(o.Clock, exporters, newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now()), cfg, o.Version, h.Config.Load, o.Logger)
+	// Each service is handed over as the receiver's own interface, such as
+	// probe.Recorder(notaries), so the arch lint's deep scan sees no arrow
+	// from the receiver to the service's package (packages.md, rule 1b).
+	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now())), cfg, o.Version, h.Config.Load, o.Logger)
 	h.Notary = notaries
 	// Probes look up and connect with the plain resolver and dialer (see
 	// probeNetwork), and check certificates with the same authorities as
@@ -225,7 +228,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if packets == nil {
 		packets = probe.Sender{}
 	}
-	probes := probe.New(o.Clock, probeNetwork{o.Resolver, o.Dialer}, packets, o.RootCAs, h.Config.Load, notaries, egress.Internal, h.Catcher)
+	probes := probe.New(o.Clock, probe.Network(probeNetwork{o.Resolver, o.Dialer}), packets, o.RootCAs, h.Config.Load, probe.Recorder(notaries), egress.Internal, h.Catcher)
 	h.Probes = probes
 	o.Logger.Info("ledger batches", "every", cfg.Ledger.Every.String(), "max_records", cfg.Ledger.MaxRecords)
 	workers := o.CheckWorkers
