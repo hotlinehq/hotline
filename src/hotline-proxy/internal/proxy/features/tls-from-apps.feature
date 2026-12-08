@@ -53,7 +53,6 @@ Feature: TLS from apps to the proxy
     Then the TLS setup fails
     And nothing is sent to any vendor
     And no record is sent
-    And the proxy logs the failure at debug level
 
     Examples:
       | app                                                       |

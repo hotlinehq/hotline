@@ -244,17 +244,6 @@ func forwardSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		}
 		return sut.websocketOnce("https://api.shop.test/orders", message, header)
 	})
-	sc.Step(`^the proxy logged "([^"]+)" with ((?:"[^"]*"(?:, | and )?)+)$`, func(message string, words string) error {
-		want := quoted(words)
-		return sut.proxy.eventually(func() error {
-			for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-				if strings.Contains(line, `msg="`+message+`"`) && containsAll(line, want) {
-					return nil
-				}
-			}
-			return failf("the log has no line %q naming all of %q: %s", message, want, sut.proxy.logs.String())
-		})
-	})
 	sc.Step(`^the proxy's HTTP server logged nothing$`, func() error {
 		sut.proxy.settle()
 		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {

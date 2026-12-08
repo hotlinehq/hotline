@@ -12,7 +12,7 @@ Full wording in [docs/proxy-tls-from-apps.md](../proxy-tls-from-apps.md).
 6. TLS 1.2 and 1.3 only, Go's default ciphers, nothing to configure.
 7. Only HTTP/1.1 over TLS for now; HTTP/2 comes with the Host header ingress. *HTTP/2 over TLS came with the Host header ingress (slice plan).*
 8. No record field for it; the proxy's own health data says it once. Changed 2026-10-29: the TLS setup time is recorded as `hotline.timing.app_tls_us`.
-9. A missing, broken, mismatched or expired certificate stops the proxy at start. A failed app TLS setup is a debug log line and, later, a count in health data. *The count is `hotline.app_tls.failures` (proxy telemetry 5).*
+9. A missing, broken, mismatched or expired certificate stops the proxy at start. A failed app TLS setup is a debug log line and, later, a count in health data. *The count is `hotline.app_tls.failures` (proxy telemetry 5). Changed 2026-12-08 (Q35, Peter: "remove those debug logs"): the debug lines are gone on every ingress, as debug is off by default and the count already says what kind failed and on which ingress; a failed CONNECT tunnel still has its short record. The count keeps no integration, which would make it high in cardinality (Peter). Revisit if someone needs to find which app or address keeps failing TLS on the TLS port or a transparent ingress.*
 10. The warning before the proxy's own certificate expires comes with the health data. *Done as `hotline.certificate.not_after` (proxy telemetry 5).*
 
 ## The post-quantum key exchange is pinned by tests (Peter, 2026-12-04)

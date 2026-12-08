@@ -245,7 +245,6 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 	a := &Conn{Conn: secure, Tunnel: t, Secure: true}
 	a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
 	if err != nil {
-		h.Logger.DebugContext(ctx, "app TLS setup on an intercepting ingress failed", "reason", err.Error())
 		h.Own.TLSFailed(tlsFailure(err), src.ingressAttr())
 		s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
 		s.AppTLS = &a.Handshake

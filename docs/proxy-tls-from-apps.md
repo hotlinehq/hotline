@@ -37,13 +37,13 @@ This feature encrypts the first connection. The app opens a TLS connection (an e
 8. **What the record says** (Peter, 2026-10-28). No new record field. The port is all TLS or all plain, so a field on each call would repeat one fact. Whether a proxy uses TLS is in its config; the proxy's own telemetry no longer repeats it (Peter, 2026-11-01, [proxy-telemetry.md](proxy-telemetry.md)). Changed 2026-10-29: how long the TLS setup took is recorded, as `hotline.timing.app_tls_us` on the first call of each connection (see [proxy-connect.md](proxy-connect.md)). Changed 2026-10-31: it is the `app tls handshake` span of that call's trace instead, inside the call span ([proxy-traces.md](proxy-traces.md)).
 9. **Errors** (Peter, 2026-10-28).
    - Certificate or key missing, unreadable, not matching each other, or already expired at start: the proxy refuses to start and exits with 1, and the log line says why. `validate` reports the same. Starting while "not ready", falling back to plain HTTP, and making our own certificate were all ruled out.
-   - A failed handshake from an app (it doesn't trust the proxy, sends plain HTTP, or uses an old TLS version): no request was read, so there is no record and no `Proxy-Status`. A debug log line, and a count in `hotline.app_tls.failures` ([proxy-telemetry.md](proxy-telemetry.md)). Go answers a plain HTTP request on a TLS port with a short `400` by itself; we keep that.
+   - A failed handshake from an app (it doesn't trust the proxy, sends plain HTTP, or uses an old TLS version): no request was read, so there is no record and no `Proxy-Status`, only a count in `hotline.app_tls.failures` ([proxy-telemetry.md](proxy-telemetry.md)). Go answers a plain HTTP request on a TLS port with a short `400` by itself; we keep that.
 10. **Readiness.** Settled by 9: the proxy never runs without a valid certificate, and a broken renewal keeps the old one, so `/readyz` needs nothing extra for TLS.
 11. **Certificate expiry warning** (Peter, 2026-10-28). In the proxy's own telemetry, as `hotline.certificate.not_after` ([proxy-telemetry.md](proxy-telemetry.md)). Not a record field, since it is not about a call.
 
 ## Tests
 
-- Feature scenarios: `src/hotline-proxy/internal/proxy/features/tls-from-apps.feature`. A call over TLS gets through; the proxy shows its one certificate whatever name is asked for; a plain request on the TLS port gets `400`; an app that doesn't trust the proxy, or allows only TLS 1.1, fails the setup and the proxy logs it at debug level; TLS 1.2 and 1.3 both work; a bad certificate stops the start; renewing the files changes the certificate for new connections only; a broken renewal keeps the old one.
+- Feature scenarios: `src/hotline-proxy/internal/proxy/features/tls-from-apps.feature`. A call over TLS gets through; the proxy shows its one certificate whatever name is asked for; a plain request on the TLS port gets `400`; an app that doesn't trust the proxy, or allows only TLS 1.1, fails the setup, with no record; TLS 1.2 and 1.3 both work; a bad certificate stops the start; renewing the files changes the certificate for new connections only; a broken renewal keeps the old one.
 - End to end: `end-to-end-tls.feature` runs the Go client's cases 4 and 5 against the built program. The Node rows wait, tagged `@later`, for the Node client. `program.feature` checks that `validate` refuses a missing key file.
 
 ## How it is built
@@ -52,7 +52,7 @@ This feature encrypts the first connection. The app opens a TLS connection (an e
 - The proxy shows its certificate through `GetCertificate`. On each new app connection it looks at the two files (two quick file lookups) and loads them again only when either is a new file or was written since. A Kubernetes Secret update swaps both files at once, which this sees.
 - A small wrapper on each new connection reads the first byte: TLS always starts with `0x16`. Anything else is answered `400` with `Proxy-Status: hotline; error=http_request_error` and closed. Go's own check only catches requests whose line starts with `GET /` and the like, not the full addresses of the forward proxy ingress.
 - An app gets 30 seconds to set up TLS, so a connection that never finishes the setup cannot stay open forever. Not asked for in the requirements; added because Go's server has no such limit on its own.
-- The HTTP server's line about a failed TLS setup is logged at debug level as `app TLS setup failed`; its other lines stay warnings.
+- A failed TLS setup writes no log line, only the count (Q35, 2026-12-08); the HTTP server's other lines stay warnings.
 
 ## Not in this slice
 

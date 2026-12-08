@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -123,17 +122,6 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 			return failf("TLS was set up with version %x", sut.app.tlsState.Version)
 		}
 		return nil
-	})
-	sc.Step(`^the proxy logs the failure at debug level$`, func() error {
-		// The proxy logs after the app has seen the failure.
-		for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); pause(5 * time.Millisecond) {
-			for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-				if strings.Contains(line, "level=DEBUG") && strings.Contains(line, "app TLS setup failed") {
-					return nil
-				}
-			}
-		}
-		return failf("no debug line about the failure; the log is %s", sut.proxy.logs.String())
 	})
 	sc.Step(`^the connection used TLS 1.(2|3)$`, func(minor int) error {
 		want := uint16(tls.VersionTLS12)
