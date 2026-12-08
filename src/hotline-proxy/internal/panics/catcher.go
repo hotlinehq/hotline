@@ -30,9 +30,9 @@ type Catcher struct {
 }
 
 // Run runs work. When work panics, the panic is logged once with its
-// value and its stack, written with ctx so the line carries the call's
-// names (the ingress and the integration, never a body), and counted by
-// place. Run then returns as if work had.
+// value and its stack, written with ctx so the line carries the names on
+// it (a call's ingress and integration, a probe's endpoint, never a body),
+// and counted by place. Run then returns as if work had.
 func (c Catcher) Run(ctx context.Context, place string, work func()) {
 	c.RunConn(ctx, place, nil, work)
 }

@@ -1,4 +1,4 @@
-package ingress
+package logctx_test
 
 import (
 	"bytes"
@@ -8,17 +8,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+
+	"hotline-proxy/internal/logctx"
 )
 
-// A call's names (its ingress and integration) ride on its context, and
-// every log line written with that context carries them, so no function
-// passes them by hand (Peter, 2026-12-08, Q25 and Q31).
+// The names of a piece of work, such as a call's ingress and integration or
+// a probe's endpoint, ride on its context, and every log line written with
+// that context carries them, so no function passes them by hand (Peter,
+// 2026-12-08, Q25, Q31 and Q34).
 var _ = Describe("Log fields on a context", func() {
 	sut := logSUT{}
 
 	It("adds the context's fields to a line written with it", func() {
 		sut.forLogger()
-		sut.LogWith(withLogFields(context.Background(), "ingress", "connect", "integration", "shop"))
+		sut.LogWith(logctx.With(context.Background(), "ingress", "connect", "integration", "shop"))
 		Expect(sut.Lines()).To(ConsistOf(`level=INFO msg=hello ingress=connect integration=shop`))
 	})
 
@@ -30,8 +33,8 @@ var _ = Describe("Log fields on a context", func() {
 
 	It("keeps the fields of the context it adds to", func() {
 		sut.forLogger()
-		outer := withLogFields(context.Background(), "ingress", "transparent")
-		sut.LogWith(withLogFields(outer, "integration", "shop"))
+		outer := logctx.With(context.Background(), "ingress", "transparent")
+		sut.LogWith(logctx.With(outer, "integration", "shop"))
 		sut.LogWith(outer)
 		Expect(sut.Lines()).To(Equal([]string{
 			`level=INFO msg=hello ingress=transparent integration=shop`,
@@ -41,19 +44,19 @@ var _ = Describe("Log fields on a context", func() {
 
 	It("adds the fields to a logger made with fields of its own", func() {
 		sut.forLoggerWithFields("place", "check")
-		sut.LogWith(withLogFields(context.Background(), "ingress", "connect"))
+		sut.LogWith(logctx.With(context.Background(), "ingress", "connect"))
 		Expect(sut.Lines()).To(ConsistOf(`level=INFO msg=hello place=check ingress=connect`))
 	})
 
 	It("adds the fields inside a group the logger opened", func() {
 		sut.forLoggerInGroup("call")
-		sut.LogWith(withLogFields(context.Background(), "ingress", "connect"))
+		sut.LogWith(logctx.With(context.Background(), "ingress", "connect"))
 		Expect(sut.Lines()).To(ConsistOf(`level=INFO msg=hello call.ingress=connect`))
 	})
 
 	It("writes no line below the logger's level", func() {
 		sut.forLogger()
-		sut.DebugWith(withLogFields(context.Background(), "ingress", "connect"))
+		sut.DebugWith(logctx.With(context.Background(), "ingress", "connect"))
 		Expect(sut.Lines()).To(BeEmpty())
 	})
 })
@@ -74,7 +77,7 @@ func (s *logSUT) forLogger() {
 		}
 		return a
 	}})
-	s.logger = slog.New(NewLogHandler(text))
+	s.logger = slog.New(logctx.NewHandler(text))
 }
 
 // forLoggerWithFields is a logger made with fields of its own.

@@ -24,6 +24,7 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
+	"hotline-proxy/internal/logctx"
 	"hotline-proxy/internal/panics"
 )
 
@@ -166,8 +167,10 @@ func New(c clock.Clock, network Network, packets PacketSender, roots *x509.CertP
 				// A probe that panicked, or that the stop cut, found
 				// nothing; either way it ends here, so its endpoint may
 				// run probes again.
+				// Its lines, a caught panic among them, name the endpoint.
 				var ended probeEnd
-				catcher.Run(ctx, "probe", func() { ended = p.runProbe(ctx, job) })
+				probeCtx := logctx.With(ctx, "endpoint", job.e.key)
+				catcher.Run(probeCtx, "probe", func() { ended = p.runProbe(probeCtx, job) })
 				p.probeEnded(job.e, ended)
 			}
 		}()
