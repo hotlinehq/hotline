@@ -12,7 +12,6 @@ import (
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/ingress"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/logfields"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
@@ -169,7 +168,7 @@ type Proxy struct {
 func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// Every line written with a call's context carries the call's names
 	// (Peter, 2026-12-08, Q31).
-	o.Logger = slog.New(logfields.NewHandler(o.Logger.Handler()))
+	o.Logger = slog.New(ingress.NewLogHandler(o.Logger.Handler()))
 	cfg, err := loadConfig(o.ConfigPath, o.Clock.Now(), o.LookupEnv)
 	if err != nil {
 		return nil, err

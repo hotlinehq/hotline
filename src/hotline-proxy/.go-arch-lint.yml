@@ -25,7 +25,6 @@ components:
   fuzzlog: { in: internal/fuzzlog }
   ingress: { in: internal/ingress }
   ledger: { in: internal/ledger }
-  logfields: { in: internal/logfields }
   notary: { in: internal/notary }
   onetime: { in: internal/onetime }
   overlay: { in: internal/overlay }
@@ -83,7 +82,6 @@ deps:
       - config
       - egress
       - evidence
-      - logfields
       - onetime
       - panics
       - record
@@ -113,7 +111,6 @@ deps:
       - export
       - ingress
       - ledger
-      - logfields
       - notary
       - onetime
       - panics

@@ -10,7 +10,6 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/logfields"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
@@ -240,7 +239,7 @@ func callNames(ctx context.Context, ingress, id string, cfg *config.Config) cont
 	if ingress != "" {
 		names = append(names, "ingress", ingress)
 	}
-	return logfields.With(ctx, append(names, "integration", cmp.Or(id, cfg.Integration(id).Name))...)
+	return withLogFields(ctx, append(names, "integration", cmp.Or(id, cfg.Integration(id).Name))...)
 }
 
 // rewrite sets what the outgoing request needs: the vendor address, the

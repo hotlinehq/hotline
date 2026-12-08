@@ -12,7 +12,6 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"hotline-proxy/internal/logfields"
 	"hotline-proxy/internal/panics"
 )
 
@@ -95,7 +94,7 @@ func (s *catcherSUT) forCatcher() {
 	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(s.reader)).Meter("test")
 	caught, err := meter.Int64Counter("hotline.panics.caught")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	s.catcher = panics.Catcher{Logger: slog.New(logfields.NewHandler(slog.NewTextHandler(s.logged, nil))), Caught: caught}
+	s.catcher = panics.Catcher{Logger: slog.New(namesHandler{slog.NewTextHandler(s.logged, nil)}), Caught: caught}
 }
 
 // RunCheck runs a check that ends well, after setting its failed outcome.
@@ -111,7 +110,7 @@ func (s *catcherSUT) RunPanickingCheck(place string) { s.RunPanickingCheckFor(pl
 // carries the names given.
 func (s *catcherSUT) RunPanickingCheckFor(place string, names ...any) {
 	s.outcome = "check_failed"
-	s.catcher.Run(logfields.With(context.Background(), names...), place, func() {
+	s.catcher.Run(context.WithValue(context.Background(), namesKey{}, names), place, func() {
 		panic("index out of range")
 	})
 }
@@ -167,4 +166,17 @@ type fakeConn struct{ closed bool }
 func (c *fakeConn) Close() error {
 	c.closed = true
 	return nil
+}
+
+// namesKey holds, in a test context, the names a line written with it
+// gets; namesHandler adds them, as the proxy's own log handler does.
+type namesKey struct{}
+
+type namesHandler struct{ slog.Handler }
+
+func (h namesHandler) Handle(ctx context.Context, r slog.Record) error {
+	if names, ok := ctx.Value(namesKey{}).([]any); ok {
+		r.Add(names...)
+	}
+	return h.Handler.Handle(ctx, r)
 }
