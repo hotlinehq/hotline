@@ -268,13 +268,8 @@ func (q *Queue) addBatchRecord(item []byte) bool {
 func (q *Queue) peek() [][]byte {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	n := min(batchSize, q.count)
-	q.batch = q.batch[:0]
-	for at := q.first; n > 0; at = 0 {
-		part := q.ring[at:min(at+n, len(q.ring))]
-		q.batch = append(q.batch, part...)
-		n -= len(part)
-	}
+	head, tail := q.front(min(batchSize, q.count))
+	q.batch = append(append(q.batch[:0], head...), tail...)
 	return q.batch
 }
 
@@ -284,18 +279,30 @@ func (q *Queue) peek() [][]byte {
 func (q *Queue) remove(n int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for n > 0 {
-		part := q.ring[q.first:min(q.first+n, len(q.ring))]
-		if q.memory > 0 {
+	head, tail := q.front(n)
+	if q.memory > 0 {
+		for _, part := range [][][]byte{head, tail} {
 			for _, item := range part {
 				q.held -= int64(len(item))
 			}
 		}
-		clear(part)
-		q.first = (q.first + len(part)) % len(q.ring)
-		q.count -= len(part)
-		n -= len(part)
 	}
+	clear(head)
+	clear(tail)
+	q.first = (q.first + n) % len(q.ring)
+	q.count -= n
+}
+
+// front is the ring's n oldest items in two parts: head from first on,
+// up to the ring's end, and tail from the ring's start, when they wrap
+// past its end. The ring wraps at most once, so two parts always hold
+// them. There is no loop here on purpose: the nightly mutation run
+// (docs/decisions/mutation.md) changes conditions, and a changed loop
+// condition spun forever and starved the machine it ran on. The caller
+// holds the lock.
+func (q *Queue) front(n int) (head, tail [][]byte) {
+	head = q.ring[q.first:min(q.first+n, len(q.ring))]
+	return head, q.ring[:n-len(head)]
 }
 
 // run sends a batch every interval, or as soon as one fills. While the
