@@ -53,7 +53,6 @@ Feature: TLS from apps to the proxy
     Then the TLS setup fails
     And nothing is sent to any vendor
     And no record is sent
-    And the proxy logs the failure at debug level
 
     Examples:
       | app                                                       |
@@ -106,3 +105,9 @@ Feature: TLS from apps to the proxy
     And the proxy checks its files
     Then a new connection still gets the first certificate
     And the proxy logs a warning that the reload failed, naming cert app
+
+  Scenario: Stopping the proxy does not wait for an app halfway through TLS setup
+    The setup ends when the proxy stops, as the setup inside a tunnel
+    already does (Peter, 2026-12-08, Q31).
+    When an app opens a connection to the proxy and sends nothing yet
+    Then the proxy stops within half a second

@@ -226,6 +226,21 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return sut.ownCount(name, labels, want)
 	})
+	sc.Step(`^its bucket holds an exemplar with the call's trace id$`, func() error {
+		return sut.proxy.eventually(func() error {
+			records := sut.otlp.first().got()
+			if len(records) == 0 {
+				return failf("no record yet")
+			}
+			call := records[0].traceID
+			for _, p := range sut.lastPoints(sut.lastMetric) {
+				if slices.Contains(p.exemplarTraces, call) {
+					return nil
+				}
+			}
+			return failf("%s has no exemplar with the trace id %s: %v", sut.lastMetric, call, sut.lastPoints(sut.lastMetric))
+		})
+	})
 	sc.Step(`^its range limits are (.+)$`, func(list string) error {
 		points, err := sut.ownPoints(sut.lastMetric)
 		if err != nil {

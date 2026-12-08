@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/url"
@@ -140,18 +141,18 @@ func (h *Services) recordRefused(r *http.Request, start time.Time, cfg *config.C
 	if target != nil {
 		s.Host = strings.ToLower(target.Hostname())
 	}
-	h.recordShort(s, r.Header)
+	h.recordShort(r.Context(), s, r.Header)
 }
 
 // recordShort records s, minimal, with a trace of the call span and any
 // step under it. The call span failed when something went wrong. header is
 // the request's headers, read for the app's trace context; nil when there
 // was no request.
-func (h *Services) recordShort(s record.Short, header http.Header) {
+func (h *Services) recordShort(ctx context.Context, s record.Short, header http.Header) {
 	end := h.Clock.Now()
 	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
-	h.recordThen(s.Config, s.Config.Integration(s.ID).Name, recorded(record.Minimal(&s, traced, parent, end, h.Hashes)), nil)
+	h.recordThen(ctx, s.Config, s.Config.Integration(s.ID).Name, recorded(record.Minimal(&s, traced, parent, end, h.Hashes)), nil)
 }
 
 // recordLater records what build makes, in the call's chain of the config
@@ -162,7 +163,7 @@ func (c *call) recordLater(build func() (evidence.Call, *evidence.CertificateCha
 
 // recordThen is recordLater, and then runs then, as Services.recordThen.
 func (c *call) recordThen(build func() (evidence.Call, *evidence.CertificateChain), then func()) {
-	c.h.recordThen(c.cfg, c.integration.Name, build, then)
+	c.h.recordThen(c.logContext(), c.cfg, c.integration.Name, build, then)
 }
 
 // recordThen is the one way every call is recorded: in the background,
@@ -173,20 +174,24 @@ func (c *call) recordThen(build func() (evidence.Call, *evidence.CertificateChai
 // Shutdown waits for it, as for a call in flight. It is only called while
 // the call itself is still counted in flight. then, when set, runs once
 // the record is handed on, so the records that must come after it can
-// wait for it.
-func (h *Services) recordThen(cfg *config.Config, chain string, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
+// wait for it. ctx is the call's: the crash catcher logs with its names,
+// and the record starts from it, without its cancel, with the record's
+// trace on it, so the call's duration measure keeps that trace as the
+// exemplar of its bucket.
+func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain string, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
 	h.Calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
 	// then runs even when that panics, so the records that wait for this
 	// one still go out.
 	go func() {
 		defer h.Calls.Done()
-		h.Catcher.Run("record", nil, func() {
+		h.Catcher.Run(ctx, "record", func() {
 			call, vendor := build()
-			h.Notary.Record(recordContext(call.Trace), cfg, chain, call, vendor)
+			recordCtx := trace.ContextWithSpanContext(context.WithoutCancel(ctx), call.Trace)
+			h.Notary.Record(recordCtx, cfg, chain, call, vendor)
 			if call.Event == "" {
 				// Only a call has a total time to measure.
-				h.Own.MeasureCall(call.Attrs)
+				h.Own.MeasureCall(recordCtx, call.Attrs)
 			}
 		})
 		if then != nil {

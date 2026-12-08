@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -42,6 +43,7 @@ func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Liste
 	start := h.Clock.Now()
 	cfg := h.Config.Load()
 	id := integrationID(r.Header, cfg)
+	r = r.WithContext(callNames(r.Context(), "capture", id, cfg))
 	if r.Method != http.MethodConnect {
 		refuse(w, http.StatusMethodNotAllowed)
 		h.recordRefused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
@@ -106,8 +108,9 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 	// any port. The config names the ports read as calls; every other port
 	// is relayed untouched at once, so a server that speaks first, such as
 	// SSH, just works (Peter, 2026-11-13).
+	ctx := r.Context()
 	if !c.HTTP(t.Port) {
-		h.relay(src, inner, start, t.Host, "tcp")
+		h.relay(ctx, src, inner, start, t.Host, "tcp")
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
@@ -120,13 +123,13 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 		// stopping. Like the extension's own check, that makes no record.
 		_ = conn.Close()
 	case first[0] == 0x16:
-		h.serveSource(conn, reader, src, start)
+		h.serveSource(ctx, conn, reader, src, start)
 	case !startsHTTP(reader):
 		// A wrong port list shows in the records instead of being hidden.
-		h.transparentRecord(src, conn, start, "", "not_http")
+		h.transparentRecord(ctx, src, conn, start, "", "not_http")
 		_ = conn.Close()
 	case c.Passthrough.Passes(t.Host):
-		h.relay(src, inner, start, t.Host, "passthrough")
+		h.relay(ctx, src, inner, start, t.Host, "passthrough")
 	default:
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
@@ -151,7 +154,7 @@ func startsHTTP(r *bufio.Reader) bool {
 
 // passedThrough relays an ordinary tunnel to a site listed in
 // listen.connect passthrough, untouched.
-func (h *Handler) passedThrough(conn net.Conn, t *Tunnel, start time.Time, cfg *config.Config) {
+func (h *Handler) passedThrough(ctx context.Context, conn net.Conn, t *Tunnel, start time.Time, cfg *config.Config) {
 	src := &source{ingress: "connect", id: t.ID, port: t.Port, cfg: cfg}
-	h.relay(src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
+	h.relay(ctx, src, &bufferedConn{Conn: conn, r: conn}, start, t.Host, "passthrough")
 }

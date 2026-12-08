@@ -16,6 +16,7 @@ import (
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/onetime"
 )
 
 // certHolder is a certificate the proxy shows: its own, from listen.tls,
@@ -87,8 +88,12 @@ type tlsOnlyListener struct {
 	net.Listener
 	Config *tls.Config
 	Clock  clock.Clock
-	Logger *slog.Logger
 	Own    Counters
+	// Closed fires when the server stops taking connections: a TLS setup
+	// still running then ends at once, so a stop does not wait for an app
+	// halfway through it, as with a setup inside a tunnel (Peter,
+	// 2026-12-08, Q31).
+	Closed *onetime.Event
 }
 
 func (l tlsOnlyListener) Accept() (net.Conn, error) {
@@ -98,7 +103,13 @@ func (l tlsOnlyListener) Accept() (net.Conn, error) {
 	}
 	// The server sets its own read deadlines once a call starts.
 	_ = conn.SetReadDeadline(time.Now().Add(handshakeTimeout))
-	return secureAppConn(conn, l.Config, l.Clock, l.Logger, l.Own), nil
+	return secureAppConn(conn, l.Config, l.Clock, l.Own, l.Closed), nil
+}
+
+// Close stops taking connections and ends the TLS setups still running.
+func (l tlsOnlyListener) Close() error {
+	l.Closed.Fire()
+	return l.Listener.Close()
 }
 
 // tlsOnlyConn checks the first byte an app sends: TLS always starts with a

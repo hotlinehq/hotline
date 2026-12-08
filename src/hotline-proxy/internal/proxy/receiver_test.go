@@ -91,6 +91,9 @@ type receivedPoint struct {
 	value  float64
 	count  uint64
 	bounds []float64
+	// exemplarTraces are the trace ids, in hex, of a histogram's exemplars:
+	// the calls kept as examples of its buckets.
+	exemplarTraces []string
 }
 
 // seenRequest is one export request the receiver got, of either kind.
@@ -405,9 +408,13 @@ func pointsOf(m *metrics.Metric) []receivedPoint {
 		number("gauge", dp)
 	}
 	for _, dp := range m.GetHistogram().GetDataPoints() {
+		var traces []string
+		for _, e := range dp.GetExemplars() {
+			traces = append(traces, hex.EncodeToString(e.GetTraceId()))
+		}
 		points = append(points, receivedPoint{
 			name: m.GetName(), unit: m.GetUnit(), description: m.GetDescription(), kind: "histogram", attrs: values(dp.GetAttributes()),
-			value: dp.GetSum(), count: dp.GetCount(), bounds: dp.GetExplicitBounds(),
+			value: dp.GetSum(), count: dp.GetCount(), bounds: dp.GetExplicitBounds(), exemplarTraces: traces,
 		})
 	}
 	return points

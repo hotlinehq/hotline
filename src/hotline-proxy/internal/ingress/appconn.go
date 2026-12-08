@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/onetime"
-	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -54,16 +53,17 @@ func (a *Conn) HandshakeTime() (time.Time, time.Time, bool) {
 }
 
 // secureAppConn sets up TLS with an app on the proxy's TLS port, timed,
-// on its first read. A failed setup never becomes a call: it is a debug
-// log line only.
-func secureAppConn(raw net.Conn, config *tls.Config, clock clock.Clock, logger *slog.Logger, own Counters) *Conn {
+// on its first read. A failed setup never becomes a call: it is only
+// counted (Peter, 2026-12-08, Q35). closed ends a setup still running.
+func secureAppConn(raw net.Conn, config *tls.Config, clock clock.Clock, own Counters, closed *onetime.Event) *Conn {
 	conn := tls.Server(&tlsOnlyConn{Conn: raw}, config)
 	a := &Conn{Conn: conn, Secure: true}
 	a.setUp = func() {
+		ctx, cancel := closed.Context(context.Background())
+		defer cancel()
 		var err error
-		a.Handshake, err = timeHandshake(context.Background(), conn, clock)
+		a.Handshake, err = timeHandshake(ctx, conn, clock)
 		if err != nil {
-			logger.Debug("app TLS setup failed", "address", raw.RemoteAddr().String(), "reason", err.Error())
 			own.TLSFailed(tlsFailure(err))
 		}
 	}

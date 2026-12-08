@@ -49,6 +49,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		ingress, target, status = findIngress(r)
 	}
+	r = r.WithContext(callNames(r.Context(), ingress, id, cfg))
 	if ingress != "" {
 		defer h.Own.Started(ingress)()
 	}

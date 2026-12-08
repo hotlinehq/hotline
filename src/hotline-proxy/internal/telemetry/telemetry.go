@@ -104,7 +104,7 @@ func (o *Own) Started(ingress string) func() {
 
 // MeasureCall measures a finished call's total time from its record, by ingress,
 // status code and error type.
-func (o *Own) MeasureCall(attrs []attribute.KeyValue) {
+func (o *Own) MeasureCall(ctx context.Context, attrs []attribute.KeyValue) {
 	// Room for the three on the stack, so the list costs no memory to make.
 	labels := make([]attribute.KeyValue, 0, 3)
 	var total int64
@@ -116,7 +116,7 @@ func (o *Own) MeasureCall(attrs []attribute.KeyValue) {
 			total = kv.Value.AsInt64()
 		}
 	}
-	o.duration.Record(context.Background(), float64(total)/1e6, metric.WithAttributeSet(o.labels.Set(labels...)))
+	o.duration.Record(ctx, float64(total)/1e6, metric.WithAttributeSet(o.labels.Set(labels...)))
 }
 
 // TLSFailed counts an app connection whose TLS setup failed, inside a

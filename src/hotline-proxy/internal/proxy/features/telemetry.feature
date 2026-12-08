@@ -34,6 +34,15 @@ Feature: The proxy's own telemetry
     And it counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
     And it has no label but http.response.status_code, error.type and hotline.ingress
 
+  Scenario: A bucket keeps one of its calls as an example
+    An exemplar is one call's trace id kept in the bucket the call fell
+    in, so Grafana can open that call's trace from the chart. Each
+    bucket keeps the latest call it got, and only a sampled trace can be
+    one (Peter, 2026-12-08, Q31).
+    When an app makes a forward proxy GET call over http and the vendor answers 200
+    Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
+    And its bucket holds an exemplar with the call's trace id
+
   Scenario: A call the proxy fails names its error type
     Given the vendor's name does not resolve
     When an app makes a forward proxy GET call over http

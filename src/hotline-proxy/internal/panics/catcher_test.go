@@ -12,6 +12,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"hotline-proxy/internal/logctx"
 	"hotline-proxy/internal/panics"
 )
 
@@ -50,9 +51,9 @@ var _ = Describe("A panic catcher", func() {
 		Expect(sut.Caught()).To(Equal(map[string]int64{"check": 2, "websocket": 1}))
 	})
 
-	It("logs a caught panic once, with its value, its stack and what the work was about", func() {
+	It("logs a caught panic once, with its value, its stack and the call's names from its context", func() {
 		sut.forCatcher()
-		sut.RunPanickingCheckAbout("check", "ingress", "forward_proxy", "integration", "checkout")
+		sut.RunPanickingCheckFor("check", "ingress", "forward_proxy", "integration", "checkout")
 		Expect(sut.Logged()).To(HaveLen(1))
 		line := sut.Logged()[0]
 		Expect(line).To(ContainSubstring("level=ERROR"))
@@ -94,34 +95,35 @@ func (s *catcherSUT) forCatcher() {
 	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(s.reader)).Meter("test")
 	caught, err := meter.Int64Counter("hotline.panics.caught")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	s.catcher = panics.Catcher{Logger: slog.New(slog.NewTextHandler(s.logged, nil)), Caught: caught}
+	s.catcher = panics.Catcher{Logger: slog.New(logctx.NewHandler(slog.NewTextHandler(s.logged, nil))), Caught: caught}
 }
 
 // RunCheck runs a check that ends well, after setting its failed outcome.
 func (s *catcherSUT) RunCheck(place string) {
 	s.outcome = "check_failed"
-	s.catcher.Run(place, nil, func() { s.outcome = "checked" })
+	s.catcher.Run(context.Background(), place, func() { s.outcome = "checked" })
 }
 
 // RunPanickingCheck runs a check that reads past the end of a list.
-func (s *catcherSUT) RunPanickingCheck(place string) { s.RunPanickingCheckAbout(place) }
+func (s *catcherSUT) RunPanickingCheck(place string) { s.RunPanickingCheckFor(place) }
 
-// RunPanickingCheckAbout runs a check that panics, about a call.
-func (s *catcherSUT) RunPanickingCheckAbout(place string, about ...any) {
+// RunPanickingCheckFor runs a check that panics, for a call whose context
+// carries the names given.
+func (s *catcherSUT) RunPanickingCheckFor(place string, names ...any) {
 	s.outcome = "check_failed"
-	s.catcher.Run(place, about, func() {
+	s.catcher.Run(logctx.With(context.Background(), names...), place, func() {
 		panic("index out of range")
 	})
 }
 
 // RunConnection runs work on a connection that ends well.
 func (s *catcherSUT) RunConnection(place string) {
-	s.catcher.RunConn(place, nil, s.conn, func() {})
+	s.catcher.RunConn(context.Background(), place, s.conn, func() {})
 }
 
 // RunPanickingConnection runs work on a connection that panics.
 func (s *catcherSUT) RunPanickingConnection(place string) {
-	s.catcher.RunConn(place, nil, s.conn, func() { panic("index out of range") })
+	s.catcher.RunConn(context.Background(), place, s.conn, func() { panic("index out of range") })
 }
 
 // Outcome is the outcome the last work left.

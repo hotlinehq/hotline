@@ -30,24 +30,24 @@ type Catcher struct {
 }
 
 // Run runs work. When work panics, the panic is logged once with its
-// value, its stack and about (pairs of names and values, such as the
-// ingress and the integration, never a body), and counted by place. Run
-// then returns as if work had.
-func (c Catcher) Run(place string, about []any, work func()) {
-	c.RunConn(place, about, nil, work)
+// value and its stack, written with ctx so the line carries the names on
+// it (a call's ingress and integration, a probe's endpoint, never a body),
+// and counted by place. Run then returns as if work had.
+func (c Catcher) Run(ctx context.Context, place string, work func()) {
+	c.RunConn(ctx, place, nil, work)
 }
 
 // RunConn is Run for work that owns conn, which it closes when work
 // panics, so the other side isn't left waiting.
-func (c Catcher) RunConn(place string, about []any, conn io.Closer, work func()) {
+func (c Catcher) RunConn(ctx context.Context, place string, conn io.Closer, work func()) {
 	defer func() {
 		caught := recover()
 		if caught == nil {
 			return
 		}
-		args := append([]any{"place", place, "panic", fmt.Sprint(caught), "stack", string(debug.Stack())}, about...)
-		c.Logger.Error("caught a panic: only this work failed, and the proxy goes on", args...)
-		c.Caught.Add(context.Background(), 1, metric.WithAttributes(attribute.String("hotline.panic.place", place)))
+		c.Logger.ErrorContext(ctx, "caught a panic: only this work failed, and the proxy goes on",
+			"place", place, "panic", fmt.Sprint(caught), "stack", string(debug.Stack()))
+		c.Caught.Add(ctx, 1, metric.WithAttributes(attribute.String("hotline.panic.place", place)))
 		if conn != nil {
 			_ = conn.Close()
 		}

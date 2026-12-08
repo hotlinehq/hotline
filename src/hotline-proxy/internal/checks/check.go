@@ -1,6 +1,7 @@
 package checks
 
 import (
+	"context"
 	"sync/atomic"
 	"time"
 
@@ -36,12 +37,13 @@ func (l *Line) NewCheck() *Check { return &Check{line: l, done: make(chan struct
 
 // Begin hands the check to the line at start, once: the first caller wins.
 // When after is set, the check joins the line only once after is closed.
-func (s *Check) Begin(start time.Time, body Body, after <-chan struct{}, about []any, check func() (spec.Checked, spec.Route)) {
+// ctx is the call's: a check that panics is logged with its names.
+func (s *Check) Begin(ctx context.Context, start time.Time, body Body, after <-chan struct{}, check func() (spec.Checked, spec.Route)) {
 	if !s.started.CompareAndSwap(false, true) {
 		return
 	}
 	s.start = start
-	job := &checkJob{check: s, run: check, release: body.Drop, bytes: body.Held(), about: about}
+	job := &checkJob{check: s, run: check, release: body.Drop, bytes: body.Held(), catch: s.line.catchFor(ctx)}
 	line := s.line
 	if after == nil {
 		line.add(job)
@@ -65,12 +67,12 @@ type Body interface {
 }
 
 // Run hands the line a check of a copy the check owns, such as a stream
-// item or a WebSocket message, started at start.
-func (l *Line) Run(start time.Time, bytes int64, about []any, run func() (spec.Checked, spec.Route)) *Check {
+// item or a WebSocket message, started at start, for the call of ctx.
+func (l *Line) Run(ctx context.Context, start time.Time, bytes int64, run func() (spec.Checked, spec.Route)) *Check {
 	check := l.NewCheck()
 	check.start = start
 	check.started.Store(true)
-	l.add(&checkJob{check: check, run: run, bytes: bytes, about: about})
+	l.add(&checkJob{check: check, run: run, bytes: bytes, catch: l.catchFor(ctx)})
 	return check
 }
 

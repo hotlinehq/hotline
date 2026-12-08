@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -10,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -25,6 +25,14 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 	sc.Step(`^a config file whose tls part points to its cert and key files$`, func() error {
 		sut.useAppCertificate()
 		return nil
+	})
+	sc.Step(`^an app opens a connection to the proxy and sends nothing yet$`, func() error {
+		if err := sut.proxy.start(); err != nil {
+			return err
+		}
+		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", sut.proxy.addr)
+		sut.app.tunnel = conn
+		return err
 	})
 	sc.Step(`^an app that trusts the test certificate authority$`, func() error {
 		sut.app.appTLS = sut.appTLSConfig()
@@ -114,17 +122,6 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 			return failf("TLS was set up with version %x", sut.app.tlsState.Version)
 		}
 		return nil
-	})
-	sc.Step(`^the proxy logs the failure at debug level$`, func() error {
-		// The proxy logs after the app has seen the failure.
-		for deadline := time.Now().Add(waitLimit); time.Now().Before(deadline); pause(5 * time.Millisecond) {
-			for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-				if strings.Contains(line, "level=DEBUG") && strings.Contains(line, "app TLS setup failed") {
-					return nil
-				}
-			}
-		}
-		return failf("no debug line about the failure; the log is %s", sut.proxy.logs.String())
 	})
 	sc.Step(`^the connection used TLS 1.(2|3)$`, func(minor int) error {
 		want := uint16(tls.VersionTLS12)

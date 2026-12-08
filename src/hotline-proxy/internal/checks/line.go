@@ -5,6 +5,7 @@
 package checks
 
 import (
+	"context"
 	"sync"
 
 	"hotline-proxy/internal/clock"
@@ -54,8 +55,10 @@ type checkJob struct {
 	bytes int64
 	// late marks a check that joins the line once another check ends.
 	late bool
-	// about names the call for the log, when the check panics.
-	about []any
+	// catch runs the check through the catcher, with the call's context,
+	// so a check that panics is logged with the call's names. It is a
+	// function, as no context is kept in a struct (program decision 9).
+	catch func(work func())
 }
 
 func NewLine(workers int, limit int64, now clock.Clock, dropped func(), c panics.Catcher) *Line {
@@ -188,6 +191,11 @@ func (l *Line) Held() (memory int64, waiting int) {
 	return l.memory, len(l.waiting)
 }
 
+// catchFor runs work through the catcher with ctx, the call's.
+func (l *Line) catchFor(ctx context.Context) func(work func()) {
+	return func(work func()) { l.catcher.Run(ctx, "check", work) }
+}
+
 // work runs the oldest waiting check, one at a time, until the line stops.
 func (l *Line) work() {
 	for {
@@ -210,7 +218,7 @@ func (l *Line) work() {
 		// the check skipped. A check never fails its call (F201, Peter,
 		// 2026-12-04).
 		job.check.found = spec.Checked{Skipped: "check_failed"}
-		l.catcher.Run("check", job.about, func() {
+		job.catch(func() {
 			job.check.found, job.check.route = job.run()
 		})
 		// The body's copy goes back for reuse once its check ended, well

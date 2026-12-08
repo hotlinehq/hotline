@@ -24,6 +24,7 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
+	"hotline-proxy/internal/logctx"
 	"hotline-proxy/internal/panics"
 )
 
@@ -166,8 +167,10 @@ func New(c clock.Clock, network Network, packets PacketSender, roots *x509.CertP
 				// A probe that panicked, or that the stop cut, found
 				// nothing; either way it ends here, so its endpoint may
 				// run probes again.
+				// Its lines, a caught panic among them, name the endpoint.
 				var ended probeEnd
-				catcher.Run("probe", nil, func() { ended = p.runProbe(ctx, job) })
+				probeCtx := logctx.With(ctx, "endpoint", job.e.key)
+				catcher.Run(probeCtx, "probe", func() { ended = p.runProbe(probeCtx, job) })
 				p.probeEnded(job.e, ended)
 			}
 		}()
@@ -334,7 +337,7 @@ func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, start, p.clock.Now(), job.causeSpan)
-	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), cfg, evidence.ProbeChain, f, nil)
+	hash := p.recorder.Record(trace.ContextWithSpanContext(context.WithoutCancel(ctx), f.Trace), cfg, evidence.ProbeChain, f, nil)
 	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
 

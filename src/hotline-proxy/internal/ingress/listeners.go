@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/onetime"
 )
 
 // Listening is one listener of the config, open and served. Its settings
@@ -92,7 +93,7 @@ func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 	if li.tls != nil {
 		// The proxy sets up TLS itself, so the server sees plain
 		// connections.
-		port = tlsOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Logger: h.Logger, Own: h.Own}
+		port = tlsOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Own: h.Own, Closed: onetime.NewEvent()}
 	}
 	// uncaught: the listener's loop; the server catches a panic in a
 	// call, and serveTransparent hands each connection to the catcher.

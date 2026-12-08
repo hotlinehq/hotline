@@ -10,6 +10,7 @@ Full wording in [docs/proxy-telemetry.md](../proxy-telemetry.md).
 6. The Go runtime numbers, from the OpenTelemetry contrib module.
 7. Every metric can be turned off with `telemetry.disable` (exact name or ending in `*`); an unknown name is a warning.
 8. The dropped records and reload warnings stay in the log.
+9. `http.server.request.duration` carries exemplars (Q31, Peter, 2026-12-08): the call is measured with its record's trace on the context, so each bucket keeps the trace id of the latest sampled call that fell in it, and Grafana opens that call's trace from the chart. Revisit if: exemplars make the export noticeably larger.
 
 Reworked with Peter on 2026-11-01, from 27 metrics to 14: no unit on 1 or 0 gauges (no `_ratio`); `hotline.exporter.up`, `.queue.size`, `.sent`, `.dropped` replace `otel.sdk.*` and `hotline.exporter.state`; config is only `hotline.config.reload_failed` and `hotline.config.restart_needed`; `hotline.proxy.overhead` and the info metrics are gone; four Go numbers; every metric has a description and a unit Grafana can chart. Points 3 and 4 above are replaced by this.
 
