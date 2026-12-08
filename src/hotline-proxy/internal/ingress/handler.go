@@ -10,6 +10,7 @@ import (
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/evidence"
+	"hotline-proxy/internal/logfields"
 	"hotline-proxy/internal/onetime"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
@@ -85,7 +86,9 @@ type Services struct {
 type Counters interface {
 	Started(ingress string) func()
 	TLSFailed(errorType string, labels ...attribute.KeyValue)
-	MeasureCall(attrs []attribute.KeyValue)
+	// MeasureCall measures a finished call; ctx carries its trace, which
+	// becomes the exemplar of the call's bucket.
+	MeasureCall(ctx context.Context, attrs []attribute.KeyValue)
 }
 
 // Recorder puts a record in the ledger and hands it to the exporters,
@@ -114,7 +117,7 @@ type CheckLine interface {
 	NewCheck() *checks.Check
 	// Run checks a copy the check owns, such as a stream item or a
 	// WebSocket message, at once.
-	Run(start time.Time, bytes int64, about []any, run func() (spec.Checked, spec.Route)) *checks.Check
+	Run(ctx context.Context, start time.Time, bytes int64, run func() (spec.Checked, spec.Route)) *checks.Check
 	// Reserve and Release count the bytes of a WebSocket message still
 	// arriving against the line's memory.
 	Reserve(n int64) bool
@@ -219,10 +222,25 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	_ = http.NewResponseController(app).Flush()
 }
 
-// about names the call in a log line: its ingress and the integration
-// the app named, never anything of its bodies.
-func (c *call) about() []any {
-	return []any{"ingress", c.ingress, "integration", c.integration.Name}
+// logContext carries the call's names, for the work that starts from its
+// bodies passing, such as its checks and its record, which gets no
+// context of its own. The call's fields are where its names live; no
+// context is kept in a struct (program decision 9, Peter, 2026-12-08,
+// Q32).
+func (c *call) logContext() context.Context {
+	return callNames(context.Background(), c.ingress, c.id, c.cfg)
+}
+
+// callNames is ctx carrying a call's names for its log lines: its
+// ingress, when known, and its integration ID as its record has it, the
+// not-passed entry's name when the call has none. Never anything of its
+// bodies. Each ingress adds them once, where it first knows them.
+func callNames(ctx context.Context, ingress, id string, cfg *config.Config) context.Context {
+	var names []any
+	if ingress != "" {
+		names = append(names, "ingress", ingress)
+	}
+	return logfields.With(ctx, append(names, "integration", cmp.Or(id, cfg.Integration(id).Name))...)
 }
 
 // rewrite sets what the outgoing request needs: the vendor address, the
@@ -377,12 +395,6 @@ func traceOf(integration *config.Integration, header http.Header, start time.Tim
 		SpanID:     newSpanID(),
 		TraceFlags: flags,
 	}), parent, settings
-}
-
-// recordContext carries a record's trace context to the exporters, which
-// put it in the record's trace_id, span_id and flags.
-func recordContext(sc trace.SpanContext) context.Context {
-	return trace.ContextWithSpanContext(context.Background(), sc)
 }
 
 // call is one call through the proxy, from the app's request to the record.

@@ -167,7 +167,7 @@ func New(c clock.Clock, network Network, packets PacketSender, roots *x509.CertP
 				// nothing; either way it ends here, so its endpoint may
 				// run probes again.
 				var ended probeEnd
-				catcher.Run("probe", nil, func() { ended = p.runProbe(ctx, job) })
+				catcher.Run(ctx, "probe", func() { ended = p.runProbe(ctx, job) })
 				p.probeEnded(job.e, ended)
 			}
 		}()
@@ -334,7 +334,7 @@ func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		return probeEnd{}
 	}
 	f := found.recordAndTrace(t, start, p.clock.Now(), job.causeSpan)
-	hash := p.recorder.Record(trace.ContextWithSpanContext(context.Background(), f.Trace), cfg, evidence.ProbeChain, f, nil)
+	hash := p.recorder.Record(trace.ContextWithSpanContext(context.WithoutCancel(ctx), f.Trace), cfg, evidence.ProbeChain, f, nil)
 	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }
 

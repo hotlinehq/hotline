@@ -63,7 +63,7 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m tap.Message)
 	body := spec.Body{Data: m.Data, TooLarge: m.Unpacked > int64(len(m.Data))}
 	var check *checks.Check
 	if r.checked && named.Name != spec.Unknown && !body.TooLarge {
-		check = r.c.h.Checks.Run(seen.end, int64(len(m.Data)), r.c.about(), func() (spec.Checked, spec.Route) {
+		check = r.c.h.Checks.Run(r.c.logContext(), seen.end, int64(len(m.Data)), func() (spec.Checked, spec.Route) {
 			return r.messages.Check(named, w.fromApp, m.Data), spec.Route{}
 		})
 	}

@@ -145,7 +145,7 @@ func (w *sessionSide) read() {
 	// When reading panics, the messages from there on are recorded
 	// unchecked, with this reason.
 	reason := "check_failed"
-	w.r.c.h.Catcher.Run("websocket", w.r.c.about(), func() {
+	w.r.c.h.Catcher.Run(w.r.c.logContext(), "websocket", func() {
 		err := w.messages()
 		reason = ""
 		if errors.Is(err, errLost) {

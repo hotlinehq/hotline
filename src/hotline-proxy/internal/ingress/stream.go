@@ -114,7 +114,7 @@ func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	index := s.itemCount
 	var check *checks.Check
 	if s.checked && e.AsJSON != nil {
-		check = s.c.h.Checks.Run(e.End, int64(len(e.AsJSON)), s.c.about(), func() (spec.Checked, spec.Route) {
+		check = s.c.h.Checks.Run(s.c.logContext(), e.End, int64(len(e.AsJSON)), func() (spec.Checked, spec.Route) {
 			return s.itemSchema.Check(e.AsJSON), spec.Route{}
 		})
 	}

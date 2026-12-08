@@ -174,6 +174,7 @@ Feature: The CONNECT ingress, with interception
     And nothing is sent to any vendor
     And the record is minimal with hotline.integration.id talon-shop-a, server.address api.talon.one and error.type tls_untrusted_by_app
     And the trace has the spans "hotline call" and "app tls handshake", with status error
+    And the proxy logged "app TLS setup inside a tunnel failed" with "ingress=connect" and "integration=talon-shop-a"
 
   Scenario: The guard against internal addresses still applies
     When the app calls https://10.0.0.5 through the proxy as integration talon-shop-a

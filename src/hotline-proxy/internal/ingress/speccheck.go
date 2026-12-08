@@ -13,7 +13,7 @@ func (c *call) checkRequest(start time.Time) {
 	if !c.plan.request {
 		return
 	}
-	c.reqCheck.Begin(start, c.reqBody, nil, c.about(), func() (spec.Checked, spec.Route) {
+	c.reqCheck.Begin(c.logContext(), start, c.reqBody, nil, func() (spec.Checked, spec.Route) {
 		body := c.reqBody.Copied()
 		route := c.route
 		if c.plan.routeInBody {
@@ -55,7 +55,7 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 		// for every call.
 		after = c.reqCheck.Done()
 	}
-	c.responseCheck.Begin(start, c.respBody, after, c.about(), func() (spec.Checked, spec.Route) {
+	c.responseCheck.Begin(c.logContext(), start, c.respBody, after, func() (spec.Checked, spec.Route) {
 		// For a spec that names its action in the body, the request's
 		// check has ended and found the route; when it gave way in a full
 		// line, there is no route.

@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -25,6 +26,14 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 	sc.Step(`^a config file whose tls part points to its cert and key files$`, func() error {
 		sut.useAppCertificate()
 		return nil
+	})
+	sc.Step(`^an app opens a connection to the proxy and sends nothing yet$`, func() error {
+		if err := sut.proxy.start(); err != nil {
+			return err
+		}
+		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", sut.proxy.addr)
+		sut.app.tunnel = conn
+		return err
 	})
 	sc.Step(`^an app that trusts the test certificate authority$`, func() error {
 		sut.app.appTLS = sut.appTLSConfig()
