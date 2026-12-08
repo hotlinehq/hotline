@@ -76,7 +76,7 @@ func (s *logSUT) forLogger() {
 		}
 		return a
 	}})
-	s.logger = slog.New(logfields.Handler(text))
+	s.logger = slog.New(logfields.NewHandler(text))
 }
 
 // forLoggerWithFields is a logger made with fields of its own.

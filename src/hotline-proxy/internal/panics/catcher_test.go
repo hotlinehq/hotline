@@ -95,7 +95,7 @@ func (s *catcherSUT) forCatcher() {
 	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(s.reader)).Meter("test")
 	caught, err := meter.Int64Counter("hotline.panics.caught")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	s.catcher = panics.Catcher{Logger: slog.New(logfields.Handler(slog.NewTextHandler(s.logged, nil))), Caught: caught}
+	s.catcher = panics.Catcher{Logger: slog.New(logfields.NewHandler(slog.NewTextHandler(s.logged, nil))), Caught: caught}
 }
 
 // RunCheck runs a check that ends well, after setting its failed outcome.

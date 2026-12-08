@@ -28,17 +28,18 @@ func With(ctx context.Context, args ...any) context.Context {
 	return context.WithValue(ctx, fieldsKey{}, fields)
 }
 
-// Handler is next, adding the fields of the context each line is written
-// with, after the line's own.
-func Handler(next slog.Handler) slog.Handler { return handler{next: next} }
+// Handler is a log handler that adds the fields of the context each line
+// is written with, after the line's own, and hands the line to next.
+type Handler struct{ next slog.Handler }
 
-type handler struct{ next slog.Handler }
+// NewHandler wraps next.
+func NewHandler(next slog.Handler) *Handler { return &Handler{next: next} }
 
-func (h handler) Enabled(ctx context.Context, level slog.Level) bool {
+func (h *Handler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.next.Enabled(ctx, level)
 }
 
-func (h handler) Handle(ctx context.Context, r slog.Record) error {
+func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 	if fields, _ := ctx.Value(fieldsKey{}).([]slog.Attr); len(fields) > 0 {
 		r = r.Clone()
 		r.AddAttrs(fields...)
@@ -46,10 +47,10 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	return h.next.Handle(ctx, r)
 }
 
-func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return handler{next: h.next.WithAttrs(attrs)}
+func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &Handler{next: h.next.WithAttrs(attrs)}
 }
 
-func (h handler) WithGroup(name string) slog.Handler {
-	return handler{next: h.next.WithGroup(name)}
+func (h *Handler) WithGroup(name string) slog.Handler {
+	return &Handler{next: h.next.WithGroup(name)}
 }

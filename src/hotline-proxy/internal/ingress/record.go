@@ -174,9 +174,10 @@ func (c *call) recordThen(build func() (evidence.Call, *evidence.CertificateChai
 // Shutdown waits for it, as for a call in flight. It is only called while
 // the call itself is still counted in flight. then, when set, runs once
 // the record is handed on, so the records that must come after it can
-// wait for it. ctx is the call's: the record starts from it, without its
-// cancel, so the notary's log lines carry the call's names, and the
-// record's trace rides on it to the exporters and the call's measure.
+// wait for it. ctx is the call's: the crash catcher logs with its names,
+// and the record starts from it, without its cancel, with the record's
+// trace on it, so the call's duration measure keeps that trace as the
+// exemplar of its bucket.
 func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain string, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
 	h.Calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
