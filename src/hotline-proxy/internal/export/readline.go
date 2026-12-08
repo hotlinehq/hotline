@@ -26,6 +26,13 @@ var (
 	ErrFieldUnknown = errors.New("the line holds a field the file exporter never writes")
 	// ErrTrailingText says a line holds more after its JSON object.
 	ErrTrailingText = errors.New("the line holds more after its JSON object")
+	// ErrSpansUnreadable says a line's hotline.trace.spans is not a list of
+	// spans as the file exporter writes them: a value of another kind, a
+	// span or link that is not an object, or a field of theirs that is
+	// missing, unknown or of another kind. Read leniently, such a value
+	// read as nothing, the same as no spans or no parent, so the trace's
+	// hash could still match (found by fuzzing, 2026-12-08).
+	ErrSpansUnreadable = errors.New("the line's hotline.trace.spans is not a list of spans the file exporter writes")
 )
 
 // lineField says whether name is a top-level field the file exporter
@@ -111,16 +118,91 @@ func ReadLine(data []byte) (Line, error) {
 	// A field that cannot be read is read as nothing, which the record's
 	// hash does not match.
 	line.Observed, _ = time.Parse(time.RFC3339Nano, raw.Observed)
-	spans, _ := raw.Attributes[TraceSpans].([]any)
-	for _, item := range spans {
-		s, _ := item.(map[string]any)
-		line.Spans = append(line.Spans, readSpan(s))
+	if value, held := raw.Attributes[TraceSpans]; held {
+		spans, ok := value.([]any)
+		if !ok {
+			return Line{}, ErrSpansUnreadable
+		}
+		for _, item := range spans {
+			s, ok := item.(map[string]any)
+			if !ok || !spanShaped(s) {
+				return Line{}, ErrSpansUnreadable
+			}
+			line.Spans = append(line.Spans, readSpan(s))
+		}
 	}
 	return line, nil
 }
 
-// readSpan reads one span of a line's hotline.trace.spans. A field that
-// cannot be read is read as nothing, which the trace's hash does not match.
+// spanFields are the fields the file exporter writes for every span, and
+// the kind of value each holds. A span with no parent has a null
+// parent_span_id. links is written only for a span with links.
+var spanFields = map[string]func(any) bool{
+	"span_id": isText, "parent_span_id": isTextOrNull, "name": isText, "kind": isText,
+	"start_time": isText, "end_time": isText, "status": isText, "flags": isFlags, "attributes": isObject,
+}
+
+// linkFields are the fields the file exporter writes for every link.
+var linkFields = map[string]func(any) bool{"trace_id": isText, "span_id": isText, "flags": isFlags}
+
+// spanShaped says whether s holds exactly the fields the file exporter
+// writes for a span, each of its own kind.
+func spanShaped(s map[string]any) bool {
+	links, hasLinks := s["links"]
+	if hasLinks {
+		list, ok := links.([]any)
+		if !ok || len(list) == 0 {
+			return false
+		}
+		for _, item := range list {
+			link, ok := item.(map[string]any)
+			if !ok || !shaped(link, linkFields, 0) {
+				return false
+			}
+		}
+	}
+	extra := 0
+	if hasLinks {
+		extra = 1
+	}
+	return shaped(s, spanFields, extra)
+}
+
+// shaped says whether object holds every field of fields, each of its own
+// kind, and extra fields besides, which its caller checks.
+func shaped(object map[string]any, fields map[string]func(any) bool, extra int) bool {
+	if len(object) != len(fields)+extra {
+		return false
+	}
+	for name, kind := range fields {
+		value, held := object[name]
+		if !held || !kind(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func isText(v any) bool { _, ok := v.(string); return ok }
+
+func isTextOrNull(v any) bool { return v == nil || isText(v) }
+
+func isObject(v any) bool { _, ok := v.(map[string]any); return ok }
+
+// isFlags says whether v is a whole number that fits in a span's 32 bits
+// of flags, as the exporter writes them.
+func isFlags(v any) bool {
+	n, ok := v.(json.Number)
+	if !ok {
+		return false
+	}
+	_, err := strconv.ParseUint(n.String(), 10, 32)
+	return err == nil
+}
+
+// readSpan reads one span of a line's hotline.trace.spans, whose fields
+// spanShaped found of the right kinds. A time that cannot be read is read
+// as nothing, which the trace's hash does not match.
 func readSpan(s map[string]any) LineSpan {
 	text := func(m map[string]any, name string) string {
 		t, _ := m[name].(string)

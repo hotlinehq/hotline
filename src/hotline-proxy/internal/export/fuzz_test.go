@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 }
 
 func FuzzReadLine(f *testing.F) {
-	f.Add([]byte(`{"time":"2026-11-18T07:00:00Z","event":"hotline.request","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","attributes":{"hotline.trace.spans":[{"id":"00f067aa0ba902b7","name":"call","start":"2026-11-18T07:00:00Z","end":"2026-11-18T07:00:01Z","attributes":{}}]}}`))
+	f.Add([]byte(`{"time":"2026-11-18T07:00:00Z","event":"hotline.request","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","attributes":{"hotline.trace.spans":[{"span_id":"00f067aa0ba902b7","parent_span_id":null,"name":"call","kind":"server","start_time":"2026-11-18T07:00:00Z","end_time":"2026-11-18T07:00:01Z","status":"ok","flags":257,"attributes":{}}]}}`))
 	f.Fuzz(func(_ *testing.T, data []byte) {
 		_, _ = ReadLine(data)
 	})
