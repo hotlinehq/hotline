@@ -1,14 +1,17 @@
 # The allowed arrows between the proxy's packages (Peter, 2026-12-07): an
 # import not listed here fails `make lint` and CI. A new arrow needs Peter's
-# agreement; then add it here and to the package picture. Deep scan is off:
-# it counts an interface value handed to a constructor as an arrow, which is
-# how the package that uses a dependency defines it (packages.md, rule 1).
+# agreement; then add it here and to the package picture. Deep scan is on
+# (Peter, 2026-12-08, Q36): it reads calls too, and counts a value of one
+# package handed to another as an arrow. A value handed over through the
+# receiver's own interface (rule 1) is written as that interface, such as
+# probe.Recorder(notaries), so the scan sees the receiver's own type
+# (packages.md, rule 1b).
 version: 3
 workdir: .
 
 allow:
   depOnAnyVendor: true
-  deepScan: false
+  deepScan: true
 
 excludeFiles:
   - "^.*_test\\.go$"

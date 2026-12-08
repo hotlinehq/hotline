@@ -187,7 +187,9 @@ func (w *sessionSide) messages() error {
 	if w.buf == nil {
 		w.buf = make([]byte, 32<<10)
 	}
-	return tap.ReadMessages(w, w.unpack, w.buf, w.control, func(m tap.Message) {
+	// Handed over as io.Reader, so the arch lint's deep scan sees no arrow
+	// from tap to ingress (packages.md, rule 1b).
+	return tap.ReadMessages(io.Reader(w), w.unpack, w.buf, w.control, func(m tap.Message) {
 		// The frame scanner saw this message end before its bytes were copied, so
 		// it is first among those seen. It stays there until it is handed
 		// on, so a message whose handing on panics is recorded as unread.
