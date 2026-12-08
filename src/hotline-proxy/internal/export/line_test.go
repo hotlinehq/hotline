@@ -97,6 +97,7 @@ var _ = Describe("Reading back a call's line", func() {
 		Entry("spans that are a number, not a list", withSpans(func([]any) any { return json.Number("0") }), export.ErrSpansUnreadable),
 		Entry("a span that is not an object", withSpans(func([]any) any { return []any{"x"} }), export.ErrSpansUnreadable),
 		Entry("a span's parent that is a number", withSpan(func(s map[string]any) { s["parent_span_id"] = json.Number("0") }), export.ErrSpansUnreadable),
+		Entry("a span's parent that is empty text, which reads as no parent", withSpan(func(s map[string]any) { s["parent_span_id"] = "" }), export.ErrSpansUnreadable),
 		Entry("a span's name that is a number", withSpan(func(s map[string]any) { s["name"] = json.Number("0") }), export.ErrSpansUnreadable),
 		Entry("a span's flags that are text", withSpan(func(s map[string]any) { s["flags"] = "257" }), export.ErrSpansUnreadable),
 		Entry("a span's attributes that are a list", withSpan(func(s map[string]any) { s["attributes"] = []any{} }), export.ErrSpansUnreadable),

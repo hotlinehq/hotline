@@ -134,49 +134,73 @@ func ReadLine(data []byte) (Line, error) {
 	return line, nil
 }
 
-// spanFields are the fields the file exporter writes for every span, and
-// the kind of value each holds. A span with no parent has a null
-// parent_span_id. links is written only for a span with links.
-var spanFields = map[string]func(any) bool{
-	"span_id": isText, "parent_span_id": isTextOrNull, "name": isText, "kind": isText,
-	"start_time": isText, "end_time": isText, "status": isText, "flags": isFlags, "attributes": isObject,
+// spanField is the kind of value the file exporter writes in a span's
+// field name, or nil for a field it never writes. A span with no parent has
+// a null parent_span_id, never empty text, which would read the same. links
+// is written only for a span with links, and spanShaped checks it.
+func spanField(name string) func(any) bool {
+	switch name {
+	case "span_id", "name", "kind", "start_time", "end_time", "status":
+		return isText
+	case "parent_span_id":
+		return isParent
+	case "flags":
+		return isFlags
+	case "attributes":
+		return isObject
+	}
+	return nil
 }
 
-// linkFields are the fields the file exporter writes for every link.
-var linkFields = map[string]func(any) bool{"trace_id": isText, "span_id": isText, "flags": isFlags}
+// spanFieldCount is how many fields spanField knows.
+const spanFieldCount = 9
+
+// linkField is the kind of value the file exporter writes in a link's
+// field name, or nil for a field it never writes.
+func linkField(name string) func(any) bool {
+	switch name {
+	case "trace_id", "span_id":
+		return isText
+	case "flags":
+		return isFlags
+	}
+	return nil
+}
+
+// linkFieldCount is how many fields linkField knows.
+const linkFieldCount = 3
 
 // spanShaped says whether s holds exactly the fields the file exporter
 // writes for a span, each of its own kind.
 func spanShaped(s map[string]any) bool {
-	links, hasLinks := s["links"]
-	if hasLinks {
+	want := spanFieldCount
+	if links, held := s["links"]; held {
 		list, ok := links.([]any)
 		if !ok || len(list) == 0 {
 			return false
 		}
 		for _, item := range list {
 			link, ok := item.(map[string]any)
-			if !ok || !shaped(link, linkFields, 0) {
+			if !ok || !shaped(link, linkField, linkFieldCount, "") {
 				return false
 			}
 		}
+		want++
 	}
-	extra := 0
-	if hasLinks {
-		extra = 1
-	}
-	return shaped(s, spanFields, extra)
+	return shaped(s, spanField, want, "links")
 }
 
-// shaped says whether object holds every field of fields, each of its own
-// kind, and extra fields besides, which its caller checks.
-func shaped(object map[string]any, fields map[string]func(any) bool, extra int) bool {
-	if len(object) != len(fields)+extra {
+// shaped says whether object holds want fields, each one that kind knows
+// and of its kind, the field skip aside, which its caller checks.
+func shaped(object map[string]any, kind func(string) func(any) bool, want int, skip string) bool {
+	if len(object) != want {
 		return false
 	}
-	for name, kind := range fields {
-		value, held := object[name]
-		if !held || !kind(value) {
+	for name, value := range object {
+		if name == skip {
+			continue
+		}
+		if is := kind(name); is == nil || !is(value) {
 			return false
 		}
 	}
@@ -185,7 +209,9 @@ func shaped(object map[string]any, fields map[string]func(any) bool, extra int) 
 
 func isText(v any) bool { _, ok := v.(string); return ok }
 
-func isTextOrNull(v any) bool { return v == nil || isText(v) }
+// isParent says whether v is a parent as the exporter writes it: null for
+// none, or an id's text.
+func isParent(v any) bool { t, ok := v.(string); return v == nil || ok && t != "" }
 
 func isObject(v any) bool { _, ok := v.(map[string]any); return ok }
 
