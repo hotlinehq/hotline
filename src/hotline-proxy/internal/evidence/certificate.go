@@ -1,7 +1,6 @@
 package evidence
 
 import (
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"time"
@@ -19,7 +18,8 @@ const ProbeChain = "hotline.probe"
 // CertificateChain is a certificate with the ones above it, its own first,
 // and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
 // writes tls.server.hash.sha256. It is what a vendor showed, or the
-// ledger's hourly key's certificate with its authorities.
+// ledger's hourly key's certificate with its authorities. It is never
+// changed once built: calls on the same certificate share one.
 type CertificateChain struct {
 	Fingerprint string
 	chain       [][]byte
@@ -39,12 +39,6 @@ func ChainOf(certificates []*x509.Certificate) *CertificateChain {
 		Fingerprint: ledger.Fingerprint(chain[0]), chain: chain,
 		subject: leaf.Subject.String(), issuer: leaf.Issuer.String(), notAfter: leaf.NotAfter.UTC().Format(time.RFC3339),
 	}
-}
-
-// VendorCertificate is the certificate a secure connection's vendor
-// showed, its own first. A client's handshake always has one.
-func VendorCertificate(state tls.ConnectionState) *CertificateChain {
-	return ChainOf(state.PeerCertificates)
 }
 
 // Attrs are what a certificate record holds, besides a vendor

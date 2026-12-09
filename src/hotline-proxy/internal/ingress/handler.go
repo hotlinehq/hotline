@@ -64,6 +64,9 @@ type Services struct {
 	Bodies tap.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
 	Hashes record.Hashes
+	// Chains keeps the certificate Chains vendors showed, so each is built
+	// once and not on every call.
+	Chains evidence.KeptChains
 	// Checks run the spec Checks of every call.
 	Checks CheckLine
 	// Notary puts every record in the ledger and hands it to the exporters.
@@ -648,6 +651,13 @@ func (c *call) end(p phase) {
 }
 
 func (c *call) gotConn(info httptrace.GotConnInfo) {
+	// The vendor's chain is found before the call's lock is taken: the
+	// first call on a certificate builds it. A client's handshake always
+	// has a certificate.
+	var vendor *evidence.CertificateChain
+	if secure, ok := info.Conn.(*tls.Conn); ok {
+		vendor = c.h.Chains.Of(secure.ConnectionState().PeerCertificates)
+	}
 	c.mark(func() {
 		c.phase = phaseResponse
 		c.connected = true
@@ -660,9 +670,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 			c.looked = ""
 		}
 		c.peer, _, _ = net.SplitHostPort(info.Conn.RemoteAddr().String())
-		if secure, ok := info.Conn.(*tls.Conn); ok {
-			c.vendor = evidence.VendorCertificate(secure.ConnectionState())
-		}
+		c.vendor = vendor
 	})
 }
 
