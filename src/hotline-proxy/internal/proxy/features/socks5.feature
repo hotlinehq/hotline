@@ -177,6 +177,16 @@ Feature: The SOCKS5 ingress
       And nothing is sent to any vendor
       And the socks5 record has hotline.integration.id not-passed, server.address api.talon.one and error.type tls_untrusted_by_app
 
+    Scenario: A plain HTTP call whose first bytes come in two writes is still served
+      The proxy waits for a whole method before it decides (Q7).
+      When the app asks the socks5 listener for api.talon.one:80 and sends a plain HTTP call inside it in two writes
+      Then the test vendor got the call over https on port 443
+
+    Scenario: HTTP/2 without TLS is not served, as on every ingress
+      When the app asks the socks5 listener for api.talon.one:80 and sends "PRI * HTTP/2.0"
+      Then the app gets "" back
+      And the socks5 record has hotline.ingress socks5, server.address api.talon.one and error.type not_http
+
     Scenario: Bytes that are neither TLS nor HTTP on a read port are refused
       When the app asks the socks5 listener for api.talon.one:80 and sends "PING"
       Then the app gets "" back

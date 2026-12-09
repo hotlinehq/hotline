@@ -125,6 +125,7 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, err := reader.Peek(1)
+	plain := err == nil && first[0] != 0x16 && startsHTTP(reader)
 	stop()
 	switch {
 	case err != nil:
@@ -133,7 +134,7 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 		_ = conn.Close()
 	case first[0] == 0x16:
 		h.serveSource(ctx, conn, reader, src, start)
-	case !startsHTTP(reader):
+	case !plain:
 		// A wrong port list shows in the records instead of being hidden.
 		h.transparentRecord(ctx, src, conn, start, host, "not_http")
 		_ = conn.Close()
@@ -154,18 +155,30 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 	}
 }
 
-// startsHTTP says whether the bytes that came with the program's first
-// write start an HTTP request: a method and a space. It never waits for
-// more; a request split before its first space is relayed untouched, so
-// the program still works.
+// startsHTTP says whether the program's bytes start an HTTP request: a
+// method and a space. It reads one byte more at a time, waiting within the
+// connection's deadline, until they make a whole method or can no longer
+// start one, so a request split across writes is still known (Peter,
+// 2026-12-09, Q7). HTTP/2 without TLS ("PRI ") is not served inside a
+// tunnel, on any ingress, so it is not HTTP here.
 func startsHTTP(r *bufio.Reader) bool {
-	b, _ := r.Peek(r.Buffered())
-	for _, m := range [...]string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "CONNECT ", "OPTIONS ", "TRACE ", "PATCH "} {
-		if strings.HasPrefix(string(b), m) {
-			return true
+	methods := [...]string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "CONNECT ", "OPTIONS ", "TRACE ", "PATCH "}
+	for n := 1; ; n++ {
+		b, err := r.Peek(n)
+		if err != nil {
+			return false
+		}
+		starts := false
+		for _, m := range methods {
+			if m == string(b) {
+				return true
+			}
+			starts = starts || strings.HasPrefix(m, string(b))
+		}
+		if !starts {
+			return false
 		}
 	}
-	return false
 }
 
 // passedThrough relays an ordinary tunnel to a site listed in

@@ -99,7 +99,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		sut.app.handshakeWithECH(conn, host, outer, sut.vendors)
 		return nil
 	})
-	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (no site|\S+) )?inside it$`, func(address, target, site string) error {
+	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (no site|\S+) )?inside it( in two writes)?$`, func(address, target, site, split string) error {
 		host, port, err := net.SplitHostPort(target)
 		if err != nil {
 			return err
@@ -117,6 +117,9 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		conn, err := sut.open("", dest, port)
 		if err != nil {
 			return err
+		}
+		if split != "" {
+			conn = &splitFirstWrite{Conn: conn}
 		}
 		sut.app.tunnel = conn
 		return sut.app.callInTunnel("Host: " + site)
@@ -443,6 +446,27 @@ func (sut *appSUT) talkIn(conn net.Conn, greeting, message string) error {
 	sut.respBody, sut.respErr = io.ReadAll(conn)
 	_ = conn.Close()
 	return nil
+}
+
+// splitFirstWrite sends the first write in two parts, a pause apart, as a
+// program might whose request comes in two writes.
+type splitFirstWrite struct {
+	net.Conn
+	done bool
+}
+
+func (c *splitFirstWrite) Write(p []byte) (int, error) {
+	if c.done || len(p) < 2 {
+		return c.Conn.Write(p)
+	}
+	c.done = true
+	n, err := c.Conn.Write(p[:2])
+	if err != nil {
+		return n, err
+	}
+	pause(50 * time.Millisecond)
+	m, err := c.Conn.Write(p[2:])
+	return n + m, err
 }
 
 // socks5Conf is the socks5 listener of the config a scenario writes.

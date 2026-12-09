@@ -11,9 +11,11 @@ Full wording in [docs/proxy-socks5.md](../proxy-socks5.md). Requirements: `socks
 7. No new dependency: the greeting is read with the standard library.
 8. Example: the Go shop example runs over SOCKS5 with `HTTPS_PROXY=socks5h://<app>:x@127.0.0.1:1080`, each app named by its user name. Java was turned down as the example (Peter).
 9. Plain HTTP to an address (Q5, from a review comment). An app with a `socks5://` URL looks the name up itself and asks only for the address, so the call's `Host` header names the site and the address does not. The proxy then reads the call as for that name and dials the name, with the internal address guard as always; a call whose `Host` names a site in `passthrough` gets 421, since the proxy never reads one, and so does a call with an empty `Host`. This holds on the capture ingress too, where the extension can hand over only an address. A CONNECT that names an address keeps its 421 for another `Host`, because there the app chose the address on purpose. Chosen over 421 for every such call, which would break every `socks5://` app sending plain HTTP. Known cost: a name only the app can look up (its own hosts file, split DNS, a VPN's DNS) fails, since the proxy looks the name up itself.
+10. Telling plain HTTP apart (Q7, from a review comment): the proxy reads the app's bytes until they make a whole HTTP method or can no longer start one, within the handshake time limit, so a request split across writes is still served. HTTP/2 without TLS (`PRI `) stays unserved, as on every ingress: public vendor APIs use TLS, where HTTP/2 works. This holds on the capture ingress too.
 
 ## Tripwires
 
 - Confirmation: only `internal/ingress/socks5.go` reads a SOCKS5 greeting (`readSocks5`), and it imports no SOCKS5 library.
 - Revisit if an app needs UDP through SOCKS5 (HTTP/3), or a vendor's API is called on a port nobody thought to list, so its calls go unchecked.
+- Revisit if an app sends HTTP/2 without TLS through the proxy to a vendor (option B of Q7).
 - Revisit if apps call names only they can look up (a hosts file, split DNS, a VPN's DNS): then connect to the address the app gave, and use the `Host` name only for the records and the spec check (option C of Q5).
