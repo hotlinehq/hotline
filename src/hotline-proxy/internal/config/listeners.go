@@ -412,7 +412,7 @@ func (l *loader) capture(label string, f captureFile, listenerCert string, certs
 }
 
 // socks5 reads a socks5 part: as a capture part, with the integration of
-// apps that do not sign in.
+// apps whose user name names no known one.
 func (l *loader) socks5(label string, f socks5File, listenerCert string, certs map[string]*TLS) *Socks5 {
 	return &Socks5{ByPort: l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs), Integration: f.Integration}
 }

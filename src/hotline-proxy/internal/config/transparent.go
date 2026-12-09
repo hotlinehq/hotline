@@ -45,8 +45,8 @@ type Capture struct {
 // 2026-12-09).
 type Socks5 struct {
 	ByPort
-	// Integration is the ID of the calls of an app that does not sign in
-	// with a user name; empty means not-passed.
+	// Integration is the ID of the calls of an app whose user name names
+	// no known integration, or that sends none; empty means not-passed.
 	Integration string
 }
 

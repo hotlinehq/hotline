@@ -10,8 +10,9 @@ Feature: The SOCKS5 ingress
   ingress does: the listener's ports list says which ports are read as
   calls, TLS or else plain HTTP, and every other port is relayed
   untouched, so a database or SSH connection keeps working (Q1). The
-  integration is the user name of SOCKS5's sign-in when the app sends
-  one, else the listener's own integration setting (Q2). The part and the
+  integration is the user name of SOCKS5's sign-in when the config knows
+  it, else the listener's own integration setting, else not-passed (Q2,
+  Q6). The part and the
   records are called socks5 (Q3).
 
   Background:
@@ -86,8 +87,13 @@ Feature: The SOCKS5 ingress
       And the app sends its call
       Then the record says hotline.ingress socks5 and ID talon-shop-a
 
-    Scenario: An unknown user name is no integration, as on CONNECT
+    Scenario: An unknown user name gets the listener's integration
       Given the socks5 listener picks it with integration "talon-shop-a"
+      When the app asks the socks5 listener for api.talon.one:443 signed in as nobody and names api.talon.one in the handshake
+      And the app sends its call
+      Then the record says hotline.ingress socks5 and ID talon-shop-a
+
+    Scenario: An unknown user name is not-passed when the listener names no integration, as on CONNECT
       When the app asks the socks5 listener for api.talon.one:443 signed in as nobody and names api.talon.one in the handshake
       And the app sends its call
       Then the record says hotline.ingress socks5 and ID not-passed

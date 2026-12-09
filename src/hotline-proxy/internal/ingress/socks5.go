@@ -98,12 +98,12 @@ func (h *Handler) greeted(conn net.Conn, li *Listening) {
 			_ = conn.Close()
 			return
 		}
-		if greeting.user != "" {
-			// As on CONNECT, a user name the config does not know is no
-			// integration (Peter, 2026-12-09, Q2). It counts for the
-			// records of a greeting that fails after the sign-in too.
-			src.id = knownID(greeting.user, cfg)
-		}
+		// The user name names the integration when the config knows it;
+		// otherwise, no name or an unknown one, the part's integration,
+		// not-passed when it has none (Peter, 2026-12-09, Q2 and Q6). It
+		// counts for the records of a greeting that fails after the
+		// sign-in too.
+		src.id = cmp.Or(knownID(greeting.user, cfg), s.Integration)
 		src.port, src.fallback = greeting.port, greeting.host
 		ctx := callNames(context.Background(), src.ingress, src.id, cfg)
 		if errorType != "" {
