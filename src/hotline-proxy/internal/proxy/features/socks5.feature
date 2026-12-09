@@ -182,6 +182,11 @@ Feature: The SOCKS5 ingress
       When the app asks the socks5 listener for api.talon.one:80 and sends a plain HTTP call inside it in two writes
       Then the test vendor got the call over https on port 443
 
+    Scenario: Stopping the proxy while it waits for the rest of a method makes no record
+      When the app asks the socks5 listener for api.talon.one:80, sends "GE", then waits
+      Then the proxy stops within half a second
+      And no record is sent
+
     Scenario: HTTP/2 without TLS is not served, as on every ingress
       When the app asks the socks5 listener for api.talon.one:80 and sends "PRI * HTTP/2.0"
       Then the app gets "" back

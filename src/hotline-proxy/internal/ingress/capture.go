@@ -128,9 +128,10 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 	plain := err == nil && first[0] != 0x16 && startsHTTP(reader)
 	stop()
 	switch {
-	case err != nil:
+	case err != nil || stopping(h.Tunnels.Closed.Fired()):
 		// The program left before sending anything, or the proxy is
-		// stopping. Like the extension's own check, that makes no record.
+		// stopping, perhaps in the middle of a method. Like the
+		// extension's own check, that makes no record.
 		_ = conn.Close()
 	case first[0] == 0x16:
 		h.serveSource(ctx, conn, reader, src, start)

@@ -186,6 +186,23 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the app asks the socks5 listener for (\S+), sends "([^"]*)", then waits$`, func(target, start string) error {
+		host, port, err := net.SplitHostPort(target)
+		if err != nil {
+			return err
+		}
+		conn, err := sut.open("", host, port)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(conn, start); err != nil {
+			return err
+		}
+		sut.app.tunnel = conn
+		// Long enough for the proxy to read what came.
+		pause(100 * time.Millisecond)
+		return nil
+	})
 	sc.Step(`^the app sends the socks5 listener (.+)$`, func(kind string) error {
 		odd, known := unusableSocks5Greetings()[kind]
 		if !known {
