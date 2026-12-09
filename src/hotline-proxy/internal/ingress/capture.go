@@ -102,15 +102,23 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 	}
 	conn, done := open(w, r)
 	defer func() { <-done }()
-	reader := bufio.NewReaderSize(conn, maxHello)
-	inner := &bufferedConn{Conn: conn, r: reader}
 	// The extension hands over every connection of a captured program, on
-	// any port. The config names the ports read as calls; every other port
-	// is relayed untouched at once, so a server that speaks first, such as
-	// SSH, just works (Peter, 2026-11-13).
-	ctx := r.Context()
-	if !c.HTTP(t.Port) {
-		h.relay(ctx, src, inner, start, t.Host, "tcp")
+	// any port (Peter, 2026-11-13).
+	h.serveByPort(r.Context(), conn, bufio.NewReaderSize(conn, maxHello), src, start, c.HTTP(t.Port))
+}
+
+// serveByPort serves a connection that carries a program's bytes to the
+// host and port src names, which wait in reader. The config names the
+// ports read as calls (read); every other port is relayed untouched at
+// once, so a server that speaks first, such as SSH, just works (Peter,
+// 2026-11-13). On a read port the first byte tells TLS, served as on the
+// transparent ingress, from plain HTTP, served like any other call.
+// ctx carries the connection's names for the log.
+func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.Reader, src *source, start time.Time, read bool) {
+	inner := &bufferedConn{Conn: conn, r: reader}
+	host := src.fallback
+	if !read {
+		h.relay(ctx, src, inner, start, host, "tcp")
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
@@ -126,15 +134,15 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 		h.serveSource(ctx, conn, reader, src, start)
 	case !startsHTTP(reader):
 		// A wrong port list shows in the records instead of being hidden.
-		h.transparentRecord(ctx, src, conn, start, "", "not_http")
+		h.transparentRecord(ctx, src, conn, start, host, "not_http")
 		_ = conn.Close()
-	case c.Passthrough.Passes(t.Host):
-		h.relay(ctx, src, inner, start, t.Host, "passthrough")
+	case src.passes(host):
+		h.relay(ctx, src, inner, start, host, "passthrough")
 	default:
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
+		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}})
 	}
 }
 

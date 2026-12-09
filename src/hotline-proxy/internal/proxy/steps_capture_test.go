@@ -76,19 +76,7 @@ func captureSteps(sc *godog.ScenarioContext, sut *captureSUT) {
 			if err != nil {
 				return err
 			}
-			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-			if greeting != "" {
-				got := make([]byte, len(greeting))
-				if _, err := io.ReadFull(conn, got); err != nil || string(got) != greeting {
-					return failf("the app got %q before sending, %v", got, err)
-				}
-			}
-			if _, err := io.WriteString(conn, message); err != nil {
-				return err
-			}
-			sut.app.respBody, sut.app.respErr = io.ReadAll(conn)
-			_ = conn.Close()
-			return nil
+			return sut.app.talkIn(conn, greeting, message)
 		})
 	sc.Step(`^the extension opens a captured tunnel to (\S+):(\d+) for process (\d+) at "([^"]*)" and the app (closes it before sending anything|sends nothing yet)$`,
 		func(host, port, pid, path, what string) error {

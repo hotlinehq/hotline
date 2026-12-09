@@ -324,7 +324,7 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the (?:transparent|capture) record has (.+)$`, sut.transparentRecordWith)
+	sc.Step(`^the (?:transparent|capture|socks5) record has (.+)$`, sut.transparentRecordWith)
 
 	sc.Step(`^another program listens on the transparent listener address$`, func() error {
 		l := listenLocal()

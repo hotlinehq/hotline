@@ -70,6 +70,10 @@ _Avoid_: intercept ingress, `listen.intercept` and the Go type `Intercept` (the 
 Connections that the macOS helper, Hotline Capture, picks out of chosen Mac apps and hands to the proxy as a `CONNECT` over a socket file, with the capture headers. Handled on a listener with the `capture` part.
 _Avoid_: Mac ingress, `listen.capture` (the old name)
 
+**SOCKS5 ingress**:
+The app greets the proxy in SOCKS5, as `HTTPS_PROXY=socks5h://...` makes a Go app do, names a host and port, and then sends its own bytes there. Handled on a listener with the `socks5` part.
+_Avoid_: SOCKS ingress (it says no version), SOCKS proxy (alone)
+
 **Hotline Capture**:
 The small macOS app and system extension, built in its own repository, that does the picking out for the capture ingress.
 _Avoid_: capture app, capture helper, the extension (alone)

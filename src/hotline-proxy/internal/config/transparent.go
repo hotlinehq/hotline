@@ -28,6 +28,26 @@ type Capture struct {
 	ports map[string]bool
 }
 
+// Socks5 is the socks5 part of a listener: apps greet it in SOCKS5 to reach
+// a host, and the connection then carries their bytes there (Peter,
+// 2026-12-09).
+type Socks5 struct {
+	// Certificate authority signs the certificates shown for each site.
+	Authority *TLS
+	// Integration is the ID of the calls of an app that does not sign in
+	// with a user name; empty means not-passed.
+	Integration string
+	// Passthrough lists sites relayed untouched.
+	Passthrough Passthrough
+	// ports are the ports, written as text, whose connections are read as
+	// calls. Every other port is relayed untouched, as on capture.
+	ports map[string]bool
+}
+
+// HTTP says whether a connection to port is read as calls: TLS, or else
+// plain HTTP. Every other port is relayed untouched.
+func (s *Socks5) HTTP(port string) bool { return s.ports[port] }
+
 // HTTP says whether a captured connection to port is read as calls: TLS,
 // or else plain HTTP. Every other port is relayed untouched.
 func (c *Capture) HTTP(port string) bool { return c.ports[port] }

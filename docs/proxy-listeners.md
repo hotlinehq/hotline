@@ -9,15 +9,16 @@ Every port or socket file the proxy opens is a **listener**, written under `list
   - `connect`: apps may open tunnels with CONNECT.
   - `transparent`: connections a firewall sent here, which carry no CONNECT (the old `listen.intercept`).
   - `capture`: the socket file the macOS capture app hands connections to (the old `listen.capture`).
+  - `socks5`: apps greet the listener in SOCKS5 to reach a host ([proxy-socks5.md](proxy-socks5.md)).
 
-A listener with no part is a forward proxy port. `transparent` and `capture` each need a listener of their own. The admin port (health checks and profile pages) is its own `admin` section, never a listener, so apps never reach it by accident.
+A listener with no part is a forward proxy port. `transparent`, `capture` and `socks5` each need a listener of their own. The admin port (health checks and profile pages) is its own `admin` section, never a listener, so apps never reach it by accident.
 
 ## Certificates
 
 Certificates live under `certs`, each a named cert and key pair. The place that uses one says how, with `mode`:
 
 - `serve` shows the certificate as it is. This is the default for `tls`, as in nginx or HAProxy.
-- `sign` treats the pair as a certificate authority (a certificate that may sign others), and signs a new certificate for each name an app calls. `connect`, `transparent` and `capture` always sign.
+- `sign` treats the pair as a certificate authority (a certificate that may sign others), and signs a new certificate for each name an app calls. `connect`, `transparent`, `capture` and `socks5` always sign.
 
 A listener may name one `cert` for all its parts; a part's own `cert` wins. Whether a pair fits its mode is checked where it is used: a certificate authority on `tls` without `mode: sign`, or an ordinary certificate where the proxy signs, stops the start and names the listener. A pair nothing uses is only checked to match and not to have expired.
 

@@ -28,11 +28,11 @@ type Listening struct {
 	tls *TLSHolder
 	// signer signs the certificates of connect, transparent and capture.
 	signer *interceptor
-	// signs names the part signer signs for: connect, transparent or
-	// capture.
+	// signs names the part signer signs for: connect, transparent,
+	// capture or socks5.
 	signs string
 	// server serves a forward or capture listener; a transparent one is
-	// served by serveTransparent.
+	// served by serveTransparent, and a socks5 one by serveSocks5.
 	server *http.Server
 	served chan struct{}
 }
@@ -58,7 +58,7 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
 	}
 	switch {
-	case c.Transparent != nil:
+	case c.Transparent != nil, c.Socks5 != nil:
 	case c.Capture != nil:
 		li.server = newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.serveCapture(w, r, li) }))
 	default:
@@ -71,7 +71,7 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 }
 
 // signing names the part of a listener that signs certificates for apps,
-// connect, transparent or capture, and the certificate authority it signs with; no certificate authority
+// connect, transparent, capture or socks5, and the certificate authority it signs with; no certificate authority
 // when the listener has none of them, or relays with protocol tcp. It is
 // the one place that asks which part a listener has for signing (Peter,
 // 2026-11-16, from the decomplect review).
@@ -83,6 +83,8 @@ func signing(c *config.Listener) (string, *config.TLS) {
 		return "transparent", c.Transparent.Authority
 	case c.Capture != nil:
 		return "capture", c.Capture.Authority
+	case c.Socks5 != nil:
+		return "socks5", c.Socks5.Authority
 	}
 	return "", nil
 }
@@ -96,14 +98,18 @@ func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 		port = tlsOnlyListener{Listener: port, Config: li.tls.Config(), Clock: h.Clock, Own: h.Own, Closed: onetime.NewEvent()}
 	}
 	// uncaught: the listener's loop; the server catches a panic in a
-	// call, and serveTransparent hands each connection to the catcher.
+	// call, and serveTransparent and serveSocks5 hand each connection to
+	// the catcher.
 	go func() {
 		defer close(li.served)
-		if li.server == nil {
+		switch {
+		case li.server != nil:
+			_ = li.server.Serve(port)
+		case li.cfg.Load().Socks5 != nil:
+			h.serveSocks5(port, li)
+		default:
 			h.serveTransparent(port, where, li)
-			return
 		}
-		_ = li.server.Serve(port)
 	}()
 }
 

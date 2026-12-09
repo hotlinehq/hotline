@@ -124,16 +124,22 @@ func serverName(b []byte) string {
 // serveTransparent takes the connections a firewall sent to a transparent
 // listener, until it is closed.
 func (h *Handler) serveTransparent(l net.Listener, where OriginalDestination, li *Listening) {
+	h.serveEach(l, func(conn net.Conn) { h.intercepted(conn, where, li) })
+}
+
+// serveEach hands each connection l takes to serve, which runs the work on
+// it through the catcher, until l is closed.
+func (h *Handler) serveEach(l net.Listener, serve func(net.Conn)) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
 		h.Calls.Add(1)
-		// uncaught: intercepted runs the work on the connection through the catcher.
+		// uncaught: serve runs the work on the connection through the catcher.
 		go func() {
 			defer h.Calls.Done()
-			h.intercepted(conn, where, li)
+			serve(conn)
 		}()
 	}
 }

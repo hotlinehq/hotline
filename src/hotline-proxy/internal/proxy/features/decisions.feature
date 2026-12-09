@@ -24,6 +24,10 @@ Feature: The code still follows the decision log
       Then the text "captureHeader" is in proxy code only in internal/ingress/capture.go
       And the text "captureProcess(" is in proxy code only in internal/ingress/capture.go
 
+    Scenario: socks5. Only the socks5 listener reads a SOCKS5 greeting, with no library
+      Then the text "readSocks5(" is in proxy code only in internal/ingress/socks5.go
+      And the proxy code in internal/ingress/socks5.go does not import "golang.org/x/net/proxy"
+
     Scenario: internal-guard. Every connection to a vendor goes through the guard
       The guarded dialer in internal/egress/dial.go opens every connection to a vendor. The
       only other dialers are the one the program hands to it, and the check
