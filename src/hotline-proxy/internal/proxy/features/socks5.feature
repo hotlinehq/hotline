@@ -160,13 +160,23 @@ Feature: The SOCKS5 ingress
         | a SOCKS4 greeting                            |
         | a greeting that offers no methods            |
         | a greeting cut short                         |
+        | a sign-in cut short                          |
         | a sign-in of another version                 |
         | a sign-in with an empty user name            |
+        | a request cut short                          |
         | a request of another version                 |
         | a request for an unknown kind of address     |
         | a request for a host name of 0 bytes         |
+        | a request for a host name that is not one    |
         | a request for port 0                         |
         | a request cut inside its address             |
+        | a request cut inside its port                |
+
+    Scenario: Stopping the proxy does not wait for a slow greeting, nor record it
+      A greeting cut by the proxy stopping is not the app's mistake.
+      When the app sends the socks5 listener the start of a greeting, then waits
+      Then the proxy stops within half a second
+      And no record is sent
 
     Scenario: An app that closes before sending anything makes no record
       When the app opens the socks5 listener and closes it without sending anything

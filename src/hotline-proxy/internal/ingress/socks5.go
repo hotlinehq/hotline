@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -127,16 +128,16 @@ func stopping(closed <-chan struct{}) bool {
 // readSocks5 reads an app's SOCKS5 greeting from r and answers it on w:
 // the way to sign in, the sign-in, and the request. It grants a request to
 // reach a host over TCP. When the greeting cannot be served it gives the
-// error type of its record, with the host when the request named one.
+// error type of its record, with the host when the request named one. An
+// answer that cannot be written is not checked: an app that left is seen at
+// the next read.
 func readSocks5(r *bufio.Reader, w io.Writer) (socks5Greeting, string) {
-	var req socks5Greeting
-	head, err := readN(r, 2)
-	if err != nil || head[0] != socks5Version || head[1] == 0 {
-		return req, "not_socks5"
-	}
-	methods, err := readN(r, int(head[1]))
-	if err != nil {
-		return req, "not_socks5"
+	var greeting socks5Greeting
+	in := &greetingReader{r: r}
+	version, count := in.byte(), in.byte()
+	methods := in.bytes(int(count))
+	if in.err != nil || version != socks5Version || count == 0 {
+		return greeting, "not_socks5"
 	}
 	// The sign-in with a user name is chosen when offered, as it names
 	// the integration.
@@ -147,25 +148,24 @@ func readSocks5(r *bufio.Reader, w io.Writer) (socks5Greeting, string) {
 	case slices.Contains(methods, socks5NoSignIn):
 		method = socks5NoSignIn
 	}
-	if _, err := w.Write([]byte{socks5Version, method}); err != nil || method == socks5NoAcceptableMethod {
-		return req, "socks5_method_unsupported"
+	_, _ = w.Write([]byte{socks5Version, method})
+	if method == socks5NoAcceptableMethod {
+		return greeting, "socks5_method_unsupported"
 	}
 	if method == socks5UserNameSignIn {
-		if req.user, err = readSignIn(r); err != nil {
-			return req, "not_socks5"
+		var err error
+		if greeting.user, err = readSignIn(in); err != nil {
+			return greeting, "not_socks5"
 		}
 		// The password is never checked: the user name only names the
 		// integration, so every sign-in succeeds.
-		if _, err := w.Write([]byte{socks5SignInVersion, 0}); err != nil {
-			return req, "not_socks5"
-		}
+		_, _ = w.Write([]byte{socks5SignInVersion, 0})
 	}
-	command, host, port, err := readRequest(r)
-	req.host, req.port = host, port
+	command, err := readRequest(in, &greeting)
 	reply := byte(socks5Granted)
 	switch {
 	case errors.Is(err, errGreetingCut):
-		return req, "not_socks5"
+		return greeting, "not_socks5"
 	case err != nil:
 		// A whole request the proxy cannot serve still gets an answer, so
 		// the app reports a refusal rather than a dropped connection.
@@ -175,83 +175,64 @@ func readSocks5(r *bufio.Reader, w io.Writer) (socks5Greeting, string) {
 	}
 	// The proxy connects only once the app's bytes say where, so the reply
 	// names no address of its own.
-	if _, err := w.Write([]byte{socks5Version, reply, 0, socks5IPv4, 0, 0, 0, 0, 0, 0}); err != nil {
-		return req, "not_socks5"
-	}
+	_, _ = w.Write([]byte{socks5Version, reply, 0, socks5IPv4, 0, 0, 0, 0, 0, 0})
 	switch reply {
 	case socks5GeneralFailure:
-		return req, "not_socks5"
+		return greeting, "not_socks5"
 	case socks5CommandNotSupported:
-		return req, "socks5_command_unsupported"
+		return greeting, "socks5_command_unsupported"
 	}
-	return req, ""
+	return greeting, ""
 }
 
 // readSignIn reads the sign-in with a user name, and gives the user name.
 // Its password is read and dropped.
-func readSignIn(r *bufio.Reader) (string, error) {
-	head, err := readN(r, 2)
+func readSignIn(in *greetingReader) (string, error) {
+	version, length := in.byte(), in.byte()
+	user := in.bytes(int(length))
+	in.bytes(int(in.byte()))
 	switch {
-	case err != nil:
-		return "", err
-	case head[0] != socks5SignInVersion || head[1] == 0:
+	case in.err != nil:
+		return "", in.err
+	case version != socks5SignInVersion || length == 0:
 		return "", errNotSocks5
-	}
-	user, err := readN(r, int(head[1]))
-	if err != nil {
-		return "", err
-	}
-	length, err := readN(r, 1)
-	if err != nil {
-		return "", err
-	}
-	if _, err := readN(r, int(length[0])); err != nil {
-		return "", err
 	}
 	return string(user), nil
 }
 
-// readRequest reads a SOCKS5 request: its command, and the host and port it
-// names. A host name is checked to be one, so the proxy never looks up or
-// records anything else.
-func readRequest(r *bufio.Reader) (command byte, host, port string, err error) {
-	head, err := readN(r, 4)
-	switch {
-	case err != nil:
-		return 0, "", "", err
-	case head[0] != socks5Version:
-		return 0, "", "", errNotSocks5
+// readRequest reads a SOCKS5 request into greeting: the host and port it
+// names, and gives its command. A host name is checked to be one, so the
+// proxy never looks up or records anything else.
+func readRequest(in *greetingReader, greeting *socks5Greeting) (byte, error) {
+	head := in.bytes(4)
+	if in.err != nil || head[0] != socks5Version {
+		return 0, cmp.Or(in.err, errNotSocks5)
 	}
 	var address []byte
 	switch head[3] {
 	case socks5IPv4:
-		address, err = readN(r, net.IPv4len)
+		address = in.bytes(net.IPv4len)
 	case socks5IPv6:
-		address, err = readN(r, net.IPv6len)
+		address = in.bytes(net.IPv6len)
 	case socks5HostName:
-		var length []byte
-		if length, err = readN(r, 1); err == nil {
-			address, err = readN(r, int(length[0]))
-		}
+		address = in.bytes(int(in.byte()))
 	default:
-		return 0, "", "", errNotSocks5
+		return 0, errNotSocks5
 	}
-	if err != nil {
-		return 0, "", "", err
+	port := binary.BigEndian.Uint16(in.bytes(2))
+	if in.err != nil {
+		return 0, in.err
 	}
 	if ip, ok := netip.AddrFromSlice(address); ok && head[3] != socks5HostName {
-		host = ip.Unmap().String()
-	} else if host = config.SiteName(string(address)); !isHostName(host) {
-		return 0, "", "", errNotSocks5
+		greeting.host = ip.Unmap().String()
+	} else if greeting.host = config.SiteName(string(address)); !isHostName(greeting.host) {
+		return 0, errNotSocks5
 	}
-	number, err := readN(r, 2)
-	switch {
-	case err != nil:
-		return 0, "", "", err
-	case binary.BigEndian.Uint16(number) == 0:
-		return 0, "", "", errNotSocks5
+	if port == 0 {
+		return 0, errNotSocks5
 	}
-	return head[1], host, strconv.Itoa(int(binary.BigEndian.Uint16(number))), nil
+	greeting.port = strconv.Itoa(int(port))
+	return head[1], nil
 }
 
 // isHostName says whether name is a host name: letters, digits, dashes,
@@ -269,12 +250,25 @@ func isHostName(name string) bool {
 	return true
 }
 
-// readN reads exactly n bytes of a greeting from r: errGreetingCut when
-// they do not all come.
-func readN(r *bufio.Reader, n int) ([]byte, error) {
-	b := make([]byte, n)
-	if _, err := io.ReadFull(r, b); err != nil {
-		return b, fmt.Errorf("%w: %w", errGreetingCut, err)
-	}
-	return b, nil
+// greetingReader reads the bytes of a greeting from r. Its first failure
+// is kept in err, and every read after it gives zero bytes, so a reader of
+// the greeting checks err once, where it needs the bytes.
+type greetingReader struct {
+	r   *bufio.Reader
+	err error
 }
+
+// bytes reads exactly n bytes.
+func (g *greetingReader) bytes(n int) []byte {
+	b := make([]byte, n)
+	if g.err != nil {
+		return b
+	}
+	if _, err := io.ReadFull(g.r, b); err != nil {
+		g.err = fmt.Errorf("%w: %w", errGreetingCut, err)
+	}
+	return b
+}
+
+// byte reads one byte.
+func (g *greetingReader) byte() byte { return g.bytes(1)[0] }

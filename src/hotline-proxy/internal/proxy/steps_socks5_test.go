@@ -172,6 +172,12 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		if _, err := conn.Write(odd.bytes); err != nil {
 			return err
 		}
+		sut.app.tunnel = conn
+		if odd.waits {
+			// Long enough for the proxy to read what came.
+			pause(100 * time.Millisecond)
+			return nil
+		}
 		// The app sends nothing more, so the proxy never waits for the rest.
 		if w, ok := conn.(interface{ CloseWrite() error }); ok {
 			_ = w.CloseWrite()
@@ -181,7 +187,6 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 			return fmt.Errorf("the proxy did not answer the greeting's start: %w", err)
 		}
 		_ = conn.SetReadDeadline(time.Time{})
-		sut.app.tunnel = conn
 		return nil
 	})
 	sc.Step(`^the app opens the socks5 listener and closes it without sending anything$`, func() error {
@@ -203,6 +208,8 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 type unusableSocks5Greeting struct {
 	bytes         []byte
 	answeredBytes int
+	// waits keeps the connection open after the bytes, as a slow app does.
+	waits bool
 }
 
 // unusableSocks5Greetings are the greetings that are not SOCKS5, by name.
@@ -211,16 +218,21 @@ func unusableSocks5Greetings() map[string]unusableSocks5Greeting {
 	signIn := []byte{socks5Version, 1, socks5UserNameSignIn}
 	request := func(rest ...byte) []byte { return append(append([]byte{}, hello...), rest...) }
 	return map[string]unusableSocks5Greeting{
-		"a SOCKS4 greeting":                        {bytes: []byte{4, 1, 0, 80, 127, 0, 0, 1, 0}},
-		"a greeting that offers no methods":        {bytes: []byte{socks5Version, 0}},
-		"a greeting cut short":                     {bytes: []byte{socks5Version, 2, socks5NoSignIn}},
-		"a sign-in of another version":             {bytes: append(append([]byte{}, signIn...), 2, 1, 'a', 1, 'x'), answeredBytes: 2},
-		"a sign-in with an empty user name":        {bytes: append(append([]byte{}, signIn...), socks5SignInVer, 0, 1, 'x'), answeredBytes: 2},
-		"a request of another version":             {bytes: request(4, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
-		"a request for an unknown kind of address": {bytes: request(socks5Version, socks5Connect, 0, 9, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
-		"a request for a host name of 0 bytes":     {bytes: request(socks5Version, socks5Connect, 0, socks5HostName, 0, 1, 187), answeredBytes: 2 + socks5ReplyLength},
-		"a request for port 0":                     {bytes: request(socks5Version, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 0, 0), answeredBytes: 2 + socks5ReplyLength},
-		"a request cut inside its address":         {bytes: request(socks5Version, socks5Connect, 0, socks5IPv6, 1, 2, 3), answeredBytes: 2},
+		"the start of a greeting, then waits":       {bytes: []byte{socks5Version}, waits: true},
+		"a sign-in cut short":                       {bytes: append(append([]byte{}, signIn...), socks5SignInVer), answeredBytes: 2},
+		"a request cut short":                       {bytes: request(socks5Version, socks5Connect), answeredBytes: 2},
+		"a request cut inside its port":             {bytes: request(socks5Version, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 1), answeredBytes: 2},
+		"a SOCKS4 greeting":                         {bytes: []byte{4, 1, 0, 80, 127, 0, 0, 1, 0}},
+		"a greeting that offers no methods":         {bytes: []byte{socks5Version, 0}},
+		"a greeting cut short":                      {bytes: []byte{socks5Version, 2, socks5NoSignIn}},
+		"a sign-in of another version":              {bytes: append(append([]byte{}, signIn...), 2, 1, 'a', 1, 'x'), answeredBytes: 2},
+		"a sign-in with an empty user name":         {bytes: append(append([]byte{}, signIn...), socks5SignInVer, 0, 1, 'x'), answeredBytes: 2},
+		"a request of another version":              {bytes: request(4, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for an unknown kind of address":  {bytes: request(socks5Version, socks5Connect, 0, 9, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for a host name of 0 bytes":      {bytes: request(socks5Version, socks5Connect, 0, socks5HostName, 0, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for a host name that is not one": {bytes: request(socks5Version, socks5Connect, 0, socks5HostName, 3, 'a', '/', 'b', 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for port 0":                      {bytes: request(socks5Version, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 0, 0), answeredBytes: 2 + socks5ReplyLength},
+		"a request cut inside its address":          {bytes: request(socks5Version, socks5Connect, 0, socks5IPv6, 1, 2, 3), answeredBytes: 2},
 	}
 }
 
