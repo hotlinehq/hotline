@@ -146,8 +146,9 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 		t := &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
 		if _, err := netip.ParseAddr(host); err == nil {
 			// The app named only an address, so its Host header names the
-			// site; a site on passthrough is still never read.
-			t.MayName = func(site string) bool { return !src.passes(site) }
+			// site. A call that names none is refused, and a site on
+			// passthrough is still never read.
+			t.ReadsNamedSite = func(site string) bool { return site != "" && !src.passes(site) }
 		}
 		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: t})
 	}

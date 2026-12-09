@@ -52,6 +52,24 @@ Feature: The SOCKS5 ingress
       Then the test vendor got the call over https on port 443
       And the record says hotline.ingress socks5 and ID not-passed
 
+    Scenario: The Host header, not the address, says where a plain call goes
+      The proxy dials the name in the Host header, so a call to the address
+      of one vendor that names another reaches the one it names.
+      When the app asks the socks5 listener for the address of api.stripe.com:80 and sends a plain HTTP call for api.talon.one inside it
+      Then the test vendor for api.talon.one got the call
+
+    Scenario: A plain HTTP call to an address that names no site is refused
+      When the app asks the socks5 listener for the address of api.talon.one:80 and sends a plain HTTP call for no site inside it
+      Then the proxy answers 421 with a Proxy-Status header
+      And nothing is sent to any vendor
+
+    Scenario: A plain HTTP call for another site in a tunnel asked by name is refused
+      The app named the site itself, so a call must name the same one.
+      When the app asks the socks5 listener for api.talon.one:80 and sends a plain HTTP call for api.stripe.com inside it
+      Then the proxy answers 421 with a Proxy-Status header
+      And nothing is sent to any vendor
+      And the record is minimal with hotline.ingress socks5, http.response.status_code 421 and error.type http_request_error
+
     Scenario: A plain HTTP call to an address that names a site in passthrough is refused
       The proxy has already started reading the call, and never reads a
       site in passthrough, so it answers 421 as for a call on the wrong

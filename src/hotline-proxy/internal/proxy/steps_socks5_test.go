@@ -99,7 +99,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		sut.app.handshakeWithECH(conn, host, outer, sut.vendors)
 		return nil
 	})
-	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (\S+) )?inside it$`, func(address, target, site string) error {
+	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (no site|\S+) )?inside it$`, func(address, target, site string) error {
 		host, port, err := net.SplitHostPort(target)
 		if err != nil {
 			return err
@@ -109,7 +109,11 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 			dest = sut.vendors.vendor(host).ip.String()
 		}
 		site = cmp.Or(site, host)
-		sut.vendors.vendor(site)
+		if site == "no site" {
+			site = ""
+		} else {
+			sut.vendors.vendor(site)
+		}
 		conn, err := sut.open("", dest, port)
 		if err != nil {
 			return err
