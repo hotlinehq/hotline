@@ -16,41 +16,39 @@ type Transparent struct {
 	ECHRelay []string
 }
 
-// Capture is the capture part of a listener, the ingress of the macOS
-// capture extension.
-type Capture struct {
+// ByPort is how a part handles a connection whose host and port the app
+// already named: the ports read as calls, the certificate authority that
+// signs for the sites in them, and the sites relayed untouched. The capture
+// and socks5 parts share it (Peter, 2026-11-13 and 2026-12-09).
+type ByPort struct {
 	// Certificate authority signs the certificates shown for each site.
 	Authority *TLS
 	// Passthrough lists sites relayed untouched.
 	Passthrough Passthrough
 	// ports are the ports, written as text, whose connections are read as
-	// calls. Every other port is relayed untouched (Peter, 2026-11-13).
+	// calls. Every other port is relayed untouched.
 	ports map[string]bool
+}
+
+// Reads says whether a connection to port is read as calls: TLS, or else
+// plain HTTP. Every other port is relayed untouched.
+func (b *ByPort) Reads(port string) bool { return b.ports[port] }
+
+// Capture is the capture part of a listener, the ingress of the macOS
+// capture extension.
+type Capture struct {
+	ByPort
 }
 
 // Socks5 is the socks5 part of a listener: apps greet it in SOCKS5 to reach
 // a host, and the connection then carries their bytes there (Peter,
 // 2026-12-09).
 type Socks5 struct {
-	// Certificate authority signs the certificates shown for each site.
-	Authority *TLS
+	ByPort
 	// Integration is the ID of the calls of an app that does not sign in
 	// with a user name; empty means not-passed.
 	Integration string
-	// Passthrough lists sites relayed untouched.
-	Passthrough Passthrough
-	// ports are the ports, written as text, whose connections are read as
-	// calls. Every other port is relayed untouched, as on capture.
-	ports map[string]bool
 }
-
-// HTTP says whether a connection to port is read as calls: TLS, or else
-// plain HTTP. Every other port is relayed untouched.
-func (s *Socks5) HTTP(port string) bool { return s.ports[port] }
-
-// HTTP says whether a captured connection to port is read as calls: TLS,
-// or else plain HTTP. Every other port is relayed untouched.
-func (c *Capture) HTTP(port string) bool { return c.ports[port] }
 
 // Passes says whether host is relayed untouched: it is listed in
 // passthrough, exactly or by a "*." suffix.

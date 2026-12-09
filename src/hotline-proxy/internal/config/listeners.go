@@ -352,7 +352,7 @@ func (l *loader) listener(label, name string, f *listenerFile, certs map[string]
 			li.Transparent = &Transparent{Integration: transparentF.Integration}
 		}
 		if hasCapture {
-			li.Capture = &Capture{ports: map[string]bool{}}
+			li.Capture = &Capture{ByPort{ports: map[string]bool{}}}
 		}
 		return li
 	}
@@ -406,32 +406,22 @@ func (l *loader) echRelay(label string, names []string) []string {
 	return relay
 }
 
-// capture reads a capture part: the ports read as calls, 80 and 443 when
-// left out, the certificate authority, and the sites relayed untouched.
+// capture reads a capture part.
 func (l *loader) capture(label string, f captureFile, listenerCert string, certs map[string]*TLS) *Capture {
-	l.signs(label, f.Mode)
-	return &Capture{
-		Authority:   l.use(label, f.Cert, listenerCert, true, certs),
-		Passthrough: l.passthrough(label, f.Passthrough),
-		ports:       l.readPorts(label, f.Ports),
-	}
+	return &Capture{l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs)}
 }
 
 // socks5 reads a socks5 part: as a capture part, with the integration of
 // apps that do not sign in.
 func (l *loader) socks5(label string, f socks5File, listenerCert string, certs map[string]*TLS) *Socks5 {
-	l.signs(label, f.Mode)
-	return &Socks5{
-		Authority:   l.use(label, f.Cert, listenerCert, true, certs),
-		Integration: f.Integration,
-		Passthrough: l.passthrough(label, f.Passthrough),
-		ports:       l.readPorts(label, f.Ports),
-	}
+	return &Socks5{ByPort: l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs), Integration: f.Integration}
 }
 
-// readPorts reads the ports a part reads as calls, written as text: 80
-// and 443 when left out.
-func (l *loader) readPorts(label string, written *[]int) map[string]bool {
+// byPort reads the settings of a part that handles connections by port:
+// the certificate authority, the sites relayed untouched, and the ports
+// read as calls, 80 and 443 when left out.
+func (l *loader) byPort(label, cert, mode string, passthrough []string, written *[]int, listenerCert string, certs map[string]*TLS) ByPort {
+	l.signs(label, mode)
 	ports := []int{80, 443}
 	if written != nil {
 		ports = *written
@@ -443,7 +433,11 @@ func (l *loader) readPorts(label string, written *[]int) map[string]bool {
 		}
 		read[strconv.Itoa(port)] = true
 	}
-	return read
+	return ByPort{
+		Authority:   l.use(label, cert, listenerCert, true, certs),
+		Passthrough: l.passthrough(label, passthrough),
+		ports:       read,
+	}
 }
 
 // sameAddresses refuses two listeners, or a listener and the admin port,

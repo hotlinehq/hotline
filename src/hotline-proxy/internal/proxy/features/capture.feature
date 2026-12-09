@@ -171,7 +171,7 @@ Feature: The capture ingress
       A wrong port list then shows in the records instead of being hidden.
       When the extension opens a captured tunnel to api.talon.one:80 for process 4242 at "/usr/bin/redis-cli" and the app sends "PING"
       Then the app gets "" back
-      And the capture record has hotline.ingress capture, error.type not_http and process.pid 4242
+      And the capture record has hotline.ingress capture, server.address api.talon.one, error.type not_http and process.pid 4242
       And nothing is sent to any vendor
 
     Scenario: A program that closes before sending anything makes no record

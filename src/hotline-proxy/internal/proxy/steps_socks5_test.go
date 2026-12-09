@@ -20,21 +20,21 @@ import (
 
 // SOCKS5 bytes the test app sends and reads (RFC 1928 and RFC 1929).
 const (
-	socks5Version     = 5
-	socks5NoSignIn    = 0
-	socks5GSSAPI      = 1
-	socks5UserName    = 2
-	socks5Connect     = 1
-	socks5Bind        = 2
-	socks5UDP         = 3
-	socks5IPv4        = 1
-	socks5HostName    = 3
-	socks5IPv6        = 4
-	socks5SignInVer   = 1
-	socks5Granted     = 0
-	socks5NoCommand   = 7
-	socks5NoMethods   = 0xFF
-	socks5ReplyLength = 10
+	socks5Version             = 5
+	socks5NoSignIn            = 0
+	socks5GSSAPI              = 1
+	socks5UserNameSignIn      = 2
+	socks5Connect             = 1
+	socks5Bind                = 2
+	socks5UDP                 = 3
+	socks5IPv4                = 1
+	socks5HostName            = 3
+	socks5IPv6                = 4
+	socks5SignInVer           = 1
+	socks5Granted             = 0
+	socks5CommandNotSupported = 7
+	socks5NoAcceptableMethod  = 0xFF
+	socks5ReplyLength         = 10
 )
 
 func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
@@ -123,7 +123,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		pause(300 * time.Millisecond)
 		return nil
 	})
-	sc.Step(`^the app asks the socks5 listener to (bind a port for|relay UDP datagrams) (\S+)$`, func(command, target string) error {
+	sc.Step(`^the app asks the socks5 listener to (bind a port for|relay UDP datagrams) (\S+?)(?: signed in as (\S+))?$`, func(command, target, user string) error {
 		host, port, err := net.SplitHostPort(target)
 		if err != nil {
 			return err
@@ -132,7 +132,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		if command == "relay UDP datagrams" {
 			cmd = socks5UDP
 		}
-		_, sut.reply, err = sut.ask(cmd, "", host, port)
+		_, sut.reply, err = sut.ask(cmd, user, host, port)
 		return err
 	})
 	sc.Step(`^the app offers the socks5 listener only GSSAPI to sign in$`, func() error {
@@ -151,9 +151,9 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		return nil
 	})
 	sc.Step(`^the socks5 listener answers "(command not supported|no acceptable methods)"$`, func(answer string) error {
-		want := byte(socks5NoCommand)
+		want := byte(socks5CommandNotSupported)
 		if answer == "no acceptable methods" {
-			want = socks5NoMethods
+			want = socks5NoAcceptableMethod
 		}
 		if sut.reply != want {
 			return failf("the listener answered %#x, want %#x", sut.reply, want)
@@ -161,7 +161,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		return nil
 	})
 	sc.Step(`^the app sends the socks5 listener (.+)$`, func(kind string) error {
-		odd, known := oddSocks5Greetings()[kind]
+		odd, known := unusableSocks5Greetings()[kind]
 		if !known {
 			return failf("no greeting is called %q", kind)
 		}
@@ -177,7 +177,7 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 			_ = w.CloseWrite()
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := io.ReadFull(conn, make([]byte, odd.answered)); err != nil {
+		if _, err := io.ReadFull(conn, make([]byte, odd.answeredBytes)); err != nil {
 			return fmt.Errorf("the proxy did not answer the greeting's start: %w", err)
 		}
 		_ = conn.SetReadDeadline(time.Time{})
@@ -198,29 +198,29 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 	})
 }
 
-// oddSocks5Greeting is bytes that do not make a usable SOCKS5 greeting, and
+// unusableSocks5Greeting is bytes that do not make a usable SOCKS5 greeting, and
 // how many bytes the proxy answers before it sees what is wrong.
-type oddSocks5Greeting struct {
-	bytes    []byte
-	answered int
+type unusableSocks5Greeting struct {
+	bytes         []byte
+	answeredBytes int
 }
 
-// oddSocks5Greetings are the greetings that are not SOCKS5, by name.
-func oddSocks5Greetings() map[string]oddSocks5Greeting {
+// unusableSocks5Greetings are the greetings that are not SOCKS5, by name.
+func unusableSocks5Greetings() map[string]unusableSocks5Greeting {
 	hello := []byte{socks5Version, 1, socks5NoSignIn}
-	signIn := []byte{socks5Version, 1, socks5UserName}
+	signIn := []byte{socks5Version, 1, socks5UserNameSignIn}
 	request := func(rest ...byte) []byte { return append(append([]byte{}, hello...), rest...) }
-	return map[string]oddSocks5Greeting{
+	return map[string]unusableSocks5Greeting{
 		"a SOCKS4 greeting":                        {bytes: []byte{4, 1, 0, 80, 127, 0, 0, 1, 0}},
 		"a greeting that offers no methods":        {bytes: []byte{socks5Version, 0}},
 		"a greeting cut short":                     {bytes: []byte{socks5Version, 2, socks5NoSignIn}},
-		"a sign-in of another version":             {bytes: append(append([]byte{}, signIn...), 2, 1, 'a', 1, 'x'), answered: 2},
-		"a sign-in with an empty user name":        {bytes: append(append([]byte{}, signIn...), socks5SignInVer, 0, 1, 'x'), answered: 2},
-		"a request of another version":             {bytes: request(4, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 1, 187), answered: 2},
-		"a request for an unknown kind of address": {bytes: request(socks5Version, socks5Connect, 0, 9, 1, 2, 3, 4, 1, 187), answered: 2},
-		"a request for a host name of 0 bytes":     {bytes: request(socks5Version, socks5Connect, 0, socks5HostName, 0, 1, 187), answered: 2},
-		"a request for port 0":                     {bytes: request(socks5Version, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 0, 0), answered: 2},
-		"a request cut inside its address":         {bytes: request(socks5Version, socks5Connect, 0, socks5IPv6, 1, 2, 3), answered: 2},
+		"a sign-in of another version":             {bytes: append(append([]byte{}, signIn...), 2, 1, 'a', 1, 'x'), answeredBytes: 2},
+		"a sign-in with an empty user name":        {bytes: append(append([]byte{}, signIn...), socks5SignInVer, 0, 1, 'x'), answeredBytes: 2},
+		"a request of another version":             {bytes: request(4, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for an unknown kind of address": {bytes: request(socks5Version, socks5Connect, 0, 9, 1, 2, 3, 4, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for a host name of 0 bytes":     {bytes: request(socks5Version, socks5Connect, 0, socks5HostName, 0, 1, 187), answeredBytes: 2 + socks5ReplyLength},
+		"a request for port 0":                     {bytes: request(socks5Version, socks5Connect, 0, socks5IPv4, 1, 2, 3, 4, 0, 0), answeredBytes: 2 + socks5ReplyLength},
+		"a request cut inside its address":         {bytes: request(socks5Version, socks5Connect, 0, socks5IPv6, 1, 2, 3), answeredBytes: 2},
 	}
 }
 
@@ -250,7 +250,7 @@ func (sut *socks5SUT) ask(cmd byte, user, host, port string) (net.Conn, byte, er
 	methods := []byte{socks5Version, 1, socks5NoSignIn}
 	if user != "" {
 		// Go's own SOCKS5 client offers both when it has a user name.
-		methods = []byte{socks5Version, 2, socks5NoSignIn, socks5UserName}
+		methods = []byte{socks5Version, 2, socks5NoSignIn, socks5UserNameSignIn}
 	}
 	if _, err := conn.Write(methods); err != nil {
 		return nil, 0, err
@@ -259,7 +259,7 @@ func (sut *socks5SUT) ask(cmd byte, user, host, port string) (net.Conn, byte, er
 	if _, err := io.ReadFull(conn, chosen); err != nil {
 		return nil, 0, err
 	}
-	if chosen[1] == socks5UserName {
+	if chosen[1] == socks5UserNameSignIn {
 		signIn := append([]byte{socks5SignInVer}, lengthAndBytes(user)...)
 		signIn = append(signIn, 1, 'x')
 		if _, err := conn.Write(signIn); err != nil {
@@ -269,7 +269,7 @@ func (sut *socks5SUT) ask(cmd byte, user, host, port string) (net.Conn, byte, er
 			return nil, 0, err
 		}
 	}
-	if _, err := conn.Write(socks5Request(cmd, host, port)); err != nil {
+	if _, err := conn.Write(socks5RequestBytes(cmd, host, port)); err != nil {
 		return nil, 0, err
 	}
 	reply := make([]byte, socks5ReplyLength)
@@ -279,9 +279,9 @@ func (sut *socks5SUT) ask(cmd byte, user, host, port string) (net.Conn, byte, er
 	return conn, reply[1], nil
 }
 
-// socks5Request is a SOCKS5 request for host:port: an IP address as one,
+// socks5RequestBytes is a SOCKS5 request for host:port: an IP address as one,
 // anything else as a host name.
-func socks5Request(cmd byte, host, port string) []byte {
+func socks5RequestBytes(cmd byte, host, port string) []byte {
 	b := []byte{socks5Version, cmd, 0}
 	switch ip := net.ParseIP(host); {
 	case ip.To4() != nil:

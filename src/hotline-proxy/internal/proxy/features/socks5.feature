@@ -68,6 +68,11 @@ Feature: The SOCKS5 ingress
       And the app sends its call
       Then the record says hotline.ingress socks5 and ID not-passed
 
+    Scenario: A greeting that fails after the sign-in is recorded under the user name
+      When the app asks the socks5 listener to bind a port for api.talon.one:443 signed in as talon-shop-a
+      Then the socks5 listener answers "command not supported"
+      And the socks5 record has hotline.integration.id talon-shop-a and error.type socks5_command_unsupported
+
     Scenario: Proxy-Authorization inside the call is ignored
       When the app asks the socks5 listener for api.talon.one:443 signed in as talon-shop-a and names api.talon.one in the handshake
       And the app sends its call with Proxy-Authorization for talon-shop-b

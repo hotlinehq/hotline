@@ -97,27 +97,27 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 	// A tunnel has no list of ECH outer names to relay: an empty list relays
 	// none, so a program offering ECH sees it rejected and retries without.
 	src := &source{
-		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: config.Passthrough(nil).Passes,
+		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: relaysNone, reads: c.Reads,
 		certificate: li.signer, port: t.Port, fallback: t.Host, process: p, cfg: cfg,
 	}
 	conn, done := open(w, r)
 	defer func() { <-done }()
 	// The extension hands over every connection of a captured program, on
 	// any port (Peter, 2026-11-13).
-	h.serveByPort(r.Context(), conn, bufio.NewReaderSize(conn, maxHello), src, start, c.HTTP(t.Port))
+	h.serveByPort(r.Context(), conn, bufio.NewReaderSize(conn, maxHello), src, start)
 }
 
 // serveByPort serves a connection that carries a program's bytes to the
 // host and port src names, which wait in reader. The config names the
-// ports read as calls (read); every other port is relayed untouched at
+// ports read as calls (src.reads); every other port is relayed untouched at
 // once, so a server that speaks first, such as SSH, just works (Peter,
 // 2026-11-13). On a read port the first byte tells TLS, served as on the
 // transparent ingress, from plain HTTP, served like any other call.
 // ctx carries the connection's names for the log.
-func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.Reader, src *source, start time.Time, read bool) {
+func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.Reader, src *source, start time.Time) {
 	inner := &bufferedConn{Conn: conn, r: reader}
 	host := src.fallback
-	if !read {
+	if !src.reads(src.port) {
 		h.relay(ctx, src, inner, start, host, "tcp")
 		return
 	}

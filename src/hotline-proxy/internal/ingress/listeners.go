@@ -31,9 +31,10 @@ type Listening struct {
 	// signs names the part signer signs for: connect, transparent,
 	// capture or socks5.
 	signs string
-	// server serves a forward or capture listener; a transparent one is
-	// served by serveTransparent, and a socks5 one by serveSocks5.
+	// server serves a forward or capture listener. A listener with no
+	// HTTP server, transparent or socks5, is served by serve.
 	server *http.Server
+	serve  func(h *Handler, port net.Listener, where OriginalDestination)
 	served chan struct{}
 }
 
@@ -58,7 +59,10 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
 	}
 	switch {
-	case c.Transparent != nil, c.Socks5 != nil:
+	case c.Transparent != nil:
+		li.serve = func(h *Handler, port net.Listener, where OriginalDestination) { h.serveTransparent(port, where, li) }
+	case c.Socks5 != nil:
+		li.serve = func(h *Handler, port net.Listener, _ OriginalDestination) { h.serveSocks5(port, li) }
 	case c.Capture != nil:
 		li.server = newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.serveCapture(w, r, li) }))
 	default:
@@ -102,14 +106,11 @@ func (li *Listening) Serve(h *Handler, where OriginalDestination) {
 	// the catcher.
 	go func() {
 		defer close(li.served)
-		switch {
-		case li.server != nil:
-			_ = li.server.Serve(port)
-		case li.cfg.Load().Socks5 != nil:
-			h.serveSocks5(port, li)
-		default:
-			h.serveTransparent(port, where, li)
+		if li.server == nil {
+			li.serve(h, port, where)
+			return
 		}
+		_ = li.server.Serve(port)
 	}()
 }
 
