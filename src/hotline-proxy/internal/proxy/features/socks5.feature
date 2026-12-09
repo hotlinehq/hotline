@@ -49,6 +49,12 @@ Feature: The SOCKS5 ingress
       When a Go app calls api.talon.one through the socks5 listener signed in as talon-shop-a
       Then the record says hotline.ingress socks5 and ID talon-shop-a
 
+    Scenario: An ECH handshake is answered as the outer name, so the app retries without
+      A SOCKS5 listener has no list of ECH outer names to relay.
+      When the app asks the socks5 listener for api.talon.one:443 with ECH and the outer name ech.example.net
+      Then the app's TLS setup fails because the proxy answered as the outer name ech.example.net and offered no ECH keys
+      And the socks5 record has hotline.ingress socks5, server.address ech.example.net and error.type ech_rejected
+
   Rule: The user name of the sign-in names the integration
 
     Scenario: A known user name is the integration

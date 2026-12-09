@@ -85,6 +85,19 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 			sut.app.handshakeIn(conn, site, sut.vendors)
 			return nil
 		})
+	sc.Step(`^the app asks the socks5 listener for (\S+) with ECH and the outer name (\S+)$`, func(target, outer string) error {
+		host, port, err := net.SplitHostPort(target)
+		if err != nil {
+			return err
+		}
+		sut.vendors.vendor(outer)
+		conn, err := sut.open("", host, port)
+		if err != nil {
+			return err
+		}
+		sut.app.handshakeWithECH(conn, host, outer, sut.vendors)
+		return nil
+	})
 	sc.Step(`^the app asks the socks5 listener for (\S+) and sends a plain HTTP call inside it$`, func(target string) error {
 		host, port, err := net.SplitHostPort(target)
 		if err != nil {
@@ -369,6 +382,13 @@ func (sut *socks5SUT) goCall(host, user string) error {
 // send as a name. The result is kept like a tunnel's: tunnel, tunnelCerts
 // and tunnelErr.
 func (sut *appSUT) handshakeIn(conn net.Conn, site string, vendors *vendorsSUT) {
+	sut.handshakeWithECH(conn, site, "", vendors)
+}
+
+// handshakeWithECH sets up TLS inside an open connection as handshakeIn
+// does, and with outer set uses ECH with that outer name, as an app does
+// that found an ECH config for site.
+func (sut *appSUT) handshakeWithECH(conn net.Conn, site, outer string, vendors *vendorsSUT) {
 	sut.transparentHost = site
 	if net.ParseIP(site) == nil {
 		vendors.vendor(site)
@@ -377,6 +397,10 @@ func (sut *appSUT) handshakeIn(conn net.Conn, site string, vendors *vendorsSUT) 
 	// A relayed connection shows the vendor's own certificate.
 	roots.AddCert(vendors.authority.cert)
 	config := &tls.Config{RootCAs: roots, ServerName: site, NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
+	if outer != "" {
+		config.MinVersion = tls.VersionTLS13
+		config.EncryptedClientHelloConfigList = echConfigList(outer)
+	}
 	if net.ParseIP(site) != nil {
 		config.VerifyConnection = func(cs tls.ConnectionState) error {
 			_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots})
