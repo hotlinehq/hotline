@@ -39,6 +39,14 @@ var _ = Describe("Kept certificate chains", func() {
 		Expect(other).To(Equal(sut.ChainBuiltFresh("api.vendor.example", "Cross-signed Authority")))
 	})
 
+	It("builds a new chain when the same certificate comes with no authority above it", func() {
+		sut.forEmptyStore()
+		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
+		alone := sut.ChainShownAlone("api.vendor.example")
+		Expect(alone).NotTo(BeIdenticalTo(first))
+		Expect(alone).To(Equal(sut.ChainBuiltFreshAlone("api.vendor.example")))
+	})
+
 	It("keeps a chain for each vendor certificate", func() {
 		sut.forEmptyStore()
 		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
@@ -92,6 +100,17 @@ func (s *keptChainsSUT) forOtherChainsShown(n int) {
 // its certificate for host with authority's certificate above it.
 func (s *keptChainsSUT) ChainShown(host, authority string) *evidence.CertificateChain {
 	return s.kept.Of(s.certificates(host, authority))
+}
+
+// ChainShownAlone is the chain the store hands back for a vendor that
+// shows its certificate for host with nothing above it.
+func (s *keptChainsSUT) ChainShownAlone(host string) *evidence.CertificateChain {
+	return s.kept.Of(s.certificates(host, "Vendor Authority")[:1])
+}
+
+// ChainBuiltFreshAlone is the same chain, built without the store.
+func (s *keptChainsSUT) ChainBuiltFreshAlone(host string) *evidence.CertificateChain {
+	return evidence.ChainOf(s.certificates(host, "Vendor Authority")[:1])
 }
 
 // ChainsShownAtOnce is what the store hands back to n calls on the same
