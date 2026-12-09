@@ -71,7 +71,7 @@ var _ = Describe("a queue with a disk queue behind it", func() {
 	It("warns when the disk queue cannot be written, counts what it lost, and goes on", func() {
 		sut.forQueueHolding(1)
 		Expect(sut.Add("a")).To(BeTrue())
-		sut.AddWhileFilesAreLimitedToAFewBytes("b")
+		sut.AddARecordLargerThanFilesMayGrow()
 		Expect(sut.Logs()).To(ContainSubstring("the disk queue could not be written"))
 		Expect(sut.Add("c")).To(BeTrue())
 		Expect(sut.SentOnceAllAre(2)).To(Equal([]string{"a", "c"}))
@@ -214,15 +214,18 @@ func (s *diskQueueSUT) Close() {
 // queued.
 func (s *diskQueueSUT) Add(records ...string) bool { return s.queue.Add(texts(records)...) }
 
-// AddWhileFilesAreLimitedToAFewBytes queues a record while this process
-// may write no file past 20 bytes, so the disk queue cannot write it,
-// and waits until the queue has warned of that. Go ignores the signal
-// that comes with going past the limit.
-func (s *diskQueueSUT) AddWhileFilesAreLimitedToAFewBytes(record string) {
+// AddARecordLargerThanFilesMayGrow queues a 2 megabyte record while this
+// process may write no file past a megabyte, so the disk queue cannot
+// write it, and waits until the queue has warned of that. Go ignores the
+// signal that comes with going past the limit. The limit is a megabyte,
+// not a few bytes, because it holds for every file of the process: go
+// test's own log of the files a test opens must still fit under it.
+func (s *diskQueueSUT) AddARecordLargerThanFilesMayGrow() {
+	record := strings.Repeat("b", 2<<20)
 	var limit syscall.Rlimit
 	Expect(syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit)).WithOffset(1).To(Succeed())
 	small := limit
-	small.Cur = 20
+	small.Cur = 1 << 20
 	Expect(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &small)).WithOffset(1).To(Succeed())
 	defer func() { Expect(syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit)).WithOffset(1).To(Succeed()) }()
 	Expect(s.Add(record)).WithOffset(1).To(BeTrue())
