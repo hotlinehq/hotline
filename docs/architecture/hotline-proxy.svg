@@ -74,30 +74,34 @@
   <text x="304" y="264" font-size="15" fill="#64748B">how a call reaches the proxy</text>
 
   <g filter="url(#shadow)">
-    <rect x="300" y="288" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
-    <rect x="300" y="376" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
-    <rect x="300" y="464" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
-    <rect x="300" y="552" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
-    <rect x="300" y="640" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
-    <rect x="300" y="728" width="230" height="76" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="280" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="360" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="440" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="520" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="600" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="680" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
+    <rect x="300" y="760" width="230" height="70" rx="14" fill="#FFF4EC" stroke="#F97316" stroke-width="2"/>
   </g>
   <g font-size="17" font-weight="700" fill="#9A3412">
-    <text x="320" y="318">HTTP proxy</text>
-    <text x="320" y="406">URL in path</text>
-    <text x="320" y="494">Host header</text>
-    <text x="320" y="582">CONNECT tunnel</text>
-    <text x="320" y="670">Transparent</text>
-    <text x="320" y="758">Capture</text>
+    <text x="320" y="309">HTTP proxy</text>
+    <text x="320" y="389">URL in path</text>
+    <text x="320" y="469">Host header</text>
+    <text x="320" y="549">CONNECT tunnel</text>
+    <text x="320" y="629">Transparent</text>
+    <text x="320" y="709">Capture</text>
+    <text x="320" y="789">SOCKS5</text>
   </g>
   <g font-size="13" fill="#7C2D12" font-family="'SF Mono', Menlo, Consolas, monospace">
-    <text x="320" y="344">HTTPS_PROXY=http://…</text>
-    <text x="320" y="432">/https://api.stripe.com/…</text>
-    <text x="320" y="520">Host: api.stripe.com</text>
-    <text x="320" y="608">signs a cert per host</text>
-    <text x="320" y="696">network-redirected http</text>
-    <text x="320" y="784">macOS apps, socket file</text>
+    <text x="320" y="333">HTTPS_PROXY=http://…</text>
+    <text x="320" y="413">/https://api.stripe.com/…</text>
+    <text x="320" y="493">Host: api.stripe.com</text>
+    <text x="320" y="573">signs a cert per host</text>
+    <text x="320" y="653">network-redirected http</text>
+    <text x="320" y="733">macOS apps, socket file</text>
+    <text x="320" y="813">HTTPS_PROXY=socks5h://…</text>
   </g>
-  <text x="415" y="862" font-size="13" fill="#64748B" text-anchor="middle">Proxy-Authorization names the integration</text>
+  <text x="415" y="852" font-size="13" fill="#64748B" text-anchor="middle">Proxy-Authorization or the SOCKS5 user</text>
+  <text x="415" y="870" font-size="13" fill="#64748B" text-anchor="middle">names the integration</text>
 
   <!-- Proxy container -->
   <rect x="590" y="200" width="760" height="756" rx="20" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2"/>

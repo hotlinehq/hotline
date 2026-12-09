@@ -12,7 +12,7 @@ The Hotline proxy sits between your apps and those vendors. For every call it:
 - signs the records in batches, with keys it makes itself or under your own certificate authority, so they can't be quietly changed later;
 - sends it all over OTLP (the OpenTelemetry protocol) to the tools you already use, such as Grafana. When the collector is busy or down, the records wait in a queue, on disk if you name a folder, and go out in order once it is back.
 
-Apps reach the proxy through the ingress that suits them: as an HTTP proxy, with `CONNECT`, with the vendor address in the path, by Host header, or by a transparent redirect. Signed AWS calls stay valid.
+Apps reach the proxy through the ingress that suits them: as an HTTP proxy, with `CONNECT`, as a SOCKS5 proxy, with the vendor address in the path, by Host header, or by a transparent redirect. Signed AWS calls stay valid.
 
 The same parts as a C4 model, with a view of the system, its containers and the proxy's parts: [docs/architecture/](docs/architecture/README.md).
 
@@ -100,6 +100,9 @@ listeners:                              # the ports and socket files apps reach 
   # mac-calls:                          # the Mac capture app's socket file
   #   address: "unix://~/Library/Application Support/Hotline/capture.sock"
   #   capture: { cert: shop, ports: [80, 443], passthrough: [pinned.example.com] }
+  # socks:                              # apps with HTTPS_PROXY=socks5h://<integration>:x@host:1080
+  #   address: tcp://127.0.0.1:1080
+  #   socks5: { cert: shop, ports: [80, 443] }   # other ports are relayed untouched
 
 apis:                                   # each vendor api once; its spec is read once and shared
   talon-one:
