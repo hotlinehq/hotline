@@ -41,10 +41,14 @@ func captureSteps(sc *godog.ScenarioContext, sut *captureSUT) {
 			sut.vendors.vendor(host)
 			return sut.captureTunnel(host, port, captureHeaders(pid, path), "", []byte("GET / HTTP/1.1\r\nHost: "+host+"\r\n\r\n"))
 		})
-	sc.Step(`^the extension opens a captured tunnel to (\S+):(\d+) for process (\d+) at "([^"]*)" and the app sends a plain HTTP call inside it$`,
-		func(host, port, pid, path string) error {
+	sc.Step(`^the extension opens a captured tunnel to (the address of )?(\S+):(\d+) for process (\d+) at "([^"]*)" and the app sends a plain HTTP call inside it$`,
+		func(address, host, port, pid, path string) error {
+			dest := host
+			if address != "" {
+				dest = sut.vendors.vendor(host).ip.String()
+			}
 			sut.vendors.vendor(host)
-			conn, err := sut.openCaptured(host, port, captureHeaders(pid, path))
+			conn, err := sut.openCaptured(dest, port, captureHeaders(pid, path))
 			if err != nil {
 				return err
 			}

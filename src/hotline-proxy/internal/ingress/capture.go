@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -142,7 +143,13 @@ func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}})
+		t := &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
+		if _, err := netip.ParseAddr(host); err == nil {
+			// The app named only an address, so its Host header names the
+			// site; a site on passthrough is still never read.
+			t.MayName = func(site string) bool { return !src.passes(site) }
+		}
+		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: t})
 	}
 }
 

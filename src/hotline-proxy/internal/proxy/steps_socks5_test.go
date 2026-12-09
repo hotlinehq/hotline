@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -98,18 +99,23 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 		sut.app.handshakeWithECH(conn, host, outer, sut.vendors)
 		return nil
 	})
-	sc.Step(`^the app asks the socks5 listener for (\S+) and sends a plain HTTP call inside it$`, func(target string) error {
+	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (\S+) )?inside it$`, func(address, target, site string) error {
 		host, port, err := net.SplitHostPort(target)
 		if err != nil {
 			return err
 		}
-		sut.vendors.vendor(host)
-		conn, err := sut.open("", host, port)
+		dest := host
+		if address != "" {
+			dest = sut.vendors.vendor(host).ip.String()
+		}
+		site = cmp.Or(site, host)
+		sut.vendors.vendor(site)
+		conn, err := sut.open("", dest, port)
 		if err != nil {
 			return err
 		}
 		sut.app.tunnel = conn
-		return sut.app.callInTunnel("Host: " + host)
+		return sut.app.callInTunnel("Host: " + site)
 	})
 	sc.Step(`^the app asks the socks5 listener for (\S+) and (?:waits for "([^"]*)", then )?sends "([^"]*)"$`, func(target, greeting, message string) error {
 		host, port, err := net.SplitHostPort(target)

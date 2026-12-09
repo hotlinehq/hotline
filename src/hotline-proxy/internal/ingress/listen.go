@@ -37,6 +37,12 @@ type Tunnel struct {
 	Ingress string
 	// Process is the program that made the calls, when the ingress knows.
 	Process Process
+	// MayName is set when the app named only an address for plain HTTP:
+	// each call then names its site in its Host header, which the proxy
+	// dials by name, and MayName says whether that site may be read (it is
+	// not on passthrough). When nil, a call's Host must name the tunnel's
+	// own Host (Peter, 2026-12-09).
+	MayName func(site string) bool
 }
 
 // Process is the program behind a call, as an ingress that can tell reports

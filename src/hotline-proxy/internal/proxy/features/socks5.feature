@@ -43,6 +43,24 @@ Feature: The SOCKS5 ingress
       Then the test vendor got the call over https on port 443
       And the record says hotline.ingress socks5 and ID not-passed
 
+    Scenario: A plain HTTP call to an address names its site in the Host header
+      An app with a socks5:// URL looks the name up itself and sends only
+      the address. The Host header still names the site, so the proxy
+      reads the call and dials that name (Peter, 2026-12-09).
+      When the app asks the socks5 listener for the address of api.talon.one:80 and sends a plain HTTP call inside it
+      Then the test vendor got the call over https on port 443
+      And the record says hotline.ingress socks5 and ID not-passed
+
+    Scenario: A plain HTTP call to an address that names a site in passthrough is refused
+      The proxy has already started reading the call, and never reads a
+      site in passthrough, so it answers 421 as for a call on the wrong
+      connection.
+      Given the socks5 listener lists pinned.example.com in passthrough
+      When the app asks the socks5 listener for the address of api.talon.one:80 and sends a plain HTTP call for pinned.example.com inside it
+      Then the proxy answers 421 with a Proxy-Status header
+      And nothing is sent to any vendor
+      And the record is minimal with hotline.ingress socks5, http.response.status_code 421 and error.type http_request_error
+
     Scenario: A Go app reaches a vendor with a socks5h proxy URL
       Go's net/http takes a SOCKS5 proxy URL in HTTPS_PROXY, so an app needs
       no change to use the listener; this is how the shop example runs.
