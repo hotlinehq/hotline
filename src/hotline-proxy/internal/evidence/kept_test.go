@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"math/big"
 	"strconv"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -43,6 +44,11 @@ var _ = Describe("Kept certificate chains", func() {
 		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
 		sut.ChainShown("files.vendor.example", "Vendor Authority")
 		Expect(sut.ChainShown("api.vendor.example", "Vendor Authority")).To(BeIdenticalTo(first))
+	})
+
+	It("hands every call the same chain when many calls ask at once", func() {
+		sut.forEmptyStore()
+		Expect(sut.ChainsShownAtOnce(8, "api.vendor.example", "Vendor Authority")).To(HaveEach(Equal(sut.ChainBuiltFresh("api.vendor.example", "Vendor Authority"))))
 	})
 
 	It("starts again empty when full, so certificates no longer shown do not hold the room", func() {
@@ -86,6 +92,22 @@ func (s *keptChainsSUT) forOtherChainsShown(n int) {
 // its certificate for host with authority's certificate above it.
 func (s *keptChainsSUT) ChainShown(host, authority string) *evidence.CertificateChain {
 	return s.kept.Of(s.certificates(host, authority))
+}
+
+// ChainsShownAtOnce is what the store hands back to n calls on the same
+// certificate, all asking at once.
+func (s *keptChainsSUT) ChainsShownAtOnce(n int, host, authority string) []*evidence.CertificateChain {
+	shown := make([][]*x509.Certificate, n)
+	for i := range shown {
+		shown[i] = s.certificates(host, authority)
+	}
+	chains := make([]*evidence.CertificateChain, n)
+	var calls sync.WaitGroup
+	for i := range n {
+		calls.Go(func() { chains[i] = s.kept.Of(shown[i]) })
+	}
+	calls.Wait()
+	return chains
 }
 
 // ChainBuiltFresh is the same chain, built without the store.

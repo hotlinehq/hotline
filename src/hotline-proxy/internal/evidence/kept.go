@@ -6,7 +6,9 @@ import (
 	"sync"
 )
 
-// mostChains is how many chains are kept at most, a few hundred KB. A
+// mostChains is how many chains are kept at most: usually a few hundred
+// KB, and at most about 64 MB, as a vendor may show up to 256 KB of
+// certificates. A
 // full store starts again empty, so chains no vendor shows any more do
 // not hold the room for ever; the ones in use are built again at their
 // next call.
