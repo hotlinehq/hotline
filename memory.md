@@ -80,6 +80,7 @@ Open only the file for the topic at hand.
 - Listeners (named ports under `listeners`, `certs` with `mode`, the `admin` section; replaces `listen` and `issuers`): [docs/decisions/listeners.md](docs/decisions/listeners.md)
 - File exporter (every call as a line of JSON in a local folder; `content: full` for bodies and every header): [docs/decisions/file-export.md](docs/decisions/file-export.md)
 - Console exporter (two coloured lines per call on standard output, like mitmdump): [docs/decisions/console-export.md](docs/decisions/console-export.md)
+- SOCKS5 ingress (a `socks5` listener part; after the greeting, bytes handled by port as on capture; integration from a known user name, else the part's setting, else not-passed): [docs/decisions/socks5.md](docs/decisions/socks5.md)
 - Capture ingress (macOS, chosen apps, as a CONNECT with capture headers on the socket file listen.capture; `--capture` flag still to come): [docs/decisions/capture.md](docs/decisions/capture.md)
 - AWS and SQS: [docs/decisions/aws-sqs.md](docs/decisions/aws-sqs.md)
 - SQS example: [docs/decisions/sqs-example.md](docs/decisions/sqs-example.md)

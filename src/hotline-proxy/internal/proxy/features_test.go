@@ -108,6 +108,7 @@ type scenario struct {
 	telemetry         *telemetrySUT
 	capture           *captureSUT
 	transparent       *transparentSUT
+	socks5            *socks5SUT
 	ledger            *ledgerSUT
 	listeners         *listenersSUT
 	forward           *forwardSUT
@@ -142,6 +143,7 @@ func newScenario(ports *reservedPorts, example *exampleApp, settings *settingVal
 	s.telemetry = newTelemetrySUT(s.proxy, s.vendors, s.certs, s.app, s.otlp, s.tlsIngress, s.connect)
 	s.capture = newCaptureSUT(s.proxy, s.vendors, s.app, s.otlp, s.connect)
 	s.transparent = newTransparentSUT(s.proxy, s.vendors, s.certs, s.app, s.otlp, s.connect)
+	s.socks5 = newSocks5SUT(s.proxy, s.vendors, s.app)
 	s.ledger = newLedgerSUT(s.proxy, s.vendors, s.certs, s.app, s.apis, s.otlp, s.fileExport, s.telemetry)
 	s.listeners = newListenersSUT(s.proxy, s.vendors, s.certs, s.app, s.tlsIngress, s.connect, s.telemetry, s.capture)
 	s.forward = newForwardSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp, s.tlsIngress)
@@ -162,7 +164,7 @@ func newScenario(ports *reservedPorts, example *exampleApp, settings *settingVal
 func (s *scenario) areas() []area {
 	return []area{
 		s.otlp, s.fileExport, s.console, s.tlsIngress, s.aws, s.connect, s.telemetry, s.capture, s.transparent,
-		s.ledger, s.listeners, s.forward, s.requestChecks, s.recordContent, s.checkQueue,
+		s.socks5, s.ledger, s.listeners, s.forward, s.requestChecks, s.recordContent, s.checkQueue,
 		s.streamedResponses, s.webSocket, s.probe, s.configFile, s.reload, s.midCall,
 	}
 }

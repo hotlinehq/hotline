@@ -124,28 +124,41 @@ func serverName(b []byte) string {
 // serveTransparent takes the connections a firewall sent to a transparent
 // listener, until it is closed.
 func (h *Handler) serveTransparent(l net.Listener, where OriginalDestination, li *Listening) {
+	h.serveEach(l, func(conn net.Conn) { h.intercepted(conn, where, li) })
+}
+
+// serveEach hands each connection l takes to serve, which runs the work on
+// it through the catcher, until l is closed.
+func (h *Handler) serveEach(l net.Listener, serve func(net.Conn)) {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
 			return
 		}
 		h.Calls.Add(1)
-		// uncaught: intercepted runs the work on the connection through the catcher.
+		// uncaught: serve runs the work on the connection through the catcher.
 		go func() {
 			defer h.Calls.Done()
-			h.intercepted(conn, where, li)
+			serve(conn)
 		}()
 	}
 }
+
+// relaysNone relays no ECH outer name: an ingress with no list of them
+// rejects ECH, so a program offering it retries without.
+func relaysNone(string) bool { return false }
 
 // source is where a connection to the transparent listener came from and how to treat it:
 // the ingress it names in records, the integration, the sites to relay
 // untouched and the certificate authority to show certificates from.
 type source struct {
-	ingress     string
-	id          string
-	passes      func(host string) bool
-	relays      func(outer string) bool
+	ingress string
+	id      string
+	passes  func(host string) bool
+	relays  func(outer string) bool
+	// reads says whether a connection to a port is read as calls, on an
+	// ingress that handles connections by port; nil elsewhere.
+	reads       func(port string) bool
 	certificate *interceptor
 	// port is the port the program called; fallback is the host to use
 	// when the handshake names no site: the address the program called.

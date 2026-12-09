@@ -181,7 +181,7 @@ Feature: Listeners
         | apps: { address: "tcp://{apps}", connect: { cert: shop, mode: copy } }              | listener apps: connect: mode must be sign                                       |
         | apps: { address: "tcp://{apps}", connect: yes }                                     | listener apps: connect: write its settings as key: value                        |
         | apps: { address: "tcp://{apps}", connect: { passthrough: x } }                      | listener apps: connect: yaml                                                    |
-        | apps: { address: "tcp://{apps}", tls: { cert: team }, transparent: { cert: shop } } | transparent and capture each need a listener of their own                       |
+        | apps: { address: "tcp://{apps}", tls: { cert: team }, transparent: { cert: shop } } | transparent, capture and socks5 each need a listener of their own              |
         | apps: { address: "unix:///tmp/x.sock", transparent: { cert: shop } }                | listener apps: transparent needs a tcp:// address                               |
         | apps: { address: "tcp://{apps}", capture: { cert: shop } }                          | listener apps: capture needs a unix:// socket file                              |
         | apps: { address: "tcp://{apps}", protocol: tcp, transparent: { cert: shop } }       | listener apps: with protocol tcp nothing is read                                |

@@ -50,7 +50,7 @@ model {
       description 'Forwards each vendor call unchanged and records how it went'
 
       ingress = component 'Ingress finder' {
-        description 'Six ingresses: forward_proxy, url_in_path, host_header, connect, transparent, capture. Finds the integration and the vendor api'
+        description 'Seven ingresses: forward_proxy, url_in_path, host_header, connect, transparent, capture, socks5. Finds the integration and the vendor api'
       }
       forwarder = component 'Forwarder' {
         technology 'internal/ingress forward.go'
@@ -112,7 +112,7 @@ model {
     folder = store 'Records folder' 'File exporter output: every call as a line of JSON'
   }
 
-  apps -> hotline.proxy.ingress 'vendor calls and WebSockets: HTTP proxy, CONNECT, URL in path, Host header'
+  apps -> hotline.proxy.ingress 'vendor calls and WebSockets: HTTP proxy, CONNECT, SOCKS5, URL in path, Host header'
   apps -> redirect 'plain http to the vendor name'
   redirect -> hotline.proxy.ingress 'redirected connections'
   macApps -> captureHelper 'chosen apps\' connections'

@@ -37,6 +37,12 @@ type Tunnel struct {
 	Ingress string
 	// Process is the program that made the calls, when the ingress knows.
 	Process Process
+	// ReadsNamedSite is set when the app named only an address for plain
+	// HTTP: each call then names its site in its Host header, which the
+	// proxy dials by name, and ReadsNamedSite says whether it reads that
+	// site (one is named, and it is not on passthrough). When nil, a
+	// call's Host must name the tunnel's own Host (Peter, 2026-12-09).
+	ReadsNamedSite func(site string) bool
 }
 
 // Process is the program behind a call, as an ingress that can tell reports

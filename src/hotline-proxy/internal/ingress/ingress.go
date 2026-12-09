@@ -127,7 +127,13 @@ func refuse(w http.ResponseWriter, status int) {
 // and so does an ID cfg does not name: the app chooses it, so made-up IDs
 // would each be a new series in the proxy's numbers (Peter, 2026-11-17).
 func integrationID(h http.Header, cfg *config.Config) string {
-	if id := sentID(h); cfg.Integration(id).Known {
+	return knownID(sentID(h), cfg)
+}
+
+// knownID is the integration ID an app sent, when cfg knows it, and empty
+// otherwise: a name the config does not know is no integration.
+func knownID(id string, cfg *config.Config) string {
+	if cfg.Integration(id).Known {
 		return id
 	}
 	return ""

@@ -180,8 +180,9 @@ func (h *Handler) tunnelFailed(r *http.Request, start time.Time, cfg *config.Con
 
 // findInTunnel works out the vendor address of a call inside the tunnel. The call
 // goes to the host and port the CONNECT named, so its Host must name the
-// same; a call for another host gets 421, as HTTP says for a call sent on
-// the wrong connection.
+// same, unless the tunnel lets the call name its own site (ReadsNamedSite); a
+// call for another host gets 421, as HTTP says for a call sent on the
+// wrong connection.
 func findInTunnel(t *Tunnel, r *http.Request, a *Conn) (*url.URL, int) {
 	scheme, defaultPort := "http", "80"
 	if a.Secure {
@@ -192,7 +193,8 @@ func findInTunnel(t *Tunnel, r *http.Request, a *Conn) (*url.URL, int) {
 	if port == "" {
 		port = defaultPort
 	}
-	if !strings.EqualFold(target.Hostname(), t.Host) || port != t.Port {
+	named := strings.EqualFold(target.Hostname(), t.Host) || t.ReadsNamedSite != nil && t.ReadsNamedSite(target.Hostname())
+	if !named || port != t.Port {
 		return target, http.StatusMisdirectedRequest
 	}
 	return target, 0

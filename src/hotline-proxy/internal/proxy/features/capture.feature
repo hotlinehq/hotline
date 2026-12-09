@@ -131,6 +131,11 @@ Feature: The capture ingress
       And the record says hotline.ingress capture and ID not-passed
       And the record says the program is process 4242 at "/usr/bin/curl"
 
+    Scenario: A plain HTTP call to an address names its site in the Host header
+      When the extension opens a captured tunnel to the address of api.talon.one:80 for process 4242 at "/usr/bin/curl" and the app sends a plain HTTP call inside it
+      Then the test vendor got the call over https on port 443
+      And the record says hotline.ingress capture and ID not-passed
+
     Scenario: A port listed in http is read as calls
       Given the capture listener has http ports 80, 443 and 8080
       When the extension opens a captured tunnel to api.talon.one:8080 for process 4242 at "/usr/bin/curl" and the app sends a plain HTTP call inside it
@@ -171,7 +176,7 @@ Feature: The capture ingress
       A wrong port list then shows in the records instead of being hidden.
       When the extension opens a captured tunnel to api.talon.one:80 for process 4242 at "/usr/bin/redis-cli" and the app sends "PING"
       Then the app gets "" back
-      And the capture record has hotline.ingress capture, error.type not_http and process.pid 4242
+      And the capture record has hotline.ingress capture, server.address api.talon.one, error.type not_http and process.pid 4242
       And nothing is sent to any vendor
 
     Scenario: A program that closes before sending anything makes no record

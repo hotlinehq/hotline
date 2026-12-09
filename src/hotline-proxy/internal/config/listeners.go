@@ -41,6 +41,9 @@ type Listener struct {
 	// Capture, when set, makes the listener's socket file the ingress of
 	// the macOS capture extension.
 	Capture *Capture
+	// Socks5, when set, makes the listener take apps that greet it in
+	// SOCKS5 to reach a host.
+	Socks5 *Socks5
 }
 
 // URL is the listener's address as the config writes it.
@@ -49,8 +52,8 @@ func (l *Listener) URL() string { return l.Network + "://" + l.Address }
 // Shape is what a reload cannot change without a restart: the address,
 // the protocol and which parts the listener has.
 func (l *Listener) Shape() string {
-	return fmt.Sprintf("%s tcp=%t tls=%t sign=%t connect=%t transparent=%t capture=%t",
-		l.URL(), l.TCP, l.TLS != nil, l.TLS != nil && l.TLS.Sign, l.Connect != nil, l.Transparent != nil, l.Capture != nil)
+	return fmt.Sprintf("%s tcp=%t tls=%t sign=%t connect=%t transparent=%t capture=%t socks5=%t",
+		l.URL(), l.TCP, l.TLS != nil, l.TLS != nil && l.TLS.Sign, l.Connect != nil, l.Transparent != nil, l.Capture != nil, l.Socks5 != nil)
 }
 
 // ListenerTLS is the certificate a listener, or the admin port, shows apps:
@@ -105,6 +108,7 @@ type listenerFile struct {
 	Connect     yaml.Node `yaml:"connect"`
 	Transparent yaml.Node `yaml:"transparent"`
 	Capture     yaml.Node `yaml:"capture"`
+	Socks5      yaml.Node `yaml:"socks5"`
 }
 
 // tlsFile is the tls part of a listener or of the admin port.
@@ -135,6 +139,16 @@ type transparentFile struct {
 type captureFile struct {
 	Cert        string   `yaml:"cert"`
 	Mode        string   `yaml:"mode"`
+	Passthrough []string `yaml:"passthrough"`
+	// Ports are the ports read as calls; 80 and 443 when left out.
+	Ports *[]int `yaml:"ports"`
+}
+
+// socks5File is the socks5 part of a listener.
+type socks5File struct {
+	Cert        string   `yaml:"cert"`
+	Mode        string   `yaml:"mode"`
+	Integration string   `yaml:"integration"`
 	Passthrough []string `yaml:"passthrough"`
 	// Ports are the ports read as calls; 80 and 443 when left out.
 	Ports *[]int `yaml:"ports"`
@@ -317,9 +331,11 @@ func (l *loader) listener(label, name string, f *listenerFile, certs map[string]
 	hasConnect := l.part(label+": connect", f.Connect, &connectF)
 	hasTransparent := l.part(label+": transparent", f.Transparent, &transparentF)
 	hasCapture := l.part(label+": capture", f.Capture, &captureF)
+	var socks5F socks5File
+	hasSocks5 := l.part(label+": socks5", f.Socks5, &socks5F)
 	switch {
-	case (hasTransparent || hasCapture) && btoi(hasTLS)+btoi(hasConnect)+btoi(hasTransparent)+btoi(hasCapture) > 1:
-		l.problem("%s: transparent and capture each need a listener of their own, without tls, connect or the other", label)
+	case (hasTransparent || hasCapture || hasSocks5) && btoi(hasTLS)+btoi(hasConnect)+btoi(hasTransparent)+btoi(hasCapture)+btoi(hasSocks5) > 1:
+		l.problem("%s: transparent, capture and socks5 each need a listener of their own, without tls, connect or another of them", label)
 	case li.TCP && !hasTransparent && !hasCapture:
 		l.problem("%s: protocol tcp is only for transparent and capture listeners", label)
 	case hasTransparent && li.Network == "unix":
@@ -336,12 +352,12 @@ func (l *loader) listener(label, name string, f *listenerFile, certs map[string]
 			li.Transparent = &Transparent{Integration: transparentF.Integration}
 		}
 		if hasCapture {
-			li.Capture = &Capture{ports: map[string]bool{}}
+			li.Capture = &Capture{ByPort{ports: map[string]bool{}}}
 		}
 		return li
 	}
-	if f.Cert != "" && !hasTLS && !hasConnect && !hasTransparent && !hasCapture {
-		l.warnings = append(l.warnings, label+": cert is not used, since the listener has no tls, connect, transparent or capture")
+	if f.Cert != "" && !hasTLS && !hasConnect && !hasTransparent && !hasCapture && !hasSocks5 {
+		l.warnings = append(l.warnings, label+": cert is not used, since the listener has no tls, connect, transparent, capture or socks5")
 	}
 	if hasTLS {
 		li.TLS = l.listenerTLS(label+": tls", tlsF, f.Cert, certs)
@@ -358,6 +374,9 @@ func (l *loader) listener(label, name string, f *listenerFile, certs map[string]
 	}
 	if hasCapture {
 		li.Capture = l.capture(label+": capture", captureF, f.Cert, certs)
+	}
+	if hasSocks5 {
+		li.Socks5 = l.socks5(label+": socks5", socks5F, f.Cert, certs)
 	}
 	return li
 }
@@ -387,13 +406,25 @@ func (l *loader) echRelay(label string, names []string) []string {
 	return relay
 }
 
-// capture reads a capture part: the ports read as calls, 80 and 443 when
-// left out, the certificate authority, and the sites relayed untouched.
+// capture reads a capture part.
 func (l *loader) capture(label string, f captureFile, listenerCert string, certs map[string]*TLS) *Capture {
-	l.signs(label, f.Mode)
+	return &Capture{l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs)}
+}
+
+// socks5 reads a socks5 part: as a capture part, with the integration of
+// apps whose user name names no known one.
+func (l *loader) socks5(label string, f socks5File, listenerCert string, certs map[string]*TLS) *Socks5 {
+	return &Socks5{ByPort: l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs), Integration: f.Integration}
+}
+
+// byPort reads the settings of a part that handles connections by port:
+// the certificate authority, the sites relayed untouched, and the ports
+// read as calls, 80 and 443 when left out.
+func (l *loader) byPort(label, cert, mode string, passthrough []string, written *[]int, listenerCert string, certs map[string]*TLS) ByPort {
+	l.signs(label, mode)
 	ports := []int{80, 443}
-	if f.Ports != nil {
-		ports = *f.Ports
+	if written != nil {
+		ports = *written
 	}
 	read := map[string]bool{}
 	for _, port := range ports {
@@ -402,9 +433,9 @@ func (l *loader) capture(label string, f captureFile, listenerCert string, certs
 		}
 		read[strconv.Itoa(port)] = true
 	}
-	return &Capture{
-		Authority:   l.use(label, f.Cert, listenerCert, true, certs),
-		Passthrough: l.passthrough(label, f.Passthrough),
+	return ByPort{
+		Authority:   l.use(label, cert, listenerCert, true, certs),
+		Passthrough: l.passthrough(label, passthrough),
 		ports:       read,
 	}
 }

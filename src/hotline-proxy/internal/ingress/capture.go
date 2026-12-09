@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -97,59 +98,88 @@ func (h *Handler) captured(w http.ResponseWriter, r *http.Request, t *Tunnel, li
 	// A tunnel has no list of ECH outer names to relay: an empty list relays
 	// none, so a program offering ECH sees it rejected and retries without.
 	src := &source{
-		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: config.Passthrough(nil).Passes,
+		ingress: "capture", id: t.ID, passes: c.Passthrough.Passes, relays: relaysNone, reads: c.Reads,
 		certificate: li.signer, port: t.Port, fallback: t.Host, process: p, cfg: cfg,
 	}
 	conn, done := open(w, r)
 	defer func() { <-done }()
-	reader := bufio.NewReaderSize(conn, maxHello)
-	inner := &bufferedConn{Conn: conn, r: reader}
 	// The extension hands over every connection of a captured program, on
-	// any port. The config names the ports read as calls; every other port
-	// is relayed untouched at once, so a server that speaks first, such as
-	// SSH, just works (Peter, 2026-11-13).
-	ctx := r.Context()
-	if !c.HTTP(t.Port) {
-		h.relay(ctx, src, inner, start, t.Host, "tcp")
+	// any port (Peter, 2026-11-13).
+	h.serveByPort(r.Context(), conn, bufio.NewReaderSize(conn, maxHello), src, start)
+}
+
+// serveByPort serves a connection that carries a program's bytes to the
+// host and port src names, which wait in reader. The config names the
+// ports read as calls (src.reads); every other port is relayed untouched at
+// once, so a server that speaks first, such as SSH, just works (Peter,
+// 2026-11-13). On a read port the first byte tells TLS, served as on the
+// transparent ingress, from plain HTTP, served like any other call.
+// ctx carries the connection's names for the log.
+func (h *Handler) serveByPort(ctx context.Context, conn net.Conn, reader *bufio.Reader, src *source, start time.Time) {
+	inner := &bufferedConn{Conn: conn, r: reader}
+	host := src.fallback
+	if !src.reads(src.port) {
+		h.relay(ctx, src, inner, start, host, "tcp")
 		return
 	}
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, err := reader.Peek(1)
+	plain := err == nil && first[0] != 0x16 && startsHTTP(reader)
 	stop()
 	switch {
-	case err != nil:
+	case err != nil || stopping(h.Tunnels.Closed.Fired()):
 		// The program left before sending anything, or the proxy is
-		// stopping. Like the extension's own check, that makes no record.
+		// stopping, perhaps in the middle of a method. Like the
+		// extension's own check, that makes no record.
 		_ = conn.Close()
 	case first[0] == 0x16:
 		h.serveSource(ctx, conn, reader, src, start)
-	case !startsHTTP(reader):
+	case !plain:
 		// A wrong port list shows in the records instead of being hidden.
-		h.transparentRecord(ctx, src, conn, start, "", "not_http")
+		h.transparentRecord(ctx, src, conn, start, host, "not_http")
 		_ = conn.Close()
-	case c.Passthrough.Passes(t.Host):
-		h.relay(ctx, src, inner, start, t.Host, "passthrough")
+	case src.passes(host):
+		h.relay(ctx, src, inner, start, host, "passthrough")
 	default:
 		// Plain HTTP is served like any other call, as in an ordinary
 		// tunnel.
 		_ = conn.SetDeadline(time.Time{})
-		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: &Tunnel{Host: t.Host, Port: t.Port, ID: t.ID, Ingress: "capture", Process: p}})
+		t := &Tunnel{Host: host, Port: src.port, ID: src.id, Ingress: src.ingress, Process: src.process}
+		if _, err := netip.ParseAddr(host); err == nil {
+			// The app named only an address, so its Host header names the
+			// site. A call that names none is refused, and a site on
+			// passthrough is still never read.
+			t.ReadsNamedSite = func(site string) bool { return site != "" && !src.passes(site) }
+		}
+		h.Tunnels.Hand(&Conn{Conn: inner, Tunnel: t})
 	}
 }
 
-// startsHTTP says whether the bytes that came with the program's first
-// write start an HTTP request: a method and a space. It never waits for
-// more; a request split before its first space is relayed untouched, so
-// the program still works.
+// startsHTTP says whether the program's bytes start an HTTP request: a
+// method and a space. It reads one byte more at a time, waiting within the
+// connection's deadline, until they make a whole method or can no longer
+// start one, so a request split across writes is still known (Peter,
+// 2026-12-09, Q7). HTTP/2 without TLS ("PRI ") is not served inside a
+// tunnel, on any ingress, so it is not HTTP here.
 func startsHTTP(r *bufio.Reader) bool {
-	b, _ := r.Peek(r.Buffered())
-	for _, m := range [...]string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "CONNECT ", "OPTIONS ", "TRACE ", "PATCH "} {
-		if strings.HasPrefix(string(b), m) {
-			return true
+	methods := [...]string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "CONNECT ", "OPTIONS ", "TRACE ", "PATCH "}
+	for n := 1; ; n++ {
+		b, err := r.Peek(n)
+		if err != nil {
+			return false
+		}
+		starts := false
+		for _, m := range methods {
+			if m == string(b) {
+				return true
+			}
+			starts = starts || strings.HasPrefix(m, string(b))
+		}
+		if !starts {
+			return false
 		}
 	}
-	return false
 }
 
 // passedThrough relays an ordinary tunnel to a site listed in

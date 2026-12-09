@@ -22,7 +22,7 @@ specification {
 }
 
 model {
-  flowApp = flowOutside 'Your app' 'Sends a vendor call through one of the six ingresses'
+  flowApp = flowOutside 'Your app' 'Sends a vendor call through one of the seven ingresses'
   flowVendor = flowVendor 'Vendor API' 'Gets the call with its bytes unchanged'
   flowOtlp = flowOutside 'OTLP backend' 'Gets records and traces over OpenTelemetry'
   flowFiles = flowOutside 'Record files' 'One JSON line per record, on disk'
