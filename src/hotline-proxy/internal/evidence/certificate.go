@@ -18,7 +18,8 @@ const ProbeChain = "hotline.probe"
 // CertificateChain is a certificate with the ones above it, its own first,
 // and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
 // writes tls.server.hash.sha256. It is what a vendor showed, or the
-// ledger's hourly key's certificate with its authorities.
+// ledger's hourly key's certificate with its authorities. It is never
+// changed once built: calls on the same certificate share one.
 type CertificateChain struct {
 	Fingerprint string
 	chain       [][]byte

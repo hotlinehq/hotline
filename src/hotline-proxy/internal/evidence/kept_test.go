@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,9 +22,7 @@ var _ = Describe("Kept certificate chains", func() {
 	It("builds a vendor's chain once and hands it back on every call", func() {
 		sut.forEmptyStore()
 		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
-		again := sut.ChainShown("api.vendor.example", "Vendor Authority")
-		Expect(again).To(BeIdenticalTo(first))
-		Expect(sut.ChainsKept()).To(Equal(1))
+		Expect(sut.ChainShown("api.vendor.example", "Vendor Authority")).To(BeIdenticalTo(first))
 	})
 
 	It("holds what the certificates themselves say", func() {
@@ -41,17 +40,16 @@ var _ = Describe("Kept certificate chains", func() {
 
 	It("keeps a chain for each vendor certificate", func() {
 		sut.forEmptyStore()
-		sut.ChainShown("api.vendor.example", "Vendor Authority")
+		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
 		sut.ChainShown("files.vendor.example", "Vendor Authority")
-		Expect(sut.ChainsKept()).To(Equal(2))
+		Expect(sut.ChainShown("api.vendor.example", "Vendor Authority")).To(BeIdenticalTo(first))
 	})
 
 	It("starts again empty when full, so certificates no longer shown do not hold the room", func() {
 		sut.forEmptyStore()
-		sut.forChainsShown(evidence.MostChainsKept)
-		Expect(sut.ChainsKept()).To(Equal(evidence.MostChainsKept))
-		sut.ChainShown("one.more.example", "Vendor Authority")
-		Expect(sut.ChainsKept()).To(Equal(1))
+		first := sut.ChainShown("api.vendor.example", "Vendor Authority")
+		sut.forOtherChainsShown(256)
+		Expect(sut.ChainShown("api.vendor.example", "Vendor Authority")).NotTo(BeIdenticalTo(first))
 	})
 })
 
@@ -71,16 +69,16 @@ func (s *keptChainsSUT) forEmptyStore() {
 	s.made = map[string]*x509.Certificate{}
 	if s.key == nil {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		Expect(err).NotTo(HaveOccurred())
+		ExpectWithOffset(1, err).NotTo(HaveOccurred())
 		s.key = key
 		s.start = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	}
 }
 
-// forChainsShown has n different vendors show their certificates.
-func (s *keptChainsSUT) forChainsShown(n int) {
+// forOtherChainsShown has n other vendors show their certificates.
+func (s *keptChainsSUT) forOtherChainsShown(n int) {
 	for i := range n {
-		s.ChainShown(big.NewInt(int64(i)).String()+".vendor.example", "Vendor Authority")
+		s.ChainShown(strconv.Itoa(i)+".other.example", "Vendor Authority")
 	}
 }
 
@@ -94,9 +92,6 @@ func (s *keptChainsSUT) ChainShown(host, authority string) *evidence.Certificate
 func (s *keptChainsSUT) ChainBuiltFresh(host, authority string) *evidence.CertificateChain {
 	return evidence.ChainOf(s.certificates(host, authority))
 }
-
-// ChainsKept is how many chains the store keeps.
-func (s *keptChainsSUT) ChainsKept() int { return s.kept.Len() }
 
 // certificates are host's certificate, always the same, and the
 // authority's above it, each parsed afresh as a new connection's handshake
@@ -118,15 +113,15 @@ func (s *keptChainsSUT) certificate(name, issuer string) *x509.Certificate {
 	}
 	parent := &x509.Certificate{Subject: pkix.Name{CommonName: issuer}}
 	der, err := x509.CreateCertificate(rand.Reader, template, parent, &s.key.PublicKey, s.key)
-	Expect(err).NotTo(HaveOccurred())
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	made, err := x509.ParseCertificate(der)
-	Expect(err).NotTo(HaveOccurred())
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	s.made[name+"/"+issuer] = made
 	return made
 }
 
 func (s *keptChainsSUT) reparsed(c *x509.Certificate) *x509.Certificate {
 	again, err := x509.ParseCertificate(c.Raw)
-	Expect(err).NotTo(HaveOccurred())
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	return again
 }

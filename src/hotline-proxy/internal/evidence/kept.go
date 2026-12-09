@@ -14,8 +14,9 @@ const mostChains = 256
 
 // KeptChains is a store of the chains vendors showed, so a vendor's chain
 // is built once and not on every call: turning a certificate's names into
-// text took about 3 percent of the proxy's processor time under load (run
-// 140). Its zero value is ready to use. One lock guards it: a look-up is
+// text took about 3.5 percent of the proxy's processor time under load (run
+// 140). Calls share the chains it hands back, so a chain is never changed
+// once built. Its zero value is ready to use. One lock guards it: a look-up is
 // short, and a chain is built only the first time.
 type KeptChains struct {
 	mu     sync.Mutex
@@ -41,13 +42,6 @@ func (k *KeptChains) Of(certificates []*x509.Certificate) *CertificateChain {
 	}
 	k.chains[string(leaf)] = chain
 	return chain
-}
-
-// Len is how many chains are kept.
-func (k *KeptChains) Len() int {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return len(k.chains)
 }
 
 // holds says whether the chain is made of exactly these certificates.
