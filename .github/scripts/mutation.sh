@@ -36,7 +36,12 @@ go clean -testcache
 out=$(mktemp -d)
 status=0
 whole=()
-if [ "${MUTATION_WHOLE_MODULE:-}" = 1 ]; then whole=(--integration); fi
+# Go counts a test's coverage only for its own package unless told
+# otherwise. Since the proxy's packages were split, the scenarios that run
+# a file such as verify.go live in another package, so the whole module's
+# tests must count coverage of every package, or the file's lines look as
+# if no test runs them.
+if [ "${MUTATION_WHOLE_MODULE:-}" = 1 ]; then whole=(--integration --coverpkg ./...); fi
 HOTLINE_FEATURES=$features gremlins unleash "${skip[@]}" "${whole[@]}" --workers 2 --timeout-coefficient 10 \
   --threshold-efficacy 100 "$package" | tee "$out/mutation.txt" || status=$?
 # Gremlins v0.6.0 exited 0 even below the threshold, so a living bug is

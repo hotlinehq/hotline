@@ -79,6 +79,21 @@ func strictVerifySteps(sc *godog.ScenarioContext, base *ledgerSUT, result *verif
 			return []string{`{"verdict":"ok",` + withoutBrace(line)}
 		})
 	})
+	// Read leniently, spans of another kind and a span with its parent
+	// left out both read as nothing, the same as no spans or no parent, so
+	// the trace's hash still matched (found by FuzzVerifyChange,
+	// 2026-12-08).
+	sc.Step(`^the second record's hotline.trace.spans is changed to the number 0$`, func() error {
+		return sut.changeLine(2, func(line map[string]any) {
+			line["attributes"].(map[string]any)["hotline.trace.spans"] = json.Number("0")
+		})
+	})
+	sc.Step(`^the parent of the first span in the second record's line is removed$`, func() error {
+		return sut.changeLine(2, func(line map[string]any) {
+			spans := line["attributes"].(map[string]any)["hotline.trace.spans"].([]any)
+			delete(spans[0].(map[string]any), "parent_span_id")
+		})
+	})
 	sc.Step(`^an attribute is written twice in the second record's line$`, func() error {
 		return sut.changeRawRecord(2, func(line string) []string {
 			return []string{strings.Replace(line, `"attributes":{`, `"attributes":{"hotline.integration.id":"checkout",`, 1)}

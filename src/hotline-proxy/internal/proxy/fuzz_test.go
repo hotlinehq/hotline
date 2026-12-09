@@ -502,6 +502,10 @@ func FuzzVerifyChange(f *testing.F) {
 	// A batch record's sequence made huge: verify made a problem for each
 	// batch in the gap and ran out of memory (found 2026-12-02).
 	f.Add(uint8(3), "attributes.hotline.batch.sequence", "10000000")
+	// A call's spans changed to the number 0: read as no spans, the same
+	// as the empty list it held, so its trace's hash still matched (found
+	// 2026-12-08).
+	f.Add(uint8(0), "attributes.hotline.trace.spans", "0")
 	f.Fuzz(func(t *testing.T, line uint8, field, value string) {
 		at := int(line) % len(lines)
 		changed, name, ok := changeOneField(lines[at], field, value)

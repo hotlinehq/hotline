@@ -1,6 +1,7 @@
 package export_test
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -90,7 +91,44 @@ var _ = Describe("Reading back a call's line", func() {
 		Entry("a field the exporter never writes", func(l string) string { return `{"verdict":"ok",` + l[1:] }, export.ErrFieldUnknown),
 		Entry("a second object on the line", func(l string) string { return l + ` {}` }, export.ErrTrailingText),
 		Entry("text after the object", func(l string) string { return l + `x` }, export.ErrTrailingText),
+		// Read leniently, each of these reads as nothing, the same as no
+		// spans or no parent, so the trace's hash could still match (found
+		// by FuzzVerifyChange, 2026-12-08).
+		Entry("spans that are a number, not a list", withSpans(func([]any) any { return json.Number("0") }), export.ErrSpansUnreadable),
+		Entry("a span that is not an object", withSpans(func([]any) any { return []any{"x"} }), export.ErrSpansUnreadable),
+		Entry("a span's parent that is a number", withSpan(func(s map[string]any) { s["parent_span_id"] = json.Number("0") }), export.ErrSpansUnreadable),
+		Entry("a span's parent that is empty text, which reads as no parent", withSpan(func(s map[string]any) { s["parent_span_id"] = "" }), export.ErrSpansUnreadable),
+		Entry("a span's name that is a number", withSpan(func(s map[string]any) { s["name"] = json.Number("0") }), export.ErrSpansUnreadable),
+		Entry("a span's flags that are text", withSpan(func(s map[string]any) { s["flags"] = "257" }), export.ErrSpansUnreadable),
+		Entry("a span's attributes that are a list", withSpan(func(s map[string]any) { s["attributes"] = []any{} }), export.ErrSpansUnreadable),
+		Entry("a span with no status", withSpan(func(s map[string]any) { delete(s, "status") }), export.ErrSpansUnreadable),
+		Entry("a span with a field the exporter never writes", withSpan(func(s map[string]any) { s["verdict"] = "ok" }), export.ErrSpansUnreadable),
+		// Same count of fields, but one renamed: the count alone would pass it.
+		Entry("a span with a field renamed to one the exporter never writes", withSpan(func(s map[string]any) {
+			s["verdict"] = s["name"]
+			delete(s, "name")
+		}), export.ErrSpansUnreadable),
+		Entry("a link with a field renamed to one the exporter never writes", withSpan(func(s map[string]any) {
+			link := s["links"].([]any)[0].(map[string]any)
+			link["verdict"] = link["span_id"]
+			delete(link, "span_id")
+		}), export.ErrSpansUnreadable),
+		Entry("a span's links that are an object", withSpan(func(s map[string]any) { s["links"] = map[string]any{} }), export.ErrSpansUnreadable),
+		Entry("a span's links that are an empty list", withSpan(func(s map[string]any) { s["links"] = []any{} }), export.ErrSpansUnreadable),
+		Entry("a link whose flags are text", withSpan(func(s map[string]any) {
+			s["links"].([]any)[0].(map[string]any)["flags"] = "257"
+		}), export.ErrSpansUnreadable),
+		Entry("a link with no span id", withSpan(func(s map[string]any) {
+			delete(s["links"].([]any)[0].(map[string]any), "span_id")
+		}), export.ErrSpansUnreadable),
 	)
+
+	It("reads a span with no parent, which the exporter writes as null", func() {
+		sut.forCallWrittenToAFile()
+		line, err := export.ReadLine([]byte(withSpan(func(s map[string]any) { s["parent_span_id"] = nil })(string(sut.WrittenLine()))))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(line.Spans[0].Parent).To(BeEmpty())
+	})
 
 	It("reads a line with spaces after its object", func() {
 		sut.forCallWrittenToAFile()
@@ -157,4 +195,30 @@ func (s *lineSUT) OwnAttribute(name string) bool {
 		}
 	}
 	return false
+}
+
+// withSpans changes a written line's hotline.trace.spans to what change
+// gives, keeping the rest of the line.
+func withSpans(change func(spans []any) any) func(line string) string {
+	return func(line string) string {
+		decoder := json.NewDecoder(strings.NewReader(line))
+		decoder.UseNumber()
+		var parsed map[string]any
+		Expect(decoder.Decode(&parsed)).To(Succeed())
+		attrs, _ := parsed["attributes"].(map[string]any)
+		spans, _ := attrs[export.TraceSpans].([]any)
+		attrs[export.TraceSpans] = change(spans)
+		data, err := json.Marshal(parsed)
+		Expect(err).NotTo(HaveOccurred())
+		return string(data)
+	}
+}
+
+// withSpan changes the first span of a written line.
+func withSpan(change func(span map[string]any)) func(line string) string {
+	return withSpans(func(spans []any) any {
+		first, _ := spans[0].(map[string]any)
+		change(first)
+		return spans
+	})
 }

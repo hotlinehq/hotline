@@ -570,6 +570,8 @@ func lineCode(err error) string {
 		return "line_field_unknown"
 	case errors.Is(err, export.ErrTrailingText):
 		return "line_trailing_text"
+	case errors.Is(err, export.ErrSpansUnreadable):
+		return "line_spans_unreadable"
 	}
 	return "line_not_json"
 }

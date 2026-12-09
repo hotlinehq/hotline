@@ -592,15 +592,17 @@ Feature: Checking records with hotline-proxy verify
       And the problems hold one with code <code>, and the file and line where it was found
 
       Examples:
-        | change                                                                      | code                 |
-        | the second record's line is cut off in the middle                           | line_not_json        |
-        | the second record's line gets a second severity field                       | line_field_repeated  |
-        | an attribute is written twice in the second record's line                   | line_field_repeated  |
-        | the second record's line gets a second attributes field named Attributes    | line_field_unknown   |
-        | the second record's line gets a top-level field verdict                     | line_field_unknown   |
-        | a second JSON object is added after the second record's line, on that line  | line_trailing_text   |
-        | the time of the second record's line is changed to the text soon            | line_time_unreadable |
-        | a line with the event hotline.request.v2 is added                           | line_event_unknown   |
+        | change                                                                     | code                  |
+        | the second record's line is cut off in the middle                          | line_not_json         |
+        | the second record's line gets a second severity field                      | line_field_repeated   |
+        | an attribute is written twice in the second record's line                  | line_field_repeated   |
+        | the second record's line gets a second attributes field named Attributes   | line_field_unknown    |
+        | the second record's line gets a top-level field verdict                    | line_field_unknown    |
+        | a second JSON object is added after the second record's line, on that line | line_trailing_text    |
+        | the time of the second record's line is changed to the text soon           | line_time_unreadable  |
+        | a line with the event hotline.request.v2 is added                          | line_event_unknown    |
+        | the second record's hotline.trace.spans is changed to the number 0         | line_spans_unreadable |
+        | the parent of the first span in the second record's line is removed        | line_spans_unreadable |
 
     Scenario: Decoy attributes under another letter case no longer pass
       The genuine attributes are kept under Attributes and false ones written
