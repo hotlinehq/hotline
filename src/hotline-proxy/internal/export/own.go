@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -201,7 +200,7 @@ func httpMetrics(e config.Exporter, tlsConfig *tls.Config, timing Timing, tempor
 	if e.H2C {
 		// The library's own client cannot speak h2c.
 		// The own numbers always go over the real network.
-		options = append(options, otlpmetrichttp.WithHTTPClient(httpClient(e, tlsConfig, &net.Dialer{})))
+		options = append(options, otlpmetrichttp.WithHTTPClient(httpClient(e, tlsConfig, nil)))
 	}
 	metrics, _ := otlpmetrichttp.New(context.Background(), options...)
 	return metrics

@@ -141,16 +141,18 @@ func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, dialer Dialer, v
 
 // httpClient is the HTTP client of one exporter: HTTP/2 over TLS when
 // the collector offers it, and h2c to a plain endpoint when set. It
-// connects with dialer.
+// connects with dialer, or Go's own dialer when dialer is nil.
 func httpClient(e config.Exporter, tlsConfig *tls.Config, dialer Dialer) *http.Client {
 	rt := &http.Transport{
-		DialContext:         dialer.DialContext,
 		Proxy:               http.ProxyFromEnvironment,
 		TLSClientConfig:     tlsConfig,
 		ForceAttemptHTTP2:   true,
 		MaxIdleConnsPerHost: 2,
 		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	if dialer != nil {
+		rt.DialContext = dialer.DialContext
 	}
 	if e.H2C {
 		protocols := new(http.Protocols)
