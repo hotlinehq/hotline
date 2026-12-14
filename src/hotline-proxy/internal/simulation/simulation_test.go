@@ -13,6 +13,8 @@ import (
 	mathrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,6 +38,10 @@ func TestMain(m *testing.M) {
 // recordWait is how long, in the bubble's time, a call's record may take
 // to reach the collector after the call ends (rule 3).
 const recordWait = 2 * time.Second
+
+// retryEvery is the longest the proxy waits before it tries a collector
+// again (otel-export: "then at most every 5 seconds").
+const retryEvery = 5 * time.Second
 
 // FuzzSimulation runs one simulated world per seed and checks the five
 // rules that must always hold.
@@ -185,7 +191,7 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 		sut.behaviours[c.id] = pickBehaviour(r)
 		sut.vendor.behave(c.id, sut.behaviours[c.id])
 	}
-	sut.collector = startCollector(t, sut.vendorSide)
+	sut.collector = startCollector(t, sut.vendorSide, pickOutage(r), r.Uint64())
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "shop.openapi.yaml"), fixed.shopSpec)
 	write(t, filepath.Join(dir, "request-id.overlay.yaml"), []byte(requestIDOverlay))
@@ -255,9 +261,27 @@ func (s *simulationSUT) send(calls ...call) []record {
 	if vendorEnded := s.vendor.finished(); vendorEnded.After(ended) {
 		ended = vendorEnded
 	}
+	// After an outage the proxy tries again at most every 5 seconds
+	// (otel-export).
+	if upAgain := s.collector.upAgain().Add(retryEvery); upAgain.After(ended) {
+		ended = upAgain
+	}
 	time.Sleep(time.Until(ended.Add(recordWait)))
 	synctest.Wait()
-	return s.collector.records()[before:]
+	return distinct(s.collector.records()[before:])
+}
+
+// distinct leaves out a record sent again the same in every field: the
+// proxy sends at least once, so a send whose answer was lost comes again
+// (disk-queue decision, Q9). A repeat that differs in anything stays.
+func distinct(records []record) []record {
+	var kept []record
+	for _, r := range records {
+		if !slices.ContainsFunc(kept, func(k record) bool { return reflect.DeepEqual(k, r) }) {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }
 
 func (s *simulationSUT) answer(id string) answer {
@@ -298,7 +322,7 @@ func (s *simulationSUT) report() string {
 	if s.vendor.http2 {
 		protocol = "HTTP/2"
 	}
-	fmt.Fprintf(&b, "seed %d\nfaults: %v\nvendor speaks %s\n", s.seed, s.faults, protocol)
+	fmt.Fprintf(&b, "seed %d\nfaults: %v\ncollector outage: %v\nvendor speaks %s\n", s.seed, s.faults, s.collector.outage, protocol)
 	for _, c := range s.calls {
 		got, took := s.answer(c.id), s.vendor.took(c.id)
 		fmt.Fprintf(&b, "%s: %s %s, %d body bytes; vendor: %v, read %d bytes, whole body %v; app got status %d, %d bytes, error %v\n",

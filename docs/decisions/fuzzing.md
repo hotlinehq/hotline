@@ -42,6 +42,7 @@ Fuzzing makes up input after input, changing each one a little, and keeps any in
    - The test is shaped around a `simulationSUT`, though fuzz tests may skip the SUT rule (Peter, 2026-12-14): each rule reads as one call and one check.
    - First 90 seconds of fuzzing (about 6,000 seeds): nothing found.
    - **Calls at once (Peter, 2026-12-14, wider simulation step 1).** Each seed sends two to four calls side by side to the one vendor, each with its own misbehaviour; over HTTP/2 they share one connection. Each call carries an `X-Request-Id`, a header the record keeps, so each record must belong to exactly one call and match its bytes. The simulation's config declares the header through a spec overlay, as a user would; a header the spec does not name is a finding. First 90 seconds (about 4,000 seeds): nothing found.
+   - **A collector that fails, then recovers (Peter, 2026-12-14, step 2).** In half the seeds the collector fails every send for up to 20 seconds, starting within the first 150 milliseconds, while the calls' records go out: busy (503), too many sends (429), a reset before it reads, or a reset after it took the send. Never another 4xx, which loses records by design. Every call's record must then arrive within 5 seconds (the longest wait between tries) plus 2 after the outage ends; a repeat the same in every field is fine (disk-queue Q9), one that differs is an extra. Planting a 400 instead makes rule 3 fail, so the check bites. First 90 seconds (about 3,300 seeds): nothing found.
 
 ## Tripwires (2026-11-25)
 
