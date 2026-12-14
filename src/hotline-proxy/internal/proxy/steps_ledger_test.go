@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"maps"
 	"math"
 	"net/http"
@@ -261,15 +260,13 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return sut.bodyHashIs("response", nil)
 	})
 	sc.Step(`^the vendor answers (\d+) with no body$`, func(status int) error {
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.WriteHeader(status)
 		})
 		return nil
 	})
 	sc.Step(`^the vendor closes the connection after 1000 of 5000 promised bytes$`, func() error {
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("Content-Length", "5000")
 			rw.WriteHeader(http.StatusOK)
 			_, _ = rw.Write([]byte(strings.Repeat("x", 1000)))

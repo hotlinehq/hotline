@@ -129,8 +129,7 @@ func (sut *awsSUT) sqsAPI(id, name, extra string) error {
 
 // sqsAnswers makes the fake SQS answer every call the way SQS does.
 func (sut *awsSUT) sqsAnswers(status int, headers, body string) {
-	sut.vendors.vendor(sqsHost).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+	sut.vendors.vendor(sqsHost).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		for _, h := range splitHeaders(headers) {
 			name, value, _ := strings.Cut(h, ": ")

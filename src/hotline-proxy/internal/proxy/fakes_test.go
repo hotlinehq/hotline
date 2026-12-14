@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -105,6 +106,10 @@ type vendor struct {
 	mu      sync.Mutex
 	calls   []vendorCall
 	answer  http.HandlerFunc
+	// unread says the answer must not have the body read before it: it
+	// reads the body itself as it streams, or answers before the body on
+	// purpose.
+	unread bool
 }
 
 func (v *vendor) record(scheme, port string) http.HandlerFunc {
@@ -114,10 +119,15 @@ func (v *vendor) record(scheme, port string) http.HandlerFunc {
 			uri: r.RequestURI, host: r.Host, header: r.Header.Clone(), contentLength: r.ContentLength,
 		}
 		v.mu.Lock()
-		answer := v.answer
+		answer, unread := v.answer, v.unread
 		v.mu.Unlock()
-		if answer == nil {
+		// A real vendor takes the whole request before it answers. A fake
+		// that answered first would make Go's HTTP/2 client stop sending
+		// the body, which a test then sees as the proxy's fault (spec
+		// checks decision 72). The answer reads the same bytes again.
+		if !unread {
 			c.body, _ = io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(c.body))
 		}
 		v.mu.Lock()
 		v.calls = append(v.calls, c)
@@ -158,10 +168,22 @@ func (v *vendor) received() []vendorCall {
 	return append([]vendorCall(nil), v.calls...)
 }
 
+// setAnswer makes the vendor answer with h, after it has read the whole
+// request body, as a real vendor does. h can still read the body: it gets
+// the same bytes.
 func (v *vendor) setAnswer(h http.HandlerFunc) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.answer = h
+	v.answer, v.unread = h, false
+}
+
+// setAnswerUnread makes the vendor answer with h without reading the body
+// first. The caller says why in a comment: h streams the body itself, or the
+// test needs a vendor that answers before the body has arrived.
+func (v *vendor) setAnswerUnread(h http.HandlerFunc) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.answer, v.unread = h, true
 }
 
 func (v *vendor) close() {

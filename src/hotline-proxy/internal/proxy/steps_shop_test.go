@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -51,7 +50,6 @@ func shopSteps(sc *godog.ScenarioContext, sut *awsSUT) {
 // in the content type the call was sent in.
 func (sut *awsSUT) awsAnswers(host string, status int, body []byte) {
 	sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
 		rw.Header().Set("Content-Type", r.Header.Get("Content-Type"))
 		rw.WriteHeader(status)
 		_, _ = rw.Write(body)
@@ -162,8 +160,7 @@ func shopNewerSteps(sc *godog.ScenarioContext, sut *awsSUT, api *string) {
 			return err
 		}
 		contentType := map[string]string{"xml": "text/xml", "json": "application/json"}[kind]
-		sut.vendors.vendor(h).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor(h).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("Content-Type", contentType)
 			for _, line := range strings.Split(headers, ";") {
 				if name, value, ok := strings.Cut(line, ":"); ok {

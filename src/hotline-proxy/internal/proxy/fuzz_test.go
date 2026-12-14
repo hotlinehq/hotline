@@ -280,8 +280,7 @@ func FuzzShippedSpecBody(f *testing.F) {
 			s.apis.api("aws-dynamodb", "    hosts: ["+dynamoHost+"]\n    spec: ./specs/aws-dynamodb.openapi.yaml\n")))
 	})
 	s.aws.sqsAnswers(200, "", "{}")
-	s.vendors.vendor(dynamoHost).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+	s.vendors.vendor(dynamoHost).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		_, _ = rw.Write([]byte("{}"))
 	})

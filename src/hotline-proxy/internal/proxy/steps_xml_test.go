@@ -1,7 +1,6 @@
 package proxy_test
 
 import (
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -65,8 +64,7 @@ func xmlSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 
 // filesAnswer makes the files vendor answer every call with one response.
 func (sut *requestChecksSUT) filesAnswer(status int, mediaType, body string) {
-	sut.vendors.vendor(filesHost).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+	sut.vendors.vendor(filesHost).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", mediaType)
 		rw.WriteHeader(status)
 		_, _ = rw.Write([]byte(body))

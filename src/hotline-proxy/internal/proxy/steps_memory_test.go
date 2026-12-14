@@ -40,8 +40,7 @@ func memorySteps(sc *godog.ScenarioContext, sut *checkQueueSUT) {
 	})
 	sc.Step(`^the vendor answers 200 with a (\d+) MiB pdf body$`, func(mib int) error {
 		body := []byte(strings.Repeat("%PDF", mib<<18))
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("Content-Type", "application/pdf")
 			rw.Header().Set("Content-Length", strconv.Itoa(len(body)))
 			_, _ = rw.Write(body)
