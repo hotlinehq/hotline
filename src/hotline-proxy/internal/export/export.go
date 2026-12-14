@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,6 +119,9 @@ type Setup struct {
 	Console *config.ConsoleExporter
 	Out     Console
 	Roots   *x509.CertPool
+	// Dialer opens the connections to the OTLP exporters' collectors: the
+	// real network when not set.
+	Dialer  Dialer
 	Service Service
 	// Labels are the resource labels of the records section's transform
 	// steps, on top of the proxy's own (Peter, 2026-11-25).
@@ -141,6 +145,9 @@ type Setup struct {
 func New(setup Setup) (*Exporters, error) {
 	exporters, files, console, out := setup.OTLP, setup.Files, setup.Console, setup.Out
 	roots, service, timing, logger, meter := setup.Roots, setup.Service, setup.Timing, setup.Logger, setup.Meter
+	if setup.Dialer == nil {
+		setup.Dialer = &net.Dialer{}
+	}
 	s := &Exporters{logger: logger}
 	s.scratch.New = func() any {
 		b := make([]byte, 0, 4096)
@@ -174,7 +181,7 @@ func New(setup Setup) (*Exporters, error) {
 		})
 	}
 	for _, e := range exporters {
-		t := newHTTPTransport(e, tlsFor(e, roots), service.Version)
+		t := newHTTPTransport(e, tlsFor(e, roots), setup.Dialer, service.Version)
 		up := &atomic.Int64{}
 		up.Store(1)
 		setup := QueueSetup{ExporterName: e.Endpoint, Size: e.QueueSize, Logger: logger, ExporterUp: up}

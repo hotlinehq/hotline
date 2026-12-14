@@ -53,6 +53,9 @@ type probeNetwork struct {
 // was first sent, before the firewall redirected it.
 type OriginalDestination = ingress.OriginalDestination
 
+// Ports opens the proxy's ports. *net.ListenConfig is one.
+type Ports = ingress.Ports
+
 // Connector opens connections to vendors. *net.Dialer is one.
 type Connector = egress.Connector
 
@@ -77,6 +80,12 @@ type Options struct {
 	ConfigPath string
 	Resolver   Resolver
 	Dialer     Connector
+	// Ports opens the listeners' ports and the admin port, and
+	// ExportDialer the connections to the OTLP exporters' collectors. Both
+	// are the real network when not set; the simulation tests set them to
+	// an in-memory one (Peter, 2026-12-14, simulation Q2).
+	Ports        Ports
+	ExportDialer Connector
 	// Packets sends the packets of a probe's path trace; probe.Sender, the
 	// real one, when not set. Tests set a fake (Peter, 2026-12-07, so cmd
 	// does not import probe).
@@ -174,9 +183,12 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Ports == nil {
+		o.Ports = &net.ListenConfig{}
+	}
 	opened := make([]net.Listener, 0, len(cfg.Listeners))
 	for _, c := range cfg.Listeners {
-		l, err := ingress.OpenListener(ctx, c)
+		l, err := ingress.OpenListener(ctx, o.Ports, c)
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -187,7 +199,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// listeners listen, so until then Kubernetes finds the proxy not ready.
 	var adminListener net.Listener
 	if cfg.Admin != nil {
-		adminListener, err = ingress.OpenListener(ctx, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
+		adminListener, err = ingress.OpenListener(ctx, o.Ports, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -198,7 +210,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
 	exporters, err := export.New(export.Setup{
 		OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: o.Console.export(o.LookupEnv),
-		Roots: o.RootCAs, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(),
+		Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(),
 	})
 	if err != nil {
 		closeAll(append(opened, adminListener)...)

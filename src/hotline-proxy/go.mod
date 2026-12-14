@@ -41,6 +41,7 @@ require (
 	github.com/hashicorp/go-immutable-radix v1.3.1 // indirect
 	github.com/hashicorp/go-memdb v1.3.5 // indirect
 	github.com/hashicorp/golang-lru v0.5.4 // indirect
+	github.com/jpgomesr/netchaos v0.0.0-20261214131506-244a13c8b730 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	golang.org/x/mod v0.43.0 // indirect
@@ -49,3 +50,5 @@ require (
 )
 
 replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261206122544-f63d32e141d3
+
+replace github.com/jpgomesr/netchaos => github.com/petercipov/netchaos v0.0.0-20261214131506-244a13c8b730
