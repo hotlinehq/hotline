@@ -147,7 +147,9 @@ func forwardSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		return has(record, "error.type", "http_response_incomplete")
 	})
 	sc.Step(`^a vendor that answers 413 without reading the body$`, func() error {
-		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
+		// On purpose: the scenario is a vendor that answers before the app
+		// has finished sending.
+		sut.vendors.vendor("api.talon.one").setAnswerUnread(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.WriteHeader(http.StatusRequestEntityTooLarge)
 		})
 		return nil
