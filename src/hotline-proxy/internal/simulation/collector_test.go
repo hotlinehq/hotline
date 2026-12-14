@@ -16,6 +16,8 @@ import (
 	"github.com/jpgomesr/netchaos"
 	collogs "go.opentelemetry.io/proto/slim/otlp/collector/logs/v1"
 	common "go.opentelemetry.io/proto/slim/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/slim/otlp/logs/v1"
+	resourcepb "go.opentelemetry.io/proto/slim/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
 
 	"hotline-proxy/internal/evidence"
@@ -25,6 +27,9 @@ import (
 type record struct {
 	traceID, spanID string
 	attrs           map[string]any
+	// rest is every other field of the log record and its resource, so a
+	// repeat that differs anywhere counts as an extra (disk-queue Q9).
+	rest string
 }
 
 // requestID is the X-Request-Id of the call the record is of.
@@ -170,6 +175,7 @@ func (c *collector) take(rw http.ResponseWriter, r *http.Request) {
 					traceID: hex.EncodeToString(l.GetTraceId()),
 					spanID:  hex.EncodeToString(l.GetSpanId()),
 					attrs:   attributes(l.GetAttributes()),
+					rest:    rest(resource.GetResource(), scope.GetScope(), l),
 				})
 			}
 		}
@@ -223,4 +229,15 @@ func value(v *common.AnyValue) any {
 		return attributes(x.KvlistValue.GetValues())
 	}
 	return nil
+}
+
+// rest is a log record with its scope and resource, as bytes that are the
+// same only when every field is.
+func rest(resource *resourcepb.Resource, scope *common.InstrumentationScope, l *logspb.LogRecord) string {
+	whole := &logspb.ResourceLogs{Resource: resource, ScopeLogs: []*logspb.ScopeLogs{{Scope: scope, LogRecords: []*logspb.LogRecord{l}}}}
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(whole)
+	if err != nil {
+		return err.Error()
+	}
+	return string(b)
 }
