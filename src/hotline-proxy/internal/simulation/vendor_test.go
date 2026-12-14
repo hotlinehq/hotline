@@ -2,6 +2,7 @@ package simulation_test
 
 import (
 	"crypto/tls"
+	"fmt"
 	"io"
 	"log"
 	mathrand "math/rand/v2"
@@ -46,6 +47,12 @@ func (m misbehaviour) String() string {
 		"answer then read", "reset stream"}[m]
 }
 
+// readsTheWholeBodyFirst says whether the vendor reads all of a call's
+// body before it answers.
+func (m misbehaviour) readsTheWholeBodyFirst() bool {
+	return m == none || m == stall || m == hangUpMidAnswer
+}
+
 // behaviour is how the vendor treats one call: a misbehaviour and its
 // timing.
 type behaviour struct {
@@ -54,6 +61,10 @@ type behaviour struct {
 	partBytes int
 	// answerBytes is the size of the answer's body.
 	answerBytes int
+	// pieceBytes and pause are how a stream goes out: in pieces of that
+	// many bytes, cut anywhere, with that pause after each.
+	pieceBytes int
+	pause      time.Duration
 }
 
 func pickBehaviour(r *mathrand.Rand) behaviour {
@@ -61,6 +72,8 @@ func pickBehaviour(r *mathrand.Rand) behaviour {
 		misbehaviour: misbehaviour(r.IntN(int(misbehaviours))),
 		partBytes:    r.IntN(64 << 10),
 		answerBytes:  r.IntN(32 << 10),
+		pieceBytes:   1 + r.IntN(4096),
+		pause:        time.Duration(r.IntN(50)) * time.Millisecond,
 	}
 }
 
@@ -72,7 +85,9 @@ func (b behaviour) String() string { return b.misbehaviour.String() }
 type vendor struct {
 	server *http.Server
 	served chan struct{}
-	ip     netip.Addr
+	// ips are the in-memory addresses of the vendor's hosts: the shop's
+	// and its order feed's.
+	ips map[string]netip.Addr
 	// http2 makes the vendor speak HTTP/2, where every call shares one
 	// connection and a broken-off answer is a reset stream; HTTP/1.1 only
 	// otherwise.
@@ -95,13 +110,17 @@ type taken struct {
 }
 
 func startVendor(t *testing.T, network *netchaos.Network, cert tls.Certificate, http2 bool) *vendor {
-	l, err := network.Listen("tcp", vendorHost+":443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := &vendor{served: make(chan struct{}), http2: http2,
+	v := &vendor{served: make(chan struct{}, 2), http2: http2, ips: map[string]netip.Addr{},
 		behaviours: map[string]behaviour{}, taken: map[string]taken{}}
-	v.ip = l.Addr().(*net.TCPAddr).AddrPort().Addr()
+	var listeners []net.Listener
+	for _, host := range []string{vendorHost, feedHost} {
+		l, err := network.Listen("tcp", host+":443")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.ips[host] = l.Addr().(*net.TCPAddr).AddrPort().Addr()
+		listeners = append(listeners, l)
+	}
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	if http2 {
@@ -116,10 +135,12 @@ func startVendor(t *testing.T, network *netchaos.Network, cert tls.Certificate, 
 		// rule for every server.
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	go func() {
-		defer close(v.served)
-		_ = v.server.ServeTLS(l, "", "")
-	}()
+	for _, l := range listeners {
+		go func() {
+			defer func() { v.served <- struct{}{} }()
+			_ = v.server.ServeTLS(l, "", "")
+		}()
+	}
 	return v
 }
 
@@ -175,6 +196,11 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 		v.answering--
 		v.ended = time.Now()
 	}()
+	if r.URL.Path == "/orders/feed" && b.misbehaviour.readsTheWholeBodyFirst() {
+		v.take(id, r.Body, -1)
+		v.stream(rw, r, b)
+		return
+	}
 	switch b.misbehaviour {
 	case none:
 		v.take(id, r.Body, -1)
@@ -210,6 +236,35 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// stream answers the order feed: JSON Lines of valid orders, in pieces
+// with pauses. A stall stops halfway for a minute; a hang-up breaks off
+// halfway.
+func (v *vendor) stream(rw http.ResponseWriter, r *http.Request, b behaviour) {
+	var feed []byte
+	for i := range 1 + b.answerBytes/64 {
+		feed = fmt.Appendf(feed, `{"id":"o-%d","total":%d.5}`+"\n", i, i)
+	}
+	rw.Header().Set("Content-Type", "application/jsonl")
+	rw.WriteHeader(http.StatusOK)
+	stalled := false
+	for sent := 0; sent < len(feed); sent += b.pieceBytes {
+		if sent >= len(feed)/2 && b.misbehaviour == hangUpMidAnswer {
+			panic(http.ErrAbortHandler)
+		}
+		if sent >= len(feed)/2 && b.misbehaviour == stall && !stalled {
+			stalled = true
+			select {
+			case <-time.After(time.Minute):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = rw.Write(feed[sent:min(sent+b.pieceBytes, len(feed))])
+		_ = http.NewResponseController(rw).Flush()
+		time.Sleep(b.pause)
+	}
+}
+
 // take reads up to n bytes of the body of call id, or all of it when n
 // is negative.
 func (v *vendor) take(id string, body io.Reader, n int) {
@@ -240,5 +295,6 @@ func answerBody(size int) []byte {
 // close closes the vendor's connections, which ends a stalled answer too.
 func (v *vendor) close() {
 	_ = v.server.Close()
+	<-v.served
 	<-v.served
 }

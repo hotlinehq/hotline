@@ -30,6 +30,7 @@ const (
 	proxyName     = "proxy"
 	appName       = "app"
 	vendorHost    = "api.shop.test"
+	feedHost      = "feed.shop.test"
 	collectorHost = "collector.test"
 	proxyAddress  = "127.0.0.1:8080"
 )
@@ -108,9 +109,14 @@ apis:
     spec: ./shop.openapi.yaml
     overlays: [./request-id.overlay.yaml]
     allowInternalIPs: true
+  feed:
+    hosts: [` + feedHost + `]
+    spec: ./order-feed.openapi.yaml
+    overlays: [./feed-request-id.overlay.yaml]
+    allowInternalIPs: true
 integrations:
   - id: shop-app
-    apis: [shop]
+    apis: [shop, feed]
 `
 
 // ports opens the proxy's listeners on the in-memory network.
@@ -150,6 +156,13 @@ actions:
 ` + requestIDAction + `    target: "$.paths['/files/{name}'].put"
 `
 
+// feedRequestIDOverlay does the same for the order feed.
+const feedRequestIDOverlay = `overlay: 1.1.0
+info: { title: Request ids, version: "1" }
+actions:
+` + requestIDAction + `    target: "$.paths['/orders/feed'].get"
+`
+
 const requestIDAction = `  - update:
       parameters:
         - { name: X-Request-Id, in: header, schema: { type: string } }
@@ -171,10 +184,16 @@ type fixtures struct {
 	authority  *x509.CertPool
 	vendorCert tls.Certificate
 	shopSpec   []byte
+	// feedSpec is the order feed the streamed responses scenarios use.
+	feedSpec []byte
 }
 
 func newFixtures(tb testing.TB) *fixtures {
 	spec, err := os.ReadFile(filepath.Join("..", "proxy", "testdata", "checks", "shop.openapi.yaml"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	feed, err := os.ReadFile(filepath.Join("..", "proxy", "testdata", "streams", "order-feed.openapi.yaml"))
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -194,7 +213,7 @@ func newFixtures(tb testing.TB) *fixtures {
 	ca, _ := x509.ParseCertificate(caDER)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	leafTemplate := &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: vendorHost}, DNSNames: []string{vendorHost},
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: vendorHost}, DNSNames: []string{vendorHost, feedHost},
 		NotBefore: notBefore, NotAfter: notAfter, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -204,7 +223,7 @@ func newFixtures(tb testing.TB) *fixtures {
 	}
 	pool := x509.NewCertPool()
 	pool.AddCert(ca)
-	return &fixtures{authority: pool, vendorCert: tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: key}, shopSpec: spec}
+	return &fixtures{authority: pool, vendorCert: tls.Certificate{Certificate: [][]byte{leafDER}, PrivateKey: key}, shopSpec: spec, feedSpec: feed}
 }
 
 func write(t *testing.T, path string, content []byte) {

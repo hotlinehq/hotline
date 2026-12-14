@@ -6,11 +6,14 @@
 package simulation_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	mathrand "math/rand/v2"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -85,6 +88,9 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 		sut.fail("rule 3: the stop did not end in its time: %v", err)
 	}
 	if sut.stopped() {
+		if line := sut.panicLine(); line != "" {
+			sut.fail("rule 5: %s", line)
+		}
 		return
 	}
 
@@ -112,11 +118,11 @@ func recordsOf(records []record, id string) []record {
 	return mine
 }
 
-// bytesMismatch says how a record breaks rule 2, or nothing when it keeps it. The request side counts the bytes sent to the
-// vendor: all of the app's body when the vendor read it all, and otherwise
-// at least what the vendor read and at most what the app sent. The
-// response side counts the bytes the app got, when it got a whole answer.
-func bytesMismatch(r record, c call, got answer, vendor taken) string {
+// requestMismatch says how a record's request side breaks rule 2, or
+// nothing when it keeps it. It counts the bytes sent to the vendor: all
+// of the app's body when the vendor read it all, and otherwise at least
+// what the vendor read and at most what the app sent.
+func requestMismatch(r record, c call, vendor taken) string {
 	vendorRead, vendorReadAll := vendor.bytes, vendor.whole
 	sent, _ := r.attrs["http.request.body.size"].(int64)
 	switch {
@@ -130,6 +136,14 @@ func bytesMismatch(r record, c call, got answer, vendor taken) string {
 	case int(sent) < vendorRead || int(sent) > len(c.body):
 		return fmt.Sprintf("http.request.body.size is %d, the vendor read %d and the app sent %d", sent, vendorRead, len(c.body))
 	}
+	return ""
+}
+
+// responseMismatch says how a record's response side breaks rule 2, or
+// nothing when it keeps it: it counts the bytes the app got, when it got
+// a whole answer that was not streamed. A stream's bytes are its stream
+// record's (streamMismatch).
+func responseMismatch(r record, got answer) string {
 	if got.err != nil {
 		return ""
 	}
@@ -139,6 +153,44 @@ func bytesMismatch(r record, c call, got answer, vendor taken) string {
 	}
 	if want := bodyHash("response", r, got.body); r.attrs["hotline.response.body.hash"] != want {
 		return fmt.Sprintf("hotline.response.body.hash is %v, want %s", r.attrs["hotline.response.body.hash"], want)
+	}
+	return ""
+}
+
+// streamMismatch says how a stream record and its item records break rule
+// 2, or nothing when they keep it. A stream the app got whole ends
+// complete, and its size, hash and items are those of the bytes the app
+// got: each whole line is one item, counted on the stream record and with
+// a record of its own. A stream the app did not get whole ends cut. Its
+// record counts what the vendor sent, which the proxy goes on reading
+// after the app has gone, as with every call (Peter, 2026-11-09), so the app's
+// bytes are only the start of it.
+func streamMismatch(stream record, items []record, got answer) string {
+	size, _ := stream.attrs["hotline.stream.size"].(int64)
+	counted, _ := stream.attrs["hotline.stream.items"].(int64)
+	lines := bytes.Count(got.body, []byte("\n"))
+	if got.err != nil {
+		switch {
+		case stream.attrs["hotline.stream.end"] != "cut":
+			return fmt.Sprintf("hotline.stream.end is %v, the app did not get the whole stream", stream.attrs["hotline.stream.end"])
+		case int(size) < len(got.body):
+			return fmt.Sprintf("hotline.stream.size is %d, the app got more: %d bytes", size, len(got.body))
+		case int(counted) < lines || len(items) < lines:
+			return fmt.Sprintf("hotline.stream.items is %d with %d item records, the app got more: %d whole lines", counted, len(items), lines)
+		}
+		return ""
+	}
+	switch {
+	case stream.attrs["hotline.stream.end"] != "complete":
+		return fmt.Sprintf("hotline.stream.end is %v, the app got the whole stream", stream.attrs["hotline.stream.end"])
+	case int(size) != len(got.body):
+		return fmt.Sprintf("hotline.stream.size is %d, the app got %d bytes", size, len(got.body))
+	case stream.attrs["hotline.stream.hash"] != bodyHash("stream", stream, got.body):
+		return fmt.Sprintf("hotline.stream.hash is %v, want %s", stream.attrs["hotline.stream.hash"], bodyHash("stream", stream, got.body))
+	case int(counted) != lines:
+		return fmt.Sprintf("hotline.stream.items is %d, the app got %d whole lines", counted, lines)
+	case len(items) != lines:
+		return fmt.Sprintf("%d stream item records, the app got %d whole lines", len(items), lines)
 	}
 	return ""
 }
@@ -206,9 +258,13 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 	sut.vendor = startVendor(t, sut.vendorSide, fixed.vendorCert, r.IntN(2) == 0)
 	for i := range 2 + r.IntN(3) {
 		c := pickCall(r, fmt.Sprintf("call-%d", i+1))
+		b := pickBehaviour(r)
+		if c.chunked {
+			c.pause = time.Duration(r.IntN(50)) * time.Millisecond
+		}
 		sut.calls = append(sut.calls, c)
-		sut.behaviours[c.id] = pickBehaviour(r)
-		sut.vendor.behave(c.id, sut.behaviours[c.id])
+		sut.behaviours[c.id] = b
+		sut.vendor.behave(c.id, b)
 	}
 	// A run that stops has a collector that works: records a stop cannot
 	// send stay in the disk queue for the next start, which this run
@@ -221,11 +277,13 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "shop.openapi.yaml"), fixed.shopSpec)
 	write(t, filepath.Join(dir, "request-id.overlay.yaml"), []byte(requestIDOverlay))
+	write(t, filepath.Join(dir, "order-feed.openapi.yaml"), fixed.feedSpec)
+	write(t, filepath.Join(dir, "feed-request-id.overlay.yaml"), []byte(feedRequestIDOverlay))
 	write(t, filepath.Join(dir, "hotline-proxy.yaml"), []byte(proxyConfig))
 	fromProxy := &peer{name: proxyName, network: sut.vendorSide}
 	p, err := proxy.Start(context.Background(), proxy.Options{
 		ConfigPath:    filepath.Join(dir, "hotline-proxy.yaml"),
-		Resolver:      resolver{vendorHost: sut.vendor.ip},
+		Resolver:      resolver{vendorHost: sut.vendor.ips[vendorHost], feedHost: sut.vendor.ips[feedHost]},
 		Dialer:        fromProxy,
 		Ports:         ports{sut.appSide},
 		ExportDialer:  fromProxy,
@@ -248,12 +306,28 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 	return sut
 }
 
+// pauseFor is the pause between the pieces of c's upload: the seed's,
+// unless the upload may be cut off, as when the vendor stops reading
+// early or the run has a reset or a stop. Go's HTTP code closes a cut-off
+// body by waiting on a lock while another goroutine waits for the app's
+// next bytes, and the bubble's clock does not move while a goroutine
+// waits on a lock, so the pause would never end.
+func (s *simulationSUT) pauseFor(c call) time.Duration {
+	if s.faults.resetAfter > 0 || s.stopped() || !s.behaviours[c.id].misbehaviour.readsTheWholeBodyFirst() {
+		return 0
+	}
+	return c.pause
+}
+
 // sendTheSeedsCalls makes the seed's calls all at once, with the seed's
 // reset of the proxy's vendor connections, and gives the records that
 // came in the time rule 3 allows.
 func (s *simulationSUT) sendTheSeedsCalls() []record {
 	if s.faults.resetAfter > 0 {
-		reset := time.AfterFunc(s.faults.resetAfter, func() { s.vendorSide.Reset(proxyName, vendorHost) })
+		reset := time.AfterFunc(s.faults.resetAfter, func() {
+			s.vendorSide.Reset(proxyName, vendorHost)
+			s.vendorSide.Reset(proxyName, feedHost)
+		})
 		defer reset.Stop()
 	}
 	if s.stopAfter > 0 {
@@ -262,11 +336,19 @@ func (s *simulationSUT) sendTheSeedsCalls() []record {
 			defer close(s.stopDone)
 			ctx, cancel := context.WithTimeout(context.Background(), stopLimit)
 			defer cancel()
+			began := time.Now()
 			s.stopErr = s.proxy.Shutdown(ctx)
+			if took := time.Since(began); s.stopErr == nil && took > stopLimit {
+				s.stopErr = fmt.Errorf("%w: it took %v", errStopTooLong, took)
+			}
 		})
 	}
 	return s.send(s.calls...)
 }
+
+// errStopTooLong is a stop that said nothing wrong but outlasted its
+// time limit.
+var errStopTooLong = errors.New("the stop outlasted its time limit")
 
 // stopLimit is the program's own time limit for a stop
 // (--shutdown-timeout).
@@ -306,7 +388,8 @@ func (s *simulationSUT) recordsOfNoCall(records []record) []record {
 // sendANormalCall makes a plain call the vendor treats well, and gives
 // what the app got and the call's records (rule 4).
 func (s *simulationSUT) sendANormalCall() (answer, []record) {
-	normal := call{id: "normal", method: "GET", path: "/orders?limit=1", header: s.calls[0].header}
+	normal := call{id: "normal", host: vendorHost, method: "GET", path: "/orders?limit=1",
+		header: http.Header{"Authorization": {"Bearer simulation"}}}
 	records := s.send(normal)
 	return s.answer(normal.id), records
 }
@@ -320,7 +403,7 @@ func (s *simulationSUT) send(calls ...call) []record {
 	var wg sync.WaitGroup
 	for _, c := range calls {
 		wg.Go(func() {
-			got := send(s.appSide, c)
+			got := send(s.appSide, c, s.pauseFor(c))
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			s.answers[c.id] = got
@@ -333,7 +416,7 @@ func (s *simulationSUT) send(calls ...call) []record {
 	}
 	// After an outage the proxy tries again at most every 5 seconds
 	// (otel-export).
-	if upAgain := s.collector.upAgain().Add(retryEvery); upAgain.After(ended) {
+	if upAgain := s.collector.upAgain().Add(retryEvery); s.collector.outage != (outage{}) && upAgain.After(ended) {
 		ended = upAgain
 	}
 	if s.stopped() {
@@ -369,7 +452,32 @@ func (s *simulationSUT) answer(id string) answer {
 // bytesMismatch says how the record of call c breaks rule 2, or nothing
 // when it keeps it.
 func (s *simulationSUT) bytesMismatch(c call, r record) string {
-	return bytesMismatch(r, c, s.answer(c.id), s.vendor.took(c.id))
+	got := s.answer(c.id)
+	streams := ofTrace(distinct(s.collector.streams()), r.traceID)
+	if wrong := requestMismatch(r, c, s.vendor.took(c.id)); wrong != "" {
+		return wrong
+	}
+	switch {
+	case len(streams) == 0 && c.host == feedHost && got.status == http.StatusOK:
+		return "the app got a stream, but there is no stream record"
+	case len(streams) == 0:
+		return responseMismatch(r, got)
+	case len(streams) > 1:
+		return fmt.Sprintf("%d stream records, want 1", len(streams))
+	default:
+		return streamMismatch(streams[0], ofTrace(distinct(s.collector.items()), r.traceID), got)
+	}
+}
+
+// ofTrace are the records with this trace id.
+func ofTrace(records []record, traceID string) []record {
+	var mine []record
+	for _, r := range records {
+		if r.traceID == traceID {
+			mine = append(mine, r)
+		}
+	}
+	return mine
 }
 
 // panicLine is a line of the proxy's log that says something panicked, or
@@ -401,11 +509,18 @@ func (s *simulationSUT) report() string {
 	fmt.Fprintf(&b, "seed %d\nfaults: %v\ncollector outage: %v\nstop after: %v\nvendor speaks %s\n", s.seed, s.faults, s.collector.outage, s.stopAfter, protocol)
 	for _, c := range s.calls {
 		got, took := s.answer(c.id), s.vendor.took(c.id)
-		fmt.Fprintf(&b, "%s: %s %s, %d body bytes; vendor: %v, read %d bytes, whole body %v; app got status %d, %d bytes, error %v\n",
-			c.id, c.method, c.path, len(c.body), s.behaviours[c.id], took.bytes, took.whole, got.status, len(got.body), got.err)
+		upload := "with its length"
+		if c.chunked {
+			upload = fmt.Sprintf("chunked, %v between pieces", s.pauseFor(c))
+		}
+		fmt.Fprintf(&b, "%s: %s %s%s, %d body bytes %s; vendor: %v, read %d bytes, whole body %v; app got status %d, %d bytes, error %v\n",
+			c.id, c.method, c.host, c.path, len(c.body), upload, s.behaviours[c.id], took.bytes, took.whole, got.status, len(got.body), got.err)
 	}
 	for i, r := range s.collector.records() {
 		fmt.Fprintf(&b, "record %d: %v\n", i, r.attrs)
+	}
+	for i, r := range s.collector.streams() {
+		fmt.Fprintf(&b, "stream record %d, trace %s: %v\n", i, r.traceID, r.attrs)
 	}
 	trace := s.vendorSide.Trace()
 	fmt.Fprintf(&b, "network trace, %d events:\n", len(trace))
