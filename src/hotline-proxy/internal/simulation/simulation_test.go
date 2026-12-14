@@ -62,8 +62,14 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 	records := sut.sendTheSeedsCalls()
 	for _, c := range sut.calls {
 		mine := recordsOf(records, c.id)
-		if len(mine) != 1 {
+		if len(mine) == 0 && !sut.mayHaveNoRecord(c) {
+			sut.fail("rule 3: call %s has no record", c.id)
+		}
+		if len(mine) > 1 {
 			sut.fail("rule 3: call %s has %d records, want 1", c.id, len(mine))
+		}
+		if len(mine) == 0 {
+			continue
 		}
 		if findings := mine[0].attrs["hotline.schema.request.errors"]; findings != nil {
 			sut.fail("rule 1: valid call %s got request findings %v", c.id, findings)
@@ -72,8 +78,14 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 			sut.fail("rule 2: call %s: %s", c.id, wrong)
 		}
 	}
-	if len(records) != len(sut.calls) {
-		sut.fail("rule 3: %d records for %d calls", len(records), len(sut.calls))
+	if strays := sut.recordsOfNoCall(records); len(strays) > 0 {
+		sut.fail("rule 3: %d records belong to no call", len(strays))
+	}
+	if err := sut.stopError(); err != nil {
+		sut.fail("rule 3: the stop did not end in its time: %v", err)
+	}
+	if sut.stopped() {
+		return
 	}
 
 	got, records := sut.sendANormalCall()
@@ -88,7 +100,8 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 	}
 }
 
-// recordsOf are the records of the call with this id.
+// recordsOf are the records of the call with this id, which is "" for
+// records of no call the simulation made.
 func recordsOf(records []record, id string) []record {
 	var mine []record
 	for _, r := range records {
@@ -170,6 +183,12 @@ type simulationSUT struct {
 	collector  *collector
 	proxy      *proxy.Proxy
 	logs       *lockedBuffer
+	// stopAfter stops the proxy that long after the calls start, with the
+	// program's own time limit; 0 is never. stopDone is closed when the
+	// stop has ended, with stopErr what it said.
+	stopAfter time.Duration
+	stopDone  chan struct{}
+	stopErr   error
 
 	mu sync.Mutex
 	// answers are what the app got, by call id.
@@ -191,7 +210,14 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 		sut.behaviours[c.id] = pickBehaviour(r)
 		sut.vendor.behave(c.id, sut.behaviours[c.id])
 	}
-	sut.collector = startCollector(t, sut.vendorSide, pickOutage(r), r.Uint64())
+	// A run that stops has a collector that works: records a stop cannot
+	// send stay in the disk queue for the next start, which this run
+	// never makes.
+	down := pickOutage(r)
+	if r.IntN(3) == 0 {
+		sut.stopAfter, down = time.Duration(r.IntN(300))*time.Millisecond, outage{}
+	}
+	sut.collector = startCollector(t, sut.vendorSide, down, r.Uint64())
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "shop.openapi.yaml"), fixed.shopSpec)
 	write(t, filepath.Join(dir, "request-id.overlay.yaml"), []byte(requestIDOverlay))
@@ -230,7 +256,51 @@ func (s *simulationSUT) sendTheSeedsCalls() []record {
 		reset := time.AfterFunc(s.faults.resetAfter, func() { s.vendorSide.Reset(proxyName, vendorHost) })
 		defer reset.Stop()
 	}
+	if s.stopAfter > 0 {
+		s.stopDone = make(chan struct{})
+		time.AfterFunc(s.stopAfter, func() {
+			defer close(s.stopDone)
+			ctx, cancel := context.WithTimeout(context.Background(), stopLimit)
+			defer cancel()
+			s.stopErr = s.proxy.Shutdown(ctx)
+		})
+	}
 	return s.send(s.calls...)
+}
+
+// stopLimit is the program's own time limit for a stop
+// (--shutdown-timeout).
+const stopLimit = 25 * time.Second
+
+// stopped says whether the seed stopped the proxy.
+func (s *simulationSUT) stopped() bool { return s.stopAfter > 0 }
+
+// stopError is what the seed's stop said: an error when it ran out of
+// time.
+func (s *simulationSUT) stopError() error {
+	if !s.stopped() {
+		return nil
+	}
+	<-s.stopDone
+	return s.stopErr
+}
+
+// mayHaveNoRecord says whether call c may go without a record: only when
+// the proxy stopped before it took the call, so neither the app got an
+// answer nor the vendor saw the call.
+func (s *simulationSUT) mayHaveNoRecord(c call) bool {
+	return s.stopped() && s.answer(c.id).status == 0 && !s.vendor.saw(c.id)
+}
+
+// recordsOfNoCall are the records whose request id is none of the calls'.
+func (s *simulationSUT) recordsOfNoCall(records []record) []record {
+	var strays []record
+	for _, r := range records {
+		if !slices.ContainsFunc(s.calls, func(c call) bool { return c.id == r.requestID() }) {
+			strays = append(strays, r)
+		}
+	}
+	return strays
 }
 
 // sendANormalCall makes a plain call the vendor treats well, and gives
@@ -265,6 +335,12 @@ func (s *simulationSUT) send(calls ...call) []record {
 	// (otel-export).
 	if upAgain := s.collector.upAgain().Add(retryEvery); upAgain.After(ended) {
 		ended = upAgain
+	}
+	if s.stopped() {
+		// Every record is in once the stop has ended.
+		<-s.stopDone
+		synctest.Wait()
+		return distinct(s.collector.records()[before:])
 	}
 	time.Sleep(time.Until(ended.Add(recordWait)))
 	synctest.Wait()
@@ -322,7 +398,7 @@ func (s *simulationSUT) report() string {
 	if s.vendor.http2 {
 		protocol = "HTTP/2"
 	}
-	fmt.Fprintf(&b, "seed %d\nfaults: %v\ncollector outage: %v\nvendor speaks %s\n", s.seed, s.faults, s.collector.outage, protocol)
+	fmt.Fprintf(&b, "seed %d\nfaults: %v\ncollector outage: %v\nstop after: %v\nvendor speaks %s\n", s.seed, s.faults, s.collector.outage, s.stopAfter, protocol)
 	for _, c := range s.calls {
 		got, took := s.answer(c.id), s.vendor.took(c.id)
 		fmt.Fprintf(&b, "%s: %s %s, %d body bytes; vendor: %v, read %d bytes, whole body %v; app got status %d, %d bytes, error %v\n",
@@ -346,11 +422,19 @@ func (s *simulationSUT) report() string {
 
 // close stops the proxy, then the fakes, so no goroutine is left.
 func (s *simulationSUT) close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := s.proxy.Shutdown(ctx); err != nil {
-		s.t.Errorf("the proxy did not stop cleanly: %v", err)
+	if s.stopped() {
+		<-s.stopDone
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := s.proxy.Shutdown(ctx); err != nil {
+			s.t.Errorf("the proxy did not stop cleanly: %v", err)
+		}
 	}
 	s.vendor.close()
 	s.collector.close()
+	// Go's HTTP server waits half a second after it closes a connection
+	// that still had bytes coming, so a reset does not cut its last answer.
+	// That wait outlives Shutdown, so fake time runs on until it ends.
+	time.Sleep(time.Second)
 }
