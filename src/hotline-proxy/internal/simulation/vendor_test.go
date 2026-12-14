@@ -164,7 +164,9 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("X-Request-Id")
 	v.mu.Lock()
 	b := v.behaviours[id]
-	v.taken[id] = v.taken[id]
+	if _, seen := v.taken[id]; !seen {
+		v.taken[id] = taken{}
+	}
 	v.answering++
 	v.mu.Unlock()
 	defer func() {
