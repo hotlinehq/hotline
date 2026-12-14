@@ -39,6 +39,7 @@ Fuzzing makes up input after input, changing each one a little, and keeps any in
    - Runs use the normal number of processors (Q3). Revisit if failures cannot be understood from what a run writes out: then rerun a failing seed with one processor.
    - The nightly job runs it 15 minutes in a job of 25 (Q5); its eight saved seeds run in every `go test`. Revisit if a month of nightly runs finds nothing while other targets find bugs: then try 30 minutes.
    - No arrow was added to `.go-arch-lint.yml` (Q4 planned one): the package holds only test files, which the import check skips.
+   - The test is shaped around a `simulationSUT`, though fuzz tests may skip the SUT rule (Peter, 2026-12-14): each rule reads as one call and one check.
    - First 90 seconds of fuzzing (about 6,000 seeds): nothing found.
 
 ## Tripwires (2026-11-25)

@@ -10,23 +10,19 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
-	"log/slog"
 	"math/big"
 	mathrand "math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/jpgomesr/netchaos"
 
 	"hotline-proxy/internal/probe"
-	"hotline-proxy/internal/proxy"
 )
 
 // The names of the world's machines on the in-memory network.
@@ -37,30 +33,6 @@ const (
 	collectorHost = "collector.test"
 	proxyAddress  = "127.0.0.1:8080"
 )
-
-// world is one run of the simulation: the real proxy, one fake vendor, a
-// fake collector and an app on in-memory networks, inside one synctest
-// bubble. The seed picks the faults of the network behind the proxy and
-// the vendor's misbehaviour.
-//
-// The app reaches the proxy on a network of its own, with no faults. A
-// fault there delays bytes with a timer, and the bubble's clock moves only
-// when every goroutine waits on a channel or a timer: Go's HTTP server
-// makes a goroutine wait on a lock until the app's next bytes come, so a
-// delayed byte from the app would stop the clock for good.
-type world struct {
-	t       *testing.T
-	seed    uint64
-	faults  faults
-	appSide *netchaos.Network
-	// vendorSide joins the proxy to the vendor and the collector, with
-	// the seed's faults.
-	vendorSide *netchaos.Network
-	vendor     *vendor
-	collector  *collector
-	proxy      *proxy.Proxy
-	logs       *lockedBuffer
-}
 
 // faults are the network faults a seed picks.
 type faults struct {
@@ -112,43 +84,6 @@ func (f faults) options(seed int64) []netchaos.Option {
 	return options
 }
 
-// newWorld builds the world for seed and starts the proxy. It must run
-// inside the synctest bubble, so every timer and goroutine is the bubble's.
-func newWorld(t *testing.T, fixed *fixtures, seed uint64, r *mathrand.Rand) *world {
-	w := &world{t: t, seed: seed, faults: pickFaults(r), logs: &lockedBuffer{}}
-	w.appSide = netchaos.NewNetwork(netchaos.WithSeed(r.Int64()))
-	w.vendorSide = netchaos.NewNetwork(w.faults.options(r.Int64())...)
-	w.vendor = startVendor(t, w.vendorSide, fixed.vendorCert, pickBehaviour(r))
-	w.collector = startCollector(t, w.vendorSide)
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "shop.openapi.yaml"), fixed.shopSpec)
-	write(t, filepath.Join(dir, "hotline-proxy.yaml"), []byte(proxyConfig))
-	fromProxy := &peer{name: proxyName, network: w.vendorSide}
-	p, err := proxy.Start(context.Background(), proxy.Options{
-		ConfigPath:    filepath.Join(dir, "hotline-proxy.yaml"),
-		Resolver:      resolver{vendorHost: w.vendor.ip},
-		Dialer:        fromProxy,
-		Ports:         ports{w.appSide},
-		ExportDialer:  fromProxy,
-		Packets:       silence{},
-		RootCAs:       fixed.authority,
-		Clock:         proxy.SystemClock{},
-		Logger:        slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		ExportTimeout: 5 * time.Second,
-		Version:       "1.0.0-simulation",
-		InstanceID:    "simulation",
-		LookupEnv:     func(string) (string, bool) { return "", false },
-		CheckWorkers:  2,
-	})
-	if err != nil {
-		w.vendor.close()
-		w.collector.close()
-		t.Fatalf("the proxy did not start: %v\nlog:\n%s", err, w.logs.String())
-	}
-	w.proxy = p
-	return w
-}
-
 // proxyConfig sends every call of the shop integration to the fake vendor
 // and its records to the fake collector, in batches that close well
 // within the time rule 3 allows. The vendor's in-memory address
@@ -176,63 +111,6 @@ integrations:
   - id: shop-app
     apis: [shop]
 `
-
-// resetLater resets the connections between the proxy and the vendor when
-// the seed asks for it. stop takes the reset back if it has not happened.
-func (w *world) resetLater() (stop func()) {
-	if w.faults.resetAfter == 0 {
-		return func() {}
-	}
-	timer := time.AfterFunc(w.faults.resetAfter, func() { w.vendorSide.Reset(proxyName, vendorHost) })
-	return func() { timer.Stop() }
-}
-
-// waitForRecords waits as long as rule 3 gives a call's record: until
-// recordWait after the call ends, which is when both the app and the
-// vendor are done with it.
-func (w *world) waitForRecords(appEnded time.Time) {
-	ended := appEnded
-	if vendorEnded := w.vendor.finished(); vendorEnded.After(ended) {
-		ended = vendorEnded
-	}
-	time.Sleep(time.Until(ended.Add(recordWait)))
-	synctest.Wait()
-}
-
-// close stops the proxy, then the fakes, so no goroutine is left.
-func (w *world) close() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := w.proxy.Shutdown(ctx); err != nil {
-		w.t.Errorf("the proxy did not stop cleanly: %v", err)
-	}
-	w.vendor.close()
-	w.collector.close()
-}
-
-// report is what a failed run writes out, so it can be understood without
-// a replay: on several processors a seed may not take the same path again.
-func (w *world) report(c call, got answer) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "seed %d\nfaults: %v\nvendor: %v\n", w.seed, w.faults, w.vendor.behaviour)
-	fmt.Fprintf(&b, "call: %s %s, %d body bytes\n", c.method, c.path, len(c.body))
-	fmt.Fprintf(&b, "app got: status %d, %d bytes, error %v\n", got.status, len(got.body), got.err)
-	fmt.Fprintf(&b, "vendor read %d bytes, whole body %v\n", w.vendor.took(), w.vendor.tookWholeBody())
-	for i, r := range w.collector.records() {
-		fmt.Fprintf(&b, "record %d: %v\n", i, r.attrs)
-	}
-	trace := w.vendorSide.Trace()
-	fmt.Fprintf(&b, "network trace, %d events:\n", len(trace))
-	for i, e := range trace {
-		if i == 500 {
-			fmt.Fprintf(&b, "... %d more\n", len(trace)-i)
-			break
-		}
-		fmt.Fprintf(&b, "  %+v\n", e)
-	}
-	b.WriteString("proxy log:\n" + w.logs.String())
-	return b.String()
-}
 
 // ports opens the proxy's listeners on the in-memory network.
 type ports struct{ network *netchaos.Network }
