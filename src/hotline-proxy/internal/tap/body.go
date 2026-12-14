@@ -62,6 +62,8 @@ type Tap struct {
 	mu   sync.Mutex
 	size int64
 	err  error
+	// ended says a read reached the end of the body.
+	ended bool
 }
 
 func (t *Tap) Read(p []byte) (int, error) {
@@ -83,6 +85,7 @@ func (t *Tap) Read(p []byte) (int, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		t.err = err
 	}
+	t.ended = t.ended || errors.Is(err, io.EOF)
 	t.mu.Unlock()
 	if err != nil {
 		t.Finish()
@@ -111,6 +114,16 @@ func (t *Tap) Counts() (int64, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.size, t.err
+}
+
+// Whole says the whole body passed: a read reached its end, or as many
+// bytes passed as length, the body's announced length, when it is known
+// (0 or more). A body nobody read to its end is whole only when it was
+// announced as empty.
+func (t *Tap) Whole(length int64) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ended || (length >= 0 && t.size >= length)
 }
 
 // Hashed is the hash of the bytes that passed so far: of zero bytes when

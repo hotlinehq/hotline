@@ -13,12 +13,11 @@ func (c *call) checkRequest(start time.Time) {
 	if !c.plan.request {
 		return
 	}
-	// A request the transport never finished writing went to the vendor
-	// cut short: the vendor answered first, or the call broke off.
-	c.mu.Lock()
-	unsent := c.wrote.IsZero()
-	c.mu.Unlock()
 	c.reqCheck.Begin(c.logContext(), start, c.reqBody, nil, func() (spec.Checked, spec.Route) {
+		// A body the proxy never read whole from the app never went whole
+		// to the vendor: the vendor answered first, or the call broke off.
+		// Asked before the copy is taken, so a whole body has a whole copy.
+		unsent := !c.reqBody.Whole(c.in.ContentLength)
 		body := c.reqBody.Copied()
 		body.Unsent = unsent
 		route := c.route

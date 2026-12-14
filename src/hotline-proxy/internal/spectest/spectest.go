@@ -722,6 +722,34 @@ responses: {}
 				})
 				Expect(got.Skipped).To(Equal("body_too_large"))
 			})
+
+			Context("when the body never went to the vendor whole", func() {
+				// A required JSON body, and a request whose body was cut.
+				required := Route("requestBody:\n  required: true\n  content:\n    application/json:\n      schema: { type: object, required: [item] }\nresponses:\n  \"200\":\n    description: ok\n")
+				cut := func(contentType, data string) spec.Exchange {
+					return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {contentType}}, Body: spec.Body{Data: []byte(data), Unsent: true}}
+				}
+
+				It("does not judge the start of the body, and says why", func() {
+					s = parsed(required)
+					got := s.CheckRequest(s.Find(cut("application/json", `{"no`)), cut("application/json", `{"no`))
+					Expect(got.Request).To(BeEmpty())
+					Expect(got.Skipped).To(Equal("body_not_sent"))
+				})
+
+				It("does not call an empty copy a missing body", func() {
+					s = parsed(required)
+					got := s.CheckRequest(s.Find(cut("application/json", "")), cut("application/json", ""))
+					Expect(got.Request).To(BeEmpty())
+					Expect(got.Skipped).To(Equal("body_not_sent"))
+				})
+
+				It("still reports a content type the spec does not list, as the header came whole", func() {
+					s = parsed(required)
+					got := s.CheckRequest(s.Find(cut("text/plain", "hi")), cut("text/plain", "hi"))
+					Expect(Written(got.Request)).To(Equal("body $ content_type application/json"))
+				})
+			})
 		})
 
 		readOnce(newEngine)

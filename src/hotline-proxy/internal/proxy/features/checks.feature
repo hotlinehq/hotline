@@ -200,6 +200,12 @@ Feature: Checking calls against the vendor's spec
       Then the record says hotline.schema.skipped=body_not_sent
       And the record has no request results
 
+    Scenario: A call that failed before it was sent still has its missing body reported
+      An app that sent no body had nothing left to send.
+      Given the vendor refuses the connection
+      When the app sends POST /orders with "Idempotency-Key: k1"
+      Then the request results are body $ required
+
   Rule: Form bodies are read the way Stripe writes them
 
     Scenario Outline: A form body is checked like JSON

@@ -40,9 +40,9 @@ type Body struct {
 	// TooLarge says the body was longer than the copy.
 	TooLarge bool
 	// Unsent says the body never went to the vendor whole: the vendor
-	// answered, or the call broke off, before all of it was sent. The copy
-	// may then hold only its start, so the body is not judged (Peter,
-	// 2026-12-14).
+	// answered, or the call broke off, before the proxy had read all of
+	// it from the app. The copy then holds only its start, so the body is
+	// not judged; its content type still is (Peter, 2026-12-14).
 	Unsent bool
 	// Parts, when not nil, is a multipart/form-data body read part by part
 	// as it passed, as ReadAsFormParts says; Data is then empty.
@@ -519,8 +519,9 @@ func (b *bodySpec) gate(contentType string, body Body) (findings []Finding, skip
 		return nil, "", 0, 0
 	case b == nil:
 		return []Finding{{Part: partBody, Place: whole, Rule: "not_in_spec"}}, "", 0, 0
-	case body.Unsent:
-		return nil, "body_not_sent", 0, 0
+	case empty && body.Unsent:
+		// An empty copy of a body cut short is not a missing body: the
+		// content type below is still checked.
 	case empty && b.required:
 		return []Finding{{Part: partBody, Place: whole, Rule: "required"}}, "", 0, 0
 	case empty:
@@ -537,6 +538,9 @@ func (b *bodySpec) gate(contentType string, body Body) (findings []Finding, skip
 			listed[i] = c.mediaType
 		}
 		return []Finding{{Part: partBody, Place: whole, Rule: "content_type", Expected: strings.Join(listed, ", ")}}, "", 0, 0
+	}
+	if body.Unsent {
+		return nil, "body_not_sent", 0, 0
 	}
 	reads = c.reads(mediaType, body)
 	switch {
