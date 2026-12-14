@@ -39,6 +39,11 @@ type Body struct {
 	Data []byte
 	// TooLarge says the body was longer than the copy.
 	TooLarge bool
+	// Unsent says the body never went to the vendor whole: the vendor
+	// answered, or the call broke off, before all of it was sent. The copy
+	// may then hold only its start, so the body is not judged (Peter,
+	// 2026-12-14).
+	Unsent bool
 	// Parts, when not nil, is a multipart/form-data body read part by part
 	// as it passed, as ReadAsFormParts says; Data is then empty.
 	Parts *FormParts
@@ -505,8 +510,8 @@ func (cred credential) present(header http.Header, query url.Values, cookies map
 // lists a body here, whether one is required, and whether its content type
 // is one the spec lists. It returns the place of the content to check the
 // body as and how to read it, 0 when the body is not checked. A body that
-// cannot be read, or is too large to check, is skipped, and the reason
-// returned.
+// cannot be read, is too large to check, or was not sent whole, is
+// skipped, and the reason returned.
 func (b *bodySpec) gate(contentType string, body Body) (findings []Finding, skipped string, contentIndex ContentIndex, reads Reads) {
 	empty := len(body.Data) == 0 && !body.TooLarge && body.Parts == nil
 	switch {
@@ -514,6 +519,8 @@ func (b *bodySpec) gate(contentType string, body Body) (findings []Finding, skip
 		return nil, "", 0, 0
 	case b == nil:
 		return []Finding{{Part: partBody, Place: whole, Rule: "not_in_spec"}}, "", 0, 0
+	case body.Unsent:
+		return nil, "body_not_sent", 0, 0
 	case empty && b.required:
 		return []Finding{{Part: partBody, Place: whole, Rule: "required"}}, "", 0, 0
 	case empty:

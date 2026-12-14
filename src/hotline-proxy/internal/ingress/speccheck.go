@@ -13,8 +13,14 @@ func (c *call) checkRequest(start time.Time) {
 	if !c.plan.request {
 		return
 	}
+	// A request the transport never finished writing went to the vendor
+	// cut short: the vendor answered first, or the call broke off.
+	c.mu.Lock()
+	unsent := c.wrote.IsZero()
+	c.mu.Unlock()
 	c.reqCheck.Begin(c.logContext(), start, c.reqBody, nil, func() (spec.Checked, spec.Route) {
 		body := c.reqBody.Copied()
+		body.Unsent = unsent
 		route := c.route
 		if c.plan.routeInBody {
 			// The route is in the body, so this check finds it, and hands
