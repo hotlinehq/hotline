@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/cucumber/godog v0.16.0
+	github.com/jpgomesr/netchaos v0.0.0-20261214131506-244a13c8b730
 	github.com/onsi/ginkgo/v2 v2.32.2
 	github.com/onsi/gomega v1.43.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -49,3 +50,5 @@ require (
 )
 
 replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261206122544-f63d32e141d3
+
+replace github.com/jpgomesr/netchaos => github.com/petercipov/netchaos v0.0.0-20261214131506-244a13c8b730

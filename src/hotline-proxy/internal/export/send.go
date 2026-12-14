@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -121,10 +122,15 @@ func (z *zipper) zip(body []byte) []byte {
 	return z.out.Bytes()
 }
 
-func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, version string) *httpTransport {
+// Dialer opens connections to a collector. *net.Dialer is one.
+type Dialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, dialer Dialer, version string) *httpTransport {
 	base := e.URL.Scheme + "://" + e.URL.Host + strings.TrimSuffix(e.URL.Path, "/")
 	t := &httpTransport{
-		client:  httpClient(e, tlsConfig),
+		client:  httpClient(e, tlsConfig, dialer),
 		urls:    [2]string{base + "/v1/logs", base + "/v1/traces"},
 		headers: e.Headers,
 		agent:   "hotline-proxy/" + version,
@@ -134,8 +140,9 @@ func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, version string) 
 }
 
 // httpClient is the HTTP client of one exporter: HTTP/2 over TLS when
-// the collector offers it, and h2c to a plain endpoint when set.
-func httpClient(e config.Exporter, tlsConfig *tls.Config) *http.Client {
+// the collector offers it, and h2c to a plain endpoint when set. It
+// connects with dialer, or Go's own dialer when dialer is nil.
+func httpClient(e config.Exporter, tlsConfig *tls.Config, dialer Dialer) *http.Client {
 	rt := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
 		TLSClientConfig:     tlsConfig,
@@ -143,6 +150,9 @@ func httpClient(e config.Exporter, tlsConfig *tls.Config) *http.Client {
 		MaxIdleConnsPerHost: 2,
 		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	if dialer != nil {
+		rt.DialContext = dialer.DialContext
 	}
 	if e.H2C {
 		protocols := new(http.Protocols)

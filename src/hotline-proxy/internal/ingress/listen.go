@@ -66,12 +66,20 @@ func (p Process) Attributes() []attribute.KeyValue {
 	return attrs
 }
 
-// OpenListener opens a listener's port or socket file.
-func OpenListener(ctx context.Context, c *config.Listener) (net.Listener, error) {
+// Ports opens the proxy's ports. *net.ListenConfig is one; the simulation
+// tests pass an in-memory network.
+type Ports interface {
+	Listen(ctx context.Context, network, address string) (net.Listener, error)
+}
+
+// OpenListener opens a listener's port with ports, or its socket file. A
+// socket file is always a real file: the proxy checks who owns it and who
+// may open it.
+func OpenListener(ctx context.Context, ports Ports, c *config.Listener) (net.Listener, error) {
 	if c.Network == "unix" {
 		return listenSocket(ctx, "listener "+c.Name, c.Address)
 	}
-	return (&net.ListenConfig{}).Listen(ctx, "tcp", c.Address)
+	return ports.Listen(ctx, "tcp", c.Address)
 }
 
 // TLSHolder is the certificate a listener or the admin port shows apps:

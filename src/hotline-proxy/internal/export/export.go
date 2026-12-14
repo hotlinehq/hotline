@@ -118,6 +118,9 @@ type Setup struct {
 	Console *config.ConsoleExporter
 	Out     Console
 	Roots   *x509.CertPool
+	// Dialer opens the connections to the OTLP exporters' collectors: Go's
+	// own when not set.
+	Dialer  Dialer
 	Service Service
 	// Labels are the resource labels of the records section's transform
 	// steps, on top of the proxy's own (Peter, 2026-11-25).
@@ -174,7 +177,7 @@ func New(setup Setup) (*Exporters, error) {
 		})
 	}
 	for _, e := range exporters {
-		t := newHTTPTransport(e, tlsFor(e, roots), service.Version)
+		t := newHTTPTransport(e, tlsFor(e, roots), setup.Dialer, service.Version)
 		up := &atomic.Int64{}
 		up.Store(1)
 		setup := QueueSetup{ExporterName: e.Endpoint, Size: e.QueueSize, Logger: logger, ExporterUp: up}
