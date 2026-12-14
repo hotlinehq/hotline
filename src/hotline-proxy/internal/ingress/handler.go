@@ -291,8 +291,8 @@ func (p *bufferPool) Put(b []byte) { p.pool.Put(&b) }
 type toApp struct {
 	http.ResponseWriter
 	appLeft <-chan struct{}
-	gone             bool
-	err              error
+	gone    bool
+	err     error
 	// hijacked says the forwarder took over the app's connection, for a
 	// WebSocket: the server's writer must not be used after that.
 	hijacked bool
@@ -351,6 +351,7 @@ func (a *toApp) FlushError() error {
 // runs f at once when the app has gone already.
 func (a *toApp) whenGone(f func()) (stop func()) {
 	done := make(chan struct{})
+	// uncaught: it only waits for the app to leave or for stop, then calls f.
 	go func() {
 		select {
 		case <-a.appLeft:
