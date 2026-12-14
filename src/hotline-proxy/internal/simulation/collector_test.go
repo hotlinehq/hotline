@@ -9,6 +9,7 @@ import (
 	"log"
 	mathrand "math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -19,12 +20,12 @@ import (
 	logspb "go.opentelemetry.io/proto/slim/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/slim/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
-
-	"hotline-proxy/internal/evidence"
 )
 
-// record is one call record the collector got.
+// record is one record the collector got: of a call, a stream or a
+// stream item, as event says.
 type record struct {
+	event           string
 	traceID, spanID string
 	attrs           map[string]any
 	// rest is every other field of the log record and its resource, so a
@@ -168,10 +169,11 @@ func (c *collector) take(rw http.ResponseWriter, r *http.Request) {
 	for _, resource := range export.GetResourceLogs() {
 		for _, scope := range resource.GetScopeLogs() {
 			for _, l := range scope.GetLogRecords() {
-				if l.GetEventName() != evidence.CallEvent {
+				if !slices.Contains([]string{"hotline.request", "hotline.stream", "hotline.stream.item"}, l.GetEventName()) {
 					continue
 				}
 				c.kept = append(c.kept, record{
+					event:   l.GetEventName(),
 					traceID: hex.EncodeToString(l.GetTraceId()),
 					spanID:  hex.EncodeToString(l.GetSpanId()),
 					attrs:   attributes(l.GetAttributes()),
@@ -190,10 +192,23 @@ func hangUp(rw http.ResponseWriter) {
 	}
 }
 
-func (c *collector) records() []record {
+// records are the call records, in the order they came.
+func (c *collector) records() []record { return c.ofEvent("hotline.request") }
+
+// streams are the stream records, and items the stream item records.
+func (c *collector) streams() []record { return c.ofEvent("hotline.stream") }
+func (c *collector) items() []record   { return c.ofEvent("hotline.stream.item") }
+
+func (c *collector) ofEvent(event string) []record {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]record(nil), c.kept...)
+	var out []record
+	for _, r := range c.kept {
+		if r.event == event {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (c *collector) close() {
