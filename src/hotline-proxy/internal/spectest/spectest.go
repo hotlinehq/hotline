@@ -724,30 +724,27 @@ responses: {}
 			})
 
 			Context("when the body never went to the vendor whole", func() {
-				// A required JSON body, and a request whose body was cut.
-				required := Route("requestBody:\n  required: true\n  content:\n    application/json:\n      schema: { type: object, required: [item] }\nresponses:\n  \"200\":\n    description: ok\n")
-				cut := func(contentType, data string) spec.Exchange {
-					return spec.Exchange{Method: "GET", EscapedPath: "/a", Header: http.Header{"Content-Type": {contentType}}, Body: spec.Body{Data: []byte(data), Unsent: true}}
-				}
+				var sut cutBodySUT
+				BeforeEach(func() { sut = cutBodySUT{newEngine: newEngine} })
 
 				It("does not judge the start of the body, and says why", func() {
-					s = parsed(required)
-					got := s.CheckRequest(s.Find(cut("application/json", `{"no`)), cut("application/json", `{"no`))
-					Expect(got.Request).To(BeEmpty())
-					Expect(got.Skipped).To(Equal("body_not_sent"))
+					sut.forRequiredJSONBody()
+					findings, skipped := sut.CutRequest("application/json", `{"no`)
+					Expect(findings).To(BeEmpty())
+					Expect(skipped).To(Equal("body_not_sent"))
 				})
 
 				It("does not call an empty copy a missing body", func() {
-					s = parsed(required)
-					got := s.CheckRequest(s.Find(cut("application/json", "")), cut("application/json", ""))
-					Expect(got.Request).To(BeEmpty())
-					Expect(got.Skipped).To(Equal("body_not_sent"))
+					sut.forRequiredJSONBody()
+					findings, skipped := sut.CutRequest("application/json", "")
+					Expect(findings).To(BeEmpty())
+					Expect(skipped).To(Equal("body_not_sent"))
 				})
 
 				It("still reports a content type the spec does not list, as the header came whole", func() {
-					s = parsed(required)
-					got := s.CheckRequest(s.Find(cut("text/plain", "hi")), cut("text/plain", "hi"))
-					Expect(Written(got.Request)).To(Equal("body $ content_type application/json"))
+					sut.forRequiredJSONBody()
+					findings, _ := sut.CutRequest("text/plain", "hi")
+					Expect(findings).To(Equal("body $ content_type application/json"))
 				})
 			})
 		})
@@ -993,4 +990,33 @@ func idOrObjectLevels(levels int, last string) string {
 	}
 	fmt.Fprintf(&b, "    L%d: { type: object, properties: { id: %s } }\n", levels, last)
 	return b.String()
+}
+
+// cutBodySUT is a spec loaded with the engine under test, checking
+// requests whose body never went to the vendor whole, so the proxy's copy
+// holds only its start.
+type cutBodySUT struct {
+	newEngine spec.NewEngine
+	spec      *spec.Spec
+}
+
+// forRequiredJSONBody loads a route, GET /a, whose JSON body is required
+// and must name an item.
+func (s *cutBodySUT) forRequiredJSONBody() {
+	var err error
+	s.spec, err = spec.Parse("test.yaml", []byte(Route("requestBody:\n  required: true\n  content:\n    application/json:\n      schema: { type: object, required: [item] }\nresponses:\n  \"200\":\n    description: ok\n")), s.newEngine)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
+// CutRequest checks a request sent with this content type whose copy,
+// data, is only the start of its body. It answers with the findings as
+// written, and why part of the check was skipped.
+func (s *cutBodySUT) CutRequest(contentType, data string) (findings, skipped string) {
+	e := spec.Exchange{
+		Method: "GET", EscapedPath: "/a",
+		Header: http.Header{"Content-Type": {contentType}},
+		Body:   spec.Body{Data: []byte(data), Unsent: true},
+	}
+	got := s.spec.CheckRequest(s.spec.Find(e), e)
+	return Written(got.Request), got.Skipped
 }
