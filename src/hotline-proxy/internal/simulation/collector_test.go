@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
+	mathrand "math/rand/v2"
 	"net/http"
 	"sync"
 	"testing"
@@ -41,17 +43,58 @@ func (r record) requestID() string {
 type collector struct {
 	server *http.Server
 	served chan struct{}
+	outage outage
+	// started is when the run started, which the outage counts from.
+	started time.Time
 
 	mu   sync.Mutex
 	kept []record
+	// failures picks how each send in the outage fails.
+	failures *mathrand.Rand
 }
 
-func startCollector(t *testing.T, network *netchaos.Network) *collector {
+// outage is a time when the collector fails every send, each in a way the
+// proxy must try again after: busy (503), too many sends (429), a reset
+// before it reads the send, or a reset after it took the send, so the
+// proxy never hears that it did. It never refuses a send with another
+// 4xx, which loses the records by design (otel-export).
+type outage struct {
+	// from and until are when it starts and ends, from the start of the
+	// run; both are 0 for no outage.
+	from, until time.Duration
+}
+
+func pickOutage(r *mathrand.Rand) outage {
+	if r.IntN(2) == 0 {
+		return outage{}
+	}
+	from := time.Duration(r.IntN(150)) * time.Millisecond
+	return outage{from: from, until: from + time.Duration(1+r.IntN(20_000))*time.Millisecond}
+}
+
+func (o outage) String() string {
+	if o.until == 0 {
+		return "none"
+	}
+	return fmt.Sprintf("from %v to %v", o.from, o.until)
+}
+
+// The ways a send in an outage fails.
+const (
+	busy = iota
+	tooMany
+	resetBeforeReading
+	resetAfterTaking
+	failures
+)
+
+func startCollector(t *testing.T, network *netchaos.Network, o outage, seed uint64) *collector {
 	l, err := network.Listen("tcp", collectorHost+":4318")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &collector{served: make(chan struct{})}
+	c := &collector{served: make(chan struct{}), outage: o, started: time.Now(),
+		failures: mathrand.New(mathrand.NewPCG(seed, 0))}
 	c.server = &http.Server{Handler: http.HandlerFunc(c.take), ErrorLog: log.New(io.Discard, "", 0),
 		ReadHeaderTimeout: 10 * time.Second}
 	go func() {
@@ -61,10 +104,40 @@ func startCollector(t *testing.T, network *netchaos.Network) *collector {
 	return c
 }
 
+// upAgain is when the outage ends: when every record should be able to
+// reach the collector.
+func (c *collector) upAgain() time.Time {
+	return c.started.Add(c.outage.until)
+}
+
+// failure is how the collector fails a send now, and false when it is up.
+func (c *collector) failure() (int, bool) {
+	since := time.Since(c.started)
+	if since < c.outage.from || since >= c.outage.until {
+		return 0, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.failures.IntN(failures), true
+}
+
 func (c *collector) take(rw http.ResponseWriter, r *http.Request) {
+	failure, down := c.failure()
+	if down && failure == resetBeforeReading {
+		hangUp(rw)
+		return
+	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return
+	}
+	if down && (failure == busy || failure == tooMany) {
+		rw.Header().Set("Retry-After", "1")
+		rw.WriteHeader(map[int]int{busy: http.StatusServiceUnavailable, tooMany: http.StatusTooManyRequests}[failure])
+		return
+	}
+	if down {
+		defer hangUp(rw)
 	}
 	if r.URL.Path != "/v1/logs" {
 		return
@@ -100,6 +173,14 @@ func (c *collector) take(rw http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
+	}
+}
+
+// hangUp closes the send's connection without an answer.
+func hangUp(rw http.ResponseWriter) {
+	conn, _, err := http.NewResponseController(rw).Hijack()
+	if err == nil {
+		_ = conn.Close()
 	}
 }
 
