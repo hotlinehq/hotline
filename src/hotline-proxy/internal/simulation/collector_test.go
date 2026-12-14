@@ -20,8 +20,6 @@ import (
 	logspb "go.opentelemetry.io/proto/slim/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/slim/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
-
-	"hotline-proxy/internal/evidence"
 )
 
 // record is one record the collector got: of a call, a stream or a
@@ -171,7 +169,7 @@ func (c *collector) take(rw http.ResponseWriter, r *http.Request) {
 	for _, resource := range export.GetResourceLogs() {
 		for _, scope := range resource.GetScopeLogs() {
 			for _, l := range scope.GetLogRecords() {
-				if !slices.Contains([]string{evidence.CallEvent, evidence.StreamEvent, evidence.StreamItemEvent}, l.GetEventName()) {
+				if !slices.Contains([]string{"hotline.request", "hotline.stream", "hotline.stream.item"}, l.GetEventName()) {
 					continue
 				}
 				c.kept = append(c.kept, record{
@@ -195,11 +193,11 @@ func hangUp(rw http.ResponseWriter) {
 }
 
 // records are the call records, in the order they came.
-func (c *collector) records() []record { return c.ofEvent(evidence.CallEvent) }
+func (c *collector) records() []record { return c.ofEvent("hotline.request") }
 
 // streams are the stream records, and items the stream item records.
-func (c *collector) streams() []record { return c.ofEvent(evidence.StreamEvent) }
-func (c *collector) items() []record   { return c.ofEvent(evidence.StreamItemEvent) }
+func (c *collector) streams() []record { return c.ofEvent("hotline.stream") }
+func (c *collector) items() []record   { return c.ofEvent("hotline.stream.item") }
 
 func (c *collector) ofEvent(event string) []record {
 	c.mu.Lock()
