@@ -1,0 +1,377 @@
+// The proxy's Go packages and who may import whom. This file is the rule:
+// `make arch-rules` builds src/hotline-proxy/.go-arch-lint.yml from it, and
+// CI fails when that file is out of date (Peter, 2026-12-15). A new package or
+// a new import arrow needs Peter's agreement, then a line here.
+//
+// Each package sits inside the part of the proxy it belongs to, carries one
+// group tag from the package map review, and #test-only when only tests use it.
+specification {
+  color group-ledger #7C3AED
+  color group-spec-checks #0E7490
+  color group-export #F97316
+  color group-network #2563EB
+  color group-domain #16A34A
+  color group-utilities #64748B
+  color group-entry #DB2777
+  color group-test #94A3B8
+
+  element package {
+    style { shape component; size xsmall; color hotline }
+  }
+
+  // An import between packages, apart from the data-flow arrows of the parts.
+  relationship imports {
+    color slate
+    line dotted
+  }
+
+  tag ledger { color #7C3AED }
+  tag spec-checks { color #0E7490 }
+  tag export { color #F97316 }
+  tag network { color #2563EB }
+  tag domain { color #16A34A }
+  tag utilities { color #64748B }
+  tag entry { color #DB2777 }
+  tag test-only { color #94A3B8 }
+}
+
+model {
+  extend hotline.proxy {
+    helpers = component 'Shared helpers' {
+      description 'Small Go helpers that many parts use: clock, panics, onetime, fits, logctx'
+    }
+    cmd = package 'cmd' {
+      #entry
+      metadata { path 'cmd' }
+    }
+    proxy = package 'proxy' {
+      #entry
+      metadata { path 'internal/proxy' }
+    }
+  }
+
+  extend hotline.verify {
+    verify = package 'verify' {
+      #ledger
+      metadata { path 'internal/verify' }
+    }
+  }
+
+  extend hotline.proxy.ingress {
+    ingress = package 'ingress' {
+      #network
+      metadata { path 'internal/ingress' }
+    }
+  }
+
+  extend hotline.proxy.guard {
+    egress = package 'egress' {
+      #network
+      metadata { path 'internal/egress' }
+    }
+  }
+
+  extend hotline.proxy.tap {
+    tap = package 'tap' {
+      #network
+      metadata { path 'internal/tap' }
+    }
+  }
+
+  extend hotline.proxy.checker {
+    checks = package 'checks' {
+      #spec-checks
+      metadata { path 'internal/checks' }
+    }
+    spec = package 'spec' {
+      #spec-checks
+      metadata { path 'internal/spec' }
+    }
+    santhosh = package 'santhosh' {
+      #spec-checks
+      metadata { path 'internal/santhosh' }
+    }
+    splitter = package 'splitter' {
+      #spec-checks
+      metadata { path 'internal/splitter' }
+    }
+    overlay = package 'overlay' {
+      #spec-checks
+      metadata { path 'internal/overlay' }
+    }
+    spectest = package 'spectest' {
+      #spec-checks #test-only
+      metadata { path 'internal/spectest' }
+    }
+    tricky = package 'tricky' {
+      #spec-checks #test-only
+      metadata { path 'internal/tricky' }
+    }
+  }
+
+  extend hotline.proxy.recorder {
+    record = package 'record' {
+      #domain
+      metadata { path 'internal/record' }
+    }
+  }
+
+  extend hotline.proxy.ledger {
+    notary = package 'notary' {
+      #ledger
+      metadata { path 'internal/notary' }
+    }
+    ledger = package 'ledger' {
+      #ledger
+      metadata { path 'internal/ledger' }
+    }
+    evidence = package 'evidence' {
+      #ledger
+      metadata { path 'internal/evidence' }
+    }
+    signature = package 'signature' {
+      #ledger
+      metadata { path 'internal/signature' }
+    }
+  }
+
+  extend hotline.proxy.vault {
+    vault = package 'vault' {
+      #ledger
+      metadata { path 'internal/vault' }
+    }
+  }
+
+  extend hotline.proxy.exporters {
+    export = package 'export' {
+      #export
+      metadata { path 'internal/export' }
+    }
+    queuefiles = package 'queuefiles' {
+      #export
+      metadata { path 'internal/queuefiles' }
+    }
+  }
+
+  extend hotline.proxy.configLoader {
+    config = package 'config' {
+      #domain
+      metadata { path 'internal/config' }
+    }
+  }
+
+  extend hotline.proxy.probes {
+    probe = package 'probe' {
+      #network
+      metadata { path 'internal/probe' }
+    }
+  }
+
+  extend hotline.proxy.telemetry {
+    telemetry = package 'telemetry' {
+      #export
+      metadata { path 'internal/telemetry' }
+    }
+  }
+
+  extend hotline.proxy.helpers {
+    clock = package 'clock' {
+      #utilities
+      metadata { path 'internal/clock' }
+    }
+    panics = package 'panics' {
+      #utilities
+      metadata { path 'internal/panics' }
+    }
+    onetime = package 'onetime' {
+      #utilities
+      metadata { path 'internal/onetime' }
+    }
+    fits = package 'fits' {
+      #utilities
+      metadata { path 'internal/fits' }
+    }
+    logctx = package 'logctx' {
+      #utilities
+      metadata { path 'internal/logctx' }
+    }
+    fuzzlog = package 'fuzzlog' {
+      #utilities #test-only
+      metadata { path 'internal/fuzzlog' }
+    }
+  }
+
+  // Who may import whom. Each arrow is one allowed import; make arch-rules
+  // turns them into src/hotline-proxy/.go-arch-lint.yml.
+  hotline.proxy.checker.checks -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.checker.checks -[imports]-> hotline.proxy.helpers.panics
+  hotline.proxy.checker.checks -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.cmd -[imports]-> hotline.proxy.checker.overlay
+  hotline.proxy.cmd -[imports]-> hotline.proxy.proxy
+  hotline.proxy.cmd -[imports]-> hotline.verify.verify
+  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.checker.overlay
+  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.ledger.signature
+  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.vault.vault
+  hotline.proxy.guard.egress -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.ledger.evidence -[imports]-> hotline.proxy.ledger.ledger
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.ledger.evidence
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.helpers.fits
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.ledger.ledger
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.helpers.onetime
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.exporters.queuefiles
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.checker.checks
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.guard.egress
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.ledger.evidence
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.helpers.logctx
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.helpers.onetime
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.helpers.panics
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.recorder.record
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.ledger.signature
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.ingress.ingress -[imports]-> hotline.proxy.tap.tap
+  hotline.proxy.ledger.notary -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.ledger.notary -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.ledger.notary -[imports]-> hotline.proxy.ledger.evidence
+  hotline.proxy.ledger.notary -[imports]-> hotline.proxy.ledger.ledger
+  hotline.proxy.ledger.notary -[imports]-> hotline.proxy.ledger.signature
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.ledger.evidence
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.helpers.fits
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.helpers.logctx
+  hotline.proxy.probes.probe -[imports]-> hotline.proxy.helpers.panics
+  hotline.proxy.proxy -[imports]-> hotline.proxy.checker.checks
+  hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.proxy -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.proxy -[imports]-> hotline.proxy.guard.egress
+  hotline.proxy.proxy -[imports]-> hotline.proxy.exporters.export
+  hotline.proxy.proxy -[imports]-> hotline.proxy.ingress.ingress
+  hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.ledger
+  hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.logctx
+  hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.notary
+  hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.onetime
+  hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.panics
+  hotline.proxy.proxy -[imports]-> hotline.proxy.probes.probe
+  hotline.proxy.proxy -[imports]-> hotline.proxy.recorder.record
+  hotline.proxy.proxy -[imports]-> hotline.proxy.checker.santhosh
+  hotline.proxy.proxy -[imports]-> hotline.proxy.telemetry.telemetry
+  hotline.proxy.proxy -[imports]-> hotline.proxy.vault.vault
+  hotline.proxy.exporters.queuefiles -[imports]-> hotline.proxy.helpers.fits
+  hotline.proxy.recorder.record -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.recorder.record -[imports]-> hotline.proxy.ledger.evidence
+  hotline.proxy.recorder.record -[imports]-> hotline.proxy.ledger.ledger
+  hotline.proxy.recorder.record -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.checker.santhosh -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.checker.santhosh -[imports]-> hotline.proxy.checker.splitter
+  hotline.proxy.checker.spec -[imports]-> hotline.proxy.checker.splitter
+  hotline.proxy.checker.spectest -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.tap.tap -[imports]-> hotline.proxy.checker.spec
+  hotline.proxy.vault.vault -[imports]-> hotline.proxy.ledger.signature
+  hotline.verify.verify -[imports]-> hotline.proxy.ledger.evidence
+  hotline.verify.verify -[imports]-> hotline.proxy.exporters.export
+  hotline.verify.verify -[imports]-> hotline.proxy.ledger.ledger
+  hotline.verify.verify -[imports]-> hotline.proxy.ledger.signature
+}
+
+views {
+  view packages {
+    title 'hotline-proxy packages, coloured by group'
+    description 'Every Go package and every import it may make. Built into .go-arch-lint.yml by make arch-rules.'
+    include element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_ledger {
+    title 'Packages: Ledger'
+    include element.tag = #ledger
+    include element.tag = #ledger -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_spec_checks {
+    title 'Packages: Spec checks'
+    include element.tag = #spec-checks
+    include element.tag = #spec-checks -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_export {
+    title 'Packages: Export'
+    include element.tag = #export
+    include element.tag = #export -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_network {
+    title 'Packages: Network'
+    include element.tag = #network
+    include element.tag = #network -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_domain {
+    title 'Packages: Domain'
+    include element.tag = #domain
+    include element.tag = #domain -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_utilities {
+    title 'Packages: Utilities'
+    include element.tag = #utilities
+    include element.tag = #utilities -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+  view packages_entry {
+    title 'Packages: Entry'
+    include element.tag = #entry
+    include element.tag = #entry -> element.kind = package
+    style element.tag = #ledger { color group-ledger }
+    style element.tag = #spec-checks { color group-spec-checks }
+    style element.tag = #export { color group-export }
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #utilities { color group-utilities }
+    style element.tag = #entry { color group-entry }
+  }
+}

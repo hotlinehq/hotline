@@ -6,5 +6,6 @@ use (
 	./src/hotline
 	./src/hotline-proxy
 	./tools/aws-openapi
+	./tools/c4-arch-lint
 	./tools/stripe-openapi
 )

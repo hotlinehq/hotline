@@ -1,6 +1,9 @@
+# Built from the C4 model in docs/architecture/packages.c4 by
+# "make arch-rules". Do not edit by hand: change the model, then run
+# "make arch-rules". CI fails when this file is out of date (Peter, 2026-12-15).
+#
 # The allowed arrows between the proxy's packages (Peter, 2026-12-07): an
-# import not listed here fails `make lint` and CI. A new arrow needs Peter's
-# agreement; then add it here and to the package picture. Deep scan is on
+# import not listed here fails "make lint" and CI. Deep scan is on
 # (Peter, 2026-12-08, Q36): it reads calls too, and counts a value of one
 # package handed to another as an arrow. A value handed over through the
 # receiver's own interface (rule 1) is written as that interface, such as
@@ -17,9 +20,9 @@ excludeFiles:
   - "^.*_test\\.go$"
 
 components:
-  cmd: { in: cmd }
   checks: { in: internal/checks }
   clock: { in: internal/clock }
+  cmd: { in: cmd }
   config: { in: internal/config }
   egress: { in: internal/egress }
   evidence: { in: internal/evidence }
@@ -49,16 +52,16 @@ components:
   verify: { in: internal/verify }
 
 deps:
-  cmd:
-    mayDependOn:
-      - overlay
-      - proxy
-      - verify
   checks:
     mayDependOn:
       - clock
       - panics
       - spec
+  cmd:
+    mayDependOn:
+      - overlay
+      - proxy
+      - verify
   config:
     mayDependOn:
       - overlay
