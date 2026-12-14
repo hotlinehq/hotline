@@ -360,7 +360,7 @@ func FuzzStreamedResponse(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		s.streamedResponses.streaming = &streamingVendor{spec: string(spec)}
+		s.streamedResponses.streaming = &streamingVendor{spec: string(spec), closed: make(chan struct{})}
 		s.streamedResponses.writeStreamingSpec()
 		s.vendors.vendor(anthropicHost).setAnswer(s.streamedResponses.streamingVendor)
 	})

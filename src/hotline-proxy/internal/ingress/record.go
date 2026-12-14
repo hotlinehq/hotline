@@ -28,6 +28,10 @@ func (c *call) finish() {
 	session := c.session
 	switched := session != nil && !session.opened.IsZero()
 	streamed := c.stream != nil && !c.stream.opened.IsZero()
+	var unwatch func()
+	if streamed {
+		unwatch = c.stream.unwatch
+	}
 	c.mu.Unlock()
 	if session != nil && !switched {
 		// The vendor answered 101 but the switch failed, so no session
@@ -37,6 +41,7 @@ func (c *call) finish() {
 	if streamed {
 		// The call was recorded when its headers reached the app; what
 		// ended now is the stream.
+		unwatch()
 		c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.streamRecord(end), nil })
 		return
 	}
