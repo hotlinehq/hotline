@@ -131,6 +131,14 @@ func (v *vendor) behave(id string, b behaviour) {
 	v.behaviours[id] = b
 }
 
+// saw says whether the call with this id reached the vendor.
+func (v *vendor) saw(id string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_, seen := v.taken[id]
+	return seen
+}
+
 // took is what the vendor read of the body of the call with this id.
 func (v *vendor) took(id string) taken {
 	v.mu.Lock()
@@ -156,6 +164,7 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("X-Request-Id")
 	v.mu.Lock()
 	b := v.behaviours[id]
+	v.taken[id] = v.taken[id]
 	v.answering++
 	v.mu.Unlock()
 	defer func() {
