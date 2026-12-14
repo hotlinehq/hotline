@@ -246,12 +246,12 @@ func (v *vendor) stream(rw http.ResponseWriter, r *http.Request, b behaviour) {
 	}
 	rw.Header().Set("Content-Type", "application/jsonl")
 	rw.WriteHeader(http.StatusOK)
-	stalled := false
-	for sent := 0; sent < len(feed); sent += b.pieceBytes {
-		if sent >= len(feed)/2 && b.misbehaviour == hangUpMidAnswer {
+	half, stalled := len(feed)/2, false
+	for sent, next := 0, 0; sent < len(feed); sent = next {
+		if sent >= half && b.misbehaviour == hangUpMidAnswer {
 			panic(http.ErrAbortHandler)
 		}
-		if sent >= len(feed)/2 && b.misbehaviour == stall && !stalled {
+		if sent >= half && b.misbehaviour == stall && !stalled {
 			stalled = true
 			select {
 			case <-time.After(time.Minute):
@@ -259,7 +259,12 @@ func (v *vendor) stream(rw http.ResponseWriter, r *http.Request, b behaviour) {
 				return
 			}
 		}
-		_, _ = rw.Write(feed[sent:min(sent+b.pieceBytes, len(feed))])
+		next = min(sent+b.pieceBytes, len(feed))
+		if sent < half && next > half && b.misbehaviour != none {
+			// A piece ends halfway, so a short feed meets its fault too.
+			next = half
+		}
+		_, _ = rw.Write(feed[sent:next])
 		_ = http.NewResponseController(rw).Flush()
 		time.Sleep(b.pause)
 	}
