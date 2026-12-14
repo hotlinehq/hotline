@@ -181,8 +181,30 @@ func streamMismatch(stream record, items []record, got answer) string {
 		return fmt.Sprintf("hotline.stream.hash is %v, want %s", stream.attrs["hotline.stream.hash"], bodyHash("stream", stream, got.body))
 	case int(counted) != lines:
 		return fmt.Sprintf("hotline.stream.items is %d, the app got %d whole lines", counted, lines)
-	case len(items) != lines:
-		return fmt.Sprintf("%d stream item records, the app got %d whole lines", len(items), lines)
+	}
+	return itemsMismatch(items, got.body)
+}
+
+// itemsMismatch says how the item records fail to be one record for each
+// whole line of body, by its index from 1 and with its size, or nothing
+// when they are.
+func itemsMismatch(items []record, body []byte) string {
+	lines := bytes.SplitAfter(body, []byte("\n"))
+	lines = lines[:len(lines)-1] // the part after the last line end is no item
+	if len(items) != len(lines) {
+		return fmt.Sprintf("%d stream item records, the app got %d whole lines", len(items), len(lines))
+	}
+	seen := map[int64]bool{}
+	for _, item := range items {
+		index, _ := item.attrs["hotline.stream.item.index"].(int64)
+		size, _ := item.attrs["hotline.stream.item.size"].(int64)
+		switch {
+		case index < 1 || int(index) > len(lines) || seen[index]:
+			return fmt.Sprintf("a stream item record has index %d, want each of 1 to %d once", index, len(lines))
+		case int(size) != len(lines[index-1]):
+			return fmt.Sprintf("stream item %d has size %d, its line has %d bytes", index, size, len(lines[index-1]))
+		}
+		seen[index] = true
 	}
 	return ""
 }
