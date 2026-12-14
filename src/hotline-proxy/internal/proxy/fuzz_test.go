@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"testing"
@@ -85,8 +86,21 @@ func (s *scenario) tryTwice(t *testing.T, send func() time.Duration) {
 	took := send()
 	if took > fuzzWait {
 		took = send()
+		if took > fuzzWait {
+			showWaits()
+		}
 	}
 	s.stillWell(t, took)
+}
+
+// showWaits writes where every goroutine of this process waits, the
+// proxy's among them, to standard error: in a fuzz worker that is the
+// worker's log, which a failed nightly run keeps. A run that found the
+// proxy slow twice in a row said nothing more, so its cause stayed
+// unknown (fuzz run of 2026-12-14).
+func showWaits() {
+	_, _ = fmt.Fprintln(os.Stderr, "the proxy was slow over one input twice; where every goroutine waits:")
+	_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
 }
 
 // stillWell checks the three rules after one input that took took.
@@ -137,18 +151,21 @@ func sendRaw(t *testing.T, network, address string, data []byte) time.Duration {
 	start := time.Now()
 	conn, err := (&net.Dialer{Timeout: fuzzWait}).DialContext(context.Background(), network, address)
 	if isTimeout(err) {
+		t.Logf("connecting to the proxy took more than %v", fuzzWait)
 		return fuzzWait + time.Millisecond
 	}
 	if err != nil {
 		t.Fatalf("cannot connect to the proxy: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
+	connected := time.Since(start)
 	_ = conn.SetDeadline(start.Add(fuzzWait))
 	_, _ = conn.Write(data)
 	if half, ok := conn.(interface{ CloseWrite() error }); ok {
 		_ = half.CloseWrite()
 	}
-	if _, err := io.Copy(io.Discard, conn); isTimeout(err) {
+	if n, err := io.Copy(io.Discard, conn); isTimeout(err) {
+		t.Logf("connected in %v, but the proxy had not closed the connection %v after the start, with %d bytes of answer read", connected, fuzzWait, n)
 		return fuzzWait + time.Millisecond
 	}
 	return time.Since(start)
@@ -186,7 +203,9 @@ func FuzzFirstBytes(f *testing.F) {
 	f.Add(clientHello(""))
 	f.Add([]byte("GET / HTTP/1.1\r\nHost: api.talon.one\r\n\r\n"))
 	f.Add([]byte{0x16, 3, 1, 0, 0})
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		kept.remember(t, data)
 		s.tryTwice(t, func() time.Duration { return sendRaw(t, "tcp", s.transparent.transparentAddr, data) })
 		connect := "CONNECT api.talon.one:443 HTTP/1.1\r\nHost: api.talon.one:443\r\n" +
 			"Hotline-Capture: 2\r\nHotline-Capture-Pid: 42\r\nHotline-Capture-Program: /usr/bin/app\r\n\r\n"
@@ -209,7 +228,9 @@ func FuzzRequest(f *testing.F) {
 	f.Add([]byte("POST /v1/status HTTP/1.1\r\nHost: api.talon.one\r\nContent-Length: 2\r\n\r\n{}"))
 	f.Add([]byte("CONNECT api.talon.one:443 HTTP/1.1\r\nHost: api.talon.one:443\r\n" + login + "\r\n\r\n"))
 	f.Add([]byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, data []byte) {
+		kept.remember(t, data)
 		s.tryTwice(t, func() time.Duration { return sendRaw(t, "tcp", s.proxy.addr, data) })
 	})
 }
@@ -234,7 +255,9 @@ func FuzzRequestBody(f *testing.F) {
 	f.Add(uint8(0), []byte(`{"item":"A1","quantity":1,"lines":[{"sku":"s"}]}`))
 	f.Add(uint8(1), []byte("amount=5&currency=eur&metadata[order]=6735&items[0][price]=p1&items[0][quantity]=2"))
 	f.Add(uint8(2), []byte(`<Delete><Quiet>true</Quiet><Object><Key>a</Key></Object></Delete>`))
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, kind uint8, body []byte) {
+		kept.remember(t, kind, body)
 		s.tryTwice(t, func() time.Duration {
 			start := time.Now()
 			s.sendBody(kind, body)
@@ -290,7 +313,9 @@ func FuzzShippedSpecBody(f *testing.F) {
 	f.Add(uint8(5), []byte(`{"TableName":"orders","Item":{"id":{"S":"o-1"},"lines":{"L":[{"M":{"sku":{"S":"a"},"qty":{"N":"2"}}}]}}}`))
 	f.Add(uint8(5), []byte(`{"TableName":"orders","Item":{"\u0000json":{"L":[{"S":"a"},{"S":"b"}]},"L":[]}}`))
 	f.Add(uint8(6), []byte(`{"TableName":"orders","Key":{"id":{"S":"o-1"}},"ConsistentRead":"yes"}`))
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, action uint8, body []byte) {
+		kept.remember(t, action, body)
 		a := shippedActions[int(action)%len(shippedActions)]
 		s.tryTwice(t, func() time.Duration {
 			start := time.Now()
@@ -339,7 +364,9 @@ func FuzzResponse(f *testing.F) {
 	f.Add("application/xml", []byte(`<ListBucketResult><Name>shop-invoices</Name><KeyCount>1</KeyCount><Contents><Key>a.pdf</Key><Size>1</Size></Contents></ListBucketResult>`))
 	f.Add("application/xml", []byte(`<Error><Code>NoSuchBucket</Code></Error>`))
 	f.Add("application/json", []byte(`{"Name":"shop-invoices"}`))
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, mediaType string, body []byte) {
+		kept.remember(t, mediaType, body)
 		s.requestChecks.filesAnswer(200, mediaType, string(body))
 		s.tryTwice(t, func() time.Duration {
 			start := time.Now()
@@ -367,7 +394,9 @@ func FuzzStreamedResponse(f *testing.F) {
 	f.Add(bytes.Join(helloResponse(), nil), uint16(7))
 	f.Add([]byte("\xef\xbb\xbfevent: ping\r\ndata: {\"type\":\"ping\"}\r\n\r\n"), uint16(2))
 	f.Add([]byte("retry: +5\rid: a\x00b\rdata\rdata:\r\r: comment\n\nevent: ping\ndata: {}"), uint16(9))
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, stream []byte, cut uint16) {
+		kept.remember(t, stream, cut)
 		at := 0
 		if len(stream) > 0 {
 			at = int(cut) % len(stream)
@@ -452,7 +481,9 @@ func FuzzPassthroughSpellings(f *testing.F) {
 	f.Add(uint32(0), false)
 	f.Add(uint32(0), true)
 	f.Add(^uint32(0), true)
+	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, upper uint32, dot bool) {
+		kept.remember(t, upper, dot)
 		var host strings.Builder
 		for i, letter := range site {
 			if upper&(1<<(i%32)) != 0 {
