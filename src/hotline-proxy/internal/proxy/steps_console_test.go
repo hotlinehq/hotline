@@ -184,8 +184,7 @@ func consoleSteps(sc *godog.ScenarioContext, sut *consoleSUT) {
 
 	sc.Step(`^the vendor answers 200 with (the control character 9B|the right-to-left mark 202E|the language tag E0001) in the X-Request-Id header$`, func(what string) error {
 		raw := map[string]string{"the control character 9B": "\u009b", "the right-to-left mark 202E": "\u202e", "the language tag E0001": "\U000e0001"}[what]
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("X-Request-Id", "a"+raw+"b")
 			rw.Header().Set("Content-Type", "application/json")
 			_, _ = rw.Write([]byte(`{"orders":[]}`))

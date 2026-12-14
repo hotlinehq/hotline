@@ -357,8 +357,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		return nil
 	})
 	sc.Step(`^the test vendor holds its answer$`, func() error {
-		p.vendor.setAnswer(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		p.vendor.setAnswer(func(w http.ResponseWriter, _ *http.Request) {
 			p.arrived <- struct{}{}
 			<-p.release
 			w.Header().Set("X-Request-Id", "req-5521")

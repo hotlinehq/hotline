@@ -133,8 +133,7 @@ func fileSteps(sc *godog.ScenarioContext, sut *fileExportSUT) {
 		return has(attrs, "hotline.content.url.full", full)
 	})
 	sc.Step(`^the vendor responds with a 5KiB body$`, func() error {
-		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("Content-Type", "text/plain")
 			_, _ = rw.Write(longResponse())
 		})

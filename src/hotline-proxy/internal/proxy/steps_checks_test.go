@@ -2,7 +2,6 @@ package proxy_test
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,10 +43,7 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 		return nil
 	})
 	sc.Step(`^the vendor answers (\d+)(?: with "([^"]*)")?(?: and the (json )?body (.*))?$`, func(status int, headers, json, body string) error {
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			// Read the whole request first, as a real vendor does: an answer
-			// sent before the body has arrived can cut the body short.
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			if json != "" {
 				rw.Header().Set("Content-Type", "application/json")
 			}
@@ -65,7 +61,8 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 			return sut.app.shopCall(method, longNumbers(path), noKey == "", headers, kind, longNumbers(body))
 		})
 	sc.Step(`^the vendor answers (\d+) without reading the body$`, func(status int) error {
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
+		// On purpose: the scenario is a vendor that answers before the body.
+		sut.vendors.vendor("api.shop.test").setAnswerUnread(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.WriteHeader(status)
 		})
 		return nil

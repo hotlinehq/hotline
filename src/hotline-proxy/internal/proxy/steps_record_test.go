@@ -1,7 +1,6 @@
 package proxy_test
 
 import (
-	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -137,7 +136,6 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		sut.apis.addIntegration(integration("talon-shop-a", sut.apis.talonAPI("")))
 		sut.app.appID = ""
 		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
 			_, _ = rw.Write([]byte(strings.Repeat("r", response)))
 		})
 		sut.app.pending = &request{method: "PUT", target: sut.app.target, length: sent, body: strings.NewReader(strings.Repeat("q", sent))}

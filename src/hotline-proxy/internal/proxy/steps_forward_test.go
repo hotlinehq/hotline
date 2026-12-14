@@ -628,7 +628,9 @@ func (sut *forwardSUT) streamBothWays() error {
 	gotResponse := make(chan struct{})
 	part := bytes.Repeat([]byte("x"), 256*1024)
 	first := []byte("first part of the response")
-	sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
+	// Unread: the vendor reads the body itself as it streams, to see its
+	// first part arrive before the app has sent the rest.
+	sut.vendors.vendor("api.talon.one").setAnswerUnread(func(rw http.ResponseWriter, r *http.Request) {
 		_, err := io.ReadFull(r.Body, make([]byte, len(part)))
 		if err == nil {
 			close(gotBody)

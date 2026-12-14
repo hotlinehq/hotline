@@ -2,7 +2,6 @@ package proxy_test
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -133,10 +132,7 @@ func (sut *apisSUT) useRepositorySpec(host, path string, status int, contentType
 	}
 	api := sut.api(host, fmt.Sprintf("    hosts: [%s]\n    spec: %s\n", host, spec))
 	sut.addIntegration(integration("talon-shop-a", api) + extra)
-	sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		// Read the whole request first, as a real vendor does: an answer
-		// sent before the body has arrived can cut the body short.
-		_, _ = io.Copy(io.Discard, r.Body)
+	sut.vendors.vendor(host).setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Content-Type", contentType)
 		rw.WriteHeader(status)
 		_, _ = rw.Write([]byte(body))

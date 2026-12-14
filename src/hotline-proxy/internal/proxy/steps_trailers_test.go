@@ -19,7 +19,6 @@ func trailerSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		vendorTrailer = make(chan http.Header, 1)
 		got := vendorTrailer
 		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
 			got <- r.Trailer.Clone()
 		})
 		return nil

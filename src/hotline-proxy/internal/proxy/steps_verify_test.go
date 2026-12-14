@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"math/big"
 	"net/http"
@@ -101,13 +100,22 @@ func exporterLedgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		if len(file) == 0 || len(otlp) == 0 {
 			return failf("the file got %d batch records and the OTLP exporter %d", len(file), len(otlp))
 		}
+		// The two exporters send on their own, so under load the calls can
+		// close more than one batch and the batches can reach them in another
+		// order: compare the file's first batch with the OTLP batch of the
+		// same id.
+		id := file[0].attrs["hotline.batch.id"]
+		i := slices.IndexFunc(otlp, func(b receivedRecord) bool { return b.attrs["hotline.batch.id"] == id })
+		if i < 0 {
+			return failf("the OTLP exporter got no batch record %v", id)
+		}
 		for _, name := range slices.Sorted(maps.Keys(file[0].attrs)) {
-			if err := has(otlp[0].attrs, name, file[0].attrs[name]); err != nil {
+			if err := has(otlp[i].attrs, name, file[0].attrs[name]); err != nil {
 				return err
 			}
 		}
-		if len(otlp[0].attrs) != len(file[0].attrs) {
-			return failf("the OTLP exporter's batch record has %d attributes, the file's %d", len(otlp[0].attrs), len(file[0].attrs))
+		if len(otlp[i].attrs) != len(file[0].attrs) {
+			return failf("the OTLP exporter's batch record has %d attributes, the file's %d", len(otlp[i].attrs), len(file[0].attrs))
 		}
 		return nil
 	})
@@ -207,7 +215,6 @@ func (sut *ledgerSUT) fullForEveryThird() {
 	sut.fileExport.setExporterLines(0, "      queueMemory: 40KiB\n")
 	var n atomic.Int64
 	sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
 		id := "r1"
 		if n.Add(1)%3 == 0 {
 			id = strings.Repeat("r", 80<<10)
@@ -641,8 +648,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return sut.fakeDrop()
 	})
 	sc.Step(`^the vendor answered GET /orders with the json body (.+)$`, func(body string) error {
-		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, r *http.Request) {
-			_, _ = io.Copy(io.Discard, r.Body)
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			rw.Header().Set("Content-Type", "application/json")
 			_, _ = rw.Write([]byte(body))
 		})

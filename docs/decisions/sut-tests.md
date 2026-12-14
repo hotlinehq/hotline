@@ -17,6 +17,10 @@ SUT means system under test: the part a test drives and checks. Here it is also 
 - **Q2: a behaviour no public way in can reach keeps a small in-package test, which exports nothing** (Peter, 2026-11-28), like `probe/poll_internal_test.go` (then `pathprobe`). This covers three tests: the sync failure of the queue files, the file writer's failed rotation, and a spans list whose length does not fit. Reason: no test is dropped, and nothing is exported for tests or hooked into production. Revisit if: more than a handful of tests need it, which would mean the public ways in are too narrow.
 - **Q3: the rest of the rewrite plan as written** (Peter, 2026-11-28): the one-time event moves to `internal/onetime` (`onetime.NewEvent`), `export.ErrBusy` is exported for a sender to say the collector is busy, `export.NewQueue` returns an error, and the godog `world` splits into `proxySUT`, `appSUT`, `vendorsSUT` and one sut per area, each handing its config to the root with `addConfig`. Plan: `sut-tests/rewrite-plan.md` in the project files.
 
+## Fake vendors read the body (2026-12-14)
+
+- **A fake vendor reads the whole request body before it answers, as a real vendor does** (Peter, 2026-12-14, misbehaving vendor tests, part 1). The rule lives in one place: `vendor.setAnswer` reads the body, keeps it in the call record, and hands the answer the same bytes again. An answer that must not have the body read first uses `setAnswerUnread`, with a comment saying why: it streams the body itself, or the scenario is a vendor that answers before the body. Reason: a fake that answered first made Go's HTTP/2 client stop sending the body, and a webhook scenario failed now and then for it (PR 300). Revisit if: a scenario needs a vendor that reads only part of the body; that is part 2's misbehaving vendor, not a third setter.
+
 ## Tripwires (2026-11-28)
 
 - Confirmation: the `sut-tests` skill still names the type `<area>SUT` (the `sut-tests` scenario in `decisions.feature`). Once the Ginkgo rework is done, this check grows to every `Describe` holding a `sut`.
