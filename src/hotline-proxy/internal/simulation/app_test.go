@@ -18,6 +18,9 @@ import (
 
 // call is one call an app makes, valid by the shop spec.
 type call struct {
+	// id goes in X-Request-Id, a header the record keeps, so the vendor
+	// and the checks tell calls apart.
+	id           string
 	method, path string
 	header       http.Header
 	body         []byte
@@ -25,7 +28,13 @@ type call struct {
 
 // pickCall picks one of the hand-written valid calls, with a body size
 // from the seed.
-func pickCall(r *mathrand.Rand) call {
+func pickCall(r *mathrand.Rand, id string) call {
+	c := pickCallShape(r)
+	c.id = id
+	return c
+}
+
+func pickCallShape(r *mathrand.Rand) call {
 	size := r.IntN(256 << 10)
 	header := http.Header{"Authorization": {"Bearer simulation"}}
 	switch r.IntN(4) {
@@ -81,6 +90,7 @@ func send(network *netchaos.Network, c call) answer {
 		return answer{err: err}
 	}
 	req.Header = c.header.Clone()
+	req.Header.Set("X-Request-Id", c.id)
 	req.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("shop-app:x")))
 	written := make(chan struct{})
 	go func() {

@@ -46,16 +46,14 @@ func (m misbehaviour) String() string {
 		"answer then read", "reset stream"}[m]
 }
 
-// behaviour is how the vendor treats calls: a misbehaviour and its timing.
+// behaviour is how the vendor treats one call: a misbehaviour and its
+// timing.
 type behaviour struct {
 	misbehaviour misbehaviour
 	// partBytes is how much of the body readPart and resetStream read.
 	partBytes int
 	// answerBytes is the size of the answer's body.
 	answerBytes int
-	// http2 makes the vendor speak HTTP/2, where a broken-off answer is a
-	// reset stream, and HTTP/1.1 only otherwise.
-	http2 bool
 }
 
 func pickBehaviour(r *mathrand.Rand) behaviour {
@@ -63,44 +61,50 @@ func pickBehaviour(r *mathrand.Rand) behaviour {
 		misbehaviour: misbehaviour(r.IntN(int(misbehaviours))),
 		partBytes:    r.IntN(64 << 10),
 		answerBytes:  r.IntN(32 << 10),
-		http2:        r.IntN(2) == 0,
 	}
 }
 
-func (b behaviour) String() string {
-	if b.http2 {
-		return b.misbehaviour.String() + " over HTTP/2"
-	}
-	return b.misbehaviour.String() + " over HTTP/1.1"
-}
+func (b behaviour) String() string { return b.misbehaviour.String() }
 
-// vendor is a fake vendor over TLS on the in-memory network. It counts the
-// body bytes it took from each call.
+// vendor is a fake vendor over TLS on the in-memory network. It tells
+// calls apart by their X-Request-Id, treats each as told, and counts the
+// body bytes it took from each.
 type vendor struct {
 	server *http.Server
 	served chan struct{}
 	ip     netip.Addr
+	// http2 makes the vendor speak HTTP/2, where every call shares one
+	// connection and a broken-off answer is a reset stream; HTTP/1.1 only
+	// otherwise.
+	http2 bool
 
-	mu        sync.Mutex
-	behaviour behaviour
-	taken     int
-	wholeBody bool
+	mu         sync.Mutex
+	behaviours map[string]behaviour
+	taken      map[string]taken
 	// answering counts the calls the vendor is still on, and ended is when
 	// it last finished one.
 	answering int
 	ended     time.Time
 }
 
-func startVendor(t *testing.T, network *netchaos.Network, cert tls.Certificate, b behaviour) *vendor {
+// taken is what the vendor read of one call's body.
+type taken struct {
+	bytes int
+	// whole says the vendor read the body to its end.
+	whole bool
+}
+
+func startVendor(t *testing.T, network *netchaos.Network, cert tls.Certificate, http2 bool) *vendor {
 	l, err := network.Listen("tcp", vendorHost+":443")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &vendor{served: make(chan struct{}), behaviour: b}
+	v := &vendor{served: make(chan struct{}), http2: http2,
+		behaviours: map[string]behaviour{}, taken: map[string]taken{}}
 	v.ip = l.Addr().(*net.TCPAddr).AddrPort().Addr()
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
-	if b.http2 {
+	if http2 {
 		protocols.SetHTTP2(true)
 	}
 	v.server = &http.Server{
@@ -119,25 +123,19 @@ func startVendor(t *testing.T, network *netchaos.Network, cert tls.Certificate, 
 	return v
 }
 
-// behave makes the vendor treat the next calls as b says.
-func (v *vendor) behave(b behaviour) {
+// behave makes the vendor treat the call with this request id as b
+// says. A call it was told nothing about is treated well.
+func (v *vendor) behave(id string, b behaviour) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.behaviour, v.taken, v.wholeBody = b, 0, false
+	v.behaviours[id] = b
 }
 
-// took is how many body bytes the vendor read.
-func (v *vendor) took() int {
+// took is what the vendor read of the body of the call with this id.
+func (v *vendor) took(id string) taken {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.taken
-}
-
-// tookWholeBody says whether the vendor read the body to its end.
-func (v *vendor) tookWholeBody() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.wholeBody
+	return v.taken[id]
 }
 
 // finished waits until the vendor is on no call, and says when it last
@@ -155,8 +153,9 @@ func (v *vendor) finished() time.Time {
 }
 
 func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
+	id := r.Header.Get("X-Request-Id")
 	v.mu.Lock()
-	b := v.behaviour
+	b := v.behaviours[id]
 	v.answering++
 	v.mu.Unlock()
 	defer func() {
@@ -167,15 +166,15 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 	}()
 	switch b.misbehaviour {
 	case none:
-		v.take(r.Body, -1)
+		v.take(id, r.Body, -1)
 		v.send(rw, b.answerBytes)
 	case answerFirst:
 		v.send(rw, b.answerBytes)
 	case readPart:
-		v.take(r.Body, b.partBytes)
+		v.take(id, r.Body, b.partBytes)
 		v.send(rw, b.answerBytes)
 	case stall:
-		v.take(r.Body, -1)
+		v.take(id, r.Body, -1)
 		select {
 		case <-time.After(time.Minute):
 		case <-r.Context().Done():
@@ -183,7 +182,7 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 		}
 		v.send(rw, b.answerBytes)
 	case hangUpMidAnswer:
-		v.take(r.Body, -1)
+		v.take(id, r.Body, -1)
 		whole := answerBody(b.answerBytes)
 		rw.Header().Set("Content-Length", strconv.Itoa(len(whole)))
 		rw.WriteHeader(http.StatusCreated)
@@ -193,26 +192,27 @@ func (v *vendor) answer(rw http.ResponseWriter, r *http.Request) {
 	case answerThenRead:
 		v.send(rw, b.answerBytes)
 		_ = http.NewResponseController(rw).Flush()
-		v.take(r.Body, -1)
+		v.take(id, r.Body, -1)
 	case resetStream:
-		v.take(r.Body, b.partBytes)
+		v.take(id, r.Body, b.partBytes)
 		panic(http.ErrAbortHandler)
 	}
 }
 
-// take reads up to n bytes of body, or all of it when n is negative.
-func (v *vendor) take(body io.Reader, n int) {
+// take reads up to n bytes of the body of call id, or all of it when n
+// is negative.
+func (v *vendor) take(id string, body io.Reader, n int) {
 	if n >= 0 {
 		body = io.LimitReader(body, int64(n))
 	}
 	got, err := io.Copy(io.Discard, body)
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.taken += int(got)
+	t := v.taken[id]
+	t.bytes += int(got)
 	// Only a read that reached the end of the body took all of it.
-	if err == nil && n < 0 {
-		v.wholeBody = true
-	}
+	t.whole = t.whole || (err == nil && n < 0)
+	v.taken[id] = t
 }
 
 func (v *vendor) send(rw http.ResponseWriter, size int) {

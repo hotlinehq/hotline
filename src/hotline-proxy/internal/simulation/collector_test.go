@@ -25,6 +25,16 @@ type record struct {
 	attrs           map[string]any
 }
 
+// requestID is the X-Request-Id of the call the record is of.
+func (r record) requestID() string {
+	ids, _ := r.attrs["http.request.header.x-request-id"].([]any)
+	if len(ids) != 1 {
+		return ""
+	}
+	id, _ := ids[0].(string)
+	return id
+}
+
 // collector is a fake OTLP collector over plain HTTP on the in-memory
 // network. It keeps the call records and takes everything else without
 // reading it.
