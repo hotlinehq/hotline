@@ -55,9 +55,10 @@ type streamingVendor struct {
 	// holdsHeaders says the vendor sends its headers only once the proxy
 	// is stopping, which it sees when the proxy takes no new connection.
 	holdsHeaders bool
-	// asked is closed once the vendor holding its headers has the request,
-	// and closed once a waiting vendor sees its stream closed.
-	asked  chan struct{}
+	// asked is closed once the vendor holding its headers has the request.
+	asked chan struct{}
+	// closed is closed once a waiting vendor sees its stream closed. Each
+	// scenario sends one such call.
 	closed chan struct{}
 	addr   string
 
