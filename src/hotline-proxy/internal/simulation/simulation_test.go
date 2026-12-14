@@ -162,9 +162,9 @@ func responseMismatch(r record, got answer) string {
 // complete, and its size, hash and items are those of the bytes the app
 // got: each whole line is one item, with a record of its own. A line cut
 // off at the end is no item. A stream the app did not get whole ends cut,
-// and counts at least what the app got: the proxy stops reading once the
-// app has gone (Peter, 2026-12-14), but a piece read just before may be
-// counted and lost on the way.
+// and counts at least what the app got: over HTTP/1.1, which the app here
+// speaks, the proxy reads on until a write to the app fails (Peter,
+// 2026-12-14), and a piece it read may be counted and lost on the way.
 func streamMismatch(stream record, items []record, got answer) string {
 	size, _ := stream.attrs["hotline.stream.size"].(int64)
 	counted, _ := stream.attrs["hotline.stream.items"].(int64)

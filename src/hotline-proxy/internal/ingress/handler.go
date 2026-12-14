@@ -291,8 +291,8 @@ func (p *bufferPool) Put(b []byte) { p.pool.Put(&b) }
 type toApp struct {
 	http.ResponseWriter
 	appLeft <-chan struct{}
-	gone    bool
-	err     error
+	gone             bool
+	err              error
 	// hijacked says the forwarder took over the app's connection, for a
 	// WebSocket: the server's writer must not be used after that.
 	hijacked bool

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -48,8 +49,9 @@ type streamingVendor struct {
 	// app to leave or the proxy to stop.
 	waits bool
 	// restAtStop says the vendor sends its first event, then the rest
-	// once the proxy is stopping.
+	// once the proxy is stopping; restAfter, the rest once it closes.
 	restAtStop bool
+	restAfter  chan struct{}
 	// whole answers the message as one JSON body.
 	whole bool
 	// holdsHeaders says the vendor sends its headers only once the proxy
@@ -70,6 +72,10 @@ type streamingVendor struct {
 type openStream struct {
 	conn   net.Conn
 	reader *bufio.Reader
+	// body is what is left of the response after the first event, and
+	// cancel, over HTTP/2, cancels the stream.
+	body   io.Reader
+	cancel context.CancelFunc
 }
 
 // The fake Anthropic's host, the app's integration and its api key, which
@@ -203,13 +209,43 @@ func streamSteps(sc *godog.ScenarioContext, sut *streamedResponseSUT) {
 		sut.streaming.events, sut.streaming.waits = helloResponse()[:1], true
 		return nil
 	})
-	sc.Step(`^the app hangs up$`, func() error { return sut.open.conn.Close() })
+	sc.Step(`^the Anthropic vendor streams message_start, then the rest of the response "Hello!" once the app stops sending$`, func() error {
+		sut.streaming.events, sut.streaming.restAfter = helloResponse(), make(chan struct{})
+		return nil
+	})
+	sc.Step(`^the app asks for a streamed message over HTTP/2 and reads 1 event$`, sut.openHTTP2StreamAndReadOne)
+	sc.Step(`^the app cancels its stream$`, func() error {
+		sut.cancelStream()
+		return nil
+	})
+	sc.Step(`^the app stops sending$`, func() error {
+		tcp, ok := sut.open.conn.(*net.TCPConn)
+		if !ok {
+			return failf("the app's connection is no TCP connection")
+		}
+		if err := tcp.CloseWrite(); err != nil {
+			return err
+		}
+		// The vendor sends the rest only now, so the end of the app's
+		// input is on its way to the proxy before the rest of the stream.
+		close(sut.streaming.restAfter)
+		return nil
+	})
+	sc.Step(`^the app reads the rest of the response "Hello!"$`, func() error {
+		rest, err := io.ReadAll(sut.open.body)
+		for _, event := range helloResponse()[1:] {
+			if err != nil || !bytes.Contains(rest, event) {
+				return failf("the app read %q, %v; want every event after the first", rest, err)
+			}
+		}
+		return nil
+	})
 	sc.Step(`^the vendor sees its stream closed within 1 second$`, func() error {
 		select {
 		case <-sut.streaming.closed:
 			return nil
 		case <-time.After(time.Second):
-			return failf("the vendor's stream was still open 1 second after the app hung up")
+			return failf("the vendor's stream was still open 1 second after the app left")
 		}
 	})
 	sc.Step(`^the Anthropic vendor streams message_start, then the rest of the response "Hello!" once the proxy is stopping$`, func() error {
@@ -603,6 +639,13 @@ func (sut *streamedResponseSUT) streamingVendor(rw http.ResponseWriter, r *http.
 		if v.restAtStop && i == 0 {
 			v.waitForStop()
 		}
+		if v.restAfter != nil && i == 0 {
+			select {
+			case <-v.restAfter:
+			case <-r.Context().Done():
+				return
+			}
+		}
 	}
 	if v.breaksOff {
 		panic(http.ErrAbortHandler)
@@ -658,11 +701,62 @@ func (sut *streamedResponseSUT) openStreamAndReadOne() error {
 	if err != nil {
 		return err
 	}
-	first, err := bufio.NewReader(resp.Body).ReadString('}')
+	return sut.readFirstEvent(resp.Body)
+}
+
+// readFirstEvent reads the stream up to the end of its first event, and
+// keeps the rest for later steps.
+func (sut *streamedResponseSUT) readFirstEvent(body io.Reader) error {
+	reader := bufio.NewReader(body)
+	first, err := reader.ReadString('}')
 	if err != nil || !strings.Contains(first, "message_start") {
 		return failf("the app read %q, %v; want the first event", first, err)
 	}
+	sut.open.body = reader
 	return nil
+}
+
+// openHTTP2StreamAndReadOne asks for a streamed message over plain HTTP/2,
+// reads the first event and keeps the stream open until the app cancels.
+func (sut *streamedResponseSUT) openHTTP2StreamAndReadOne() error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	sut.vendors.vendor(anthropicHost)
+	sut.streaming.addr = sut.proxy.addr
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	transport := &http.Transport{Protocols: protocols}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	r := anthropicRequest(true)
+	req, err := http.NewRequestWithContext(ctx, r.method, "http://"+sut.proxy.addr+"/v1/messages", r.body)
+	if err != nil {
+		cancel()
+		return err
+	}
+	req.Host = anthropicHost
+	for _, h := range r.headers {
+		name, value, _ := strings.Cut(h, ": ")
+		req.Header.Set(name, value)
+	}
+	resp, err := (&http.Client{Transport: transport}).Do(req) //nolint:bodyclose // closed when the app cancels its stream
+	if err != nil {
+		cancel()
+		return err
+	}
+	sut.open = &openStream{cancel: func() {
+		cancel()
+		_ = resp.Body.Close()
+		transport.CloseIdleConnections()
+	}}
+	return sut.readFirstEvent(resp.Body)
+}
+
+// cancelStream cancels the app's HTTP/2 stream.
+func (sut *streamedResponseSUT) cancelStream() {
+	if sut.open != nil && sut.open.cancel != nil {
+		sut.open.cancel()
+	}
 }
 
 // askOnOwnConnection sends the app's ask for a streamed message on a
@@ -809,7 +903,8 @@ func (sut *streamedResponseSUT) AddSteps(sc *godog.ScenarioContext) {
 
 // Close stops what streamed responses left running.
 func (sut *streamedResponseSUT) Close() {
-	if sut.open != nil {
+	sut.cancelStream()
+	if sut.open != nil && sut.open.conn != nil {
 		_ = sut.open.conn.Close()
 	}
 }
