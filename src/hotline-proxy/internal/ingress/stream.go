@@ -44,6 +44,8 @@ type responseStream struct {
 	// while the stream goes on writing to the app.
 	opened  time.Time
 	appLeft bool
+	// unwatch stops watching for the app to leave, once the stream ends.
+	unwatch func()
 	// recording counts the stream item records not yet made, and invalid the
 	// stream items whose check found a problem, for the stream record.
 	recording sync.WaitGroup
@@ -85,13 +87,17 @@ func (s *responseStream) EndedWhole() { s.read.End() }
 
 // streamOpened is called once the response's headers have reached the app: the call
 // ends there and is recorded now, while the stream goes on. The proxy keeps
-// the stream, so a stop can end it.
+// the stream, so a stop can end it. Once the app has gone, the stream ends
+// at once, even while the vendor is silent: a stream has nothing left to
+// finish for an app that is gone, and an abandoned stream would hold a
+// vendor connection (Peter, 2026-12-14).
 func (c *call) streamOpened() {
 	at := c.h.Clock.Now()
 	c.mu.Lock()
 	resp := c.resp
 	c.vendorOut = at
 	c.stream.opened, c.stream.appLeft = at, c.app.failed()
+	c.stream.unwatch = c.app.whenGone(c.cancel)
 	c.mu.Unlock()
 	c.checkRequest(at)
 	c.checkResponse(at, resp)

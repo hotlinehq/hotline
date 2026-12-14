@@ -55,9 +55,11 @@ type streamingVendor struct {
 	// holdsHeaders says the vendor sends its headers only once the proxy
 	// is stopping, which it sees when the proxy takes no new connection.
 	holdsHeaders bool
-	// asked is closed once the vendor holding its headers has the request.
-	asked chan struct{}
-	addr  string
+	// asked is closed once the vendor holding its headers has the request,
+	// and closed once a waiting vendor sees its stream closed.
+	asked  chan struct{}
+	closed chan struct{}
+	addr   string
 
 	mu   sync.Mutex
 	sent bytes.Buffer
@@ -119,7 +121,7 @@ func streamSteps(sc *godog.ScenarioContext, sut *streamedResponseSUT) {
 		if err != nil {
 			return err
 		}
-		sut.streaming = &streamingVendor{spec: string(spec)}
+		sut.streaming = &streamingVendor{spec: string(spec), closed: make(chan struct{})}
 		sut.writeStreamingSpec()
 		sut.vendors.vendor(anthropicHost).setAnswer(sut.streamingVendor)
 		return nil
@@ -199,6 +201,15 @@ func streamSteps(sc *godog.ScenarioContext, sut *streamedResponseSUT) {
 	sc.Step(`^the Anthropic vendor streams message_start, then waits for the app to read it$`, func() error {
 		sut.streaming.events, sut.streaming.waits = helloResponse()[:1], true
 		return nil
+	})
+	sc.Step(`^the app hangs up$`, func() error { return sut.open.conn.Close() })
+	sc.Step(`^the vendor sees its stream closed within 1 second$`, func() error {
+		select {
+		case <-sut.streaming.closed:
+			return nil
+		case <-time.After(time.Second):
+			return failf("the vendor's stream was still open 1 second after the app hung up")
+		}
 	})
 	sc.Step(`^the Anthropic vendor streams message_start, then the rest of the response "Hello!" once the proxy is stopping$`, func() error {
 		sut.streaming.events, sut.streaming.restAtStop = helloResponse(), true
@@ -598,6 +609,7 @@ func (sut *streamedResponseSUT) streamingVendor(rw http.ResponseWriter, r *http.
 	if v.waits {
 		select {
 		case <-r.Context().Done():
+			close(v.closed)
 		case <-time.After(10 * time.Second):
 		}
 	}

@@ -182,6 +182,16 @@ Feature: Streamed responses checked item by item
     Then there are 4 stream item records
     And the stream record says hotline.stream.items 4, hotline.stream.end cut
 
+  Scenario: A stream the app leaves is closed at the vendor at once
+    The proxy stops reading a stream once the app has gone, even while the
+    vendor is silent, so an abandoned stream holds no vendor connection
+    (Peter, 2026-12-14).
+    Given the Anthropic vendor streams message_start, then waits for the app to read it
+    When the app asks for a streamed message and reads 1 event
+    And the app hangs up
+    Then the vendor sees its stream closed within 1 second
+    And the stream record says hotline.stream.items 1, hotline.stream.end cut
+
   Scenario: A stream open at stop runs to its end
     A stop lets each open stream run until it ends on its own (Peter,
     2026-11-23, the HAProxy way).

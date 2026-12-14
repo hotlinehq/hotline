@@ -158,31 +158,23 @@ func responseMismatch(r record, got answer) string {
 }
 
 // streamMismatch says how a stream record and its item records break rule
-// 2, or nothing when they keep it. A stream the app got whole ends
-// complete, and its size, hash and items are those of the bytes the app
-// got: each whole line is one item, counted on the stream record and with
-// a record of its own. A stream the app did not get whole ends cut. Its
-// record counts what the vendor sent, which the proxy goes on reading
-// after the app has gone, as with every call (Peter, 2026-11-09), so the app's
-// bytes are only the start of it.
+// 2, or nothing when they keep it. The stream's size, hash and items are
+// those of the bytes the app got: each whole line is one item, counted on
+// the stream record and with a record of its own. A line cut off at the
+// end is no item. A stream the app got whole ends complete, and one it
+// did not ends cut: the proxy stops reading a stream once the app has
+// gone (Peter, 2026-12-14), so it counts nothing the app did not get.
 func streamMismatch(stream record, items []record, got answer) string {
 	size, _ := stream.attrs["hotline.stream.size"].(int64)
 	counted, _ := stream.attrs["hotline.stream.items"].(int64)
 	lines := bytes.Count(got.body, []byte("\n"))
+	end := "complete"
 	if got.err != nil {
-		switch {
-		case stream.attrs["hotline.stream.end"] != "cut":
-			return fmt.Sprintf("hotline.stream.end is %v, the app did not get the whole stream", stream.attrs["hotline.stream.end"])
-		case int(size) < len(got.body):
-			return fmt.Sprintf("hotline.stream.size is %d, the app got more: %d bytes", size, len(got.body))
-		case int(counted) < lines || len(items) < lines:
-			return fmt.Sprintf("hotline.stream.items is %d with %d item records, the app got more: %d whole lines", counted, len(items), lines)
-		}
-		return ""
+		end = "cut"
 	}
 	switch {
-	case stream.attrs["hotline.stream.end"] != "complete":
-		return fmt.Sprintf("hotline.stream.end is %v, the app got the whole stream", stream.attrs["hotline.stream.end"])
+	case stream.attrs["hotline.stream.end"] != end:
+		return fmt.Sprintf("hotline.stream.end is %v, want %s", stream.attrs["hotline.stream.end"], end)
 	case int(size) != len(got.body):
 		return fmt.Sprintf("hotline.stream.size is %d, the app got %d bytes", size, len(got.body))
 	case stream.attrs["hotline.stream.hash"] != bodyHash("stream", stream, got.body):

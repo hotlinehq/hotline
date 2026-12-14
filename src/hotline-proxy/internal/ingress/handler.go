@@ -347,6 +347,20 @@ func (a *toApp) FlushError() error {
 	return err
 }
 
+// whenGone runs f once the app has gone, unless stop comes first. It
+// runs f at once when the app has gone already.
+func (a *toApp) whenGone(f func()) (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-a.appLeft:
+			f()
+		case <-done:
+		}
+	}()
+	return sync.OnceFunc(func() { close(done) })
+}
+
 // failed says the app did not get the whole response (Peter, 2026-10-31).
 func (a *toApp) failed() bool { return a.gone || a.err != nil }
 
