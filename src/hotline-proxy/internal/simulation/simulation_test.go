@@ -1,7 +1,8 @@
 // Package simulation_test runs the real proxy, a fake vendor and a fake
-// collector on one in-memory network with a fake clock (testing/synctest),
-// so a seed picks the network's faults and the vendor's misbehaviour, and
-// each run takes milliseconds (simulation requirements, Peter, 2026-12-14).
+// collector on in-memory networks with a fake clock (testing/synctest), so
+// a seed picks the network's faults, the calls and how the vendor
+// misbehaves with each, and each run takes milliseconds (simulation
+// requirements, Peter, 2026-12-14).
 package simulation_test
 
 import (
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -51,20 +53,26 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 	sut := forSeed(t, fixed, seed)
 	defer sut.close()
 
-	records := sut.sendTheSeedsCall()
-	if len(records) != 1 {
-		sut.fail("rule 3: the call has %d records, want 1", len(records))
+	records := sut.sendTheSeedsCalls()
+	for _, c := range sut.calls {
+		mine := recordsOf(records, c.id)
+		if len(mine) != 1 {
+			sut.fail("rule 3: call %s has %d records, want 1", c.id, len(mine))
+		}
+		if findings := mine[0].attrs["hotline.schema.request.errors"]; findings != nil {
+			sut.fail("rule 1: valid call %s got request findings %v", c.id, findings)
+		}
+		if wrong := sut.bytesMismatch(c, mine[0]); wrong != "" {
+			sut.fail("rule 2: call %s: %s", c.id, wrong)
+		}
 	}
-	if findings := records[0].attrs["hotline.schema.request.errors"]; findings != nil {
-		sut.fail("rule 1: a valid call got request findings %v", findings)
-	}
-	if wrong := sut.bytesMismatch(records[0]); wrong != "" {
-		sut.fail("rule 2: %s", wrong)
+	if len(records) != len(sut.calls) {
+		sut.fail("rule 3: %d records for %d calls", len(records), len(sut.calls))
 	}
 
 	got, records := sut.sendANormalCall()
 	if got.err != nil || got.status != 201 {
-		sut.fail("rule 4: a normal call after the bad one got status %d, error %v", got.status, got.err)
+		sut.fail("rule 4: a normal call after the bad ones got status %d, error %v", got.status, got.err)
 	}
 	if len(records) != 1 {
 		sut.fail("rule 3: the normal call has %d records, want 1", len(records))
@@ -74,11 +82,23 @@ func run(t *testing.T, fixed *fixtures, seed uint64) {
 	}
 }
 
+// recordsOf are the records of the call with this id.
+func recordsOf(records []record, id string) []record {
+	var mine []record
+	for _, r := range records {
+		if r.requestID() == id {
+			mine = append(mine, r)
+		}
+	}
+	return mine
+}
+
 // bytesMismatch says how a record breaks rule 2, or nothing when it keeps it. The request side counts the bytes sent to the
 // vendor: all of the app's body when the vendor read it all, and otherwise
 // at least what the vendor read and at most what the app sent. The
 // response side counts the bytes the app got, when it got a whole answer.
-func bytesMismatch(r record, c call, got answer, vendorRead int, vendorReadAll bool) string {
+func bytesMismatch(r record, c call, got answer, vendor taken) string {
+	vendorRead, vendorReadAll := vendor.bytes, vendor.whole
 	sent, _ := r.attrs["http.request.body.size"].(int64)
 	switch {
 	case vendorReadAll:
@@ -119,8 +139,9 @@ func bodyHash(side string, r record, body []byte) string {
 // simulationSUT is one run of the simulation: the real proxy, one fake
 // vendor, a fake collector and an app on in-memory networks, inside one
 // synctest bubble. The seed picks the faults of the network behind the
-// proxy, the vendor's misbehaviour and the app's call. It keeps the last
-// call and its answer, so a broken rule can write out what happened.
+// proxy, two to four calls the app makes at once, and how the vendor
+// misbehaves with each. It keeps every call and its answer, so a broken
+// rule can write out what happened.
 //
 // The app reaches the proxy on a network of its own, with no faults. A
 // fault there delays bytes with a timer, and the bubble's clock moves only
@@ -128,11 +149,14 @@ func bodyHash(side string, r record, body []byte) string {
 // makes a goroutine wait on a lock until the app's next bytes come, so a
 // delayed byte from the app would stop the clock for good.
 type simulationSUT struct {
-	t       *testing.T
-	seed    uint64
-	faults  faults
-	theCall call
-	appSide *netchaos.Network
+	t      *testing.T
+	seed   uint64
+	faults faults
+	// calls are the seed's calls, and behaviours how the vendor treats
+	// each, by id.
+	calls      []call
+	behaviours map[string]behaviour
+	appSide    *netchaos.Network
 	// vendorSide joins the proxy to the vendor and the collector, with
 	// the seed's faults.
 	vendorSide *netchaos.Network
@@ -140,23 +164,31 @@ type simulationSUT struct {
 	collector  *collector
 	proxy      *proxy.Proxy
 	logs       *lockedBuffer
-	// lastCall and lastAnswer are the call made last and what the app got.
-	lastCall   call
-	lastAnswer answer
+
+	mu sync.Mutex
+	// answers are what the app got, by call id.
+	answers map[string]answer
 }
 
 // forSeed builds the world for seed and starts the proxy. It must run
 // inside the synctest bubble, so every timer and goroutine is the bubble's.
 func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 	r := mathrand.New(mathrand.NewPCG(seed, seed>>32))
-	sut := &simulationSUT{t: t, seed: seed, faults: pickFaults(r), logs: &lockedBuffer{}}
+	sut := &simulationSUT{t: t, seed: seed, faults: pickFaults(r), logs: &lockedBuffer{},
+		behaviours: map[string]behaviour{}, answers: map[string]answer{}}
 	sut.appSide = netchaos.NewNetwork(netchaos.WithSeed(r.Int64()))
 	sut.vendorSide = netchaos.NewNetwork(sut.faults.options(r.Int64())...)
-	sut.vendor = startVendor(t, sut.vendorSide, fixed.vendorCert, pickBehaviour(r))
+	sut.vendor = startVendor(t, sut.vendorSide, fixed.vendorCert, r.IntN(2) == 0)
+	for i := range 2 + r.IntN(3) {
+		c := pickCall(r, fmt.Sprintf("call-%d", i+1))
+		sut.calls = append(sut.calls, c)
+		sut.behaviours[c.id] = pickBehaviour(r)
+		sut.vendor.behave(c.id, sut.behaviours[c.id])
+	}
 	sut.collector = startCollector(t, sut.vendorSide)
-	sut.theCall = pickCall(r)
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "shop.openapi.yaml"), fixed.shopSpec)
+	write(t, filepath.Join(dir, "request-id.overlay.yaml"), []byte(requestIDOverlay))
 	write(t, filepath.Join(dir, "hotline-proxy.yaml"), []byte(proxyConfig))
 	fromProxy := &peer{name: proxyName, network: sut.vendorSide}
 	p, err := proxy.Start(context.Background(), proxy.Options{
@@ -184,32 +216,41 @@ func forSeed(t *testing.T, fixed *fixtures, seed uint64) *simulationSUT {
 	return sut
 }
 
-// sendTheSeedsCall makes the seed's call to the misbehaving vendor, with
-// the seed's reset of the proxy's vendor connections, and gives the
-// records it got in the time rule 3 allows.
-func (s *simulationSUT) sendTheSeedsCall() []record {
+// sendTheSeedsCalls makes the seed's calls all at once, with the seed's
+// reset of the proxy's vendor connections, and gives the records that
+// came in the time rule 3 allows.
+func (s *simulationSUT) sendTheSeedsCalls() []record {
 	if s.faults.resetAfter > 0 {
 		reset := time.AfterFunc(s.faults.resetAfter, func() { s.vendorSide.Reset(proxyName, vendorHost) })
 		defer reset.Stop()
 	}
-	return s.send(s.theCall)
+	return s.send(s.calls...)
 }
 
-// sendANormalCall makes a plain call to a vendor that now behaves, and
-// gives what the app got and the call's records (rule 4).
+// sendANormalCall makes a plain call the vendor treats well, and gives
+// what the app got and the call's records (rule 4).
 func (s *simulationSUT) sendANormalCall() (answer, []record) {
-	s.vendor.behave(behaviour{misbehaviour: none})
-	records := s.send(call{method: "GET", path: "/orders?limit=1", header: s.theCall.header})
-	return s.lastAnswer, records
+	normal := call{id: "normal", method: "GET", path: "/orders?limit=1", header: s.calls[0].header}
+	records := s.send(normal)
+	return s.answer(normal.id), records
 }
 
-// send makes c and gives the records that came for it: those that reached
-// the collector until recordWait after the call ends, which is when both
-// the app and the vendor are done with it. The proxy finishes a vendor
-// call after the app hangs up.
-func (s *simulationSUT) send(c call) []record {
+// send makes the calls at once and gives the records that came for them:
+// those that reached the collector until recordWait after the calls end,
+// which is when both the app and the vendor are done with them. The proxy
+// finishes a vendor call after the app hangs up.
+func (s *simulationSUT) send(calls ...call) []record {
 	before := len(s.collector.records())
-	s.lastCall, s.lastAnswer = c, send(s.appSide, c)
+	var wg sync.WaitGroup
+	for _, c := range calls {
+		wg.Go(func() {
+			got := send(s.appSide, c)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.answers[c.id] = got
+		})
+	}
+	wg.Wait()
 	ended := time.Now()
 	if vendorEnded := s.vendor.finished(); vendorEnded.After(ended) {
 		ended = vendorEnded
@@ -219,10 +260,16 @@ func (s *simulationSUT) send(c call) []record {
 	return s.collector.records()[before:]
 }
 
-// bytesMismatch says how the seed's call's record breaks rule 2, or
-// nothing when it keeps it.
-func (s *simulationSUT) bytesMismatch(r record) string {
-	return bytesMismatch(r, s.lastCall, s.lastAnswer, s.vendor.took(), s.vendor.tookWholeBody())
+func (s *simulationSUT) answer(id string) answer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.answers[id]
+}
+
+// bytesMismatch says how the record of call c breaks rule 2, or nothing
+// when it keeps it.
+func (s *simulationSUT) bytesMismatch(c call, r record) string {
+	return bytesMismatch(r, c, s.answer(c.id), s.vendor.took(c.id))
 }
 
 // panicLine is a line of the proxy's log that says something panicked, or
@@ -247,11 +294,16 @@ func (s *simulationSUT) fail(format string, args ...any) {
 
 func (s *simulationSUT) report() string {
 	var b strings.Builder
-	c, got := s.lastCall, s.lastAnswer
-	fmt.Fprintf(&b, "seed %d\nfaults: %v\nvendor: %v\n", s.seed, s.faults, s.vendor.behaviour)
-	fmt.Fprintf(&b, "call: %s %s, %d body bytes\n", c.method, c.path, len(c.body))
-	fmt.Fprintf(&b, "app got: status %d, %d bytes, error %v\n", got.status, len(got.body), got.err)
-	fmt.Fprintf(&b, "vendor read %d bytes, whole body %v\n", s.vendor.took(), s.vendor.tookWholeBody())
+	protocol := "HTTP/1.1"
+	if s.vendor.http2 {
+		protocol = "HTTP/2"
+	}
+	fmt.Fprintf(&b, "seed %d\nfaults: %v\nvendor speaks %s\n", s.seed, s.faults, protocol)
+	for _, c := range s.calls {
+		got, took := s.answer(c.id), s.vendor.took(c.id)
+		fmt.Fprintf(&b, "%s: %s %s, %d body bytes; vendor: %v, read %d bytes, whole body %v; app got status %d, %d bytes, error %v\n",
+			c.id, c.method, c.path, len(c.body), s.behaviours[c.id], took.bytes, took.whole, got.status, len(got.body), got.err)
+	}
 	for i, r := range s.collector.records() {
 		fmt.Fprintf(&b, "record %d: %v\n", i, r.attrs)
 	}

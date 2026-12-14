@@ -41,6 +41,7 @@ Fuzzing makes up input after input, changing each one a little, and keeps any in
    - No arrow was added to `.go-arch-lint.yml` (Q4 planned one): the package holds only test files, which the import check skips.
    - The test is shaped around a `simulationSUT`, though fuzz tests may skip the SUT rule (Peter, 2026-12-14): each rule reads as one call and one check.
    - First 90 seconds of fuzzing (about 6,000 seeds): nothing found.
+   - **Calls at once (Peter, 2026-12-14, wider simulation step 1).** Each seed sends two to four calls side by side to the one vendor, each with its own misbehaviour; over HTTP/2 they share one connection. Each call carries an `X-Request-Id`, a header the record keeps, so each record must belong to exactly one call and match its bytes. The simulation's config declares the header through a spec overlay, as a user would; a header the spec does not name is a finding. First 90 seconds (about 4,000 seeds): nothing found.
 
 ## Tripwires (2026-11-25)
 

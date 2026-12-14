@@ -106,6 +106,7 @@ apis:
   shop:
     hosts: [` + vendorHost + `]
     spec: ./shop.openapi.yaml
+    overlays: [./request-id.overlay.yaml]
     allowInternalIPs: true
 integrations:
   - id: shop-app
@@ -137,6 +138,22 @@ type silence struct{}
 func (silence) Send(context.Context, probe.Packet) probe.Answer {
 	return probe.Answer{Kind: probe.Silence}
 }
+
+// requestIDOverlay lets every call the simulation makes carry the
+// X-Request-Id that tells calls apart, as a header the spec names.
+const requestIDOverlay = `overlay: 1.1.0
+info: { title: Request ids, version: "1" }
+actions:
+` + requestIDAction + `    target: "$.paths['/orders'].get"
+` + requestIDAction + `    target: "$.paths['/orders'].post"
+` + requestIDAction + `    target: "$.paths['/payments'].post"
+` + requestIDAction + `    target: "$.paths['/files/{name}'].put"
+`
+
+const requestIDAction = `  - update:
+      parameters:
+        - { name: X-Request-Id, in: header, schema: { type: string } }
+`
 
 // resolver answers each vendor host with its in-memory address.
 type resolver map[string]netip.Addr
