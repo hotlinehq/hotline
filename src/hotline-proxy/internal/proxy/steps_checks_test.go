@@ -64,8 +64,14 @@ func checksSteps(sc *godog.ScenarioContext, sut *requestChecksSUT) {
 		func(method, path, noKey, headers, kind, body string) error {
 			return sut.app.shopCall(method, longNumbers(path), noKey == "", headers, kind, longNumbers(body))
 		})
-	sc.Step(`^the app sends POST /orders with "([^"]*)" and a json body of (\d+) MiB$`, func(headers string, mib int) error {
-		pad := strings.Repeat("x", mib<<20)
+	sc.Step(`^the vendor answers (\d+) without reading the body$`, func(status int) error {
+		sut.vendors.vendor("api.shop.test").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.WriteHeader(status)
+		})
+		return nil
+	})
+	sc.Step(`^the app sends POST /orders with "([^"]*)" and a json body of (\d+(?:\.\d+)?) MiB$`, func(headers string, mib float64) error {
+		pad := strings.Repeat("x", int(mib*(1<<20)))
 		return sut.app.shopCall("POST", "/orders", true, headers, "json", `{"item":"`+pad+`","quantity":1}`)
 	})
 	sc.Step(`^the app sends POST /payments and a form body whose metadata field is (\d+) names deep$`, func(names int) error {

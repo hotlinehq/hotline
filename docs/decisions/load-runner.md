@@ -28,11 +28,11 @@ The disk queue change (#240) added the outage line, about 7 minutes, and `make l
 - Each job's limit is 60 minutes, so a part that grows shows long before the old 90. A side-by-side run (`compare_with`) stays one job, about 30 minutes.
 - Revisit if a part passes about 50 minutes: move lines to another part, or add a fourth. Revisit the split into one job per line if many slow lines, like the 12-minute long line, get added.
 
-## Tripwires (2026-11-25)
-
-- Confirmation: `load-test.yml` starts only on a push to `main` or by hand, has no concurrency group, and is the only workflow in this repository that uses `hotline-load`. It refuses a `compare_with` that is not a commit id and a build compared with itself, and the Makefile's side-by-side lines include `small-json` at 20000 a second.
-- Revisit if Oracle takes the machine back more than once, runs wait in the queue for close to 24 hours, or the spread between two runs of the same build hides the changes we want to see. Revisit the commit id rule if Peter often starts these runs himself from the Actions tab and copying an id gets tiresome.
-
 ## Shared with the stateful load balancer (Peter, 2026-12-14)
 
 The runner now belongs to the hotlinehq organisation, and `otel-stateful-loadbalancer` uses it too: its load test after every merge to its `main` and by hand, and its model checks by hand, each config a job that can take hours. The runner still takes one job at a time, so Hotline's load tests wait behind those jobs, and their numbers are never disturbed by them. Its workflows follow the same rules: no `pull_request` trigger and no concurrency group. Revisit if Hotline's runs wait close to the 24 hour limit in the queue: then the model checks go back to GitHub's machines.
+
+## Tripwires (2026-11-25)
+
+- Confirmation: `load-test.yml` starts only on a push to `main` or by hand, has no concurrency group, and is the only workflow in this repository that uses `hotline-load`. It refuses a `compare_with` that is not a commit id and a build compared with itself, and the Makefile's side-by-side lines include `small-json` at 20000 a second.
+- Revisit if Oracle takes the machine back more than once, runs wait in the queue for close to 24 hours, or the spread between two runs of the same build hides the changes we want to see. Revisit if Hotline's runs wait close to the 24 hour limit behind the stateful load balancer's jobs: then its model checks go back to GitHub's machines. Revisit the commit id rule if Peter often starts these runs himself from the Actions tab and copying an id gets tiresome.

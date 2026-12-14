@@ -154,7 +154,7 @@ The proxy checks each full-record call against the vendor's spec, after the resp
 | `hotline.schema.request.errors_total` | whole number | How many request problems there were, only when more than `specChecks.maxRecordedErrors` or when cut. |
 | `hotline.schema.response.errors_cut` | true or false | The same for the response. |
 | `hotline.schema.response.errors_total` | whole number | The same for the response. |
-| `hotline.schema.skipped` | text | Why part of the check did not run: `no_spec_route`, `body_too_large` (also a multipart text part not kept, as the text parts together were over 2 MiB), `unsupported_content_type`, `streaming` (a streamed response whose spec gives no `itemSchema`), `overloaded` (the line of checks was full) or `check_failed` (the check itself failed on a bug, and the proxy logged it; since 2026-12-04). |
+| `hotline.schema.skipped` | text | Why part of the check did not run: `no_spec_route`, `body_too_large` (also a multipart text part not kept, as the text parts together were over 2 MiB), `body_not_sent` (the request body never went to the vendor whole, as the vendor answered first or the call broke off; since 2026-12-14), `unsupported_content_type`, `streaming` (a streamed response whose spec gives no `itemSchema`), `overloaded` (the line of checks was full) or `check_failed` (the check itself failed on a bug, and the proxy logged it; since 2026-12-04). |
 
 Each problem is a map with these keys. It never holds a value from the call.
 

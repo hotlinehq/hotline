@@ -14,7 +14,12 @@ func (c *call) checkRequest(start time.Time) {
 		return
 	}
 	c.reqCheck.Begin(c.logContext(), start, c.reqBody, nil, func() (spec.Checked, spec.Route) {
+		// A body the proxy never read whole from the app never went whole
+		// to the vendor: the vendor answered first, or the call broke off.
+		// Asked before the copy is taken, so a whole body has a whole copy.
+		unsent := !c.reqBody.Whole(c.in.ContentLength)
 		body := c.reqBody.Copied()
+		body.Unsent = unsent
 		route := c.route
 		if c.plan.routeInBody {
 			// The route is in the body, so this check finds it, and hands
