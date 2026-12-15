@@ -19,7 +19,7 @@
 svg#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .box{position:absolute;width:280px;background:var(--card);color:var(--ink);border-radius:10px;box-shadow:0 2px 10px rgba(15,23,42,.10);border:1px solid #E2E8F0;border-top:5px solid var(--conn)}
 .box .t{display:flex;align-items:center;gap:8px;font-weight:700;padding:8px 10px;cursor:move;user-select:none;border-bottom:1px solid #E2E8F0}
-.box .t .k{font:600 10px inherit;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin-left:auto}
+.box .t .tg{border:0;background:none;cursor:pointer;font-size:12px;color:var(--soft);padding:0 2px}.box.shut .row{display:none}.box.shut .t{border-bottom:0}.box .t .k{font:600 10px inherit;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin-left:auto}
 .row{display:flex;gap:8px;align-items:baseline;padding:4px 10px;border-top:1px solid #F1F5F9;cursor:pointer;line-height:1.3;font-size:12.5px}
 .row:hover{background:#ECFDF5}.row .ty{margin-left:auto;color:var(--soft);font-size:11px;white-space:nowrap}
 .row .nm{word-break:break-all}
@@ -71,9 +71,16 @@ function layout(own){const cols=[[],[],[]];boxes.forEach(b=>cols[b.col].push(b))
   if(own)for(const b of boxes)if(own[b.key])[b.x,b.y]=own[b.key];
   boxes.forEach(place)}
 
-function addBox(col,key,title,kind,klass){const b={col,key,el:el('div','box '+klass)};
-  const t=el('div','t',title+'<span class="k">'+kind+'</span>');b.el.appendChild(t);stage.appendChild(b.el);boxes.push(b);
-  t.addEventListener('pointerdown',ev=>{ev.stopPropagation();const sx=ev.clientX,sy=ev.clientY,ox=b.x,oy=b.y;t.setPointerCapture(ev.pointerId);
+// A box made with shut can be opened and closed with the arrow in its
+// title; while closed, its links meet the title.
+const opened=new Set();
+function addBox(col,key,title,kind,klass,shut){const b={col,key,el:el('div','box '+klass)};
+  const t=el('div','t',(shut?'<button class="tg" title="Open or close">▸</button>':'')+title+'<span class="k">'+kind+'</span>');b.el.appendChild(t);stage.appendChild(b.el);boxes.push(b);
+  if(shut){const tg=t.querySelector('.tg'),set=()=>{const o=opened.has(key);b.el.classList.toggle('shut',!o);tg.textContent=o?'▾':'▸'};set();
+    tg.addEventListener('click',()=>{const h=b.el.offsetHeight;opened.has(key)?opened.delete(key):opened.add(key);set();
+      // Move the boxes below it in its column, so opening it covers none.
+      const d=b.el.offsetHeight-h;for(const o of boxes)if(o!==b&&o.col===b.col&&o.y>b.y){o.y+=d;place(o)}draw()})}
+  t.addEventListener('pointerdown',ev=>{if(ev.target.closest('.tg'))return;ev.stopPropagation();const sx=ev.clientX,sy=ev.clientY,ox=b.x,oy=b.y;t.setPointerCapture(ev.pointerId);
     const mv=e=>{b.x=ox+(e.clientX-sx)/view.k;b.y=oy+(e.clientY-sy)/view.k;place(b);draw()};
     const up=()=>{t.removeEventListener('pointermove',mv);t.removeEventListener('pointerup',up);save()};
     t.addEventListener('pointermove',mv);t.addEventListener('pointerup',up)});
@@ -83,8 +90,13 @@ function addRow(b,k,html,title){const r=el('div','row',html);r.dataset.k=k;if(ti
 function show(m){msg=m;pick=null;q.value='';fields=m.fields;rows={};edges=[];boxes.forEach(b=>b.el.remove());boxes=[];closeSide();
   document.querySelectorAll('#msgs .tb').forEach(b=>b.classList.toggle('sel',b.dataset.m===m.id));
   const usedS=new Set(),usedP=new Set();fields.forEach(f=>{usedP.add(f.part);f.from.forEach(x=>usedS.add(x))});
-  for(const g of D.groups){const ss=D.sources.filter(s=>s.group===g&&usedS.has(s.id));if(!ss.length)continue;
-    const b=addBox(0,'g:'+g,esc(g),'input',cls[g]||'g-conn');for(const s of ss)addRow(b,'s:'+s.id,'<span class="nm mono">'+esc(s.label)+'</span>')}
+  // Constants get a box of their own, closed at first, as there can be many.
+  const isConst=s=>s.label.startsWith('constant ');
+  const inputBox=(key,title,klass,ss,shut)=>{if(!ss.length)return;const b=addBox(0,key,title,'input',klass,shut);
+    for(const s of ss)addRow(b,'s:'+s.id,'<span class="nm mono">'+esc(shut?s.label.replace(/^constant /,''):s.label)+'</span>')};
+  for(const g of D.groups){const ss=D.sources.filter(s=>s.group===g&&usedS.has(s.id));
+    inputBox('g:'+g,esc(g),cls[g]||'g-conn',ss.filter(s=>!isConst(s)));
+    inputBox('c:'+g,'Constants ('+ss.filter(isConst).length+')',cls[g]||'g-conn',ss.filter(isConst),true)}
   for(const p of D.parts.filter(p=>usedP.has(p.id))){const b=addBox(1,'p:'+p.label,'<span class="mono">'+esc(p.label||'(nowhere)')+'</span>','package','part');
     addRow(b,'p:'+p.id,'<span class="nm">sets '+fields.filter(f=>f.part===p.id).length+' fields</span>')}
   const b=addBox(2,'m','<span class="mono">'+esc(m.label)+'</span>','message','rec');
@@ -94,7 +106,7 @@ function show(m){msg=m;pick=null;q.value='';fields=m.fields;rows={};edges=[];box
 
 // A link leaves the right side of its row and enters the left side of the
 // other, as a smooth curve with an arrow, as Marquez draws them.
-function anchor(k,side){const r=rows[k],b=r.box;return[b.x+(side?b.el.offsetWidth:0),b.y+r.el.offsetTop+r.el.offsetHeight/2]}
+function anchor(k,side){const r=rows[k],b=r.box,at=b.el.classList.contains('shut')?b.el.firstChild:r.el;return[b.x+(side?b.el.offsetWidth:0),b.y+at.offsetTop+at.offsetHeight/2]}
 function draw(){svg.querySelectorAll('path.e').forEach(p=>p.remove());
   for(const e of edges){let[x1,y1]=anchor(e.a,1),[x2,y2]=anchor(e.b,0);
     if(x2<x1){[x1]=anchor(e.a,0);[x2]=anchor(e.b,1)}
