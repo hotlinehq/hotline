@@ -1,0 +1,126 @@
+package lineage
+
+import (
+	"go/constant"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// fixedInCode names every constant: a value written in the code, the
+// same on every call.
+const fixedInCode = "fixed in code"
+
+// anyPart stands for the part of a field name the code works out while it
+// runs, such as a header's name.
+const anyPart = "*"
+
+// sourceName names a value a walk could not see past, in the code's own
+// words: the function called (time.Now), the field read
+// (net/http.Request.Host), the package variable, or the type a handler is
+// given (net/http.Request).
+func sourceName(p *program, v ssa.Value) string {
+	switch v := v.(type) {
+	case *ssa.Const:
+		return fixedInCode
+	case *ssa.Global:
+		return v.Pkg.Pkg.Path() + "." + v.Name()
+	case *ssa.Call:
+		return calleeName(v.Common())
+	case *ssa.Field:
+		return fieldName(v.X.Type(), v.Field)
+	case *ssa.FieldAddr:
+		return fieldName(v.X.Type(), v.Field)
+	case *ssa.UnOp:
+		if fa, ok := v.X.(*ssa.FieldAddr); ok {
+			return fieldName(fa.X.Type(), fa.Field)
+		}
+	case *ssa.Parameter:
+		return inputName(p, v.Type(), v.Parent(), v.Name())
+	case *ssa.FreeVar:
+		return inputName(p, v.Type(), v.Parent(), v.Name())
+	}
+	return clean(v.String()) + " in " + p.place(v.Parent())
+}
+
+// fieldName names a struct field as its type and name. A field of a
+// struct type with no name is named by its package.
+func fieldName(t types.Type, i int) string {
+	f := fieldOf(t, i)
+	name := typeName(t)
+	if strings.HasPrefix(name, "struct{") && f.Pkg() != nil {
+		name = f.Pkg().Path()
+	}
+	return name + "." + f.Name()
+}
+
+// inputName names a value handed in from outside the module's code: by
+// its type when another module defines it, else by the function and the
+// parameter.
+func inputName(p *program, t types.Type, fn *ssa.Function, param string) string {
+	name := typeName(t)
+	if named, ok := derefNamed(t); ok && named.Obj().Pkg() != nil && !p.ownPath(named.Obj().Pkg().Path()) {
+		return name
+	}
+	return clean(fn.String()) + " " + param
+}
+
+func derefNamed(t types.Type) (*types.Named, bool) {
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	n, ok := t.(*types.Named)
+	return n, ok
+}
+
+// calleeName names the function a call reaches, such as time.Now,
+// net/http.Header.Get or net.Conn.RemoteAddr.
+func calleeName(c *ssa.CallCommon) string {
+	if c.IsInvoke() {
+		return clean(c.Method.FullName())
+	}
+	if fn := c.StaticCallee(); fn != nil {
+		if fn.Origin() != nil {
+			fn = fn.Origin()
+		}
+		return clean(fn.String())
+	}
+	return "a function value"
+}
+
+// clean drops the brackets, stars and type arguments Go puts into a
+// method's name: (*net/http.Request).Context is net/http.Request.Context.
+func clean(name string) string {
+	if i := strings.Index(name, "["); i >= 0 {
+		if j := strings.LastIndex(name, "]"); j > i {
+			name = name[:i] + name[j+1:]
+		}
+	}
+	return strings.NewReplacer("(", "", ")", "", "*", "").Replace(name)
+}
+
+// keyName is a field's name as the code writes it, with * for a part
+// worked out while the program runs.
+func keyName(v ssa.Value) string {
+	switch v := v.(type) {
+	case *ssa.Const:
+		if v.Value != nil && v.Value.Kind() == constant.String {
+			return constant.StringVal(v.Value)
+		}
+	case *ssa.Convert:
+		return keyName(v.X)
+	case *ssa.ChangeType:
+		return keyName(v.X)
+	case *ssa.BinOp:
+		return joinStars(keyName(v.X) + keyName(v.Y))
+	}
+	return anyPart
+}
+
+func joinStars(s string) string {
+	for strings.Contains(s, anyPart+anyPart) {
+		s = strings.ReplaceAll(s, anyPart+anyPart, anyPart)
+	}
+	return s
+}

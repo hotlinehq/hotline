@@ -1,0 +1,11 @@
+# Data lineage from the code
+
+Where every field the proxy sends comes from, worked out from the Go code instead of written by hand (Peter, 2026-12-15). The tool is `tools/go-lineage`, run by `make lineage`; the page and the files are described in [docs/architecture/data/README.md](../architecture/data/README.md).
+
+1. **Read the code with Go's own SSA library** (`golang.org/x/tools/go/ssa`), not CodeQL and not gopls. A spike found the sources of 107 of the 154 names of the hand-written lineage in under seven seconds. CodeQL needs a 1 GB closed engine and its own query language; gopls jumps around the code but cannot follow a value.
+2. **Q1: sources keep the code's own names**, such as `net/http.Request.Host` or `time.Now`, with no mapping to readable names for now. Revisit if: the code's names are too hard to read on the page; then add a mapping in the rules.
+3. **Q2: the output is OpenLineage** (a run event, spec 2.0.2, with the column lineage facet), not a format of our own, so any OpenLineage tool can load it. The page shows, as before, which groups of inputs each field comes from.
+4. **Q3: about fifteen rules put each source in a group**, by package and type, in `tools/go-lineage/rules.txt`. A source no rule fits fails `make lineage`. First iteration. Revisit if: the rules need more than about ten exceptions; then mark the places where data enters in the proxy's code.
+5. **Q4: the page stays our own `lineage.html`**, reading `openlineage.js`, so it opens from disk with no server; Marquez is not needed. Revisit if: the lineage is shared with people who already run Marquez; `openlineage.json` loads there unchanged.
+6. The hand-written `lineage.js` and the `data-lineage` skill are gone: the examples and the short "how" of each field went with them, as the code cannot give them.
+7. Two groups were added to the four of before: "Request or response body", as both sides' bodies pass through the same code and the code alone cannot tell them apart, and "Not followed to the end", for a value the walk lost. Revisit if: the body code is split by side, then the body group can go.

@@ -1,0 +1,55 @@
+# The rules go-lineage reads the proxy's code with (Peter, 2026-12-15).
+# One rule a line; a value with spaces goes in double quotes.
+
+# Calls that make a field: attribute.String(key, value) and the like, and
+# the semantic convention helpers, whose key is the constant beside them.
+sink   go.opentelemetry.io/otel/attribute
+helper go.opentelemetry.io/otel/semconv
+
+# Packages that are not part of the running proxy: test helpers, and
+# verify, which only reads back what the proxy sent.
+skip hotline-proxy/internal/spectest hotline-proxy/internal/tricky hotline-proxy/internal/fuzzlog
+skip hotline-proxy/internal/simulation hotline-proxy/internal/verify
+
+# The struct types that hold a message, and what their fields mean. A
+# record names its message in its event field, or carries the default; a
+# span belongs to the record that holds it, in that record's trace.
+record hotline-proxy/internal/evidence.Call  event=Event default=hotline.request attrs=Attrs content=Content spans=Spans
+record hotline-proxy/internal/evidence.Batch event=Event default=hotline.ledger.batch attrs=Attrs
+span   hotline-proxy/internal/evidence.Span  name=Name attrs=Attrs
+
+# Struct fields that become fields of the message itself, named as the
+# OpenTelemetry log and span data models name them.
+field hotline-proxy/internal/evidence.Call.At       time
+field hotline-proxy/internal/evidence.Call.Observed observed_time
+field hotline-proxy/internal/evidence.Call.Trace    trace_id span_id
+field hotline-proxy/internal/evidence.Call.Severity severity
+field hotline-proxy/internal/evidence.Call.Body     body
+field hotline-proxy/internal/evidence.Batch.At       time
+field hotline-proxy/internal/evidence.Batch.Observed observed_time
+field hotline-proxy/internal/evidence.Span.Kind   span.kind
+field hotline-proxy/internal/evidence.Span.Start  span.start_time
+field hotline-proxy/internal/evidence.Span.End    span.end_time
+field hotline-proxy/internal/evidence.Span.Status span.status
+field hotline-proxy/internal/evidence.Span.Links  span.links
+
+# Calls a value passes through: the walk goes on into their arguments.
+follow strings. strconv. fmt. cmp. slices. bytes. unicode
+follow encoding/hex. encoding/base64. crypto/sha256.
+follow net.SplitHostPort net.JoinHostPort path/filepath. path.
+follow net/url. net/http.Header. net/textproto.MIMEHeader. mime.ParseMediaType
+follow time.Time. time.Duration. time.Since
+follow go.opentelemetry.io/otel/attribute. go.opentelemetry.io/otel/trace. go.opentelemetry.io/otel/semconv
+
+# Which input group each source belongs to: the first prefix that fits
+# (Peter, 2026-12-15, Q3). A source no rule fits fails the build.
+group "Request from your app" net/http.Request.Header net/http.Request.Host net/http.Request.Method net/http.Request.URL net/http.Request.RequestURI
+group "Response from the vendor" net/http.Response.
+group "Connections" net/http.Request.RemoteAddr net. net/netip. net/http/httptrace. net/http.ResponseWriter net/http.ResponseController crypto/ golang.org/x/sys/unix. bufio.Reader encoding/binary. error.Error
+# Bodies of both sides pass through the same code, so the code alone
+# cannot tell the app's from the vendor's.
+group "Request or response body" encoding/json encoding/xml net/textproto. hotline-proxy/internal/tap.
+group "Proxy itself" "fixed in code" hotline-proxy/ time. runtime/debug. flag. sync hash. math/big. maps. go.opentelemetry.io/ github.com/santhosh-tekuri/jsonschema
+# A walk cut off before it found where a value comes from, or one that
+# found no input, such as a count of a list the proxy made itself.
+group "Not followed to the end" "too far back" "no input found"

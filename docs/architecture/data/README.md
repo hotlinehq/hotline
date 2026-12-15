@@ -1,10 +1,11 @@
 # What the proxy produces
 
-Everything about the data `hotline-proxy` sends out: which messages, every field in them, and where each field comes from. Drawn from the code, at the commit each file names.
+Everything about the data `hotline-proxy` sends out: which messages, every field in them, and where each field comes from.
 
 Open from a clone (GitHub shows these files as text):
 
-- [lineage.html](lineage.html): every OpenTelemetry message the proxy sends (call record, call trace, stream, stream item, WebSocket session and message, probe record and trace, batch record) and the extra fields `content: full` adds to the file exporters' lines, field by field, each with an example, the part of the proxy that writes it and the data it comes from. Pick a message with the buttons, click a field, and its path from your app or the vendor, through the part of the proxy, lights up. Open it from disk: `open docs/architecture/data/lineage.html`.
+- [lineage.html](lineage.html): every message the proxy sends (each record, its trace, and the extra fields `content: full` adds to the file exporters' lines), field by field, with the package that sets each field and the sources its value comes from. Pick a message with the buttons, click a field, and its path lights up. Open it from disk: `open docs/architecture/data/lineage.html`.
+- [openlineage.json](openlineage.json): the same lineage as one [OpenLineage](https://openlineage.io) run event: one input dataset per group of sources, one output dataset per message, and the column lineage facet saying which sources each field comes from. Any OpenLineage tool, such as Marquez, can load it.
 - [data-flow.c4](data-flow.c4): the data flow as LikeC4 views, part of the same model as [../hotline.c4](../hotline.c4), with your app on the left and the vendor on the right: `dataFlow` (the call), `dataRecords` (how a record is made and sent) and `dataFields` (which part writes which fields).
 
   ```
@@ -16,6 +17,10 @@ Open from a clone (GitHub shows these files as text):
 
 ## Keeping it true
 
-[lineage.js](lineage.js) is the one place the lineage is written: every message, every field, its example, the part of the proxy that writes it and the data it comes from. The `data-lineage` skill ([.claude/skills/data-lineage](../../../.claude/skills/data-lineage/SKILL.md)) says how to bring it up to date after a change to the records: list every field the code sets, place each one, then rewrite `lineage.js`. There is no build code; the page reads `lineage.js` as it is.
+The lineage is worked out from the code, not written by hand (Peter, 2026-12-15). `make lineage` runs [tools/go-lineage](../../../tools/go-lineage), which reads the proxy's Go code in SSA form (every variable set once, so a value can be followed back to where it was made). For every field the proxy sets, it walks the value backwards: through function calls and returns, struct fields and the places that write them, until it reaches something outside the proxy's code, such as `net/http.Request.Host` or `time.Now`. It writes `openlineage.json`, and `openlineage.js` with the same data for the page.
 
-The field names come from the code; where each field comes from, and the examples, are written from reading it.
+What the code alone cannot say is in [tools/go-lineage/rules.txt](../../../tools/go-lineage/rules.txt): which calls make a field, which struct types are the messages, which library calls a value passes through, and which group each source belongs to. A source no group fits fails `make lineage`, so a new one is never missed.
+
+CI runs `make lineage` and fails when the committed files differ. After a change to the records, run it and commit both files.
+
+Known limits of this first version: it reads the code for Linux only; bodies of both sides pass through the same code, so their sources are one group; a field whose value the walk lost shows under "Not followed to the end".
