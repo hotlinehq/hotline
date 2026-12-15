@@ -23,7 +23,7 @@ svg#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;p
 .row{display:flex;gap:8px;align-items:baseline;padding:4px 10px;border-top:1px solid #F1F5F9;cursor:pointer;line-height:1.3;font-size:12.5px}
 .row:hover{background:#ECFDF5}.row .ty{margin-left:auto;color:var(--soft);font-size:11px;white-space:nowrap}
 .row .nm{word-break:break-all}
-.g-app{border-top-color:var(--app)}.g-vendor{border-top-color:var(--vendor)}.g-conn{border-top-color:var(--conn)}.g-body{border-top-color:var(--body)}.g-proxy{border-top-color:var(--proxy)}.g-lost{border-top-color:var(--lost);border-top-style:dashed}
+.g-app{border-top-color:var(--app)}.g-vendor{border-top-color:var(--vendor)}.g-conn{border-top-color:var(--conn)}.g-body{border-top-color:var(--body)}.g-proxy{border-top-color:var(--proxy)}.g-schema{border-top-color:#7C3AED}.g-lost{border-top-color:var(--lost);border-top-style:dashed}
 .part{border-top-color:var(--part)}.rec{border-top-color:var(--rec);width:360px}
 .dim{opacity:.3}.row.on{background:#D1FAE5;box-shadow:inset 3px 0 0 #059669}
 path.e{fill:none;stroke:var(--edge);stroke-width:1.4;opacity:.55}path.e.on{stroke:var(--hi);stroke-width:2.6;opacity:1}path.e.dim{opacity:.07}
@@ -55,7 +55,7 @@ OL.outputs.forEach((o,mi)=>{const cols=o.facets.columnLineage.fields;
     return{id:'f:'+mi+':'+fi,name:sf.name,type:sf.type||'',ex:(sf.description||'').replace(/^for example /,''),part:partIds.get(part),from:ins.map(x=>x.name+'|'+x.field)}})})});
 const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!==undefined)e.innerHTML=h;return e};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const cls={'Request from your app':'g-app','Response from the vendor':'g-vendor','Connections':'g-conn','Request or response body':'g-body','Proxy itself':'g-proxy','Not followed to the end':'g-lost'};
+const cls={'Request from your app':'g-app','Response from the vendor':'g-vendor','Connections':'g-conn','Request or response body':'g-body','Proxy itself':'g-proxy','Schema check':'g-schema','Not followed to the end':'g-lost'};
 const svg=document.getElementById('lines'),stage=document.getElementById('stage'),canvas=document.getElementById('canvas');
 let msg=null,rows={},boxes=[],edges=[],fields=[],pick=null,view={x:0,y:0,k:1};
 

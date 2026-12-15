@@ -12,6 +12,7 @@ Where every field the proxy sends comes from, worked out from the Go code instea
 8. **Each field has its Go type and an example** (Peter, 2026-12-15). The type comes from the code. The example comes from `tools/go-lineage/examples.txt`, filled once from the old `lineage.js`, or from the code when it only ever sets the field to constants. An example for a field the code no longer sets fails `make lineage`. Both go into the schema facet: the type as `type`, the example as the `description`. Revisit if: the feature tests write records to a file; then take the examples from there.
 9. **The page looks like Marquez's lineage view** (Peter, 2026-12-15): a canvas to pan and zoom, boxes you drag (each message keeps its layout in the browser), curved links from row to row, and a side panel with the type, example and sources of what you click.
 10. **A constant is listed with its value** (Peter, 2026-12-15), such as `constant "passthrough"`, not as a general "fixed in code". So `error.type` lists every value the code can give it. Only constants assigned directly count: a constant used to work a value out, such as a piece of a joined text, the format of a `fmt.Sprintf` or an input of a library call, is left out.
+11. **The JSON Schema library's findings are a group of their own**, "Schema check" (Peter, 2026-12-15), not part of "Proxy itself".
 
 ## Tripwires (2026-12-15)
 
