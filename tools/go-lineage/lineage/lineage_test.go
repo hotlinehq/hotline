@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -38,6 +39,21 @@ var _ = Describe("Working out where each field comes from", func() {
 				return rec.Call{Attrs: []attr.KeyValue{
 					attr.String("server.address", same(r.Host)),
 					attr.String("url.scheme", same("https")),
+				}}
+			}`)
+
+		Expect(sut.Sources("app.call", "server.address")).To(ConsistOf("Request from your app: net/http.Request.Host"))
+		Expect(sut.Sources("app.call", "url.scheme")).To(ConsistOf("Proxy itself: fixed in code"))
+	})
+
+	It("comes back out of a helper that calls another helper through its own caller", func() {
+		sut := forProgram().
+			Code(`func inner(s string) string { return s }
+			func outer(s string) string { return inner(s) }
+			func Handle(r *http.Request) rec.Call {
+				return rec.Call{Attrs: []attr.KeyValue{
+					attr.String("server.address", outer(r.Host)),
+					attr.String("url.scheme", outer("https")),
 				}}
 			}`)
 
@@ -148,34 +164,33 @@ var _ = Describe("Working out where each field comes from", func() {
 
 var _ = Describe("Reading the rules", func() {
 	It("refuses a rule it does not know, with its line", func() {
-		_, err := lineage.ReadRules([]byte("# fine\nsink a/b\nfollw strings.\n"))
+		sut := forRules("# fine", "sink a/b", "follw strings.")
 
-		Expect(err).To(MatchError(ContainSubstring("line 3")))
+		Expect(sut.Error()).To(MatchError(ContainSubstring("line 3")))
 	})
 
 	It("refuses a quote that is not closed", func() {
-		_, err := lineage.ReadRules([]byte(`group "Proxy itself time.`))
+		sut := forRules(`group "Proxy itself time.`)
 
-		Expect(err).To(MatchError(ContainSubstring("quote")))
+		Expect(sut.Error()).To(MatchError(ContainSubstring("quote")))
 	})
 
 	It("refuses a record role it does not know", func() {
-		_, err := lineage.ReadRules([]byte(`record a.B colour=red`))
+		sut := forRules(`record a.B colour=red`)
 
-		Expect(err).To(MatchError(ContainSubstring("colour=red")))
+		Expect(sut.Error()).To(MatchError(ContainSubstring("colour=red")))
 	})
 
 	It("refuses a role a span does not have", func() {
-		_, err := lineage.ReadRules([]byte(`span a.S event=Event`))
+		sut := forRules(`span a.S event=Event`)
 
-		Expect(err).To(MatchError(ContainSubstring("event=Event")))
+		Expect(sut.Error()).To(MatchError(ContainSubstring("event=Event")))
 	})
 
 	It("lists the groups in the order the rules give them", func() {
-		rules, err := lineage.ReadRules([]byte("group \"Proxy itself\" time.\ngroup Connections net.\n"))
+		sut := forRules(`group "Proxy itself" time.`, `group Connections net.`)
 
-		Expect(err).NotTo(HaveOccurred())
-		Expect(rules.Groups()).To(Equal([]string{"Proxy itself", "Connections"}))
+		Expect(sut.Groups()).To(Equal([]string{"Proxy itself", "Connections"}))
 	})
 })
 
@@ -385,6 +400,28 @@ func (s *programSUT) field(message, name string) lineage.Field {
 	}
 	Fail("no field " + name + " in " + message)
 	return lineage.Field{}
+}
+
+// rulesSUT reads a rules file made of the given lines.
+type rulesSUT struct {
+	text string
+}
+
+func forRules(lines ...string) *rulesSUT {
+	return &rulesSUT{text: strings.Join(lines, "\n") + "\n"}
+}
+
+// Error is what reading the rules fails with.
+func (s *rulesSUT) Error() error {
+	_, err := lineage.ReadRules([]byte(s.text))
+	return err
+}
+
+// Groups lists the input groups of rules that read without error.
+func (s *rulesSUT) Groups() []string {
+	rules, err := lineage.ReadRules([]byte(s.text))
+	Expect(err).NotTo(HaveOccurred())
+	return rules.Groups()
 }
 
 // openLineageSUT writes messages as OpenLineage and reads the result back.

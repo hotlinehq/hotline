@@ -9,3 +9,8 @@ Where every field the proxy sends comes from, worked out from the Go code instea
 5. **Q4: the page stays our own `lineage.html`**, reading `openlineage.js`, so it opens from disk with no server; Marquez is not needed. Revisit if: the lineage is shared with people who already run Marquez; `openlineage.json` loads there unchanged.
 6. The hand-written `lineage.js` and the `data-lineage` skill are gone: the examples and the short "how" of each field went with them, as the code cannot give them.
 7. Two groups were added to the four of before: "Request or response body", as both sides' bodies pass through the same code and the code alone cannot tell them apart, and "Not followed to the end", for a value the walk lost. Revisit if: the body code is split by side, then the body group can go.
+
+## Tripwires (2026-12-15)
+
+- Confirmation: the lint workflow runs `make lineage` and fails when the committed OpenLineage files differ, and `lineage.html` reads `openlineage.js`.
+- Revisit if: see the Revisit if lines in the decisions above.

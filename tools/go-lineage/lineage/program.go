@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/types"
+	"os"
 	"strings"
 
 	"golang.org/x/tools/go/callgraph"
@@ -41,7 +42,13 @@ var errLoad = errors.New("the code does not load")
 // builds its SSA form. Code of other modules is read from its types
 // only: the walk stops at its edge.
 func load(dir string, skip []string) (*program, error) {
-	cfg := &packages.Config{Mode: packages.LoadSyntax | packages.NeedModule, Dir: dir}
+	// The code is read as built for Linux on amd64 whatever machine runs
+	// this, so the files a build tag picks, and so the output, are the
+	// same everywhere, as on CI.
+	cfg := &packages.Config{
+		Mode: packages.LoadSyntax | packages.NeedModule, Dir: dir,
+		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"),
+	}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errLoad, err)

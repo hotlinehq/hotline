@@ -1,15 +1,6 @@
 {
- "eventType": "COMPLETE",
  "eventTime": "1970-01-01T00:00:00Z",
- "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
- "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
- "run": {
-  "runId": "d19a1301-3db0-55e1-8356-33b5aab50466"
- },
- "job": {
-  "namespace": "hotline-proxy",
-  "name": "hotline-proxy"
- },
+ "eventType": "COMPLETE",
  "inputs": [
   {
    "namespace": "hotline-proxy",
@@ -306,41 +297,15 @@
    }
   }
  ],
+ "job": {
+  "namespace": "hotline-proxy",
+  "name": "hotline-proxy"
+ },
  "outputs": [
   {
    "namespace": "hotline-proxy",
    "name": "hotline.batch_certificate",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "hotline.batch.signature"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "tls.server.certificate_chain"
-      },
-      {
-       "name": "tls.server.hash.sha256"
-      },
-      {
-       "name": "tls.server.issuer"
-      },
-      {
-       "name": "tls.server.not_after"
-      },
-      {
-       "name": "tls.server.subject"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -510,55 +475,13 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.ledger.batch",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.config"
-      },
-      {
-       "name": "hotline.batch.format"
-      },
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.instance"
-      },
-      {
-       "name": "hotline.batch.integration"
-      },
-      {
-       "name": "hotline.batch.last"
-      },
-      {
-       "name": "hotline.batch.previous"
-      },
-      {
-       "name": "hotline.batch.records"
-      },
-      {
-       "name": "hotline.batch.root"
-      },
-      {
-       "name": "hotline.batch.run_started"
-      },
-      {
-       "name": "hotline.batch.sequence"
-      },
-      {
        "name": "hotline.batch.signature"
-      },
-      {
-       "name": "hotline.batch.version"
       },
       {
        "name": "observed_time"
@@ -567,10 +490,28 @@
        "name": "time"
       },
       {
+       "name": "tls.server.certificate_chain"
+      },
+      {
        "name": "tls.server.hash.sha256"
+      },
+      {
+       "name": "tls.server.issuer"
+      },
+      {
+       "name": "tls.server.not_after"
+      },
+      {
+       "name": "tls.server.subject"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.ledger.batch",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -981,6 +922,60 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "hotline.batch.config"
+      },
+      {
+       "name": "hotline.batch.format"
+      },
+      {
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.instance"
+      },
+      {
+       "name": "hotline.batch.integration"
+      },
+      {
+       "name": "hotline.batch.last"
+      },
+      {
+       "name": "hotline.batch.previous"
+      },
+      {
+       "name": "hotline.batch.records"
+      },
+      {
+       "name": "hotline.batch.root"
+      },
+      {
+       "name": "hotline.batch.run_started"
+      },
+      {
+       "name": "hotline.batch.sequence"
+      },
+      {
+       "name": "hotline.batch.signature"
+      },
+      {
+       "name": "hotline.batch.version"
+      },
+      {
+       "name": "observed_time"
+      },
+      {
+       "name": "time"
+      },
+      {
+       "name": "tls.server.hash.sha256"
+      }
+     ]
     }
    }
   },
@@ -988,63 +983,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.probe",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "body"
-      },
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.index"
-      },
-      {
-       "name": "hotline.probe.*.answer"
-      },
-      {
-       "name": "hotline.probe.*.evidence"
-      },
-      {
-       "name": "hotline.probe.side"
-      },
-      {
-       "name": "hotline.probe.verdict"
-      },
-      {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "server.address"
-      },
-      {
-       "name": "server.port"
-      },
-      {
-       "name": "severity"
-      },
-      {
-       "name": "span_id"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -1536,43 +1474,25 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.probe trace",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.probe.answer"
+       "name": "body"
       },
       {
-       "name": "hotline.probe.evidence"
+       "name": "hotline.batch.id"
       },
       {
-       "name": "hotline.probe.hop.answer"
+       "name": "hotline.batch.index"
       },
       {
-       "name": "hotline.probe.hop.from"
+       "name": "hotline.probe.*.answer"
       },
       {
-       "name": "hotline.probe.hop.icmp_code"
-      },
-      {
-       "name": "hotline.probe.hop.icmp_type"
-      },
-      {
-       "name": "hotline.probe.hop.ttl"
-      },
-      {
-       "name": "hotline.probe.points_to"
-      },
-      {
-       "name": "hotline.probe.question"
+       "name": "hotline.probe.*.evidence"
       },
       {
        "name": "hotline.probe.side"
@@ -1581,7 +1501,16 @@
        "name": "hotline.probe.verdict"
       },
       {
-       "name": "network.transport"
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
+      {
+       "name": "observed_time"
       },
       {
        "name": "server.address"
@@ -1590,31 +1519,25 @@
        "name": "server.port"
       },
       {
-       "name": "span.end_time"
+       "name": "severity"
       },
       {
-       "name": "span.kind"
+       "name": "span_id"
       },
       {
-       "name": "span.links"
+       "name": "time"
       },
       {
-       "name": "span.start_time"
-      },
-      {
-       "name": "span.status"
-      },
-      {
-       "name": "span: *"
-      },
-      {
-       "name": "span: hop"
-      },
-      {
-       "name": "span: probe"
+       "name": "trace_id"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.probe trace",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -2126,136 +2049,46 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.request",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "client.address"
+       "name": "hotline.probe.answer"
       },
       {
-       "name": "error.type"
+       "name": "hotline.probe.evidence"
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.probe.hop.answer"
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.probe.hop.from"
       },
       {
-       "name": "hotline.client.cancelled"
+       "name": "hotline.probe.hop.icmp_code"
       },
       {
-       "name": "hotline.config.version"
+       "name": "hotline.probe.hop.icmp_type"
       },
       {
-       "name": "hotline.content.hash"
+       "name": "hotline.probe.hop.ttl"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.probe.points_to"
       },
       {
-       "name": "hotline.integration.id"
-      },
-      {
-       "name": "hotline.intercept.mode"
-      },
-      {
-       "name": "hotline.intercept.reason"
-      },
-      {
-       "name": "hotline.probe.record_hash"
+       "name": "hotline.probe.question"
       },
       {
        "name": "hotline.probe.side"
       },
       {
-       "name": "hotline.probe.time"
-      },
-      {
-       "name": "hotline.probe.trace_id"
-      },
-      {
        "name": "hotline.probe.verdict"
       },
       {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.recorded.*"
-      },
-      {
-       "name": "hotline.request.body.hash"
-      },
-      {
-       "name": "hotline.request.files"
-      },
-      {
-       "name": "hotline.response.body.hash"
-      },
-      {
-       "name": "hotline.schema.*.errors"
-      },
-      {
-       "name": "hotline.schema.*.errors_cut"
-      },
-      {
-       "name": "hotline.schema.*.errors_total"
-      },
-      {
-       "name": "hotline.schema.skipped"
-      },
-      {
-       "name": "hotline.schema.status"
-      },
-      {
-       "name": "hotline.timing.total_us"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "http.request.body.size"
-      },
-      {
-       "name": "http.request.header.*"
-      },
-      {
-       "name": "http.request.method"
-      },
-      {
-       "name": "http.response.body.size"
-      },
-      {
-       "name": "http.response.header.*"
-      },
-      {
-       "name": "http.response.status_code"
-      },
-      {
-       "name": "network.peer.address"
-      },
-      {
-       "name": "network.protocol.version"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "process.executable.path"
-      },
-      {
-       "name": "process.pid"
+       "name": "network.transport"
       },
       {
        "name": "server.address"
@@ -2264,34 +2097,37 @@
        "name": "server.port"
       },
       {
-       "name": "severity"
+       "name": "span.end_time"
       },
       {
-       "name": "span_id"
+       "name": "span.kind"
       },
       {
-       "name": "time"
+       "name": "span.links"
       },
       {
-       "name": "tls.protocol.version"
+       "name": "span.start_time"
       },
       {
-       "name": "tls.server.hash.sha256"
+       "name": "span.status"
       },
       {
-       "name": "trace_id"
+       "name": "span: *"
       },
       {
-       "name": "url.full"
+       "name": "span: hop"
       },
       {
-       "name": "url.scheme"
-      },
-      {
-       "name": "url.template"
+       "name": "span: probe"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.request",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -2667,17 +2503,6 @@
          "namespace": "hotline-proxy",
          "name": "Request from your app",
          "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Response from the vendor",
-         "field": "net/http.Response.Header",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3777,6 +3602,165 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "client.address"
+      },
+      {
+       "name": "error.type"
+      },
+      {
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.index"
+      },
+      {
+       "name": "hotline.client.cancelled"
+      },
+      {
+       "name": "hotline.config.version"
+      },
+      {
+       "name": "hotline.content.hash"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.integration.id"
+      },
+      {
+       "name": "hotline.intercept.mode"
+      },
+      {
+       "name": "hotline.intercept.reason"
+      },
+      {
+       "name": "hotline.probe.record_hash"
+      },
+      {
+       "name": "hotline.probe.side"
+      },
+      {
+       "name": "hotline.probe.time"
+      },
+      {
+       "name": "hotline.probe.trace_id"
+      },
+      {
+       "name": "hotline.probe.verdict"
+      },
+      {
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.recorded.*"
+      },
+      {
+       "name": "hotline.request.body.hash"
+      },
+      {
+       "name": "hotline.request.files"
+      },
+      {
+       "name": "hotline.response.body.hash"
+      },
+      {
+       "name": "hotline.schema.*.errors"
+      },
+      {
+       "name": "hotline.schema.*.errors_cut"
+      },
+      {
+       "name": "hotline.schema.*.errors_total"
+      },
+      {
+       "name": "hotline.schema.skipped"
+      },
+      {
+       "name": "hotline.schema.status"
+      },
+      {
+       "name": "hotline.timing.total_us"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
+      {
+       "name": "http.request.body.size"
+      },
+      {
+       "name": "http.request.header.*"
+      },
+      {
+       "name": "http.request.method"
+      },
+      {
+       "name": "http.response.body.size"
+      },
+      {
+       "name": "http.response.header.*"
+      },
+      {
+       "name": "http.response.status_code"
+      },
+      {
+       "name": "network.peer.address"
+      },
+      {
+       "name": "network.protocol.version"
+      },
+      {
+       "name": "observed_time"
+      },
+      {
+       "name": "process.executable.path"
+      },
+      {
+       "name": "process.pid"
+      },
+      {
+       "name": "server.address"
+      },
+      {
+       "name": "server.port"
+      },
+      {
+       "name": "severity"
+      },
+      {
+       "name": "span_id"
+      },
+      {
+       "name": "time"
+      },
+      {
+       "name": "tls.protocol.version"
+      },
+      {
+       "name": "tls.server.hash.sha256"
+      },
+      {
+       "name": "trace_id"
+      },
+      {
+       "name": "url.full"
+      },
+      {
+       "name": "url.scheme"
+      },
+      {
+       "name": "url.template"
+      }
+     ]
     }
    }
   },
@@ -3784,39 +3768,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.request content",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "hotline.content.request.body"
-      },
-      {
-       "name": "hotline.content.request.body.hash"
-      },
-      {
-       "name": "hotline.content.request.body.redacted"
-      },
-      {
-       "name": "hotline.content.request.body.truncated"
-      },
-      {
-       "name": "hotline.content.request.header.*"
-      },
-      {
-       "name": "hotline.content.response.body"
-      },
-      {
-       "name": "hotline.content.response.body.truncated"
-      },
-      {
-       "name": "hotline.content.response.header.*"
-      },
-      {
-       "name": "hotline.content.url.full"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -4045,6 +3996,39 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "hotline.content.request.body"
+      },
+      {
+       "name": "hotline.content.request.body.hash"
+      },
+      {
+       "name": "hotline.content.request.body.redacted"
+      },
+      {
+       "name": "hotline.content.request.body.truncated"
+      },
+      {
+       "name": "hotline.content.request.header.*"
+      },
+      {
+       "name": "hotline.content.response.body"
+      },
+      {
+       "name": "hotline.content.response.body.truncated"
+      },
+      {
+       "name": "hotline.content.response.header.*"
+      },
+      {
+       "name": "hotline.content.url.full"
+      }
+     ]
     }
    }
   },
@@ -4052,45 +4036,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.request trace",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "error.type"
-      },
-      {
-       "name": "hotline.connection.reused"
-      },
-      {
-       "name": "span.end_time"
-      },
-      {
-       "name": "span.kind"
-      },
-      {
-       "name": "span.start_time"
-      },
-      {
-       "name": "span.status"
-      },
-      {
-       "name": "span: *"
-      },
-      {
-       "name": "span: app tls handshake"
-      },
-      {
-       "name": "span: hotline call"
-      },
-      {
-       "name": "span: vendor call"
-      },
-      {
-       "name": "span: wait for check worker"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -4272,6 +4217,45 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "error.type"
+      },
+      {
+       "name": "hotline.connection.reused"
+      },
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span.status"
+      },
+      {
+       "name": "span: *"
+      },
+      {
+       "name": "span: app tls handshake"
+      },
+      {
+       "name": "span: hotline call"
+      },
+      {
+       "name": "span: vendor call"
+      },
+      {
+       "name": "span: wait for check worker"
+      }
+     ]
     }
    }
   },
@@ -4279,81 +4263,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.stream",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "client.address"
-      },
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.index"
-      },
-      {
-       "name": "hotline.content.hash"
-      },
-      {
-       "name": "hotline.ingress"
-      },
-      {
-       "name": "hotline.integration.id"
-      },
-      {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.stream.duration_us"
-      },
-      {
-       "name": "hotline.stream.end"
-      },
-      {
-       "name": "hotline.stream.hash"
-      },
-      {
-       "name": "hotline.stream.items"
-      },
-      {
-       "name": "hotline.stream.items_invalid"
-      },
-      {
-       "name": "hotline.stream.size"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "process.executable.path"
-      },
-      {
-       "name": "process.pid"
-      },
-      {
-       "name": "server.address"
-      },
-      {
-       "name": "severity"
-      },
-      {
-       "name": "span_id"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -4814,6 +4723,81 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "client.address"
+      },
+      {
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.index"
+      },
+      {
+       "name": "hotline.content.hash"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.integration.id"
+      },
+      {
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.stream.duration_us"
+      },
+      {
+       "name": "hotline.stream.end"
+      },
+      {
+       "name": "hotline.stream.hash"
+      },
+      {
+       "name": "hotline.stream.items"
+      },
+      {
+       "name": "hotline.stream.items_invalid"
+      },
+      {
+       "name": "hotline.stream.size"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
+      {
+       "name": "observed_time"
+      },
+      {
+       "name": "process.executable.path"
+      },
+      {
+       "name": "process.pid"
+      },
+      {
+       "name": "server.address"
+      },
+      {
+       "name": "severity"
+      },
+      {
+       "name": "span_id"
+      },
+      {
+       "name": "time"
+      },
+      {
+       "name": "trace_id"
+      }
+     ]
     }
    }
   },
@@ -4821,18 +4805,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.stream content",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "hotline.content.stream.body"
-      },
-      {
-       "name": "hotline.content.stream.body.truncated"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -4868,6 +4840,18 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "hotline.content.stream.body"
+      },
+      {
+       "name": "hotline.content.stream.body.truncated"
+      }
+     ]
     }
    }
   },
@@ -4875,27 +4859,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.stream trace",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "span.end_time"
-      },
-      {
-       "name": "span.kind"
-      },
-      {
-       "name": "span.start_time"
-      },
-      {
-       "name": "span.status"
-      },
-      {
-       "name": "span: stream"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -4976,6 +4939,27 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span.status"
+      },
+      {
+       "name": "span: stream"
+      }
+     ]
     }
    }
   },
@@ -4983,72 +4967,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.stream.item",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.index"
-      },
-      {
-       "name": "hotline.ingress"
-      },
-      {
-       "name": "hotline.integration.id"
-      },
-      {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.recorded.*"
-      },
-      {
-       "name": "hotline.schema.*.errors"
-      },
-      {
-       "name": "hotline.schema.*.errors_cut"
-      },
-      {
-       "name": "hotline.schema.*.errors_total"
-      },
-      {
-       "name": "hotline.schema.skipped"
-      },
-      {
-       "name": "hotline.schema.status"
-      },
-      {
-       "name": "hotline.stream.item.index"
-      },
-      {
-       "name": "hotline.stream.item.size"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "severity"
-      },
-      {
-       "name": "span_id"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -5167,17 +5085,6 @@
          "namespace": "hotline-proxy",
          "name": "Request from your app",
          "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Response from the vendor",
-         "field": "net/http.Response.Header",
          "transformations": [
           {
            "type": "DIRECT",
@@ -5706,6 +5613,72 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.index"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.integration.id"
+      },
+      {
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.recorded.*"
+      },
+      {
+       "name": "hotline.schema.*.errors"
+      },
+      {
+       "name": "hotline.schema.*.errors_cut"
+      },
+      {
+       "name": "hotline.schema.*.errors_total"
+      },
+      {
+       "name": "hotline.schema.skipped"
+      },
+      {
+       "name": "hotline.schema.status"
+      },
+      {
+       "name": "hotline.stream.item.index"
+      },
+      {
+       "name": "hotline.stream.item.size"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
+      {
+       "name": "observed_time"
+      },
+      {
+       "name": "severity"
+      },
+      {
+       "name": "span_id"
+      },
+      {
+       "name": "time"
+      },
+      {
+       "name": "trace_id"
+      }
+     ]
     }
    }
   },
@@ -5713,36 +5686,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.stream.item trace",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "error.type"
-      },
-      {
-       "name": "span.end_time"
-      },
-      {
-       "name": "span.kind"
-      },
-      {
-       "name": "span.start_time"
-      },
-      {
-       "name": "span.status"
-      },
-      {
-       "name": "span: *"
-      },
-      {
-       "name": "span: stream item"
-      },
-      {
-       "name": "span: wait for check worker"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -5868,6 +5811,36 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "error.type"
+      },
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span.status"
+      },
+      {
+       "name": "span: *"
+      },
+      {
+       "name": "span: stream item"
+      },
+      {
+       "name": "span: wait for check worker"
+      }
+     ]
     }
    }
   },
@@ -5875,57 +5848,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.vendor_certificate",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.index"
-      },
-      {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "severity"
-      },
-      {
-       "name": "span_id"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "tls.server.certificate_chain"
-      },
-      {
-       "name": "tls.server.hash.sha256"
-      },
-      {
-       "name": "tls.server.issuer"
-      },
-      {
-       "name": "tls.server.not_after"
-      },
-      {
-       "name": "tls.server.subject"
-      },
-      {
-       "name": "trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -6189,13 +6111,7 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.websocket.message",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
@@ -6207,61 +6123,13 @@
        "name": "hotline.batch.index"
       },
       {
-       "name": "hotline.ingress"
-      },
-      {
-       "name": "hotline.integration.id"
-      },
-      {
        "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.recorded.*"
-      },
-      {
-       "name": "hotline.schema.*.errors"
-      },
-      {
-       "name": "hotline.schema.*.errors_cut"
-      },
-      {
-       "name": "hotline.schema.*.errors_total"
-      },
-      {
-       "name": "hotline.schema.skipped"
-      },
-      {
-       "name": "hotline.schema.status"
       },
       {
        "name": "hotline.trace.hash"
       },
       {
        "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "hotline.websocket.message.direction"
-      },
-      {
-       "name": "hotline.websocket.message.index"
-      },
-      {
-       "name": "hotline.websocket.message.name"
-      },
-      {
-       "name": "hotline.websocket.message.role"
-      },
-      {
-       "name": "hotline.websocket.message.size"
-      },
-      {
-       "name": "hotline.websocket.message.unpacked_size"
-      },
-      {
-       "name": "hotline.websocket.operation"
-      },
-      {
-       "name": "messaging.message.conversation_id"
       },
       {
        "name": "observed_time"
@@ -6276,10 +6144,31 @@
        "name": "time"
       },
       {
+       "name": "tls.server.certificate_chain"
+      },
+      {
+       "name": "tls.server.hash.sha256"
+      },
+      {
+       "name": "tls.server.issuer"
+      },
+      {
+       "name": "tls.server.not_after"
+      },
+      {
+       "name": "tls.server.subject"
+      },
+      {
        "name": "trace_id"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.websocket.message",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -6398,17 +6287,6 @@
          "namespace": "hotline-proxy",
          "name": "Request from your app",
          "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Response from the vendor",
-         "field": "net/http.Response.Header",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7071,22 +6949,67 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.websocket.message trace",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "error.type"
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.index"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.integration.id"
+      },
+      {
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.recorded.*"
+      },
+      {
+       "name": "hotline.schema.*.errors"
+      },
+      {
+       "name": "hotline.schema.*.errors_cut"
+      },
+      {
+       "name": "hotline.schema.*.errors_total"
+      },
+      {
+       "name": "hotline.schema.skipped"
+      },
+      {
+       "name": "hotline.schema.status"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
+      {
+       "name": "hotline.websocket.message.direction"
+      },
+      {
+       "name": "hotline.websocket.message.index"
+      },
+      {
+       "name": "hotline.websocket.message.name"
       },
       {
        "name": "hotline.websocket.message.role"
+      },
+      {
+       "name": "hotline.websocket.message.size"
+      },
+      {
+       "name": "hotline.websocket.message.unpacked_size"
       },
       {
        "name": "hotline.websocket.operation"
@@ -7095,28 +7018,28 @@
        "name": "messaging.message.conversation_id"
       },
       {
-       "name": "span.end_time"
+       "name": "observed_time"
       },
       {
-       "name": "span.kind"
+       "name": "severity"
       },
       {
-       "name": "span.start_time"
+       "name": "span_id"
       },
       {
-       "name": "span.status"
+       "name": "time"
       },
       {
-       "name": "span: *"
-      },
-      {
-       "name": "span: wait for check worker"
-      },
-      {
-       "name": "span: websocket message"
+       "name": "trace_id"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.websocket.message trace",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -7298,6 +7221,45 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "error.type"
+      },
+      {
+       "name": "hotline.websocket.message.role"
+      },
+      {
+       "name": "hotline.websocket.operation"
+      },
+      {
+       "name": "messaging.message.conversation_id"
+      },
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span.status"
+      },
+      {
+       "name": "span: *"
+      },
+      {
+       "name": "span: wait for check worker"
+      },
+      {
+       "name": "span: websocket message"
+      }
+     ]
     }
    }
   },
@@ -7305,102 +7267,6 @@
    "namespace": "hotline-proxy",
    "name": "hotline.websocket.session",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "client.address"
-      },
-      {
-       "name": "hotline.batch.id"
-      },
-      {
-       "name": "hotline.batch.index"
-      },
-      {
-       "name": "hotline.ingress"
-      },
-      {
-       "name": "hotline.integration.id"
-      },
-      {
-       "name": "hotline.record.hash"
-      },
-      {
-       "name": "hotline.trace.hash"
-      },
-      {
-       "name": "hotline.vendor_certificate.record_hash"
-      },
-      {
-       "name": "hotline.websocket.close.code"
-      },
-      {
-       "name": "hotline.websocket.close.from"
-      },
-      {
-       "name": "hotline.websocket.close.reason"
-      },
-      {
-       "name": "hotline.websocket.closed_first"
-      },
-      {
-       "name": "hotline.websocket.duration_us"
-      },
-      {
-       "name": "hotline.websocket.from_app.hash"
-      },
-      {
-       "name": "hotline.websocket.from_app.pings"
-      },
-      {
-       "name": "hotline.websocket.from_app.pongs"
-      },
-      {
-       "name": "hotline.websocket.from_app.size"
-      },
-      {
-       "name": "hotline.websocket.from_vendor.hash"
-      },
-      {
-       "name": "hotline.websocket.from_vendor.pings"
-      },
-      {
-       "name": "hotline.websocket.from_vendor.pongs"
-      },
-      {
-       "name": "hotline.websocket.from_vendor.size"
-      },
-      {
-       "name": "hotline.websocket.unread_from_index"
-      },
-      {
-       "name": "observed_time"
-      },
-      {
-       "name": "process.executable.path"
-      },
-      {
-       "name": "process.pid"
-      },
-      {
-       "name": "server.address"
-      },
-      {
-       "name": "severity"
-      },
-      {
-       "name": "span_id"
-      },
-      {
-       "name": "time"
-      },
-      {
-       "name": "trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -7966,17 +7832,35 @@
        ]
       }
      }
-    }
-   }
-  },
-  {
-   "namespace": "hotline-proxy",
-   "name": "hotline.websocket.session trace",
-   "facets": {
+    },
     "schema": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
+      {
+       "name": "client.address"
+      },
+      {
+       "name": "hotline.batch.id"
+      },
+      {
+       "name": "hotline.batch.index"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.integration.id"
+      },
+      {
+       "name": "hotline.record.hash"
+      },
+      {
+       "name": "hotline.trace.hash"
+      },
+      {
+       "name": "hotline.vendor_certificate.record_hash"
+      },
       {
        "name": "hotline.websocket.close.code"
       },
@@ -7990,10 +7874,22 @@
        "name": "hotline.websocket.closed_first"
       },
       {
+       "name": "hotline.websocket.duration_us"
+      },
+      {
+       "name": "hotline.websocket.from_app.hash"
+      },
+      {
        "name": "hotline.websocket.from_app.pings"
       },
       {
        "name": "hotline.websocket.from_app.pongs"
+      },
+      {
+       "name": "hotline.websocket.from_app.size"
+      },
+      {
+       "name": "hotline.websocket.from_vendor.hash"
       },
       {
        "name": "hotline.websocket.from_vendor.pings"
@@ -8002,22 +7898,43 @@
        "name": "hotline.websocket.from_vendor.pongs"
       },
       {
+       "name": "hotline.websocket.from_vendor.size"
+      },
+      {
        "name": "hotline.websocket.unread_from_index"
       },
       {
-       "name": "span.end_time"
+       "name": "observed_time"
       },
       {
-       "name": "span.kind"
+       "name": "process.executable.path"
       },
       {
-       "name": "span.start_time"
+       "name": "process.pid"
       },
       {
-       "name": "span: websocket session"
+       "name": "server.address"
+      },
+      {
+       "name": "severity"
+      },
+      {
+       "name": "span_id"
+      },
+      {
+       "name": "time"
+      },
+      {
+       "name": "trace_id"
       }
      ]
-    },
+    }
+   }
+  },
+  {
+   "namespace": "hotline-proxy",
+   "name": "hotline.websocket.session trace",
+   "facets": {
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -8218,6 +8135,51 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "hotline.websocket.close.code"
+      },
+      {
+       "name": "hotline.websocket.close.from"
+      },
+      {
+       "name": "hotline.websocket.close.reason"
+      },
+      {
+       "name": "hotline.websocket.closed_first"
+      },
+      {
+       "name": "hotline.websocket.from_app.pings"
+      },
+      {
+       "name": "hotline.websocket.from_app.pongs"
+      },
+      {
+       "name": "hotline.websocket.from_vendor.pings"
+      },
+      {
+       "name": "hotline.websocket.from_vendor.pongs"
+      },
+      {
+       "name": "hotline.websocket.unread_from_index"
+      },
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span: websocket session"
+      }
+     ]
     }
    }
   },
@@ -8225,135 +8187,6 @@
    "namespace": "hotline-proxy",
    "name": "not in a message",
    "facets": {
-    "schema": {
-     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
-     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
-     "fields": [
-      {
-       "name": "*"
-      },
-      {
-       "name": "content_type"
-      },
-      {
-       "name": "dns.question.name"
-      },
-      {
-       "name": "error.type"
-      },
-      {
-       "name": "expected"
-      },
-      {
-       "name": "file_name"
-      },
-      {
-       "name": "hotline.certificate.use"
-      },
-      {
-       "name": "hotline.drop.reason"
-      },
-      {
-       "name": "hotline.exporter"
-      },
-      {
-       "name": "hotline.ingress"
-      },
-      {
-       "name": "hotline.panic.place"
-      },
-      {
-       "name": "hotline.signal"
-      },
-      {
-       "name": "link.flags"
-      },
-      {
-       "name": "link.span_id"
-      },
-      {
-       "name": "link.trace_id"
-      },
-      {
-       "name": "log.record.body"
-      },
-      {
-       "name": "log.record.event_name"
-      },
-      {
-       "name": "log.record.observed_time"
-      },
-      {
-       "name": "log.record.severity_number"
-      },
-      {
-       "name": "log.record.severity_text"
-      },
-      {
-       "name": "log.record.span_id"
-      },
-      {
-       "name": "log.record.timestamp"
-      },
-      {
-       "name": "log.record.trace_id"
-      },
-      {
-       "name": "name"
-      },
-      {
-       "name": "part"
-      },
-      {
-       "name": "place"
-      },
-      {
-       "name": "rule"
-      },
-      {
-       "name": "service.instance.id"
-      },
-      {
-       "name": "service.name"
-      },
-      {
-       "name": "service.version"
-      },
-      {
-       "name": "size"
-      },
-      {
-       "name": "span.attribute_count"
-      },
-      {
-       "name": "span.end_time"
-      },
-      {
-       "name": "span.flags"
-      },
-      {
-       "name": "span.kind"
-      },
-      {
-       "name": "span.link_count"
-      },
-      {
-       "name": "span.name"
-      },
-      {
-       "name": "span.start_time"
-      },
-      {
-       "name": "span.status"
-      },
-      {
-       "name": "span: *"
-      },
-      {
-       "name": "trace.trace_id"
-      }
-     ]
-    },
     "columnLineage": {
      "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
      "_schemaURL": "https://openlineage.io/spec/facets/1-2-0/ColumnLineageDatasetFacet.json#/$defs/ColumnLineageDatasetFacet",
@@ -10239,8 +10072,142 @@
        ]
       }
      }
+    },
+    "schema": {
+     "_producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+     "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
+     "fields": [
+      {
+       "name": "*"
+      },
+      {
+       "name": "content_type"
+      },
+      {
+       "name": "dns.question.name"
+      },
+      {
+       "name": "error.type"
+      },
+      {
+       "name": "expected"
+      },
+      {
+       "name": "file_name"
+      },
+      {
+       "name": "hotline.certificate.use"
+      },
+      {
+       "name": "hotline.drop.reason"
+      },
+      {
+       "name": "hotline.exporter"
+      },
+      {
+       "name": "hotline.ingress"
+      },
+      {
+       "name": "hotline.panic.place"
+      },
+      {
+       "name": "hotline.signal"
+      },
+      {
+       "name": "link.flags"
+      },
+      {
+       "name": "link.span_id"
+      },
+      {
+       "name": "link.trace_id"
+      },
+      {
+       "name": "log.record.body"
+      },
+      {
+       "name": "log.record.event_name"
+      },
+      {
+       "name": "log.record.observed_time"
+      },
+      {
+       "name": "log.record.severity_number"
+      },
+      {
+       "name": "log.record.severity_text"
+      },
+      {
+       "name": "log.record.span_id"
+      },
+      {
+       "name": "log.record.timestamp"
+      },
+      {
+       "name": "log.record.trace_id"
+      },
+      {
+       "name": "name"
+      },
+      {
+       "name": "part"
+      },
+      {
+       "name": "place"
+      },
+      {
+       "name": "rule"
+      },
+      {
+       "name": "service.instance.id"
+      },
+      {
+       "name": "service.name"
+      },
+      {
+       "name": "service.version"
+      },
+      {
+       "name": "size"
+      },
+      {
+       "name": "span.attribute_count"
+      },
+      {
+       "name": "span.end_time"
+      },
+      {
+       "name": "span.flags"
+      },
+      {
+       "name": "span.kind"
+      },
+      {
+       "name": "span.link_count"
+      },
+      {
+       "name": "span.name"
+      },
+      {
+       "name": "span.start_time"
+      },
+      {
+       "name": "span.status"
+      },
+      {
+       "name": "span: *"
+      },
+      {
+       "name": "trace.trace_id"
+      }
+     ]
     }
    }
   }
- ]
+ ],
+ "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
+ "run": {
+  "runId": "97e93dcb-135d-5c1c-9729-a4507ec2b9ef"
+ },
+ "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

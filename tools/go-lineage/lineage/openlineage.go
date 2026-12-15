@@ -24,36 +24,28 @@ const (
 // job named job, in namespace. The groups give the input datasets, in
 // order.
 func OpenLineage(namespace, job string, groups []string, messages []Message) ([]byte, error) {
-	ev := runEvent{
-		EventType: "COMPLETE", EventTime: eventTime, Producer: producer, SchemaURL: runEventSchema,
-		Job:     jobRef{Namespace: namespace, Name: job},
-		Inputs:  inputs(namespace, groups, messages),
-		Outputs: make([]dataset, 0, len(messages)),
-	}
+	outputs := make([]dataset, 0, len(messages))
 	for _, m := range messages {
-		ev.Outputs = append(ev.Outputs, output(namespace, m))
+		outputs = append(outputs, output(namespace, m))
 	}
-	body, err := json.Marshal(ev.Outputs)
+	body, err := json.Marshal(outputs)
 	if err != nil {
 		return nil, fmt.Errorf("writing OpenLineage: %w", err)
 	}
-	ev.Run.RunID = runID(body)
+	// A map, as the spec's names such as schemaURL are not in the camel
+	// case Go's JSON names here keep to; JSON writes its keys sorted.
+	ev := map[string]any{
+		"eventType": "COMPLETE", "eventTime": eventTime, "producer": producer, "schemaURL": runEventSchema,
+		"run":     run{RunID: runID(body)},
+		"job":     jobRef{Namespace: namespace, Name: job},
+		"inputs":  inputs(namespace, groups, messages),
+		"outputs": outputs,
+	}
 	out, err := json.MarshalIndent(ev, "", " ")
 	if err != nil {
 		return nil, fmt.Errorf("writing OpenLineage: %w", err)
 	}
 	return append(out, '\n'), nil
-}
-
-type runEvent struct {
-	EventType string    `json:"eventType"`
-	EventTime string    `json:"eventTime"`
-	Producer  string    `json:"producer"`
-	SchemaURL string    `json:"schemaURL"` //nolint:tagliatelle // the name the OpenLineage spec gives
-	Run       run       `json:"run"`
-	Job       jobRef    `json:"job"`
-	Inputs    []dataset `json:"inputs"`
-	Outputs   []dataset `json:"outputs"`
 }
 
 type run struct {
@@ -65,31 +57,21 @@ type jobRef struct {
 	Name      string `json:"name"`
 }
 
+// dataset is an input or output dataset. Its facets are maps, as the
+// spec names their common fields _producer and _schemaURL.
 type dataset struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Facets    facets `json:"facets"`
-}
-
-type facets struct {
-	Schema        schemaFacet  `json:"schema"`
-	ColumnLineage *columnFacet `json:"columnLineage,omitempty"`
-}
-
-type schemaFacet struct {
-	Producer  string        `json:"_producer"`  //nolint:tagliatelle // the name the OpenLineage spec gives
-	SchemaURL string        `json:"_schemaURL"` //nolint:tagliatelle // the name the OpenLineage spec gives
-	Fields    []schemaField `json:"fields"`
+	Namespace string         `json:"namespace"`
+	Name      string         `json:"name"`
+	Facets    map[string]any `json:"facets"`
 }
 
 type schemaField struct {
 	Name string `json:"name"`
 }
 
-type columnFacet struct {
-	Producer  string                 `json:"_producer"`  //nolint:tagliatelle // the name the OpenLineage spec gives
-	SchemaURL string                 `json:"_schemaURL"` //nolint:tagliatelle // the name the OpenLineage spec gives
-	Fields    map[string]columnField `json:"fields"`
+// facet starts a facet with the fields every facet has.
+func facet(schemaURL string, fields any) map[string]any {
+	return map[string]any{"_producer": producer, "_schemaURL": schemaURL, "fields": fields}
 }
 
 type columnField struct {
@@ -126,7 +108,7 @@ func inputs(namespace string, groups []string, messages []Message) []dataset {
 		if used[g] == nil {
 			continue
 		}
-		d := dataset{Namespace: namespace, Name: g, Facets: facets{Schema: schema(sorted(used[g]))}}
+		d := dataset{Namespace: namespace, Name: g, Facets: map[string]any{"schema": schema(sorted(used[g]))}}
 		out = append(out, d)
 	}
 	return out
@@ -134,7 +116,7 @@ func inputs(namespace string, groups []string, messages []Message) []dataset {
 
 func output(namespace string, m Message) dataset {
 	names := make([]string, 0, len(m.Fields))
-	column := &columnFacet{Producer: producer, SchemaURL: columnFacetSchema, Fields: map[string]columnField{}}
+	columns := map[string]columnField{}
 	for _, f := range m.Fields {
 		names = append(names, f.Name)
 		ins := []inputField{}
@@ -144,17 +126,19 @@ func output(namespace string, m Message) dataset {
 				Transformations: []transformation{{Type: "DIRECT", Description: setInWords(f.SetIn)}},
 			})
 		}
-		column.Fields[f.Name] = columnField{InputFields: ins}
+		columns[f.Name] = columnField{InputFields: ins}
 	}
-	return dataset{Namespace: namespace, Name: m.Name, Facets: facets{Schema: schema(names), ColumnLineage: column}}
+	return dataset{Namespace: namespace, Name: m.Name, Facets: map[string]any{
+		"schema": schema(names), "columnLineage": facet(columnFacetSchema, columns),
+	}}
 }
 
-func schema(names []string) schemaFacet {
+func schema(names []string) map[string]any {
 	fields := make([]schemaField, len(names))
 	for i, n := range names {
 		fields[i] = schemaField{Name: n}
 	}
-	return schemaFacet{Producer: producer, SchemaURL: schemaFacetSchema, Fields: fields}
+	return facet(schemaFacetSchema, fields)
 }
 
 func setInWords(places []string) string {
