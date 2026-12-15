@@ -7,5 +7,6 @@ use (
 	./src/hotline-proxy
 	./tools/aws-openapi
 	./tools/c4-arch-lint
+	./tools/go-lineage
 	./tools/stripe-openapi
 )

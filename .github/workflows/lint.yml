@@ -73,6 +73,17 @@ jobs:
             echo "::error::run make arch-rules and commit .go-arch-lint.yml and code.c4"
             exit 1
           }
+      # Where every field the proxy sends comes from is worked out from its
+      # Go code by make lineage, and the committed OpenLineage files must
+      # match what it builds, so the lineage page never drifts from the code
+      # (Peter, 2026-12-15).
+      - name: lineage matches the code
+        run: |
+          make lineage
+          git diff --exit-code docs/architecture/data/openlineage.json docs/architecture/data/openlineage.js || {
+            echo "::error::run make lineage and commit openlineage.json and openlineage.js"
+            exit 1
+          }
       - name: golangci-lint-hotline
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -103,6 +114,11 @@ jobs:
         with:
           version: v2.15
           working-directory: ./tools/c4-arch-lint
+      - name: golangci-lint-tools-go-lineage
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/go-lineage
       - name: hotline teardown
         if: ${{ always() && env.GRAFANA_OTLP_AUTH != '' }}
         uses: hotlinehq/hotline-github-action/teardown@7808f6513d8667a6375a1395974c9108ee6c3aeb # hotline-github-action main, for the latest Hotline

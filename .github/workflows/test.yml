@@ -25,6 +25,7 @@ jobs:
             tools/aws-openapi/go.sum
             tools/stripe-openapi/go.sum
             tools/c4-arch-lint/go.sum
+            tools/go-lineage/go.sum
             go.work.sum
       - name: check the Mac signing script
         run: bash .github/scripts/sign-mac-program-test.sh

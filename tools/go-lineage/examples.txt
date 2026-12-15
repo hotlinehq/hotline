@@ -1,0 +1,170 @@
+# One example value for a field, shown on lineage.html and written into
+# openlineage.json as the field's description (Peter, 2026-12-15). One line
+# each: the message, the field and the example, cut by tabs. Seeded from the
+# hand-written lineage.js; make lineage fails on a line whose field the code
+# no longer sets. Fields the code only sets to constants get one by
+# themselves.
+hotline.batch_certificate	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.batch_certificate	time	"2026-11-27T14:10:24.000000Z"
+hotline.batch_certificate	tls.server.certificate_chain	["MIIc…"]
+hotline.batch_certificate	tls.server.hash.sha256	"9F2C…41AB"
+hotline.batch_certificate	tls.server.issuer	"CN=hotline-proxy" (self-signed; or the authority)
+hotline.batch_certificate	tls.server.not_after	"2026-11-27T15:10:25Z"
+hotline.batch_certificate	tls.server.subject	"CN=hotline-proxy"
+hotline.ledger.batch	hotline.batch.config	"sha256:5e88…"
+hotline.ledger.batch	hotline.batch.instance	"proxy-eu-1" (the service.instance.id label) or a random id per run
+hotline.ledger.batch	hotline.batch.integration	"checkout"
+hotline.ledger.batch	hotline.batch.previous	"sha256:a1b2…" (not on sequence 0)
+hotline.ledger.batch	hotline.batch.records	512
+hotline.ledger.batch	hotline.batch.root	"sha256:7d86…"
+hotline.ledger.batch	hotline.batch.run_started	"2026-11-27T18:20:11.482913Z"
+hotline.ledger.batch	hotline.batch.sequence	41
+hotline.ledger.batch	hotline.batch.signature	"ml-dsa-87:hUvR3Wq…"
+hotline.ledger.batch	hotline.batch.version	"0.9.0"
+hotline.ledger.batch	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.ledger.batch	time	"2026-11-27T14:10:24.000000Z"
+hotline.ledger.batch	tls.server.hash.sha256	"9F2C…41AB"
+hotline.probe	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.probe	hotline.batch.index	17
+hotline.probe	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.probe	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.probe	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.probe	server.address	"api.stripe.com"
+hotline.probe	server.port	443
+hotline.probe	span_id	"00f067aa0ba902b7"
+hotline.probe	time	"2026-11-27T14:10:24.000000Z"
+hotline.probe	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.probe trace	hotline.probe.evidence	["certificate expired 2026-11-20"]
+hotline.probe trace	hotline.probe.hop.answer	"time_exceeded"
+hotline.probe trace	hotline.probe.hop.from	"62.40.98.1"
+hotline.probe trace	hotline.probe.hop.icmp_code	0
+hotline.probe trace	hotline.probe.hop.icmp_type	11
+hotline.probe trace	hotline.probe.hop.ttl	7
+hotline.request	client.address	"10.0.4.17"
+hotline.request	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.request	hotline.batch.index	17
+hotline.request	hotline.client.cancelled	false
+hotline.request	hotline.config.version	"hotline-proxy.aws-shop.yaml+a3f9c21e07b4"
+hotline.request	hotline.ingress	"forward_proxy"
+hotline.request	hotline.integration.id	"checkout"
+hotline.request	hotline.probe.record_hash	"sha256:91a7…"
+hotline.request	hotline.probe.time	"2026-11-27T14:09:58.120Z" (failed calls only)
+hotline.request	hotline.probe.trace_id	"7c2e…"
+hotline.request	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.request	hotline.recorded.*	hotline.recorded.rpc.method "Charge.create", hotline.recorded.messaging.destination.name "invoices"
+hotline.request	hotline.request.body.hash	"sha256:9f86d081884c7d65…"
+hotline.request	hotline.request.files	[{name "file", size 48213, content_type "audio/mpeg", file_name "REDACTED"}]
+hotline.request	hotline.response.body.hash	"sha256:2c26b46b68ffc68f…"
+hotline.request	hotline.schema.skipped	"overloaded"
+hotline.request	hotline.timing.total_us	184213
+hotline.request	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.request	hotline.vendor_certificate.record_hash	"sha256:5c1d…"
+hotline.request	http.request.body.size	342
+hotline.request	http.request.header.*	http.request.header.content-type ["application/json"]
+hotline.request	http.request.method	"POST"
+hotline.request	http.response.body.size	1893
+hotline.request	http.response.header.*	http.response.header.content-type ["application/json"]
+hotline.request	http.response.status_code	200
+hotline.request	network.peer.address	"52.6.168.31"
+hotline.request	network.protocol.version	"2"
+hotline.request	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.request	process.executable.path	"/Applications/Shop.app/Contents/MacOS/Shop"
+hotline.request	process.pid	4127
+hotline.request	server.address	"api.stripe.com"
+hotline.request	server.port	443
+hotline.request	span_id	"00f067aa0ba902b7"
+hotline.request	time	"2026-11-27T14:10:24.000000Z"
+hotline.request	tls.protocol.version	"1.3"
+hotline.request	tls.server.hash.sha256	"D434EEFC6BA0…"
+hotline.request	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.request	url.full	"https://api.stripe.com/v1/customers/REDACTED?expand=REDACTED"
+hotline.request	url.scheme	"https"
+hotline.request	url.template	"/v1/customers/{customer}"
+hotline.request content	hotline.content.request.body	"email=ana%40example.com&name=Ana" (base64 in the file)
+hotline.request content	hotline.content.request.body.hash	"sha256:6b86…" (only when the copy was rewritten)
+hotline.request content	hotline.content.request.header.*	hotline.content.request.header.authorization ["REDACTED"]
+hotline.request content	hotline.content.response.body	{"id":"cus_Q2x8",…} (base64 in the file)
+hotline.request content	hotline.content.response.header.*	hotline.content.response.header.set-cookie ["REDACTED"]
+hotline.request content	hotline.content.url.full	"https://api.stripe.com/v1/customers/cus_Q2x8?expand=sources"
+hotline.request trace	hotline.connection.reused	false (on vendor call)
+hotline.stream	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.stream	hotline.batch.index	17
+hotline.stream	hotline.ingress	"forward_proxy"
+hotline.stream	hotline.integration.id	"checkout"
+hotline.stream	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.stream	hotline.stream.duration_us	8420117
+hotline.stream	hotline.stream.hash	"sha256:b5bb…"
+hotline.stream	hotline.stream.items	128
+hotline.stream	hotline.stream.items_invalid	0
+hotline.stream	hotline.stream.size	40211
+hotline.stream	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.stream	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.stream	server.address	"api.stripe.com"
+hotline.stream	span_id	"00f067aa0ba902b7"
+hotline.stream	time	"2026-11-27T14:10:24.000000Z"
+hotline.stream	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.stream.item	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.stream.item	hotline.batch.index	17
+hotline.stream.item	hotline.ingress	"forward_proxy"
+hotline.stream.item	hotline.integration.id	"checkout"
+hotline.stream.item	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.stream.item	hotline.recorded.*	hotline.recorded.rpc.method "Charge.create", hotline.recorded.messaging.destination.name "invoices"
+hotline.stream.item	hotline.stream.item.index	3
+hotline.stream.item	hotline.stream.item.size	214
+hotline.stream.item	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.stream.item	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.stream.item	span_id	"00f067aa0ba902b7"
+hotline.stream.item	time	"2026-11-27T14:10:24.000000Z"
+hotline.stream.item	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.vendor_certificate	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.vendor_certificate	hotline.batch.index	16
+hotline.vendor_certificate	hotline.record.hash	"sha256:5c1d…"
+hotline.vendor_certificate	hotline.trace.hash	"sha256:4f53cda18c2baa0c…"
+hotline.vendor_certificate	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.vendor_certificate	span_id	"00f067aa0ba902b7"
+hotline.vendor_certificate	time	"2026-11-27T14:10:24.000000Z"
+hotline.vendor_certificate	tls.server.certificate_chain	["MIID…", "MIIB…"]
+hotline.vendor_certificate	tls.server.hash.sha256	"D434EEFC6BA0…"
+hotline.vendor_certificate	tls.server.issuer	"CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1,O=DigiCert Inc,C=US"
+hotline.vendor_certificate	tls.server.not_after	"2027-03-14T23:59:59Z"
+hotline.vendor_certificate	tls.server.subject	"CN=api.stripe.com,O=Stripe\\, Inc,L=South San Francisco,ST=California,C=US"
+hotline.vendor_certificate	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.websocket.message	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.websocket.message	hotline.batch.index	17
+hotline.websocket.message	hotline.ingress	"forward_proxy"
+hotline.websocket.message	hotline.integration.id	"checkout"
+hotline.websocket.message	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.websocket.message	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.websocket.message	hotline.websocket.message.index	42
+hotline.websocket.message	hotline.websocket.message.name	"ticker" or "unknown"
+hotline.websocket.message	hotline.websocket.message.size	311
+hotline.websocket.message	hotline.websocket.message.unpacked_size	1204 (compressed messages only)
+hotline.websocket.message	hotline.websocket.operation	"subscribe"
+hotline.websocket.message	messaging.message.conversation_id	"req-7"
+hotline.websocket.message	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.websocket.message	span_id	"00f067aa0ba902b7"
+hotline.websocket.message	time	"2026-11-27T14:10:24.000000Z"
+hotline.websocket.message	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"
+hotline.websocket.session	hotline.batch.id	"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90"
+hotline.websocket.session	hotline.batch.index	17
+hotline.websocket.session	hotline.ingress	"forward_proxy"
+hotline.websocket.session	hotline.integration.id	"checkout"
+hotline.websocket.session	hotline.record.hash	"sha256:e3b0c44298fc1c14…"
+hotline.websocket.session	hotline.trace.hash	"sha256:ef2d127de37b942b…"
+hotline.websocket.session	hotline.websocket.close.code	1000
+hotline.websocket.session	hotline.websocket.close.reason	"bye"
+hotline.websocket.session	hotline.websocket.duration_us	600000000
+hotline.websocket.session	hotline.websocket.from_app.hash	"sha256:d473…"
+hotline.websocket.session	hotline.websocket.from_app.pings	12
+hotline.websocket.session	hotline.websocket.from_app.pongs	0
+hotline.websocket.session	hotline.websocket.from_app.size	2048
+hotline.websocket.session	hotline.websocket.from_vendor.hash	"sha256:4b22…"
+hotline.websocket.session	hotline.websocket.from_vendor.pings	0
+hotline.websocket.session	hotline.websocket.from_vendor.pongs	12
+hotline.websocket.session	hotline.websocket.from_vendor.size	918334
+hotline.websocket.session	hotline.websocket.unread_from_index	5120 (only when reading gave up)
+hotline.websocket.session	observed_time	"2026-11-27T14:10:24.012345Z"
+hotline.websocket.session	server.address	"api.stripe.com"
+hotline.websocket.session	span_id	"00f067aa0ba902b7"
+hotline.websocket.session	time	"2026-11-27T14:10:24.000000Z"
+hotline.websocket.session	trace_id	"4bf92f3577b34da6a3ce929d0e0e4736"

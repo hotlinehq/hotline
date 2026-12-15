@@ -180,6 +180,10 @@ Feature: The code still follows the decision log
     Scenario: slice-plan. Every built item points to a doc that exists
       Then every link in docs/decisions/slice-plan.md leads to a file that exists
 
+    Scenario: data-lineage. The lineage is worked out from the code, and CI checks it is up to date
+      Then the file .github/workflows/lint.yml holds "make lineage"
+      And the file docs/architecture/data/lineage.html holds "openlineage.js"
+
     Scenario: transparent. The real firewall redirect is tested where it can be
       Then the file src/hotline-proxy/internal/proxy/features/end-to-end-transparent.feature holds "a firewall redirects its connection to the listener"
 

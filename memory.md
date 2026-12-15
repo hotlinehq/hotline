@@ -101,5 +101,6 @@ Open only the file for the topic at hand.
 - Code review (an independent `proxy-reviewer` agent on every pull request that changes proxy code outside tests): [docs/decisions/code-review.md](docs/decisions/code-review.md)
 - Setting values (every allowed value of a fixed-choice setting in some scenario, checked by the feature run): [docs/decisions/setting-values.md](docs/decisions/setting-values.md)
 - Calls held at each step (fakes hold lookup to close; stop, reload and WebSocket tables): [docs/decisions/held-steps.md](docs/decisions/held-steps.md)
+- Data lineage, worked out from the Go code by `make lineage` and written as OpenLineage (no more hand-written lineage.js): [docs/decisions/data-lineage.md](docs/decisions/data-lineage.md)
 - Evidence ledger (record hashes, signed batches per integration, `hotline-proxy verify`; no more `fingerprintKey`): [docs/decisions/ledger.md](docs/decisions/ledger.md)
 - Disk queue of an OTLP exporter (`queueFolder`, `queueDisk`; a busy collector never loses a batch; a call never waits): [docs/decisions/disk-queue.md](docs/decisions/disk-queue.md)
