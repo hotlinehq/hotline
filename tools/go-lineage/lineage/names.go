@@ -9,9 +9,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// fixedInCode names every constant: a value written in the code, the
-// same on every call.
-const fixedInCode = "fixed in code"
+// constantPrefix starts the name of every constant: a value written in
+// the code, the same on every call. The value follows it (Peter,
+// 2026-12-15), as in constant "passthrough".
+const constantPrefix = "constant "
 
 // anyPart stands for the part of a field name the code works out while it
 // runs, such as a header's name.
@@ -24,7 +25,7 @@ const anyPart = "*"
 func sourceName(p *program, v ssa.Value) string {
 	switch v := v.(type) {
 	case *ssa.Const:
-		return fixedInCode
+		return constantName(v)
 	case *ssa.Global:
 		return v.Pkg.Pkg.Path() + "." + v.Name()
 	case *ssa.Call:
@@ -137,6 +138,15 @@ func constText(c *ssa.Const) string {
 		return strconv.Quote(constant.StringVal(c.Value))
 	}
 	return c.Value.ExactString()
+}
+
+// constantName names a constant by its value. A zero value with no text of
+// its own, such as a nil pointer or an empty struct, is named as such.
+func constantName(c *ssa.Const) string {
+	if text := constText(c); text != "" {
+		return constantPrefix + text
+	}
+	return constantPrefix + "zero " + goType(c.Type())
 }
 
 // goType writes a value's type as Go code names it in its own package:

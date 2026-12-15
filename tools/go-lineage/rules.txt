@@ -49,7 +49,7 @@ group "Connections" net/http.Request.RemoteAddr net. net/netip. net/http/httptra
 # Bodies of both sides pass through the same code, so the code alone
 # cannot tell the app's from the vendor's.
 group "Request or response body" encoding/json encoding/xml net/textproto. hotline-proxy/internal/tap.
-group "Proxy itself" "fixed in code" hotline-proxy/ time. runtime/debug. flag. sync hash. math/big. maps. go.opentelemetry.io/ github.com/santhosh-tekuri/jsonschema
+group "Proxy itself" "constant " hotline-proxy/ time. runtime/debug. flag. sync hash. math/big. maps. go.opentelemetry.io/ github.com/santhosh-tekuri/jsonschema
 # A walk cut off before it found where a value comes from, or one that
 # found no input, such as a count of a list the proxy made itself.
 group "Not followed to the end" "too far back" "no input found"

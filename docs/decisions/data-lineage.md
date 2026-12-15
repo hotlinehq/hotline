@@ -11,7 +11,7 @@ Where every field the proxy sends comes from, worked out from the Go code instea
 7. Two groups were added to the four of before: "Request or response body", as both sides' bodies pass through the same code and the code alone cannot tell them apart, and "Not followed to the end", for a value the walk lost. Revisit if: the body code is split by side, then the body group can go.
 8. **Each field has its Go type and an example** (Peter, 2026-12-15). The type comes from the code. The example comes from `tools/go-lineage/examples.txt`, filled once from the old `lineage.js`, or from the code when it only ever sets the field to constants. An example for a field the code no longer sets fails `make lineage`. Both go into the schema facet: the type as `type`, the example as the `description`. Revisit if: the feature tests write records to a file; then take the examples from there.
 9. **The page looks like Marquez's lineage view** (Peter, 2026-12-15): a canvas to pan and zoom, boxes you drag (each message keeps its layout in the browser), curved links from row to row, and a side panel with the type, example and sources of what you click.
-
+10. **A constant is listed with its value** (Peter, 2026-12-15), such as `constant "passthrough"`, not as a general "fixed in code". So `error.type` lists every value the code can give it. Pieces of text joined into a longer value are listed too.
 ## Tripwires (2026-12-15)
 
 - Confirmation: the lint workflow runs `make lineage` and fails when the committed OpenLineage files differ, and `lineage.html` reads `openlineage.js`.

@@ -449,7 +449,7 @@ func sortedKeys[V any](m map[string]V) []string {
 // constants. A field with other sources gives none.
 func constExample(from []Source, consts map[string]bool) string {
 	for _, s := range from {
-		if s.Name != fixedInCode {
+		if !strings.HasPrefix(s.Name, constantPrefix) {
 			return ""
 		}
 	}

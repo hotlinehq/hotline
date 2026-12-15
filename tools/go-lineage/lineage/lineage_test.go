@@ -43,7 +43,7 @@ var _ = Describe("Working out where each field comes from", func() {
 			}`)
 
 		Expect(sut.Sources("app.call", "server.address")).To(ConsistOf("Request from your app: net/http.Request.Host"))
-		Expect(sut.Sources("app.call", "url.scheme")).To(ConsistOf("Proxy itself: fixed in code"))
+		Expect(sut.Sources("app.call", "url.scheme")).To(ConsistOf(`Proxy itself: constant "https"`))
 	})
 
 	It("comes back out of a helper that calls another helper through its own caller", func() {
@@ -58,7 +58,7 @@ var _ = Describe("Working out where each field comes from", func() {
 			}`)
 
 		Expect(sut.Sources("app.call", "server.address")).To(ConsistOf("Request from your app: net/http.Request.Host"))
-		Expect(sut.Sources("app.call", "url.scheme")).To(ConsistOf("Proxy itself: fixed in code"))
+		Expect(sut.Sources("app.call", "url.scheme")).To(ConsistOf(`Proxy itself: constant "https"`))
 	})
 
 	It("follows a struct field back to every value the code stores into it", func() {
@@ -150,6 +150,21 @@ var _ = Describe("Working out where each field comes from", func() {
 			func Handle() rec.Call { return rec.Call{} }`)
 
 		Expect(sut.Fields("not in a message")).To(ConsistOf("metric.label"))
+	})
+
+	It("names each constant a field is set to by its value", func() {
+		sut := forProgram().
+			Code(`const retries = 3
+			func Handle(r *http.Request) rec.Call {
+				mode := "passthrough"
+				if r.ContentLength > 9 {
+					mode = "intercept"
+				}
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("mode", mode), attr.Int("retries", retries)}}
+			}`)
+
+		Expect(sut.Sources("app.call", "mode")).To(ConsistOf(`Proxy itself: constant "intercept"`, `Proxy itself: constant "passthrough"`))
+		Expect(sut.Sources("app.call", "retries")).To(ConsistOf("Proxy itself: constant 3"))
 	})
 
 	It("gives each field the Go type of its value", func() {
@@ -341,7 +356,7 @@ span   sample/rec.Span name=Name attrs=Attrs
 field  sample/rec.Call.At time
 follow strings. net/http.Header.
 group "Request from your app" net/http.Request.Host net/http.Request.Method net/http.Request.Header
-group "Proxy itself" "fixed in code" time.
+group "Proxy itself" "constant " time.
 `
 
 // programSUT is a small Go module written to a folder, with the rules
