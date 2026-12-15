@@ -52,4 +52,4 @@ Naming rules for rows (Peter, 2026-11-27):
 
 - Open the page and click through every message button and a few fields; the browser console shows no errors. With Playwright, open `file://<repo>/docs/architecture/data/lineage.html`, click each `.tb` button, and listen for `pageerror`.
 - The step 1 list and `lineage.js` agree, both ways.
-- If a part of the proxy or the way data moves changed, update `data-flow.c4`, keeping the app on the left and the vendor on the right, then run `npx likec4@1.60.0 validate docs/architecture`.
+- If a part of the proxy or the way data moves changed, update `data-flow.c4`, keeping the app on the left and the vendor on the right, then run `npx likec4@1.61.1 validate docs/architecture`.

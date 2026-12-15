@@ -171,22 +171,6 @@ deps:
 		)))
 	})
 
-	It("reads a project that the export repeats, as LikeC4 1.60.0 does", func() {
-		sut := forModel().Package("ledger").RepeatedProject()
-
-		_, err := sut.Rules()
-
-		Expect(err).NotTo(HaveOccurred())
-	})
-
-	It("refuses an export that holds other than one LikeC4 project", func() {
-		sut := forModel().Package("ledger").SecondProject()
-
-		_, err := sut.Rules()
-
-		Expect(err).To(MatchError(ContainSubstring("the export must hold one LikeC4 project: it holds 2, hotline, other")))
-	})
-
 	It("refuses an export that is not JSON", func() {
 		sut := forModel().BrokenExport()
 
@@ -196,18 +180,113 @@ deps:
 	})
 })
 
+const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy. Do not edit
+// by hand. The diff "code" holds what the Go code imports that packages.c4 does
+// not show (add), and the arrows there that no code uses (remove). Pick it in
+// the panel at the top right of a view to see it. "make arch-rules" fails while
+// the diff holds anything: change the code or the model until it is empty.
+`
+
+var _ = Describe("Showing where the Go code differs from the C4 model", func() {
+	It("holds only its header when the code imports what the model shows", func() {
+		sut := forModel().Package("ledger").Package("vault").Imports("ledger", "vault").CodeImports("ledger", "vault")
+
+		file, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(BeEmpty())
+		Expect(file).To(Equal(driftHeader))
+	})
+
+	It("adds an import the code has and the model does not", func() {
+		sut := forModel().Package("ledger").Package("vault").CodeImports("ledger", "vault")
+
+		file, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(Equal([]string{"ledger imports vault in the code, but the model has no arrow"}))
+		Expect(file).To(Equal(driftHeader + `
+diff code 'Where the Go code differs from the model' {
+  add {
+    hotline.proxy.part.ledger -[imports]-> hotline.proxy.part.vault
+  }
+}
+`))
+	})
+
+	It("removes an arrow that no code uses", func() {
+		sut := forModel().Package("ledger").Package("vault").Imports("ledger", "vault")
+
+		file, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(Equal([]string{"the model lets ledger import vault, but no code does"}))
+		Expect(file).To(Equal(driftHeader + `
+diff code 'Where the Go code differs from the model' {
+  remove {
+    hotline.proxy.part.ledger -[imports]-> hotline.proxy.part.vault
+  }
+}
+`))
+	})
+
+	It("ignores imports from outside the module", func() {
+		sut := forModel().Package("ledger").CodeImportsPath("ledger", "crypto/sha256", "golang.org/x/sys/unix")
+
+		_, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(BeEmpty())
+	})
+
+	It("counts an import once when the list for each system repeats it", func() {
+		sut := forModel().Package("ledger").Package("vault").CodeImports("ledger", "vault").CodeImports("ledger", "vault")
+
+		file, _, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(file).To(ContainSubstring("  add {\n    hotline.proxy.part.ledger -[imports]-> hotline.proxy.part.vault\n  }\n"))
+	})
+
+	It("leaves out an import of a package the model does not have", func() {
+		sut := forModel().Package("ledger").CodeImports("ledger", "vault")
+
+		_, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(BeEmpty())
+	})
+
+	It("refuses a package list that is not JSON", func() {
+		sut := forModel().Package("ledger").BrokenPackageList()
+
+		_, _, err := sut.Drift()
+
+		Expect(err).To(MatchError(ContainSubstring("reading the go list output")))
+	})
+
+	It("refuses a module without a go.mod", func() {
+		sut := forModel().Package("ledger").NoGoMod()
+
+		_, _, err := sut.Drift()
+
+		Expect(err).To(MatchError(ContainSubstring("reading go.mod")))
+	})
+})
+
 // modelSUT builds a LikeC4 JSON export, in the shape "likec4 export json"
 // writes, and a Go module beside it, then asks for the arch lint rules.
 type modelSUT struct {
 	elements   map[string]any
 	relations  map[string]any
 	module     fstest.MapFS
-	projectIDs []string
 	broken     bool
+	goList     []map[string]any
+	brokenList bool
 }
 
 func forModel() *modelSUT {
-	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: fstest.MapFS{}, projectIDs: []string{"hotline"}}
+	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: fstest.MapFS{"go.mod": {Data: []byte("module hotline-proxy\n\ngo 1.27.4\n")}}}
 }
 
 // Package adds a package in the ledger group, with Go code in internal/<name>.
@@ -292,32 +371,63 @@ func (s *modelSUT) arrow(kind, from, to string) *modelSUT {
 	return s
 }
 
-func (s *modelSUT) SecondProject() *modelSUT {
-	s.projectIDs = append(s.projectIDs, "other")
-	return s
-}
-
-func (s *modelSUT) RepeatedProject() *modelSUT {
-	s.projectIDs = append(s.projectIDs, "hotline")
-	return s
-}
-
 func (s *modelSUT) BrokenExport() *modelSUT {
 	s.broken = true
 	return s
 }
 
+// CodeImports adds a package to the go list output that imports the others,
+// all under internal/ of the module.
+func (s *modelSUT) CodeImports(from string, to ...string) *modelSUT {
+	paths := make([]string, len(to))
+	for i, name := range to {
+		paths[i] = "hotline-proxy/internal/" + name
+	}
+	return s.CodeImportsPath(from, paths...)
+}
+
+func (s *modelSUT) CodeImportsPath(from string, imports ...string) *modelSUT {
+	s.goList = append(s.goList, map[string]any{"ImportPath": "hotline-proxy/internal/" + from, "Imports": imports})
+	return s
+}
+
+func (s *modelSUT) BrokenPackageList() *modelSUT {
+	s.brokenList = true
+	return s
+}
+
+func (s *modelSUT) NoGoMod() *modelSUT {
+	delete(s.module, "go.mod")
+	return s
+}
+
+func (s *modelSUT) Drift() (string, []string, error) {
+	list := []byte("not json")
+	if !s.brokenList {
+		// go list -json writes one object after another, not an array.
+		list = nil
+		for _, p := range s.goList {
+			one, err := json.Marshal(p)
+			Expect(err).WithOffset(1).NotTo(HaveOccurred())
+			list = append(list, one...)
+			list = append(list, '\n')
+		}
+	}
+	file, differences, err := archrules.Drift(s.export(), list, s.module)
+	return string(file), differences, err
+}
+
 func (s *modelSUT) Rules() (string, error) {
+	rules, err := archrules.Build(s.export(), s.module)
+	return string(rules), err
+}
+
+func (s *modelSUT) export() []byte {
 	export := []byte("not json")
 	if !s.broken {
-		projects := make([]any, len(s.projectIDs))
-		for i, id := range s.projectIDs {
-			projects[i] = map[string]any{"projectId": id, "elements": s.elements, "relations": s.relations}
-		}
 		var err error
-		export, err = json.Marshal(projects)
-		Expect(err).WithOffset(1).NotTo(HaveOccurred())
+		export, err = json.Marshal(map[string]any{"projectId": "hotline", "elements": s.elements, "relations": s.relations})
+		Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	}
-	rules, err := archrules.Build(export, s.module)
-	return string(rules), err
+	return export
 }

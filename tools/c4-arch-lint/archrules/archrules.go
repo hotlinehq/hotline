@@ -41,13 +41,11 @@ excludeFiles:
 `
 
 var (
-	errProjects = errors.New("the export must hold one LikeC4 project")
 	errMismatch = errors.New("the C4 model does not match the Go code")
 )
 
 // project is the part of a LikeC4 export that the rules come from.
 type project struct {
-	ID        string              `json:"projectId"`
 	Elements  map[string]element  `json:"elements"`
 	Relations map[string]relation `json:"relations"`
 }
@@ -90,19 +88,11 @@ func Build(export []byte, module fs.FS) ([]byte, error) {
 }
 
 func readProject(export []byte) (project, error) {
-	var projects []project
-	if err := json.Unmarshal(export, &projects); err != nil {
+	var p project
+	if err := json.Unmarshal(export, &p); err != nil {
 		return project{}, fmt.Errorf("reading the LikeC4 export: %w", err)
 	}
-	// LikeC4 1.60.0 writes the same project twice; only one project counts.
-	ids := map[string]bool{}
-	for _, p := range projects {
-		ids[p.ID] = true
-	}
-	if len(ids) != 1 {
-		return project{}, fmt.Errorf("%w: it holds %d, %s", errProjects, len(ids), strings.Join(sortedKeys(ids), ", "))
-	}
-	return projects[0], nil
+	return p, nil
 }
 
 // packages reads the package elements: names maps each element id to its

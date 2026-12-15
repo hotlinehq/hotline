@@ -189,16 +189,22 @@ cover:
 deps:
 	go mod download
 
-# arch-rules builds src/hotline-proxy/.go-arch-lint.yml from the C4 model of
-# the proxy's packages (docs/architecture/packages.c4): the picture of who may
-# import whom is the rule (Peter, 2026-12-15). It needs Node for LikeC4, and
-# keeps its work files in .arch-rules/. CI runs it and fails when the
-# committed file differs. The file is replaced only when the build succeeds.
+# arch-rules builds two files from the C4 model of the proxy's packages
+# (docs/architecture/packages.c4) and the proxy's Go code (Peter, 2026-12-15):
+# src/hotline-proxy/.go-arch-lint.yml from the model, so the picture of who may
+# import whom is the rule, and docs/architecture/code.c4, a LikeC4 model diff
+# of where the code's imports differ from the model. It fails while that diff
+# holds anything; pick the diff "code" in a view to see it. The imports come
+# from go list for Linux and macOS, so one behind a build tag is not missed.
+# It needs Node for LikeC4, and keeps its work files in .arch-rules/. CI runs
+# it and fails when either committed file differs.
 arch-rules:
 	mkdir -p .arch-rules
-	npx --yes likec4@1.60.0 export json --skip-layout -o .arch-rules/model.json docs/architecture >/dev/null
-	go run ./tools/c4-arch-lint .arch-rules/model.json src/hotline-proxy > .arch-rules/rules.yml
-	mv .arch-rules/rules.yml src/hotline-proxy/.go-arch-lint.yml
+	npx --yes likec4@1.61.1 export json --skip-layout -o .arch-rules/model.json docs/architecture >/dev/null
+	cd src/hotline-proxy && GOOS=linux go list -json=ImportPath,Imports ./... > ../../.arch-rules/packages.json
+	cd src/hotline-proxy && GOOS=darwin go list -json=ImportPath,Imports ./... >> ../../.arch-rules/packages.json
+	go run ./tools/c4-arch-lint -model .arch-rules/model.json -packages .arch-rules/packages.json \
+		-module src/hotline-proxy -rules src/hotline-proxy/.go-arch-lint.yml -drift docs/architecture/code.c4
 
 lint:
 	bash .github/scripts/check-test-waits.sh

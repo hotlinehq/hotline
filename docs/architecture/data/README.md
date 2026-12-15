@@ -9,7 +9,7 @@ Open from a clone (GitHub shows these files as text):
 
   ```
   pkill -f likec4
-  npx likec4@1.60.0 start docs/architecture
+  npx likec4@1.61.1 start docs/architecture
   ```
 
   Then open http://localhost:5173/view/dataFlow.
