@@ -58,6 +58,21 @@ jobs:
       - name: package arrows
         working-directory: src/hotline-proxy
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+      # The allowed arrows are built from the C4 model of the packages
+      # (docs/architecture/packages.c4), and docs/architecture/code.c4 shows
+      # where the code's imports differ from it. make arch-rules fails while
+      # they differ, and the committed files must match what it builds, so the
+      # picture and the code never drift apart (Peter, 2026-12-15).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: package arrows match the C4 model
+        run: |
+          make arch-rules
+          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml docs/architecture/code.c4 || {
+            echo "::error::run make arch-rules and commit .go-arch-lint.yml and code.c4"
+            exit 1
+          }
       - name: golangci-lint-hotline
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -83,6 +98,11 @@ jobs:
         with:
           version: v2.15
           working-directory: ./tools/stripe-openapi
+      - name: golangci-lint-tools-c4-arch-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/c4-arch-lint
       - name: hotline teardown
         if: ${{ always() && env.GRAFANA_OTLP_AUTH != '' }}
         uses: hotlinehq/hotline-github-action/teardown@7808f6513d8667a6375a1395974c9108ee6c3aeb # hotline-github-action main, for the latest Hotline

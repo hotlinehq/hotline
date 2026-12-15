@@ -136,13 +136,22 @@ views {
     include *
     // The data flow views in data/data-flow.c4 share this project; keep their parts out of here.
     exclude element.kind = flowOutside, element.kind = flowVendor, element.kind = flowStep, element.kind = flowData
+    // The packages and their import arrows (packages.c4) have their own views.
+    exclude element.kind = package, hotline.proxy.helpers
+    exclude * -> * where kind is imports
   }
   view containers of hotline {
     title 'Containers'
     include *
+    // The packages and their import arrows (packages.c4) have their own views.
+    exclude element.kind = package, hotline.proxy.helpers
+    exclude * -> * where kind is imports
   }
   view proxy of hotline.proxy {
     title 'hotline-proxy run, its parts'
     include *
+    // The packages and their import arrows (packages.c4) have their own views.
+    exclude element.kind = package, hotline.proxy.helpers
+    exclude * -> * where kind is imports
   }
 }
