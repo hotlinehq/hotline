@@ -11,7 +11,9 @@ import (
 
 // maxDepth stops a walk that goes too far back, so one long chain cannot
 // stall the run. A value cut there shows as a source named "too far back".
-const maxDepth = 40
+// At 500 (Peter, 2026-12-15) no field of the proxy is cut, and a run still
+// takes about a second.
+const maxDepth = 500
 
 // walk follows one value backwards: through assignments, the callers of
 // a function, the writes of a struct field, the returns of a call, until

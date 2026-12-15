@@ -43,7 +43,7 @@ follow go.opentelemetry.io/otel/attribute. go.opentelemetry.io/otel/trace. go.op
 
 # Which input group each source belongs to: the first prefix that fits
 # (Peter, 2026-12-15, Q3). A source no rule fits fails the build.
-group "Request from your app" net/http.Request.Header net/http.Request.Host net/http.Request.Method net/http.Request.URL net/http.Request.RequestURI
+group "Request from your app" net/http.Cookie. net/http.Request.Header net/http.Request.Host net/http.Request.Method net/http.Request.URL net/http.Request.RequestURI
 group "Response from the vendor" net/http.Response.
 group "Connections" net/http.Request.RemoteAddr net. net/netip. net/http/httptrace. net/http.ResponseWriter net/http.ResponseController crypto/ golang.org/x/sys/unix. bufio.Reader encoding/binary. error.Error
 # Bodies of both sides pass through the same code, so the code alone
