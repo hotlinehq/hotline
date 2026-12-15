@@ -29,6 +29,9 @@ type walk struct {
 	reach func(v ssa.Value)
 	// cut holds the steps beyond maxDepth.
 	cut map[step]bool
+	// joined says the walk went through an operation such as "a" + b, so
+	// a constant it found is only part of the value.
+	joined bool
 }
 
 // step is one value on a walk, with the calls the walk went into to
@@ -138,6 +141,7 @@ func (w *walk) backIn(v ssa.Value, depth int, ctx calls) {
 	case *ssa.Lookup:
 		w.lookup(v, next, ctx)
 	case *ssa.BinOp:
+		w.joined = true
 		w.all([]ssa.Value{v.X, v.Y}, next, ctx)
 	case *ssa.Global:
 		w.global(v, next, ctx)

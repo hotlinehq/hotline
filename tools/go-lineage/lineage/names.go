@@ -3,6 +3,7 @@ package lineage
 import (
 	"go/constant"
 	"go/types"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -123,4 +124,23 @@ func joinStars(s string) string {
 		s = strings.ReplaceAll(s, anyPart+anyPart, anyPart)
 	}
 	return s
+}
+
+// constText writes a constant as an example, as the examples file does: a
+// string in quotes, a number or a truth value in Go's words. A zero value
+// gives nothing.
+func constText(c *ssa.Const) string {
+	if c.Value == nil {
+		return ""
+	}
+	if c.Value.Kind() == constant.String {
+		return strconv.Quote(constant.StringVal(c.Value))
+	}
+	return c.Value.ExactString()
+}
+
+// goType writes a value's type as Go code names it in its own package:
+// string, int64, []string, time.Time.
+func goType(t types.Type) string {
+	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
 }

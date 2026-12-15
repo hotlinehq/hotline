@@ -214,7 +214,7 @@ arch-rules:
 # tools/go-lineage/rules.txt. It fails when a source fits no group there. CI
 # runs it and fails when either committed file differs.
 lineage:
-	go run ./tools/go-lineage -module src/hotline-proxy -rules tools/go-lineage/rules.txt \
+	go run ./tools/go-lineage -module src/hotline-proxy -rules tools/go-lineage/rules.txt -examples tools/go-lineage/examples.txt \
 		-out docs/architecture/data
 
 lint:

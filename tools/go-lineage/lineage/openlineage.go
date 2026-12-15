@@ -65,8 +65,12 @@ type dataset struct {
 	Facets    map[string]any `json:"facets"`
 }
 
+// schemaField is one field of a dataset: its name, and for a message's
+// field its Go type and an example, as the description.
 type schemaField struct {
-	Name string `json:"name"`
+	Name        string `json:"name"`
+	Type        string `json:"type,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // facet starts a facet with the fields every facet has.
@@ -108,17 +112,26 @@ func inputs(namespace string, groups []string, messages []Message) []dataset {
 		if used[g] == nil {
 			continue
 		}
-		d := dataset{Namespace: namespace, Name: g, Facets: map[string]any{"schema": schema(sorted(used[g]))}}
+		names := sorted(used[g])
+		fields := make([]schemaField, len(names))
+		for i, n := range names {
+			fields[i] = schemaField{Name: n}
+		}
+		d := dataset{Namespace: namespace, Name: g, Facets: map[string]any{"schema": facet(schemaFacetSchema, fields)}}
 		out = append(out, d)
 	}
 	return out
 }
 
 func output(namespace string, m Message) dataset {
-	names := make([]string, 0, len(m.Fields))
+	fields := make([]schemaField, 0, len(m.Fields))
 	columns := map[string]columnField{}
 	for _, f := range m.Fields {
-		names = append(names, f.Name)
+		field := schemaField{Name: f.Name, Type: f.Type}
+		if f.Example != "" {
+			field.Description = "for example " + f.Example
+		}
+		fields = append(fields, field)
 		ins := []inputField{}
 		for _, s := range f.From {
 			ins = append(ins, inputField{
@@ -129,16 +142,8 @@ func output(namespace string, m Message) dataset {
 		columns[f.Name] = columnField{InputFields: ins}
 	}
 	return dataset{Namespace: namespace, Name: m.Name, Facets: map[string]any{
-		"schema": schema(names), "columnLineage": facet(columnFacetSchema, columns),
+		"schema": facet(schemaFacetSchema, fields), "columnLineage": facet(columnFacetSchema, columns),
 	}}
-}
-
-func schema(names []string) map[string]any {
-	fields := make([]schemaField, len(names))
-	for i, n := range names {
-		fields[i] = schemaField{Name: n}
-	}
-	return facet(schemaFacetSchema, fields)
 }
 
 func setInWords(places []string) string {

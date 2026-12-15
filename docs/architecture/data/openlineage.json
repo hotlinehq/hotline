@@ -481,28 +481,43 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.signature"
+       "name": "hotline.batch.signature",
+       "type": "string"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "tls.server.certificate_chain"
+       "name": "tls.server.certificate_chain",
+       "type": "[]string",
+       "description": "for example [\"MIIc…\"]"
       },
       {
-       "name": "tls.server.hash.sha256"
+       "name": "tls.server.hash.sha256",
+       "type": "string",
+       "description": "for example \"9F2C…41AB\""
       },
       {
-       "name": "tls.server.issuer"
+       "name": "tls.server.issuer",
+       "type": "string",
+       "description": "for example \"CN=hotline-proxy\" (self-signed; or the authority)"
       },
       {
-       "name": "tls.server.not_after"
+       "name": "tls.server.not_after",
+       "type": "string",
+       "description": "for example \"2026-11-27T15:10:25Z\""
       },
       {
-       "name": "tls.server.subject"
+       "name": "tls.server.subject",
+       "type": "string",
+       "description": "for example \"CN=hotline-proxy\""
       }
      ]
     }
@@ -928,52 +943,83 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.config"
+       "name": "hotline.batch.config",
+       "type": "string",
+       "description": "for example \"sha256:5e88…\""
       },
       {
-       "name": "hotline.batch.format"
+       "name": "hotline.batch.format",
+       "type": "string",
+       "description": "for example \"hotline.batch.v1\""
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string"
       },
       {
-       "name": "hotline.batch.instance"
+       "name": "hotline.batch.instance",
+       "type": "string",
+       "description": "for example \"proxy-eu-1\" (the service.instance.id label) or a random id per run"
       },
       {
-       "name": "hotline.batch.integration"
+       "name": "hotline.batch.integration",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.batch.last"
+       "name": "hotline.batch.last",
+       "type": "bool",
+       "description": "for example true (clean stop only)"
       },
       {
-       "name": "hotline.batch.previous"
+       "name": "hotline.batch.previous",
+       "type": "string",
+       "description": "for example \"sha256:a1b2…\" (not on sequence 0)"
       },
       {
-       "name": "hotline.batch.records"
+       "name": "hotline.batch.records",
+       "type": "int",
+       "description": "for example 512"
       },
       {
-       "name": "hotline.batch.root"
+       "name": "hotline.batch.root",
+       "type": "string",
+       "description": "for example \"sha256:7d86…\""
       },
       {
-       "name": "hotline.batch.run_started"
+       "name": "hotline.batch.run_started",
+       "type": "string",
+       "description": "for example \"2026-11-27T18:20:11.482913Z\""
       },
       {
-       "name": "hotline.batch.sequence"
+       "name": "hotline.batch.sequence",
+       "type": "int64",
+       "description": "for example 41"
       },
       {
-       "name": "hotline.batch.signature"
+       "name": "hotline.batch.signature",
+       "type": "string",
+       "description": "for example \"ml-dsa-87:hUvR3Wq…\""
       },
       {
-       "name": "hotline.batch.version"
+       "name": "hotline.batch.version",
+       "type": "string",
+       "description": "for example \"0.9.0\""
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "tls.server.hash.sha256"
+       "name": "tls.server.hash.sha256",
+       "type": "string",
+       "description": "for example \"9F2C…41AB\""
       }
      ]
     }
@@ -1480,55 +1526,86 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "body"
+       "name": "body",
+       "type": "string"
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.probe.*.answer"
+       "name": "hotline.probe.*.answer",
+       "type": "string",
+       "description": "for example \"no\""
       },
       {
-       "name": "hotline.probe.*.evidence"
+       "name": "hotline.probe.*.evidence",
+       "type": "[]string"
       },
       {
-       "name": "hotline.probe.side"
+       "name": "hotline.probe.side",
+       "type": "string",
+       "description": "for example \"vendor\""
       },
       {
-       "name": "hotline.probe.verdict"
+       "name": "hotline.probe.verdict",
+       "type": "string",
+       "description": "for example \"silent_drop_at_vendor\""
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "server.address"
+       "name": "server.address",
+       "type": "string",
+       "description": "for example \"api.stripe.com\""
       },
       {
-       "name": "server.port"
+       "name": "server.port",
+       "type": "int",
+       "description": "for example 443"
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -2055,70 +2132,110 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.probe.answer"
+       "name": "hotline.probe.answer",
+       "type": "string",
+       "description": "for example \"no\""
       },
       {
-       "name": "hotline.probe.evidence"
+       "name": "hotline.probe.evidence",
+       "type": "[]string",
+       "description": "for example [\"certificate expired 2026-11-20\"]"
       },
       {
-       "name": "hotline.probe.hop.answer"
+       "name": "hotline.probe.hop.answer",
+       "type": "string",
+       "description": "for example \"time_exceeded\""
       },
       {
-       "name": "hotline.probe.hop.from"
+       "name": "hotline.probe.hop.from",
+       "type": "string",
+       "description": "for example \"62.40.98.1\""
       },
       {
-       "name": "hotline.probe.hop.icmp_code"
+       "name": "hotline.probe.hop.icmp_code",
+       "type": "int",
+       "description": "for example 0"
       },
       {
-       "name": "hotline.probe.hop.icmp_type"
+       "name": "hotline.probe.hop.icmp_type",
+       "type": "int",
+       "description": "for example 11"
       },
       {
-       "name": "hotline.probe.hop.ttl"
+       "name": "hotline.probe.hop.ttl",
+       "type": "int",
+       "description": "for example 7"
       },
       {
-       "name": "hotline.probe.points_to"
+       "name": "hotline.probe.points_to",
+       "type": "string",
+       "description": "for example \"vendor\""
       },
       {
-       "name": "hotline.probe.question"
+       "name": "hotline.probe.question",
+       "type": "string",
+       "description": "for example \"Does the encryption (TLS) work?\""
       },
       {
-       "name": "hotline.probe.side"
+       "name": "hotline.probe.side",
+       "type": "string",
+       "description": "for example \"between\""
       },
       {
-       "name": "hotline.probe.verdict"
+       "name": "hotline.probe.verdict",
+       "type": "string",
+       "description": "for example \"\""
       },
       {
-       "name": "network.transport"
+       "name": "network.transport",
+       "type": "string",
+       "description": "for example \"udp\""
       },
       {
-       "name": "server.address"
+       "name": "server.address",
+       "type": "string"
       },
       {
-       "name": "server.port"
+       "name": "server.port",
+       "type": "int"
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.links"
+       "name": "span.links",
+       "type": "[]trace.SpanContext",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status",
+       "description": "for example 1"
       },
       {
-       "name": "span: *"
+       "name": "span: *",
+       "type": "string",
+       "description": "for example \"host_up\""
       },
       {
-       "name": "span: hop"
+       "name": "span: hop",
+       "type": "string",
+       "description": "for example \"hop\""
       },
       {
-       "name": "span: probe"
+       "name": "span: probe",
+       "type": "string",
+       "description": "for example linked to the failed call span"
       }
      ]
     }
@@ -3608,157 +3725,256 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "client.address"
+       "name": "client.address",
+       "type": "string",
+       "description": "for example \"10.0.4.17\""
       },
       {
-       "name": "error.type"
+       "name": "error.type",
+       "type": "string",
+       "description": "for example \"connection_timeout\" (only when it failed)"
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.client.cancelled"
+       "name": "hotline.client.cancelled",
+       "type": "bool",
+       "description": "for example false"
       },
       {
-       "name": "hotline.config.version"
+       "name": "hotline.config.version",
+       "type": "string",
+       "description": "for example \"hotline-proxy.aws-shop.yaml+a3f9c21e07b4\""
       },
       {
-       "name": "hotline.content.hash"
+       "name": "hotline.content.hash",
+       "type": "string"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"forward_proxy\""
       },
       {
-       "name": "hotline.integration.id"
+       "name": "hotline.integration.id",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.intercept.mode"
+       "name": "hotline.intercept.mode",
+       "type": "string",
+       "description": "for example \"passthrough\""
       },
       {
-       "name": "hotline.intercept.reason"
+       "name": "hotline.intercept.reason",
+       "type": "string",
+       "description": "for example \"ech\""
       },
       {
-       "name": "hotline.probe.record_hash"
+       "name": "hotline.probe.record_hash",
+       "type": "string",
+       "description": "for example \"sha256:91a7…\""
       },
       {
-       "name": "hotline.probe.side"
+       "name": "hotline.probe.side",
+       "type": "string",
+       "description": "for example \"vendor\" (failed calls only)"
       },
       {
-       "name": "hotline.probe.time"
+       "name": "hotline.probe.time",
+       "type": "string",
+       "description": "for example \"2026-11-27T14:09:58.120Z\" (failed calls only)"
       },
       {
-       "name": "hotline.probe.trace_id"
+       "name": "hotline.probe.trace_id",
+       "type": "string",
+       "description": "for example \"7c2e…\""
       },
       {
-       "name": "hotline.probe.verdict"
+       "name": "hotline.probe.verdict",
+       "type": "string",
+       "description": "for example \"silent_drop_at_vendor\" (failed calls only)"
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.recorded.*"
+       "name": "hotline.recorded.*",
+       "type": "bool or float64 or int64 or string",
+       "description": "for example hotline.recorded.rpc.method \"Charge.create\", hotline.recorded.messaging.destination.name \"invoices\""
       },
       {
-       "name": "hotline.request.body.hash"
+       "name": "hotline.request.body.hash",
+       "type": "string",
+       "description": "for example \"sha256:9f86d081884c7d65…\""
       },
       {
-       "name": "hotline.request.files"
+       "name": "hotline.request.files",
+       "type": "[]attribute.Value",
+       "description": "for example [{name \"file\", size 48213, content_type \"audio/mpeg\", file_name \"REDACTED\"}]"
       },
       {
-       "name": "hotline.response.body.hash"
+       "name": "hotline.response.body.hash",
+       "type": "string",
+       "description": "for example \"sha256:2c26b46b68ffc68f…\""
       },
       {
-       "name": "hotline.schema.*.errors"
+       "name": "hotline.schema.*.errors",
+       "type": "[]attribute.Value"
       },
       {
-       "name": "hotline.schema.*.errors_cut"
+       "name": "hotline.schema.*.errors_cut",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.schema.*.errors_total"
+       "name": "hotline.schema.*.errors_total",
+       "type": "int"
       },
       {
-       "name": "hotline.schema.skipped"
+       "name": "hotline.schema.skipped",
+       "type": "string",
+       "description": "for example \"overloaded\""
       },
       {
-       "name": "hotline.schema.status"
+       "name": "hotline.schema.status",
+       "type": "string",
+       "description": "for example \"valid\", \"invalid\" or \"skipped\""
       },
       {
-       "name": "hotline.timing.total_us"
+       "name": "hotline.timing.total_us",
+       "type": "int64",
+       "description": "for example 184213"
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string",
+       "description": "for example \"sha256:5c1d…\""
       },
       {
-       "name": "http.request.body.size"
+       "name": "http.request.body.size",
+       "type": "int",
+       "description": "for example 342"
       },
       {
-       "name": "http.request.header.*"
+       "name": "http.request.header.*",
+       "type": "[]string",
+       "description": "for example http.request.header.content-type [\"application/json\"]"
       },
       {
-       "name": "http.request.method"
+       "name": "http.request.method",
+       "type": "string",
+       "description": "for example \"POST\""
       },
       {
-       "name": "http.response.body.size"
+       "name": "http.response.body.size",
+       "type": "int",
+       "description": "for example 1893"
       },
       {
-       "name": "http.response.header.*"
+       "name": "http.response.header.*",
+       "type": "[]string",
+       "description": "for example http.response.header.content-type [\"application/json\"]"
       },
       {
-       "name": "http.response.status_code"
+       "name": "http.response.status_code",
+       "type": "int",
+       "description": "for example 200"
       },
       {
-       "name": "network.peer.address"
+       "name": "network.peer.address",
+       "type": "string",
+       "description": "for example \"52.6.168.31\""
       },
       {
-       "name": "network.protocol.version"
+       "name": "network.protocol.version",
+       "type": "string",
+       "description": "for example \"2\""
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "process.executable.path"
+       "name": "process.executable.path",
+       "type": "string",
+       "description": "for example \"/Applications/Shop.app/Contents/MacOS/Shop\""
       },
       {
-       "name": "process.pid"
+       "name": "process.pid",
+       "type": "int",
+       "description": "for example 4127"
       },
       {
-       "name": "server.address"
+       "name": "server.address",
+       "type": "string",
+       "description": "for example \"api.stripe.com\""
       },
       {
-       "name": "server.port"
+       "name": "server.port",
+       "type": "int",
+       "description": "for example 443"
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "tls.protocol.version"
+       "name": "tls.protocol.version",
+       "type": "string",
+       "description": "for example \"1.3\""
       },
       {
-       "name": "tls.server.hash.sha256"
+       "name": "tls.server.hash.sha256",
+       "type": "string",
+       "description": "for example \"D434EEFC6BA0…\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       },
       {
-       "name": "url.full"
+       "name": "url.full",
+       "type": "string",
+       "description": "for example \"https://api.stripe.com/v1/customers/REDACTED?expand=REDACTED\""
       },
       {
-       "name": "url.scheme"
+       "name": "url.scheme",
+       "type": "string",
+       "description": "for example \"https\""
       },
       {
-       "name": "url.template"
+       "name": "url.template",
+       "type": "string",
+       "description": "for example \"/v1/customers/{customer}\""
       }
      ]
     }
@@ -4002,31 +4218,49 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.content.request.body"
+       "name": "hotline.content.request.body",
+       "type": "[]byte",
+       "description": "for example \"email=ana%40example.com\u0026name=Ana\" (base64 in the file)"
       },
       {
-       "name": "hotline.content.request.body.hash"
+       "name": "hotline.content.request.body.hash",
+       "type": "string",
+       "description": "for example \"sha256:6b86…\" (only when the copy was rewritten)"
       },
       {
-       "name": "hotline.content.request.body.redacted"
+       "name": "hotline.content.request.body.redacted",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.content.request.body.truncated"
+       "name": "hotline.content.request.body.truncated",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.content.request.header.*"
+       "name": "hotline.content.request.header.*",
+       "type": "[]string",
+       "description": "for example hotline.content.request.header.authorization [\"REDACTED\"]"
       },
       {
-       "name": "hotline.content.response.body"
+       "name": "hotline.content.response.body",
+       "type": "[]byte",
+       "description": "for example {\"id\":\"cus_Q2x8\",…} (base64 in the file)"
       },
       {
-       "name": "hotline.content.response.body.truncated"
+       "name": "hotline.content.response.body.truncated",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.content.response.header.*"
+       "name": "hotline.content.response.header.*",
+       "type": "[]string",
+       "description": "for example hotline.content.response.header.set-cookie [\"REDACTED\"]"
       },
       {
-       "name": "hotline.content.url.full"
+       "name": "hotline.content.url.full",
+       "type": "string",
+       "description": "for example \"https://api.stripe.com/v1/customers/cus_Q2x8?expand=sources\""
       }
      ]
     }
@@ -4223,37 +4457,57 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "error.type"
+       "name": "error.type",
+       "type": "string",
+       "description": "for example \"overloaded\""
       },
       {
-       "name": "hotline.connection.reused"
+       "name": "hotline.connection.reused",
+       "type": "bool",
+       "description": "for example false (on vendor call)"
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status",
+       "description": "for example 0"
       },
       {
-       "name": "span: *"
+       "name": "span: *",
+       "type": "string",
+       "description": "for example \"item spec check\""
       },
       {
-       "name": "span: app tls handshake"
+       "name": "span: app tls handshake",
+       "type": "string",
+       "description": "for example first call on an app TLS connection"
       },
       {
-       "name": "span: hotline call"
+       "name": "span: hotline call",
+       "type": "string",
+       "description": "for example kind server, under the app span"
       },
       {
-       "name": "span: vendor call"
+       "name": "span: vendor call",
+       "type": "string",
+       "description": "for example kind client"
       },
       {
-       "name": "span: wait for check worker"
+       "name": "span: wait for check worker",
+       "type": "string",
+       "description": "for example error.type \"overloaded\" when it gave way"
       }
      ]
     }
@@ -4729,73 +4983,114 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "client.address"
+       "name": "client.address",
+       "type": "string"
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.content.hash"
+       "name": "hotline.content.hash",
+       "type": "string"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"forward_proxy\""
       },
       {
-       "name": "hotline.integration.id"
+       "name": "hotline.integration.id",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.stream.duration_us"
+       "name": "hotline.stream.duration_us",
+       "type": "int64",
+       "description": "for example 8420117"
       },
       {
-       "name": "hotline.stream.end"
+       "name": "hotline.stream.end",
+       "type": "string",
+       "description": "for example \"complete\" or \"cut\""
       },
       {
-       "name": "hotline.stream.hash"
+       "name": "hotline.stream.hash",
+       "type": "string",
+       "description": "for example \"sha256:b5bb…\""
       },
       {
-       "name": "hotline.stream.items"
+       "name": "hotline.stream.items",
+       "type": "int64",
+       "description": "for example 128"
       },
       {
-       "name": "hotline.stream.items_invalid"
+       "name": "hotline.stream.items_invalid",
+       "type": "int64",
+       "description": "for example 0"
       },
       {
-       "name": "hotline.stream.size"
+       "name": "hotline.stream.size",
+       "type": "int64",
+       "description": "for example 40211"
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "process.executable.path"
+       "name": "process.executable.path",
+       "type": "string"
       },
       {
-       "name": "process.pid"
+       "name": "process.pid",
+       "type": "int"
       },
       {
-       "name": "server.address"
+       "name": "server.address",
+       "type": "string",
+       "description": "for example \"api.stripe.com\""
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -4846,10 +5141,13 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.content.stream.body"
+       "name": "hotline.content.stream.body",
+       "type": "[]byte"
       },
       {
-       "name": "hotline.content.stream.body.truncated"
+       "name": "hotline.content.stream.body.truncated",
+       "type": "bool",
+       "description": "for example true"
       }
      ]
     }
@@ -4945,19 +5243,27 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status",
+       "description": "for example 0"
       },
       {
-       "name": "span: stream"
+       "name": "span: stream",
+       "type": "string",
+       "description": "for example \"stream\""
       }
      ]
     }
@@ -5619,64 +5925,101 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"forward_proxy\""
       },
       {
-       "name": "hotline.integration.id"
+       "name": "hotline.integration.id",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.recorded.*"
+       "name": "hotline.recorded.*",
+       "type": "bool or float64 or int64 or string",
+       "description": "for example hotline.recorded.rpc.method \"Charge.create\", hotline.recorded.messaging.destination.name \"invoices\""
       },
       {
-       "name": "hotline.schema.*.errors"
+       "name": "hotline.schema.*.errors",
+       "type": "[]attribute.Value"
       },
       {
-       "name": "hotline.schema.*.errors_cut"
+       "name": "hotline.schema.*.errors_cut",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.schema.*.errors_total"
+       "name": "hotline.schema.*.errors_total",
+       "type": "int"
       },
       {
-       "name": "hotline.schema.skipped"
+       "name": "hotline.schema.skipped",
+       "type": "string",
+       "description": "for example \"\""
       },
       {
-       "name": "hotline.schema.status"
+       "name": "hotline.schema.status",
+       "type": "string",
+       "description": "for example \"invalid\""
       },
       {
-       "name": "hotline.stream.item.index"
+       "name": "hotline.stream.item.index",
+       "type": "int64",
+       "description": "for example 3"
       },
       {
-       "name": "hotline.stream.item.size"
+       "name": "hotline.stream.item.size",
+       "type": "int64",
+       "description": "for example 214"
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -5817,28 +6160,42 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "error.type"
+       "name": "error.type",
+       "type": "string",
+       "description": "for example \"overloaded\""
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status",
+       "description": "for example 0"
       },
       {
-       "name": "span: *"
+       "name": "span: *",
+       "type": "string",
+       "description": "for example \"item spec check\""
       },
       {
-       "name": "span: stream item"
+       "name": "span: stream item",
+       "type": "string",
+       "description": "for example \"stream item\""
       },
       {
-       "name": "span: wait for check worker"
+       "name": "span: wait for check worker",
+       "type": "string",
+       "description": "for example \"wait for check worker\""
       }
      ]
     }
@@ -6117,49 +6474,78 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 16"
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:5c1d…\""
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:4f53cda18c2baa0c…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "tls.server.certificate_chain"
+       "name": "tls.server.certificate_chain",
+       "type": "[]string",
+       "description": "for example [\"MIID…\", \"MIIB…\"]"
       },
       {
-       "name": "tls.server.hash.sha256"
+       "name": "tls.server.hash.sha256",
+       "type": "string",
+       "description": "for example \"D434EEFC6BA0…\""
       },
       {
-       "name": "tls.server.issuer"
+       "name": "tls.server.issuer",
+       "type": "string",
+       "description": "for example \"CN=DigiCert Global G2 TLS RSA SHA256 2020 CA1,O=DigiCert Inc,C=US\""
       },
       {
-       "name": "tls.server.not_after"
+       "name": "tls.server.not_after",
+       "type": "string",
+       "description": "for example \"2027-03-14T23:59:59Z\""
       },
       {
-       "name": "tls.server.subject"
+       "name": "tls.server.subject",
+       "type": "string",
+       "description": "for example \"CN=api.stripe.com,O=Stripe\\\\, Inc,L=South San Francisco,ST=California,C=US\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -6955,82 +7341,130 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"forward_proxy\""
       },
       {
-       "name": "hotline.integration.id"
+       "name": "hotline.integration.id",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.recorded.*"
+       "name": "hotline.recorded.*",
+       "type": "bool or float64 or int64 or string"
       },
       {
-       "name": "hotline.schema.*.errors"
+       "name": "hotline.schema.*.errors",
+       "type": "[]attribute.Value"
       },
       {
-       "name": "hotline.schema.*.errors_cut"
+       "name": "hotline.schema.*.errors_cut",
+       "type": "bool",
+       "description": "for example true"
       },
       {
-       "name": "hotline.schema.*.errors_total"
+       "name": "hotline.schema.*.errors_total",
+       "type": "int"
       },
       {
-       "name": "hotline.schema.skipped"
+       "name": "hotline.schema.skipped",
+       "type": "string",
+       "description": "for example \"\""
       },
       {
-       "name": "hotline.schema.status"
+       "name": "hotline.schema.status",
+       "type": "string",
+       "description": "for example \"invalid\""
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "hotline.websocket.message.direction"
+       "name": "hotline.websocket.message.direction",
+       "type": "string",
+       "description": "for example \"from_vendor\""
       },
       {
-       "name": "hotline.websocket.message.index"
+       "name": "hotline.websocket.message.index",
+       "type": "int64",
+       "description": "for example 42"
       },
       {
-       "name": "hotline.websocket.message.name"
+       "name": "hotline.websocket.message.name",
+       "type": "string",
+       "description": "for example \"ticker\" or \"unknown\""
       },
       {
-       "name": "hotline.websocket.message.role"
+       "name": "hotline.websocket.message.role",
+       "type": "string",
+       "description": "for example \"push\""
       },
       {
-       "name": "hotline.websocket.message.size"
+       "name": "hotline.websocket.message.size",
+       "type": "int64",
+       "description": "for example 311"
       },
       {
-       "name": "hotline.websocket.message.unpacked_size"
+       "name": "hotline.websocket.message.unpacked_size",
+       "type": "int64",
+       "description": "for example 1204 (compressed messages only)"
       },
       {
-       "name": "hotline.websocket.operation"
+       "name": "hotline.websocket.operation",
+       "type": "string",
+       "description": "for example \"subscribe\""
       },
       {
-       "name": "messaging.message.conversation_id"
+       "name": "messaging.message.conversation_id",
+       "type": "string",
+       "description": "for example \"req-7\""
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -7227,37 +7661,55 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "error.type"
+       "name": "error.type",
+       "type": "string",
+       "description": "for example \"overloaded\""
       },
       {
-       "name": "hotline.websocket.message.role"
+       "name": "hotline.websocket.message.role",
+       "type": "string",
+       "description": "for example \"answer\""
       },
       {
-       "name": "hotline.websocket.operation"
+       "name": "hotline.websocket.operation",
+       "type": "string"
       },
       {
-       "name": "messaging.message.conversation_id"
+       "name": "messaging.message.conversation_id",
+       "type": "string"
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status",
+       "description": "for example 0"
       },
       {
-       "name": "span: *"
+       "name": "span: *",
+       "type": "string",
+       "description": "for example \"item spec check\""
       },
       {
-       "name": "span: wait for check worker"
+       "name": "span: wait for check worker",
+       "type": "string",
+       "description": "for example \"wait for check worker\""
       },
       {
-       "name": "span: websocket message"
+       "name": "span: websocket message",
+       "type": "string",
+       "description": "for example \"websocket message\""
       }
      ]
     }
@@ -7838,94 +8290,150 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "client.address"
+       "name": "client.address",
+       "type": "string"
       },
       {
-       "name": "hotline.batch.id"
+       "name": "hotline.batch.id",
+       "type": "string",
+       "description": "for example \"01936d2f-8a41-7c3e-9b2a-5f0e1d7c4a90\""
       },
       {
-       "name": "hotline.batch.index"
+       "name": "hotline.batch.index",
+       "type": "int",
+       "description": "for example 17"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"forward_proxy\""
       },
       {
-       "name": "hotline.integration.id"
+       "name": "hotline.integration.id",
+       "type": "string",
+       "description": "for example \"checkout\""
       },
       {
-       "name": "hotline.record.hash"
+       "name": "hotline.record.hash",
+       "type": "string",
+       "description": "for example \"sha256:e3b0c44298fc1c14…\""
       },
       {
-       "name": "hotline.trace.hash"
+       "name": "hotline.trace.hash",
+       "type": "string",
+       "description": "for example \"sha256:ef2d127de37b942b…\""
       },
       {
-       "name": "hotline.vendor_certificate.record_hash"
+       "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
       },
       {
-       "name": "hotline.websocket.close.code"
+       "name": "hotline.websocket.close.code",
+       "type": "int",
+       "description": "for example 1000"
       },
       {
-       "name": "hotline.websocket.close.from"
+       "name": "hotline.websocket.close.from",
+       "type": "string",
+       "description": "for example \"app\", \"vendor\" or \"none\""
       },
       {
-       "name": "hotline.websocket.close.reason"
+       "name": "hotline.websocket.close.reason",
+       "type": "string",
+       "description": "for example \"bye\""
       },
       {
-       "name": "hotline.websocket.closed_first"
+       "name": "hotline.websocket.closed_first",
+       "type": "string",
+       "description": "for example \"app\" (when no close message came)"
       },
       {
-       "name": "hotline.websocket.duration_us"
+       "name": "hotline.websocket.duration_us",
+       "type": "int64",
+       "description": "for example 600000000"
       },
       {
-       "name": "hotline.websocket.from_app.hash"
+       "name": "hotline.websocket.from_app.hash",
+       "type": "string",
+       "description": "for example \"sha256:d473…\""
       },
       {
-       "name": "hotline.websocket.from_app.pings"
+       "name": "hotline.websocket.from_app.pings",
+       "type": "int64",
+       "description": "for example 12"
       },
       {
-       "name": "hotline.websocket.from_app.pongs"
+       "name": "hotline.websocket.from_app.pongs",
+       "type": "int64",
+       "description": "for example 0"
       },
       {
-       "name": "hotline.websocket.from_app.size"
+       "name": "hotline.websocket.from_app.size",
+       "type": "int64",
+       "description": "for example 2048"
       },
       {
-       "name": "hotline.websocket.from_vendor.hash"
+       "name": "hotline.websocket.from_vendor.hash",
+       "type": "string",
+       "description": "for example \"sha256:4b22…\""
       },
       {
-       "name": "hotline.websocket.from_vendor.pings"
+       "name": "hotline.websocket.from_vendor.pings",
+       "type": "int64",
+       "description": "for example 0"
       },
       {
-       "name": "hotline.websocket.from_vendor.pongs"
+       "name": "hotline.websocket.from_vendor.pongs",
+       "type": "int64",
+       "description": "for example 12"
       },
       {
-       "name": "hotline.websocket.from_vendor.size"
+       "name": "hotline.websocket.from_vendor.size",
+       "type": "int64",
+       "description": "for example 918334"
       },
       {
-       "name": "hotline.websocket.unread_from_index"
+       "name": "hotline.websocket.unread_from_index",
+       "type": "int64",
+       "description": "for example 5120 (only when reading gave up)"
       },
       {
-       "name": "observed_time"
+       "name": "observed_time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.012345Z\""
       },
       {
-       "name": "process.executable.path"
+       "name": "process.executable.path",
+       "type": "string"
       },
       {
-       "name": "process.pid"
+       "name": "process.pid",
+       "type": "int"
       },
       {
-       "name": "server.address"
+       "name": "server.address",
+       "type": "string",
+       "description": "for example \"api.stripe.com\""
       },
       {
-       "name": "severity"
+       "name": "severity",
+       "type": "log.Severity",
+       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
       },
       {
-       "name": "span_id"
+       "name": "span_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"00f067aa0ba902b7\""
       },
       {
-       "name": "time"
+       "name": "time",
+       "type": "time.Time",
+       "description": "for example \"2026-11-27T14:10:24.000000Z\""
       },
       {
-       "name": "trace_id"
+       "name": "trace_id",
+       "type": "trace.SpanContext",
+       "description": "for example \"4bf92f3577b34da6a3ce929d0e0e4736\""
       }
      ]
     }
@@ -8141,43 +8649,60 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "hotline.websocket.close.code"
+       "name": "hotline.websocket.close.code",
+       "type": "int"
       },
       {
-       "name": "hotline.websocket.close.from"
+       "name": "hotline.websocket.close.from",
+       "type": "string",
+       "description": "for example \"app\""
       },
       {
-       "name": "hotline.websocket.close.reason"
+       "name": "hotline.websocket.close.reason",
+       "type": "string"
       },
       {
-       "name": "hotline.websocket.closed_first"
+       "name": "hotline.websocket.closed_first",
+       "type": "string",
+       "description": "for example \"app\""
       },
       {
-       "name": "hotline.websocket.from_app.pings"
+       "name": "hotline.websocket.from_app.pings",
+       "type": "int64"
       },
       {
-       "name": "hotline.websocket.from_app.pongs"
+       "name": "hotline.websocket.from_app.pongs",
+       "type": "int64"
       },
       {
-       "name": "hotline.websocket.from_vendor.pings"
+       "name": "hotline.websocket.from_vendor.pings",
+       "type": "int64"
       },
       {
-       "name": "hotline.websocket.from_vendor.pongs"
+       "name": "hotline.websocket.from_vendor.pongs",
+       "type": "int64"
       },
       {
-       "name": "hotline.websocket.unread_from_index"
+       "name": "hotline.websocket.unread_from_index",
+       "type": "int64"
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "time.Time"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "time.Time"
       },
       {
-       "name": "span: websocket session"
+       "name": "span: websocket session",
+       "type": "string",
+       "description": "for example \"websocket session\""
       }
      ]
     }
@@ -10078,127 +10603,186 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "*"
+       "name": "*",
+       "type": "[]string or string"
       },
       {
-       "name": "content_type"
+       "name": "content_type",
+       "type": "string"
       },
       {
-       "name": "dns.question.name"
+       "name": "dns.question.name",
+       "type": "string"
       },
       {
-       "name": "error.type"
+       "name": "error.type",
+       "type": "string",
+       "description": "for example \"plain_http\""
       },
       {
-       "name": "expected"
+       "name": "expected",
+       "type": "string"
       },
       {
-       "name": "file_name"
+       "name": "file_name",
+       "type": "string"
       },
       {
-       "name": "hotline.certificate.use"
+       "name": "hotline.certificate.use",
+       "type": "string"
       },
       {
-       "name": "hotline.drop.reason"
+       "name": "hotline.drop.reason",
+       "type": "string",
+       "description": "for example \"disk_unreadable\""
       },
       {
-       "name": "hotline.exporter"
+       "name": "hotline.exporter",
+       "type": "string"
       },
       {
-       "name": "hotline.ingress"
+       "name": "hotline.ingress",
+       "type": "string",
+       "description": "for example \"\""
       },
       {
-       "name": "hotline.panic.place"
+       "name": "hotline.panic.place",
+       "type": "string",
+       "description": "for example \"check\""
       },
       {
-       "name": "hotline.signal"
+       "name": "hotline.signal",
+       "type": "string",
+       "description": "for example \"batch\""
       },
       {
-       "name": "link.flags"
+       "name": "link.flags",
+       "type": "int64"
       },
       {
-       "name": "link.span_id"
+       "name": "link.span_id",
+       "type": "string",
+       "description": "for example 1"
       },
       {
-       "name": "link.trace_id"
+       "name": "link.trace_id",
+       "type": "string",
+       "description": "for example 1"
       },
       {
-       "name": "log.record.body"
+       "name": "log.record.body",
+       "type": "string"
       },
       {
-       "name": "log.record.event_name"
+       "name": "log.record.event_name",
+       "type": "string",
+       "description": "for example \"hotline.ledger.batch\""
       },
       {
-       "name": "log.record.observed_time"
+       "name": "log.record.observed_time",
+       "type": "int64"
       },
       {
-       "name": "log.record.severity_number"
+       "name": "log.record.severity_number",
+       "type": "int",
+       "description": "for example 13"
       },
       {
-       "name": "log.record.severity_text"
+       "name": "log.record.severity_text",
+       "type": "string"
       },
       {
-       "name": "log.record.span_id"
+       "name": "log.record.span_id",
+       "type": "string",
+       "description": "for example 1"
       },
       {
-       "name": "log.record.timestamp"
+       "name": "log.record.timestamp",
+       "type": "int64"
       },
       {
-       "name": "log.record.trace_id"
+       "name": "log.record.trace_id",
+       "type": "string",
+       "description": "for example 1"
       },
       {
-       "name": "name"
+       "name": "name",
+       "type": "string"
       },
       {
-       "name": "part"
+       "name": "part",
+       "type": "string",
+       "description": "for example \"body\""
       },
       {
-       "name": "place"
+       "name": "place",
+       "type": "string"
       },
       {
-       "name": "rule"
+       "name": "rule",
+       "type": "string"
       },
       {
-       "name": "service.instance.id"
+       "name": "service.instance.id",
+       "type": "string",
+       "description": "for example \"%x-%x-%x-%x-%x\""
       },
       {
-       "name": "service.name"
+       "name": "service.name",
+       "type": "string",
+       "description": "for example \"hotline-proxy\""
       },
       {
-       "name": "service.version"
+       "name": "service.version",
+       "type": "string"
       },
       {
-       "name": "size"
+       "name": "size",
+       "type": "int64"
       },
       {
-       "name": "span.attribute_count"
+       "name": "span.attribute_count",
+       "type": "int"
       },
       {
-       "name": "span.end_time"
+       "name": "span.end_time",
+       "type": "int64 or time.Time"
       },
       {
-       "name": "span.flags"
+       "name": "span.flags",
+       "type": "int64"
       },
       {
-       "name": "span.kind"
+       "name": "span.kind",
+       "type": "string or trace.SpanKind",
+       "description": "for example 1"
       },
       {
-       "name": "span.link_count"
+       "name": "span.link_count",
+       "type": "int"
       },
       {
-       "name": "span.name"
+       "name": "span.name",
+       "type": "string",
+       "description": "for example \"app tls handshake\""
       },
       {
-       "name": "span.start_time"
+       "name": "span.start_time",
+       "type": "int64 or time.Time"
       },
       {
-       "name": "span.status"
+       "name": "span.status",
+       "type": "evidence.Status or string",
+       "description": "for example \"error\""
       },
       {
-       "name": "span: *"
+       "name": "span: *",
+       "type": "string",
+       "description": "for example \"app tls handshake\""
       },
       {
-       "name": "trace.trace_id"
+       "name": "trace.trace_id",
+       "type": "string"
       }
      ]
     }
@@ -10207,7 +10791,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "97e93dcb-135d-5c1c-9729-a4507ec2b9ef"
+  "runId": "b63c5466-d7db-5a25-9b21-f1c9ac24c9a4"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

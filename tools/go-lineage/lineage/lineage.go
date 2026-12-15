@@ -25,9 +25,14 @@ type Message struct {
 // Field is one field of a message: the packages that set it and the
 // sources its value comes from.
 type Field struct {
-	Name  string
+	Name string
+	// Type is the Go type of the value, such as string or int64.
+	Type  string
 	SetIn []string
 	From  []Source
+	// Example is one value the field can hold: a constant the code sets
+	// it to, or one from the examples file (AddExamples).
+	Example string
 }
 
 // Source is one input a value comes from, such as net/http.Request.Host,
@@ -84,8 +89,8 @@ type tracer struct {
 }
 
 type fieldFacts struct {
-	setIn map[string]bool
-	from  map[Source]bool
+	setIn, types, consts map[string]bool
+	from                 map[Source]bool
 }
 
 // target is the message a field goes to: a record type's message named
@@ -214,19 +219,26 @@ func (t *tracer) addAttrs(targets []target, val ssa.Value) {
 }
 
 func (t *tracer) add(targets []target, field, setIn string, val ssa.Value) {
-	from := t.sources(val)
+	from, consts := t.sources(val)
 	for _, msg := range t.names(targets) {
 		if t.fields[msg] == nil {
 			t.fields[msg] = map[string]*fieldFacts{}
 		}
 		facts := t.fields[msg][field]
 		if facts == nil {
-			facts = &fieldFacts{setIn: map[string]bool{}, from: map[Source]bool{}}
+			facts = &fieldFacts{
+				setIn: map[string]bool{}, types: map[string]bool{},
+				consts: map[string]bool{}, from: map[Source]bool{},
+			}
 			t.fields[msg][field] = facts
 		}
 		facts.setIn[setIn] = true
+		facts.types[goType(val.Type())] = true
 		for _, s := range from {
 			facts.from[s] = true
+		}
+		for _, c := range consts {
+			facts.consts[c] = true
 		}
 	}
 }
@@ -323,8 +335,10 @@ func (t *tracer) sink(c *ssa.Call) (kv, bool) {
 }
 
 // sources walks a value back to its sources and puts each in its group.
-func (t *tracer) sources(v ssa.Value) []Source {
-	var names []string
+// It also gives the constants found on the way, which can serve as
+// examples.
+func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
+	var names, consts []string
 	w := newWalk(t.p, t.rules)
 	w.reach = func(v ssa.Value) {
 		switch v := v.(type) {
@@ -333,6 +347,10 @@ func (t *tracer) sources(v ssa.Value) []Source {
 		case *ssa.Global:
 			if !t.p.ownPath(v.Pkg.Pkg.Path()) {
 				return // another module's variable, such as an encoding
+			}
+		case *ssa.Const:
+			if c := constText(v); c != "" {
+				consts = append(consts, c)
 			}
 		}
 		names = append(names, sourceName(t.p, v))
@@ -353,7 +371,10 @@ func (t *tracer) sources(v ssa.Value) []Source {
 		}
 		out = append(out, Source{Group: g, Name: n})
 	}
-	return out
+	if w.joined {
+		consts = nil // a part such as "sha256:" is no example of the whole
+	}
+	return out, consts
 }
 
 // findLoose puts every field the code sets that reached no message into
@@ -393,7 +414,10 @@ func (t *tracer) messages() []Message {
 				}
 				return from[i].Name < from[j].Name
 			})
-			m.Fields = append(m.Fields, Field{Name: field, SetIn: sorted(facts.setIn), From: from})
+			m.Fields = append(m.Fields, Field{
+				Name: field, Type: strings.Join(sorted(facts.types), " or "),
+				SetIn: sorted(facts.setIn), From: from, Example: constExample(from, facts.consts),
+			})
 		}
 		out = append(out, m)
 	}
@@ -419,4 +443,18 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// constExample is a field's example when the code only ever sets it to
+// constants. A field with other sources gives none.
+func constExample(from []Source, consts map[string]bool) string {
+	for _, s := range from {
+		if s.Name != fixedInCode {
+			return ""
+		}
+	}
+	if list := sorted(consts); len(list) > 0 {
+		return list[0]
+	}
+	return ""
 }

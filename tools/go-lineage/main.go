@@ -36,6 +36,7 @@ func main() {
 func run() error {
 	module := flag.String("module", "src/hotline-proxy", "the Go module to read")
 	rulesFile := flag.String("rules", "tools/go-lineage/rules.txt", "the rules file")
+	examplesFile := flag.String("examples", "tools/go-lineage/examples.txt", "the examples file")
 	out := flag.String("out", "docs/architecture/data", "the folder to write openlineage.json and openlineage.js to")
 	job := flag.String("job", "hotline-proxy", "the job's name in OpenLineage, also its namespace")
 	flag.Parse()
@@ -53,6 +54,13 @@ func run() error {
 	messages, err := lineage.Trace(*module, rules)
 	if err != nil {
 		return err
+	}
+	examples, err := os.ReadFile(*examplesFile)
+	if err != nil {
+		return fmt.Errorf("reading the examples: %w", err)
+	}
+	if messages, err = lineage.AddExamples(messages, examples); err != nil {
+		return fmt.Errorf("%s: %w", *examplesFile, err)
 	}
 	data, err := lineage.OpenLineage(*job, *job, rules.Groups(), messages)
 	if err != nil {

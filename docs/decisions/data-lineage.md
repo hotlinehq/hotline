@@ -7,8 +7,10 @@ Where every field the proxy sends comes from, worked out from the Go code instea
 3. **Q2: the output is OpenLineage** (a run event, spec 2.0.2, with the column lineage facet), not a format of our own, so any OpenLineage tool can load it. The page shows, as before, which groups of inputs each field comes from.
 4. **Q3: about fifteen rules put each source in a group**, by package and type, in `tools/go-lineage/rules.txt`. A source no rule fits fails `make lineage`. First iteration. Revisit if: the rules need more than about ten exceptions; then mark the places where data enters in the proxy's code.
 5. **Q4: the page stays our own `lineage.html`**, reading `openlineage.js`, so it opens from disk with no server; Marquez is not needed. Revisit if: the lineage is shared with people who already run Marquez; `openlineage.json` loads there unchanged.
-6. The hand-written `lineage.js` and the `data-lineage` skill are gone: the examples and the short "how" of each field went with them, as the code cannot give them.
+6. The hand-written `lineage.js` and the `data-lineage` skill are gone, and the short "how" of each field went with them, as the code cannot give it.
 7. Two groups were added to the four of before: "Request or response body", as both sides' bodies pass through the same code and the code alone cannot tell them apart, and "Not followed to the end", for a value the walk lost. Revisit if: the body code is split by side, then the body group can go.
+8. **Each field has its Go type and an example** (Peter, 2026-12-15). The type comes from the code. The example comes from `tools/go-lineage/examples.txt`, filled once from the old `lineage.js`, or from the code when it only ever sets the field to constants. An example for a field the code no longer sets fails `make lineage`. Both go into the schema facet: the type as `type`, the example as the `description`. Revisit if: the feature tests write records to a file; then take the examples from there.
+9. **The page looks like Marquez's lineage view** (Peter, 2026-12-15): a canvas to pan and zoom, boxes you drag (each message keeps its layout in the browser), curved links from row to row, and a side panel with the type, example and sources of what you click.
 
 ## Tripwires (2026-12-15)
 

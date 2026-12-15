@@ -152,6 +152,37 @@ var _ = Describe("Working out where each field comes from", func() {
 		Expect(sut.Fields("not in a message")).To(ConsistOf("metric.label"))
 	})
 
+	It("gives each field the Go type of its value", func() {
+		sut := forProgram().
+			Code(`func Handle() rec.Call {
+				return rec.Call{Attrs: []attr.KeyValue{attr.Int("retries", 3)}}
+			}`)
+
+		Expect(sut.Type("app.call", "retries")).To(Equal("int"))
+	})
+
+	It("takes a field's example from the constant the code always sets it to", func() {
+		sut := forProgram().
+			Code(`func Handle() rec.Call {
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("mode", "passthrough")}}
+			}`)
+
+		Expect(sut.Example("app.call", "mode")).To(Equal(`"passthrough"`))
+	})
+
+	It("gives no example from a constant that is only part of the value", func() {
+		sut := forProgram().
+			Code(`func Handle(r *http.Request) rec.Call {
+				kind := "short"
+				if r.ContentLength > 9 {
+					kind = "long"
+				}
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("hash", "sha256:"+kind)}}
+			}`)
+
+		Expect(sut.Example("app.call", "hash")).To(BeEmpty())
+	})
+
 	It("fails, naming every source no group rule fits", func() {
 		sut := forProgram().
 			Code(`func Handle(r *http.Request) rec.Call {
@@ -194,7 +225,40 @@ var _ = Describe("Reading the rules", func() {
 	})
 })
 
+var _ = Describe("Adding examples from the examples file", func() {
+	It("sets the example the file gives a field", func() {
+		sut := forExamples("# a comment", "app.call\tserver.address\t\"api.example.com\"")
+
+		Expect(sut.Example("app.call", "server.address")).To(Equal(`"api.example.com"`))
+	})
+
+	It("fails on an example for a field the code no longer sets", func() {
+		sut := forExamples("app.call\tgone.field\t1")
+
+		Expect(sut.Error()).To(MatchError(ContainSubstring("no such field: app.call gone.field")))
+	})
+
+	It("fails on a second example for the same field", func() {
+		sut := forExamples("app.call\tserver.address\t1", "app.call\tserver.address\t2")
+
+		Expect(sut.Error()).To(MatchError(ContainSubstring("line 2")))
+	})
+
+	It("fails on a line that is not three parts cut by tabs", func() {
+		sut := forExamples("app.call server.address 1")
+
+		Expect(sut.Error()).To(MatchError(ContainSubstring("line 1")))
+	})
+})
+
 var _ = Describe("Writing OpenLineage", func() {
+	It("writes each field's type, and its example as the description", func() {
+		sut := forOpenLineage().
+			Message("hotline.request", lineage.Field{Name: "retries", Type: "int", Example: "3"})
+
+		Expect(sut.Event().Schema("hotline.request", "retries")).To(Equal("int, for example 3"))
+	})
+
 	It("writes one input per group used and one output per message, with each field's inputs", func() {
 		sut := forOpenLineage().
 			Message("hotline.request", lineage.Field{
@@ -377,6 +441,10 @@ func (s *programSUT) SetIn(message, field string) []string {
 }
 
 // Error is the error the trace ends with.
+func (s *programSUT) Type(message, field string) string { return s.field(message, field).Type }
+
+func (s *programSUT) Example(message, field string) string { return s.field(message, field).Example }
+
 func (s *programSUT) Error() error {
 	s.trace()
 	return s.err
@@ -424,6 +492,43 @@ func (s *rulesSUT) Groups() []string {
 	return rules.Groups()
 }
 
+// examplesSUT adds an examples file made of the given lines to one
+// message, app.call, with one field, server.address.
+type examplesSUT struct {
+	text string
+}
+
+func forExamples(lines ...string) *examplesSUT {
+	return &examplesSUT{text: strings.Join(lines, "\n") + "\n"}
+}
+
+func (s *examplesSUT) add() ([]lineage.Message, error) {
+	return lineage.AddExamples([]lineage.Message{
+		{Name: "app.call", Fields: []lineage.Field{{Name: "server.address"}}},
+	}, []byte(s.text))
+}
+
+// Error is what adding the examples fails with.
+func (s *examplesSUT) Error() error {
+	_, err := s.add()
+	return err
+}
+
+// Example is a field's example once the file is added.
+func (s *examplesSUT) Example(message, field string) string {
+	messages, err := s.add()
+	Expect(err).NotTo(HaveOccurred())
+	for _, m := range messages {
+		for _, f := range m.Fields {
+			if m.Name == message && f.Name == field {
+				return f.Example
+			}
+		}
+	}
+	Fail("no field " + field + " in " + message)
+	return ""
+}
+
 // openLineageSUT writes messages as OpenLineage and reads the result back.
 type openLineageSUT struct {
 	messages []lineage.Message
@@ -447,7 +552,11 @@ type event struct {
 	RunID, Time     string
 	Inputs, Outputs []dataset
 	lineage         map[string]map[string][]string
+	schema          map[string]map[string]string
 }
+
+// Schema is a field's type and description, as "type, description".
+func (e event) Schema(output, field string) string { return e.schema[output][field] }
 
 // Lineage lists a field's inputs as "dataset field (description)".
 func (e event) Lineage(output, field string) []string { return e.lineage[output][field] }
@@ -465,13 +574,17 @@ func (s *openLineageSUT) Event() event {
 		Outputs []rawDataset `json:"outputs"`
 	}
 	Expect(json.Unmarshal(data, &raw)).To(Succeed())
-	ev := event{RunID: raw.Run.RunID, Time: raw.EventTime, lineage: map[string]map[string][]string{}}
+	ev := event{RunID: raw.Run.RunID, Time: raw.EventTime, lineage: map[string]map[string][]string{}, schema: map[string]map[string]string{}}
 	for _, d := range raw.Inputs {
 		ev.Inputs = append(ev.Inputs, d.short())
 	}
 	for _, d := range raw.Outputs {
 		ev.Outputs = append(ev.Outputs, d.short())
 		ev.lineage[d.Name] = map[string][]string{}
+		ev.schema[d.Name] = map[string]string{}
+		for _, f := range d.Facets.Schema.Fields {
+			ev.schema[d.Name][f.Name] = f.Type + ", " + f.Description
+		}
 		for name, f := range d.Facets.ColumnLineage.Fields {
 			for _, in := range f.InputFields {
 				ev.lineage[d.Name][name] = append(ev.lineage[d.Name][name],
@@ -487,7 +600,9 @@ type rawDataset struct {
 	Facets struct {
 		Schema struct {
 			Fields []struct {
-				Name string `json:"name"`
+				Name        string `json:"name"`
+				Type        string `json:"type"`
+				Description string `json:"description"`
 			} `json:"fields"`
 		} `json:"schema"`
 		ColumnLineage struct {
