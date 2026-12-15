@@ -2,22 +2,22 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Proxy field lineage</title>
 <style>
-/* Laid out like the Marquez lineage view: a dark canvas you can pan and
+/* Laid out like the Marquez lineage view, in light colours: a canvas you can pan and
    zoom, boxes you can drag, curved links from field to field, and a side
    panel with the details of what you pick. */
-:root{--bg:#0B1628;--grid:#13223A;--card:#F8FAFC;--ink:#0F172A;--soft:#64748B;--edge:#5B6B85;--hi:#71DDBF;--panel:#101E34;--ptext:#CBD5E1;
+:root{--bg:#F4F6FA;--grid:#D5DCE6;--card:#fff;--ink:#0F172A;--soft:#64748B;--edge:#A3B1C4;--hi:#059669;--panel:#fff;--ptext:#334155;
 --app:#F97316;--vendor:#E0794A;--conn:#94A3B8;--body:#EAB308;--proxy:#22B8CF;--lost:#64748B;--part:#A78BFA;--rec:#60A5FA}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ptext);font:14px Inter,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;overflow:hidden}
 .mono{font-family:"SF Mono",Menlo,Consolas,monospace}
-#top{position:fixed;left:0;right:0;top:0;z-index:3;padding:10px 16px;background:rgba(11,22,40,.92);border-bottom:1px solid var(--grid);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#top h1{margin:0 10px 0 0;font-size:16px;color:#fff}#msgs{display:flex;gap:6px;flex-wrap:wrap}
-.tb{padding:4px 10px;border:1px solid #2A3B57;border-radius:999px;background:transparent;color:var(--ptext);cursor:pointer;font:12px inherit}.tb:hover{border-color:var(--hi)}.tb.sel{background:var(--hi);color:var(--bg);border-color:var(--hi)}
-#q{padding:5px 10px;border:1px solid #2A3B57;border-radius:8px;background:#0F1D33;color:#fff;width:220px;font:inherit}
+#top{position:fixed;left:0;right:0;top:0;z-index:3;padding:10px 16px;background:rgba(255,255,255,.95);border-bottom:1px solid var(--grid);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#top h1{margin:0 10px 0 0;font-size:16px;color:var(--ink)}#msgs{display:flex;gap:6px;flex-wrap:wrap}
+.tb{padding:4px 10px;border:1px solid #CBD5E1;border-radius:999px;background:#fff;color:var(--ptext);cursor:pointer;font:12px inherit}.tb:hover{border-color:var(--hi)}.tb.sel{background:var(--hi);color:#fff;border-color:var(--hi)}
+#q{padding:5px 10px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;color:var(--ink);width:220px;font:inherit}
 #canvas{position:absolute;inset:0;cursor:grab;background-image:radial-gradient(var(--grid) 1px,transparent 1px);background-size:22px 22px}
 #canvas.pan{cursor:grabbing}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
 svg#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
-.box{position:absolute;width:280px;background:var(--card);color:var(--ink);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.35);border-top:5px solid var(--conn)}
+.box{position:absolute;width:280px;background:var(--card);color:var(--ink);border-radius:10px;box-shadow:0 2px 10px rgba(15,23,42,.10);border:1px solid #E2E8F0;border-top:5px solid var(--conn)}
 .box .t{display:flex;align-items:center;gap:8px;font-weight:700;padding:8px 10px;cursor:move;user-select:none;border-bottom:1px solid #E2E8F0}
 .box .t .k{font:600 10px inherit;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin-left:auto}
 .row{display:flex;gap:8px;align-items:baseline;padding:4px 10px;border-top:1px solid #F1F5F9;cursor:pointer;line-height:1.3;font-size:12.5px}
@@ -28,9 +28,9 @@ svg#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;p
 .dim{opacity:.3}.row.on{background:#D1FAE5;box-shadow:inset 3px 0 0 #059669}
 path.e{fill:none;stroke:var(--edge);stroke-width:1.4;opacity:.55}path.e.on{stroke:var(--hi);stroke-width:2.6;opacity:1}path.e.dim{opacity:.07}
 #side{position:fixed;right:0;top:0;bottom:0;width:340px;z-index:4;background:var(--panel);border-left:1px solid var(--grid);padding:28px 18px 18px;overflow:auto;transform:translateX(100%);transition:transform .15s}
-#side.open{transform:none}#side h2{margin:0 0 4px;font-size:16px;color:#fff;word-break:break-all}#side .x{position:absolute;right:12px;top:4px;background:none;border:0;color:var(--ptext);font-size:20px;cursor:pointer}
-#side dl{margin:12px 0}#side dt{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#7C8BA3;margin-top:12px}#side dd{margin:3px 0 0;color:#fff;word-break:break-all}
-#side ul{margin:4px 0 0;padding-left:18px}#help{position:fixed;left:16px;bottom:12px;z-index:3;color:#7C8BA3;font-size:12px;max-width:60em;background:rgba(11,22,40,.92);padding:4px 8px;border-radius:6px}
+#side.open{transform:none}#side h2{margin:0 0 4px;font-size:16px;color:var(--ink);word-break:break-all}#side .x{position:absolute;right:12px;top:4px;background:none;border:0;color:var(--ptext);font-size:20px;cursor:pointer}
+#side dl{margin:12px 0}#side dt{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin-top:12px}#side dd{margin:3px 0 0;color:var(--ink);word-break:break-all}
+#side ul{margin:4px 0 0;padding-left:18px}#help{position:fixed;left:16px;bottom:12px;z-index:3;color:var(--soft);font-size:12px;max-width:60em;background:rgba(255,255,255,.95);padding:4px 8px;border-radius:6px}
 #tools{position:fixed;left:16px;bottom:52px;z-index:3;display:flex;gap:6px}#tools .tb{background:var(--panel)}
 </style></head><body>
 <div id="top"><h1>Proxy field lineage</h1><span id="msgs"></span><input id="q" placeholder="Find a field in this message"></div>
