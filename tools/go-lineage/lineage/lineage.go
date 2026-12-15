@@ -30,8 +30,11 @@ type Field struct {
 	Type  string
 	SetIn []string
 	From  []Source
-	// Example is one value the field can hold: a constant the code sets
-	// it to, or one from the examples file (AddExamples).
+	// Values are every value the field can hold, when the code only ever
+	// sets it to constants: the field is then a list of choices.
+	Values []string
+	// Example is one value a field with other sources can hold, from the
+	// examples file (AddExamples).
 	Example string
 }
 
@@ -337,11 +340,14 @@ func (t *tracer) sink(c *ssa.Call) (kv, bool) {
 // sources walks a value back to its sources and puts each in its group.
 // A constant counts only when it is the value itself, not a piece used to
 // work it out, such as the ":" of a join (Peter, 2026-12-15). It also
-// gives those constants, which can serve as examples.
+// gives those constants, the values the field can take, unless some of
+// it is worked out, as a count is: then its values are not a list.
 func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
 	var names, consts []string
+	workedOut := false
 	w := newWalk(t.p, t.rules)
 	w.reach = func(v ssa.Value, derived bool) {
+		workedOut = workedOut || derived
 		switch v := v.(type) {
 		case *ssa.MakeSlice, *ssa.MakeChan, *ssa.MakeClosure, *ssa.Function:
 			return // an empty container or a function carries no data
@@ -374,6 +380,9 @@ func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
 			continue
 		}
 		out = append(out, Source{Group: g, Name: n})
+	}
+	if workedOut {
+		consts = nil
 	}
 	return out, consts
 }
@@ -417,7 +426,7 @@ func (t *tracer) messages() []Message {
 			})
 			m.Fields = append(m.Fields, Field{
 				Name: field, Type: strings.Join(sorted(facts.types), " or "),
-				SetIn: sorted(facts.setIn), From: from, Example: constExample(from, facts.consts),
+				SetIn: sorted(facts.setIn), From: from, Values: constValues(from, facts.consts),
 			})
 		}
 		out = append(out, m)
@@ -446,16 +455,13 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// constExample is a field's example when the code only ever sets it to
-// constants. A field with other sources gives none.
-func constExample(from []Source, consts map[string]bool) string {
+// constValues are a field's values when the code only ever sets it to
+// constants (Peter, 2026-12-15). A field with other sources has none.
+func constValues(from []Source, consts map[string]bool) []string {
 	for _, s := range from {
 		if !strings.HasPrefix(s.Name, constantPrefix) {
-			return ""
+			return nil
 		}
 	}
-	if list := sorted(consts); len(list) > 0 {
-		return list[0]
-	}
-	return ""
+	return sorted(consts)
 }

@@ -52,7 +52,7 @@ OL.outputs.forEach((o,mi)=>{const cols=o.facets.columnLineage.fields;
     const ins=(cols[sf.name]||{inputFields:[]}).inputFields;
     const part=ins.length?ins[0].transformations[0].description.replace(/^set in /,''):'';
     if(!partIds.has(part)){partIds.set(part,'p'+partIds.size);D.parts.push({id:partIds.get(part),label:part})}
-    return{id:'f:'+mi+':'+fi,name:sf.name,type:sf.type||'',ex:(sf.description||'').replace(/^for example /,''),part:partIds.get(part),from:ins.map(x=>x.name+'|'+x.field)}})})});
+    return{id:'f:'+mi+':'+fi,name:sf.name,type:sf.type||'',desc:sf.description||'',part:partIds.get(part),from:ins.map(x=>x.name+'|'+x.field)}})})});
 const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!==undefined)e.innerHTML=h;return e};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cls={'Request from your app':'g-app','Response from the vendor':'g-vendor','Connections':'g-conn','Request or response body':'g-body','Proxy itself':'g-proxy','Schema check':'g-schema','Not followed to the end':'g-lost'};
@@ -100,7 +100,7 @@ function show(m){msg=m;pick=null;q.value='';fields=m.fields;rows={};edges=[];box
   for(const p of D.parts.filter(p=>usedP.has(p.id))){const b=addBox(1,'p:'+p.label,'<span class="mono">'+esc(p.label||'(nowhere)')+'</span>','package','part');
     addRow(b,'p:'+p.id,'<span class="nm">sets '+fields.filter(f=>f.part===p.id).length+' fields</span>')}
   const b=addBox(2,'m','<span class="mono">'+esc(m.label)+'</span>','message','rec');
-  for(const f of fields)addRow(b,f.id,'<span class="nm mono">'+esc(f.name)+'</span><span class="ty mono">'+esc(f.type)+'</span>',f.ex?'for example '+f.ex:'');
+  for(const f of fields)addRow(b,f.id,'<span class="nm mono">'+esc(f.name)+'</span><span class="ty mono">'+esc(f.type)+'</span>',f.desc);
   const seen=new Set();for(const f of fields){for(const s of f.from){const k=s+'>'+f.part;if(!seen.has(k)){seen.add(k);edges.push({a:'s:'+s,b:'p:'+f.part})}}edges.push({a:'p:'+f.part,b:f.id,f:f.id})}
   layout(saved[m.label]);fit();draw()}
 
@@ -137,7 +137,7 @@ const list=a=>'<ul>'+a.map(x=>'<li class="mono">'+esc(x)+'</li>').join('')+'</ul
 function details(k){let h;side.style.top=document.getElementById('top').offsetHeight+'px';
   if(k.startsWith('f:')){const f=fields.find(f=>f.id===k);
     h='<h2 class="mono">'+esc(f.name)+'</h2><div>field of <span class="mono">'+esc(msg.label)+'</span></div><dl>'+
-      '<dt>Type</dt><dd class="mono">'+esc(f.type||'unknown')+'</dd><dt>For example</dt><dd class="mono">'+esc(f.ex||'no example yet')+'</dd>'+
+      '<dt>Type</dt><dd class="mono">'+esc(f.type||'unknown')+'</dd>'+(f.desc.startsWith('one of ')?'<dt>Values</dt><dd>'+list(f.desc.slice(7).split(', '))+'</dd>':'<dt>For example</dt><dd class="mono">'+esc(f.desc.replace(/^for example /,'')||'no example yet')+'</dd>')+
       '<dt>Set in</dt><dd class="mono">'+esc(D.parts.find(p=>p.id===f.part).label)+'</dd><dt>Comes from</dt><dd>'+list(f.from.map(sourceLabel))+'</dd></dl>'}
   else if(k.startsWith('p:')){const fs=fields.filter(f=>'p:'+f.part===k);
     h='<h2 class="mono">'+esc(D.parts.find(p=>'p:'+p.id===k).label)+'</h2><div>package of the proxy</div><dl><dt>Sets</dt><dd>'+list(fs.map(f=>f.name))+'</dd></dl>'}

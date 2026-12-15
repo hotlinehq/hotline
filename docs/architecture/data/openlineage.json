@@ -242,9 +242,6 @@
        "name": "constant \"connect\""
       },
       {
-       "name": "constant \"connected\""
-      },
-      {
        "name": "constant \"connection_refused\""
       },
       {
@@ -419,9 +416,6 @@
        "name": "constant \"not_in_spec\""
       },
       {
-       "name": "constant \"not_sent\""
-      },
-      {
        "name": "constant \"not_socks5\""
       },
       {
@@ -447,9 +441,6 @@
       },
       {
        "name": "constant \"path_stops_on_our_side\""
-      },
-      {
-       "name": "constant \"ping\""
       },
       {
        "name": "constant \"plain_http\""
@@ -527,9 +518,6 @@
        "name": "constant \"send_failed\""
       },
       {
-       "name": "constant \"silence\""
-      },
-      {
        "name": "constant \"silent_drop\""
       },
       {
@@ -602,9 +590,6 @@
        "name": "constant \"transparent\""
       },
       {
-       "name": "constant \"udp\""
-      },
-      {
        "name": "constant \"unknown\""
       },
       {
@@ -668,19 +653,10 @@
        "name": "constant 1"
       },
       {
-       "name": "constant 13"
-      },
-      {
-       "name": "constant 17"
-      },
-      {
        "name": "constant 2"
       },
       {
        "name": "constant 3"
-      },
-      {
-       "name": "constant 4"
       },
       {
        "name": "constant 400"
@@ -704,19 +680,73 @@
        "name": "constant 504"
       },
       {
-       "name": "constant 511"
-      },
-      {
-       "name": "constant 60000000000"
-      },
-      {
        "name": "constant 64"
       },
       {
        "name": "constant 9"
       },
       {
+       "name": "constant config.AllParts"
+      },
+      {
+       "name": "constant evidence.StatusError"
+      },
+      {
+       "name": "constant evidence.StatusOK"
+      },
+      {
+       "name": "constant evidence.StatusUnset"
+      },
+      {
        "name": "constant false"
+      },
+      {
+       "name": "constant log.SeverityError"
+      },
+      {
+       "name": "constant log.SeverityInfo"
+      },
+      {
+       "name": "constant log.SeverityWarn"
+      },
+      {
+       "name": "constant probe.Connected"
+      },
+      {
+       "name": "constant probe.NotSent"
+      },
+      {
+       "name": "constant probe.Ping"
+      },
+      {
+       "name": "constant probe.Silence"
+      },
+      {
+       "name": "constant probe.TCP"
+      },
+      {
+       "name": "constant probe.UDP"
+      },
+      {
+       "name": "constant splitter.ReadsForm"
+      },
+      {
+       "name": "constant splitter.ReadsJSON"
+      },
+      {
+       "name": "constant splitter.ReadsText"
+      },
+      {
+       "name": "constant time.Minute"
+      },
+      {
+       "name": "constant trace.SpanKindClient"
+      },
+      {
+       "name": "constant trace.SpanKindInternal"
+      },
+      {
+       "name": "constant trace.SpanKindServer"
       },
       {
        "name": "constant true"
@@ -1459,29 +1489,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 4",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 511",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 60000000000",
+         "field": "constant config.AllParts",
          "transformations": [
           {
            "type": "DIRECT",
@@ -1493,6 +1501,50 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant splitter.ReadsForm",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant splitter.ReadsJSON",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant splitter.ReadsText",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant time.Minute",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2110,7 +2162,7 @@
       {
        "name": "hotline.batch.format",
        "type": "string",
-       "description": "for example \"hotline.batch.v1\""
+       "description": "one of \"hotline.batch.v1\""
       },
       {
        "name": "hotline.batch.id",
@@ -2129,7 +2181,7 @@
       {
        "name": "hotline.batch.last",
        "type": "bool",
-       "description": "for example true (clean stop only)"
+       "description": "one of true"
       },
       {
        "name": "hotline.batch.previous",
@@ -2789,7 +2841,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2800,7 +2852,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2811,7 +2863,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2889,7 +2941,7 @@
       {
        "name": "hotline.probe.*.answer",
        "type": "string",
-       "description": "for example \"no\""
+       "description": "one of \"no\", \"not_checked\", \"yes\""
       },
       {
        "name": "hotline.probe.*.evidence",
@@ -2898,12 +2950,12 @@
       {
        "name": "hotline.probe.side",
        "type": "string",
-       "description": "for example \"vendor\""
+       "description": "one of \"between\", \"none\", \"our_side\", \"vendor_side\""
       },
       {
        "name": "hotline.probe.verdict",
        "type": "string",
-       "description": "for example \"silent_drop_at_vendor\""
+       "description": "one of \"\", \"dns_failed\", \"dns_name_not_found\", \"no_answer\", \"path_stops_on_our_side\", \"reachable_now\", \"refused_by_vendor\", \"rejected_by_firewall\", \"silent_drop\", \"silent_drop_at_vendor\", \"tls_certificate_failed\", \"tls_cut_by_vendor\", \"tls_failed\", \"unreachable\""
       },
       {
        "name": "hotline.record.hash",
@@ -2937,7 +2989,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -3144,28 +3196,6 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"connected\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/probe"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not_sent\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/probe"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"port_unreachable\"",
          "transformations": [
           {
@@ -3188,17 +3218,6 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"silence\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/probe"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"time_exceeded\"",
          "transformations": [
           {
@@ -3211,6 +3230,39 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "constant \"unreachable\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/probe"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant probe.Connected",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/probe"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant probe.NotSent",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/probe"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant probe.Silence",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3609,7 +3661,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"ping\"",
+         "field": "constant probe.Ping",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3620,7 +3672,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"tcp\"",
+         "field": "constant probe.TCP",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3631,7 +3683,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"udp\"",
+         "field": "constant probe.UDP",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3735,7 +3787,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3791,7 +3843,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3802,7 +3854,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusOK",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3910,7 +3962,7 @@
       {
        "name": "hotline.probe.answer",
        "type": "string",
-       "description": "for example \"no\""
+       "description": "one of \"no\", \"not_checked\", \"yes\""
       },
       {
        "name": "hotline.probe.evidence",
@@ -3945,27 +3997,27 @@
       {
        "name": "hotline.probe.points_to",
        "type": "string",
-       "description": "for example \"vendor\""
+       "description": "one of \"between\", \"none\", \"our_side\", \"vendor_side\""
       },
       {
        "name": "hotline.probe.question",
        "type": "string",
-       "description": "for example \"Does the encryption (TLS) work?\""
+       "description": "one of \"Does the encryption (TLS) work?\", \"Does the network path reach the vendor?\", \"Does the vendor's port accept us?\", \"Is the vendor's machine up?\", \"Is the vendor's name right?\""
       },
       {
        "name": "hotline.probe.side",
        "type": "string",
-       "description": "for example \"between\""
+       "description": "one of \"between\", \"none\", \"our_side\", \"vendor_side\""
       },
       {
        "name": "hotline.probe.verdict",
        "type": "string",
-       "description": "for example \"\""
+       "description": "one of \"\", \"dns_failed\", \"dns_name_not_found\", \"no_answer\", \"path_stops_on_our_side\", \"reachable_now\", \"refused_by_vendor\", \"rejected_by_firewall\", \"silent_drop\", \"silent_drop_at_vendor\", \"tls_certificate_failed\", \"tls_cut_by_vendor\", \"tls_failed\", \"unreachable\""
       },
       {
        "name": "network.transport",
        "type": "string",
-       "description": "for example \"udp\""
+       "description": "one of probe.Ping, probe.TCP, probe.UDP"
       },
       {
        "name": "server.address",
@@ -3982,7 +4034,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindInternal"
       },
       {
        "name": "span.links",
@@ -3995,22 +4047,22 @@
       {
        "name": "span.status",
        "type": "evidence.Status",
-       "description": "for example 1"
+       "description": "one of evidence.StatusError, evidence.StatusOK"
       },
       {
        "name": "span: *",
        "type": "string",
-       "description": "for example \"host_up\""
+       "description": "one of \"host_up\", \"name_resolves\", \"path_reaches_vendor\", \"port_accepts_us\", \"tls_works\""
       },
       {
        "name": "span: hop",
        "type": "string",
-       "description": "for example \"hop\""
+       "description": "one of \"hop\""
       },
       {
        "name": "span: probe",
        "type": "string",
-       "description": "for example linked to the failed call span"
+       "description": "one of \"probe\""
       }
      ]
     }
@@ -6001,7 +6053,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6012,7 +6064,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6023,7 +6075,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6244,7 +6296,7 @@
       {
        "name": "error.type",
        "type": "string",
-       "description": "for example \"connection_timeout\" (only when it failed)"
+       "description": "one of \"\", \"connection_refused\", \"connection_timeout\", \"destination_ip_prohibited\", \"destination_unavailable\", \"dns_error\", \"dns_timeout\", \"ech_rejected\", \"http_request_error\", \"http_response_incomplete\", \"http_response_timeout\", \"no_sni\", \"not_http\", \"not_socks5\", \"not_tls\", \"socks5_command_unsupported\", \"socks5_method_unsupported\", \"tls_certificate_error\", \"tls_handshake_failed\", \"tls_protocol_error\", \"tls_untrusted_by_app\""
       },
       {
        "name": "hotline.batch.id",
@@ -6283,12 +6335,12 @@
       {
        "name": "hotline.intercept.mode",
        "type": "string",
-       "description": "for example \"passthrough\""
+       "description": "one of \"passthrough\""
       },
       {
        "name": "hotline.intercept.reason",
        "type": "string",
-       "description": "for example \"ech\""
+       "description": "one of \"ech\", \"passthrough\", \"tcp\""
       },
       {
        "name": "hotline.probe.record_hash",
@@ -6298,7 +6350,7 @@
       {
        "name": "hotline.probe.side",
        "type": "string",
-       "description": "for example \"vendor\" (failed calls only)"
+       "description": "one of \"between\", \"none\", \"our_side\", \"vendor_side\""
       },
       {
        "name": "hotline.probe.time",
@@ -6313,7 +6365,7 @@
       {
        "name": "hotline.probe.verdict",
        "type": "string",
-       "description": "for example \"silent_drop_at_vendor\" (failed calls only)"
+       "description": "one of \"\", \"dns_failed\", \"dns_name_not_found\", \"no_answer\", \"path_stops_on_our_side\", \"reachable_now\", \"refused_by_vendor\", \"rejected_by_firewall\", \"silent_drop\", \"silent_drop_at_vendor\", \"tls_certificate_failed\", \"tls_cut_by_vendor\", \"tls_failed\", \"unreachable\""
       },
       {
        "name": "hotline.record.hash",
@@ -6347,7 +6399,7 @@
       {
        "name": "hotline.schema.*.errors_cut",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.schema.*.errors_total",
@@ -6361,7 +6413,7 @@
       {
        "name": "hotline.schema.status",
        "type": "string",
-       "description": "for example \"valid\", \"invalid\" or \"skipped\""
+       "description": "one of \"invalid\", \"skipped\", \"valid\""
       },
       {
        "name": "hotline.timing.total_us",
@@ -6446,7 +6498,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -6775,12 +6827,12 @@
       {
        "name": "hotline.content.request.body.redacted",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.content.request.body.truncated",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.content.request.header.*",
@@ -6795,7 +6847,7 @@
       {
        "name": "hotline.content.response.body.truncated",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.content.response.header.*",
@@ -6869,7 +6921,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindClient",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6880,7 +6932,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6891,7 +6943,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 3",
+         "field": "constant trace.SpanKindServer",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6932,7 +6984,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 0",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6943,7 +6995,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant evidence.StatusOK",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6954,7 +7006,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusUnset",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7081,7 +7133,7 @@
       {
        "name": "error.type",
        "type": "string",
-       "description": "for example \"overloaded\""
+       "description": "one of \"overloaded\""
       },
       {
        "name": "hotline.connection.reused",
@@ -7095,7 +7147,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindClient, trace.SpanKindInternal, trace.SpanKindServer"
       },
       {
        "name": "span.start_time",
@@ -7104,32 +7156,32 @@
       {
        "name": "span.status",
        "type": "evidence.Status",
-       "description": "for example 0"
+       "description": "one of evidence.StatusError, evidence.StatusOK, evidence.StatusUnset"
       },
       {
        "name": "span: *",
        "type": "string",
-       "description": "for example \"item spec check\""
+       "description": "one of \"item spec check\", \"message spec check\", \"request spec check\", \"response spec check\""
       },
       {
        "name": "span: app tls handshake",
        "type": "string",
-       "description": "for example first call on an app TLS connection"
+       "description": "one of \"app tls handshake\""
       },
       {
        "name": "span: hotline call",
        "type": "string",
-       "description": "for example kind server, under the app span"
+       "description": "one of \"hotline call\""
       },
       {
        "name": "span: vendor call",
        "type": "string",
-       "description": "for example kind client"
+       "description": "one of \"vendor call\""
       },
       {
        "name": "span: wait for check worker",
        "type": "string",
-       "description": "for example error.type \"overloaded\" when it gave way"
+       "description": "one of \"wait for check worker\""
       }
      ]
     }
@@ -7543,7 +7595,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7554,7 +7606,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7565,7 +7617,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7667,7 +7719,7 @@
       {
        "name": "hotline.stream.end",
        "type": "string",
-       "description": "for example \"complete\" or \"cut\""
+       "description": "one of \"complete\", \"cut\""
       },
       {
        "name": "hotline.stream.hash",
@@ -7719,7 +7771,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -7791,7 +7843,7 @@
       {
        "name": "hotline.content.stream.body.truncated",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       }
      ]
     }
@@ -7825,7 +7877,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7855,7 +7907,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 0",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7866,7 +7918,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusUnset",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7904,7 +7956,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindInternal"
       },
       {
        "name": "span.start_time",
@@ -7913,12 +7965,12 @@
       {
        "name": "span.status",
        "type": "evidence.Status",
-       "description": "for example 0"
+       "description": "one of evidence.StatusError, evidence.StatusUnset"
       },
       {
        "name": "span: stream",
        "type": "string",
-       "description": "for example \"stream\""
+       "description": "one of \"stream\""
       }
      ]
     }
@@ -8749,7 +8801,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8760,7 +8812,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8771,7 +8823,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8869,7 +8921,7 @@
       {
        "name": "hotline.schema.*.errors_cut",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.schema.*.errors_total",
@@ -8877,13 +8929,12 @@
       },
       {
        "name": "hotline.schema.skipped",
-       "type": "string",
-       "description": "for example \"\""
+       "type": "string"
       },
       {
        "name": "hotline.schema.status",
        "type": "string",
-       "description": "for example \"invalid\""
+       "description": "one of \"invalid\", \"skipped\", \"valid\""
       },
       {
        "name": "hotline.stream.item.index",
@@ -8912,7 +8963,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -8976,7 +9027,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9006,7 +9057,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 0",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9017,7 +9068,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant evidence.StatusOK",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9028,7 +9079,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusUnset",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9125,7 +9176,7 @@
       {
        "name": "error.type",
        "type": "string",
-       "description": "for example \"overloaded\""
+       "description": "one of \"overloaded\""
       },
       {
        "name": "span.end_time",
@@ -9134,7 +9185,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindInternal"
       },
       {
        "name": "span.start_time",
@@ -9143,22 +9194,22 @@
       {
        "name": "span.status",
        "type": "evidence.Status",
-       "description": "for example 0"
+       "description": "one of evidence.StatusError, evidence.StatusOK, evidence.StatusUnset"
       },
       {
        "name": "span: *",
        "type": "string",
-       "description": "for example \"item spec check\""
+       "description": "one of \"item spec check\", \"message spec check\", \"request spec check\", \"response spec check\""
       },
       {
        "name": "span: stream item",
        "type": "string",
-       "description": "for example \"stream item\""
+       "description": "one of \"stream item\""
       },
       {
        "name": "span: wait for check worker",
        "type": "string",
-       "description": "for example \"wait for check worker\""
+       "description": "one of \"wait for check worker\""
       }
      ]
     }
@@ -9267,7 +9318,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9278,7 +9329,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9289,7 +9340,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9457,7 +9508,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -10517,7 +10568,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10528,7 +10579,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10539,7 +10590,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10636,7 +10687,7 @@
       {
        "name": "hotline.schema.*.errors_cut",
        "type": "bool",
-       "description": "for example true"
+       "description": "one of true"
       },
       {
        "name": "hotline.schema.*.errors_total",
@@ -10644,13 +10695,12 @@
       },
       {
        "name": "hotline.schema.skipped",
-       "type": "string",
-       "description": "for example \"\""
+       "type": "string"
       },
       {
        "name": "hotline.schema.status",
        "type": "string",
-       "description": "for example \"invalid\""
+       "description": "one of \"invalid\", \"skipped\", \"valid\""
       },
       {
        "name": "hotline.trace.hash",
@@ -10664,7 +10714,7 @@
       {
        "name": "hotline.websocket.message.direction",
        "type": "string",
-       "description": "for example \"from_vendor\""
+       "description": "one of \"from_app\", \"from_vendor\""
       },
       {
        "name": "hotline.websocket.message.index",
@@ -10679,7 +10729,7 @@
       {
        "name": "hotline.websocket.message.role",
        "type": "string",
-       "description": "for example \"push\""
+       "description": "one of \"answer\", \"push\", \"reply\", \"request\""
       },
       {
        "name": "hotline.websocket.message.size",
@@ -10709,7 +10759,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -10895,7 +10945,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10925,7 +10975,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 0",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10936,7 +10986,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant evidence.StatusOK",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10947,7 +10997,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusUnset",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11044,12 +11094,12 @@
       {
        "name": "error.type",
        "type": "string",
-       "description": "for example \"overloaded\""
+       "description": "one of \"overloaded\""
       },
       {
        "name": "hotline.websocket.message.role",
        "type": "string",
-       "description": "for example \"answer\""
+       "description": "one of \"answer\", \"push\", \"reply\", \"request\""
       },
       {
        "name": "hotline.websocket.operation",
@@ -11066,7 +11116,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindInternal"
       },
       {
        "name": "span.start_time",
@@ -11075,22 +11125,22 @@
       {
        "name": "span.status",
        "type": "evidence.Status",
-       "description": "for example 0"
+       "description": "one of evidence.StatusError, evidence.StatusOK, evidence.StatusUnset"
       },
       {
        "name": "span: *",
        "type": "string",
-       "description": "for example \"item spec check\""
+       "description": "one of \"item spec check\", \"message spec check\", \"request spec check\", \"response spec check\""
       },
       {
        "name": "span: wait for check worker",
        "type": "string",
-       "description": "for example \"wait for check worker\""
+       "description": "one of \"wait for check worker\""
       },
       {
        "name": "span: websocket message",
        "type": "string",
-       "description": "for example \"websocket message\""
+       "description": "one of \"websocket message\""
       }
      ]
     }
@@ -11631,7 +11681,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
+         "field": "constant log.SeverityError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11642,7 +11692,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 17",
+         "field": "constant log.SeverityInfo",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11653,7 +11703,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 9",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11760,7 +11810,7 @@
       {
        "name": "hotline.websocket.close.from",
        "type": "string",
-       "description": "for example \"app\", \"vendor\" or \"none\""
+       "description": "one of \"app\", \"none\", \"vendor\""
       },
       {
        "name": "hotline.websocket.close.reason",
@@ -11770,7 +11820,7 @@
       {
        "name": "hotline.websocket.closed_first",
        "type": "string",
-       "description": "for example \"app\" (when no close message came)"
+       "description": "one of \"app\", \"vendor\""
       },
       {
        "name": "hotline.websocket.duration_us",
@@ -11843,7 +11893,7 @@
       {
        "name": "severity",
        "type": "log.Severity",
-       "description": "for example \"INFO\", \"WARN\" or \"ERROR\""
+       "description": "one of log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "span_id",
@@ -12060,7 +12110,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12113,7 +12163,7 @@
       {
        "name": "hotline.websocket.close.from",
        "type": "string",
-       "description": "for example \"app\""
+       "description": "one of \"app\", \"none\", \"vendor\""
       },
       {
        "name": "hotline.websocket.close.reason",
@@ -12122,7 +12172,7 @@
       {
        "name": "hotline.websocket.closed_first",
        "type": "string",
-       "description": "for example \"app\""
+       "description": "one of \"app\", \"vendor\""
       },
       {
        "name": "hotline.websocket.from_app.pings",
@@ -12151,7 +12201,7 @@
       {
        "name": "span.kind",
        "type": "trace.SpanKind",
-       "description": "for example 1"
+       "description": "one of trace.SpanKindInternal"
       },
       {
        "name": "span.start_time",
@@ -12160,7 +12210,7 @@
       {
        "name": "span: websocket session",
        "type": "string",
-       "description": "for example \"websocket session\""
+       "description": "one of \"websocket session\""
       }
      ]
     }
@@ -13549,29 +13599,40 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 13",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/ledger"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 17",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/ledger"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant 9",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/ledger"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant log.SeverityError",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/ledger"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant log.SeverityInfo",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/ledger"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant log.SeverityWarn",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14427,7 +14488,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 1",
+         "field": "constant trace.SpanKindInternal",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14839,7 +14900,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 0",
+         "field": "constant evidence.StatusError",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14850,7 +14911,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant 2",
+         "field": "constant evidence.StatusUnset",
          "transformations": [
           {
            "type": "DIRECT",
@@ -15010,7 +15071,7 @@
       {
        "name": "error.type",
        "type": "string",
-       "description": "for example \"plain_http\""
+       "description": "one of \"plain_http\", \"tls_handshake_failed\", \"tls_untrusted_by_app\", \"tls_version\""
       },
       {
        "name": "expected",
@@ -15027,7 +15088,7 @@
       {
        "name": "hotline.drop.reason",
        "type": "string",
-       "description": "for example \"disk_unreadable\""
+       "description": "one of \"disk_unreadable\", \"queue_full\", \"send_failed\""
       },
       {
        "name": "hotline.exporter",
@@ -15036,17 +15097,17 @@
       {
        "name": "hotline.ingress",
        "type": "string",
-       "description": "for example \"\""
+       "description": "one of \"capture\", \"connect\", \"socks5\", \"transparent\""
       },
       {
        "name": "hotline.panic.place",
        "type": "string",
-       "description": "for example \"check\""
+       "description": "one of \"check\", \"probe\", \"record\", \"socks5\", \"transparent\", \"websocket\""
       },
       {
        "name": "hotline.signal",
        "type": "string",
-       "description": "for example \"batch\""
+       "description": "one of \"batch\", \"record\", \"span\""
       },
       {
        "name": "link.flags",
@@ -15066,8 +15127,7 @@
       },
       {
        "name": "log.record.event_name",
-       "type": "string",
-       "description": "for example \"hotline.ledger.batch\""
+       "type": "string"
       },
       {
        "name": "log.record.observed_time",
@@ -15076,7 +15136,7 @@
       {
        "name": "log.record.severity_number",
        "type": "int",
-       "description": "for example 13"
+       "description": "one of 9, log.SeverityError, log.SeverityInfo, log.SeverityWarn"
       },
       {
        "name": "log.record.severity_text",
@@ -15101,7 +15161,7 @@
       {
        "name": "part",
        "type": "string",
-       "description": "for example \"body\""
+       "description": "one of \"body\", \"cookie\", \"header\", \"query\", \"status\""
       },
       {
        "name": "place",
@@ -15118,7 +15178,7 @@
       {
        "name": "service.name",
        "type": "string",
-       "description": "for example \"hotline-proxy\""
+       "description": "one of \"hotline-proxy\""
       },
       {
        "name": "service.version",
@@ -15150,8 +15210,7 @@
       },
       {
        "name": "span.name",
-       "type": "string",
-       "description": "for example \"app tls handshake\""
+       "type": "string"
       },
       {
        "name": "span.start_time",
@@ -15160,7 +15219,7 @@
       {
        "name": "span.status",
        "type": "evidence.Status or string",
-       "description": "for example \"error\""
+       "description": "one of \"error\", \"ok\", \"unset\", evidence.StatusError, evidence.StatusUnset"
       },
       {
        "name": "span: *",
@@ -15177,7 +15236,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "80649fcb-6cce-53a4-98ca-77af925fa722"
+  "runId": "4ef2c225-f4eb-5d70-b6a4-4b75190d7949"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

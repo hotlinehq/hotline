@@ -2,6 +2,7 @@ package lineage
 
 import (
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strconv"
 	"strings"
@@ -134,10 +135,31 @@ func constText(c *ssa.Const) string {
 	if c.Value == nil {
 		return ""
 	}
+	if name := namedConst(c); name != "" {
+		return name
+	}
 	if c.Value.Kind() == constant.String {
 		return strconv.Quote(constant.StringVal(c.Value))
 	}
 	return c.Value.ExactString()
+}
+
+// namedConst is the name its package gives a constant of a named type,
+// such as log.SeverityInfo for the 9 of a log.Severity, or "" when the
+// package names none. The first name in the package's order wins.
+func namedConst(c *ssa.Const) string {
+	named, ok := c.Type().(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return ""
+	}
+	pkg := named.Obj().Pkg()
+	for _, name := range pkg.Scope().Names() {
+		k, ok := pkg.Scope().Lookup(name).(*types.Const)
+		if ok && types.Identical(k.Type(), named) && constant.Compare(k.Val(), token.EQL, c.Value) {
+			return pkg.Name() + "." + name
+		}
+	}
+	return ""
 }
 
 // constantName names a constant by its value. A zero value with no text of

@@ -128,7 +128,10 @@ func output(namespace string, m Message) dataset {
 	columns := map[string]columnField{}
 	for _, f := range m.Fields {
 		field := schemaField{Name: f.Name, Type: f.Type}
-		if f.Example != "" {
+		switch {
+		case len(f.Values) > 0:
+			field.Description = "one of " + strings.Join(f.Values, ", ")
+		case f.Example != "":
 			field.Description = "for example " + f.Example
 		}
 		fields = append(fields, field)

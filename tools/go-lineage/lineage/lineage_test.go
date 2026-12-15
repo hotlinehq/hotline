@@ -176,13 +176,42 @@ var _ = Describe("Working out where each field comes from", func() {
 		Expect(sut.Type("app.call", "retries")).To(Equal("int"))
 	})
 
-	It("takes a field's example from the constant the code always sets it to", func() {
+	It("lists every value of a field the code only sets to constants", func() {
 		sut := forProgram().
-			Code(`func Handle() rec.Call {
-				return rec.Call{Attrs: []attr.KeyValue{attr.String("mode", "passthrough")}}
+			Code(`func Handle(r *http.Request) rec.Call {
+				mode := "passthrough"
+				if r.ContentLength > 9 {
+					mode = "intercept"
+				}
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("mode", mode)}}
 			}`)
 
-		Expect(sut.Example("app.call", "mode")).To(Equal(`"passthrough"`))
+		Expect(sut.Values("app.call", "mode")).To(Equal([]string{`"intercept"`, `"passthrough"`}))
+	})
+
+	It("names a value by the constant its package gives it", func() {
+		sut := forProgram().
+			Code(`type Level int
+			const LevelInfo Level = 9
+			func level(l Level) attr.KeyValue { return attr.Int("level", int(l)) }
+			func Handle() rec.Call {
+				return rec.Call{Attrs: []attr.KeyValue{level(LevelInfo)}}
+			}`)
+
+		Expect(sut.Values("app.call", "level")).To(Equal([]string{"app.LevelInfo"}))
+	})
+
+	It("gives no values to a field the code works out, such as a count", func() {
+		sut := forProgram().
+			Code(`func Handle(r *http.Request) rec.Call {
+				n := 0
+				for range r.Header {
+					n++
+				}
+				return rec.Call{Attrs: []attr.KeyValue{attr.Int("count", n)}}
+			}`)
+
+		Expect(sut.Values("app.call", "count")).To(BeEmpty())
 	})
 
 	It("leaves out a constant that is only a piece used to work the value out", func() {
@@ -192,7 +221,7 @@ var _ = Describe("Working out where each field comes from", func() {
 			}`)
 
 		Expect(sut.Sources("app.call", "hash")).To(ConsistOf("Request from your app: net/http.Request.Host"))
-		Expect(sut.Example("app.call", "hash")).To(BeEmpty())
+		Expect(sut.Values("app.call", "hash")).To(BeEmpty())
 	})
 
 	It("fails, naming every source no group rule fits", func() {
@@ -250,6 +279,12 @@ var _ = Describe("Adding examples from the examples file", func() {
 		Expect(sut.Error()).To(MatchError(ContainSubstring("no such field: app.call gone.field")))
 	})
 
+	It("fails on an example for a field whose values the code gives", func() {
+		sut := forExamples("app.call\tmode\t\"intercept\"")
+
+		Expect(sut.Error()).To(MatchError(ContainSubstring("remove their examples: app.call mode")))
+	})
+
 	It("fails on a second example for the same field", func() {
 		sut := forExamples("app.call\tserver.address\t1", "app.call\tserver.address\t2")
 
@@ -264,6 +299,13 @@ var _ = Describe("Adding examples from the examples file", func() {
 })
 
 var _ = Describe("Writing OpenLineage", func() {
+	It("writes the values of a field the code gives them all as its description", func() {
+		sut := forOpenLineage().
+			Message("hotline.request", lineage.Field{Name: "mode", Type: "string", Values: []string{`"a"`, `"b"`}})
+
+		Expect(sut.Event().Schema("hotline.request", "mode")).To(Equal(`string, one of "a", "b"`))
+	})
+
 	It("writes each field's type, and its example as the description", func() {
 		sut := forOpenLineage().
 			Message("hotline.request", lineage.Field{Name: "retries", Type: "int", Example: "3"})
@@ -455,7 +497,7 @@ func (s *programSUT) SetIn(message, field string) []string {
 // Error is the error the trace ends with.
 func (s *programSUT) Type(message, field string) string { return s.field(message, field).Type }
 
-func (s *programSUT) Example(message, field string) string { return s.field(message, field).Example }
+func (s *programSUT) Values(message, field string) []string { return s.field(message, field).Values }
 
 func (s *programSUT) Error() error {
 	s.trace()
@@ -505,7 +547,8 @@ func (s *rulesSUT) Groups() []string {
 }
 
 // examplesSUT adds an examples file made of the given lines to one
-// message, app.call, with one field, server.address.
+// message, app.call, with two fields: server.address, and mode, whose
+// values the code gives.
 type examplesSUT struct {
 	text string
 }
@@ -516,7 +559,7 @@ func forExamples(lines ...string) *examplesSUT {
 
 func (s *examplesSUT) add() ([]lineage.Message, error) {
 	return lineage.AddExamples([]lineage.Message{
-		{Name: "app.call", Fields: []lineage.Field{{Name: "server.address"}}},
+		{Name: "app.call", Fields: []lineage.Field{{Name: "server.address"}, {Name: "mode", Values: []string{`"intercept"`}}}},
 	}, []byte(s.text))
 }
 

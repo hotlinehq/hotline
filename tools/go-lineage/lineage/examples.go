@@ -11,7 +11,8 @@ var errExamples = errors.New("bad examples")
 // AddExamples sets the examples of the examples file on the fields they
 // name (Peter, 2026-12-15): one example a line, the message, the field
 // and the example, cut by tabs; # starts a comment line. An example for a
-// field the code no longer sets fails, so stale ones cannot pile up.
+// field the code no longer sets fails, so stale ones cannot pile up, and
+// so does one for a field whose values the code gives.
 func AddExamples(messages []Message, text []byte) ([]Message, error) {
 	type key struct{ message, field string }
 	examples := map[key]string{}
@@ -29,16 +30,24 @@ func AddExamples(messages []Message, text []byte) ([]Message, error) {
 		}
 		examples[k] = parts[2]
 	}
+	var fixed []string
 	out := make([]Message, len(messages))
 	for i, m := range messages {
 		out[i] = Message{Name: m.Name, Fields: append([]Field(nil), m.Fields...)}
 		for j, f := range out[i].Fields {
 			k := key{m.Name, f.Name}
 			if ex, ok := examples[k]; ok {
-				out[i].Fields[j].Example = ex
+				if len(f.Values) > 0 {
+					fixed = append(fixed, m.Name+" "+f.Name)
+				} else {
+					out[i].Fields[j].Example = ex
+				}
 				delete(examples, k)
 			}
 		}
+	}
+	if len(fixed) > 0 {
+		return nil, fmt.Errorf("%w: the code gives every value of these fields; remove their examples: %s", errExamples, strings.Join(fixed, ", "))
 	}
 	if len(examples) > 0 {
 		var stale []string
