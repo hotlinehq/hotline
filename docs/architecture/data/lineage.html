@@ -143,7 +143,7 @@ function closeSide(){side.classList.remove('open')}
 sideClose.onclick=()=>{pick=null;closeSide();paint()};
 
 // Pan by dragging the background, zoom with the wheel around the pointer.
-const apply=()=>{stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;canvas.style.backgroundPosition=`${view.x}px ${view.y}px`;canvas.style.backgroundSize=`${24*view.k}px ${24*view.k}px`};
+const apply=()=>{stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;canvas.style.backgroundPosition=`${view.x}px ${view.y}px`};
 function fit(){const top=document.getElementById('top').offsetHeight+16,W=innerWidth,H=innerHeight-top-70;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const b of boxes){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.el.offsetWidth);y1=Math.max(y1,b.y+b.el.offsetHeight)}
   view.k=Math.min(1,W/(x1-x0+80),H/(y1-y0+40));if(view.k<.35)view.k=Math.min(1,W/(x1-x0+80));
