@@ -335,12 +335,13 @@ func (t *tracer) sink(c *ssa.Call) (kv, bool) {
 }
 
 // sources walks a value back to its sources and puts each in its group.
-// It also gives the constants found on the way, which can serve as
-// examples.
+// A constant counts only when it is the value itself, not a piece used to
+// work it out, such as the ":" of a join (Peter, 2026-12-15). It also
+// gives those constants, which can serve as examples.
 func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
 	var names, consts []string
 	w := newWalk(t.p, t.rules)
-	w.reach = func(v ssa.Value) {
+	w.reach = func(v ssa.Value, derived bool) {
 		switch v := v.(type) {
 		case *ssa.MakeSlice, *ssa.MakeChan, *ssa.MakeClosure, *ssa.Function:
 			return // an empty container or a function carries no data
@@ -349,6 +350,9 @@ func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
 				return // another module's variable, such as an encoding
 			}
 		case *ssa.Const:
+			if derived {
+				return
+			}
 			if c := constText(v); c != "" {
 				consts = append(consts, c)
 			}
@@ -370,9 +374,6 @@ func (t *tracer) sources(v ssa.Value) ([]Source, []string) {
 			continue
 		}
 		out = append(out, Source{Group: g, Name: n})
-	}
-	if w.joined {
-		consts = nil // a part such as "sha256:" is no example of the whole
 	}
 	return out, consts
 }

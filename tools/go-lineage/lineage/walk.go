@@ -24,23 +24,52 @@ type walk struct {
 	// seen holds the smallest depth each step was reached at: a step
 	// reached again closer to the start is walked again, so what a walk
 	// finds does not depend on the order it goes in.
-	seen  map[step]int
-	stop  func(v ssa.Value) bool
-	reach func(v ssa.Value)
+	seen map[step]int
+	stop func(v ssa.Value) bool
+	// reach also says whether the value is only used to work out the
+	// one the walk started from, such as the "a" of "a" + b.
+	reach func(v ssa.Value, derived bool)
 	// cut holds the steps beyond maxDepth.
 	cut map[step]bool
-	// joined says the walk went through an operation such as "a" + b, so
-	// a constant it found is only part of the value.
-	joined bool
 }
 
-// step is one value on a walk, with the calls the walk went into to
-// reach it: when the walk goes into a function's returns from a call, it
-// comes back out of that function's parameters through the same call
-// only, not through every caller.
+// step is one value on a walk, with the way the walk reached it.
 type step struct {
-	v     ssa.Value
-	calls calls
+	v   ssa.Value
+	way way
+}
+
+// way is how a walk reached a value: the calls it went into, so that when
+// it goes into a function's returns from a call, it comes back out of
+// that function's parameters through the same call only, not through
+// every caller; and whether it passed an operation that works a new
+// value out of this one, such as a join of texts or a library call.
+type way struct {
+	calls   calls
+	derived bool
+}
+
+// enter goes into a call.
+func (w way) enter(call ssa.CallInstruction) way {
+	w.calls = w.calls.push(call)
+	return w
+}
+
+// leave comes out of the latest call, and gives it.
+func (w way) leave() (ssa.CallInstruction, way) {
+	last, before := w.calls.pop()
+	w.calls = before
+	return last, w
+}
+
+// elsewhere drops the calls, for a value written in another place, such
+// as a struct field's stores.
+func (w way) elsewhere() way { return way{derived: w.derived} }
+
+// derive marks that the value is only used to work out the next one.
+func (w way) derive() way {
+	w.derived = true
+	return w
 }
 
 // maxCalls is how many calls a walk keeps track of. Keeping a few lets a
@@ -81,7 +110,7 @@ func (c calls) pop() (ssa.CallInstruction, calls) {
 func newWalk(p *program, rules Rules) *walk {
 	return &walk{
 		p: p, rules: rules, seen: map[step]int{}, cut: map[step]bool{},
-		stop: func(ssa.Value) bool { return false }, reach: func(ssa.Value) {},
+		stop: func(ssa.Value) bool { return false }, reach: func(ssa.Value, bool) {},
 	}
 }
 
@@ -97,10 +126,10 @@ func (w *walk) cutOff() bool {
 }
 
 func (w *walk) back(v ssa.Value, depth int) {
-	w.backIn(v, depth, calls{})
+	w.backIn(v, depth, way{})
 }
 
-func (w *walk) backIn(v ssa.Value, depth int, ctx calls) {
+func (w *walk) backIn(v ssa.Value, depth int, ctx way) {
 	if v == nil {
 		return
 	}
@@ -137,12 +166,11 @@ func (w *walk) backIn(v ssa.Value, depth int, ctx calls) {
 	case *ssa.Alloc:
 		w.all(stored(v), next, ctx)
 	case *ssa.MakeMap:
-		w.all(w.p.mapUpdates[v], next, calls{})
+		w.all(w.p.mapUpdates[v], next, ctx.elsewhere())
 	case *ssa.Lookup:
 		w.lookup(v, next, ctx)
 	case *ssa.BinOp:
-		w.joined = true
-		w.all([]ssa.Value{v.X, v.Y}, next, ctx)
+		w.all([]ssa.Value{v.X, v.Y}, next, ctx.derive())
 	case *ssa.Global:
 		w.global(v, next, ctx)
 	case *ssa.Range:
@@ -150,7 +178,7 @@ func (w *walk) backIn(v ssa.Value, depth int, ctx calls) {
 	case *ssa.Next:
 		w.backIn(v.Iter, next, ctx)
 	case *ssa.Const, *ssa.Function, *ssa.MakeClosure, *ssa.MakeSlice, *ssa.MakeChan:
-		w.reach(v)
+		w.reach(v, ctx.derived)
 	default:
 		// Conversions, slicing, indexing and interface changes keep the
 		// value: follow their operand.
@@ -158,11 +186,11 @@ func (w *walk) backIn(v ssa.Value, depth int, ctx calls) {
 			w.backIn(x, next, ctx)
 			return
 		}
-		w.reach(v)
+		w.reach(v, ctx.derived)
 	}
 }
 
-func (w *walk) all(vs []ssa.Value, depth int, ctx calls) {
+func (w *walk) all(vs []ssa.Value, depth int, ctx way) {
 	for _, v := range vs {
 		w.backIn(v, depth, ctx)
 	}
@@ -171,27 +199,27 @@ func (w *walk) all(vs []ssa.Value, depth int, ctx calls) {
 // parameter goes on into the argument every caller passes. A function
 // no code of the module calls, such as a handler the standard library
 // calls, is where the value comes in.
-func (w *walk) parameter(v *ssa.Parameter, depth int, ctx calls) {
+func (w *walk) parameter(v *ssa.Parameter, depth int, ctx way) {
 	fn := v.Parent()
 	i := paramIndex(fn, v)
-	if last, before := ctx.pop(); last != nil && slices.Contains(w.p.callees(last), fn) {
+	if last, before := ctx.leave(); last != nil && slices.Contains(w.p.callees(last), fn) {
 		w.backIn(argument(last.Common(), i), depth, before)
 		return
 	}
 	sites := w.p.callers(fn)
 	if len(sites) == 0 {
-		w.reach(v)
+		w.reach(v, ctx.derived)
 		return
 	}
 	for _, site := range sites {
 		if arg := argument(site.Common(), i); arg != nil {
-			w.backIn(arg, depth, calls{})
+			w.backIn(arg, depth, ctx.elsewhere())
 		}
 	}
 }
 
 // freeVar goes on into the value each closure of the function captured.
-func (w *walk) freeVar(v *ssa.FreeVar, depth int, ctx calls) {
+func (w *walk) freeVar(v *ssa.FreeVar, depth int, ctx way) {
 	fn := v.Parent()
 	i := 0
 	for i < len(fn.FreeVars) && fn.FreeVars[i] != v {
@@ -199,19 +227,23 @@ func (w *walk) freeVar(v *ssa.FreeVar, depth int, ctx calls) {
 	}
 	made := w.p.closures[fn]
 	if len(made) == 0 {
-		w.reach(v)
+		w.reach(v, ctx.derived)
 	}
 	for _, c := range made {
 		if i < len(c.Bindings) {
-			w.backIn(c.Bindings[i], depth, calls{})
+			w.backIn(c.Bindings[i], depth, ctx.elsewhere())
 		}
 	}
 }
 
-func (w *walk) unOp(v *ssa.UnOp, depth int, ctx calls) {
-	if v.Op != token.MUL {
-		// A channel receive or arithmetic: the operand is the source.
-		w.backIn(v.X, depth, ctx)
+func (w *walk) unOp(v *ssa.UnOp, depth int, ctx way) {
+	switch v.Op {
+	case token.ARROW:
+		w.backIn(v.X, depth, ctx) // a channel receive passes the value on
+		return
+	case token.MUL:
+	default:
+		w.backIn(v.X, depth, ctx.derive()) // arithmetic works out a new value
 		return
 	}
 	switch addr := v.X.(type) {
@@ -229,31 +261,31 @@ func (w *walk) unOp(v *ssa.UnOp, depth int, ctx calls) {
 // (such as one filled by a decoder), is where the value comes from,
 // unless the rules say values pass through it, as through a URL's parts:
 // then the walk goes on into the struct.
-func (w *walk) field(v, x ssa.Value, i, depth int, ctx calls) {
+func (w *walk) field(v, x ssa.Value, i, depth int, ctx way) {
 	f := fieldOf(x.Type(), i)
 	stores := w.p.fieldStores[f]
 	switch {
 	case f.Pkg() != nil && w.p.ownPath(f.Pkg().Path()) && len(stores) > 0:
-		w.all(stores, depth, calls{}) // the stores sit elsewhere, outside this call
+		w.all(stores, depth, ctx.elsewhere()) // the stores sit outside this call
 	case w.rules.follows(fieldName(x.Type(), i)):
-		w.backIn(x, depth, ctx)
+		w.backIn(x, depth, ctx.derive())
 	default:
-		w.reach(v)
+		w.reach(v, ctx.derived)
 	}
 }
 
-func (w *walk) global(g *ssa.Global, depth int, ctx calls) {
+func (w *walk) global(g *ssa.Global, depth int, ctx way) {
 	stores := w.p.globalStores[g]
 	if len(stores) == 0 {
-		w.reach(g)
+		w.reach(g, ctx.derived)
 		return
 	}
-	w.all(stores, depth, calls{})
+	w.all(stores, depth, ctx.elsewhere())
 }
 
-func (w *walk) lookup(v *ssa.Lookup, depth int, ctx calls) {
+func (w *walk) lookup(v *ssa.Lookup, depth int, ctx way) {
 	if _, ok := v.X.Type().Underlying().(*types.Map); !ok {
-		w.backIn(v.X, depth, ctx) // a byte of a string
+		w.backIn(v.X, depth, ctx.derive()) // a byte of a string
 		return
 	}
 	updates := w.p.mapUpdates[mapHome(v.X)]
@@ -261,10 +293,10 @@ func (w *walk) lookup(v *ssa.Lookup, depth int, ctx calls) {
 		w.backIn(v.X, depth, ctx)
 		return
 	}
-	w.all(updates, depth, calls{})
+	w.all(updates, depth, ctx.elsewhere())
 }
 
-func (w *walk) extract(v *ssa.Extract, depth int, ctx calls) {
+func (w *walk) extract(v *ssa.Extract, depth int, ctx way) {
 	switch t := v.Tuple.(type) {
 	case *ssa.Call:
 		w.call(t, v.Index, depth, ctx)
@@ -277,9 +309,12 @@ func (w *walk) extract(v *ssa.Extract, depth int, ctx calls) {
 // another module's function is where the value comes from, unless the
 // rules say the value passes through it: then the walk goes on into its
 // arguments.
-func (w *walk) call(c *ssa.Call, result, depth int, ctx calls) {
+func (w *walk) call(c *ssa.Call, result, depth int, ctx way) {
 	common := c.Common()
 	if b, ok := common.Value.(*ssa.Builtin); ok && b.Name() != "recover" {
+		if b.Name() != "append" {
+			ctx = ctx.derive() // len, min and the like work out a new value
+		}
 		w.all(common.Args, depth, ctx)
 		return
 	}
@@ -291,21 +326,22 @@ func (w *walk) call(c *ssa.Call, result, depth int, ctx calls) {
 	}
 	if len(own) > 0 {
 		for _, fn := range own {
-			w.returns(fn, result, depth, ctx.push(c))
+			w.returns(fn, result, depth, ctx.enter(c))
 		}
 		return
 	}
 	if w.rules.follows(calleeName(common)) {
+		derived := ctx.derive() // a library call works out a new value
 		if common.IsInvoke() {
-			w.backIn(common.Value, depth, ctx)
+			w.backIn(common.Value, depth, derived)
 		}
-		w.all(common.Args, depth, ctx)
+		w.all(common.Args, depth, derived)
 		return
 	}
-	w.reach(c)
+	w.reach(c, ctx.derived)
 }
 
-func (w *walk) returns(fn *ssa.Function, result, depth int, ctx calls) {
+func (w *walk) returns(fn *ssa.Function, result, depth int, ctx way) {
 	for _, b := range fn.Blocks {
 		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && result < len(r.Results) {
 			w.backIn(r.Results[result], depth, ctx)

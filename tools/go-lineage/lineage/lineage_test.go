@@ -185,16 +185,13 @@ var _ = Describe("Working out where each field comes from", func() {
 		Expect(sut.Example("app.call", "mode")).To(Equal(`"passthrough"`))
 	})
 
-	It("gives no example from a constant that is only part of the value", func() {
+	It("leaves out a constant that is only a piece used to work the value out", func() {
 		sut := forProgram().
 			Code(`func Handle(r *http.Request) rec.Call {
-				kind := "short"
-				if r.ContentLength > 9 {
-					kind = "long"
-				}
-				return rec.Call{Attrs: []attr.KeyValue{attr.String("hash", "sha256:"+kind)}}
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("hash", "sha256:"+r.Host)}}
 			}`)
 
+		Expect(sut.Sources("app.call", "hash")).To(ConsistOf("Request from your app: net/http.Request.Host"))
 		Expect(sut.Example("app.call", "hash")).To(BeEmpty())
 	})
 

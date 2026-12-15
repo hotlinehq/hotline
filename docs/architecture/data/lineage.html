@@ -13,7 +13,7 @@
 #top h1{margin:0 10px 0 0;font-size:16px;color:var(--ink)}#msgs{display:flex;gap:6px;flex-wrap:wrap}
 .tb{padding:4px 10px;border:1px solid #CBD5E1;border-radius:999px;background:#fff;color:var(--ptext);cursor:pointer;font:12px inherit}.tb:hover{border-color:var(--hi)}.tb.sel{background:var(--hi);color:#fff;border-color:var(--hi)}
 #q{padding:5px 10px;border:1px solid #CBD5E1;border-radius:8px;background:#fff;color:var(--ink);width:220px;font:inherit}
-#canvas{position:absolute;inset:0;cursor:grab;background-image:radial-gradient(var(--grid) 1px,transparent 1px);background-size:22px 22px}
+#canvas{position:absolute;inset:0;cursor:grab;background-color:var(--bg);background-image:radial-gradient(circle at 0 0,#A9B6C8 1.6px,transparent 2px),linear-gradient(to right,#E3E8F0 1px,transparent 1px),linear-gradient(to bottom,#E3E8F0 1px,transparent 1px);background-size:24px 24px}
 #canvas.pan{cursor:grabbing}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
 svg#lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
@@ -131,7 +131,7 @@ function closeSide(){side.classList.remove('open')}
 sideClose.onclick=()=>{pick=null;closeSide();paint()};
 
 // Pan by dragging the background, zoom with the wheel around the pointer.
-const apply=()=>{stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;canvas.style.backgroundPosition=`${view.x}px ${view.y}px`};
+const apply=()=>{stage.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.k})`;canvas.style.backgroundPosition=`${view.x}px ${view.y}px`;canvas.style.backgroundSize=`${24*view.k}px ${24*view.k}px`};
 function fit(){const top=document.getElementById('top').offsetHeight+16,W=innerWidth,H=innerHeight-top-70;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const b of boxes){x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.el.offsetWidth);y1=Math.max(y1,b.y+b.el.offsetHeight)}
   view.k=Math.min(1,W/(x1-x0+80),H/(y1-y0+40));if(view.k<.35)view.k=Math.min(1,W/(x1-x0+80));
