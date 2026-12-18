@@ -68,6 +68,21 @@ func fileSteps(sc *godog.ScenarioContext, sut *fileExportSUT) {
 		}
 		return failf("the file has no call line")
 	})
+	sc.Step(`^the file line has the same log.record.uid$`, func() error {
+		lines, err := sut.folderLines()
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			if line["event"] == "hotline.request" {
+				if got, want := lineAsReceived(line).attrs["log.record.uid"], sut.otlp.records()[0].attrs["log.record.uid"]; got == nil || got != want {
+					return failf("the file line's log.record.uid is %v, the exporter's %v", got, want)
+				}
+				return nil
+			}
+		}
+		return failf("the file has no call line")
+	})
 	var secondErr error
 	sc.Step(`^a file exporter$`, func() error {
 		sut.exporters = append(sut.exporters, fileExporter{path: filepath.Join(sut.proxy.dir, "calls")})

@@ -169,6 +169,8 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			changed.attrs[name] = "sha256:" + strings.Repeat("00", 32)
 		case "hotline.batch.index is changed":
 			changed.attrs["hotline.batch.index"] = changed.attrs["hotline.batch.index"].(int64) + 1
+		case "log.record.uid is changed":
+			changed.attrs["log.record.uid"] = "0193d0a0-0000-7000-8000-000000000000"
 		case "hotline.recorded.shop.order.item is changed":
 			changed.attrs["hotline.recorded.shop.order.item"] = "A2"
 		case "an attribute is added":
@@ -326,7 +328,7 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		// Hashes, fingerprints and ids are random-looking hex, which can
 		// hold any short text by chance, so they are left out of the search.
 		for name, value := range record {
-			if !strings.HasSuffix(name, "hash") && name != "tls.server.hash.sha256" && name != "hotline.batch.id" && strings.Contains(fmt.Sprint(value), secret) {
+			if !strings.HasSuffix(name, "hash") && name != "tls.server.hash.sha256" && name != "hotline.batch.id" && name != "log.record.uid" && strings.Contains(fmt.Sprint(value), secret) {
 				return failf("the record holds %s in %s: %v", secret, name, record)
 			}
 		}
@@ -345,6 +347,46 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		if len(id) != 36 || id[14] != '7' || !strings.ContainsAny(id[19:20], "89ab") {
 			return failf("%s is not a UUID version 7", id)
+		}
+		return nil
+	})
+	sc.Step(`^every record the exporter got, its batch record and batch certificate record too, has log.record.uid, a UUID version 7 of its observed time$`, func() error {
+		// The batch record is signed in the background.
+		if _, err := sut.waitBatches(1); err != nil {
+			return err
+		}
+		records := sut.otlp.first().everyRecord()
+		kinds := map[string]bool{}
+		for _, r := range records {
+			kinds[r.eventName] = true
+			id := sprint(r.attrs["log.record.uid"])
+			if len(id) != 36 || id[14] != '7' || !strings.ContainsAny(id[19:20], "89ab") {
+				return failf("the %s record's log.record.uid %q is not a UUID version 7", r.eventName, id)
+			}
+			// The first 12 hex digits are the time in milliseconds.
+			var ms uint64
+			if _, err := fmt.Sscanf(strings.ReplaceAll(id[:13], "-", ""), "%x", &ms); err != nil {
+				return err
+			}
+			if want := r.observed / uint64(time.Millisecond); ms != want {
+				return failf("the %s record's log.record.uid %s is at %d ms, its observed time at %d ms", r.eventName, id, ms, want)
+			}
+		}
+		for _, kind := range []string{"hotline.request", "hotline.vendor_certificate", "hotline.ledger.batch", "hotline.batch_certificate"} {
+			if !kinds[kind] {
+				return failf("the exporter got no %s record, only %v", kind, kinds)
+			}
+		}
+		return nil
+	})
+	sc.Step(`^no two of them have the same log.record.uid$`, func() error {
+		seen := map[any]string{}
+		for _, r := range sut.otlp.first().everyRecord() {
+			id := r.attrs["log.record.uid"]
+			if other, found := seen[id]; found {
+				return failf("a %s record and a %s record both have log.record.uid %v", other, r.eventName, id)
+			}
+			seen[id] = r.eventName
 		}
 		return nil
 	})
@@ -1102,13 +1144,13 @@ func (sut *ledgerSUT) bodyHashIs(side string, body []byte) error {
 }
 
 // ledgerField says whether a record attribute is the ledger's own: its
-// hashes, its place in a batch, which every record has, and the vendor
+// id, its hashes, its place in a batch, which every record has, and the vendor
 // certificate's fingerprint, which every record of a secure call has.
 func ledgerField(name string) bool {
 	switch name {
 	case "hotline.record.hash", "hotline.trace.hash", "hotline.batch.id", "hotline.batch.index",
 		"hotline.request.body.hash", "hotline.response.body.hash", "tls.server.hash.sha256",
-		"hotline.vendor_certificate.record_hash":
+		"hotline.vendor_certificate.record_hash", "log.record.uid":
 		return true
 	}
 	return false

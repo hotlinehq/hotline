@@ -60,6 +60,7 @@ Feature: Records a third party can trust
         | hotline.request.body.hash is changed |
         | hotline.trace.hash is changed        |
         | hotline.batch.index is changed       |
+        | log.record.uid is changed            |
         | an attribute is added                |
         | an attribute is removed              |
 
@@ -68,6 +69,21 @@ Feature: Records a third party can trust
       And http.response.status_code is changed and hotline.record.hash recomputed in the received record
       Then the hash checks out
       But the batch's root no longer rebuilds from its records
+
+  Rule: Every record has an id of its own, the same in every copy
+
+    Each record carries log.record.uid, OpenTelemetry's id for one log
+    record: a UUID version 7, the time the record was written in
+    milliseconds, then random bits. It is made once, before the record's
+    hash, so every exporter and every send tried again carries the same id,
+    and whoever reads the records can drop a repeat by it (Peter,
+    2026-12-18). It sits beside the batch id and index, not in their place.
+
+    Scenario: Every record has its own id, made when it was written
+      When the app sends GET /orders 3 times
+      And 10 seconds pass
+      Then every record the exporter got, its batch record and batch certificate record too, has log.record.uid, a UUID version 7 of its observed time
+      And no two of them have the same log.record.uid
 
   Rule: Each body has its own hash, salted with the call's trace id and span id
 
@@ -486,6 +502,7 @@ Feature: Records a third party can trust
       And the file exporter has maxFileSize 1KiB and maxFiles 50
       When the app sends GET /orders in each of 3 batch windows
       Then every file of the folder holds the batch certificate record that each of its batch records points to, before them
+      And every copy of the batch certificate record has the log.record.uid the OTLP exporter got
 
   Rule: A certificate authority from certs can vouch for the hourly keys
 

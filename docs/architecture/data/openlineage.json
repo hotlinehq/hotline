@@ -1042,6 +1042,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -1155,6 +1170,10 @@
      "fields": [
       {
        "name": "hotline.batch.signature",
+       "type": "string"
+      },
+      {
+       "name": "log.record.uid",
        "type": "string"
       },
       {
@@ -2103,6 +2122,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -2217,6 +2251,10 @@
        "name": "hotline.batch.version",
        "type": "string",
        "description": "for example \"0.9.0\""
+      },
+      {
+       "name": "log.record.uid",
+       "type": "string"
       },
       {
        "name": "observed_time",
@@ -2747,6 +2785,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -2969,6 +3022,10 @@
       },
       {
        "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
+      },
+      {
+       "name": "log.record.uid",
        "type": "string"
       },
       {
@@ -5866,6 +5923,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "network.peer.address": {
        "inputFields": [
         {
@@ -6459,6 +6531,10 @@
        "name": "http.response.status_code",
        "type": "int",
        "description": "for example 200"
+      },
+      {
+       "name": "log.record.uid",
+       "type": "string"
       },
       {
        "name": "network.peer.address",
@@ -7508,6 +7584,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -7748,6 +7839,10 @@
       },
       {
        "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
+      },
+      {
+       "name": "log.record.uid",
        "type": "string"
       },
       {
@@ -8781,6 +8876,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -8953,6 +9063,10 @@
       },
       {
        "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
+      },
+      {
+       "name": "log.record.uid",
        "type": "string"
       },
       {
@@ -9298,6 +9412,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -9498,6 +9627,10 @@
       },
       {
        "name": "hotline.vendor_certificate.record_hash",
+       "type": "string"
+      },
+      {
+       "name": "log.record.uid",
        "type": "string"
       },
       {
@@ -10489,6 +10622,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "messaging.message.conversation_id": {
        "inputFields": [
         {
@@ -10745,6 +10893,10 @@
        "name": "hotline.websocket.operation",
        "type": "string",
        "description": "for example \"subscribe\""
+      },
+      {
+       "name": "log.record.uid",
+       "type": "string"
       },
       {
        "name": "messaging.message.conversation_id",
@@ -11594,6 +11746,21 @@
         }
        ]
       },
+      "log.record.uid": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Not followed to the end",
+         "field": "no input found",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "observed_time": {
        "inputFields": [
         {
@@ -11871,6 +12038,10 @@
        "name": "hotline.websocket.unread_from_index",
        "type": "int64",
        "description": "for example 5120 (only when reading gave up)"
+      },
+      {
+       "name": "log.record.uid",
+       "type": "string"
       },
       {
        "name": "observed_time",
@@ -15236,7 +15407,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "4ef2c225-f4eb-5d70-b6a4-4b75190d7949"
+  "runId": "442d3a12-2230-5ea2-bbc1-9a81da41733e"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

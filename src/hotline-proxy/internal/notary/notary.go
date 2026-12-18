@@ -107,11 +107,13 @@ type Notary struct {
 	// kept in a record of its own that every batch record points to by its
 	// fingerprint (Peter, 2026-12-04, Q1), and batchCertificateSent says
 	// every exporter took that record. Until then each batch sends it again,
-	// at batchCertificateAt, so each copy is the same line. It is nil while
-	// the key could not be made, whose batches are let go.
+	// at batchCertificateAt and with batchCertificateUID as its
+	// log.record.uid, so each copy is the same line. It is nil while the key
+	// could not be made, whose batches are let go.
 	batchCertificate     *evidence.CertificateChain
 	batchCertificateSent bool
 	batchCertificateAt   time.Time
+	batchCertificateUID  string
 	logger               *slog.Logger
 	chains               map[string]*chain
 	// closedChains are the chains a reload closed with a last batch. A record of
@@ -263,12 +265,13 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 	return hash
 }
 
-// add puts a record in the open batch: it gives the record its trace's
-// hash, its place in the batch and its own hash, hands it to the
+// add puts a record in the open batch: it gives the record its id, its
+// trace's hash, its place in the batch and its own hash, hands it to the
 // exporters, and gives back its hash.
 func (n *Notary) add(ctx context.Context, open *openBatch, call evidence.Call, traceHash string, observed time.Time) string {
 	// call.Attrs was made with room for these, so they need no new array.
 	attrs := append(call.Attrs, //nolint:gocritic // the caller's call.Attrs keeps its length, so it never sees these
+		semconv.LogRecordUID(ledger.NewRecordUID(observed)),
 		attribute.String("hotline.trace.hash", traceHash),
 		attribute.String("hotline.batch.id", open.id),
 		attribute.Int("hotline.batch.index", len(open.leaves)),
@@ -314,8 +317,8 @@ func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, call ev
 			attrs = append(attrs, kv)
 		}
 	}
-	// add appends the ledger's four values.
-	attrs = slices.Grow(attrs, 4)
+	// add appends the record's id and the ledger's four values.
+	attrs = slices.Grow(attrs, 5)
 	certificate := evidence.Call{Event: evidence.VendorCertificateEvent, Trace: call.Trace, At: call.At, Attrs: attrs}
 	// It has no steps of its own, so its trace's hash is of none.
 	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(call.Trace.TraceID().String(), nil)), observed)
@@ -391,7 +394,8 @@ func (n *Notary) close(ch *chain, last bool) {
 		n.certificate = signer.Certificate()
 		n.batchCertificate = nil
 		if signer.Certificate() != "" {
-			n.batchCertificate, n.batchCertificateSent, n.batchCertificateAt = n.readBatchCertificate(signer), false, now
+			n.batchCertificate, n.batchCertificateSent = n.readBatchCertificate(signer), false
+			n.batchCertificateAt, n.batchCertificateUID = now, ledger.NewRecordUID(now)
 		}
 		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
@@ -406,9 +410,11 @@ func (n *Notary) close(ch *chain, last bool) {
 		// and again ahead of the next one while an exporter had no room
 		// for it (from the code review). Each copy is the same line, so a
 		// file keeps the key before's record too (from the PR review).
-		n.batchCertificateSent = n.exporters.BatchCertificate(n.batchCertificateAt, n.batchCertificate.Attrs())
+		attrs := append(n.batchCertificate.Attrs(), semconv.LogRecordUID(n.batchCertificateUID))
+		n.batchCertificateSent = n.exporters.BatchCertificate(n.batchCertificateAt, attrs)
 	}
 	attrs := []attribute.KeyValue{
+		semconv.LogRecordUID(ledger.NewRecordUID(now)),
 		attribute.String("hotline.batch.format", ledger.BatchFormat),
 		attribute.String("hotline.batch.id", open.id),
 		attribute.String("hotline.batch.integration", ch.name),

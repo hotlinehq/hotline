@@ -116,6 +116,18 @@ var _ = Describe("Batch ids", func() {
 	})
 })
 
+var _ = Describe("Record ids", func() {
+	sut := recordUIDSUT{}
+
+	It("made in the same millisecond share its time and differ in their random bits", func() {
+		sut.forClockAt(time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC))
+		first, second := sut.ID(), sut.ID()
+		Expect(first).NotTo(Equal(second))
+		Expect(first[:15]).To(Equal("01a28898-1d00-7"))
+		Expect(second[:15]).To(Equal("01a28898-1d00-7"))
+	})
+})
+
 var _ = Describe("What a record's hash covers", func() {
 	DescribeTable("each attribute of a call's line",
 		func(name string, covered bool) {
@@ -240,6 +252,15 @@ func (s *batchIDSUT) NextID(previous string) string { return ledger.NewBatchID(s
 func (s *batchIDSUT) NextIDASecondEarlier(previous string) string {
 	return ledger.NewBatchID(s.at.Add(-time.Second), previous)
 }
+
+// recordUIDSUT makes record ids by a clock that stands still.
+type recordUIDSUT struct{ at time.Time }
+
+// forClockAt is a clock standing at at.
+func (s *recordUIDSUT) forClockAt(at time.Time) { s.at = at }
+
+// ID is a new record's id.
+func (s *recordUIDSUT) ID() string { return ledger.NewRecordUID(s.at) }
 
 // bodyHashSUT is the hash of one call's request body, while it is read.
 type bodyHashSUT struct {

@@ -77,6 +77,14 @@ Feature: How OpenTelemetry data is sent
       | 429 with Retry-After 1 | arrives on the second try                      |
       | 400                    | is lost with the record of its vendor's certificate, and the proxy logs that 2 were dropped |
 
+  Scenario: A send tried again carries the same record ids
+    The collector kept the records but answered busy, as when its reply
+    is lost on the way. The proxy sends them again, the same in every
+    field, so a reader drops the repeat by log.record.uid (Peter, 2026-12-18).
+    Given a receiver that keeps the first log send but answers it with 503
+    When a call ends
+    Then the receiver got each record twice, the same in every field, log.record.uid too
+
   Scenario Outline: HTTP/2 to the collector
     Over TLS the proxy uses HTTP/2 when the collector offers it, and
     HTTP/1.1 when it does not. A plain http:// endpoint uses HTTP/1.1,

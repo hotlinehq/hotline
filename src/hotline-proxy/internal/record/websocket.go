@@ -53,7 +53,7 @@ type Close struct {
 
 // Session is the session's record and span.
 func Session(w *Who, s *Socket) evidence.Call {
-	// Room for the ledger's four, as for a call's record.
+	// Room for the record id and the ledger's four, as for a call's record.
 	attrs := make([]attribute.KeyValue, 0, 16)
 	attrs = append(attrs,
 		attribute.String("hotline.integration.id", orNotPassed(w.ID)),

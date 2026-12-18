@@ -662,8 +662,8 @@ func (f probeFound) recordAndTrace(t target, start, end time.Time, cause trace.S
 		attribute.String("hotline.probe.side", f.side),
 		attribute.String("hotline.probe.verdict", f.verdict),
 	}
-	// Room for the ledger's four attributes too.
-	attrs := make([]attribute.KeyValue, 0, len(about)+2*len(f.questions)+4)
+	// Room for the record id and the ledger's four attributes too.
+	attrs := make([]attribute.KeyValue, 0, len(about)+2*len(f.questions)+5)
 	attrs = append(attrs, about...)
 	root := evidence.Span{
 		ID: sc.SpanID(), Name: "probe", Kind: trace.SpanKindInternal, Start: start, End: end,

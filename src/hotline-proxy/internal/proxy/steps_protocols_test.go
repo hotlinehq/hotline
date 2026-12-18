@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"crypto/tls"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -196,6 +197,35 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	sc.Step(`^a receiver that answers the first log send with (\d+)(?: with Retry-After (\d+))?$`, func(status int, retryAfter string) error {
 		sut.first().answerNextLogExports(answer{status: status, retryAfter: retryAfter})
 		sut.exportTimeout = 5 * time.Second
+		return nil
+	})
+	sc.Step(`^a receiver that keeps the first log send but answers it with 503$`, func() error {
+		sut.first().answerNextLogExports(answer{status: http.StatusServiceUnavailable, kept: true})
+		sut.exportTimeout = 5 * time.Second
+		return nil
+	})
+	sc.Step(`^the receiver got each record twice, the same in every field, log.record.uid too$`, func() error {
+		sut.proxy.settle()
+		copies := map[string][]receivedRecord{}
+		for _, r := range sut.first().everyRecord() {
+			id, found := r.attrs["log.record.uid"].(string)
+			if !found {
+				return failf("a %s record has no log.record.uid", r.eventName)
+			}
+			copies[id] = append(copies[id], r)
+		}
+		if len(copies) == 0 {
+			return failf("the receiver got no record")
+		}
+		for id, same := range copies {
+			if same[0].eventName == "hotline.ledger.batch" || same[0].eventName == "hotline.batch_certificate" {
+				// The stop's last batch is sent once, after the retry.
+				continue
+			}
+			if len(same) != 2 || fmt.Sprint(same[0]) != fmt.Sprint(same[1]) {
+				return failf("the record %s arrived %d times: %v", id, len(same), same)
+			}
+		}
 		return nil
 	})
 	logSends := func() int {

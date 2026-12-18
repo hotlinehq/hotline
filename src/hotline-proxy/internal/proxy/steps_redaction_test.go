@@ -206,7 +206,7 @@ components:
 			return err
 		}
 		for key, value := range record {
-			if strings.HasSuffix(key, "hash") || key == "hotline.batch.id" {
+			if strings.HasSuffix(key, "hash") || key == "hotline.batch.id" || key == "log.record.uid" {
 				// A hash is random-looking hex, which can hold "k1"
 				// by chance, now that each record has a new span id.
 				continue
