@@ -272,7 +272,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	verifyExpectationsSteps(sc, sut)
 	verifyPolicySteps(sc, sut)
 	vendorCertificateSteps(sc, sut)
-	batchCertificateSteps(sc, sut, &result)
+	batchCertificateSteps(sc, sut, sut.otlp, &result)
 	sc.Step(`^a file exporter writing to the folder calls$`, func() error {
 		sut.fileExport.add("calls", "")
 		if sut.apis.integrationCount() == 0 {
