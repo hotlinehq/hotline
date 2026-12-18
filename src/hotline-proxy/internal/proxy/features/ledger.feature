@@ -502,6 +502,7 @@ Feature: Records a third party can trust
       And the file exporter has maxFileSize 1KiB and maxFiles 50
       When the app sends GET /orders in each of 3 batch windows
       Then every file of the folder holds the batch certificate record that each of its batch records points to, before them
+      And every copy of the batch certificate record has the log.record.uid the OTLP exporter got
 
   Rule: A certificate authority from certs can vouch for the hourly keys
 

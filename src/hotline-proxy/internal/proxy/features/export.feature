@@ -29,6 +29,7 @@ Feature: Sending OpenTelemetry data
     When a call ends
     Then both exporters get deployment.environment.name staging
     And the file line has the same resource
+    And the file line has the same log.record.uid
     And the hash checks out when rebuilt from the record alone
 
   Scenario: A later labels step wins

@@ -86,6 +86,33 @@ func batchCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT, result 
 		}
 		return nil
 	})
+	sc.Step(`^every copy of the batch certificate record has the log.record.uid the OTLP exporter got$`, func() error {
+		sent := sut.ledger.otlp.first().batchCertificateRecords()
+		if len(sent) != 1 {
+			return failf("the OTLP exporter got %d batch certificate records, want 1", len(sent))
+		}
+		want := sent[0].attrs["log.record.uid"]
+		files, err := sut.files()
+		if err != nil {
+			return err
+		}
+		copies := 0
+		for name, lines := range files {
+			for _, line := range lines {
+				if line["event"] != "hotline.batch_certificate" {
+					continue
+				}
+				copies++
+				if got := line["attributes"].(map[string]any)["log.record.uid"]; want == nil || got != want {
+					return failf("%s holds the batch certificate record with log.record.uid %v, the OTLP exporter's has %v", name, got, want)
+				}
+			}
+		}
+		if copies < 2 {
+			return failf("the folder holds %d copies of the batch certificate record, want 2 or more", copies)
+		}
+		return nil
+	})
 	sc.Step(`^every batch certificate record is removed$`, func() error {
 		return sut.ledger.keepLines(func(line map[string]any) bool { return line["event"] != "hotline.batch_certificate" })
 	})
