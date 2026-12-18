@@ -113,7 +113,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",
 			"hotline.schema.request.errors_cut", "hotline.schema.response.errors_cut",
 			"hotline.schema.skipped", "hotline.schema.status", "hotline.record.hash", "hotline.batch.id",
-			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash"}
+			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash", "log.record.uid"}
 		known := map[string]bool{}
 		for _, k := range append(standard, hotline...) {
 			known[k] = true

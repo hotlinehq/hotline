@@ -115,6 +115,13 @@ Feature: Checking records with hotline-proxy verify
       Then it exits with 1
       And it prints that batch 0 of that run does not rebuild its root from its records
 
+    Scenario: A changed record id
+      Given the folder calls from a stopped proxy, with 3 calls
+      When log.record.uid is changed in the second record
+      And I run hotline-proxy verify calls
+      Then it exits with 1
+      And it prints that the record with that span id does not match its hotline.record.hash
+
     Scenario: A record deleted from a batch
       Given the folder calls from a stopped proxy, with 3 calls
       When the second record is deleted
@@ -158,6 +165,13 @@ Feature: Checking records with hotline-proxy verify
     Scenario: A changed batch record
       Given the folder calls from a stopped proxy
       When hotline.batch.records is changed in the first batch record
+      And I run hotline-proxy verify calls
+      Then it exits with 1
+      And it prints that the signature of batch 0 does not check out with its key
+
+    Scenario: A changed batch record id
+      Given the folder calls from a stopped proxy
+      When log.record.uid is changed in the first batch record
       And I run hotline-proxy verify calls
       Then it exits with 1
       And it prints that the signature of batch 0 does not check out with its key

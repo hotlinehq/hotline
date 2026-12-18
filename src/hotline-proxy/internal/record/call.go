@@ -19,9 +19,9 @@ import (
 )
 
 // recordRoom is the room made for a full record's attributes: the call's own,
-// what the spec check found, the ledger's hashes and place, and the hash of
-// the record that keeps its vendor's certificate.
-const recordRoom = 46
+// what the spec check found, the record's id, the ledger's hashes and place,
+// and the hash of the record that keeps its vendor's certificate.
+const recordRoom = 47
 
 // Failure is what went wrong with a call, if anything: the RFC 9209 error
 // name, and the step it went wrong in.

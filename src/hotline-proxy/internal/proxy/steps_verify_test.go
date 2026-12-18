@@ -435,6 +435,15 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 			}
 		})
 	})
+	sc.Step(`^log.record.uid is changed in the second record$`, func() error {
+		return sut.changeLine(2, func(line map[string]any) {
+			line["attributes"].(map[string]any)["log.record.uid"] = "0193d0a0-0000-7000-8000-000000000000"
+			changedSpan = sprint(line["span_id"])
+		})
+	})
+	sc.Step(`^log.record.uid is changed in the first batch record$`, func() error {
+		return sut.changeBatch(0, func(attrs map[string]any) { attrs["log.record.uid"] = "0193d0a0-0000-7000-8000-000000000000" })
+	})
 	sc.Step(`^the second record is deleted$`, func() error {
 		return sut.changeLine(2, nil)
 	})

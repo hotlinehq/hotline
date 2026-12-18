@@ -118,6 +118,9 @@ type seenRequest struct {
 type answer struct {
 	status     int
 	retryAfter string
+	// kept takes the export all the same, as a collector whose reply is
+	// lost on the way back does.
+	kept bool
 }
 
 // receiverSetup says how a fake receiver listens.
@@ -243,7 +246,7 @@ func (r *receiver) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		r.answers = r.answers[1:]
 	}
 	r.mu.Unlock()
-	if refuse != nil {
+	if refuse != nil && !refuse.kept {
 		// Reading the body first keeps the connection usable. A response sent
 		// with the body unread makes the HTTP server close the connection
 		// and wait half a second in a goroutine of its own, which outlives
@@ -297,6 +300,9 @@ func (r *receiver) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 	}
 	out, _ := proto.Marshal(response)
 	rw.Header().Set("Content-Type", "application/x-protobuf")
+	if refuse != nil {
+		rw.WriteHeader(refuse.status)
+	}
 	_, _ = rw.Write(out)
 }
 
@@ -607,6 +613,14 @@ func setFields(m proto.Message) []int {
 	})
 	slices.Sort(numbers)
 	return numbers
+}
+
+// everyRecord is every log record the receiver took, of every kind.
+func (r *receiver) everyRecord() []receivedRecord {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Concat(r.records, r.batches, r.sessions, r.messages, r.streams, r.items,
+		r.probes, r.certificates, r.batchCertificates)
 }
 
 func (r *receiver) got() []receivedRecord {
