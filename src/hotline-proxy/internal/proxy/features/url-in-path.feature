@@ -61,7 +61,7 @@ Feature: The vendor URL in path ingress
     Given a not-passed call with the built-in settings
     When an app sends "GET /https://api.x.com/a" with "Host: localhost:8080"
     Then the record holds only hotline.integration.id, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
-    And the record's ID is not-passed
+    And the integration ID is not-passed
     And the record says hotline.ingress url_in_path
 
   Scenario Outline: Damaged addresses are refused
@@ -81,7 +81,7 @@ Feature: The vendor URL in path ingress
   Scenario: A refused call keeps its integration ID
     When an app sends "GET /https:/api.talon.one/v2/x" with "Host: localhost:8080"
     Then the proxy answers 400
-    And the record's ID is talon-shop-a
+    And the integration ID is talon-shop-a
 
   Scenario: A call over TLS to the proxy
     Given the proxy port uses TLS with a certificate the app trusts

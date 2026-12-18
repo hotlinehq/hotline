@@ -89,11 +89,11 @@ func SignatureOf(r Record) (algorithm string, signature []byte, found bool) {
 	return algorithm, signature, true
 }
 
-// NewBatchID is a UUID version 7, as NewRecordUID, so batch ids sorted as
-// text are in time order. Two ids made in the same millisecond are kept in
-// order by counting up from the previous id.
+// NewBatchID is a UUID version 7, so batch ids sorted as text are in time
+// order. Two ids made in the same millisecond are kept in order by counting
+// up from the previous id.
 func NewBatchID(at time.Time, previous string) string {
-	text := NewRecordUID(at)
+	text := newUUIDv7(at)
 	if previous != "" && text <= previous {
 		// The clock did not move on; follow the previous id instead.
 		text = next(previous)
@@ -106,7 +106,12 @@ func NewBatchID(at time.Time, previous string) string {
 // records share one (Peter, 2026-12-18). Unlike a batch id it never counts
 // up from the one before: ids made in the same millisecond stay in random
 // order, and none can be guessed from another.
-func NewRecordUID(at time.Time) string {
+func NewRecordUID(at time.Time) string { return newUUIDv7(at) }
+
+// newUUIDv7 is a UUID version 7: the time in milliseconds, then 74 bits from
+// the secure random source. Batch ids and record ids each call it, so a
+// change to one of them stays its own.
+func newUUIDv7(at time.Time) string {
 	var id [16]byte
 	_, _ = rand.Read(id[6:]) // crypto/rand never fails
 	var stamp [8]byte

@@ -51,7 +51,7 @@ Feature: The Host header ingress
     Given a not-passed call with the built-in settings
     When an app sends "GET /a" with "Host: api.x.com"
     Then the record holds only hotline.integration.id, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
-    And the record's ID is not-passed
+    And the integration ID is not-passed
     And the record says hotline.ingress host_header
 
   Scenario: A call with no Host is refused

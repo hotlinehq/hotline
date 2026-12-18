@@ -24,7 +24,7 @@ Feature: Reading the integration ID
   Scenario: No ID sent
     When an app calls https://api.talon.one without Proxy-Authorization
     Then the not-passed settings apply
-    And the record's ID is not-passed
+    And the integration ID is not-passed
 
   Scenario: Unknown ID
     An ID the config does not name is recorded as not-passed, as if none
@@ -32,17 +32,17 @@ Feature: Reading the integration ID
     series in the proxy's numbers (Peter, 2026-11-17).
     When an app calls https://api.talon.one with the ID "talon-shop-x"
     Then the not-passed settings apply
-    And the record's ID is not-passed
+    And the integration ID is not-passed
 
   Scenario: Host outside the integration's apis
     When an app calls https://api.stripe.com with the ID "talon-shop-a"
     Then the not-passed settings apply
-    And the record's ID is talon-shop-a
+    And the integration ID is talon-shop-a
 
   Scenario Outline: Broken headers count as no ID
     When an app calls https://api.talon.one with <header>
     Then the not-passed settings apply
-    And the record's ID is not-passed
+    And the integration ID is not-passed
 
     Examples:
       | header                                         |

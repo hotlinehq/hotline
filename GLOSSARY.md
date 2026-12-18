@@ -293,6 +293,10 @@ _Avoid_: sink (the group of all exporters is `export.Exporters`), destination (i
 The proxy's way of making records provable: each record carries a hash (a short value that changes when any byte of the record changes), and every few seconds the hashes of each integration's records go into a signed batch that points to the batch before.
 _Avoid_: signatures (the old signed records, replaced), audit log; for the hash: digest, checksum, fingerprint (Hotline's later Witness service uses that word for a batch)
 
+**Record id**:
+A record's `log.record.uid`, OpenTelemetry's id for one log record: a UUID version 7 made once, before the record's hash, so it is the same in every copy and a reader can drop a record sent twice. Every record has one, batch records and batch certificate records too.
+_Avoid_: uid in prose, record hash (that is the hash), batch id, "the record's ID" for the integration ID
+
 **Batch**:
 One integration's record hashes from one time window, put in a tree whose top the ledger signs with the vault's key, and which holds the top of the batch before, so a missing batch shows.
 _Avoid_: block, bundle, chunk
