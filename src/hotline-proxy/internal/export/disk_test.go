@@ -496,3 +496,11 @@ func (c *waitsClock) endFirstWait() {
 	c.mu.Unlock()
 	go f()
 }
+
+// endFirstWaitHere ends the first wait, at once, on this goroutine.
+func (c *waitsClock) endFirstWaitHere() {
+	c.mu.Lock()
+	f := c.waits[0].f
+	c.mu.Unlock()
+	f()
+}

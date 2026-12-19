@@ -25,6 +25,12 @@ var _ = Describe("Stopping while call metrics are being sent", func() {
 		sut.CallAndStartASend()
 		Expect(sut.StopTakes(100 * time.Millisecond)).To(BeNumerically("<", 2*time.Second))
 	})
+
+	It("sends nothing more when a minute's wait ends after the stop", func() {
+		sut := forCallMetricsToAStalledCollector()
+		sut.StopTakes(100 * time.Millisecond)
+		Expect(sut.SendsWhenTheFirstWaitEnds()).To(BeZero())
+	})
 })
 
 // callMetricsSUT is one exporter of call metrics only, whose collector
@@ -80,4 +86,12 @@ func (s *callMetricsSUT) StopTakes(within time.Duration) time.Duration {
 	start := time.Now()
 	_ = s.exporters.Shutdown(ctx)
 	return time.Since(start)
+}
+
+// SendsWhenTheFirstWaitEnds is how many sends reach the collector when the
+// first minute's wait ends now.
+func (s *callMetricsSUT) SendsWhenTheFirstWaitEnds() int64 {
+	before := s.sends.Load()
+	s.clock.endFirstWaitHere()
+	return s.sends.Load() - before
 }
