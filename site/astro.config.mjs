@@ -3,6 +3,7 @@
 // page lives under /hotline/.
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { codeDark, codeLight } from './src/code-theme.mjs';
 
 const github = 'https://github.com/hotlinehq/hotline';
 
@@ -17,6 +18,8 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       editLink: { baseUrl: `${github}/edit/main/site/` },
       components: { PageTitle: './src/components/PageTitle.astro' },
+      // Code examples use the same colours as the call output on the home page.
+      expressiveCode: { themes: [codeDark, codeLight], styleOverrides: { borderColor: ({ theme }) => theme.colors['editorGroup.border'] } },
       customCss: ['@fontsource-variable/inter', './src/styles/hotline.css'],
       sidebar: [
         {
