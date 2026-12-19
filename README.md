@@ -10,6 +10,7 @@ The Hotline proxy sits between your apps and those vendors. For every call it:
 - times each step (DNS lookup, connect, TLS, waiting for the vendor) as an OpenTelemetry trace;
 - writes a record of the call, with secrets taken out, and copies the values your spec marks under `hotline.recorded.*`;
 - signs the records in batches, with keys it makes itself or under your own certificate authority, so they can't be quietly changed later;
+- counts the calls and how long they took, as two OpenTelemetry metrics, `http.client.requests` and `http.client.request.duration`, by integration, host, route and method;
 - sends it all over OTLP (the OpenTelemetry protocol) to the tools you already use, such as Grafana. When the collector is busy or down, the records wait in a queue, on disk if you name a folder, and go out in order once it is back.
 
 Apps reach the proxy through the ingress that suits them: as an HTTP proxy, with `CONNECT`, as a SOCKS5 proxy, with the vendor address in the path, by Host header, or by a transparent redirect. Signed AWS calls stay valid.
@@ -146,28 +147,36 @@ ledger:                                 # the evidence ledger; the values shown 
 
 records:                                # how every record is built, before its hash
   transform:                            # steps run on every record, in order
-    - labels:                           # resource labels every exporter sends; a later step wins
+    - labels:                           # resource labels every exporter sends; a later step wins; service.namespace is always hotline
         deployment.environment.name: prod
         service.instance.id: { env: POD_NAME }   # also names the ledger's batches; left out, random per run
 
-exporters:                              # one or more; each gets the same records and spans
+exporters:                              # one or more; each gets the same records, spans and call metrics
   - otlp:                               # plain HTTP
       endpoint: http://otel-collector.observability:4318
+      signals: [logs, traces, metrics]  # what this exporter gets; all three when left out
       queueSize: 10000                  # records waiting in memory; when full, new ones go to the disk queue
-      queueFolder: ./otlp-queue         # needed, with queueDisk: what no longer fits in memory waits here
+      queueFolder: ./otlp-queue         # needed for logs or traces, with queueDisk: what no longer fits in memory waits here
       queueDisk: 1GiB                   # the most the disk queue may hold, at least 64MiB
       logInterval: 15s
       traceInterval: 15s
+      metricInterval: 60s               # how often the call metrics go out
+      temporality: cumulative           # cumulative (default) as running totals, or delta as changes
+      dropIdleSeriesAfter: 10m          # a series with no call for this long is forgotten; longer than metricInterval
+      maxSeriesPerMetric: 2000          # past this, new series share one otel.metric.overflow series
       # h2c: true                       # HTTP/2 without TLS, when the collector takes it
+  - otlp:                               # call metrics only, so no disk queue: metrics are not queued
+      endpoint: https://otlp-gateway.example.com/otlp
+      signals: [metrics]
   - otlp:                               # TLS, a login token and a client certificate
       endpoint: https://otel.example.com:4318/otlp
       headers:
         Authorization: { env: OTLP_TOKEN }
       tls: { ca: ./otlp/ca.crt, cert: ./otlp/client.crt, key: ./otlp/client.key }
       compression: gzip                 # gzip (default) or none
-      queueFolder: ./otlp-queue-hosted  # every OTLP exporter has its own disk queue
+      queueFolder: ./otlp-queue-hosted  # each exporter of logs or traces has its own disk queue
       queueDisk: 1GiB
-  - file:                               # every call as a line of JSON in a folder
+  - file:                               # every call as a line of JSON in a folder; no call metrics
       path: ./calls
       maxFileSize: 100MiB
       maxFiles: 10

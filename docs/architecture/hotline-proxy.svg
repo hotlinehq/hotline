@@ -235,7 +235,7 @@
     <rect x="1410" y="844" width="320" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
   </g>
   <text x="1430" y="674" font-size="17" font-weight="700" fill="#0F172A">OTLP collector, own tools</text>
-  <text x="1430" y="700" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">OTLP logs · traces</text>
+  <text x="1430" y="700" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">OTLP logs · traces · call metrics</text>
   <text x="1430" y="776" font-size="17" font-weight="700" fill="#0F172A">Local folder</text>
   <text x="1430" y="802" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">hotline-proxy verify &lt;folder&gt;</text>
   <text x="1430" y="878" font-size="17" font-weight="700" fill="#0F172A">Terminal</text>
