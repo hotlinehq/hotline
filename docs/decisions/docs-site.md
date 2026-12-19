@@ -9,6 +9,8 @@ The plan and the look of other docs it was compared with: `github-pages/spike.md
 4. **Pages are written for people using Hotline, in Stream's style** (getstream.io's docs): tutorials build one working thing from nothing, one command or file per step, and each step ends with "Checkpoint: you should see ...", copied from a real run. Steps are numbered in the left margin, commands sit in boxes titled "Terminal", and a line above each title says where the page sits. `docs/` stays the notes for people building Hotline and is not shown as is.
 5. **First version: the home page and one tutorial**, "Your first recorded call". Other pages link to `docs/` on GitHub until they are written.
    - Revisit if the style is settled: then write the next tutorials together (Grafana, signed records, Kubernetes, AWS).
+6. **Headline: "Keep vendor APIs in check"** (Peter, 2026-12-19, Q4). Hotline checks calls against the vendor's spec today and will track SLAs (the uptime and speed a vendor promises) and page someone when they break, so the headline says control, not only watching. It promises no blocking, as Hotline never stops a call. It was picked over "See every vendor call" (only watching), "Hold vendors to their contract" and "Govern every vendor call" (sounds like blocking).
+   - Revisit if readers find it vague about what Hotline checks; then "Hold vendors to their contract" says it more exactly.
 
 ## Tripwires
 
