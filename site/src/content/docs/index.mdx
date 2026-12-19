@@ -19,11 +19,6 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import picture from '../../assets/hotline-proxy.svg';
 
-<div class="hl-picture">
-  <a href={picture.src} target="_blank"><Image src={picture} alt="The Hotline proxy: the ingresses apps reach it through, the call path to the vendor, the checks beside it, and where records go" /></a>
-</div>
-<p class="hl-caption">Click the picture to open it full size.</p>
-
 ```text title="What Hotline prints for each call"
 18:22:47.723 my-app: GET https://api.github.com/repos/hotlinehq/hotline
                   << 200 OK 6.8 KiB 33.7 ms valid
@@ -50,6 +45,13 @@ Hotline is early and has no release yet. The [tutorial](/hotline/start/first-cal
     Each call becomes a record with secrets taken out. Records are signed in batches and sent to the tools you already use.
   </Card>
 </CardGrid>
+
+## How it works
+
+<div class="hl-picture">
+  <a href={picture.src} target="_blank"><Image src={picture} alt="The Hotline proxy: the ingresses apps reach it through, the call path to the vendor, the checks beside it, and where records go" /></a>
+</div>
+<p class="hl-caption">Click the picture to open it full size.</p>
 
 ## Start here
 
