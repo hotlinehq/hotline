@@ -171,6 +171,14 @@ var _ = Describe("Totals over time", func() {
 		Expect(again.RequestsStart()).To(Equal(back))
 	})
 
+	It("sends a call before it forgets its series, when the send comes late", func() {
+		for _, sut := range []*tableSUT{forTable(), forDeltaTable()} {
+			sut.Call(stripeCall(200, 0.25))
+			Expect(sut.SendAfter(11 * time.Minute).Requests()).To(ConsistOf(point{labels: stripeLabels("200"), value: 1}))
+			Expect(sut.SendAfter(time.Minute).metrics).To(BeEmpty())
+		}
+	})
+
 	It("forgets only the series that are idle", func() {
 		sut := forTable()
 		sut.Call(stripeCall(200, 0.25))
@@ -256,9 +264,27 @@ var _ = Describe("The limit on series", func() {
 	It("makes room again once idle series are forgotten", func() {
 		sut := forTableOf(2)
 		sut.Call(stripeCall(200, 0.25))
+		sut.SendAfter(time.Minute)
 		sut.SendAfter(10 * time.Minute)
 		sut.Call(stripeCall(201, 0.25))
 		Expect(sut.Send().Requests()).To(ConsistOf(point{labels: stripeLabels("201"), value: 1}))
+	})
+
+	It("keeps the overflow series out of the count, so a forgotten series makes room even once it exists", func() {
+		sut := forTableOf(3)
+		sut.Call(stripeCall(200, 0.25))
+		sut.Call(stripeCall(201, 0.25))
+		sut.Call(stripeCall(202, 0.25))
+		sut.SendAfter(5 * time.Minute)
+		sut.Call(stripeCall(201, 0.25))
+		sut.Call(stripeCall(202, 0.25))
+		sut.SendAfter(6 * time.Minute)
+		sut.Call(stripeCall(203, 0.25))
+		Expect(sut.Send().Requests()).To(ConsistOf(
+			point{labels: stripeLabels("201"), value: 2},
+			point{labels: map[string]string{"otel.metric.overflow": "true"}, value: 2},
+			point{labels: stripeLabels("203"), value: 1},
+		))
 	})
 })
 

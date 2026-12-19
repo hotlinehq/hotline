@@ -445,8 +445,8 @@ func texts(items []string) [][]byte {
 	return b
 }
 
-// waitsClock is a clock whose waits never end on their own, and that
-// counts the ones not stopped.
+// waitsClock is a clock whose waits end only when the test ends them,
+// and that counts the ones not stopped.
 type waitsClock struct {
 	mu    sync.Mutex
 	waits []*waitsTimer
@@ -454,15 +454,16 @@ type waitsClock struct {
 
 type waitsTimer struct {
 	clock   *waitsClock
+	f       func()
 	stopped bool
 }
 
 func (c *waitsClock) Now() time.Time { return time.Now() }
 
-func (c *waitsClock) AfterFunc(time.Duration, func()) clock.Timer {
+func (c *waitsClock) AfterFunc(_ time.Duration, f func()) clock.Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t := &waitsTimer{clock: c}
+	t := &waitsTimer{clock: c, f: f}
 	c.waits = append(c.waits, t)
 	return t
 }
@@ -486,4 +487,12 @@ func (c *waitsClock) waiting() int {
 		}
 	}
 	return n
+}
+
+// endFirstWait ends the first wait, at once, on its own goroutine.
+func (c *waitsClock) endFirstWait() {
+	c.mu.Lock()
+	f := c.waits[0].f
+	c.mu.Unlock()
+	go f()
 }

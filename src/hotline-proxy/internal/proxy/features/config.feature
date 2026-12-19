@@ -184,6 +184,7 @@ Feature: Loading the config file
       | telemetry.pprof is on but there is no admin address | telemetry.pprof |
       | the config still has a version field                  | version       |
       | an exporter still sets protocol                       | protocol      |
+      | an exporter without metrics sets temporality          | temporality   |
 
   Scenario: A busy listen address
     Given another program listens on the proxy address

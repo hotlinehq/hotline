@@ -116,9 +116,10 @@ func (h *Histogram) Count() uint64 { return h.count }
 // Sum adds up every value recorded.
 func (h *Histogram) Sum() float64 { return h.sum }
 
-// Min and Max are the smallest and the largest value recorded, 0 while
-// Count is 0.
+// Min is the smallest value recorded, 0 while Count is 0.
 func (h *Histogram) Min() float64 { return h.min }
+
+// Max is the largest value recorded, 0 while Count is 0.
 func (h *Histogram) Max() float64 { return h.max }
 
 // bucketIndex is the index of the bucket that holds v, above 0, at

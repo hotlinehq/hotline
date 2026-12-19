@@ -125,12 +125,18 @@ func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now tim
 }
 
 // find is the series of labels, made when new, or the overflow series
-// once the metric holds as many as it may. It notes the call's time.
+// once the metric holds as many as it may: MaxSeries with the overflow
+// series, which keeps one place for itself. It notes the call's time.
 func (t *Table) find(table map[attribute.Distinct]*series, labels []attribute.KeyValue, now time.Time, histogram bool) *series {
 	attrs := attribute.NewSet(labels...)
 	s := table[attrs.Equivalent()]
-	if s == nil && len(table) >= t.settings.MaxSeries-1 {
-		attrs = attribute.NewSet(attribute.Bool(overflowKey, true))
+	overflow := attribute.NewSet(attribute.Bool(overflowKey, true))
+	others := len(table)
+	if _, full := table[overflow.Equivalent()]; full {
+		others--
+	}
+	if s == nil && others >= t.settings.MaxSeries-1 {
+		attrs = overflow
 		s = table[attrs.Equivalent()]
 	}
 	if s == nil {
@@ -146,7 +152,7 @@ func (t *Table) find(table map[attribute.Distinct]*series, labels []attribute.Ke
 }
 
 // Collect gives both metrics as they stand at now, for one send. It first
-// forgets every series idle for DropIdleAfter. With Delta it gives only
+// forgets every series idle for DropIdleAfter whose calls were sent. With Delta it gives only
 // the series that had calls since the last send, and starts them again
 // at zero.
 func (t *Table) Collect(now time.Time) []*metrics.Metric {
@@ -194,13 +200,14 @@ func (t *Table) Collect(now time.Time) []*metrics.Metric {
 	return out
 }
 
-// ready forgets the series of table idle for DropIdleAfter, and gives
-// those to send now: every one left, or with Delta those with calls
-// since the last send.
+// ready forgets the series of table idle for DropIdleAfter, once their
+// calls have been sent, and gives those to send now: every one left, or
+// with Delta those with calls since the last send. A late send never
+// forgets a call it has not sent.
 func (t *Table) ready(table map[attribute.Distinct]*series, now time.Time) []*series {
 	var out []*series
 	for key, s := range table {
-		if now.Sub(s.lastCall) >= t.settings.DropIdleAfter {
+		if s.sinceSend == 0 && now.Sub(s.lastCall) >= t.settings.DropIdleAfter {
 			delete(table, key)
 			continue
 		}

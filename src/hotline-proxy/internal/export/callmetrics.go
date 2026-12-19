@@ -34,29 +34,35 @@ type callMetrics struct {
 	mu      sync.Mutex
 	timer   clock.Timer
 	stopped bool
+	// stopSending ends the timed sends' context, so shutdown never waits
+	// for a send past its own time.
+	stopSending context.CancelFunc
 }
 
 // start waits for the first send.
 func (m *callMetrics) start() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.timer = m.clock.AfterFunc(m.interval, m.tick)
+	var sending context.Context
+	sending, m.stopSending = context.WithCancel(context.Background())
+	m.timer = m.clock.AfterFunc(m.interval, func() { m.tick(sending) })
 }
 
 // tick sends, then waits for the next interval, until shutdown.
-func (m *callMetrics) tick() {
+func (m *callMetrics) tick(sending context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stopped {
 		return
 	}
-	m.sendNow(context.Background())
-	m.timer = m.clock.AfterFunc(m.interval, m.tick)
+	m.sendNow(sending)
+	m.timer = m.clock.AfterFunc(m.interval, func() { m.tick(sending) })
 }
 
 // shutdown sends what was counted since the last send, within the time
 // ctx allows, and sends no more.
 func (m *callMetrics) shutdown(ctx context.Context) {
+	m.stopSending()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.stopped = true

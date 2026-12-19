@@ -912,7 +912,32 @@ func (l *loader) productExporter(f exporterFile, now time.Time) Exporter {
 			l.problem("%s: signals: %s must be logs, traces or metrics", label, signal)
 		}
 	}
+	if e.CallMetrics == nil {
+		for _, name := range unusedMetricSettings(f) {
+			l.warnings = append(l.warnings, label+": "+name+" is ignored: signals has no metrics")
+		}
+	}
 	return e
+}
+
+// unusedMetricSettings are the call metrics' settings an exporter sets,
+// by name.
+func unusedMetricSettings(f exporterFile) []string {
+	var names []string
+	for _, setting := range []struct {
+		name string
+		set  bool
+	}{
+		{"metricInterval", f.MetricInterval != nil},
+		{"temporality", f.Temporality != ""},
+		{"dropIdleSeriesAfter", f.DropIdleSeriesAfter != nil},
+		{"maxSeriesPerMetric", f.MaxSeriesPerMetric != nil},
+	} {
+		if setting.set {
+			names = append(names, setting.name)
+		}
+	}
+	return names
 }
 
 // callMetrics reads how an exporter gets the call metrics: once a minute,

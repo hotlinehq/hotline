@@ -520,6 +520,8 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = "issuers:\n  shop: { cert: a.pem, key: b.pem }\n" + one("")
 	case "the config still has a version field":
 		sut.proxy.rawConfig = "version: \"1\"\n" + one("")
+	case "an exporter without metrics sets temporality":
+		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"      signals: [logs, traces]\n      temporality: deltta\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "an exporter still sets protocol":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"      protocol: grpc\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "an integration changes tlsOrigination of an api it names":
