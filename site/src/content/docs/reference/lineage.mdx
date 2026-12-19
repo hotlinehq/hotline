@@ -1,0 +1,17 @@
+---
+title: Where each field comes from
+description: Every message Hotline sends, field by field, with its type, an example, and the sources its value comes from.
+tableOfContents: false
+prev: false
+next: false
+---
+
+import Lineage from '../../../components/Lineage.astro';
+
+Each record Hotline sends is built from a few kinds of input: the request your app made, the vendor's response, the connection, and Hotline itself. This map shows, for every field, which of them its value comes from. Hotline works it out from its own code on every change, so it can't drift out of date.
+
+**How to read it.** Pick a message at the top. Inputs are on the left, the part of Hotline that sets each field in the middle, and the message on the right. Click a field to light up where it comes from and see its type and an example. Drag the background to move around, scroll or use the + and − buttons to zoom, and drag a box by its title to move it.
+
+<Lineage />
+
+The same map, in the open [OpenLineage](https://openlineage.io) format, is [openlineage.json](/hotline/lineage/openlineage.json). Tools such as Marquez can load it as it is.

@@ -27,6 +27,10 @@ export default defineConfig({
           items: [{ label: 'Your first recorded call', slug: 'start/first-call' }],
         },
         {
+          label: 'Reference',
+          items: [{ label: 'Where each field comes from', slug: 'reference/lineage' }],
+        },
+        {
           // Pages not written for the site yet: they open the docs on GitHub.
           label: 'More, on GitHub',
           items: [
