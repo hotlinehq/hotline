@@ -1,102 +1,173 @@
 /*
- * The look of the README picture (docs/architecture/hotline-proxy.svg):
- * a white page, slate greys, Inter for text, a monospace font for code,
- * and one colour per part of the proxy.
+ * A calm, neutral look: black text on white, greys for everything else,
+ * and no colour except in the README picture itself. Inter for text, a
+ * monospace font for code.
  */
 :root {
   --sl-font: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --sl-font-mono: 'SF Mono', Menlo, Consolas, monospace;
-
-  /* The picture's legend: ingress, call path, checks and records, evidence and export, security. */
-  --hl-ingress: #f97316;
-  --hl-ingress-fill: #fff4ec;
-  --hl-call: #0e7490;
-  --hl-call-fill: #ecfeff;
-  --hl-checks: #7c3aed;
-  --hl-checks-fill: #f5f3ff;
-  --hl-evidence: #2563eb;
-  --hl-evidence-fill: #eff6ff;
-  --hl-guard: #dc2626;
-  --hl-ok: #22c55e;
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.2rem;
+  --sl-content-width: 46rem;
 }
 
-/* Light theme: slate greys and the teal of the call path as the accent. */
 :root[data-theme='light'] {
-  --sl-color-white: #0f172a;
-  --sl-color-gray-1: #1e293b;
-  --sl-color-gray-2: #334155;
-  --sl-color-gray-3: #475569;
-  --sl-color-gray-4: #64748b;
-  --sl-color-gray-5: #cbd5e1;
-  --sl-color-gray-6: #f1f5f9;
-  --sl-color-gray-7: #f8fafc;
+  --sl-color-white: #0a0a0a;
+  --sl-color-gray-1: #171717;
+  --sl-color-gray-2: #404040;
+  --sl-color-gray-3: #525252;
+  --sl-color-gray-4: #737373;
+  --sl-color-gray-5: #d4d4d4;
+  --sl-color-gray-6: #f5f5f5;
+  --sl-color-gray-7: #fafafa;
   --sl-color-black: #ffffff;
-  --sl-color-accent-low: #ecfeff;
-  --sl-color-accent: #0e7490;
-  --sl-color-accent-high: #164e63;
+  --sl-color-accent-low: #f5f5f5;
+  --sl-color-accent: #171717;
+  --sl-color-accent-high: #0a0a0a;
+  --sl-color-text-accent: #0a0a0a;
   --sl-color-bg-nav: #ffffff;
   --sl-color-bg-sidebar: #ffffff;
-  --sl-color-hairline: #e2e8f0;
+  --sl-color-hairline: #e5e5e5;
+  --sl-color-hairline-light: #f0f0f0;
 }
 
-/* Dark theme: the same slate family, lighter teal. */
-:root {
-  --sl-color-accent-low: #083344;
-  --sl-color-accent: #22d3ee;
-  --sl-color-accent-high: #cffafe;
+:root:not([data-theme='light']) {
+  --sl-color-accent-low: #262626;
+  --sl-color-accent: #e5e5e5;
+  --sl-color-accent-high: #fafafa;
+  --sl-color-text-accent: #fafafa;
 }
 
-/* The wordmark: "hotline" bold, as in the picture's title. */
-.site-title {
-  font-weight: 800;
+/* Headings: firm but not shouting. */
+.sl-markdown-content :is(h1, h2, h3),
+h1#_top {
+  font-weight: 600;
   letter-spacing: -0.02em;
-  font-size: 1.35rem;
+}
+.sl-markdown-content h2 {
+  margin-top: 2.5rem;
 }
 
-/* Rounded boxes with a thin border, like the boxes in the picture. */
+/* Links in the text: underlined, so they read as links without colour. */
+.sl-markdown-content a:not(.card, .sl-link-card a, [class*='button']) {
+  text-decoration: underline;
+  text-decoration-color: var(--sl-color-gray-5);
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:not(.card):hover {
+  text-decoration-color: currentColor;
+}
+
+/* The wordmark: plain, bold, black. */
+.site-title {
+  color: var(--sl-color-white);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-size: 1.25rem;
+}
+
+/* The selected page in the sidebar: a grey bar, not a coloured block. */
+:root[data-theme='light'] .sidebar-content a[aria-current='page'] {
+  background: #f0f0f0;
+  color: #0a0a0a;
+  font-weight: 600;
+}
+
+/* Links that leave the site get an arrow, so nobody is surprised. */
+.sidebar-content a[target='_blank']::after {
+  content: ' ↗';
+  color: var(--sl-color-gray-4);
+}
+
+/* Cards: white, a thin grey border, no fill. */
 .card,
-.sl-link-card,
-.expressive-code .frame {
+.sl-link-card {
+  border: 1px solid var(--sl-color-hairline) !important;
   border-radius: 10px;
+  background: transparent !important;
+  box-shadow: none;
 }
-.card {
-  border-width: 1.5px;
+.sl-link-card:hover {
+  border-color: var(--sl-color-gray-4) !important;
+}
+.card .icon {
+  color: var(--sl-color-gray-2) !important;
+  background: var(--sl-color-gray-6) !important;
+  border-color: var(--sl-color-hairline) !important;
+}
+.card .title {
+  font-weight: 600;
 }
 
-/* Cards coloured by the part of the proxy they talk about. */
-.hl-ingress .card { border-color: var(--hl-ingress); }
-.hl-call .card { border-color: var(--hl-call); }
-.hl-checks .card { border-color: var(--hl-checks); }
-.hl-evidence .card { border-color: var(--hl-evidence); }
-:root[data-theme='light'] .hl-ingress .card { background: var(--hl-ingress-fill); }
-:root[data-theme='light'] .hl-call .card { background: var(--hl-call-fill); }
-:root[data-theme='light'] .hl-checks .card { background: var(--hl-checks-fill); }
-:root[data-theme='light'] .hl-evidence .card { background: var(--hl-evidence-fill); }
-.hl-ingress .card .title { color: var(--hl-ingress); }
-.hl-call .card .title { color: var(--hl-call); }
-.hl-checks .card .title { color: var(--hl-checks); }
-.hl-evidence .card .title { color: var(--hl-evidence); }
+/* Code: a light grey frame, the same in every block. */
+.expressive-code .frame {
+  border-radius: 8px;
+}
 
-/* The picture on the home page uses the full width of the page. */
+/* Every callout (notes, the status, checkpoints) looks the same: a grey
+   line on the left and no coloured fill. */
+.starlight-aside {
+  background: var(--sl-color-gray-7) !important;
+  border-inline-start: 3px solid var(--sl-color-gray-5) !important;
+  border-radius: 0 6px 6px 0;
+  --sl-color-asides-text-accent: var(--sl-color-white);
+}
+:root:not([data-theme='light']) .starlight-aside {
+  background: #171717 !important;
+}
+/* A checkpoint gets a darker line, as it is what the reader checks. */
+.starlight-aside--tip {
+  border-inline-start-color: var(--sl-color-white) !important;
+}
+
+/* Buttons: black, square-ish, like the rest of the page. */
+.sl-link-button.primary {
+  background: #0a0a0a;
+  border-color: #0a0a0a;
+  color: #ffffff;
+  border-radius: 8px;
+}
+:root:not([data-theme='light']) .sl-link-button.primary {
+  background: #fafafa;
+  border-color: #fafafa;
+  color: #0a0a0a;
+}
+.sl-link-button.secondary {
+  border-radius: 8px;
+}
+
+/* Home page: the hero, smaller and left aligned so it reads as a document. */
+.hero {
+  padding-block: 2.5rem 1rem;
+}
+.hero h1 {
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.hero .tagline {
+  color: var(--sl-color-gray-3);
+  font-size: 1.15rem;
+  line-height: 1.6;
+  max-width: 38rem;
+}
+
+/* The picture: framed, and wide enough to read. On a phone it scrolls
+   sideways rather than shrinking past reading. */
 .hl-picture {
-  margin-block: 2rem;
+  margin-block: 1.5rem 0.5rem;
   border: 1px solid var(--sl-color-hairline);
-  border-radius: 14px;
+  border-radius: 12px;
   background: #ffffff;
-  padding: 0.5rem;
+  overflow-x: auto;
 }
 .hl-picture img {
+  display: block;
   width: 100%;
+  min-width: 760px;
   height: auto;
 }
-
-/* "Checkpoint: you should see ..." after each step, in the green of the picture's dots. */
-.starlight-aside--tip {
-  --sl-color-asides-text-accent: #15803d;
-  --sl-color-asides-border: var(--hl-ok);
-  background-color: #f0fdf4;
-}
-:root:not([data-theme='light']) .starlight-aside--tip {
-  --sl-color-asides-text-accent: #86efac;
-  background-color: #052e16;
+.hl-caption {
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-4);
 }

@@ -6,51 +6,52 @@ hero:
   title: Know how every vendor call went
   tagline: Hotline sits between your services and the vendor APIs they call. It forwards every call unchanged, checks it against the vendor's spec, and records how it went.
   actions:
-    - text: Your first recorded call
+    - text: Get started
       link: start/first-call/
       icon: right-arrow
     - text: GitHub
       link: https://github.com/hotlinehq/hotline
       icon: github
-      variant: minimal
+      variant: secondary
 ---
 
-import { Card, CardGrid, LinkCard, Aside } from '@astrojs/starlight/components';
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import picture from '../../assets/hotline-proxy.svg';
 
-<div class="hl-picture">
-  <Image src={picture} alt="The Hotline proxy: the ingresses apps reach it through, the call path to the vendor, the checks beside it, and where records go" />
-</div>
+```text title="What Hotline prints for each call"
+18:22:47.723 my-app: GET https://api.github.com/repos/hotlinehq/hotline
+                  << 200 OK 6.8 KiB 33.7 ms valid
+18:22:47.765 my-app: GET https://api.github.com/repos/hotlinehq/hotline?page=RED…
+                  << 200 OK 6.8 KiB 33.1 ms invalid
+                     request: query page not_in_spec
+```
 
-<Aside title="Status: early">
-Hotline works end to end and runs against real AWS, but it has no release yet. The tutorial uses the `edge` build, made from every change to `main`.
-</Aside>
+Hotline is early and has no release yet. The [tutorial](start/first-call/) uses the `edge` build, made from every change to `main`.
 
-## What it does for every call
+## What it does
 
 <CardGrid>
-  <div class="hl-ingress">
-    <Card title="Reaches your apps as they are">
-      Point an app at Hotline as its HTTP proxy, as a SOCKS5 proxy, or by a network redirect. No code changes.
-    </Card>
-  </div>
-  <div class="hl-call">
-    <Card title="Forwards the call unchanged">
-      The vendor gets the same bytes. Hotline times each step: name lookup, connect, TLS, waiting for the answer.
-    </Card>
-  </div>
-  <div class="hl-checks">
-    <Card title="Checks it against the spec">
-      The request and the response are compared with the vendor's OpenAPI spec, beside the call, never in its way.
-    </Card>
-  </div>
-  <div class="hl-evidence">
-    <Card title="Keeps a record you can trust">
-      Each call becomes a record with secrets taken out. Records are signed in batches, and sent to the tools you already use.
-    </Card>
-  </div>
+  <Card title="Works with your apps as they are" icon="laptop">
+    Point an app at Hotline as its HTTP proxy, as a SOCKS5 proxy, or by a network redirect. No code changes.
+  </Card>
+  <Card title="Forwards every call unchanged" icon="right-arrow">
+    The vendor gets the same bytes. Hotline times each step: name lookup, connect, TLS, and waiting for the answer.
+  </Card>
+  <Card title="Checks calls against the spec" icon="approve-check">
+    Each request and response is compared with the vendor's OpenAPI spec, beside the call, never in its way.
+  </Card>
+  <Card title="Keeps records you can trust" icon="padlock">
+    Each call becomes a record with secrets taken out. Records are signed in batches and sent to the tools you already use.
+  </Card>
 </CardGrid>
+
+## How it works
+
+<div class="hl-picture">
+  <a href={picture.src} target="_blank"><Image src={picture} alt="The Hotline proxy: the ingresses apps reach it through, the call path to the vendor, the checks beside it, and where records go" /></a>
+</div>
+<p class="hl-caption">Click the picture to open it full size.</p>
 
 ## Start here
 

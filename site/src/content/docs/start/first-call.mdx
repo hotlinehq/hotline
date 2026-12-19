@@ -1,6 +1,8 @@
 ---
 title: Your first recorded call
 description: Download Hotline, send one call through it, and see it checked against the vendor's spec. About ten minutes.
+prev: false
+next: false
 ---
 
 import { Steps, Tabs, TabItem, Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -63,7 +65,7 @@ Download the program and check that the download is whole.
   </TabItem>
 </Tabs>
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 The check prints `OK` after the file name, and the last command prints `hotline-proxy` and a commit, such as `hotline-proxy 126c1bbe640d...`.
 </Aside>
 
@@ -90,7 +92,7 @@ Check it:
 ./hotline-proxy validate --config hotline-proxy.yaml
 ```
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 The last line says `config is valid`. Two warnings about the admin address and telemetry come before it: those are fine for this tutorial.
 </Aside>
 
@@ -102,7 +104,7 @@ The last line says `config is valid`. Two warnings about the admin address and t
 
 Leave it running. Hotline's own messages and the calls it sees both show up in this window.
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 ```text
 INFO  hotline proxy started  listener.apps=127.0.0.1:8080 config_version=hotline-proxy.yaml+...
 ```
@@ -118,7 +120,7 @@ curl -x http://my-app:x@127.0.0.1:8080 http://api.github.com/repos/hotlinehq/hot
 
 `-x` tells curl to use Hotline as its proxy. `my-app` is the user name, so Hotline knows which integration is calling; the password `x` is not used.
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 curl prints GitHub's answer, a JSON object starting with `"id"`. The **first terminal** prints the call:
 
 ```text
@@ -179,7 +181,7 @@ exporters:
 
 You don't need to restart Hotline. It notices the change within five seconds.
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 The first terminal prints `config reloaded`. Send the same call again from the second terminal. Now Hotline shows the whole address, and says the call matches the spec:
 
 ```text
@@ -196,7 +198,7 @@ Add a query parameter that the spec does not know:
 curl -x http://my-app:x@127.0.0.1:8080 "http://api.github.com/repos/hotlinehq/hotline?page=abc"
 ```
 
-<Aside type="tip" title="Checkpoint">
+<Aside type="tip" title="Checkpoint" icon="approve-check-circle">
 curl still gets GitHub's answer: Hotline never stops a call. The first terminal marks it `invalid` and says why:
 
 ```text
