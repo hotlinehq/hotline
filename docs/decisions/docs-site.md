@@ -9,3 +9,8 @@ The plan and the look of other docs it was compared with: `github-pages/spike.md
 4. **Pages are written for people using Hotline, in Stream's style** (getstream.io's docs): tutorials build one working thing from nothing, one command or file per step, and each step ends with "Checkpoint: you should see ...", copied from a real run. `docs/` stays the notes for people building Hotline and is not shown as is.
 5. **First version: the home page and one tutorial**, "Your first recorded call". Other pages link to `docs/` on GitHub until they are written.
    - Revisit if the style is settled: then write the next tutorials together (Grafana, signed records, Kubernetes, AWS).
+
+## Tripwires
+
+- Confirmation: the scenario `docs-site` in `src/hotline-proxy/internal/proxy/features/decisions.feature` checks that the site is built for the `/hotline` address and that `docs-site.yml` starts only on main, by hand, or on pull requests that change the site.
+- Revisit if the project gets its own domain, or the site outgrows one tutorial and Starlight's home page no longer fits.
