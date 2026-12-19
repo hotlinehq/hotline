@@ -1,5 +1,5 @@
 /*
- * A calm, neutral look: black text on white and greys, with one accent,
+ * A calm look: dark slate text on white and slate greys, with one accent,
  * the teal of the README picture, used only for links, the current page
  * and checkpoints (Peter, 2026-12-19). Inter for text, a monospace font
  * for code.
@@ -15,14 +15,14 @@
 }
 
 :root[data-theme='light'] {
-  --sl-color-white: #0a0a0a;
-  --sl-color-gray-1: #171717;
-  --sl-color-gray-2: #404040;
-  --sl-color-gray-3: #525252;
-  --sl-color-gray-4: #737373;
-  --sl-color-gray-5: #d4d4d4;
-  --sl-color-gray-6: #f5f5f5;
-  --sl-color-gray-7: #fafafa;
+  --sl-color-white: #0f2a3a;
+  --sl-color-gray-1: #1e3a4c;
+  --sl-color-gray-2: #334155;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748b;
+  --sl-color-gray-5: #cbd5e1;
+  --sl-color-gray-6: #f1f5f9;
+  --sl-color-gray-7: #f8fafc;
   --sl-color-black: #ffffff;
   --sl-color-accent-low: #ecfeff;
   --sl-color-accent: #0e7490;
@@ -30,8 +30,8 @@
   --sl-color-text-accent: #0e7490;
   --sl-color-bg-nav: #ffffff;
   --sl-color-bg-sidebar: #ffffff;
-  --sl-color-hairline: #e5e5e5;
-  --sl-color-hairline-light: #f0f0f0;
+  --sl-color-hairline: #e2e8f0;
+  --sl-color-hairline-light: #f1f5f9;
 }
 
 :root:not([data-theme='light']) {
@@ -63,9 +63,9 @@ h1#_top {
   text-decoration-color: currentColor;
 }
 
-/* The wordmark: plain, bold, black. */
+/* The wordmark: plain and bold, in the teal accent. */
 .site-title {
-  color: var(--sl-color-white);
+  color: var(--hl-accent);
   font-weight: 700;
   letter-spacing: -0.03em;
   font-size: 1.25rem;
@@ -118,7 +118,7 @@ h1#_top {
   --sl-color-asides-text-accent: var(--sl-color-white);
 }
 :root:not([data-theme='light']) .starlight-aside {
-  background: #171717 !important;
+  background: #0f172a !important;
 }
 /* A checkpoint gets the teal line and title, as it is what the reader checks. */
 .starlight-aside--tip {
@@ -126,17 +126,19 @@ h1#_top {
   --sl-color-asides-text-accent: var(--hl-accent);
 }
 
-/* Buttons: black, square-ish, like the rest of the page. */
+/* Buttons: the teal accent, square-ish, like the rest of the page. */
 .sl-link-button.primary {
-  background: #0a0a0a;
-  border-color: #0a0a0a;
+  background: var(--hl-accent);
+  border-color: var(--hl-accent);
   color: #ffffff;
   border-radius: 8px;
 }
+.sl-link-button.primary:hover {
+  background: #155e75;
+  border-color: #155e75;
+}
 :root:not([data-theme='light']) .sl-link-button.primary {
-  background: #fafafa;
-  border-color: #fafafa;
-  color: #0a0a0a;
+  color: #083344;
 }
 .sl-link-button.secondary {
   border-radius: 8px;
