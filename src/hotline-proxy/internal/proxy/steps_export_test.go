@@ -18,7 +18,7 @@ import (
 func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	sc.Step(`^a fake OTLP receiver$`, func() error { return nil })
 	sc.Step(`^the proxy sends any signal$`, func() error { return sut.app.defaultCall() })
-	sc.Step(`^its resource has service.name hotline-proxy, service.version and service.instance.id$`, func() error {
+	sc.Step(`^its resource has service.namespace hotline, service.name hotline-proxy, service.version and service.instance.id$`, func() error {
 		records := sut.records()
 		if len(records) == 0 {
 			return failf("no record arrived")
@@ -28,6 +28,9 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			return err
 		}
 		if err := has(res, "service.version", "1.0.0-test"); err != nil {
+			return err
+		}
+		if err := has(res, "service.namespace", "hotline"); err != nil {
 			return err
 		}
 		return has(res, "service.instance.id", "proxy-test-1")
@@ -143,27 +146,6 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		return nil
 	})
 
-	sc.Step(`^the receiver gets nothing on /v1/metrics$`, func() error {
-		sut.proxy.settle()
-		for _, seen := range sut.receivers[0].requests() {
-			if strings.HasSuffix(seen.path, "/v1/metrics") {
-				return failf("the receiver got a send on %s", seen.path)
-			}
-		}
-		return nil
-	})
-	sc.Step(`^an exporter that sets metricInterval to 0s and temporality to weekly$`, func() error {
-		sut.exporterExtra = []string{"      metricInterval: 0s\n      temporality: weekly\n"}
-		return nil
-	})
-	sc.Step(`^the proxy logs no warning about metricInterval or temporality$`, func() error {
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, "level=WARN") && (strings.Contains(line, "metricInterval") || strings.Contains(line, "temporality")) {
-				return failf("the proxy warned: %s", line)
-			}
-		}
-		return nil
-	})
 	sc.Step(`^an exporter that sets no intervals$`, func() error {
 		sut.unsetIntervals = true
 		return nil
@@ -349,6 +331,9 @@ type otlpSUT struct {
 	// labelSets are the records transform's steps, each the lines of one
 	// labels step.
 	labelSets []string
+	// everySignal leaves signals out of the exporters, so they get the
+	// call metrics too. Otherwise they get records and spans only.
+	everySignal bool
 }
 
 func newOTLPSUT(root *proxySUT, app *appSUT, vendors *vendorsSUT, apis *apisSUT) *otlpSUT {
@@ -414,7 +399,12 @@ func (sut *otlpSUT) exporters() string {
 			extra = sut.exporterExtra[i]
 		}
 		b.WriteString(extra)
-		if !strings.Contains(extra, "queueFolder") && !strings.Contains(extra, "queueDisk") {
+		if !sut.everySignal && !strings.Contains(extra, "signals:") {
+			// Most scenarios are about records and spans; the call
+			// metrics' own feature turns them on.
+			b.WriteString("      signals: [logs, traces]\n")
+		}
+		if !strings.Contains(extra, "queueFolder") && !strings.Contains(extra, "queueDisk") && !strings.Contains(extra, "signals: [metrics]") {
 			// Every exporter of the records keeps a disk queue (Peter,
 			// 2026-12-03).
 			fmt.Fprintf(&b, "      queueFolder: queue-%d\n      queueDisk: 64MiB\n", i)

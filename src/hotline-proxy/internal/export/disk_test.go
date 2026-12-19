@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"go.opentelemetry.io/otel/metric/noop"
 
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
@@ -126,6 +127,11 @@ var _ = Describe("an exporter's queue folder", func() {
 
 	It("lets go of the exporters started before one whose folder fails", func() {
 		Expect(sut.StartErrorAfterAnExporterWithNoFolder(filepath.Join(GinkgoT().TempDir(), "missing"))).To(HaveOccurred())
+	})
+
+	It("stops the call metrics of the exporters started before one whose folder fails", func() {
+		Expect(sut.StartErrorAfterAnExporterWithCallMetrics(filepath.Join(GinkgoT().TempDir(), "missing"))).To(HaveOccurred())
+		Expect(sut.CallMetricsWaiting()).To(BeZero())
 	})
 
 	It("must exist", func() {
@@ -342,6 +348,8 @@ func (s *diskQueueSUT) collect(_ context.Context, items [][]byte) error {
 type queueFolderSUT struct {
 	exporters exportersSUT
 	folder    string
+	// clock holds the waits of the call metrics, when a test sends them.
+	clock *waitsClock
 }
 
 // forExporterUsingAQueueFolder is an exporter holding 1 record in memory,
@@ -354,7 +362,7 @@ func (s *queueFolderSUT) forExporterUsingAQueueFolder() {
 func (*queueFolderSUT) exporterWithFolder(folder string) config.Exporter {
 	return config.Exporter{
 		Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
-		LogInterval: time.Hour, TraceInterval: time.Hour, QueueFolder: folder, QueueDisk: 64 << 20,
+		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true, QueueFolder: folder, QueueDisk: 64 << 20,
 	}
 }
 
@@ -374,10 +382,30 @@ func (s *queueFolderSUT) StartError(folder string) error {
 func (s *queueFolderSUT) StartErrorAfterAnExporterWithNoFolder(folder string) error {
 	first := config.Exporter{
 		Endpoint: "http://127.0.0.1:2", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:2"}, QueueSize: 10,
-		LogInterval: time.Hour, TraceInterval: time.Hour,
+		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 	}
 	return s.startError(first, s.exporterWithFolder(folder))
 }
+
+// StartErrorAfterAnExporterWithCallMetrics is why exporters could not
+// start when the one with this queue folder comes after one that sends
+// call metrics.
+func (s *queueFolderSUT) StartErrorAfterAnExporterWithCallMetrics(folder string) error {
+	first := config.Exporter{
+		Endpoint: "http://127.0.0.1:2", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:2"}, QueueSize: 10,
+		CallMetrics: &config.CallMetrics{Interval: time.Minute, DropIdleAfter: 10 * time.Minute, MaxSeries: 10},
+	}
+	s.clock = &waitsClock{}
+	_, err := export.New(export.Setup{
+		OTLP: []config.Exporter{first, s.exporterWithFolder(folder)}, Clock: s.clock,
+		Logger: slog.New(slog.DiscardHandler), Meter: noop.NewMeterProvider().Meter("test"),
+	})
+	return err
+}
+
+// CallMetricsWaiting is how many waits for a send of the call metrics have
+// not been stopped.
+func (s *queueFolderSUT) CallMetricsWaiting() int { return s.clock.waiting() }
 
 // StartErrorWithAFileInPlaceOfTheSpansFolder is why an exporter could not
 // start when a file stands where its spans folder goes.
@@ -415,4 +443,64 @@ func texts(items []string) [][]byte {
 		b[i] = []byte(item)
 	}
 	return b
+}
+
+// waitsClock is a clock whose waits end only when the test ends them,
+// and that counts the ones not stopped.
+type waitsClock struct {
+	mu    sync.Mutex
+	waits []*waitsTimer
+}
+
+type waitsTimer struct {
+	clock   *waitsClock
+	f       func()
+	stopped bool
+}
+
+func (c *waitsClock) Now() time.Time { return time.Now() }
+
+func (c *waitsClock) AfterFunc(_ time.Duration, f func()) clock.Timer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &waitsTimer{clock: c, f: f}
+	c.waits = append(c.waits, t)
+	return t
+}
+
+func (t *waitsTimer) Stop() bool {
+	t.clock.mu.Lock()
+	defer t.clock.mu.Unlock()
+	was := !t.stopped
+	t.stopped = true
+	return was
+}
+
+// waiting is how many waits have not been stopped.
+func (c *waitsClock) waiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, t := range c.waits {
+		if !t.stopped {
+			n++
+		}
+	}
+	return n
+}
+
+// endFirstWait ends the first wait, at once, on its own goroutine.
+func (c *waitsClock) endFirstWait() {
+	c.mu.Lock()
+	f := c.waits[0].f
+	c.mu.Unlock()
+	go f()
+}
+
+// endFirstWaitHere ends the first wait, at once, on this goroutine.
+func (c *waitsClock) endFirstWaitHere() {
+	c.mu.Lock()
+	f := c.waits[0].f
+	c.mu.Unlock()
+	f()
 }

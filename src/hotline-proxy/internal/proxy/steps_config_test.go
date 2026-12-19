@@ -457,6 +457,30 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "an exporter's traceInterval is negative":
 		sut.proxy.rawConfig = start + exporters + "      traceInterval: -1s\n"
 		sut.proxy.problem = "traceInterval \"-1s\" must be a duration above zero"
+	case "an exporter's signals names spans":
+		sut.proxy.rawConfig = start + exporters + "      signals: [logs, spans]\n"
+		sut.proxy.problem = "signals: spans must be logs, traces or metrics"
+	case "an exporter's signals list is empty":
+		sut.proxy.rawConfig = start + exporters + "      signals: []\n"
+		sut.proxy.problem = "signals is empty: name logs, traces or metrics"
+	case "an exporter's metricInterval is zero":
+		sut.proxy.rawConfig = start + exporters + "      metricInterval: 0s\n"
+		sut.proxy.problem = "metricInterval \"0s\" must be a duration above zero"
+	case "an exporter's temporality is neither cumulative nor delta":
+		sut.proxy.rawConfig = start + exporters + "      temporality: weekly\n"
+		sut.proxy.problem = "temporality weekly must be cumulative or delta"
+	case "an exporter's dropIdleSeriesAfter is not longer than its metricInterval":
+		sut.proxy.rawConfig = start + exporters + "      metricInterval: 2m\n      dropIdleSeriesAfter: 2m\n"
+		sut.proxy.problem = "dropIdleSeriesAfter 2m0s must be longer than metricInterval 2m0s"
+	case "an exporter's maxSeriesPerMetric is zero":
+		sut.proxy.rawConfig = start + exporters + "      maxSeriesPerMetric: 0\n"
+		sut.proxy.problem = "maxSeriesPerMetric must be at least 1"
+	case "a records labels step sets service.namespace":
+		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - labels:\n        service.namespace: shop\n"
+		sut.proxy.problem = "records.transform labels: service.namespace is always hotline and cannot be set"
+	case "the telemetry section's resource sets service.namespace":
+		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    resource:\n      service.namespace: shop\n"
+		sut.proxy.problem = "resource: service.namespace is always hotline and cannot be set"
 	case "the ledger's maxRecords is zero":
 		sut.proxy.rawConfig = start + exporters + "ledger:\n  batch:\n    maxRecords: 0\n"
 		sut.proxy.problem = "ledger.batch: maxRecords must be at least 1"
@@ -496,6 +520,8 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = "issuers:\n  shop: { cert: a.pem, key: b.pem }\n" + one("")
 	case "the config still has a version field":
 		sut.proxy.rawConfig = "version: \"1\"\n" + one("")
+	case "an exporter without metrics sets temporality":
+		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"      signals: [logs, traces]\n      temporality: deltta\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "an exporter still sets protocol":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"      protocol: grpc\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "an integration changes tlsOrigination of an api it names":

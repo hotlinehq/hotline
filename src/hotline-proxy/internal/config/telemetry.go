@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -84,12 +85,18 @@ func (l *loader) telemetry(f *telemetryFile, now time.Time) *Telemetry {
 		l.labels("exporter "+f.OTLP.Endpoint+": resource", f.OTLP.Resource, t.Exporter.Resource)
 	}
 	l.choose(label, temporalityChoice(), f.OTLP.Temporality)
-	// The exporter gets only metrics.
-	if f.OTLP.LogInterval != nil {
-		l.warnings = append(l.warnings, "telemetry.otlp.logInterval is ignored: the telemetry section gets only metrics")
+	// The exporter gets only the proxy's own metrics.
+	ignored := map[string]bool{
+		"logInterval":         f.OTLP.LogInterval != nil,
+		"traceInterval":       f.OTLP.TraceInterval != nil,
+		"signals":             f.OTLP.Signals != nil,
+		"dropIdleSeriesAfter": f.OTLP.DropIdleSeriesAfter != nil,
+		"maxSeriesPerMetric":  f.OTLP.MaxSeriesPerMetric != nil,
 	}
-	if f.OTLP.TraceInterval != nil {
-		l.warnings = append(l.warnings, "telemetry.otlp.traceInterval is ignored: the telemetry section gets only metrics")
+	for _, name := range slices.Sorted(maps.Keys(ignored)) {
+		if ignored[name] {
+			l.warnings = append(l.warnings, "telemetry.otlp."+name+" is ignored: the telemetry section gets only the proxy's own metrics")
+		}
 	}
 	for _, name := range f.Disable {
 		if !slices.ContainsFunc(OwnMetrics(), func(metric string) bool { return Matches(name, metric) }) {

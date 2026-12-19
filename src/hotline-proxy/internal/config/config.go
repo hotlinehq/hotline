@@ -267,11 +267,31 @@ type Exporter struct {
 	// sent. Both also go sooner once a batch of them waits.
 	LogInterval   time.Duration
 	TraceInterval time.Duration
+	// Logs and Traces say the exporter gets the records, with the
+	// ledger's batch records, and the spans.
+	Logs, Traces bool
+	// CallMetrics, when set, are how the exporter gets the call metrics.
+	// Nil sends it none, as for the telemetry section.
+	CallMetrics *CallMetrics
 	// Resource are labels that describe where the proxy runs, for the
 	// telemetry section's exporter only: a record exporter sends the
 	// records section's labels. They may change service.name and
 	// service.instance.id, never service.version.
 	Resource map[string]string
+}
+
+// CallMetrics say how an exporter gets the call metrics: the count and
+// the duration of the calls (Peter, 2026-12-19).
+type CallMetrics struct {
+	// Interval is how often they are sent.
+	Interval time.Duration
+	// Delta sends what changed since the last send, not the totals.
+	Delta bool
+	// DropIdleAfter forgets a series with no call for this long.
+	DropIdleAfter time.Duration
+	// MaxSeries is how many series a metric holds at most; past it, new
+	// ones share one overflow series.
+	MaxSeries int
 }
 
 // Settings say how a call is made.
@@ -378,13 +398,19 @@ type exporterFile struct {
 	Compression string            `yaml:"compression"`
 	// H2C is true or false, read as text so a wrong value is named.
 	H2C string `yaml:"h2c"`
-	// Temporality and MetricInterval are read only for the telemetry
-	// section. Exporters get no metrics, so there they are ignored
-	// (Peter, 2026-11-21).
+	// Signals are what an exporter of the products gets: logs, traces
+	// and metrics, all three when not set (Peter, 2026-12-19).
+	Signals *[]string `yaml:"signals"`
+	// Temporality and MetricInterval say how metrics are sent: the call
+	// metrics of an exporter, or the telemetry section's own.
 	Temporality string `yaml:"temporality"`
-	QueueSize   *int   `yaml:"queueSize"`
-	QueueFolder string `yaml:"queueFolder"`
-	QueueDisk   string `yaml:"queueDisk"`
+	// DropIdleSeriesAfter and MaxSeriesPerMetric bound an exporter's
+	// call metrics (Peter, 2026-12-19).
+	DropIdleSeriesAfter *string `yaml:"dropIdleSeriesAfter"`
+	MaxSeriesPerMetric  *int    `yaml:"maxSeriesPerMetric"`
+	QueueSize           *int    `yaml:"queueSize"`
+	QueueFolder         string  `yaml:"queueFolder"`
+	QueueDisk           string  `yaml:"queueDisk"`
 	// The intervals are durations, such as 15s.
 	MetricInterval *string           `yaml:"metricInterval"`
 	LogInterval    *string           `yaml:"logInterval"`
@@ -545,11 +571,11 @@ func Load(path string, now time.Time, lookupEnv func(string) (string, bool), new
 			if len(e.OTLP.Resource) > 0 {
 				l.problem("exporter %s: resource is no longer set per exporter: use records.transform labels", e.OTLP.Endpoint)
 			}
-			exporter := l.exporter(*e.OTLP, now)
-			if e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
+			exporter := l.productExporter(*e.OTLP, now)
+			if (exporter.Logs || exporter.Traces) && e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
 				// Every exporter of the records keeps a disk queue, so a
 				// busy collector costs no record and no batch loses its
-				// proof (Peter, 2026-12-03).
+				// proof (Peter, 2026-12-03). Metrics are not queued.
 				l.problem("exporter %s: needs queueFolder and queueDisk, a disk queue, so a busy collector loses no record", e.OTLP.Endpoint)
 			}
 			for _, other := range c.Exporters {
@@ -862,6 +888,81 @@ func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
 	return e
 }
 
+// productExporter reads an exporter of the products: what exporter reads,
+// and which signals it gets.
+func (l *loader) productExporter(f exporterFile, now time.Time) Exporter {
+	label := "exporter " + f.Endpoint
+	e := l.exporter(f, now)
+	signals := []string{"logs", "traces", "metrics"}
+	if f.Signals != nil {
+		signals = *f.Signals
+		if len(signals) == 0 {
+			l.problem("%s: signals is empty: name logs, traces or metrics", label)
+		}
+	}
+	for _, signal := range signals {
+		switch signal {
+		case "logs":
+			e.Logs = true
+		case "traces":
+			e.Traces = true
+		case "metrics":
+			e.CallMetrics = l.callMetrics(label, f)
+		default:
+			l.problem("%s: signals: %s must be logs, traces or metrics", label, signal)
+		}
+	}
+	if e.CallMetrics == nil {
+		for _, name := range unusedMetricSettings(f) {
+			l.warnings = append(l.warnings, label+": "+name+" is ignored: signals has no metrics")
+		}
+	}
+	return e
+}
+
+// unusedMetricSettings are the call metrics' settings an exporter sets,
+// by name.
+func unusedMetricSettings(f exporterFile) []string {
+	var names []string
+	for _, setting := range []struct {
+		name string
+		set  bool
+	}{
+		{"metricInterval", f.MetricInterval != nil},
+		{"temporality", f.Temporality != ""},
+		{"dropIdleSeriesAfter", f.DropIdleSeriesAfter != nil},
+		{"maxSeriesPerMetric", f.MaxSeriesPerMetric != nil},
+	} {
+		if setting.set {
+			names = append(names, setting.name)
+		}
+	}
+	return names
+}
+
+// callMetrics reads how an exporter gets the call metrics: once a minute,
+// as totals, forgetting a series after 10 minutes without a call, and at
+// most 2,000 series a metric (Peter, 2026-12-19).
+func (l *loader) callMetrics(label string, f exporterFile) *CallMetrics {
+	m := &CallMetrics{
+		Interval:      l.interval(label, "metricInterval", f.MetricInterval, time.Minute),
+		Delta:         l.choose(label, temporalityChoice(), f.Temporality) == "delta",
+		DropIdleAfter: l.interval(label, "dropIdleSeriesAfter", f.DropIdleSeriesAfter, 10*time.Minute),
+		MaxSeries:     2000,
+	}
+	// A series is forgotten only after it has been sent at least once.
+	if m.DropIdleAfter <= m.Interval {
+		l.problem("%s: dropIdleSeriesAfter %s must be longer than metricInterval %s", label, m.DropIdleAfter, m.Interval)
+	}
+	if f.MaxSeriesPerMetric != nil {
+		m.MaxSeries = *f.MaxSeriesPerMetric
+	}
+	if m.MaxSeries < 1 {
+		l.problem("%s: maxSeriesPerMetric must be at least 1", label)
+	}
+	return m
+}
+
 // records reads the records section's transform steps. Each step is one
 // kind of step; labels is the only kind for now.
 func (l *loader) records(steps []map[string]yaml.Node) Records {
@@ -887,12 +988,18 @@ func (l *loader) records(steps []map[string]yaml.Node) Records {
 }
 
 // labels reads resource labels into into, refusing service.version, which
-// is the proxy's own, and names that are not plain.
+// is the proxy's own, service.namespace, which is always hotline, and names
+// that are not plain.
 func (l *loader) labels(label string, f map[string]secret, into map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(f)) {
 		switch {
 		case name == "service.version":
 			l.problem("%s: service.version is the proxy's own and cannot be set", label)
+		case name == "service.namespace":
+			// Grafana Cloud keeps no instrumentation scope, so the
+			// namespace is how a query finds Hotline's metrics (Peter,
+			// 2026-12-19).
+			l.problem("%s: service.namespace is always hotline and cannot be set", label)
 		case !resourceName.MatchString(name):
 			l.problem("%s: the name %q may only hold letters, digits, dots and underscores", label, name)
 		default:

@@ -332,6 +332,9 @@
        "name": "constant \"hotline call\""
       },
       {
+       "name": "constant \"hotline\""
+      },
+      {
        "name": "constant \"hotline-proxy\""
       },
       {
@@ -369,6 +372,9 @@
       },
       {
        "name": "constant \"message spec check\""
+      },
+      {
+       "name": "constant \"metric\""
       },
       {
        "name": "constant \"multipart\""
@@ -13621,6 +13627,17 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
+         "field": "constant \"metric\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
          "field": "constant \"record\"",
          "transformations": [
           {
@@ -13883,6 +13900,21 @@
           {
            "type": "DIRECT",
            "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
+      "otel.metric.overflow": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant true",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/callmetrics"
           }
          ]
         }
@@ -14361,6 +14393,21 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "constant \"hotline-proxy\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export"
+          }
+         ]
+        }
+       ]
+      },
+      "service.namespace": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant \"hotline\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -15278,7 +15325,7 @@
       {
        "name": "hotline.signal",
        "type": "string",
-       "description": "one of \"batch\", \"record\", \"span\""
+       "description": "one of \"batch\", \"metric\", \"record\", \"span\""
       },
       {
        "name": "link.flags",
@@ -15330,6 +15377,11 @@
        "type": "string"
       },
       {
+       "name": "otel.metric.overflow",
+       "type": "bool",
+       "description": "one of true"
+      },
+      {
        "name": "part",
        "type": "string",
        "description": "one of \"body\", \"cookie\", \"header\", \"query\", \"status\""
@@ -15350,6 +15402,11 @@
        "name": "service.name",
        "type": "string",
        "description": "one of \"hotline-proxy\""
+      },
+      {
+       "name": "service.namespace",
+       "type": "string",
+       "description": "one of \"hotline\""
       },
       {
        "name": "service.version",
@@ -15407,7 +15464,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "442d3a12-2230-5ea2-bbc1-9a81da41733e"
+  "runId": "f2d62217-8e14-5d51-abda-0ade6065f56f"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

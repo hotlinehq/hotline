@@ -210,7 +210,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
 	exporters, err := export.New(export.Setup{
 		OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: o.Console.export(o.LookupEnv),
-		Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(),
+		Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
 	})
 	if err != nil {
 		closeAll(append(opened, adminListener)...)

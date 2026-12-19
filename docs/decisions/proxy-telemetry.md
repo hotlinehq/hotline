@@ -16,10 +16,25 @@ Reworked with Peter on 2026-11-01, from 27 metrics to 14: no unit on 1 or 0 gaug
 
 ## No metrics to exporters (Peter, 2026-11-21)
 
+Replaced by "Call metrics to exporters" below (Peter, 2026-12-19): points 1, 3 and 4 no longer hold.
+
 1. The `hotline.requests` counter is removed: exporters get records and spans only. There was no use case yet, and the control plane works out counts and latencies from the records. Revisit if: no metrics at all should leave the proxy.
 2. The proxy's own telemetry stays, and no number in it is ever split by integration.
 3. `metricInterval` and `temporality` under an exporter are ignored, with no error and no warning, since only edge versions exist so far. Revisit if: a stable release ships and old configs need a clear message.
 4. The two settings live on `config.Telemetry` (`MetricInterval`, `Delta`), not on `config.Exporter`, so an exporter cannot carry a setting it ignores.
+
+## Call metrics to exporters (Peter, 2026-12-19)
+
+Working out counts and latencies from the records on the fly is an optimisation for later; the proxy now sends them itself. Requirements and the questions behind them: `control-plane/proxy-call-metrics/requirements.md` in the project files.
+
+1. Every OTLP exporter gets `http.client.requests`, a counter, and `http.client.request.duration`, an exponential histogram in seconds, over `/v1/metrics`. `file` and `console` get none. (Q2, Q3, Q6)
+2. The counter's attributes: `hotline.integration.id`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code` and, on a failed call only, `error.type`. The histogram's: the same, without status and `error.type`. `server.address` is on every record that has a host, minimal records too. (Q1, Q5, Q10)
+3. Each OTLP exporter has `signals: [logs, traces, metrics]`, all three by default. An exporter without logs gets no ledger batch records, and one without logs and traces needs no disk queue. (Q8, Q9)
+4. Running totals sent once a minute by default, from `metricInterval` and `temporality`, which now mean something under an exporter. (Q4)
+5. `service.namespace` is always `hotline` on every signal, the proxy's own telemetry too, and a config that sets it is refused. Grafana Cloud keeps no `otel_scope_name` label, so the namespace is what finds Hotline's metrics. (Q11)
+6. A series with no call for `dropIdleSeriesAfter` (10 minutes) is forgotten and starts again at 0. Past `maxSeriesPerMetric` (2 000), new series share one `otel.metric.overflow=true` series. (Q12, Q13)
+7. The proxy keeps the series itself, `internal/callmetrics` with the histogram in `internal/exponential`, instead of the OpenTelemetry SDK, which cannot forget an idle series. The histogram's tests are ported from the SDK and from go-expohisto; where they disagree, the SDK wins: a very small number gets its true bucket, and a number that would need a scale below -10 is refused. (Q14)
+8. Revisit if: series counts grow past what the stack's pricing covers, or the control plane computes the metrics from the records on the fly.
 
 ## Tripwires (2026-11-25)
 

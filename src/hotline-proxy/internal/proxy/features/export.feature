@@ -8,7 +8,7 @@ Feature: Sending OpenTelemetry data
 
   Scenario: Resource on every signal
     When the proxy sends any signal
-    Then its resource has service.name hotline-proxy, service.version and service.instance.id
+    Then its resource has service.namespace hotline, service.name hotline-proxy, service.version and service.instance.id
 
   Scenario: Labels from the config
     The records section's transform steps run on every record before its
@@ -43,21 +43,6 @@ Feature: Sending OpenTelemetry data
     And standard names come from the semconv constants, such as http.request.method and url.full
     And every other field has the exact hotline. name from the spec
     And numbers are numbers, true and false are booleans and header values are lists of strings
-
-  Scenario: No metrics go to exporters
-    Exporters get records and spans only. The control plane works out
-    counts and latencies from the records (Peter, 2026-11-21).
-    When calls end
-    Then the receiver gets nothing on /v1/metrics
-
-  Scenario: Metric settings on an exporter are ignored
-    metricInterval and temporality were the settings of the counter
-    exporters once got. They mean nothing there now, so they are ignored,
-    with no error and no warning (Peter, 2026-11-21).
-    Given an exporter that sets metricInterval to 0s and temporality to weekly
-    When a call ends
-    Then the receiver gets the record
-    And the proxy logs no warning about metricInterval or temporality
 
   Scenario: How often each exporter sends, by default
     Records and spans go out every 15 seconds, or sooner once 512 are

@@ -89,7 +89,7 @@ func (s *notarySUT) forHourlyKeyType(keyType string) { s.start(keyType, nil) }
 func (s *notarySUT) forAnOTLPExporterThatNeverTakesAnything() {
 	s.start("", []config.Exporter{{
 		Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
-		LogInterval: time.Hour, TraceInterval: time.Hour,
+		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 	}})
 }
 

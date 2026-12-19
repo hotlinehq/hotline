@@ -20,12 +20,14 @@ excludeFiles:
   - "^.*_test\\.go$"
 
 components:
+  callmetrics: { in: internal/callmetrics }
   checks: { in: internal/checks }
   clock: { in: internal/clock }
   cmd: { in: cmd }
   config: { in: internal/config }
   egress: { in: internal/egress }
   evidence: { in: internal/evidence }
+  exponential: { in: internal/exponential }
   export: { in: internal/export }
   fits: { in: internal/fits }
   fuzzlog: { in: internal/fuzzlog }
@@ -52,6 +54,10 @@ components:
   verify: { in: internal/verify }
 
 deps:
+  callmetrics:
+    mayDependOn:
+      - exponential
+      - fits
   checks:
     mayDependOn:
       - clock
@@ -74,8 +80,13 @@ deps:
   evidence:
     mayDependOn:
       - ledger
+  exponential:
+    mayDependOn:
+      - fits
   export:
     mayDependOn:
+      - callmetrics
+      - clock
       - config
       - evidence
       - fits

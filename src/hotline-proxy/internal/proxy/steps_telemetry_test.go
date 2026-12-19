@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -31,8 +32,9 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		sut.unsetOwnInterval = true
 		return nil
 	})
-	sc.Step(`^the telemetry section sets (logInterval|traceInterval)$`, func(name string) error {
-		sut.telemetryExtra = "    " + name + ": 5s\n"
+	sc.Step(`^the telemetry section sets (logInterval|traceInterval|signals|dropIdleSeriesAfter|maxSeriesPerMetric)$`, func(name string) error {
+		value := map[string]string{"signals": "[metrics]", "maxSeriesPerMetric": "10"}[name]
+		sut.telemetryExtra = "    " + name + ": " + cmp.Or(value, "5m") + "\n"
 		return nil
 	})
 	sc.Step(`^the telemetry receiver gets no metric within a second$`, func() error {
@@ -95,6 +97,13 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			return failf("%s has the unit %q and the description %q", name, points[0].unit, points[0].description)
 		}
 		return nil
+	})
+	sc.Step(`^the telemetry receiver gets (\S+) with service\.namespace hotline in its resource$`, func(name string) error {
+		points, err := sut.ownPoints(name)
+		if err != nil {
+			return err
+		}
+		return has(points[0].resource, "service.namespace", "hotline")
 	})
 	sc.Step(`^the telemetry receiver gets no log records$`, func() error {
 		sut.proxy.settle()

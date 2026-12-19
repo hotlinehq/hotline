@@ -55,7 +55,7 @@ var _ = Describe("Queueing a batch record", func() {
 		// room for 1 item and 64 batch records.
 		sut.forOTLPExporter(config.Exporter{
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
-			LogInterval: time.Hour, TraceInterval: time.Hour,
+			LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 		})
 		for i := range 66 {
 			sut.Batch(fmt.Sprintf("b-%d", i))
@@ -74,7 +74,7 @@ var _ = Describe("Queueing a batch certificate record", func() {
 		// room for 1 item and 64 batch records.
 		sut.forOTLPExporter(config.Exporter{
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
-			LogInterval: time.Hour, TraceInterval: time.Hour,
+			LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 		})
 		Expect(sut.BatchCertificate("AB")).To(BeTrue())
 		for i := range 65 {

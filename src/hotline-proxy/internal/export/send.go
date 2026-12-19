@@ -20,12 +20,13 @@ import (
 // ErrRefused is a send the collector did not take.
 var ErrRefused = errors.New("export: the collector refused the send")
 
-// signal is what a send carries: records or spans.
+// signal is what a send carries: records, spans or call metrics.
 type signal int
 
 const (
 	records signal = iota
 	spans
+	callMetricsSignal
 )
 
 // ErrBusy is what a queue's Send returns, wrapped or as it is, when the
@@ -77,13 +78,14 @@ func sendWithRetry(ctx context.Context, t *httpTransport, k signal, z *zipper, b
 }
 
 // httpTransport sends one export request, already written as protobuf,
-// over HTTP to /v1/logs or /v1/traces after the endpoint's own path. A busy
+// over HTTP to /v1/logs, /v1/traces or /v1/metrics after the endpoint's
+// own path. A busy
 // collector's error is a busy, which says how long it asked to wait. Over TLS it uses HTTP/2 when the
 // collector offers it; a plain endpoint uses HTTP/1.1, or HTTP/2 from the
 // first byte when h2c is set (Peter, 2026-11-08).
 type httpTransport struct {
 	client  *http.Client
-	urls    [2]string
+	urls    [3]string
 	headers map[string]string
 	agent   string
 	// gzip says the exporter gzips: each sender then zips with its
@@ -131,7 +133,7 @@ func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, dialer Dialer, v
 	base := e.URL.Scheme + "://" + e.URL.Host + strings.TrimSuffix(e.URL.Path, "/")
 	t := &httpTransport{
 		client:  httpClient(e, tlsConfig, dialer),
-		urls:    [2]string{base + "/v1/logs", base + "/v1/traces"},
+		urls:    [3]string{base + "/v1/logs", base + "/v1/traces", base + "/v1/metrics"},
 		headers: e.Headers,
 		agent:   "hotline-proxy/" + version,
 		gzip:    e.Gzip,
