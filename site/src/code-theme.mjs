@@ -1,7 +1,8 @@
 // Colours for every code example, so they match the call output on the home
-// page (src/components/CallOutput.astro): keys and commands in teal, text
-// values in green, comments grey, on a pale slate box in the light theme and
-// a dark slate box in the dark theme.
+// page (src/components/CallOutput.astro), with the usual colours for each
+// language: keys and commands teal, text values green, options, true, false
+// and numbers orange, variables purple, comments grey. The box is pale slate
+// in the light theme and dark slate in the dark theme.
 
 function codeTheme({ name, type, colours }) {
   return {
@@ -27,17 +28,18 @@ function codeTheme({ name, type, colours }) {
     tokenColors: [
       { settings: { foreground: colours.text } },
       { scope: ['comment', 'punctuation.definition.comment'], settings: { foreground: colours.dim, fontStyle: 'italic' } },
-      { scope: ['string', 'markup.inline.raw'], settings: { foreground: colours.green } },
-      {
-        scope: ['entity.name.tag', 'support.type.property-name', 'entity.name.function', 'support.function', 'keyword'],
-        settings: { foreground: colours.accent },
-      },
-      { scope: ['constant', 'variable.other.constant'], settings: { foreground: colours.bold, fontStyle: 'bold' } },
-      // Shell: the command in teal, its options grey, its other words plain.
-      { scope: ['entity.name.command', 'support.function.builtin'], settings: { foreground: colours.accent } },
-      { scope: ['string.unquoted.argument', 'meta.argument'], settings: { foreground: colours.text } },
-      { scope: ['variable.parameter', 'constant.other.option'], settings: { foreground: colours.dim, fontStyle: '' } },
-      { scope: ['punctuation'], settings: { foreground: colours.dim } },
+      // YAML: keys teal, text values green, true, false and numbers orange.
+      { scope: ['entity.name.tag'], settings: { foreground: colours.accent } },
+      { scope: ['string'], settings: { foreground: colours.green } },
+      { scope: ['constant.language', 'constant.numeric'], settings: { foreground: colours.orange } },
+      { scope: ['punctuation.separator.key-value', 'punctuation.definition.block.sequence'], settings: { foreground: colours.dim } },
+      // Shell: the command teal, its options orange, quoted text green,
+      // variables and the joins between commands (&&, |) purple, the
+      // other words (addresses, file names) plain.
+      { scope: ['entity.name.command', 'support.function.builtin'], settings: { foreground: colours.accent, fontStyle: 'bold' } },
+      { scope: ['constant.other.option'], settings: { foreground: colours.orange } },
+      { scope: ['string.unquoted.argument'], settings: { foreground: colours.text } },
+      { scope: ['variable', 'keyword.operator', 'punctuation.separator.statement'], settings: { foreground: colours.purple } },
     ],
   };
 }
@@ -53,6 +55,8 @@ export const codeLight = codeTheme({
     dim: '#64748b',
     accent: '#0e7490',
     green: '#15803d',
+    orange: '#b45309',
+    purple: '#7c3aed',
     bold: '#0f2a3a',
   },
 });
@@ -68,6 +72,8 @@ export const codeDark = codeTheme({
     dim: '#94a3b8',
     accent: '#22d3ee',
     green: '#4ade80',
+    orange: '#fbbf24',
+    purple: '#c4b5fd',
     bold: '#f8fafc',
   },
 });
