@@ -1,0 +1,77 @@
+---
+title: hotline
+description: Hotline sits between your services and vendor APIs. It forwards every call unchanged and records how it went.
+template: splash
+hero:
+  title: Know how every vendor call went
+  tagline: Hotline sits between your services and the vendor APIs they call. It forwards every call unchanged, checks it against the vendor's spec, and records how it went.
+  actions:
+    - text: Your first recorded call
+      link: start/first-call/
+      icon: right-arrow
+    - text: GitHub
+      link: https://github.com/hotlinehq/hotline
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard, Aside } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import picture from '../../assets/hotline-proxy.svg';
+
+<div class="hl-picture">
+  <Image src={picture} alt="The Hotline proxy: the ingresses apps reach it through, the call path to the vendor, the checks beside it, and where records go" />
+</div>
+
+<Aside title="Status: early">
+Hotline works end to end and runs against real AWS, but it has no release yet. The tutorial uses the `edge` build, made from every change to `main`.
+</Aside>
+
+## What it does for every call
+
+<CardGrid>
+  <div class="hl-ingress">
+    <Card title="Reaches your apps as they are">
+      Point an app at Hotline as its HTTP proxy, as a SOCKS5 proxy, or by a network redirect. No code changes.
+    </Card>
+  </div>
+  <div class="hl-call">
+    <Card title="Forwards the call unchanged">
+      The vendor gets the same bytes. Hotline times each step: name lookup, connect, TLS, waiting for the answer.
+    </Card>
+  </div>
+  <div class="hl-checks">
+    <Card title="Checks it against the spec">
+      The request and the response are compared with the vendor's OpenAPI spec, beside the call, never in its way.
+    </Card>
+  </div>
+  <div class="hl-evidence">
+    <Card title="Keeps a record you can trust">
+      Each call becomes a record with secrets taken out. Records are signed in batches, and sent to the tools you already use.
+    </Card>
+  </div>
+</CardGrid>
+
+## Start here
+
+<CardGrid>
+  <LinkCard title="Your first recorded call" description="Ten minutes: download Hotline, send one call through it, and see it checked against a spec." href="start/first-call/" />
+  <LinkCard title="The shop example on AWS" description="Four apps calling ten AWS services through Hotline, with two mistakes caught on purpose." href="https://github.com/hotlinehq/hotline/blob/main/examples/aws-shop/README.md" />
+</CardGrid>
+
+## Questions
+
+**Does Hotline change my calls?**
+No. The vendor gets the call exactly as the app sent it. The checks run on a copy, beside the call.
+
+**What happens when a call breaks the vendor's spec?**
+The call still goes through, and the app gets the vendor's answer. The record says the call was invalid, and why.
+
+**Does Hotline store my secrets?**
+No. By default it hides every value in the address and keeps only a short list of harmless headers. You mark in the spec which values are safe to keep.
+
+**Do signed AWS calls still work?**
+Yes. Hotline does not change the call, so the signature stays valid.
+
+**What if my collector is down?**
+Records wait in a queue, on disk if you name a folder, and go out in order once it is back.

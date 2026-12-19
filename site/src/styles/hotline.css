@@ -1,0 +1,102 @@
+/*
+ * The look of the README picture (docs/architecture/hotline-proxy.svg):
+ * a white page, slate greys, Inter for text, a monospace font for code,
+ * and one colour per part of the proxy.
+ */
+:root {
+  --sl-font: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --sl-font-mono: 'SF Mono', Menlo, Consolas, monospace;
+
+  /* The picture's legend: ingress, call path, checks and records, evidence and export, security. */
+  --hl-ingress: #f97316;
+  --hl-ingress-fill: #fff4ec;
+  --hl-call: #0e7490;
+  --hl-call-fill: #ecfeff;
+  --hl-checks: #7c3aed;
+  --hl-checks-fill: #f5f3ff;
+  --hl-evidence: #2563eb;
+  --hl-evidence-fill: #eff6ff;
+  --hl-guard: #dc2626;
+  --hl-ok: #22c55e;
+}
+
+/* Light theme: slate greys and the teal of the call path as the accent. */
+:root[data-theme='light'] {
+  --sl-color-white: #0f172a;
+  --sl-color-gray-1: #1e293b;
+  --sl-color-gray-2: #334155;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748b;
+  --sl-color-gray-5: #cbd5e1;
+  --sl-color-gray-6: #f1f5f9;
+  --sl-color-gray-7: #f8fafc;
+  --sl-color-black: #ffffff;
+  --sl-color-accent-low: #ecfeff;
+  --sl-color-accent: #0e7490;
+  --sl-color-accent-high: #164e63;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline: #e2e8f0;
+}
+
+/* Dark theme: the same slate family, lighter teal. */
+:root {
+  --sl-color-accent-low: #083344;
+  --sl-color-accent: #22d3ee;
+  --sl-color-accent-high: #cffafe;
+}
+
+/* The wordmark: "hotline" bold, as in the picture's title. */
+.site-title {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: 1.35rem;
+}
+
+/* Rounded boxes with a thin border, like the boxes in the picture. */
+.card,
+.sl-link-card,
+.expressive-code .frame {
+  border-radius: 10px;
+}
+.card {
+  border-width: 1.5px;
+}
+
+/* Cards coloured by the part of the proxy they talk about. */
+.hl-ingress .card { border-color: var(--hl-ingress); }
+.hl-call .card { border-color: var(--hl-call); }
+.hl-checks .card { border-color: var(--hl-checks); }
+.hl-evidence .card { border-color: var(--hl-evidence); }
+:root[data-theme='light'] .hl-ingress .card { background: var(--hl-ingress-fill); }
+:root[data-theme='light'] .hl-call .card { background: var(--hl-call-fill); }
+:root[data-theme='light'] .hl-checks .card { background: var(--hl-checks-fill); }
+:root[data-theme='light'] .hl-evidence .card { background: var(--hl-evidence-fill); }
+.hl-ingress .card .title { color: var(--hl-ingress); }
+.hl-call .card .title { color: var(--hl-call); }
+.hl-checks .card .title { color: var(--hl-checks); }
+.hl-evidence .card .title { color: var(--hl-evidence); }
+
+/* The picture on the home page uses the full width of the page. */
+.hl-picture {
+  margin-block: 2rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 0.5rem;
+}
+.hl-picture img {
+  width: 100%;
+  height: auto;
+}
+
+/* "Checkpoint: you should see ..." after each step, in the green of the picture's dots. */
+.starlight-aside--tip {
+  --sl-color-asides-text-accent: #15803d;
+  --sl-color-asides-border: var(--hl-ok);
+  background-color: #f0fdf4;
+}
+:root:not([data-theme='light']) .starlight-aside--tip {
+  --sl-color-asides-text-accent: #86efac;
+  background-color: #052e16;
+}

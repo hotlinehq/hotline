@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.astro/
+# copied from docs/architecture by npm run picture
+src/assets/hotline-proxy.svg

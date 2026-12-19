@@ -1,0 +1,226 @@
+---
+title: Your first recorded call
+description: Download Hotline, send one call through it, and see it checked against the vendor's spec. About ten minutes.
+---
+
+import { Steps, Tabs, TabItem, Aside, LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+In this tutorial you run Hotline on your own computer, send a call to GitHub's public API through it, and watch Hotline print each call. Then you give Hotline GitHub's spec, and it starts checking the calls. It takes about ten minutes.
+
+Every step is one command or one file, and ends with a **checkpoint**: what you should see before you go on.
+
+Tested with the `edge` build of `hotline-proxy` from 2026-12-19, on Linux and on a Mac with Apple silicon.
+
+## The building blocks
+
+- **Integration**: one app that calls vendors, with a name you choose. The app says its name to Hotline as the proxy user name.
+- **Api**: a vendor's API: its host names and its spec.
+- **Spec**: the vendor's OpenAPI file, which says what calls and answers should look like.
+- **Ingress**: a way an app reaches Hotline. Here, as an HTTP proxy.
+- **Exporter**: where Hotline sends what it saw. Here, the console: two lines per call in your terminal.
+
+## Step 0: what you need
+
+- A computer with Linux (Intel or ARM), or a Mac with Apple silicon.
+- `curl`, and two terminal windows.
+- Internet access. GitHub's API answers 60 calls an hour without signing in, far more than this needs.
+
+## Step 1: download Hotline
+
+Download the program and check that the download is whole.
+
+<Tabs syncKey="os">
+  <TabItem label="Linux (Intel)">
+    ```sh
+    mkdir hotline-tutorial && cd hotline-tutorial
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_linux_amd64.tar.gz
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
+    sha256sum -c SHA256SUMS --ignore-missing
+    tar xzf hotline-proxy_edge_linux_amd64.tar.gz
+    ./hotline-proxy version
+    ```
+  </TabItem>
+  <TabItem label="Linux (ARM)">
+    ```sh
+    mkdir hotline-tutorial && cd hotline-tutorial
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_linux_arm64.tar.gz
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
+    sha256sum -c SHA256SUMS --ignore-missing
+    tar xzf hotline-proxy_edge_linux_arm64.tar.gz
+    ./hotline-proxy version
+    ```
+  </TabItem>
+  <TabItem label="macOS">
+    ```sh
+    mkdir hotline-tutorial && cd hotline-tutorial
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_darwin_arm64.tar.gz
+    curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
+    shasum -a 256 -c SHA256SUMS --ignore-missing
+    tar xzf hotline-proxy_edge_darwin_arm64.tar.gz
+    ./hotline-proxy version
+    ```
+    The Mac program is signed and approved by Apple. The first time it runs, macOS checks that approval online.
+  </TabItem>
+</Tabs>
+
+<Aside type="tip" title="Checkpoint">
+The check prints `OK` after the file name, and the last command prints `hotline-proxy` and a commit, such as `hotline-proxy 126c1bbe640d...`.
+</Aside>
+
+## Step 2: write the config
+
+Create this file next to the program. It says where Hotline listens, which app calls through it, and where it prints what it sees.
+
+```yaml title="hotline-proxy.yaml"
+listeners:
+  apps:
+    address: tcp://127.0.0.1:8080   # apps reach Hotline here
+
+integrations:
+  - id: my-app                      # the app's name, sent as the proxy user name
+    tlsOrigination: true            # the app speaks plain HTTP; Hotline makes it HTTPS to the vendor
+
+exporters:
+  - console: {}                     # print two lines per call
+```
+
+Check it:
+
+```sh
+./hotline-proxy validate --config hotline-proxy.yaml
+```
+
+<Aside type="tip" title="Checkpoint">
+The last line says `config is valid`. Two warnings about the admin address and telemetry come before it: those are fine for this tutorial.
+</Aside>
+
+## Step 3: start Hotline
+
+```sh
+./hotline-proxy run --config hotline-proxy.yaml
+```
+
+Leave it running. Hotline's own messages and the calls it sees both show up in this window.
+
+<Aside type="tip" title="Checkpoint">
+```text
+INFO  hotline proxy started  listener.apps=127.0.0.1:8080 config_version=hotline-proxy.yaml+...
+```
+</Aside>
+
+## Step 4: send a call through Hotline
+
+In your **second terminal**, ask GitHub about the Hotline repository, through Hotline:
+
+```sh
+curl -x http://my-app:x@127.0.0.1:8080 http://api.github.com/repos/hotlinehq/hotline
+```
+
+`-x` tells curl to use Hotline as its proxy. `my-app` is the user name, so Hotline knows which integration is calling; the password `x` is not used.
+
+<Aside type="tip" title="Checkpoint">
+curl prints GitHub's answer, a JSON object starting with `"id"`. The **first terminal** prints the call:
+
+```text
+18:21:43.696 my-app: GET api.github.com
+                  << 200 OK 6.8 KiB 149.4 ms
+```
+</Aside>
+
+Hotline shows only the host. It does not know GitHub's API yet, so it hides the rest of the address, in case it holds something secret.
+
+## Step 5: give Hotline the vendor's spec
+
+Create a folder `specs` and put a small piece of GitHub's spec in it: one route, and what its answer must hold.
+
+```yaml title="specs/github.yaml"
+openapi: 3.2.0
+info: { title: GitHub, version: "1" }
+paths:
+  /repos/{owner}/{repo}:
+    get:
+      parameters:
+        # x-hotline-redact: false says the value is safe to keep in the record
+        - { name: owner, in: path, required: true, schema: { type: string }, x-hotline-redact: false }
+        - { name: repo, in: path, required: true, schema: { type: string }, x-hotline-redact: false }
+      responses:
+        "200":
+          description: the repository
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [full_name, stargazers_count]
+                properties:
+                  full_name: { type: string }
+                  stargazers_count: { type: integer }
+```
+
+Then tell Hotline about the API, and that `my-app` calls it. The whole config is now:
+
+```yaml title="hotline-proxy.yaml" ins={5-8,12}
+listeners:
+  apps:
+    address: tcp://127.0.0.1:8080
+
+apis:
+  github:
+    hosts: [api.github.com]
+    spec: ./specs/github.yaml
+
+integrations:
+  - id: my-app
+    apis: [github]
+    tlsOrigination: true
+
+exporters:
+  - console: {}
+```
+
+You don't need to restart Hotline. It notices the change within five seconds.
+
+<Aside type="tip" title="Checkpoint">
+The first terminal prints `config reloaded`. Send the same call again from the second terminal. Now Hotline shows the whole address, and says the call matches the spec:
+
+```text
+18:22:47.723 my-app: GET https://api.github.com/repos/hotlinehq/hotline
+                  << 200 OK 6.8 KiB 33.7 ms valid
+```
+</Aside>
+
+## Step 6: send a call that breaks the spec
+
+Add a query parameter that the spec does not know:
+
+```sh
+curl -x http://my-app:x@127.0.0.1:8080 "http://api.github.com/repos/hotlinehq/hotline?page=abc"
+```
+
+<Aside type="tip" title="Checkpoint">
+curl still gets GitHub's answer: Hotline never stops a call. The first terminal marks it `invalid` and says why:
+
+```text
+18:22:47.765 my-app: GET https://api.github.com/repos/hotlinehq/hotline?page=RED…
+                  << 200 OK 6.8 KiB 33.1 ms invalid
+                     request: query page not_in_spec
+```
+
+The value of `page` is hidden, as the spec does not say it is safe.
+</Aside>
+
+## Step 7: stop Hotline
+
+Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the first terminal. Hotline finishes the calls in progress, then stops.
+
+## What you built
+
+Hotline ran between an app and a vendor, passed every call on unchanged, timed it, checked it against the vendor's spec, and printed the result. In real use the same records go to your own tools over OpenTelemetry, signed so nobody can change them quietly.
+
+## Next
+
+<CardGrid>
+  <LinkCard title="Send records to your tools" description="OpenTelemetry export to a collector or Grafana." href="https://github.com/hotlinehq/hotline/blob/main/docs/otel-export.md" />
+  <LinkCard title="Prove the records were not changed" description="Signed batches and hotline-proxy verify." href="https://github.com/hotlinehq/hotline/blob/main/docs/proxy-ledger.md" />
+  <LinkCard title="Reach Hotline over HTTPS" description="The CONNECT ingress, for apps that call https:// addresses." href="https://github.com/hotlinehq/hotline/blob/main/docs/proxy-connect.md" />
+  <LinkCard title="Every mark in a spec" description="What x-hotline-redact and the other marks do." href="https://github.com/hotlinehq/hotline/blob/main/docs/spec-marks.md" />
+</CardGrid>

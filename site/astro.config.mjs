@@ -1,0 +1,38 @@
+// The Hotline docs site, built with Starlight (decided with Peter on 2026-12-19).
+// It is published at GitHub's free address for this repository, so every
+// page lives under /hotline/.
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+const github = 'https://github.com/hotlinehq/hotline';
+
+export default defineConfig({
+  site: 'https://hotlinehq.github.io',
+  base: '/hotline',
+  integrations: [
+    starlight({
+      title: 'hotline',
+      description:
+        'Hotline sits between your services and vendor APIs. It forwards every call unchanged and records how it went.',
+      social: [{ icon: 'github', label: 'GitHub', href: github }],
+      editLink: { baseUrl: `${github}/edit/main/site/` },
+      customCss: ['@fontsource-variable/inter', './src/styles/hotline.css'],
+      sidebar: [
+        {
+          label: 'Start here',
+          items: [{ label: 'Your first recorded call', slug: 'start/first-call' }],
+        },
+        {
+          // Pages not written for the site yet: they open the docs on GitHub.
+          label: 'More, on GitHub',
+          items: [
+            { label: 'All docs', link: `${github}/tree/main/docs#readme`, attrs: { target: '_blank' } },
+            { label: 'A full config', link: `${github}#a-full-config`, attrs: { target: '_blank' } },
+            { label: 'Marks in a vendor spec', link: `${github}/blob/main/docs/spec-marks.md`, attrs: { target: '_blank' } },
+            { label: 'The shop example on AWS', link: `${github}/blob/main/examples/aws-shop/README.md`, attrs: { target: '_blank' } },
+          ],
+        },
+      ],
+    }),
+  ],
+});
