@@ -357,6 +357,9 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
     'Schema check': '#7c3aed',
     'Not followed to the end': '#64748b',
   };
+  // A group the rules gain later, before it is given a colour here, shows grey.
+  const otherGroupColour = '#94a3b8';
+  const colourOf = (group: string) => groupColour[group] ?? otherGroupColour;
   const packageColour = '#a78bfa';
   const messageColour = '#60a5fa';
 
@@ -369,22 +372,12 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
       });
   }
 
-  function start(root: HTMLElement, OL: any) {
-    const $ = <T extends Element>(s: string) => root.querySelector(s) as T;
-    const canvas = $<HTMLElement>('.lin-canvas');
-    const stage = $<HTMLElement>('.lin-stage');
-    const svg = $<SVGSVGElement>('.lin-lines');
-    const side = $<HTMLElement>('.lin-side');
-    const sideBody = $<HTMLElement>('.lin-body');
-    const q = $<HTMLInputElement>('.lin-q');
-    const msgs = $<HTMLSelectElement>('.lin-msgs');
-    $('.lin-wait').remove();
-
-    // Turn the OpenLineage run event into the page's model: input groups and
-    // their sources on the left, the packages that set fields in the middle,
-    // and each output dataset (one message) on the right.
-    type Field = { id: string; name: string; type: string; desc: string; part: string; from: string[] };
-    type Message = { id: string; label: string; fields: Field[] };
+  // Turn the OpenLineage run event into the page's model: input groups and
+  // their sources on the left, the packages that set fields in the middle,
+  // and each output dataset (one message) on the right. Plain data, no page.
+  type Field = { id: string; name: string; type: string; desc: string; part: string; from: string[] };
+  type Message = { id: string; label: string; fields: Field[] };
+  function readLineage(OL: any) {
     const D = {
       groups: OL.inputs.map((i: any) => i.name) as string[],
       sources: [] as { id: string; group: string; label: string }[],
@@ -417,6 +410,21 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
         }),
       });
     });
+    return D;
+  }
+
+  function start(root: HTMLElement, OL: any) {
+    const $ = <T extends Element>(s: string) => root.querySelector(s) as T;
+    const canvas = $<HTMLElement>('.lin-canvas');
+    const stage = $<HTMLElement>('.lin-stage');
+    const svg = $<SVGSVGElement>('.lin-lines');
+    const side = $<HTMLElement>('.lin-side');
+    const sideBody = $<HTMLElement>('.lin-body');
+    const q = $<HTMLInputElement>('.lin-q');
+    const msgs = $<HTMLSelectElement>('.lin-msgs');
+    $('.lin-wait').remove();
+
+    const D = readLineage(OL);
 
     const el = (t: string, c?: string, h?: string) => {
       const e = document.createElement(t);
@@ -435,7 +443,7 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
 
     // The legend: which colour on top of a box means which group.
     const legend = $<HTMLElement>('.lin-legend');
-    for (const g of D.groups) legend.appendChild(el('span', '', `<i style="--g:${groupColour[g] ?? '#94a3b8'}"></i>${esc(g)}`));
+    for (const g of D.groups) legend.appendChild(el('span', '', `<i style="--g:${colourOf(g)}"></i>${esc(g)}`));
     legend.appendChild(el('span', '', `<i style="--g:${packageColour}"></i>Package that sets the field`));
     legend.appendChild(el('span', '', `<i style="--g:${messageColour}"></i>Message the proxy sends`));
 
@@ -555,7 +563,7 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
       };
       for (const g of D.groups) {
         const ss = D.sources.filter((s) => s.group === g && usedS.has(s.id));
-        const colour = groupColour[g] ?? '#94a3b8';
+        const colour = colourOf(g);
         inputBox('g:' + g, esc(g), colour, ss.filter((s) => !isConst(s)));
         inputBox('c:' + g, 'Constants (' + ss.filter(isConst).length + ')', colour, ss.filter(isConst), true);
       }
