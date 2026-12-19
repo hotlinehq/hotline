@@ -1,0 +1,50 @@
+---
+// What Hotline's console exporter prints for two calls, coloured the way the
+// terminal shows it (docs/proxy-console-export.md): the time dim, the
+// integration cyan, GET green, the address bold, 200 green, valid green,
+// invalid red, and the findings dim with their side in red.
+---
+
+<figure class="hl-term">
+  <figcaption>What Hotline prints for each call</figcaption>
+  <pre><code><span class="t">18:22:47.723</span> <span class="i">my-app:</span> <span class="m">GET</span> <span class="u">https://api.github.com/repos/hotlinehq/hotline</span>
+                  &lt;&lt; <span class="ok">200 OK</span> 6.8 KiB 33.7 ms <span class="ok">valid</span>
+<span class="t">18:22:47.765</span> <span class="i">my-app:</span> <span class="m">GET</span> <span class="u">https://api.github.com/repos/hotlinehq/hotline?page=RED…</span>
+                  &lt;&lt; <span class="ok">200 OK</span> 6.8 KiB 33.1 ms <span class="bad">invalid</span>
+                     <span class="bad">request:</span> <span class="t">query page not_in_spec</span></code></pre>
+</figure>
+
+<style>
+  .hl-term {
+    margin: 1.5rem 0 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #0f1f2b;
+    box-shadow: var(--hl-shadow);
+    border: 1px solid #1e3a4c;
+  }
+  figcaption {
+    padding: 0.55rem 1rem;
+    font-size: var(--sl-text-sm);
+    color: #94a3b8;
+    background: #13283a;
+    border-bottom: 1px solid #1e3a4c;
+  }
+  pre {
+    margin: 0;
+    padding: 1rem;
+    overflow-x: auto;
+    background: transparent;
+    border: 0;
+    color: #e2e8f0;
+    font-family: var(--sl-font-mono);
+    font-size: 0.85rem;
+    line-height: 1.7;
+  }
+  .t { color: #64748b; }
+  .i { color: #22d3ee; }
+  .m { color: #4ade80; font-weight: 700; }
+  .u { color: #f8fafc; font-weight: 700; }
+  .ok { color: #4ade80; font-weight: 700; }
+  .bad { color: #f87171; font-weight: 700; }
+</style>

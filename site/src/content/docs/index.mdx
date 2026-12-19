@@ -18,14 +18,9 @@ hero:
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import picture from '../../assets/hotline-proxy.svg';
+import CallOutput from '../../components/CallOutput.astro';
 
-```text title="What Hotline prints for each call"
-18:22:47.723 my-app: GET https://api.github.com/repos/hotlinehq/hotline
-                  << 200 OK 6.8 KiB 33.7 ms valid
-18:22:47.765 my-app: GET https://api.github.com/repos/hotlinehq/hotline?page=RED…
-                  << 200 OK 6.8 KiB 33.1 ms invalid
-                     request: query page not_in_spec
-```
+<CallOutput />
 
 Hotline is early and has no release yet. The [tutorial](/hotline/start/first-call/) uses the `edge` build, made from every change to `main`.
 
