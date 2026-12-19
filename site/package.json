@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "picture": "cp ../docs/architecture/hotline-proxy.svg src/assets/hotline-proxy.svg",
+    "picture": "mkdir -p src/assets && cp ../docs/architecture/hotline-proxy.svg src/assets/hotline-proxy.svg",
     "dev": "npm run picture && astro dev",
     "build": "npm run picture && astro build",
     "preview": "astro preview"
