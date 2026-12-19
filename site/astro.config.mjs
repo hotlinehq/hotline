@@ -16,6 +16,7 @@ export default defineConfig({
         'Hotline sits between your services and vendor APIs. It forwards every call unchanged and records how it went.',
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       editLink: { baseUrl: `${github}/edit/main/site/` },
+      components: { PageTitle: './src/components/PageTitle.astro' },
       customCss: ['@fontsource-variable/inter', './src/styles/hotline.css'],
       sidebar: [
         {

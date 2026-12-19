@@ -21,19 +21,21 @@ Tested with the `edge` build of `hotline-proxy` from 2026-12-19, on Linux and on
 - **Ingress**: a way an app reaches Hotline. Here, as an HTTP proxy.
 - **Exporter**: where Hotline sends what it saw. Here, the console: two lines per call in your terminal.
 
-## Step 0: what you need
+<div class="hl-steps">
+
+## What you need
 
 - A computer with Linux (Intel or ARM), or a Mac with Apple silicon.
 - `curl`, and two terminal windows.
 - Internet access. GitHub's API answers 60 calls an hour without signing in, far more than this needs.
 
-## Step 1: download Hotline
+## Download Hotline
 
 Download the program and check that the download is whole.
 
 <Tabs syncKey="os">
   <TabItem label="Linux (Intel)">
-    ```sh
+    ```sh title="Terminal"
     mkdir hotline-tutorial && cd hotline-tutorial
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_linux_amd64.tar.gz
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
@@ -43,7 +45,7 @@ Download the program and check that the download is whole.
     ```
   </TabItem>
   <TabItem label="Linux (ARM)">
-    ```sh
+    ```sh title="Terminal"
     mkdir hotline-tutorial && cd hotline-tutorial
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_linux_arm64.tar.gz
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
@@ -53,7 +55,7 @@ Download the program and check that the download is whole.
     ```
   </TabItem>
   <TabItem label="macOS">
-    ```sh
+    ```sh title="Terminal"
     mkdir hotline-tutorial && cd hotline-tutorial
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/hotline-proxy_edge_darwin_arm64.tar.gz
     curl -LO https://github.com/hotlinehq/hotline/releases/download/edge/SHA256SUMS
@@ -69,7 +71,7 @@ Download the program and check that the download is whole.
 The check prints `OK` after the file name, and the last command prints `hotline-proxy` and a commit, such as `hotline-proxy 126c1bbe640d...`.
 </Aside>
 
-## Step 2: write the config
+## Write the config
 
 Create this file next to the program. It says where Hotline listens, which app calls through it, and where it prints what it sees.
 
@@ -88,7 +90,7 @@ exporters:
 
 Check it:
 
-```sh
+```sh title="Terminal"
 ./hotline-proxy validate --config hotline-proxy.yaml
 ```
 
@@ -96,9 +98,9 @@ Check it:
 The last line says `config is valid`. Two warnings about the admin address and telemetry come before it: those are fine for this tutorial.
 </Aside>
 
-## Step 3: start Hotline
+## Start Hotline
 
-```sh
+```sh title="Terminal"
 ./hotline-proxy run --config hotline-proxy.yaml
 ```
 
@@ -110,11 +112,11 @@ INFO  hotline proxy started  listener.apps=127.0.0.1:8080 config_version=hotline
 ```
 </Aside>
 
-## Step 4: send a call through Hotline
+## Send a call through Hotline
 
 In your **second terminal**, ask GitHub about the Hotline repository, through Hotline:
 
-```sh
+```sh title="Terminal"
 curl -x http://my-app:x@127.0.0.1:8080 http://api.github.com/repos/hotlinehq/hotline
 ```
 
@@ -131,7 +133,7 @@ curl prints GitHub's answer, a JSON object starting with `"id"`. The **first ter
 
 Hotline shows only the host. It does not know GitHub's API yet, so it hides the rest of the address, in case it holds something secret.
 
-## Step 5: give Hotline the vendor's spec
+## Give Hotline the vendor's spec
 
 Create a folder `specs` and put a small piece of GitHub's spec in it: one route, and what its answer must hold.
 
@@ -190,11 +192,11 @@ The first terminal prints `config reloaded`. Send the same call again from the s
 ```
 </Aside>
 
-## Step 6: send a call that breaks the spec
+## Send a call that breaks the spec
 
 Add a query parameter that the spec does not know:
 
-```sh
+```sh title="Terminal"
 curl -x http://my-app:x@127.0.0.1:8080 "http://api.github.com/repos/hotlinehq/hotline?page=abc"
 ```
 
@@ -210,9 +212,11 @@ curl still gets GitHub's answer: Hotline never stops a call. The first terminal 
 The value of `page` is hidden, as the spec does not say it is safe.
 </Aside>
 
-## Step 7: stop Hotline
+## Stop Hotline
 
 Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the first terminal. Hotline finishes the calls in progress, then stops.
+
+</div>
 
 ## What you built
 
