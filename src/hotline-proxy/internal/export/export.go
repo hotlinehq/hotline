@@ -370,11 +370,14 @@ func tlsFor(e config.Exporter, roots *x509.CertPool) *tls.Config {
 // each OTLP exporter, one line for each file, and its
 // lines on the console. It never blocks: a full queue refuses what is new.
 func (s *Exporters) Call(_ context.Context, c evidence.Call) {
-	if len(s.exporters) > 0 {
+	// A record or spans no exporter gets are not written at all.
+	if s.gets(func(d exporter) bool { return d.queue != nil }) {
 		s.record(c)
-		s.trace(c.Trace, c.Spans)
-		s.countCall(c)
 	}
+	if s.gets(func(d exporter) bool { return d.spans != nil }) {
+		s.trace(c.Trace, c.Spans)
+	}
+	s.countCall(c)
 	// The file exporters' line, with every header when content is full.
 	var line []byte
 	if len(s.files) > 0 {
@@ -458,6 +461,11 @@ func (s *Exporters) record(c evidence.Call) {
 			s.add(d.queue, c, written)
 		}
 	}
+}
+
+// gets says whether any OTLP exporter gets a signal.
+func (s *Exporters) gets(signal func(exporter) bool) bool {
+	return slices.ContainsFunc(s.exporters, signal)
 }
 
 // countCall counts a call in the call metrics of every exporter that gets
