@@ -21,6 +21,7 @@ Decisions already made, so a new session does not have to dig through old thread
 - Every `x-hotline-` mark in a vendor spec, with its use and an example: [docs/spec-marks.md](docs/spec-marks.md). A new mark is added only when a real example needs it, and listed there in the same pull request (Peter, 2026-11-01).
 - The proxy's spec and examples: `proxy-spec.md` and `proxy-example/`, kept by Peter outside this repository.
 - What the proxy sends over OpenTelemetry, field by field: [docs/otel-export.md](docs/otel-export.md). Its own numbers, for the `telemetry` section: [docs/proxy-telemetry.md](docs/proxy-telemetry.md).
+- The public docs site, its tool (Starlight in `site/`), look and page style: [docs/decisions/docs-site.md](docs/decisions/docs-site.md) (Peter, 2026-12-19).
 
 ## Code layout
 

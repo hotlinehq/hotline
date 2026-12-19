@@ -1,0 +1,220 @@
+/*
+ * A calm look: dark slate text on white and slate greys, with one accent,
+ * the teal of the README picture, used only for links, the current page
+ * and checkpoints (Peter, 2026-12-19). Inter for text, a monospace font
+ * for code.
+ */
+:root {
+  --hl-accent: #0e7490;
+  /* A soft shadow under cards, code boxes and the picture. */
+  --hl-shadow: 0 1px 2px rgb(15 42 58 / 0.06), 0 4px 16px rgb(15 42 58 / 0.07);
+  --hl-shadow-hover: 0 2px 4px rgb(15 42 58 / 0.08), 0 10px 28px rgb(15 42 58 / 0.11);
+  --sl-font: 'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --sl-font-mono: 'SF Mono', Menlo, Consolas, monospace;
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.2rem;
+  --sl-content-width: 46rem;
+}
+
+:root[data-theme='light'] {
+  --sl-color-white: #0f2a3a;
+  --sl-color-gray-1: #1e3a4c;
+  --sl-color-gray-2: #334155;
+  --sl-color-gray-3: #475569;
+  --sl-color-gray-4: #64748b;
+  --sl-color-gray-5: #cbd5e1;
+  --sl-color-gray-6: #f1f5f9;
+  --sl-color-gray-7: #f8fafc;
+  --sl-color-black: #ffffff;
+  --sl-color-accent-low: #ecfeff;
+  --sl-color-accent: #0e7490;
+  --sl-color-accent-high: #164e63;
+  --sl-color-text-accent: #0e7490;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline: #e2e8f0;
+  --sl-color-hairline-light: #f1f5f9;
+}
+
+:root:not([data-theme='light']) {
+  --hl-accent: #22d3ee;
+  --sl-color-accent-low: #083344;
+  --sl-color-accent: #22d3ee;
+  --sl-color-accent-high: #cffafe;
+  --sl-color-text-accent: #22d3ee;
+}
+
+/* Headings: firm but not shouting. */
+.sl-markdown-content :is(h1, h2, h3),
+h1#_top {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.sl-markdown-content h2 {
+  margin-top: 2.5rem;
+}
+
+/* Links in the text: teal, with a light underline. */
+.sl-markdown-content a:not(.card, .sl-link-card a, [class*='button']) {
+  color: var(--hl-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--hl-accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+.sl-markdown-content a:not(.card):hover {
+  text-decoration-color: currentColor;
+}
+
+/* The wordmark: plain and bold, in the teal accent. */
+.site-title {
+  color: var(--hl-accent);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-size: 1.25rem;
+}
+
+/* The current page in the sidebar: teal text on a pale teal bar. */
+.sidebar-content a[aria-current='page'] {
+  background: var(--sl-color-accent-low);
+  color: var(--hl-accent);
+  font-weight: 600;
+}
+
+/* Links that leave the site get an arrow, so nobody is surprised. */
+.sidebar-content a[target='_blank']::after {
+  content: ' ↗';
+  color: var(--sl-color-gray-4);
+}
+
+/* Cards: white, a thin grey border, no fill. */
+.card,
+.sl-link-card {
+  border: 1px solid var(--sl-color-hairline) !important;
+  border-radius: 10px;
+  background: var(--sl-color-black) !important;
+  box-shadow: var(--hl-shadow);
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+.sl-link-card:hover {
+  border-color: var(--sl-color-gray-5) !important;
+  box-shadow: var(--hl-shadow-hover);
+}
+.card .icon {
+  color: var(--sl-color-gray-2) !important;
+  background: var(--sl-color-gray-6) !important;
+  border-color: var(--sl-color-hairline) !important;
+}
+.card .title {
+  font-weight: 600;
+}
+
+/* Code: a light frame with a soft shadow, the same in every block. */
+.expressive-code .frame {
+  border-radius: 8px;
+  box-shadow: var(--hl-shadow);
+}
+
+/* Every callout (notes, the status, checkpoints) looks the same: a grey
+   line on the left and no coloured fill. */
+.starlight-aside {
+  background: var(--sl-color-gray-7) !important;
+  border-inline-start: 3px solid var(--sl-color-gray-5) !important;
+  border-radius: 0 6px 6px 0;
+  --sl-color-asides-text-accent: var(--sl-color-white);
+}
+:root:not([data-theme='light']) .starlight-aside {
+  background: #0f172a !important;
+}
+/* A checkpoint gets the teal line and title, as it is what the reader checks. */
+.starlight-aside--tip {
+  border-inline-start-color: var(--hl-accent) !important;
+  --sl-color-asides-text-accent: var(--hl-accent);
+}
+
+/* Buttons: the teal accent, square-ish, like the rest of the page. */
+.sl-link-button.primary {
+  background: var(--hl-accent);
+  border-color: var(--hl-accent);
+  color: #ffffff;
+  border-radius: 8px;
+}
+.sl-link-button.primary:hover {
+  background: #155e75;
+  border-color: #155e75;
+}
+:root:not([data-theme='light']) .sl-link-button.primary {
+  color: #083344;
+}
+:root:not([data-theme='light']) .sl-link-button.primary:hover {
+  background: #67e8f9;
+  border-color: #67e8f9;
+}
+.sl-link-button.secondary {
+  border-radius: 8px;
+}
+
+/* Home page: the hero, smaller and left aligned so it reads as a document. */
+.hero {
+  padding-block: 2.5rem 1rem;
+}
+.hero h1 {
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.hero .tagline {
+  color: var(--sl-color-gray-3);
+  font-size: 1.15rem;
+  line-height: 1.6;
+  max-width: 38rem;
+}
+
+/* The picture: framed, and wide enough to read. On a phone it scrolls
+   sideways rather than shrinking past reading. */
+.hl-picture {
+  margin-block: 1.5rem 0.5rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: var(--hl-shadow);
+  overflow-x: auto;
+}
+.hl-picture img {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+.hl-caption {
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-4);
+}
+
+/* Numbered steps: each step heading gets its number in a circle in the
+   left margin, and a thin line joins the steps, as Tailwind and Biome do. */
+.hl-steps {
+  counter-reset: hl-step;
+  border-inline-start: 1px solid var(--sl-color-hairline);
+  margin-inline-start: 0.9rem;
+  padding-inline-start: 1.75rem;
+}
+.hl-steps h2 {
+  counter-increment: hl-step;
+  position: relative;
+}
+.hl-steps h2::before {
+  content: counter(hl-step);
+  position: absolute;
+  inset-inline-start: calc(-1.75rem - 0.9rem - 0.5px);
+  top: 0.1em;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  border: 1px solid var(--sl-color-hairline);
+  background: var(--sl-color-black);
+  color: var(--sl-color-gray-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+}

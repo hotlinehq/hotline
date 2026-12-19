@@ -1,0 +1,71 @@
+---
+// What Hotline's console exporter prints for two calls, coloured the way the
+// terminal shows it (docs/proxy-console-export.md): the time dim, the
+// integration cyan, GET green, the address bold, 200 green, valid green,
+// invalid red, and the findings dim with their side in red.
+---
+
+<figure class="hl-term">
+  <figcaption>What Hotline prints for each call</figcaption>
+  <pre><code><span class="t">18:22:47.723</span> <span class="i">my-app:</span> <span class="m">GET</span> <span class="u">https://api.github.com/repos/hotlinehq/hotline</span>
+                  &lt;&lt; <span class="ok">200 OK</span> 6.8 KiB 33.7 ms <span class="ok">valid</span>
+<span class="t">18:22:47.765</span> <span class="i">my-app:</span> <span class="m">GET</span> <span class="u">https://api.github.com/repos/hotlinehq/hotline?page=RED…</span>
+                  &lt;&lt; <span class="ok">200 OK</span> 6.8 KiB 33.1 ms <span class="bad">invalid</span>
+                     <span class="bad">request:</span> <span class="t">query page not_in_spec</span></code></pre>
+</figure>
+
+<style>
+  /* Light by default, matching the page; dark when the site is dark. */
+  .hl-term {
+    --bg: #f8fafc;
+    --bar: #f1f5f9;
+    --line: #e2e8f0;
+    --text: #1e293b;
+    --dim: #64748b;
+    --cyan: #0e7490;
+    --green: #15803d;
+    --red: #b91c1c;
+    --bold: #0f2a3a;
+    margin: 1.5rem 0 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: var(--hl-shadow);
+    border: 1px solid var(--line);
+  }
+  :global(:root:not([data-theme='light'])) .hl-term {
+    --bg: #0f1f2b;
+    --bar: #13283a;
+    --line: #1e3a4c;
+    --text: #e2e8f0;
+    --dim: #94a3b8;
+    --cyan: #22d3ee;
+    --green: #4ade80;
+    --red: #f87171;
+    --bold: #f8fafc;
+  }
+  figcaption {
+    padding: 0.55rem 1rem;
+    font-size: var(--sl-text-sm);
+    color: var(--dim);
+    background: var(--bar);
+    border-bottom: 1px solid var(--line);
+  }
+  pre {
+    margin: 0;
+    padding: 1rem;
+    overflow-x: auto;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font-family: var(--sl-font-mono);
+    font-size: 0.85rem;
+    line-height: 1.7;
+  }
+  .t { color: var(--dim); }
+  .i { color: var(--cyan); }
+  .m { color: var(--green); font-weight: 700; }
+  .u { color: var(--bold); font-weight: 700; }
+  .ok { color: var(--green); font-weight: 700; }
+  .bad { color: var(--red); font-weight: 700; }
+</style>
