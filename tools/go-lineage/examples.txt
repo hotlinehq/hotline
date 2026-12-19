@@ -1,5 +1,6 @@
-# One example value for a field, shown on lineage.html and written into
-# openlineage.json as the field's description (Peter, 2026-12-15). One line
+# One example value for a field, shown on the docs site's lineage page and
+# written into openlineage.json as the field's description (Peter,
+# 2026-12-15). One line
 # each: the message, the field and the example, cut by tabs. Seeded from the
 # hand-written lineage.js; make lineage fails on a line whose field the code
 # no longer sets. Fields the code only sets to constants get one by

@@ -1,0 +1,811 @@
+---
+// The lineage canvas: every message the proxy sends, field by field, and
+// where each field's value comes from (docs/decisions/data-lineage.md). Laid
+// out like Marquez's lineage view: a canvas to pan and zoom, boxes to drag,
+// curved links from row to row, and a side panel with the details of what
+// you click. It reads openlineage.json, which `make lineage` builds from the
+// Go code and `npm run copy-docs` copies into public/lineage/.
+const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage.json`;
+---
+
+<div class="lin not-content" data-src={data}>
+  <div class="lin-top">
+    <label class="lin-pick">Message <select class="lin-msgs"></select></label>
+    <input class="lin-q" type="search" placeholder="Find a field" aria-label="Find a field in this message" />
+    <span class="lin-tools">
+      <button type="button" class="lin-b" data-act="out" title="Zoom out" aria-label="Zoom out">−</button>
+      <button type="button" class="lin-b" data-act="in" title="Zoom in" aria-label="Zoom in">+</button>
+      <button type="button" class="lin-b" data-act="fit">Fit</button>
+      <button type="button" class="lin-b" data-act="reset">Reset layout</button>
+      <button type="button" class="lin-b" data-act="full">Full screen</button>
+    </span>
+  </div>
+  <div class="lin-main">
+  <div class="lin-canvas">
+    <div class="lin-stage">
+      <svg class="lin-lines">
+        <defs>
+          <marker id="lin-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0L10,5L0,10z" fill="context-stroke"></path>
+          </marker>
+        </defs>
+      </svg>
+    </div>
+    <p class="lin-wait">Loading the lineage…</p>
+  </div>
+  <aside class="lin-side" aria-live="polite">
+    <button type="button" class="lin-x" title="Close" aria-label="Close the details">×</button>
+    <div class="lin-body"></div>
+  </aside>
+  </div>
+  <div class="lin-legend"></div>
+</div>
+
+<style>
+  /* Light colours by default, dark ones with the site's dark theme. The
+     teal is the site's one accent; the colours on the tops of the boxes
+     tell the groups of sources apart, as the legend under the canvas says. */
+  .lin {
+    --bg: #f8fafc;
+    --dot: #cbd5e1;
+    --card: #ffffff;
+    --ink: #0f2a3a;
+    --text: #334155;
+    --soft: #64748b;
+    --line: #e2e8f0;
+    --edge: #94a3b8;
+    --hi: #0e7490;
+    --hi-bg: #cffafe;
+    --hover: #ecfeff;
+    position: relative;
+    height: max(520px, calc(100vh - var(--sl-nav-height, 4rem) - 2rem));
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--hl-shadow);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  :global([data-theme='dark']) .lin {
+    --bg: #0b1620;
+    --dot: #1e3a4c;
+    --card: #0f1f2b;
+    --ink: #f1f5f9;
+    --text: #cbd5e1;
+    --soft: #94a3b8;
+    --line: #1e3a4c;
+    --edge: #475569;
+    --hi: #22d3ee;
+    --hi-bg: #164e63;
+    --hover: #13283a;
+  }
+  .lin:fullscreen {
+    height: 100vh;
+    border-radius: 0;
+  }
+  .lin :global(.mono) {
+    font-family: var(--sl-font-mono);
+  }
+  .lin-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    z-index: 3;
+  }
+  .lin-pick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--soft);
+  }
+  .lin-msgs,
+  .lin-q {
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+  }
+  .lin-msgs {
+    font-family: var(--sl-font-mono);
+  }
+  .lin-main {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .lin-tools {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .lin-q {
+    width: 160px;
+  }
+  .lin :global(.lin-b) {
+    padding: 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+  }
+  .lin :global(.lin-b:hover) {
+    border-color: var(--hi);
+    color: var(--hi);
+  }
+  .lin-canvas {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 1.4px);
+    background-size: 24px 24px;
+  }
+  .lin-canvas.pan {
+    cursor: grabbing;
+  }
+  .lin-wait {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    color: var(--soft);
+  }
+  .lin-stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  .lin-lines {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .lin :global(.box) {
+    position: absolute;
+    width: 280px;
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 8px;
+    box-shadow: var(--hl-shadow);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--g, var(--edge));
+  }
+  .lin :global(.box .t) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    padding: 8px 10px;
+    cursor: move;
+    user-select: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .lin :global(.box .tg) {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--soft);
+    padding: 0 2px;
+  }
+  .lin :global(.box.shut .row) {
+    display: none;
+  }
+  .lin :global(.box.shut .t) {
+    border-bottom: 0;
+  }
+  .lin :global(.box .k) {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--soft);
+    margin-left: auto;
+  }
+  .lin :global(.row) {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 10px;
+    border-top: 1px solid var(--line);
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .lin :global(.row:first-of-type) {
+    border-top: 0;
+  }
+  .lin :global(.row:hover) {
+    background: var(--hover);
+  }
+  .lin :global(.row .ty) {
+    margin-left: auto;
+    color: var(--soft);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .lin :global(.row .nm) {
+    word-break: break-all;
+  }
+  .lin :global(.rec) {
+    width: 360px;
+  }
+  .lin :global(.dim) {
+    opacity: 0.3;
+  }
+  .lin :global(.row.on) {
+    background: var(--hi-bg);
+    box-shadow: inset 3px 0 0 var(--hi);
+    color: var(--ink);
+  }
+  .lin :global(path.e) {
+    fill: none;
+    stroke: var(--edge);
+    stroke-width: 1.4;
+    opacity: 0.6;
+  }
+  .lin :global(path.e.on) {
+    stroke: var(--hi);
+    stroke-width: 2.6;
+    opacity: 1;
+  }
+  .lin :global(path.e.dim) {
+    opacity: 0.08;
+  }
+  .lin-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    font-size: 12px;
+    color: var(--soft);
+  }
+  .lin :global(.lin-legend i) {
+    display: inline-block;
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: var(--g);
+  }
+  .lin-side {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(340px, 90%);
+    z-index: 4;
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    box-shadow: var(--hl-shadow);
+    padding: 28px 18px 18px;
+    overflow: auto;
+    transform: translateX(105%);
+    transition: transform 0.15s;
+  }
+  .lin-side.open {
+    transform: none;
+  }
+  .lin-x {
+    position: absolute;
+    right: 10px;
+    top: 4px;
+    background: none;
+    border: 0;
+    color: var(--text);
+    font-size: 22px;
+    cursor: pointer;
+  }
+  .lin :global(.lin-body h2) {
+    margin: 0 0 4px;
+    font-size: 16px;
+    color: var(--ink);
+    word-break: break-all;
+  }
+  .lin :global(.lin-body dt) {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--soft);
+    margin-top: 12px;
+  }
+  .lin :global(.lin-body dd) {
+    margin: 3px 0 0;
+    color: var(--ink);
+    word-break: break-all;
+  }
+  .lin :global(.lin-body ul) {
+    margin: 4px 0 0;
+    padding-left: 18px;
+  }
+</style>
+
+<script>
+  // Colours of the groups of sources, on the tops of their boxes and in the legend.
+  const groupColour: Record<string, string> = {
+    'Request from your app': '#f97316',
+    'Response from the vendor': '#e0794a',
+    Connections: '#94a3b8',
+    'Request or response body': '#eab308',
+    'Proxy itself': '#22b8cf',
+    'Schema check': '#7c3aed',
+    'Not followed to the end': '#64748b',
+  };
+  const packageColour = '#a78bfa';
+  const messageColour = '#60a5fa';
+
+  for (const root of document.querySelectorAll<HTMLElement>('.lin')) {
+    fetch(root.dataset.src!)
+      .then((r) => r.json())
+      .then((ol) => start(root, ol))
+      .catch(() => {
+        root.querySelector('.lin-wait')!.textContent = 'The lineage could not be loaded.';
+      });
+  }
+
+  function start(root: HTMLElement, OL: any) {
+    const $ = <T extends Element>(s: string) => root.querySelector(s) as T;
+    const canvas = $<HTMLElement>('.lin-canvas');
+    const stage = $<HTMLElement>('.lin-stage');
+    const svg = $<SVGSVGElement>('.lin-lines');
+    const side = $<HTMLElement>('.lin-side');
+    const sideBody = $<HTMLElement>('.lin-body');
+    const q = $<HTMLInputElement>('.lin-q');
+    const msgs = $<HTMLSelectElement>('.lin-msgs');
+    $('.lin-wait').remove();
+
+    // Turn the OpenLineage run event into the page's model: input groups and
+    // their sources on the left, the packages that set fields in the middle,
+    // and each output dataset (one message) on the right.
+    type Field = { id: string; name: string; type: string; desc: string; part: string; from: string[] };
+    type Message = { id: string; label: string; fields: Field[] };
+    const D = {
+      groups: OL.inputs.map((i: any) => i.name) as string[],
+      sources: [] as { id: string; group: string; label: string }[],
+      parts: [] as { id: string; label: string }[],
+      messages: [] as Message[],
+    };
+    for (const i of OL.inputs)
+      for (const f of i.facets.schema.fields) D.sources.push({ id: i.name + '|' + f.name, group: i.name, label: f.name });
+    const partIds = new Map<string, string>();
+    OL.outputs.forEach((o: any, mi: number) => {
+      const cols = o.facets.columnLineage.fields;
+      D.messages.push({
+        id: 'm' + mi,
+        label: o.name,
+        fields: o.facets.schema.fields.map((sf: any, fi: number) => {
+          const ins = (cols[sf.name] || { inputFields: [] }).inputFields;
+          const part = ins.length ? ins[0].transformations[0].description.replace(/^set in /, '') : '';
+          if (!partIds.has(part)) {
+            partIds.set(part, 'p' + partIds.size);
+            D.parts.push({ id: partIds.get(part)!, label: part });
+          }
+          return {
+            id: 'f:' + mi + ':' + fi,
+            name: sf.name,
+            type: sf.type || '',
+            desc: sf.description || '',
+            part: partIds.get(part)!,
+            from: ins.map((x: any) => x.name + '|' + x.field),
+          };
+        }),
+      });
+    });
+
+    const el = (t: string, c?: string, h?: string) => {
+      const e = document.createElement(t);
+      if (c) e.className = c;
+      if (h !== undefined) e.innerHTML = h;
+      return e;
+    };
+    const esc = (s: unknown) =>
+      String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+    type Box = { col: number; key: string; el: HTMLElement; x: number; y: number };
+    type Edge = { a: string; b: string; f?: string; el?: SVGPathElement };
+    let msg: Message, fields: Field[] = [], pick: string | null = null;
+    let rows: Record<string, { el: HTMLElement; box: Box }> = {}, boxes: Box[] = [], edges: Edge[] = [];
+    const view = { x: 0, y: 0, k: 1 };
+
+    // The legend: which colour on top of a box means which group.
+    const legend = $<HTMLElement>('.lin-legend');
+    for (const g of D.groups) legend.appendChild(el('span', '', `<i style="--g:${groupColour[g] ?? '#94a3b8'}"></i>${esc(g)}`));
+    legend.appendChild(el('span', '', `<i style="--g:${packageColour}"></i>Package that sets the field`));
+    legend.appendChild(el('span', '', `<i style="--g:${messageColour}"></i>Message the proxy sends`));
+
+    // Where the boxes of each message stand: worked out in three columns, then
+    // kept per message in the browser once you move one.
+    const saved: Record<string, Record<string, [number, number]>> = JSON.parse(localStorage.getItem('lineage-layout') || '{}');
+    const save = () => {
+      saved[msg.label] = Object.fromEntries(boxes.map((b) => [b.key, [b.x, b.y]]));
+      localStorage.setItem('lineage-layout', JSON.stringify(saved));
+    };
+    const place = (b: Box) => {
+      b.el.style.left = b.x + 'px';
+      b.el.style.top = b.y + 'px';
+    };
+    function layout(own?: Record<string, [number, number]>) {
+      const cols: Box[][] = [[], [], []];
+      boxes.forEach((b) => cols[b.col].push(b));
+      // Every column starts at the top, so the first view shows the inputs,
+      // the packages and the start of the message side by side.
+      const xs = [0, 420, 820];
+      cols.forEach((c, i) => {
+        let y = 0;
+        for (const b of c) {
+          b.x = xs[i];
+          b.y = y;
+          y += b.el.offsetHeight + 28;
+        }
+      });
+      if (own) for (const b of boxes) if (own[b.key]) [b.x, b.y] = own[b.key];
+      boxes.forEach(place);
+    }
+
+    // A box made with shut can be opened and closed with the arrow in its
+    // title; while closed, its links meet the title.
+    const opened = new Set<string>();
+    function addBox(col: number, key: string, title: string, kind: string, colour: string, shut = false) {
+      const b: Box = { col, key, el: el('div', 'box'), x: 0, y: 0 };
+      b.el.style.setProperty('--g', colour);
+      if (col === 2) b.el.classList.add('rec');
+      const t = el('div', 't', (shut ? '<button type="button" class="tg" title="Open or close">▸</button>' : '') + title + '<span class="k">' + kind + '</span>');
+      b.el.appendChild(t);
+      stage.appendChild(b.el);
+      boxes.push(b);
+      if (shut) {
+        const tg = t.querySelector('.tg')!;
+        const set = () => {
+          const o = opened.has(key);
+          b.el.classList.toggle('shut', !o);
+          tg.textContent = o ? '▾' : '▸';
+        };
+        set();
+        tg.addEventListener('click', () => {
+          const h = b.el.offsetHeight;
+          opened.has(key) ? opened.delete(key) : opened.add(key);
+          set();
+          // Move the boxes below it in its column, so opening it covers none.
+          const d = b.el.offsetHeight - h;
+          for (const o of boxes)
+            if (o !== b && o.col === b.col && o.y > b.y) {
+              o.y += d;
+              place(o);
+            }
+          draw();
+        });
+      }
+      t.addEventListener('pointerdown', (ev) => {
+        if ((ev.target as Element).closest('.tg')) return;
+        ev.stopPropagation();
+        const sx = ev.clientX, sy = ev.clientY, ox = b.x, oy = b.y;
+        t.setPointerCapture(ev.pointerId);
+        const mv = (e: PointerEvent) => {
+          b.x = ox + (e.clientX - sx) / view.k;
+          b.y = oy + (e.clientY - sy) / view.k;
+          place(b);
+          draw();
+        };
+        const up = () => {
+          t.removeEventListener('pointermove', mv);
+          t.removeEventListener('pointerup', up);
+          save();
+        };
+        t.addEventListener('pointermove', mv);
+        t.addEventListener('pointerup', up);
+      });
+      return b;
+    }
+    function addRow(b: Box, k: string, html: string, title?: string) {
+      const r = el('div', 'row', html);
+      r.dataset.k = k;
+      if (title) r.title = title;
+      b.el.appendChild(r);
+      rows[k] = { el: r, box: b };
+    }
+
+    function show(m: Message) {
+      msg = m;
+      pick = null;
+      q.value = '';
+      fields = m.fields;
+      rows = {};
+      edges = [];
+      boxes.forEach((b) => b.el.remove());
+      boxes = [];
+      closeSide();
+      msgs.value = m.id;
+      const usedS = new Set<string>(), usedP = new Set<string>();
+      fields.forEach((f) => {
+        usedP.add(f.part);
+        f.from.forEach((x) => usedS.add(x));
+      });
+      // Constants get a box of their own, closed at first, as there can be many.
+      const isConst = (s: { label: string }) => s.label.startsWith('constant ');
+      const inputBox = (key: string, title: string, colour: string, ss: typeof D.sources, shut = false) => {
+        if (!ss.length) return;
+        const b = addBox(0, key, title, 'input', colour, shut);
+        for (const s of ss) addRow(b, 's:' + s.id, '<span class="nm mono">' + esc(shut ? s.label.replace(/^constant /, '') : s.label) + '</span>');
+      };
+      for (const g of D.groups) {
+        const ss = D.sources.filter((s) => s.group === g && usedS.has(s.id));
+        const colour = groupColour[g] ?? '#94a3b8';
+        inputBox('g:' + g, esc(g), colour, ss.filter((s) => !isConst(s)));
+        inputBox('c:' + g, 'Constants (' + ss.filter(isConst).length + ')', colour, ss.filter(isConst), true);
+      }
+      for (const p of D.parts.filter((p) => usedP.has(p.id))) {
+        const b = addBox(1, 'p:' + p.label, '<span class="mono">' + esc(p.label || '(nowhere)') + '</span>', 'package', packageColour);
+        addRow(b, 'p:' + p.id, '<span class="nm">sets ' + fields.filter((f) => f.part === p.id).length + ' fields</span>');
+      }
+      const b = addBox(2, 'm', '<span class="mono">' + esc(m.label) + '</span>', 'message', messageColour);
+      for (const f of fields)
+        addRow(b, f.id, '<span class="nm mono">' + esc(f.name) + '</span><span class="ty mono">' + esc(f.type) + '</span>', f.desc);
+      const seen = new Set<string>();
+      for (const f of fields) {
+        for (const s of f.from) {
+          const k = s + '>' + f.part;
+          if (!seen.has(k)) {
+            seen.add(k);
+            edges.push({ a: 's:' + s, b: 'p:' + f.part });
+          }
+        }
+        edges.push({ a: 'p:' + f.part, b: f.id, f: f.id });
+      }
+      layout(saved[m.label]);
+      fit();
+      draw();
+    }
+
+    // A link leaves the right side of its row and enters the left side of the
+    // other, as a smooth curve with an arrow, as Marquez draws them.
+    function anchor(k: string, right: boolean): [number, number] {
+      const r = rows[k], b = r.box;
+      const at = (b.el.classList.contains('shut') ? b.el.firstChild : r.el) as HTMLElement;
+      return [b.x + (right ? b.el.offsetWidth : 0), b.y + at.offsetTop + at.offsetHeight / 2];
+    }
+    // Links that meet the same title of a closed box, at both ends, share one
+    // line, so a closed box sends one arrow to each box, not one per row.
+    const end = (k: string) => {
+      const r = rows[k];
+      return r.box.el.classList.contains('shut') ? 'box:' + r.box.key : k;
+    };
+    function draw() {
+      svg.querySelectorAll('path.e').forEach((p) => p.remove());
+      const drawn = new Map<string, SVGPathElement>();
+      for (const e of edges) {
+        const same = end(e.a) + '>' + end(e.b);
+        if (drawn.has(same)) {
+          e.el = drawn.get(same);
+          continue;
+        }
+        let [x1, y1] = anchor(e.a, true), [x2, y2] = anchor(e.b, false);
+        if (x2 < x1) {
+          [x1] = anchor(e.a, false);
+          [x2] = anchor(e.b, true);
+        }
+        const d = Math.max(40, Math.abs(x2 - x1) / 2), s = x2 >= x1 ? 1 : -1;
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('class', 'e');
+        p.setAttribute('marker-end', 'url(#lin-arr)');
+        p.setAttribute('d', `M${x1},${y1} C${x1 + s * d},${y1} ${x2 - s * d},${y2} ${x2},${y2}`);
+        e.el = p;
+        drawn.set(same, p);
+        svg.appendChild(p);
+      }
+      paint();
+    }
+    function lineage(k: string) {
+      const on = new Set([k]), eon = new Set<Edge>();
+      if (k.startsWith('f:')) {
+        const f = fields.find((f) => f.id === k)!;
+        on.add('p:' + f.part);
+        f.from.forEach((s) => on.add('s:' + s));
+        edges.forEach((e) => {
+          if (e.b === k || (e.b === 'p:' + f.part && f.from.includes(e.a.slice(2)))) eon.add(e);
+        });
+      } else {
+        const fs = fields.filter((f) => (k.startsWith('p:') ? 'p:' + f.part === k : f.from.includes(k.slice(2))));
+        for (const f of fs) {
+          on.add(f.id);
+          on.add('p:' + f.part);
+          if (k.startsWith('p:')) f.from.forEach((s) => on.add('s:' + s));
+        }
+        edges.forEach((e) => {
+          if (e.f && fs.some((x) => x.id === e.f)) eon.add(e);
+          if (!e.f && on.has(e.a) && on.has(e.b) && (k.startsWith('p:') ? e.b === k : e.a === k)) eon.add(e);
+        });
+      }
+      return { on, eon };
+    }
+    function paint() {
+      const L = pick ? lineage(pick) : null;
+      for (const [k, r] of Object.entries(rows)) {
+        r.el.classList.toggle('on', !!L && L.on.has(k));
+        r.el.classList.toggle('dim', !!L && !L.on.has(k));
+      }
+      const lit = new Set<SVGPathElement>();
+      if (L) for (const e of L.eon) lit.add(e.el!); // a shared line is lit when any of its links is
+      for (const e of edges) {
+        e.el!.classList.toggle('on', lit.has(e.el!));
+        e.el!.classList.toggle('dim', !!L && !lit.has(e.el!));
+      }
+      if (pick) details(pick);
+    }
+
+    // The side panel: what a picked row is, and what it links to.
+    const sourceLabel = (s: string) => {
+      const x = D.sources.find((x) => x.id === s)!;
+      return x.group + ': ' + x.label;
+    };
+    const list = (a: string[]) => '<ul>' + a.map((x) => '<li class="mono">' + esc(x) + '</li>').join('') + '</ul>';
+    function details(k: string) {
+      let h: string;
+      if (k.startsWith('f:')) {
+        const f = fields.find((f) => f.id === k)!;
+        const values = f.desc.startsWith('one of ')
+          ? '<dt>Values</dt><dd>' + list(f.desc.slice(7).split(', ')) + '</dd>'
+          : '<dt>For example</dt><dd class="mono">' + esc(f.desc.replace(/^for example /, '') || 'no example yet') + '</dd>';
+        h =
+          '<h2 class="mono">' + esc(f.name) + '</h2><div>field of <span class="mono">' + esc(msg.label) + '</span></div><dl>' +
+          '<dt>Type</dt><dd class="mono">' + esc(f.type || 'unknown') + '</dd>' + values +
+          '<dt>Set in</dt><dd class="mono">' + esc(D.parts.find((p) => p.id === f.part)!.label) + '</dd>' +
+          '<dt>Comes from</dt><dd>' + list(f.from.map(sourceLabel)) + '</dd></dl>';
+      } else if (k.startsWith('p:')) {
+        const fs = fields.filter((f) => 'p:' + f.part === k);
+        h =
+          '<h2 class="mono">' + esc(D.parts.find((p) => 'p:' + p.id === k)!.label) + '</h2><div>package of the proxy</div>' +
+          '<dl><dt>Sets</dt><dd>' + list(fs.map((f) => f.name)) + '</dd></dl>';
+      } else {
+        const s = k.slice(2), fs = fields.filter((f) => f.from.includes(s));
+        h =
+          '<h2 class="mono">' + esc(D.sources.find((x) => x.id === s)!.label) + '</h2><div>' + esc(s.split('|')[0]) + '</div>' +
+          '<dl><dt>Feeds</dt><dd>' + list(fs.map((f) => f.name)) + '</dd></dl>';
+      }
+      sideBody.innerHTML = h;
+      side.classList.add('open');
+    }
+    function closeSide() {
+      side.classList.remove('open');
+    }
+    $('.lin-x').addEventListener('click', () => {
+      pick = null;
+      closeSide();
+      paint();
+    });
+
+    // Pan by dragging the background, zoom with the wheel or the buttons.
+    const apply = () => {
+      stage.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
+    };
+    function fit() {
+      const W = canvas.clientWidth, H = canvas.clientHeight - 32;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const b of boxes) {
+        x0 = Math.min(x0, b.x);
+        y0 = Math.min(y0, b.y);
+        x1 = Math.max(x1, b.x + b.el.offsetWidth);
+        y1 = Math.max(y1, b.y + b.el.offsetHeight);
+      }
+      view.k = Math.min(1, W / (x1 - x0 + 80), H / (y1 - y0 + 40));
+      // A very tall message would shrink too far to read: fit its width instead.
+      if (view.k < 0.35) view.k = Math.min(1, W / (x1 - x0 + 80));
+      view.x = (W - (x1 - x0) * view.k) / 2 - x0 * view.k;
+      view.y = 16 - y0 * view.k;
+      apply();
+    }
+    function zoom(k: number, cx: number, cy: number) {
+      k = Math.min(2.5, Math.max(0.15, k));
+      view.x = cx - ((cx - view.x) * k) / view.k;
+      view.y = cy - ((cy - view.y) * k) / view.k;
+      view.k = k;
+      apply();
+    }
+    canvas.addEventListener('pointerdown', (ev) => {
+      if ((ev.target as Element).closest('.box')) return;
+      const sx = ev.clientX - view.x, sy = ev.clientY - view.y;
+      canvas.classList.add('pan');
+      canvas.setPointerCapture(ev.pointerId);
+      const mv = (e: PointerEvent) => {
+        view.x = e.clientX - sx;
+        view.y = e.clientY - sy;
+        apply();
+      };
+      const up = () => {
+        canvas.classList.remove('pan');
+        canvas.removeEventListener('pointermove', mv);
+        canvas.removeEventListener('pointerup', up);
+      };
+      canvas.addEventListener('pointermove', mv);
+      canvas.addEventListener('pointerup', up);
+    });
+    canvas.addEventListener(
+      'wheel',
+      (ev) => {
+        ev.preventDefault();
+        const r = canvas.getBoundingClientRect();
+        zoom(view.k * Math.exp(-ev.deltaY * 0.0015), ev.clientX - r.left, ev.clientY - r.top);
+      },
+      { passive: false },
+    );
+    stage.addEventListener('click', (ev) => {
+      const r = (ev.target as Element).closest<HTMLElement>('.row');
+      if (!r) return;
+      pick = pick === r.dataset.k ? null : r.dataset.k!;
+      if (!pick) closeSide();
+      paint();
+    });
+    q.addEventListener('input', () => {
+      const t = q.value.trim().toLowerCase();
+      if (!t) {
+        pick = null;
+        closeSide();
+        paint();
+        return;
+      }
+      const f = fields.find((f) => f.name.toLowerCase().includes(t));
+      if (f) {
+        pick = f.id;
+        paint();
+        const [x, y] = anchor(f.id, false);
+        view.x = canvas.clientWidth / 2 - (x + 180) * view.k;
+        view.y = canvas.clientHeight / 2 - y * view.k;
+        apply();
+      }
+    });
+    const actions: Record<string, () => void> = {
+      in: () => zoom(view.k * 1.25, canvas.clientWidth / 2, canvas.clientHeight / 2),
+      out: () => zoom(view.k / 1.25, canvas.clientWidth / 2, canvas.clientHeight / 2),
+      fit,
+      reset: () => {
+        delete saved[msg.label];
+        localStorage.setItem('lineage-layout', JSON.stringify(saved));
+        layout();
+        fit();
+        draw();
+      },
+      full: () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen()),
+    };
+    for (const b of root.querySelectorAll<HTMLElement>('.lin-tools .lin-b')) b.addEventListener('click', () => actions[b.dataset.act!]());
+    // Fit again when the canvas changes size: full screen, or a turned phone.
+    const fullButton = $<HTMLElement>('[data-act="full"]');
+    if (!root.requestFullscreen) fullButton.remove();
+    document.addEventListener('fullscreenchange', () => {
+      fullButton.textContent = document.fullscreenElement === root ? 'Leave full screen' : 'Full screen';
+      fit();
+    });
+
+    for (const m of D.messages) {
+      const o = el('option', '', esc(m.label)) as HTMLOptionElement;
+      o.value = m.id;
+      msgs.appendChild(o);
+    }
+    msgs.addEventListener('change', () => show(D.messages.find((m) => m.id === msgs.value)!));
+    show(D.messages.find((m) => m.label === 'hotline.request') || D.messages[0]);
+  }
+</script>

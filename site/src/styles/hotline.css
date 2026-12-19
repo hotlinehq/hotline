@@ -218,3 +218,9 @@ h1#_top {
   display: grid;
   place-items: center;
 }
+
+/* A page with the lineage canvas uses the whole width beside the sidebar,
+   as the canvas needs room to pan and zoom. */
+.sl-container:has(.lin) {
+  max-width: none;
+}

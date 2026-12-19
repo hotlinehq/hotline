@@ -1,5 +1,6 @@
 node_modules/
 dist/
 .astro/
-# copied from docs/architecture by npm run picture
+# copied from docs/architecture by npm run copy-docs, so there is one copy
 src/assets/hotline-proxy.svg
+public/lineage/

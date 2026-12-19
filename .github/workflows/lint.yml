@@ -80,8 +80,8 @@ jobs:
       - name: lineage matches the code
         run: |
           make lineage
-          git diff --exit-code docs/architecture/data/openlineage.json docs/architecture/data/openlineage.js || {
-            echo "::error::run make lineage and commit openlineage.json and openlineage.js"
+          git diff --exit-code docs/architecture/data/openlineage.json || {
+            echo "::error::run make lineage and commit openlineage.json"
             exit 1
           }
       - name: golangci-lint-hotline

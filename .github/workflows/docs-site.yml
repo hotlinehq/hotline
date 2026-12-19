@@ -8,11 +8,13 @@ on:
     paths:
       - site/**
       - docs/architecture/hotline-proxy.svg
+      - docs/architecture/data/openlineage.json
       - .github/workflows/docs-site.yml
   pull_request:
     paths:
       - site/**
       - docs/architecture/hotline-proxy.svg
+      - docs/architecture/data/openlineage.json
       - .github/workflows/docs-site.yml
   workflow_dispatch:
 

@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "picture": "mkdir -p src/assets && cp ../docs/architecture/hotline-proxy.svg src/assets/hotline-proxy.svg",
-    "dev": "npm run picture && astro dev",
-    "build": "npm run picture && astro build",
+    "copy-docs": "mkdir -p src/assets public/lineage && cp ../docs/architecture/hotline-proxy.svg src/assets/ && cp ../docs/architecture/data/openlineage.json public/lineage/",
+    "dev": "npm run copy-docs && astro dev",
+    "build": "npm run copy-docs && astro build",
     "preview": "astro preview"
   },
   "dependencies": {

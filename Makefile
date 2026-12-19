@@ -209,10 +209,10 @@ arch-rules:
 
 # lineage works out, from the proxy's Go code, where every field the proxy
 # sends comes from, and writes it as OpenLineage (Peter, 2026-12-15):
-# docs/architecture/data/openlineage.json, and openlineage.js with the same
-# data for lineage.html. The rules it reads the code with are in
-# tools/go-lineage/rules.txt. It fails when a source fits no group there. CI
-# runs it and fails when either committed file differs.
+# docs/architecture/data/openlineage.json, which the docs site shows. The
+# rules it reads the code with are in tools/go-lineage/rules.txt. It fails
+# when a source fits no group there. CI runs it and fails when the committed
+# file differs.
 lineage:
 	go run ./tools/go-lineage -module src/hotline-proxy -rules tools/go-lineage/rules.txt -examples tools/go-lineage/examples.txt \
 		-out docs/architecture/data
