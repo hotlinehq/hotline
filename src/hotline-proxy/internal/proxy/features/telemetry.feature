@@ -20,6 +20,12 @@ Feature: The proxy's own telemetry
     And the telemetry receiver gets no log records
     And the product receiver gets no metric
 
+  Scenario: The proxy's own numbers carry the namespace hotline
+    Grafana Cloud keeps no instrumentation scope, so the namespace is how a
+    query tells Hotline's metrics apart (Peter, 2026-12-19).
+    When a call ends
+    Then the telemetry receiver gets http.server.request.duration with service.namespace hotline in its resource
+
   Scenario: Calls in flight, by ingress only
     Given a vendor that keeps the call waiting
     When an app starts a forward proxy GET call over http
@@ -64,14 +70,19 @@ Feature: The proxy's own telemetry
     Then the telemetry receiver gets no metric within a second
     And the telemetry receiver gets the metric http.server.request.duration once the proxy stops
 
-  Scenario Outline: Log and trace intervals mean nothing for telemetry
+  Scenario Outline: Settings of the products' exporters mean nothing for telemetry
+    The telemetry section gets only the proxy's own metrics, so the
+    settings of what a products' exporter gets are ignored with a warning.
     Given the telemetry section sets <setting>
     Then the proxy logs a warning naming telemetry.otlp.<setting>
 
     Examples:
-      | setting       |
-      | logInterval   |
-      | traceInterval |
+      | setting             |
+      | logInterval         |
+      | traceInterval       |
+      | signals             |
+      | dropIdleSeriesAfter |
+      | maxSeriesPerMetric  |
 
   Scenario Outline: Telemetry temporality
     Sums go out as running totals since the start, unless

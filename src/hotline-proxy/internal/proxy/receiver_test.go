@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/tls"
@@ -92,8 +93,14 @@ type receivedPoint struct {
 	count  uint64
 	bounds []float64
 	// exemplarTraces are the trace ids, in hex, of a histogram's exemplars:
-	// the calls kept as examples of its buckets.
+	// the calls kept as examples of its buckets, and exemplarSpans their
+	// span ids.
 	exemplarTraces []string
+	exemplarSpans  []string
+	// start is when the point's counting started, in nanoseconds since
+	// 1970, and resource the resource it came with.
+	start    uint64
+	resource map[string]any
 }
 
 // seenRequest is one export request the receiver got, of either kind.
@@ -387,9 +394,13 @@ func (r *receiver) exportMetrics(ctx context.Context, req *colmetrics.ExportMetr
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, rm := range req.GetResourceMetrics() {
+		res := values(rm.GetResource().GetAttributes())
 		for _, sm := range rm.GetScopeMetrics() {
 			for _, m := range sm.GetMetrics() {
-				r.points = append(r.points, pointsOf(m)...)
+				for _, p := range pointsOf(m) {
+					p.resource = res
+					r.points = append(r.points, p)
+				}
 			}
 		}
 	}
@@ -399,13 +410,28 @@ func (r *receiver) exportMetrics(ctx context.Context, req *colmetrics.ExportMetr
 // pointsOf are the data points of one metric, of the kinds the proxy sends.
 func pointsOf(m *metrics.Metric) []receivedPoint {
 	var points []receivedPoint
-	temporality := m.GetSum().GetAggregationTemporality()
+	temporality := cmp.Or(m.GetSum().GetAggregationTemporality(), m.GetExponentialHistogram().GetAggregationTemporality())
 	number := func(kind string, dp *metrics.NumberDataPoint) {
 		v := float64(dp.GetAsInt())
 		if _, ok := dp.GetValue().(*metrics.NumberDataPoint_AsDouble); ok {
 			v = dp.GetAsDouble()
 		}
-		points = append(points, receivedPoint{name: m.GetName(), unit: m.GetUnit(), description: m.GetDescription(), kind: kind, temporality: temporality, attrs: values(dp.GetAttributes()), value: v})
+		points = append(points, receivedPoint{
+			name: m.GetName(), unit: m.GetUnit(), description: m.GetDescription(), kind: kind, temporality: temporality,
+			attrs: values(dp.GetAttributes()), value: v, start: dp.GetStartTimeUnixNano(),
+		})
+	}
+	for _, dp := range m.GetExponentialHistogram().GetDataPoints() {
+		var traces, spans []string
+		for _, e := range dp.GetExemplars() {
+			traces = append(traces, hex.EncodeToString(e.GetTraceId()))
+			spans = append(spans, hex.EncodeToString(e.GetSpanId()))
+		}
+		points = append(points, receivedPoint{
+			name: m.GetName(), unit: m.GetUnit(), description: m.GetDescription(), kind: "exponential histogram",
+			temporality: temporality, attrs: values(dp.GetAttributes()), value: dp.GetSum(), count: dp.GetCount(),
+			exemplarTraces: traces, exemplarSpans: spans, start: dp.GetStartTimeUnixNano(),
+		})
 	}
 	for _, dp := range m.GetSum().GetDataPoints() {
 		number("sum", dp)

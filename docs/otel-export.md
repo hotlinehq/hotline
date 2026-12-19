@@ -4,25 +4,26 @@ This page lists every piece of data the Hotline proxy sends out over OTLP, as th
 
 The rules come from the spec, `proxy-spec.md` section 4. The code lives in `src/hotline-proxy/internal/record/` (what each record says), `internal/ingress/record.go` (when it is made) and `internal/export/`. Where the two differ, the last section says so.
 
-In short, the proxy sends two things to every exporter under `exporters`:
+In short, the proxy sends three things to every OTLP exporter under `exporters`:
 
 1. **One log record per call**, named `hotline.request`. It holds everything known about the call.
 2. **One trace per call**: the call's steps as spans, each with its start and end. That is where the timings are (Peter, 2026-10-31).
+3. **Two call metrics**: `http.client.requests`, a count of the calls, and `http.client.request.duration`, how long they took (Peter, 2026-12-19).
 
-Exporters get no metrics. The control plane works out counts and latencies from the records (Peter, 2026-11-21): the `hotline.requests` counter, one per call by integration, route, method, status and error, was removed then. A third kind, numbers about the proxy itself, goes only to the `telemetry` section (last signal below).
+An exporter's `signals` picks which of the three it gets: `logs`, `traces` and `metrics`, all three when not set. A fourth kind, numbers about the proxy itself, goes only to the `telemetry` section (last signal below).
 
 ## How it is sent
 
 | What | Today |
 |---|---|
-| Protocol | OTLP over HTTP as protobuf, to `/v1/logs` and `/v1/traces`. No gRPC since 2026-11-08. Over TLS, HTTP/2 when the collector offers it; to a plain endpoint, HTTP/1.1, or HTTP/2 with `h2c: true`. The proxy writes records and spans as OTLP itself. Detail: [proxy-otlp-protocols.md](proxy-otlp-protocols.md). |
+| Protocol | OTLP over HTTP as protobuf, to `/v1/logs`, `/v1/traces` and `/v1/metrics`. No gRPC since 2026-11-08. Over TLS, HTTP/2 when the collector offers it; to a plain endpoint, HTTP/1.1, or HTTP/2 with `h2c: true`. The proxy writes records, spans and call metrics as OTLP itself. Detail: [proxy-otlp-protocols.md](proxy-otlp-protocols.md). |
 | Connection to the collector | Plain, or TLS with an `https://` endpoint, with `tls.ca` and a client certificate if needed. Login headers from `headers`. |
 | Compression | gzip, unless `compression: none`; records and spans at gzip's fastest level. |
-| Exporters | Every entry under `exporters` gets the same records and spans, with the same resource labels. Each has its own queue, so one that is down never holds up the others or the calls. |
-| How often | Records every 15 seconds (`logInterval`) and spans every 15 seconds (`traceInterval`), each set per exporter. Both also go sooner once 512 are waiting. `metricInterval` and `temporality` under an exporter are ignored, with no warning (Peter, 2026-11-21). |
+| Exporters | Every entry under `exporters` gets the same records, spans and call metrics, with the same resource labels, unless its `signals` leave some out. Each has its own queue, so one that is down never holds up the others or the calls. An exporter without `logs` gets no ledger batch records either. |
+| How often | Records every 15 seconds (`logInterval`) and spans every 15 seconds (`traceInterval`), each set per exporter. Both also go sooner once 512 are waiting. Call metrics once a minute (`metricInterval`), as running totals unless `temporality: delta`, and once more at shutdown. |
 | Time limit per send | 10 seconds, retries included. Fixed in the program. A busy collector is tried again after about a second at first, then at most every 5 seconds. A send the collector refuses loses its records, counted in a warning line like a full queue. |
 | Records per send | At most 512. |
-| Queue size | 10 000 records per exporter, or `queueSize`. When full, the new record is refused and what waits is kept (Peter, 2026-11-09), and a warning log line gives the count, at most once a minute per exporter and always once at shutdown. |
+| Queue size | Call metrics are not queued: a send that fails is let go and counted in `hotline.exporter.dropped`, and the next running totals make up for it. Records and spans: 10 000 per exporter, or `queueSize`. When full, the new record is refused and what waits is kept (Peter, 2026-11-09), and a warning log line gives the count, at most once a minute per exporter and always once at shutdown. |
 | At shutdown | Whatever is queued is sent first, within the shutdown time limit. |
 | Sampling | None. Every call is recorded and traced. |
 
@@ -44,6 +45,13 @@ exporters:
       logInterval: 15s
       traceInterval: 15s
   - otlp:
+      endpoint: https://otlp-gateway.example.com/otlp
+      signals: [metrics]          # call metrics only: no disk queue needed
+      metricInterval: 60s         # the defaults
+      temporality: cumulative
+      dropIdleSeriesAfter: 10m
+      maxSeriesPerMetric: 2000
+  - otlp:
       endpoint: https://otel.example.com:4318
       queueFolder: /var/lib/hotline/queue/hosted
       queueDisk: 1GiB
@@ -60,10 +68,11 @@ records:
 
 ## Resource
 
-A resource is the set of labels that describe the sender. Both signals carry the same one. By default it is:
+A resource is the set of labels that describe the sender. Every signal carries the same one. By default it is:
 
 | Attribute | Value |
 |---|---|
+| `service.namespace` | `hotline`, always |
 | `service.name` | `hotline-proxy` |
 | `service.version` | the program's version |
 | `service.instance.id` | a random ID (a version 4 UUID) made at each start |
@@ -71,14 +80,14 @@ A resource is the set of labels that describe the sender. Both signals carry the
 A `labels` step under `records.transform` may add labels, or change these, to say where the proxy runs (Peter, 2026-10-30; moved from each exporter to the records section 2026-11-25). The steps of `records.transform` run on every record, in order, before its hash; `labels` is the only kind of step for now:
 
 - A value is written out, or read from `{ env: NAME }` or `{ file: path }`, like a login header. A variable that is not set, or a file that cannot be read, refuses the config.
-- `service.name` and `service.instance.id` may be changed, for example to the pod's name. `service.version` is always the proxy's own; setting it refuses the config.
-- A name may hold only letters, digits, dots and underscores. The OpenTelemetry standard names are best, such as `deployment.environment.name`, `service.namespace` or `cloud.region`.
+- `service.name` and `service.instance.id` may be changed, for example to the pod's name. `service.version` is always the proxy's own, and `service.namespace` always `hotline`; setting either refuses the config. Grafana Cloud keeps no instrumentation scope, so the namespace is how a query finds Hotline's data: it becomes the job label `hotline/<service.name>` (Peter, 2026-12-19).
+- A name may hold only letters, digits, dots and underscores. The OpenTelemetry standard names are best, such as `deployment.environment.name` or `cloud.region`.
 - Every exporter sends the same labels, the file exporter too, and every record's hash covers them ([proxy-ledger.md](proxy-ledger.md)). A `resource` under an exporter refuses the config.
 - When two steps set the same name, the later one wins. The labels change only on a restart, like the exporters.
 
 Grafana Cloud turns the dots into underscores, so `deployment.environment.name` shows as `deployment_environment_name`.
 
-The instrumentation scope (the name of the code that made the data) is `hotline-proxy` for both signals.
+The instrumentation scope (the name of the code that made the data) is `hotline-proxy` for every signal.
 
 ## Signal 1: the request record
 
@@ -307,7 +316,24 @@ The probe's trace has a root span `probe`, with `server.address`, `server.port`,
 
 One trace per call, to every exporter, with the same resource labels as the records: `hotline call` for the whole call, and under it a span for each step that happened, such as `routing`, `vendor call` with `dns lookup`, `tcp connect`, `vendor tls handshake`, `send call`, `wait for vendor` and `receive response` under it, and `response to app`, with `request spec check` and `response spec check` for the spec checks. `hotline call` has the record's trace id and span id, and sits under the app's span when the app sent one. Spans hold nothing the record holds: only `hotline.connection.reused` on `vendor call` and `dns.question.name` on `dns lookup`. The one exception is `websocket message`, which also carries its record's `hotline.websocket.operation`, `hotline.websocket.message.role` and `messaging.message.conversation_id`, so a query in the trace store can group a request with its replies (Peter, 2026-11-21, Q4). A WebSocket session has one span more, `websocket session`, sent with its own record: a child of `hotline call`, from the `101` reaching the app, where `hotline call` ends, to the session's end (Peter, 2026-11-18). Each of its messages has a `websocket message` span under `websocket session`, from the message's first byte to its last, sent with the message's record, with `message spec check` and `wait for check worker` under it when it was checked (Peter, 2026-11-19). A streamed response is the same: a `stream` span under `hotline call`, from the headers reaching the app to the stream's end, failed when the stream was cut, and under it a `stream item` span for each event, from its first byte to its last, with `item spec check` and `wait for check worker` under it when it was checked (Peter, 2026-11-21, M2, Q2). Detail: [proxy-traces.md](proxy-traces.md).
 
-## Signal 3: the proxy's own numbers
+## Signal 3: the call metrics
+
+Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `signals` hold `metrics` (Peter, 2026-12-19). They follow the OpenTelemetry names for an HTTP client. Only call records are counted, never a vendor's certificate or a batch record. Requirements: `control-plane/proxy-call-metrics/requirements.md` in the project files.
+
+| Metric | Kind | Attributes |
+|---|---|---|
+| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
+| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method` |
+
+- Every call is counted, minimal records too. An attribute the record does not have is left out: a minimal record has no `url.template`, and `error.type` is only on a failed call, as the convention says.
+- The duration is the record's `hotline.timing.total_us`: the call's time as the app sees it. The histogram has no status and no `error.type`, so it has fewer series than the count; the convention puts both on it, a small difference kept on purpose.
+- The histogram is OpenTelemetry's base-2 exponential histogram: at most 160 buckets, starting at the finest scale and halving the detail when values spread wider. Grafana Cloud stores it as a native histogram.
+- Each series keeps, per send, the slowest call of a sampled trace as an exemplar, with its trace id and span id, so the worst call links to its trace.
+- A series is one set of attributes. One with no call for `dropIdleSeriesAfter` (10 minutes) is forgotten; a later call starts it again at 0, with a new start time. `dropIdleSeriesAfter` must be longer than `metricInterval`.
+- Past `maxSeriesPerMetric` (2 000) series of a metric, new sets of attributes are counted in one series marked `otel.metric.overflow=true`, so every call is still counted.
+- Each proxy sends its own series, told apart by `service.instance.id`. `file` and `console` exporters get no call metrics.
+
+## Signal 4: the proxy's own numbers
 
 Metrics about the proxy itself, sent only to the `telemetry` section and never mixed with the records and traces above. Without a `telemetry` section, nothing of this is measured or sent. No number is split by integration, vendor, host or route, so their count stays small however many integrations there are.
 

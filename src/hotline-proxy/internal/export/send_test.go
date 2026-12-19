@@ -120,7 +120,7 @@ func (*sendSUT) exporterTo(rawURL string) config.Exporter {
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return config.Exporter{
 		Endpoint: rawURL, URL: u, Gzip: true, QueueSize: 1000,
-		LogInterval: 2 * time.Millisecond, TraceInterval: 2 * time.Millisecond,
+		LogInterval: 2 * time.Millisecond, TraceInterval: 2 * time.Millisecond, Logs: true, Traces: true,
 	}
 }
 

@@ -99,7 +99,7 @@ exporters:
       queueDisk: 64MiB
       logInterval: 100ms
       traceInterval: 100ms
-      metricInterval: 1h
+      signals: [logs, traces]
 ledger:
   batch:
     every: 500ms

@@ -127,8 +127,11 @@ func observeExporters(meter metric.Meter, exporters []exporter, files []fileExpo
 	}
 	_, _ = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		for _, d := range exporters {
-			observe(o, d.queue)
-			observe(o, d.spans)
+			for _, q := range []*Queue{d.queue, d.spans} {
+				if q != nil {
+					observe(o, q)
+				}
+			}
 			o.ObserveInt64(up, d.up.Load(), metric.WithAttributeSet(d.place))
 		}
 		for _, f := range files {

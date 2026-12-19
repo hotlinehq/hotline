@@ -26,6 +26,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
+	"hotline-proxy/internal/callmetrics"
+	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
@@ -84,6 +86,8 @@ type exporter struct {
 	place attribute.Set
 	// lock holds the exporter's queueFolder, when it has one.
 	lock *os.File
+	// calls, when set, are the exporter's call metrics.
+	calls *callMetrics
 }
 
 // fileExporter is one file exporter's queue of written lines and its
@@ -128,6 +132,8 @@ type Setup struct {
 	Timing Timing
 	Logger *slog.Logger
 	Meter  metric.Meter
+	// Clock times the call metrics' sends.
+	Clock clock.Clock
 }
 
 // New starts one queue and sender per exporter. Nothing is sent to a
@@ -142,7 +148,7 @@ type Setup struct {
 // Each file exporter takes its folder's lock, so New fails with
 // ErrFolderTaken when another proxy writes to the same folder.
 func New(setup Setup) (*Exporters, error) {
-	exporters, files, console, out := setup.OTLP, setup.Files, setup.Console, setup.Out
+	exporters, files, console, out, clockOf := setup.OTLP, setup.Files, setup.Console, setup.Out, setup.Clock
 	roots, service, timing, logger, meter := setup.Roots, setup.Service, setup.Timing, setup.Logger, setup.Meter
 	s := &Exporters{logger: logger}
 	s.scratch.New = func() any {
@@ -193,10 +199,10 @@ func New(setup Setup) (*Exporters, error) {
 		d := exporter{transport: t, up: up, place: attribute.NewSet(exporterLabel(e))}
 		var err error
 		logSetup.Disk, spanSetup.Disk, err = d.openDisk(e)
-		if err == nil {
+		if err == nil && e.Logs {
 			d.queue, err = newItemQueue(records, t, written, timing.Timeout, logSetup)
 		}
-		if err == nil {
+		if err == nil && e.Traces {
 			d.spans, err = newItemQueue(spans, t, written, timing.Timeout, spanSetup)
 		}
 		if err != nil {
@@ -204,11 +210,22 @@ func New(setup Setup) (*Exporters, error) {
 			s.closeAll()
 			return nil, fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
 		}
+		if m := e.CallMetrics; m != nil {
+			d.calls = &callMetrics{
+				table: callmetrics.New(callmetrics.Settings{Delta: m.Delta, DropIdleAfter: m.DropIdleAfter, MaxSeries: m.MaxSeries}, clockOf.Now()),
+				clock: clockOf, interval: m.Interval, resource: written, logger: logger, endpoint: e.Endpoint,
+				send:    sendCallMetrics(t, timing.Timeout),
+				counted: countCallMetrics(stats, signalLabels(e, "metric"), up),
+			}
+			d.calls.start()
+		}
 		s.exporters = append(s.exporters, d)
-		s.batches = append(s.batches, batchDestination{
-			queue: d.queue.addBatchRecord, render: otlpBatchRecord,
-			lost: lostBatch(stats, attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", "batch"))),
-		})
+		if d.queue != nil {
+			s.batches = append(s.batches, batchDestination{
+				queue: d.queue.addBatchRecord, render: otlpBatchRecord,
+				lost: lostBatch(stats, attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", "batch"))),
+			})
+		}
 	}
 	for i := range s.files {
 		f := &s.files[i]
@@ -264,6 +281,9 @@ func (s *Exporters) closeAll() {
 				_ = q.Shutdown(ctx)
 			}
 		}
+		if d.calls != nil {
+			d.calls.shutdown(ctx)
+		}
 		if d.lock != nil {
 			_ = d.lock.Close()
 		}
@@ -316,6 +336,10 @@ func (s *Exporters) ServiceInstanceID() string {
 // with the config's labels on top. The config has refused service.version.
 func describe(service Service, labels map[string]string) *resource.Resource {
 	attrs := []attribute.KeyValue{
+		// Every signal is Hotline's, so a query finds it by its
+		// namespace: Grafana Cloud keeps no instrumentation scope (Peter,
+		// 2026-12-19). The config refuses another.
+		semconv.ServiceNamespace("hotline"),
 		semconv.ServiceName("hotline-proxy"),
 		semconv.ServiceVersion(service.Version),
 		semconv.ServiceInstanceID(service.InstanceID),
@@ -349,6 +373,7 @@ func (s *Exporters) Call(_ context.Context, c evidence.Call) {
 	if len(s.exporters) > 0 {
 		s.record(c)
 		s.trace(c.Trace, c.Spans)
+		s.countCall(c)
 	}
 	// The file exporters' line, with every header when content is full.
 	var line []byte
@@ -429,7 +454,23 @@ func (s *Exporters) record(c evidence.Call) {
 	*scratch = b
 	s.scratch.Put(scratch)
 	for _, d := range s.exporters {
-		s.add(d.queue, c, written)
+		if d.queue != nil {
+			s.add(d.queue, c, written)
+		}
+	}
+}
+
+// countCall counts a call in the call metrics of every exporter that gets
+// them, at the time its record was written. Only calls are counted: a
+// vendor's certificate, a session or a probe is not one.
+func (s *Exporters) countCall(c evidence.Call) {
+	if callEvent(c) != evidence.CallEvent {
+		return
+	}
+	for _, d := range s.exporters {
+		if d.calls != nil {
+			d.calls.table.Record(c.Attrs, c.Trace, c.Observed)
+		}
 	}
 }
 
@@ -437,7 +478,14 @@ func (s *Exporters) record(c evidence.Call) {
 func (s *Exporters) Shutdown(ctx context.Context) error {
 	var errs []error
 	for _, d := range s.exporters {
-		errs = append(errs, d.queue.Shutdown(ctx), d.spans.Shutdown(ctx))
+		for _, q := range []*Queue{d.queue, d.spans} {
+			if q != nil {
+				errs = append(errs, q.Shutdown(ctx))
+			}
+		}
+		if d.calls != nil {
+			d.calls.shutdown(ctx)
+		}
 		d.transport.close()
 		if d.lock != nil {
 			errs = append(errs, d.lock.Close())

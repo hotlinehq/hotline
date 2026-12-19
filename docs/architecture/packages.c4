@@ -151,6 +151,16 @@ model {
       #export
       metadata { path 'internal/queuefiles' }
     }
+    callmetrics = package 'callmetrics' {
+      #export
+      description 'Counts the calls and their durations for each exporter, as OpenTelemetry metrics'
+      metadata { path 'internal/callmetrics' }
+    }
+    exponential = package 'exponential' {
+      #export
+      description 'The OpenTelemetry base-2 exponential histogram'
+      metadata { path 'internal/exponential' }
+    }
   }
 
   extend hotline.proxy.configLoader {
@@ -216,6 +226,11 @@ model {
   hotline.proxy.guard.egress -[imports]-> hotline.proxy.helpers.clock
   hotline.proxy.ledger.evidence -[imports]-> hotline.proxy.ledger.ledger
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.configLoader.config
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.exporters.callmetrics
+  hotline.proxy.exporters.export -[imports]-> hotline.proxy.helpers.clock
+  hotline.proxy.exporters.callmetrics -[imports]-> hotline.proxy.exporters.exponential
+  hotline.proxy.exporters.callmetrics -[imports]-> hotline.proxy.helpers.fits
+  hotline.proxy.exporters.exponential -[imports]-> hotline.proxy.helpers.fits
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.ledger.evidence
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.helpers.fits
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.ledger.ledger

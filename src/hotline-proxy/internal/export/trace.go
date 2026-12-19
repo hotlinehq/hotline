@@ -32,6 +32,8 @@ func (s *Exporters) trace(sc trace.SpanContext, spans []evidence.Span) {
 		start = end
 	}
 	for _, d := range s.exporters {
-		d.spans.Add(items...)
+		if d.spans != nil {
+			d.spans.Add(items...)
+		}
 	}
 }
