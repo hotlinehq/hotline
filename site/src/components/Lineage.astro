@@ -120,6 +120,17 @@ const data = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/lineage/openlineage
   .lin-msgs {
     font-family: var(--sl-font-mono);
   }
+  /* On a narrow phone the longest message name is wider than the toolbar:
+     let the list shrink to fit instead of being cut off. */
+  .lin-pick {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .lin-pick .lin-msgs {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1;
+  }
   .lin-main {
     position: relative;
     flex: 1;
