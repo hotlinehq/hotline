@@ -140,6 +140,10 @@ h1#_top {
 :root:not([data-theme='light']) .sl-link-button.primary {
   color: #083344;
 }
+:root:not([data-theme='light']) .sl-link-button.primary:hover {
+  background: #67e8f9;
+  border-color: #67e8f9;
+}
 .sl-link-button.secondary {
   border-radius: 8px;
 }
