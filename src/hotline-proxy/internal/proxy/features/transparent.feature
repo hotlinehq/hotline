@@ -101,6 +101,34 @@ Feature: The transparent ingress
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
 
+    Scenario: A fake ECH marker is intercepted like any call
+      Chrome, Firefox and Go from 1.28 send a fake ECH marker (GREASE) when
+      they hold no ECH keys. It looks the same as real ECH, so the proxy
+      answers as the name in the handshake and waits: a real ECH client
+      hangs up, a fake marker brings the call (Peter, 2026-12-20).
+      When the app connects to the listener as Chrome, with a fake ECH marker, naming api.talon.one
+      And the app sends its call
+      Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
+      And the record says hotline.ingress transparent and ID ci-lint
+
+    Scenario: A fake ECH marker with no site name uses the address the program called
+      Real ECH always shows a site name, so a marker without one is fake.
+      Given the original destination of the connection is the address of api.talon.one
+      When the app connects to the listener as Chrome, with a fake ECH marker and no name, calling the address of api.talon.one
+      Then the app sees a certificate for the IP api.talon.one signed by the interception certificate authority
+      When the app sends its call
+      Then the proxy connected to the address of api.talon.one
+      And the record says hotline.ingress transparent and ID ci-lint
+
+    Scenario: A fake ECH marker with no site name is not relayed by an address in ech.relay
+      Only a name in the handshake is an outer name.
+      Given the transparent listener lists the address of api.talon.one in ech.relay
+      And the original destination of the connection is the address of api.talon.one
+      When the app connects to the listener as Chrome, with a fake ECH marker and no name, calling the address of api.talon.one
+      And the app sends its call
+      Then the proxy connected to the address of api.talon.one
+      And the record says hotline.ingress transparent and ID ci-lint
+
     Scenario: An outer name in ech.relay is relayed untouched
       Given the transparent listener lists ech.example.net in ech.relay
       When the app connects to the listener with ECH and the outer name ech.example.net
@@ -171,7 +199,7 @@ Feature: The transparent ingress
         | a hello with a site name too short to read         | no_sni               |
         | a hello with a site name longer than its extension | no_sni               |
         | a hello with an extensions length that stops early | tls_handshake_failed |
-        | a hello with ECH and no site name                  | ech_rejected         |
+        | a hello with ECH and no site name                  | no_sni               |
 
   Rule: Relays and the listener
 

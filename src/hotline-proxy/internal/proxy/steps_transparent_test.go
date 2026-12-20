@@ -105,6 +105,10 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the transparent listener lists the address of (\S+) in ech.relay$`, func(host string) error {
+		sut.setting.relay = append(sut.setting.relay, sut.vendors.vendor(host).ip.String())
+		return nil
+	})
 	sc.Step(`^the original destination of the connection is the address of (\S+)$`, func(host string) error {
 		sut.original = netip.AddrPortFrom(sut.vendors.vendor(host).ip, 443)
 		sut.originalKnown = true
@@ -134,6 +138,12 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 	sc.Step(`^the app connects to the listener with ECH and the outer name (\S+)$`, func(outer string) error {
 		sut.vendors.vendor(outer)
 		return sut.transparentConnect("api.talon.one", outer)
+	})
+	sc.Step(`^the app connects to the listener as Chrome, with a fake ECH marker, naming (\S+)$`, func(host string) error {
+		return sut.transparentConnectAsChrome(host)
+	})
+	sc.Step(`^the app connects to the listener as Chrome, with a fake ECH marker and no name, calling the address of (\S+)$`, func(host string) error {
+		return sut.transparentConnectAsChrome(sut.vendors.vendor(host).ip.String())
 	})
 	sc.Step(`^the app opens two connections to the listener naming (\S+)$`, func(host string) error {
 		for range 2 {
@@ -439,6 +449,25 @@ func (sut *transparentSUT) transparentConnect(host, outer string) error {
 		sut.app.tunnelCerts = append(sut.app.tunnelCerts, state.PeerCertificates[0])
 		sut.app.tunnel = client
 	}
+	return nil
+}
+
+// transparentConnectAsChrome opens a connection to the transparent listener
+// and sets up TLS as Chrome does, with a fake ECH marker, naming host in the
+// handshake: no name when host is an IP address.
+func (sut *transparentSUT) transparentConnectAsChrome(host string) error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	if sut.transparentAddr == "" {
+		return failf("the scenario has no the transparent listener")
+	}
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "tcp", sut.transparentAddr)
+	if err != nil {
+		return err
+	}
+	sut.app.tunnels = append(sut.app.tunnels, conn)
+	sut.app.handshakeAsChrome(conn, host, sut.vendors)
 	return nil
 }
 

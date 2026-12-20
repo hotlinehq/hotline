@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cucumber/godog"
+	utls "github.com/refraction-networking/utls"
 )
 
 // SOCKS5 bytes the test app sends and reads (RFC 1928 and RFC 1929).
@@ -97,6 +98,18 @@ func socks5Steps(sc *godog.ScenarioContext, sut *socks5SUT) {
 			return err
 		}
 		sut.app.handshakeWithECH(conn, host, outer, sut.vendors)
+		return nil
+	})
+	sc.Step(`^the app asks the socks5 listener for (\S+) as Chrome, with a fake ECH marker$`, func(target string) error {
+		host, port, err := net.SplitHostPort(target)
+		if err != nil {
+			return err
+		}
+		conn, err := sut.open("", host, port)
+		if err != nil {
+			return err
+		}
+		sut.app.handshakeAsChrome(conn, host, sut.vendors)
 		return nil
 	})
 	sc.Step(`^the app asks the socks5 listener for (the address of )?(\S+) and sends a plain HTTP call (?:for (no site|\S+) )?inside it( in two writes)?$`, func(address, target, site, split string) error {
@@ -445,6 +458,63 @@ func (sut *appSUT) handshakeWithECH(conn net.Conn, site, outer string, vendors *
 		sut.tunnelCerts = append(sut.tunnelCerts, state.PeerCertificates[0])
 		sut.tunnel = client
 	}
+}
+
+// handshakeAsChrome sets up TLS inside an open connection as handshakeIn
+// does, but with the first message Chrome sends: it holds a fake ECH
+// marker (GREASE), which Chrome, Firefox and Go from 1.28 send when they
+// have no ECH keys. Only HTTP/1.1 is offered, as the other steps speak it.
+func (sut *appSUT) handshakeAsChrome(conn net.Conn, site string, vendors *vendorsSUT) {
+	sut.transparentHost = site
+	if net.ParseIP(site) == nil {
+		vendors.vendor(site)
+	}
+	roots := sut.tunnelRoots.Clone()
+	roots.AddCert(vendors.authority.cert)
+	config := &utls.Config{RootCAs: roots, ServerName: site}
+	if net.ParseIP(site) != nil {
+		config.VerifyConnection = func(cs utls.ConnectionState) error {
+			_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots})
+			return err
+		}
+	}
+	client := utls.UClient(conn, config, utls.HelloCustom)
+	spec, err := utls.UTLSIdToSpec(utls.HelloChrome_Auto)
+	if err == nil {
+		err = chromeOverHTTP1(&spec)
+	}
+	if err == nil {
+		err = client.ApplyPreset(&spec)
+	}
+	if err != nil {
+		sut.tunnelErr = err
+		return
+	}
+	_ = client.SetDeadline(time.Now().Add(10 * time.Second))
+	sut.tunnelErr = client.HandshakeContext(context.Background())
+	_ = client.SetDeadline(time.Time{})
+	if state := client.ConnectionState(); state.HandshakeComplete {
+		sut.tunnelCerts = append(sut.tunnelCerts, state.PeerCertificates[0])
+		sut.tunnel = client
+	}
+}
+
+// chromeOverHTTP1 makes Chrome's first message offer only HTTP/1.1, and
+// fails when it holds no fake ECH marker, so a test never passes without one.
+func chromeOverHTTP1(spec *utls.ClientHelloSpec) error {
+	fake := false
+	for _, extension := range spec.Extensions {
+		switch e := extension.(type) {
+		case *utls.ALPNExtension:
+			e.AlpnProtocols = []string{"http/1.1"}
+		case *utls.GREASEEncryptedClientHelloExtension:
+			fake = true
+		}
+	}
+	if !fake {
+		return failf("the Chrome hello of the uTLS library holds no fake ECH marker")
+	}
+	return nil
 }
 
 // talkIn waits in an open connection for greeting, when there is one, then
