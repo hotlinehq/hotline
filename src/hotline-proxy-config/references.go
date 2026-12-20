@@ -1,0 +1,95 @@
+package proxyconfig
+
+import (
+	"os"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// resolve replaces every value written as { env: NAME } or { file: path }
+// with what it names, anywhere in the config, before the config is read
+// (Peter, 2026-12-20). So any setting may be written out or read from the
+// environment or a file, and a config sent over the network needs no
+// secret in it. The config file itself keeps only the reference, so the
+// fingerprint covers names and paths, never the values they hold. A file
+// named this way is watched like a key file. Each reference that cannot be
+// read is a problem naming its setting, never its value.
+func (l *loader) resolve(node *yaml.Node, setting string) {
+	switch node.Kind {
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for i, child := range node.Content {
+			at := setting
+			if node.Kind == yaml.SequenceNode {
+				at += "[" + strconv.Itoa(i) + "]"
+			}
+			l.resolve(child, at)
+		}
+	case yaml.MappingNode:
+		if from, name, isReference := reference(node); isReference {
+			l.replace(node, setting, from, name)
+			return
+		}
+		if referenceShaped(node) {
+			l.problem("%s: line %d: a value is written out, or read from { file: path } or { env: NAME }", setting, node.Line)
+			return
+		}
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			l.resolve(node.Content[i+1], strings.TrimPrefix(setting+"."+node.Content[i].Value, "."))
+		}
+	}
+}
+
+// reference says whether node is { env: NAME } or { file: path }, and
+// which, with the name or path.
+func reference(node *yaml.Node) (from, name string, isReference bool) {
+	if len(node.Content) != 2 || node.Content[1].Kind != yaml.ScalarNode {
+		return "", "", false
+	}
+	key := node.Content[0].Value
+	return key, node.Content[1].Value, key == "env" || key == "file"
+}
+
+// referenceShaped says whether every key of node is env or file, each
+// with a plain value, as in { env: A, file: b }: a reference written wrong
+// rather than a section, such as an exporter's file: { path: ./out }.
+func referenceShaped(node *yaml.Node) bool {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if key := node.Content[i].Value; key != "env" && key != "file" || node.Content[i+1].Kind != yaml.ScalarNode {
+			return false
+		}
+	}
+	return len(node.Content) > 0
+}
+
+// replace puts the value a reference names in place of the reference, as
+// a value written out, so the setting reads it as it would read the same
+// value written in the file.
+func (l *loader) replace(node *yaml.Node, setting, from, name string) {
+	var value string
+	switch from {
+	case "file":
+		path := l.path(name)
+		l.noteRead(path)
+		data, err := os.ReadFile(path) //nolint:gosec // the config names its secret files
+		if err != nil {
+			l.problem("%s: the file %s cannot be read", setting, name)
+		}
+		// Secret files often end in a line break, which is not part of
+		// the value.
+		value = strings.TrimRight(string(data), "\r\n")
+	default:
+		var set bool
+		value, set = l.lookupEnv(name)
+		if !set {
+			l.problem("%s: the environment variable %s is not set", setting, name)
+		}
+	}
+	*node = yaml.Node{Kind: yaml.ScalarNode, Value: value, Line: node.Line, Column: node.Column}
+	// A value such as "null" or "~" would read as no value at all; it is
+	// what the reference holds, so it stays text.
+	if node.ShortTag() == "!!null" {
+		node.Tag = "!!str"
+	}
+}

@@ -72,6 +72,51 @@ Feature: Reloading the config without a restart
     And an app calls Talon.One as talon-shop-a
     Then record 1 has no url.template
 
+  Rule: Any setting may be written out, or read from { env: NAME } or { file: path }
+    So a config sent over the network needs no secret in it (Peter,
+    2026-12-20). Only the reference counts in the fingerprint, never the
+    value it holds, and a file named this way is watched like a key file.
+
+    Scenario Outline: A setting read from the environment or a file is used
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from <reference>
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+
+      Examples:
+        | reference                     |
+        | the environment variable SHOP |
+        | the file shop-id              |
+
+    Scenario Outline: A reference that cannot be read is named in the warning, without its value
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from <reference>, which is missing
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming <named>
+
+      Examples:
+        | reference                     | named                                                         |
+        | the environment variable SHOP | integrations[1].id: the environment variable SHOP is not set |
+        | the file shop-id              | integrations[1].id: the file shop-id cannot be read          |
+
+    Scenario: A changed referenced file is noticed, but keeps the version
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from the file shop-id
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      And the file shop-id changes to talon-shop-c
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-c
+      Then record 2 has url.template /v2/customer_sessions/{customerSessionId}
+      And record 1 and record 2 carry the same hotline.config.version
+
+    Scenario: Another reference changes the version
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from the environment variable SHOP
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      And the config file changes so that talon-shop-b's id is read from the environment variable OTHER_SHOP, not SHOP
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 and record 2 carry different hotline.config.version
+
   Scenario Outline: Listener changes and exporters need a restart
     A listener that moves, or gains or loses a part, keeps running as it
     started until a restart; the rest of the new config is used at once

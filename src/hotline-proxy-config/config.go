@@ -400,7 +400,7 @@ type fileExporterFile struct {
 // exporterFile is one OTLP exporter as the config writes it.
 type exporterFile struct {
 	Endpoint    string            `yaml:"endpoint"`
-	Headers     map[string]secret `yaml:"headers"`
+	Headers     map[string]string `yaml:"headers"`
 	TLS         *exporterTLSFile  `yaml:"tls"`
 	Compression string            `yaml:"compression"`
 	// H2C is true or false, read as text so a wrong value is named.
@@ -422,39 +422,13 @@ type exporterFile struct {
 	MetricInterval *string           `yaml:"metricInterval"`
 	LogInterval    *string           `yaml:"logInterval"`
 	TraceInterval  *string           `yaml:"traceInterval"`
-	Resource       map[string]secret `yaml:"resource"`
+	Resource       map[string]string `yaml:"resource"`
 }
 
 type exporterTLSFile struct {
 	CA   string `yaml:"ca"`
 	Cert string `yaml:"cert"`
 	Key  string `yaml:"key"`
-}
-
-// secret is a value written out, or read from { file: path } or
-// { env: NAME }.
-type secret struct {
-	value string
-	file  string
-	env   string
-	// written says the value is written out in the config.
-	written bool
-}
-
-func (s *secret) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind == yaml.ScalarNode {
-		s.value, s.written = node.Value, true
-		return nil
-	}
-	var from struct {
-		File string `yaml:"file"`
-		Env  string `yaml:"env"`
-	}
-	if err := node.Decode(&from); err != nil || (from.File == "") == (from.Env == "") {
-		return fmt.Errorf("%w: line %d: a value is written out, or read from { file: path } or { env: NAME }", ErrInvalid, node.Line)
-	}
-	s.file, s.env = from.File, from.Env
-	return nil
 }
 
 // pairFile names a certificate file and its key file.
@@ -539,19 +513,9 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 	if err != nil {
 		return tried, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	var f file
-	if err := yaml.Unmarshal(data, &f); err != nil {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return tried, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
-	}
-	var warnings []string
-	strict := yaml.NewDecoder(bytes.NewReader(data))
-	strict.KnownFields(true)
-	var unknown *yaml.TypeError
-	if errors.As(strict.Decode(&file{}), &unknown) {
-		for _, e := range unknown.Errors {
-			field, _, _ := strings.Cut(e, " not found")
-			warnings = append(warnings, field+" is not a setting and is ignored")
-		}
 	}
 	l := loader{
 		dir:        filepath.Dir(path),
@@ -561,6 +525,24 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 		configRead: map[string]fs.FileInfo{path: info},
 		localRead:  map[string]fs.FileInfo{},
 		hashed:     map[string][]byte{path: data},
+	}
+	l.resolve(&doc, "")
+	var f file
+	if err := doc.Decode(&f); err != nil {
+		return &Config[S]{ConfigFiles: l.configRead, LocalFiles: l.localRead}, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
+	}
+	// The file as written is checked for settings the proxy does not know;
+	// a reference where a section's settings would be is not one of them.
+	var warnings []string
+	strict := yaml.NewDecoder(bytes.NewReader(data))
+	strict.KnownFields(true)
+	var unknown *yaml.TypeError
+	if errors.As(strict.Decode(&file{}), &unknown) {
+		for _, e := range unknown.Errors {
+			if field, _, found := strings.Cut(e, " not found in type "); found {
+				warnings = append(warnings, field+" is not a setting and is ignored")
+			}
+		}
 	}
 	specs := map[string]S{}
 	c := &Config[S]{
@@ -895,7 +877,7 @@ func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
 	}
 	e.QueueFolder, e.QueueDisk = l.diskQueue(label, f.QueueFolder, f.QueueDisk)
 	for _, name := range slices.Sorted(maps.Keys(f.Headers)) {
-		e.Headers[name] = l.secret(label+": header "+name, f.Headers[name])
+		e.Headers[name] = f.Headers[name]
 	}
 	if t := f.TLS; t != nil {
 		if e.URL != nil && e.URL.Scheme != "https" {
@@ -1002,7 +984,7 @@ func (l *loader) records(steps []map[string]yaml.Node) Records {
 			l.problem("records.transform: each step is labels, with the resource labels to set")
 			continue
 		}
-		var labels map[string]secret
+		var labels map[string]string
 		if err := node.Decode(&labels); err != nil {
 			l.problem("records.transform labels: %v", err)
 			continue
@@ -1019,7 +1001,7 @@ func (l *loader) records(steps []map[string]yaml.Node) Records {
 // labels reads resource labels into into, refusing service.version, which
 // is the proxy's own, service.namespace, which is always hotline, and names
 // that are not plain.
-func (l *loader) labels(label string, f map[string]secret, into map[string]string) {
+func (l *loader) labels(label string, f map[string]string, into map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(f)) {
 		switch {
 		case name == "service.version":
@@ -1032,7 +1014,7 @@ func (l *loader) labels(label string, f map[string]secret, into map[string]strin
 		case !resourceName.MatchString(name):
 			l.problem("%s: the name %q may only hold letters, digits, dots and underscores", label, name)
 		default:
-			into[name] = l.secret(label+" "+name, f[name])
+			into[name] = f[name]
 		}
 	}
 }
@@ -1059,28 +1041,6 @@ func (l *loader) endpoint(label, endpoint string) *url.URL {
 		return u
 	}
 	return nil
-}
-
-// secret reads a value without ever putting it into a message.
-func (l *loader) secret(label string, s secret) string {
-	switch {
-	case s.written:
-		return s.value
-	case s.file != "":
-		l.noteRead(l.path(s.file))
-		data, err := os.ReadFile(l.path(s.file))
-		if err != nil {
-			l.problem("%s: the file %s cannot be read", label, s.file)
-		}
-		// Secret files often end in a line break, which is not part of
-		// the value.
-		return strings.TrimRight(string(data), "\r\n")
-	}
-	value, set := l.lookupEnv(s.env)
-	if !set {
-		l.problem("%s: the environment variable %s is not set", label, s.env)
-	}
-	return value
 }
 
 // certificate authorities reads a PEM file of certificates.

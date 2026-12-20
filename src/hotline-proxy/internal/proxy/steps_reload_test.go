@@ -36,6 +36,17 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		sut.apis.addIntegration(integration("talon-shop-b", sut.apis.talonAPI("")))
 		return sut.changeConfig(change)
 	})
+	sc.Step(`^the config file changes so that talon-shop-b also uses Talon\.One, with its id read from (the environment variable|the file) (\S+)(, which is missing)?$`, func(from, name, missing string) error {
+		return sut.referToShop(from, name, missing == "")
+	})
+	sc.Step(`^the config file changes so that talon-shop-b's id is read from the environment variable (\S+), not \S+$`, func(name string) error {
+		sut.apis.leaveOutLastIntegration()
+		return sut.referToShop("the environment variable", name, true)
+	})
+	sc.Step(`^the file (\S+) changes to (\S+)$`, func(name, value string) error {
+		sut.proxy.writeFile(name, value+"\n")
+		return nil
+	})
 	sc.Step(`^the Talon\.One spec file changes so that it has no paths$`, func() error {
 		sut.proxy.writeFile("specs/talon-one.openapi.yaml", noPathsSpec)
 		return nil
@@ -156,6 +167,27 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	default:
 		return godog.ErrPending
 	}
+	sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
+	return nil
+}
+
+// referToShop adds talon-shop-b for Talon.One, with its id read from an
+// environment variable or a file named name, which holds talon-shop-b
+// unless it is missing.
+func (sut *reloadSUT) referToShop(from, name string, present bool) error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	reference := "{ env: " + name + " }"
+	if from == "the file" {
+		reference = "{ file: " + name + " }"
+		if present {
+			sut.proxy.writeFile(name, "talon-shop-b\n")
+		}
+	} else if present {
+		sut.proxy.setEnv(name, "talon-shop-b")
+	}
+	sut.apis.addIntegration(integration(reference, sut.apis.talonAPI("")))
 	sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
 	return nil
 }
