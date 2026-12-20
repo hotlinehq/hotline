@@ -65,7 +65,8 @@ jobs:
           - { target: FuzzXML, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzDecodeJSON, package: ./internal/splitter, tags: fuzz }
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
-          - { target: FuzzSiteNames, package: ./internal/config, tags: '' }
+          - { target: FuzzSiteNames, package: ../hotline-proxy-config, tags: '' }
+          - { target: FuzzNamedFiles, package: ../hotline-proxy-config, tags: '' }
           - { target: FuzzAddressGuard, package: ./internal/egress, tags: '' }
           - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
           - { target: FuzzPassthroughSpellings, package: ./internal/proxy, tags: '' }
@@ -81,6 +82,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
             go.work.sum
       - name: fuzz ${{ matrix.target }}
         env:
@@ -101,7 +103,7 @@ jobs:
         with:
           name: fuzz-${{ matrix.target }}
           path: |
-            src/hotline-proxy/**/testdata/fuzz/${{ matrix.target }}/
+            src/hotline-proxy*/**/testdata/fuzz/${{ matrix.target }}/
             fuzz-logs/
           if-no-files-found: ignore
           retention-days: 30
@@ -124,6 +126,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
             go.work.sum
       # The path probe's ping tests need the ICMP socket an ordinary user
       # may open. Docker allows it by default; this runner does not.
@@ -153,7 +156,7 @@ jobs:
           - { target: verify, package: ./internal/verify, features: 'features/verify.feature,features/multipart-bodies.feature', files: verify.go, whole: '1' }
           - { target: export-queue, package: ./internal/export, files: queue.go, whole: '1',
               features: 'features/export.feature,features/disk-queue.feature,features/memory.feature,features/export-protocols.feature,features/file-export.feature' }
-          - { target: site-names, package: ./internal/config, features: '', files: transparent.go, whole: '' }
+          - { target: site-names, package: ../hotline-proxy-config, features: '', files: transparent.go, whole: '' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -162,6 +165,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
             go.work.sum
       # Gremlins measures coverage over the whole module first, and the
       # path probe's ping tests need the ICMP socket.

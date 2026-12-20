@@ -51,7 +51,7 @@ jobs:
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
       - name: fuzz tests build
         working-directory: src/hotline-proxy
-        run: go vet -tags fuzz ./...
+        run: go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-testkit/...
       # Every arrow between the proxy's packages is on the allowed list in
       # .go-arch-lint.yml; a new one fails here until Peter agrees to it
       # (Peter, 2026-12-07).
@@ -94,6 +94,16 @@ jobs:
         with:
           version: v2.15
           working-directory: ./src/hotline-proxy
+      - name: golangci-lint-hotline-proxy-config
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-proxy-config
+      - name: golangci-lint-hotline-testkit
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-testkit
       - name: golangci-lint-example-aws-shop
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -143,6 +153,8 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
+            src/hotline-testkit/go.sum
             load/go.sum
             load/k6ws/go.sum
             go.work.sum

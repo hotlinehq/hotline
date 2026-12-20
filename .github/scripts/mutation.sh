@@ -6,6 +6,7 @@
 #
 # usage: mutation.sh <package> <feature files or ""> <file>...
 #   package        the package to test, from src/hotline-proxy, such as .
+#                  or ../hotline-proxy-config
 #   feature files  the Gherkin files the package's tests run, comma
 #                  separated, as HOTLINE_FEATURES takes them; "" for all
 #   file           a file to plant bugs in, from the package's folder
