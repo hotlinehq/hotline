@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"hotline-proxy/internal/config"
@@ -144,6 +145,12 @@ func (h *Handler) serveEach(l net.Listener, serve func(net.Conn)) {
 	}
 }
 
+// echRequired says whether the program ended the handshake with the alert
+// a real ECH client sends when the server did not take its ECH.
+func echRequired(err error) bool {
+	return strings.Contains(err.Error(), "remote error: tls: encrypted client hello required")
+}
+
 // relaysNone relays no ECH outer name: an ingress with no list of them
 // rejects ECH, so a program offering it retries without.
 func relaysNone(string) bool { return false }
@@ -228,22 +235,16 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 		return
 	}
 	host := first.name
-	if host == "" && !first.ech {
+	if host == "" {
 		// The address the program called stands in for the site name, and
 		// is checked against passthrough like a name (Peter, 2026-11-12).
+		// Real ECH always shows a name, so an ECH marker without one is a
+		// fake marker and changes nothing.
 		host = src.fallback
 	}
 	switch {
 	case first.ech && src.relays(host):
 		h.relay(ctx, src, inner, start, host, "ech")
-		return
-	case first.ech:
-		// The real name is encrypted: answer as the outer name, offering
-		// no ECH keys. The program sees ECH rejected and retries without.
-		secure := tls.Server(inner, src.certificate.TLSConfig(host))
-		_, _ = h.Tunnels.Handshake(secure, h.Clock)
-		h.transparentRecord(ctx, src, conn, start, host, "ech_rejected")
-		_ = conn.Close()
 		return
 	case host == "":
 		h.transparentRecord(ctx, src, conn, start, "", "no_sni")
@@ -266,7 +267,27 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 		return
 	}
 	_ = conn.SetDeadline(time.Time{})
+	if first.ech {
+		h.watchECH(ctx, src, a, start)
+	}
 	h.Tunnels.Hand(a)
+}
+
+// watchECH tells real ECH from a fake ECH marker by what the program sends
+// first, read in the server's own goroutine for the connection. Both look
+// the same until then (RFC 9849). A real ECH handshake's real name is
+// encrypted, so the proxy answered as the outer name, offering no ECH keys:
+// the program hangs up with an alert and retries without ECH. A fake marker,
+// which Chrome, Firefox and Go send when they have no ECH keys, goes on
+// like any call (Peter, 2026-12-20).
+func (h *Handler) watchECH(ctx context.Context, src *source, a *Conn, start time.Time) {
+	reader := bufio.NewReaderSize(a.Conn, 16)
+	a.Conn = &bufferedConn{Conn: a.Conn, r: reader}
+	a.setUp = func() {
+		if _, err := reader.Peek(1); err != nil && echRequired(err) {
+			h.transparentRecord(ctx, src, a.Conn, start, a.Tunnel.Host, "ech_rejected")
+		}
+	}
 }
 
 // relay passes a connection on untouched to host, which the proxy looks up

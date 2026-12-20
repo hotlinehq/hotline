@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -474,9 +473,6 @@ func (sut *appSUT) handshakeAsChrome(conn net.Conn, site string, vendors *vendor
 	roots.AddCert(vendors.authority.cert)
 	config := &utls.Config{RootCAs: roots, ServerName: site}
 	if net.ParseIP(site) != nil {
-		// Chrome sends no site name for an address, and checks the
-		// certificate against the address.
-		config.InsecureSkipVerify = true //nolint:gosec // checked below against roots
 		config.VerifyConnection = func(cs utls.ConnectionState) error {
 			_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{Roots: roots})
 			return err
@@ -516,7 +512,7 @@ func chromeOverHTTP1(spec *utls.ClientHelloSpec) error {
 		}
 	}
 	if !fake {
-		return errors.New("the Chrome hello of the uTLS library holds no fake ECH marker")
+		return failf("the Chrome hello of the uTLS library holds no fake ECH marker")
 	}
 	return nil
 }
