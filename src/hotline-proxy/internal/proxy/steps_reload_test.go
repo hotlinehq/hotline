@@ -153,12 +153,6 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the proxy does not log that a change needs a restart$`, func() error {
-		if strings.Contains(sut.proxy.logs.String(), "needs a restart") {
-			return failf("a change needs a restart; the log is %s", sut.proxy.logs.String())
-		}
-		return nil
-	})
 	sc.Step(`^the old port of listener proxy takes no more connections$`, func() error {
 		closed := eventually(5*time.Second, func() bool {
 			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.oldAddr)
@@ -173,8 +167,13 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the proxy logs a warning that (.+) needs a restart$`, func(setting string) error {
-		return sut.proxy.warned(setting, "needs a restart")
+	sc.Step(`^record (\d+) is sent with (\S+) (\S+)$`, func(n int, label, value string) error {
+		sut.proxy.settle()
+		records := sut.otlp.records()
+		if n > len(records) {
+			return failf("there are %d records, not %d", len(records), n)
+		}
+		return has(records[n-1].resource, label, value)
 	})
 }
 
@@ -183,7 +182,6 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	if err := sut.proxy.start(); err != nil {
 		return err
 	}
-	sut.proxy.configBefore = sut.proxy.configText()
 	switch change {
 	case "talon-shop-b also uses Talon.One":
 		sut.apis.addIntegration(integration("talon-shop-b", sut.apis.talonAPI("")))
@@ -239,6 +237,14 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
+	case "the records labels give service.instance.id shop-proxy-2":
+		sut.otlp.addLabels("service.instance.id: shop-proxy-2")
+	case "the console exporter has color always":
+		sut.console.consoleExporter = "  - console:\n      color: always\n"
+	case "the not-passed entry sets tlsOrigination to false":
+		sut.apis.addIntegration("  - id: not-passed\n    tlsOrigination: false\n")
+	case "the records labels give service.name shop-proxy":
+		sut.otlp.addLabels("service.name: shop-proxy")
 	case "the tls part is added":
 		cert := sut.vendors.authority.leaf("hotline-proxy", time.Now().Add(24*time.Hour), false)
 		sut.tlsIngress.writeKeyPair(cert, cert)
@@ -351,7 +357,7 @@ func (sut *proxySUT) warned(parts ...string) error {
 }
 
 // reloadSUT is a running proxy whose files change: what it reloads, what
-// needs a restart, and what it keeps when a change is wrong.
+// it keeps when a change is wrong.
 type reloadSUT struct {
 	// oldAddr is where the proxy listener was before it moved.
 	oldAddr string
@@ -373,10 +379,11 @@ type reloadSUT struct {
 	transparent *transparentSUT
 	listeners   *listenersSUT
 	fileExport  *fileExportSUT
+	console     *consoleSUT
 }
 
-func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT, fileExport *fileExportSUT) *reloadSUT {
-	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners, fileExport: fileExport}
+func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT, fileExport *fileExportSUT, console *consoleSUT) *reloadSUT {
+	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners, fileExport: fileExport, console: console}
 }
 
 // AddSteps adds the steps of reloading the config.

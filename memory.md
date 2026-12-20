@@ -89,7 +89,7 @@ Open only the file for the topic at hand.
 - Shop example on Floci (a free local AWS, Terraform, a workflow, full traffic to a file, Grafana Cloud): [docs/decisions/floci-example.md](docs/decisions/floci-example.md)
 - Tripwires on decisions (a Confirmation and a Revisit if line per file, each checked by `features/decisions.feature`): [docs/decisions/tripwires.md](docs/decisions/tripwires.md)
 - Health check: [docs/decisions/health-checks.md](docs/decisions/health-checks.md)
-- Config reload, and the config from the control plane over OpAMP (`--opamp-server`; the config is its own module, `src/hotline-proxy-config`; the whole config changes live except the records labels and telemetry): [docs/decisions/config-reload.md](docs/decisions/config-reload.md)
+- Config reload, and the config from the control plane over OpAMP (`--opamp-server`; the config is its own module, `src/hotline-proxy-config`; the whole config changes live, no setting needs a restart, and every config field has a `reload` tag): [docs/decisions/config-reload.md](docs/decisions/config-reload.md)
 - Load test runner: [docs/decisions/load-runner.md](docs/decisions/load-runner.md)
 - Proxy telemetry: [docs/decisions/proxy-telemetry.md](docs/decisions/proxy-telemetry.md)
 - Profile pages on the admin port, `telemetry.pprof`, off by default: [docs/decisions/profile-pages.md](docs/decisions/profile-pages.md)

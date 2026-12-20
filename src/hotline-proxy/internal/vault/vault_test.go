@@ -62,6 +62,14 @@ var _ = Describe("The vault", func() {
 		Expect(next.Algorithm()).To(Equal("ml-dsa-44"))
 	})
 
+	It("gives a new key at once, naming the new service, when the service name changes", func() {
+		sut.forVault()
+		first := sut.Signer()
+		next := sut.SignerForServiceAfter("shop-proxy", time.Minute)
+		Expect(next.Certificate()).NotTo(Equal(first.Certificate()))
+		Expect(sut.ServiceNamedBy(next)).To(Equal("shop-proxy"))
+	})
+
 	It("cannot sign with a key type it does not know, and says so", func() {
 		sut.forVaultOfKeyType("dsa")
 		Expect(sut.SignOneDigest()).To(MatchError(ContainSubstring("unknown key type dsa")))
@@ -148,8 +156,8 @@ func (s *vaultSUT) forVault() { s.forVaultOfKeyType("") }
 // forVaultOfKeyType is a vault of keys of type keyType.
 func (s *vaultSUT) forVaultOfKeyType(keyType string) {
 	s.start = time.UnixMicro(1_700_000_000_000_000)
-	s.keys = vault.HourlyKeys{Type: keyType}
-	s.vault = vault.New("hotline-proxy", time.Hour, s.keys, s.start)
+	s.keys = vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}
+	s.vault = vault.New(time.Hour, s.keys, s.start)
 }
 
 // Signer is the signer the vault gives at its start.
@@ -165,6 +173,20 @@ func (s *vaultSUT) SignerAfter(d time.Duration) vault.Signer {
 func (s *vaultSUT) SignerOfTypeAfter(keyType string, d time.Duration) vault.Signer {
 	s.keys.Type = keyType
 	return s.SignerAfter(d)
+}
+
+// SignerForServiceAfter is the signer the vault gives once d has passed,
+// when the keys now name service.
+func (s *vaultSUT) SignerForServiceAfter(service string, d time.Duration) vault.Signer {
+	s.keys.Service = service
+	return s.SignerAfter(d)
+}
+
+// ServiceNamedBy is the service the signer's certificate names.
+func (s *vaultSUT) ServiceNamedBy(signer vault.Signer) string {
+	certificate, err := signature.ParseCertificate(signer.Certificate())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return certificate.Subject.CommonName
 }
 
 // SignOneDigest signs one digest with the signer of the vault's start.
@@ -213,7 +235,7 @@ func (s *certificateSUT) forText(text string) { s.text = text }
 // forBatchCertificateMadeAt is the certificate of a vault's key made at
 // made.
 func (s *certificateSUT) forBatchCertificateMadeAt(made time.Time) {
-	s.text = vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{}, made).Signer(vault.HourlyKeys{}, made).Certificate()
+	s.text = vault.New(time.Hour, vault.HourlyKeys{Service: "hotline-proxy"}, made).Signer(vault.HourlyKeys{Service: "hotline-proxy"}, made).Certificate()
 }
 
 // forCertificateSignedByAnotherKey is an Ed25519 certificate that a key
@@ -332,8 +354,8 @@ func (s *authoritySUT) forAuthorityHoldingKey(key any) {
 
 // Signer is the signer of a new vault under the authority.
 func (s *authoritySUT) Signer() vault.Signer {
-	keys := vault.HourlyKeys{Authority: s.authority}
-	return vault.New("hotline-proxy", time.Hour, keys, s.now).Signer(keys, s.now)
+	keys := vault.HourlyKeys{Service: "hotline-proxy", Authority: s.authority}
+	return vault.New(time.Hour, keys, s.now).Signer(keys, s.now)
 }
 
 // SignOneDigest signs one digest under the authority.

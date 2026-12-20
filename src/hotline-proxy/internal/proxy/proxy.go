@@ -230,13 +230,11 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	service := export.Service{Version: o.Version, InstanceID: o.InstanceID}
 	timing := export.Timing{Timeout: o.ExportTimeout}
 	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
-	// Every set of exporters sends the labels the proxy started with; a
-	// change to them needs a restart (see exporting).
-	labels, out := cfg.Records.Labels, o.Console.export(o.LookupEnv)
+	out := o.Console.export(o.LookupEnv)
 	exporters, err := newExporting(cfg, func(cfg *config.Config) (*export.Exporters, error) {
 		return export.New(export.Setup{
 			OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: out,
-			Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
+			Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
 		})
 	}, o.Logger)
 	if err != nil {
@@ -258,7 +256,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// Each service is handed over as the receiver's own interface, such as
 	// probe.Recorder(notaries), so the arch lint's deep scan sees no arrow
 	// from the receiver to the service's package (packages.md, rule 1b).
-	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(newHourlyKeys(exporters.ServiceName(), cfg, h.Config.Load, o.Clock.Now())), cfg, o.Version, h.Config.Load, o.Logger)
+	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(newHourlyKeys(exporters.ServiceName, cfg, h.Config.Load, o.Clock.Now())), cfg, o.Version, h.Config.Load, o.Logger)
 	h.Notary = notaries
 	// Probes look up and connect with the plain resolver and dialer (see
 	// probeNetwork), and check certificates with the same authorities as
@@ -305,7 +303,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	for _, c := range cfg.Listeners {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
-	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
+	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own}
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, under partsMu, as
 	// a reload may change them.

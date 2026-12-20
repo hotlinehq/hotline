@@ -22,28 +22,28 @@ import (
 // with tls set, and open tunnels with connect set.
 type Listener struct {
 	// Name is the listener's name in the config.
-	Name string
+	Name string `reload:"live"`
 	// Network is tcp for a port, unix for a socket file; Address is the
 	// host and port, or the socket file's path with ~/ already read as the
 	// home folder.
-	Network string
-	Address string
+	Network string `reload:"live"`
+	Address string `reload:"live"`
 	// TCP says the listener relays bytes untouched and reads nothing:
 	// protocol tcp. Only transparent and capture listeners may.
-	TCP bool
+	TCP bool `reload:"live"`
 	// TLS, when set, makes the listener take only TLS.
-	TLS *ListenerTLS
+	TLS *ListenerTLS `reload:"live"`
 	// Connect, when set, makes CONNECT an ingress on the listener.
-	Connect *Connect
+	Connect *Connect `reload:"live"`
 	// Transparent, when set, makes the listener take connections a
 	// firewall sent to it, which carry no CONNECT.
-	Transparent *Transparent
+	Transparent *Transparent `reload:"live"`
 	// Capture, when set, makes the listener's socket file the ingress of
 	// the macOS capture extension.
-	Capture *Capture
+	Capture *Capture `reload:"live"`
 	// Socks5, when set, makes the listener take apps that greet it in
 	// SOCKS5 to reach a host.
-	Socks5 *Socks5
+	Socks5 *Socks5 `reload:"live"`
 }
 
 // URL is the listener's address as the config writes it.
@@ -61,23 +61,23 @@ func (l *Listener) Shape() string {
 // the pair as it is, or with Sign set, a certificate signed with it for
 // whatever name the app calls.
 type ListenerTLS struct {
-	Cert *TLS
-	Sign bool
+	Cert *TLS `reload:"live"`
+	Sign bool `reload:"live"`
 }
 
 // Connect is the CONNECT part of a listener: the certificate authority that signs the
 // certificate shown for each vendor host inside a tunnel, and the sites
 // relayed untouched.
 type Connect struct {
-	Authority   *TLS
-	Passthrough Passthrough
+	Authority   *TLS        `reload:"live"`
+	Passthrough Passthrough `reload:"live"`
 }
 
 // Admin is the admin port: health checks, and the profile pages when on.
 type Admin struct {
-	Network string
-	Address string
-	TLS     *ListenerTLS
+	Network string       `reload:"live"`
+	Address string       `reload:"live"`
+	TLS     *ListenerTLS `reload:"live"`
 }
 
 // URL is the admin port's address as the config writes it.

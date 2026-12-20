@@ -36,66 +36,71 @@ var ErrInvalid = errors.New("config: invalid")
 
 // Config is a loaded, checked config. It never changes after Load. S is
 // the type of an api's built spec, as the BuildSpec given to Load makes it.
+//
+// Every field of it, and of the types it holds, has a reload tag: live
+// for a setting a reload puts in use at once, none for what describes
+// the files rather than a setting. No setting needs a restart (Peter,
+// 2026-12-20), and the proxy's tests fail on a field without the tag.
 type Config[S any] struct {
 	// Admin is the admin port; nil means none.
-	Admin *Admin
+	Admin *Admin `reload:"live"`
 	// Listeners are the ports and socket files the proxy opens, by name.
-	Listeners []*Listener
+	Listeners []*Listener `reload:"live"`
 	// Certs are the named cert and key pairs of the certs section, each
 	// checked to match, used or not.
-	Certs     map[string]*TLS
-	Exporters []Exporter
+	Certs     map[string]*TLS `reload:"live"`
+	Exporters []Exporter      `reload:"live"`
 	// FileExporters are the exporters that write calls to a local folder.
-	FileExporters []FileExporter
+	FileExporters []FileExporter `reload:"live"`
 	// Console, when set, prints every call to standard output.
-	Console *ConsoleExporter
+	Console *ConsoleExporter `reload:"live"`
 	// Telemetry, when set, is where the proxy sends numbers about itself;
 	// nil means they are not sent.
-	Telemetry *Telemetry
+	Telemetry *Telemetry `reload:"live"`
 	// Pprof turns on Go's profile pages (/debug/pprof/ and /debug/vars) on
 	// the admin port, from telemetry.pprof. Off unless set.
-	Pprof bool
+	Pprof bool `reload:"live"`
 	// NotPassed applies to calls without a known integration ID, and to
 	// calls to a host outside the integration's apis.
-	NotPassed Settings
+	NotPassed Settings `reload:"live"`
 	// CheckQueueMemory is how much memory, in bytes, the bodies of spec
 	// checks waiting for a worker may hold (Peter, 2026-11-02).
-	CheckQueueMemory int64
+	CheckQueueMemory int64 `reload:"live"`
 	// MaxRecordedErrors is how many of the problems a spec check found a
 	// record lists for each side of a call, the request and the response
 	// (Peter, 2026-12-07). When there are more, the record says how many.
-	MaxRecordedErrors int
+	MaxRecordedErrors int `reload:"live"`
 	// Name is the config file's name, without its folder.
-	Name string
+	Name string `reload:"none"`
 	// Fingerprint is the first 12 hex characters of a SHA-256 of the
 	// config, specs and overlays, so every edit gives a new one. Key and certificate files are left out: a
 	// renewal is not a new config, and secrets stay out of it.
-	Fingerprint string
+	Fingerprint string `reload:"none"`
 	// Digest is the whole SHA-256 the fingerprint is cut from, as
 	// sha256:<hex>, which each ledger batch carries as hotline.batch.config.
-	Digest string
+	Digest string `reload:"none"`
 	// Ledger is how records are grouped into signed batches.
-	Ledger Ledger
+	Ledger Ledger `reload:"live"`
 	// Records says how the proxy builds every record, before its hash.
-	Records Records
+	Records Records `reload:"live"`
 	// ConfigFiles are the config, specs and overlays the load read or
 	// tried to read from its Files, and LocalFiles the files it read or
 	// tried to read from this machine's disk: key, certificate and secret
 	// files. Each is as it was just before the load read it (nil when it
 	// was not there), so the proxy can tell when one changes, even during
 	// the load. A refused config still lists them.
-	ConfigFiles map[string]fs.FileInfo
-	LocalFiles  map[string]fs.FileInfo
+	ConfigFiles map[string]fs.FileInfo `reload:"none"`
+	LocalFiles  map[string]fs.FileInfo `reload:"none"`
 	// Warnings name settings the proxy does not use, such as a misspelt
 	// field. They do not stop the proxy.
-	Warnings []string
+	Warnings []string `reload:"none"`
 	// integrations are the integrations the config names, by ID, and
 	// notPassed the one for every other ID, each with the not-passed
 	// entry's settings filled in where it says nothing.
-	integrations map[string]*Integration[S]
-	notPassed    *Integration[S]
+	integrations map[string]*Integration[S] `reload:"live"`
+	notPassed    *Integration[S]            `reload:"live"`
 	// probes are the probe settings of each host an api names.
-	probes map[string]Probe
+	probes map[string]Probe `reload:"live"`
 }
 
 // Integration is one integration's settings, with its trace, url and
@@ -107,22 +112,22 @@ type Config[S any] struct {
 type Integration[S any] struct {
 	// Name is the integration's ID, or not-passed for an ID the config
 	// does not name. It is the ledger chain its records go in.
-	Name string
+	Name string `reload:"live"`
 	// Known says the config names the integration; the not-passed entry
 	// itself is not one.
-	Known bool
+	Known bool `reload:"live"`
 	// APIs are the integration's apis by host, in lower case.
-	APIs map[string]*API[S]
+	APIs map[string]*API[S] `reload:"live"`
 	// Trace says how its app sends its trace context, and whether the
 	// proxy passes its own on to the vendor.
-	Trace Trace
+	Trace Trace `reload:"live"`
 	// URLFull says whether a minimal record carries url.full, the address
 	// as sent. It is on whenever Content is full (Peter, 2026-11-12).
-	URLFull bool
+	URLFull bool `reload:"live"`
 	// Content says whether its calls are kept in full, with every header
 	// and their bodies, for the file exporters, and how much of each body
 	// is kept. It is never full without a file exporter.
-	Content Content
+	Content Content `reload:"live"`
 }
 
 // Integration is the integration with this ID, or the not-passed one for
@@ -142,13 +147,13 @@ func (i *Integration[S]) API(host string) *API[S] {
 
 // Records says how the proxy builds every record: the transform steps it
 // runs on each one, in order, before the record's hash (Peter,
-// 2026-11-25). It changes only on a restart, like the exporters.
+// 2026-11-25). A reload that changes it starts new runs of the ledger.
 type Records struct {
 	// Labels are the resource labels of the labels steps, a later step
 	// winning over an earlier one for the same name. Every exporter sends
 	// them, on top of the proxy's own. They may change service.name and
 	// service.instance.id, never service.version.
-	Labels map[string]string
+	Labels map[string]string `reload:"live"`
 }
 
 // Ledger is how records are grouped into signed batches (Peter,
@@ -156,28 +161,28 @@ type Records struct {
 // The instance a batch names is the resource's service.instance.id (Peter,
 // 2026-11-27), so the ledger has no setting for it.
 type Ledger struct {
-	Every      time.Duration
-	MaxRecords int
-	Signing    Signing
+	Every      time.Duration `reload:"live"`
+	MaxRecords int           `reload:"live"`
+	Signing    Signing       `reload:"live"`
 }
 
 // Signing is how batch records are signed (Peter, 2026-11-26): with an
 // hourly key of HourlyKeyType, DefaultHourlyKeyType unless set, whose
 // certificate the key signs itself, or Cert does when the config names one.
 type Signing struct {
-	HourlyKeyType string
+	HourlyKeyType string `reload:"live"`
 	// CertName is the name in certs of the authority, and Authority its
 	// certificates and key; both empty without one.
-	CertName  string
-	Authority *TLS
+	CertName  string `reload:"live"`
+	Authority *TLS   `reload:"live"`
 }
 
 // Content says whether an integration's calls are kept in full, with every
 // header and their bodies, for the file exporters, and how much of each
 // body is kept.
 type Content struct {
-	Full    bool
-	MaxBody int64
+	Full    bool  `reload:"live"`
+	MaxBody int64 `reload:"live"`
 }
 
 // FileExporter is a folder the proxy writes every call to, one line per
@@ -185,16 +190,16 @@ type Content struct {
 type FileExporter struct {
 	// Path is the folder, with a relative path joined to the config's
 	// folder.
-	Path string
+	Path string `reload:"live"`
 	// MaxFileSize is the size past which the file is rotated, MaxFiles how
 	// many rotated files are kept.
-	MaxFileSize int64
-	MaxFiles    int
+	MaxFileSize int64 `reload:"live"`
+	MaxFiles    int   `reload:"live"`
 	// Gzip compresses rotated files.
-	Gzip bool
+	Gzip bool `reload:"live"`
 	// QueueMemory is how much memory the calls waiting to be written may
 	// hold.
-	QueueMemory int64
+	QueueMemory int64 `reload:"live"`
 }
 
 // Label is what every record carries as hotline.config.version: the
@@ -206,8 +211,8 @@ func (c *Config[S]) Label() string {
 // Trace says how an integration's app sends its trace context, and whether
 // the proxy passes its own on to the vendor.
 type Trace struct {
-	Format  TraceFormat
-	Forward bool
+	Format  TraceFormat `reload:"live"`
+	Forward bool        `reload:"live"`
 }
 
 // TraceFormat is how an app sends its trace context: the name of a header
@@ -238,85 +243,85 @@ func TraceFormats() []string {
 // with: the files it comes from, and the pair they held when the config
 // was loaded.
 type TLS struct {
-	CertFile    string
-	KeyFile     string
-	Certificate *tls.Certificate
+	CertFile    string           `reload:"live"`
+	KeyFile     string           `reload:"live"`
+	Certificate *tls.Certificate `reload:"live"`
 }
 
 // Exporter is the setup of one otlp exporter.
 type Exporter struct {
 	// Endpoint is the collector's address as the config names it.
-	Endpoint string
+	Endpoint string `reload:"live"`
 	// URL is where to send. Its scheme is https for TLS, else http. Its
 	// path goes in front of /v1/logs and /v1/traces, or /v1/metrics for
 	// the telemetry section.
-	URL *url.URL
+	URL *url.URL `reload:"live"`
 	// CAs are PEM certificates of certificate authorities to trust on top of the proxy's
 	// own, for TLS.
-	CAs []byte
+	CAs []byte `reload:"live"`
 	// Certificate, when set, is shown to the exporter in mutual TLS.
-	Certificate *tls.Certificate
+	Certificate *tls.Certificate `reload:"live"`
 	// Headers go with every request, login headers among them.
-	Headers map[string]string
-	Gzip    bool
+	Headers map[string]string `reload:"live"`
+	Gzip    bool              `reload:"live"`
 	// H2C sends HTTP/2 from the first byte to a plain http:// endpoint
 	// (Peter, 2026-11-08).
-	H2C bool
+	H2C bool `reload:"live"`
 	// QueueSize is how many records wait for the exporter at most.
-	QueueSize int
+	QueueSize int `reload:"live"`
 	// QueueFolder, when set, is where the disk queue keeps the records
 	// and spans that do not fit in memory, at most QueueDisk bytes in all
 	// (Peter, 2026-11-27).
-	QueueFolder string
-	QueueDisk   int64
+	QueueFolder string `reload:"live"`
+	QueueDisk   int64  `reload:"live"`
 	// LogInterval and TraceInterval are how often records and spans are
 	// sent. Both also go sooner once a batch of them waits.
-	LogInterval   time.Duration
-	TraceInterval time.Duration
+	LogInterval   time.Duration `reload:"live"`
+	TraceInterval time.Duration `reload:"live"`
 	// Logs and Traces say the exporter gets the records, with the
 	// ledger's batch records, and the spans.
-	Logs, Traces bool
+	Logs, Traces bool `reload:"live"`
 	// CallMetrics, when set, are how the exporter gets the call metrics.
 	// Nil sends it none, as for the telemetry section.
-	CallMetrics *CallMetrics
+	CallMetrics *CallMetrics `reload:"live"`
 	// Resource are labels that describe where the proxy runs, for the
 	// telemetry section's exporter only: a record exporter sends the
 	// records section's labels. They may change service.name and
 	// service.instance.id, never service.version.
-	Resource map[string]string
+	Resource map[string]string `reload:"live"`
 }
 
 // CallMetrics say how an exporter gets the call metrics: the count and
 // the duration of the calls (Peter, 2026-12-19).
 type CallMetrics struct {
 	// Interval is how often they are sent.
-	Interval time.Duration
+	Interval time.Duration `reload:"live"`
 	// Delta sends what changed since the last send, not the totals.
-	Delta bool
+	Delta bool `reload:"live"`
 	// DropIdleAfter forgets a series with no call for this long.
-	DropIdleAfter time.Duration
+	DropIdleAfter time.Duration `reload:"live"`
 	// MaxSeries is how many series a metric holds at most; past it, new
 	// ones share one overflow series.
-	MaxSeries int
+	MaxSeries int `reload:"live"`
 }
 
 // Settings say how a call is made.
 type Settings struct {
-	TLSOrigination bool
-	VendorTimeout  time.Duration
+	TLSOrigination bool          `reload:"live"`
+	VendorTimeout  time.Duration `reload:"live"`
 	// AllowInternalIPs lets calls go to loopback, private and other
 	// internal IPs, which the proxy otherwise refuses.
-	AllowInternalIPs bool
+	AllowInternalIPs bool `reload:"live"`
 }
 
 // API is one vendor api of an integration.
 type API[S any] struct {
-	Settings
+	Settings `reload:"live"`
 	// Spec is the api's spec, as the BuildSpec given to Load built it.
-	Spec S
+	Spec S `reload:"live"`
 	// Checks are the parts of a call the api checks against its spec: all
 	// of them when the config leaves checks out.
-	Checks Parts
+	Checks Parts `reload:"live"`
 }
 
 // file is the config file's layout.

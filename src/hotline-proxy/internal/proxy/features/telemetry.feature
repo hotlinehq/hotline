@@ -167,7 +167,6 @@ Feature: The proxy's own telemetry
   Scenario: The config at start
     When the proxy starts
     Then hotline.config.reload_failed is 0
-    And hotline.config.restart_needed is 0
     And the telemetry receiver gets no metric hotline.config.info
     And the telemetry receiver gets no metric hotline.config.reloads
 
@@ -184,20 +183,6 @@ Feature: The proxy's own telemetry
     When the config file changes so that talon-shop-b also uses Talon.One
     And the proxy checks its files
     Then hotline.config.reload_failed turns 0
-
-  Scenario: A change that needs a restart shows until the restart
-    Given the proxy runs
-    When the config file changes so that the records labels change
-    And the proxy checks its files
-    Then hotline.config.restart_needed turns 1
-
-  Scenario: A change put back no longer needs a restart
-    Given the proxy runs
-    And the config file changes so that the records labels change
-    And the proxy checks its files
-    When the config file is put back as it was
-    And the proxy checks its files
-    Then hotline.config.restart_needed turns 0
 
   Scenario: The proxy's own certificate
     The expiry is a time in seconds since 1970, so an alert reads "expires
@@ -282,7 +267,6 @@ Feature: The proxy's own telemetry
       | hotline.exporter.queue.oldest.age | s           |
       | hotline.exporter.sent             | {item}      |
       | hotline.config.reload_failed      |             |
-      | hotline.config.restart_needed     |             |
       | hotline.certificate.not_after     | s           |
       | go.memory.used                    | By          |
       | go.goroutine.count                | {goroutine} |
@@ -347,7 +331,6 @@ Feature: The proxy's own telemetry
       When the config file changes so that the telemetry section turns off go.*
       And the proxy checks its files
       Then the telemetry sends soon leave out every metric starting with go.
-      And the proxy does not log that a change needs a restart
 
     Scenario: A reload changes how often the numbers go out
       Given the telemetry section does not set metricInterval

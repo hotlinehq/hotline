@@ -24,10 +24,8 @@ type Own struct {
 	appTLS   metric.Int64Counter
 	dropped  metric.Int64Counter
 	caught   metric.Int64Counter
-	// reloadFailed is 1 while the last reload failed, restart 1 while a
-	// change waits for a restart.
+	// reloadFailed is 1 while the last reload failed.
 	reloadFailed atomic.Int64
-	restart      atomic.Int64
 	// labels keeps the few label sets of calls, made once each.
 	labels KeptLabels
 }
@@ -63,15 +61,12 @@ func (o *Own) Caught() metric.Int64Counter { return o.caught }
 // CheckDropped counts a spec check skipped as overloaded.
 func (o *Own) CheckDropped() { o.dropped.Add(context.Background(), 1) }
 
-// Observe sends what the proxy is now: whether the last reload failed,
-// whether a change waits for a restart, and when its certificates expire.
+// Observe sends what the proxy is now: whether the last reload failed, and
+// when its certificates expire.
 func (o *Own) Observe(certificates func() map[string]time.Time, checkQueue func() (memory int64, waiting int)) {
 	failed, _ := o.meter.Int64ObservableGauge("hotline.config.reload_failed",
 		metric.WithDescription("1 while the last reload of the config files failed and the proxy still runs "+
 			"the config before it, else 0."))
-	restart, _ := o.meter.Int64ObservableGauge("hotline.config.restart_needed",
-		metric.WithDescription("1 while a changed setting, such as a listen address or an exporter, waits for "+
-			"a restart to take effect, else 0."))
 	notAfter, _ := o.meter.Int64ObservableGauge("hotline.certificate.not_after", metric.WithUnit("s"),
 		metric.WithDescription("When a certificate of the proxy's own expires, in seconds since 1970, by where it is used: "+
 			"apps.tls is the tls certificate of the listener apps, apps.connect the certificate authority of its CONNECT tunnels, "+
@@ -84,7 +79,6 @@ func (o *Own) Observe(certificates func() map[string]time.Time, checkQueue func(
 			"cannot keep up with the calls."))
 	_, _ = o.meter.RegisterCallback(func(_ context.Context, ob metric.Observer) error {
 		ob.ObserveInt64(failed, o.reloadFailed.Load())
-		ob.ObserveInt64(restart, o.restart.Load())
 		for use, at := range certificates() {
 			ob.ObserveInt64(notAfter, at.Unix(), metric.WithAttributes(attribute.String("hotline.certificate.use", use)))
 		}
@@ -92,7 +86,7 @@ func (o *Own) Observe(certificates func() map[string]time.Time, checkQueue func(
 		ob.ObserveInt64(memory, held)
 		ob.ObserveInt64(waiting, int64(size))
 		return nil
-	}, failed, restart, notAfter, memory, waiting)
+	}, failed, notAfter, memory, waiting)
 }
 
 // Started counts a call in flight, until the returned func is called.
@@ -126,16 +120,10 @@ func (o *Own) TLSFailed(errorType string, labels ...attribute.KeyValue) {
 		metric.WithAttributes(append(labels, semconv.ErrorTypeKey.String(errorType))...))
 }
 
-// Reloaded keeps whether the last reload failed, and whether a setting a
-// good one changed waits for a restart.
-func (o *Own) Reloaded(ok, restart bool) {
-	if !ok {
-		o.reloadFailed.Store(1)
-		return
-	}
-	o.reloadFailed.Store(0)
-	o.restart.Store(0)
-	if restart {
-		o.restart.Store(1)
+// Reloaded keeps whether the last reload failed.
+func (o *Own) Reloaded(ok bool) {
+	o.reloadFailed.Store(1)
+	if ok {
+		o.reloadFailed.Store(0)
 	}
 }

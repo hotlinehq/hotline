@@ -97,6 +97,13 @@ Feature: Printing every call to the console
     When the app sends GET /orders
     Then the console has 3 lines
 
+  Scenario: A console exporter changed on a reload prints the next calls its new way
+    Given the console exporter has color never
+    When the config file changes so that the console exporter has color always
+    And the proxy checks its files
+    And the app sends GET /orders
+    Then the console has colour
+
   Scenario: With --format json, a call is one line of JSON
     Given the program writes JSON
     And the console exporter has color always

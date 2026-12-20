@@ -76,7 +76,7 @@ func (l *loader) content(label, content, maxBody string) (c Content, set bool) {
 type ConsoleExporter struct {
 	// Color is auto, always or never: auto colours the lines only on a
 	// terminal, and never when NO_COLOR is set.
-	Color string
+	Color string `reload:"live"`
 }
 
 // consoleExporterFile is the console exporter as the config writes it.

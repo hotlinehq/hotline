@@ -19,10 +19,9 @@ import (
 
 // exporting hands every record and batch to the exporters of the config
 // in use, and moves to the exporters of a new config on a reload (Peter,
-// 2026-12-20). Every set it builds sends the same resource, the one of
-// the config the proxy started with, so a record's hash covers the same
-// fields whichever set sends it: a change to the records labels needs a
-// restart.
+// 2026-12-20). Each set sends the resource of its config's records
+// labels. A record's hash covers it, so a change to the labels moves to
+// the new set while the notary holds every record back (Notary.Relabel).
 type exporting struct {
 	// mu is held to read while a record or batch is handed over, and to
 	// write while the sets change.
@@ -52,9 +51,10 @@ func newExporting(cfg *config.Config, build func(*config.Config) (*export.Export
 	return &exporting{set: set, build: build, logger: logger}, err
 }
 
-// sameExporters says whether two configs send to the same exporters.
+// sameExporters says whether two configs send to the same exporters, with
+// the same labels.
 func sameExporters(old, cfg *config.Config) bool {
-	return reflect.DeepEqual(old.Exporters, cfg.Exporters) && reflect.DeepEqual(old.FileExporters, cfg.FileExporters) && reflect.DeepEqual(old.Console, cfg.Console)
+	return reflect.DeepEqual(old.Records, cfg.Records) && reflect.DeepEqual(old.Exporters, cfg.Exporters) && reflect.DeepEqual(old.FileExporters, cfg.FileExporters) && reflect.DeepEqual(old.Console, cfg.Console)
 }
 
 // change moves to the exporters of cfg, which differ from those of old
@@ -99,14 +99,14 @@ func (e *exporting) shutdown(ctx context.Context) error {
 	return e.set.Shutdown(ctx)
 }
 
-// ServiceName is the service.name every set sends.
+// ServiceName is the service.name the set in use sends.
 func (e *exporting) ServiceName() string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.set.ServiceName()
 }
 
-// ServiceInstanceID is the service.instance.id every set sends.
+// ServiceInstanceID is the service.instance.id the set in use sends.
 func (e *exporting) ServiceInstanceID() string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

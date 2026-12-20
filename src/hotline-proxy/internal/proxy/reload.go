@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	proxyconfig "hotline-proxy-config"
 	"log/slog"
@@ -13,6 +12,7 @@ import (
 	"sync"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ingress"
 	"hotline-proxy/internal/telemetry"
 )
@@ -28,9 +28,6 @@ type reloader struct {
 	lookupEnv func(string) (string, bool)
 	logger    *slog.Logger
 	own       *telemetry.Own
-	// started is the config the proxy started with: settings that need a
-	// restart are still as it says.
-	started *config.Config
 
 	// mu lets one check or reload run at a time.
 	mu sync.Mutex
@@ -109,11 +106,8 @@ func (p *Proxy) load() error {
 		for _, problem := range strings.Split(err.Error(), "\n") {
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", problem)
 		}
-		r.own.Reloaded(false, false)
+		r.own.Reloaded(false)
 		return err
-	}
-	for _, setting := range needRestart(old, cfg) {
-		r.logger.Warn(setting + " changed and needs a restart; the rest of the config is in use")
 	}
 	for _, w := range cfg.Warnings {
 		r.logger.Warn("config warning", "reason", w)
@@ -121,13 +115,22 @@ func (p *Proxy) load() error {
 	sockets, err := openSockets(context.Background(), p.ports, p.sockets, cfg)
 	if err != nil {
 		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
-		r.own.Reloaded(false, false)
+		r.own.Reloaded(false)
 		return err
 	}
 	if !sameExporters(old, cfg) {
-		releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
-		left, err := p.exporters.change(releasing, old, cfg)
-		cancel()
+		var left *export.Exporters
+		change := func() {
+			releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
+			defer cancel()
+			left, err = p.exporters.change(releasing, old, cfg)
+		}
+		if reflect.DeepEqual(old.Records, cfg.Records) {
+			change()
+		} else {
+			// The records labels change what every record's hash covers.
+			p.notary.Relabel(change)
+		}
 		// The set left still sends what it holds, also when the old
 		// config's exporters had to start again.
 		p.drain(func(ctx context.Context) { _ = left.Shutdown(ctx) })
@@ -138,7 +141,7 @@ func (p *Proxy) load() error {
 				}
 			}
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
-			r.own.Reloaded(false, false)
+			r.own.Reloaded(false)
 			return err
 		}
 	}
@@ -149,7 +152,7 @@ func (p *Proxy) load() error {
 	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
 		p.telemetry.Change(cfg.Telemetry)
 	}
-	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
+	r.own.Reloaded(true)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 	return nil
 }
@@ -258,31 +261,6 @@ func (p *Proxy) readmin(cfg *config.Config) (stopOld func(context.Context)) {
 // it takes TLS and how, and whether it serves the profile pages.
 func adminSetup(cfg *config.Config) string {
 	return fmt.Sprintf("%s pprof=%t", adminShape(cfg.Admin), cfg.Pprof)
-}
-
-// ErrNeedsRestart is a setting of the config in use that takes effect
-// only on a restart.
-var ErrNeedsRestart = errors.New("changed and needs a restart")
-
-// NeedsRestart says which settings of the config in use differ from those
-// the proxy started with and wait for a restart, or nil when none do.
-func (p *Proxy) NeedsRestart() error {
-	changed := needRestart(p.reload.started, p.handler.Config.Load())
-	if len(changed) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%s %w", strings.Join(changed, " and "), ErrNeedsRestart)
-}
-
-// needRestart names the settings that changed but take effect only on a
-// restart: the labels every record is sent with, as every record's hash
-// covers the same resource.
-func needRestart(old, cfg *config.Config) []string {
-	var changed []string
-	if !reflect.DeepEqual(old.Records, cfg.Records) {
-		changed = append(changed, "records")
-	}
-	return changed
 }
 
 // watched are the files a config's load read on this machine's disk: the

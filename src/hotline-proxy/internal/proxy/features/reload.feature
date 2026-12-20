@@ -6,8 +6,8 @@ Feature: Reloading the config without a restart
   read in full only then. The new config is checked like at start and used
   only if all of it is valid; new calls use it, calls in progress finish on
   the old one. A broken config is not used and is logged as a warning.
-  The records labels need a restart. Every
-  record carries a fingerprint of the config, specs and overlays (Peter,
+  Every setting changes this way: none needs a restart (Peter,
+  2026-12-20). Every record carries a fingerprint of the config, specs and overlays (Peter,
   2026-10-31).
 
   Background:
@@ -131,7 +131,6 @@ Feature: Reloading the config without a restart
       And an app calls Talon.One as talon-shop-b
       Then the proxy logs that <part> started
       And record 1 has url.template /v2/customer_sessions/{customerSessionId}
-      And the proxy does not log that a change needs a restart
 
       Examples:
         | change                                   | part                 |
@@ -156,7 +155,6 @@ Feature: Reloading the config without a restart
       When the config file changes so that the tls part is added
       And the proxy checks its files
       Then the proxy logs that listener proxy started
-      And the proxy does not log that a change needs a restart
 
     Scenario: A listener that does not change stays as it is
       When the config file changes so that talon-shop-b also uses Talon.One
@@ -173,7 +171,6 @@ Feature: Reloading the config without a restart
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-a
       Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
-      And the proxy does not log that a change needs a restart
 
     Scenario: The admin port can be added again
       When the config file changes so that the admin section is removed
@@ -192,16 +189,13 @@ Feature: Reloading the config without a restart
     The exporters of the new config start at once. The ones they replace
     let go of their files and queue folders first: what waits in memory
     for an exporter with a queueFolder goes to its disk, and the new
-    exporter sends it from there (Peter, 2026-12-20). Every exporter keeps
-    sending the records labels the proxy started with, so a record's hash
-    covers the same fields whichever exporter sends it.
+    exporter sends it from there (Peter, 2026-12-20).
 
     Scenario: A file exporter that is added gets the next calls
       When the config file changes so that a file exporter is added
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-a
       Then calls.jsonl has one line
-      And the proxy does not log that a change needs a restart
 
     Scenario: A file exporter that is removed gets no more calls
       Given a file exporter
@@ -218,7 +212,6 @@ Feature: Reloading the config without a restart
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-a
       Then the exporter gets 2 records while the proxy runs
-      And the proxy does not log that a change needs a restart
 
     Scenario: An exporter whose queue folder moves sends what it held from memory
       Nothing reads the old folder any more, so what the old exporter held
@@ -256,7 +249,6 @@ Feature: Reloading the config without a restart
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-b
       Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
-      And the proxy does not log that a change needs a restart
 
     Scenario: An exporter of call metrics only changes too
       Given the exporter sends call metrics only
@@ -274,9 +266,36 @@ Feature: Reloading the config without a restart
       And nothing listens at the new admin port
       And an app calls Talon.One as talon-shop-a
 
-    Scenario: The records labels need a restart
-      When the config file changes so that the records labels change, and talon-shop-b also uses Talon.One
+  Rule: The records labels change at once
+    Every record's hash and every batch's signature cover the labels the
+    record is sent with. So a change to them ends every run with a last
+    batch, as a stop does, and the next records start new runs, sent with
+    the new labels and signed with a new hourly key whose certificate
+    names the service they give (Peter, 2026-12-20).
+
+    Scenario: Changed records labels are used at once, and the ledger stays sound
+      Given a file exporter
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the records labels change
       And the proxy checks its files
-      And an app calls Talon.One as talon-shop-b
-      Then the proxy logs a warning that records needs a restart
-      And record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And an app calls Talon.One as talon-shop-a
+      Then record 2 is sent with deployment.environment.name staging
+      And hotline-proxy verify finds every record and batch of the file sound
+
+    Scenario: A new service.instance.id ends the run and starts one under the new name
+      Given a file exporter
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the records labels give service.instance.id shop-proxy-2
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the two runs' hotline.batch.instance are different
+      And each is that run's service.instance.id
+      And hotline-proxy verify finds every record and batch of the file sound
+
+    Scenario: A new service.name gets a new hourly key that names it
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the records labels give service.name shop-proxy
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the two runs sign with different batch certificates
+      And the second run's batch certificate names the service shop-proxy

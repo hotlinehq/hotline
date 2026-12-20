@@ -49,7 +49,7 @@ A config may have only this listener. A reload that takes the listener out keeps
 - The path is absolute or starts with `~/` (the home folder, from `HOME`), and is at most 103 bytes, the longest a socket file may have on macOS.
 - The proxy makes the folder if it is missing (owner only), and gives the file to its owner only. That mode is what keeps other users' programs out; a mode that cannot be set stops the proxy from starting.
 - A socket file left by an earlier run is replaced. A path another program listens on, or a plain file at the path, stops the proxy from starting; a plain file is never removed.
-- The file is removed when the proxy stops. Adding, removing or moving the listener needs a restart.
+- The file is removed when the proxy stops. Adding, removing or moving the listener takes effect on a reload.
 
 ## Passthrough on connect
 

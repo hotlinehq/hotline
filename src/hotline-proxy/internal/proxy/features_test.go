@@ -194,7 +194,7 @@ func newScenario(ports *reservedPorts, example *exampleApp, settings *settingVal
 	s.probe = newProbeSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp, s.fileExport, s.console, s.ledger)
 	s.configFile = newConfigFileSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp, s.listeners, s.ledger)
 	s.reload = newReloadSUT(s.proxy, s.vendors, s.certs, s.app, s.apis, s.otlp, s.tlsIngress, s.connect,
-		s.telemetry, s.capture, s.transparent, s.listeners, s.fileExport)
+		s.telemetry, s.capture, s.transparent, s.listeners, s.fileExport, s.console)
 	s.midCall = newMidCallSUT(s.proxy, s.vendors, s.app, s.otlp, s.webSocket)
 	s.callMetrics = newCallMetricsSUT(s.proxy, s.app, s.otlp)
 	return s

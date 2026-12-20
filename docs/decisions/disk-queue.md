@@ -15,7 +15,7 @@ Decided with Peter on 2026-11-27 (Q1 to Q10 in `otel-disk-buffer/findings.md` in
 - **Files:** `<queueFolder>/hotline.lock`, then `records/` and `spans/`, each with numbered queue files of at most 16 MiB and a `position` file. A queue file starts with `HTLQ`, a version byte (1) and the number of its first item. Each item is its length, a CRC32C of the rest, its kind (a record, a batch record, or one call's spans), the time it was first queued (Unix nanoseconds, so the oldest item's age can be told after a restart) and its bytes. Folder 0700, files 0600. A broken item is skipped, counted as `disk_unreadable` and warned about.
 - **Numbers:** `hotline.exporter.queue.disk.usage` (bytes the disk queue's files take; a file's sent part counts until the whole file is sent and deleted) and `hotline.exporter.queue.oldest.age` (seconds the oldest waiting item has waited, 0 when none). Warnings at most once a minute: the disk started being used, the disk queue is full, items could not be read.
 - **Load test:** every `make load` line gives the exporter a disk queue, and one line stops the fake receiver for 20 seconds in the middle of each repeat (`-outage`), reporting what was lost, the most on disk, the longest wait and the time to send it all.
-- Changing `queueFolder` or `queueDisk` needs a restart, as any exporter change does.
+- Changing `queueFolder` or `queueDisk` takes effect on a reload, as any exporter change does ([config-reload.md](config-reload.md), decision 9).
 
 ## Tripwires (2026-11-27)
 

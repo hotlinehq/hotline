@@ -7,18 +7,18 @@ import "time"
 // between probes while the failures go on, and how long each step of a
 // probe may take.
 type Probe struct {
-	Enabled bool
+	Enabled bool `reload:"live"`
 	// First is the wait after the first probe. Each next wait doubles, up
 	// to Longest. The waits end, and the next failure probes at once
 	// again, when no call has failed for QuietAfter.
-	First      time.Duration
-	Longest    time.Duration
-	QuietAfter time.Duration
+	First      time.Duration `reload:"live"`
+	Longest    time.Duration `reload:"live"`
+	QuietAfter time.Duration `reload:"live"`
 	// Timeout is how long each step of a probe (DNS, the TCP connect, TLS,
 	// each packet of the path trace) may take.
-	Timeout time.Duration
+	Timeout time.Duration `reload:"live"`
 	// MaxHops is how many routers the path trace goes through at most.
-	MaxHops int
+	MaxHops int `reload:"live"`
 }
 
 // maxHopsLimit is the most routers a path trace may go through: a TTL

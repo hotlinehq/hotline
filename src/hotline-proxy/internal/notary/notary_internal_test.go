@@ -107,7 +107,7 @@ func (s *notarySUT) start(keyType string, otlp []proxyconfig.Exporter) {
 	cfg := &config.Config{Ledger: proxyconfig.Ledger{Every: 10 * time.Second, Signing: proxyconfig.Signing{HourlyKeyType: keyType}}}
 	s.clock = &testClock{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	s.exporters = exporters
-	s.keys = &vaultKeys{vault: vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Type: keyType}}
+	s.keys = &vaultKeys{vault: vault.New(time.Hour, vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}}
 	s.notary = New(s.clock, exporters, s.keys, cfg, "test", func() *config.Config { return cfg }, logger)
 	s.chain, s.stopped = &chain{name: "checkout"}, false
 	DeferCleanup(s.Stop)

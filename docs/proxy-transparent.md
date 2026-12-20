@@ -19,7 +19,7 @@ listeners:
       ech: { relay: [outer.example.net] }                            # ECH outer names relayed untouched, empty by default
 ```
 
-A missing address, a missing cert or a cert name that is not in `certs` stops the start. Calls here say `hotline.ingress=transparent`. Adding or moving the listener needs a restart; a renewed certificate authority is picked up by the config reload.
+A missing address, a missing cert or a cert name that is not in `certs` stops the start. Calls here say `hotline.ingress=transparent`. Adding or moving the listener, and a renewed certificate authority, take effect on a reload.
 
 ## How a connection is handled
 

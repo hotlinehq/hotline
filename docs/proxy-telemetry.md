@@ -34,7 +34,6 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | `hotline.exporter.sent` | count | `{item}` | `hotline.exporter`, `hotline.signal` | records or spans delivered | `hotline_exporter_sent_total` |
 | `hotline.exporter.dropped` | count | `{item}` | `hotline.exporter`, `hotline.signal`, `hotline.drop.reason` (`queue_full`, `send_failed`) | records or spans lost: the queue overflowed, or the receiver refused the send or could not be reached | `hotline_exporter_dropped_total` |
 | `hotline.config.reload_failed` | gauge, 1 or 0 | none | none | 1 while the last reload failed and the proxy still runs the config before it | `hotline_config_reload_failed` |
-| `hotline.config.restart_needed` | gauge, 1 or 0 | none | none | 1 while a changed records labels setting waits for a restart | `hotline_config_restart_needed` |
 | `hotline.certificate.not_after` | gauge | `s` | `hotline.certificate.use` (`<listener>.<part>`, such as `apps.tls`, `apps.connect` or `admin.tls`, or `ledger.signing`) | when the proxy's own certificate, the CONNECT certificate authority or the batch signing authority expires, in seconds since 1970 | `hotline_certificate_not_after_seconds` |
 | `hotline.spec_check.queue.memory.usage` | up and down count | `By` | none | memory the bodies of spec checks waiting for a worker hold now; at most `specChecks.queueMemory` | `hotline_spec_check_queue_memory_usage_bytes` |
 | `hotline.spec_check.queue.size` | up and down count | `{check}` | none | spec checks waiting for a worker now | `hotline_spec_check_queue_size` |
@@ -51,7 +50,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 
 **Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version` and `service.instance.id`, which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
 
-**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter up or down, its queue, and the share of items lost (`dropped` against `sent`); a failed reload or a waiting restart as red or green tiles; days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
+**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter up or down, its queue, and the share of items lost (`dropped` against `sent`); a failed reload as a red or green tile; days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
 
 ## Reworked (Peter, 2026-11-01)
 
@@ -62,7 +61,7 @@ The first set had 27 metrics, many overlapping. Reworked to 14:
 - **`http.server.request.duration`** is split by ingress, status code and error type only; method and scheme are gone.
 - **`hotline.proxy.overhead` is gone:** every record and trace already carries the proxy's own time on each call.
 - **The ten `otel.sdk.*` metrics and `hotline.exporter.state` are replaced by four `hotline.exporter.*` ones,** named after the config's word, `exporters`, all with the same exporter label, so one exporter's numbers line up on one board row. The queue's capacity is gone: it is the `queueSize` setting.
-- **Config is two 1 or 0 gauges,** `hotline.config.reload_failed` and `hotline.config.restart_needed`. `hotline.config.info`, `hotline.config.reloads` and `hotline.config.reload.last_success` are gone, and so are the TLS and CONNECT flags, which are in the config.
+- **Config is one 1 or 0 gauge,** `hotline.config.reload_failed`; `hotline.config.restart_needed` went once no setting needed a restart (2026-12-20). `hotline.config.info`, `hotline.config.reloads` and `hotline.config.reload.last_success` are gone, and so are the TLS and CONNECT flags, which are in the config.
 - **Five Go numbers,** not eight: `go.memory.allocated` was added on 2026-11-02 for the load test. `go.memory.allocations`, `go.processor.limit` and `go.config.gogc` are not sent.
 - **Every metric has a description and a unit** Grafana can chart.
 
