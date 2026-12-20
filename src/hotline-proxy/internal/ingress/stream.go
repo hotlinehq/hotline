@@ -46,8 +46,8 @@ type responseStream struct {
 	appLeft bool
 	// unwatch stops watching for the app to leave, once the stream ends.
 	unwatch func()
-	// endedWhole says the vendor ended the stream whole; the call's mu
-	// guards it, as cutVendor reads it.
+	// endedWhole says the vendor ended the stream whole before the proxy
+	// cut it off; the call's mu guards it, as cutVendor reads it.
 	endedWhole bool
 	// recording counts the stream item records not yet made, and invalid the
 	// stream items whose check found a problem, for the stream record.
@@ -85,10 +85,15 @@ func (s *responseStream) Pass(p []byte) {
 }
 
 // EndedWhole says the vendor ended the stream whole, so a stream item left open
-// is read as its format says.
+// is read as its format says. When the proxy had already cut the vendor
+// off, the cut won and the stream is cut: a stream item left open is no
+// item then (from the pull request's review).
 func (s *responseStream) EndedWhole() {
-	s.c.mark(func() { s.endedWhole = true })
-	s.read.End()
+	var whole bool
+	s.c.mark(func() { whole = !s.c.vendorCut; s.endedWhole = whole })
+	if whole {
+		s.read.End()
+	}
 }
 
 // streamOpened is called once the response's headers have reached the app: the call
