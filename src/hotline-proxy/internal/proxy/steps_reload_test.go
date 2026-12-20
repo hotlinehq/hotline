@@ -71,6 +71,9 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		return nil
 	})
 	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
+	sc.Step(`^the proxy logs a warning that the replaced exporters lost what they held$`, func() error {
+		return sut.proxy.warned("the exporters a reload replaced could not hand over all they held")
+	})
 	sc.Step(`^the exporter sends call metrics only$`, func() error {
 		sut.otlp.setFirstExporterLines("      signals: [metrics]\n")
 		return nil
@@ -203,6 +206,8 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.listeners.useAdminAddress(sut.proxy.ports.take())
 	case "there is one more exporter":
 		sut.otlp.addExporterThatIsDown()
+	case "the exporter that is down is removed":
+		sut.otlp.downEndpoints = nil
 	case "a file exporter is added":
 		sut.fileExport.add("calls", "")
 	case "a file exporter whose folder lock cannot be opened is added and the admin port moves":
@@ -216,6 +221,19 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.listeners.useAdminAddress(sut.newAdmin)
 	case "the file exporter is removed":
 		sut.fileExport.leaveOutAll()
+	case "the exporter's queue folder cannot take files and the exporter sends records every 20ms":
+		// The records part of the folder becomes a file, so what waits
+		// in memory cannot go there.
+		records := filepath.Join(sut.proxy.dir, "queue-0", "records")
+		if err := os.RemoveAll(records); err != nil {
+			return err
+		}
+		sut.proxy.writeFile("queue-0/records", "")
+		sut.otlp.setFirstExporterLines("")
+		sut.holding = false
+	case "the exporter keeps its queue in another folder":
+		// Still a minute, so only the stop of the old exporters sends.
+		sut.otlp.setFirstExporterLines("      logInterval: 1m\n      queueFolder: queue-moved\n      queueDisk: 64MiB\n")
 	case "the exporter sends records every 20ms":
 		sut.otlp.setFirstExporterLines("")
 		sut.holding = false

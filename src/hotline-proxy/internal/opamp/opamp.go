@@ -15,6 +15,7 @@
 package opamp
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -77,6 +78,12 @@ type Settings struct {
 	InstanceID string
 	Version    string
 	Logger     *slog.Logger
+	// RetryWebSocket is how long the proxy asks over plain HTTP before
+	// it tries WebSocket again, a minute unless set. The handshake may
+	// have been refused for a while only, such as for an expired token
+	// or a control plane that was restarting, and the proxy should not
+	// stay off WebSocket for good.
+	RetryWebSocket time.Duration
 }
 
 // Config is a config the server sent: its files, the name of the config
@@ -104,12 +111,10 @@ type Agent struct {
 	overHTTP bool
 	// started counts the clients started, so a failure reported by a
 	// client that was replaced already changes nothing.
-	started int
-	// retryWebSocket is retryWebSocket as it was at Connect.
-	retryWebSocket time.Duration
-	status         *protobufs.RemoteConfigStatus
-	health         *protobufs.ComponentHealth
-	description    *protobufs.AgentDescription
+	started     int
+	status      *protobufs.RemoteConfigStatus
+	health      *protobufs.ComponentHealth
+	description *protobufs.AgentDescription
 	// stopped is set by Stop, after which nothing falls back.
 	stopped bool
 }
@@ -126,12 +131,12 @@ func Connect(s Settings) (*Agent, error) {
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrAddress, s.Server)
 	}
+	s.RetryWebSocket = cmp.Or(s.RetryWebSocket, time.Minute)
 	a := &Agent{
-		settings:       s,
-		address:        address,
-		configs:        make(chan *protobufs.AgentRemoteConfig, 1),
-		retryWebSocket: retryWebSocket,
-		health:         &protobufs.ComponentHealth{Healthy: true, StartTimeUnixNano: uint64(time.Now().UnixNano())},
+		settings: s,
+		address:  address,
+		configs:  make(chan *protobufs.AgentRemoteConfig, 1),
+		health:   &protobufs.ComponentHealth{Healthy: true, StartTimeUnixNano: uint64(time.Now().UnixNano())},
 	}
 	// A new id for each run, as the server keeps the config of each.
 	_, _ = rand.Read(a.uid[:])
@@ -237,15 +242,9 @@ func (a *Agent) onConnectFailed(ctx context.Context, this int, err error) {
 	go a.swap(context.WithoutCancel(ctx), this)
 }
 
-// retryWebSocket is how long the proxy asks over plain HTTP before it
-// tries WebSocket again. The handshake may have been refused for a
-// while only, such as for an expired token or a control plane that was
-// restarting, and the proxy should not stay off WebSocket for good.
-var retryWebSocket = time.Minute
-
 // swap stops the client of this start and starts one over the other
 // transport, unless the client was replaced or stopped already. Over
-// plain HTTP, WebSocket is tried again after retryWebSocket.
+// plain HTTP, WebSocket is tried again after RetryWebSocket.
 func (a *Agent) swap(ctx context.Context, this int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -255,14 +254,14 @@ func (a *Agent) swap(ctx context.Context, this int) {
 	_ = a.client.Stop(ctx)
 	a.overHTTP = !a.overHTTP
 	if a.overHTTP {
-		a.settings.Logger.Info("the OpAMP server does not take WebSocket; asking it over plain HTTP", "every", pollEvery.String(), "websocket_again_in", a.retryWebSocket.String())
+		a.settings.Logger.Info("the OpAMP server does not take WebSocket; asking it over plain HTTP", "every", pollEvery.String(), "websocket_again_in", a.settings.RetryWebSocket.String())
 	} else {
 		a.settings.Logger.Info("trying WebSocket again with the OpAMP server")
 	}
 	a.start()
 	if a.overHTTP {
 		polling := a.started
-		time.AfterFunc(a.retryWebSocket, func() { a.swap(ctx, polling) })
+		time.AfterFunc(a.settings.RetryWebSocket, func() { a.swap(ctx, polling) })
 	}
 }
 
@@ -333,9 +332,10 @@ func (a *Agent) Failed(hash []byte, problems error) {
 	_ = a.client.SetRemoteConfigStatus(a.status)
 }
 
-// Health tells the server whether the last reload of the proxy's own
-// files worked, such as a renewed key file: problems is why it did not,
-// or nil. The server's config itself was fine, so its status stays.
+// Health tells the server whether all of the config the server sent is
+// in use: problems is why not, such as a renewed key file of the proxy's
+// own that was refused, or a setting that waits for a restart, or nil.
+// The server's config itself was fine, so its status stays.
 func (a *Agent) Health(problems error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -345,7 +345,7 @@ func (a *Agent) Health(problems error) {
 	}
 	a.health = &protobufs.ComponentHealth{Healthy: healthy, StartTimeUnixNano: a.health.GetStartTimeUnixNano(), Status: "ok"}
 	if !healthy {
-		a.health.Status, a.health.LastError = "local files refused", problems.Error()
+		a.health.Status, a.health.LastError = "not all of the config is in use", problems.Error()
 	}
 	_ = a.client.SetHealth(a.health)
 }

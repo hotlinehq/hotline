@@ -210,6 +210,34 @@ Feature: Reloading the config without a restart
       Then the exporter gets 2 records while the proxy runs
       And the proxy does not log that a change needs a restart
 
+    Scenario: An exporter whose queue folder moves sends what it held from memory
+      Nothing reads the old folder any more, so what the old exporter held
+      is sent from its memory, not left on that disk.
+
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter keeps its queue in another folder
+      And the proxy checks its files
+      Then the exporter gets 1 records while the proxy runs
+
+    Scenario: Records that cannot go to the queue folder are named in a warning
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter's queue folder cannot take files and the exporter sends records every 20ms
+      And the proxy checks its files
+      Then the proxy logs a warning that the replaced exporters lost what they held
+
+    Scenario: A stop does not wait for a replaced exporter longer than its own time
+      The exporters a reload replaced send what they hold while the stop
+      runs, and end when its time does.
+
+      When the config file changes so that there is one more exporter
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter that is down is removed
+      And the proxy checks its files
+      Then the proxy stops, with 1 second to stop
+
     Scenario: An exporter that is added does not need a restart
       When the config file changes so that there is one more exporter, and talon-shop-b also uses Talon.One
       And the proxy checks its files

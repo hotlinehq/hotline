@@ -53,3 +53,16 @@ Feature: A stop or a reload in the middle of a call
     Then the proxy logs a warning that listener proxy did not finish its calls in time
     And the held step goes on
     And the app gets the vendor's answer
+
+  Scenario: A port a reload left closes at once, and a stop does not wait for the calls left on it
+    A stop's time is also the time of what a reload replaced, so a call
+    the old listener still holds ends when the stop's time does, and
+    never keeps the proxy from stopping.
+
+    Given a replaced listener has 60000ms to finish its calls
+    And calls to the vendor hold at headers
+    When the app's call reaches the held step
+    And the proxy listener moves to another port and the proxy reloads it
+    Then the old proxy port takes no more connections
+    And the proxy stops, with 1 second to stop
+    And the held step goes on

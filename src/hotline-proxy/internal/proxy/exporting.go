@@ -3,6 +3,8 @@ package proxy
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"time"
@@ -24,9 +26,10 @@ import (
 type exporting struct {
 	// mu is held to read while a record or batch is handed over, and to
 	// write while the sets change.
-	mu    sync.RWMutex
-	set   *export.Exporters
-	build func(*config.Config) (*export.Exporters, error)
+	mu     sync.RWMutex
+	set    *export.Exporters
+	build  func(*config.Config) (*export.Exporters, error)
+	logger *slog.Logger
 
 	// certificateMu guards the last batch certificate record the notary
 	// sent, which a new set is sent ahead of its first batch record, so
@@ -44,9 +47,9 @@ type batchCertificate struct {
 
 // newExporting starts the exporters of cfg. build gives a set that sends
 // nowhere with its error.
-func newExporting(cfg *config.Config, build func(*config.Config) (*export.Exporters, error)) (*exporting, error) {
+func newExporting(cfg *config.Config, build func(*config.Config) (*export.Exporters, error), logger *slog.Logger) (*exporting, error) {
 	set, err := build(cfg)
-	return &exporting{set: set, build: build}, err
+	return &exporting{set: set, build: build, logger: logger}, err
 }
 
 // sameExporters says whether two configs send to the same exporters.
@@ -64,7 +67,15 @@ func (e *exporting) change(ctx context.Context, old, cfg *config.Config) (*expor
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	left := e.set
-	_ = left.Release(ctx)
+	folders := map[string]bool{}
+	for _, x := range cfg.Exporters {
+		folders[filepath.Clean(x.QueueFolder)] = x.QueueFolder != ""
+	}
+	if err := left.Release(ctx, func(folder string) bool { return folders[filepath.Clean(folder)] }); err != nil {
+		// What waited for a queue that could not go to disk is lost, such
+		// as on a full disk; the new set starts all the same.
+		e.logger.Warn("the exporters a reload replaced could not hand over all they held", "error", err.Error())
+	}
 	set, err := e.build(cfg)
 	if err != nil {
 		// The old exporters took these files and folders a moment ago. If

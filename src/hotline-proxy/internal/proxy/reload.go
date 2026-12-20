@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	proxyconfig "hotline-proxy-config"
 	"log/slog"
@@ -185,9 +186,18 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 			unused = append(unused, s)
 		}
 	}
-	p.listeners, p.sockets = next, sockets
+	p.partsMu.Lock()
+	p.listeners = next
+	p.partsMu.Unlock()
+	p.sockets = sockets
+	// A port no listener uses any more closes at once, as at a stop, so
+	// apps find it closed and go elsewhere, and a later reload may open
+	// it again; calls on it run on.
+	for _, s := range unused {
+		_ = s.Close()
+	}
 	stopAdmin := p.readmin(cfg)
-	if len(replaced) == 0 && len(unused) == 0 && stopAdmin == nil {
+	if len(replaced) == 0 && stopAdmin == nil {
 		return
 	}
 	p.drain(func(ctx context.Context) {
@@ -198,9 +208,6 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 		}
 		if stopAdmin != nil {
 			stopAdmin(ctx)
-		}
-		for _, s := range unused {
-			_ = s.Close()
 		}
 	})
 }
@@ -214,6 +221,7 @@ func (p *Proxy) drain(stop func(context.Context)) {
 		defer p.draining.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
 		defer cancel()
+		defer p.drainsEnd.AfterFire(cancel)()
 		stop(ctx)
 	}()
 }
@@ -252,6 +260,20 @@ func adminSetup(cfg *config.Config) string {
 // needRestart names the settings that changed but take effect only on a
 // restart: the labels every record is sent with, and the proxy's own
 // numbers.
+// ErrNeedsRestart is a setting of the config in use that takes effect
+// only on a restart.
+var ErrNeedsRestart = errors.New("changed and needs a restart")
+
+// NeedsRestart says which settings of the config in use differ from those
+// the proxy started with and wait for a restart, or nil when none do.
+func (p *Proxy) NeedsRestart() error {
+	changed := needRestart(p.reload.started, p.handler.Config.Load())
+	if len(changed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s %w", strings.Join(changed, " and "), ErrNeedsRestart)
+}
+
 func needRestart(old, cfg *config.Config) []string {
 	var changed []string
 	if !reflect.DeepEqual(old.Records, cfg.Records) {

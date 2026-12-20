@@ -84,7 +84,7 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		}
 		return p.waitForExit(10 * time.Second)
 	})
-	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config)$`, sut.sendChanged)
+	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config|whose records labels change)$`, sut.sendChanged)
 	sc.Step(`^the control plane holds a config (that is not valid YAML|with no file for the role config)$`, func(change string) error {
 		if err := sut.holdTestConfig(); err != nil {
 			return err
@@ -185,6 +185,8 @@ func (sut *controlPlaneSUT) change(change string) {
 		sut.files["specs/test-vendor.yaml"].Body = []byte("openapi: 3.2.0\npaths: [not, a, map]\n")
 	case "with no file for the role config":
 		config.Role = "spec"
+	case "whose records labels change":
+		config.Body = append(config.Body, []byte("records:\n  transform:\n    - labels: { deployment.environment.name: production }\n")...)
 	default:
 		config.Body = append(config.Body, []byte("  - id: other-shop\n    apis: [test-vendor]\n")...)
 	}

@@ -21,6 +21,8 @@ type midCallSUT struct {
 	held *stepHold
 	// done brings the end of the app's call that runs on its own.
 	done chan error
+	// oldAddr is the proxy port before a reload moved it.
+	oldAddr string
 }
 
 func newMidCallSUT(root *proxySUT, vendors *vendorsSUT, app *appSUT, otlp *otlpSUT, ws *webSocketSUT) *midCallSUT {
@@ -38,6 +40,12 @@ func (sut *midCallSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^a replaced listener has (\d+)ms to finish its calls$`, sut.drainWithin)
 	sc.Step(`^the proxy listener moves to another port and the proxy reloads it$`, sut.moveListener)
 	sc.Step(`^the proxy logs a warning that listener proxy did not finish its calls in time$`, sut.listenerOutlasted)
+	sc.Step(`^the old proxy port takes no more connections$`, func() error {
+		if accepts(sut.oldAddr) {
+			return failf("the old port %s still takes connections", sut.oldAddr)
+		}
+		return nil
+	})
 	sc.Step(`^the app gets the vendor's answer$`, sut.appGotAnswer)
 	sc.Step(`^the app's next call gets the vendor's answer too$`, sut.nextCall)
 	sc.Step(`^the receiver got (\d+) call records?$`, sut.callRecords)
@@ -111,7 +119,7 @@ func (sut *midCallSUT) drainWithin(ms int) error {
 }
 
 func (sut *midCallSUT) moveListener() error {
-	sut.proxy.addr = sut.proxy.ports.take()
+	sut.oldAddr, sut.proxy.addr = sut.proxy.addr, sut.proxy.ports.take()
 	return sut.proxy.reloadConfig()
 }
 

@@ -188,13 +188,14 @@ func watchServer(p *proxy.Proxy, agent *opamp.Agent, signals, reloads <-chan os.
 				continue
 			}
 			agent.Applied(s.cfg.Hash, p.ConfigVersion())
-			// It read the proxy's own files too.
-			agent.Health(nil)
+			// It read the proxy's own files too; a setting that waits for
+			// a restart is not in use yet, and the server hears so.
+			agent.Health(p.NeedsRestart())
 		case <-reloads:
-			agent.Health(p.Reload())
+			agent.Health(errors.Join(p.Reload(), p.NeedsRestart()))
 		case <-check.C:
 			if reloaded, err := p.CheckFiles(); reloaded {
-				agent.Health(err)
+				agent.Health(errors.Join(err, p.NeedsRestart()))
 			}
 		}
 	}

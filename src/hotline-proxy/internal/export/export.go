@@ -92,6 +92,7 @@ type exporter struct {
 	place attribute.Set
 	// lock holds the exporter's queueFolder, when it has one, until
 	// Release puts what waits on disk and sets onDisk.
+	folder string
 	lock   *os.File
 	onDisk bool
 	// calls, when set, are the exporter's call metrics.
@@ -325,7 +326,7 @@ func (d *exporter) openDisk(e proxyconfig.Exporter) (QueueDisk, QueueDisk, error
 		_ = lock.Close()
 		return QueueDisk{}, QueueDisk{}, ErrFolderTaken
 	}
-	d.lock = lock
+	d.folder, d.lock = e.QueueFolder, lock
 	budget := queuefiles.NewBudget(e.QueueDisk)
 	return QueueDisk{Folder: filepath.Join(e.QueueFolder, "records"), Budget: budget},
 		QueueDisk{Folder: filepath.Join(e.QueueFolder, "spans"), Budget: budget}, nil
@@ -505,17 +506,20 @@ func (s *Exporters) countCall(c evidence.Call) {
 // it holds (Peter, 2026-12-20). The files and the console write what
 // waits for them within the time ctx allows, and each exporter with a
 // queueFolder puts what waits in its memory on its disk, sending nothing,
-// and lets go of the folder: the next set sends it from there. No call
-// may be handed to this set once Release starts; Shutdown then sends what
-// the other exporters still hold.
-func (s *Exporters) Release(ctx context.Context) error {
+// and lets go of the folder: the next set sends it from there. That is
+// only for a folder kept says the next set takes; an exporter whose
+// folder no exporter of the next set names keeps its folder and sends
+// what it holds at Shutdown, so nothing is left on a disk nobody reads.
+// No call may be handed to this set once Release starts; Shutdown then
+// sends what the other exporters still hold.
+func (s *Exporters) Release(ctx context.Context, kept func(folder string) bool) error {
 	errs := []error{s.observing.Unregister()}
 	// Nothing is sent from a queue folder now: what waits goes to disk.
 	toDisk, cancel := context.WithCancel(ctx)
 	cancel()
 	for i := range s.exporters {
 		d := &s.exporters[i]
-		if d.lock == nil {
+		if d.lock == nil || !kept(d.folder) {
 			continue
 		}
 		for _, q := range []*Queue{d.queue, d.spans} {

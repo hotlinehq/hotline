@@ -196,7 +196,7 @@ var _ = Describe("Connecting to the control plane", func() {
 		It("tries WebSocket again after a while", func() {
 			sut := forServer("ws")
 			sut.refuseSockets, sut.noHTTP = 1, true
-			opamp.RetryWebSocketAfter(50 * time.Millisecond)
+			sut.retryWebSocket = 50 * time.Millisecond
 			DeferCleanup(sut.Close)
 			sut.holds(configFile("hotline-proxy.yaml"))
 			sut.Connect()
@@ -242,13 +242,15 @@ type agentSUT struct {
 	// and noHTTP refuses every plain HTTP request.
 	refuseSockets int
 	noHTTP        bool
-	unreachable   bool
-	noToken       bool
-	tokenErr      error
-	address       string
-	server        opampserver.OpAMPServer
-	agent         *opamp.Agent
-	log           syncBuffer
+	// retryWebSocket is how soon the agent tries WebSocket again.
+	retryWebSocket time.Duration
+	unreachable    bool
+	noToken        bool
+	tokenErr       error
+	address        string
+	server         opampserver.OpAMPServer
+	agent          *opamp.Agent
+	log            syncBuffer
 
 	mu          sync.Mutex
 	files       []*file
@@ -295,8 +297,9 @@ func (s *agentSUT) Connect() {
 	}
 	settings := opamp.Settings{
 		Server: address, Tags: map[string]string{"zone": "eu"}, InstanceID: "instance-1", Version: "v1.0.0",
-		Logger: slog.New(slog.NewTextHandler(&s.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Token:  func() (string, error) { return "token-1", s.tokenErr },
+		Logger:         slog.New(slog.NewTextHandler(&s.log, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Token:          func() (string, error) { return "token-1", s.tokenErr },
+		RetryWebSocket: s.retryWebSocket,
 	}
 	if s.noToken {
 		settings.Token = nil
