@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -376,13 +375,7 @@ func forwardSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 
 	sc.Step(`^an app using HTTP/1.1 and a vendor that offers (HTTP/2 and HTTP/1.1|HTTP/1.1 only)$`, func(offers string) error {
 		if offers == "HTTP/1.1 only" {
-			v := sut.vendors.vendor("api.talon.one")
-			s := httptest.NewUnstartedServer(v.record("https", "443"))
-			s.TLS = sut.vendorTLS("api.talon.one")
-			s.TLS.NextProtos = []string{"http/1.1"}
-			s.StartTLS()
-			sut.vendors.routeTo("api.talon.one", "443", s.Listener)
-			v.servers = append(v.servers, s)
+			sut.vendors.speaksOnlyHTTP1("api.talon.one")
 		}
 		return nil
 	})

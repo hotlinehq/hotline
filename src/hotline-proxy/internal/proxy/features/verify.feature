@@ -643,6 +643,77 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls
       Then it exits with 0
 
+  Rule: Every record has an id of its own
+
+    Every line holds log.record.uid, the record's own id: a UUID version 7,
+    the time in milliseconds and then random bits, written in lower case.
+    A reader drops a record sent twice by it. A batch certificate record is
+    covered by no hash and no signature, so verify checks its id on its
+    own: no other record may hold it. The copies of one batch certificate
+    record hold the same id, as the proxy sends the same line again (Peter,
+    2026-12-20, Q1 of the fuzz failures thread).
+
+    Scenario Outline: An id that is not a UUID version 7 is a problem
+      Given the folder calls from a stopped proxy, with 3 calls
+      When log.record.uid of <line> is <change>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code record_uid_invalid, and the file and line where it was found
+
+      Examples:
+        | line                             | change                                                   |
+        | the batch certificate record     | changed to "0"                                           |
+        | the batch certificate record     | removed                                                  |
+        | the batch certificate record     | changed to "0193d0a0-0000-4000-8000-000000000000"        |
+        | the batch certificate record     | changed to "0193D0A0-0000-7000-8000-000000000000"        |
+        | the batch certificate record     | changed to "0193d0a0-0000-7000-c000-000000000000"        |
+        | the batch certificate record     | changed to "0193d0a0x0000-7000-8000-000000000000"        |
+        | the second record                | removed                                                  |
+        | the first batch record           | changed to "not an id"                                   |
+
+    Scenario Outline: A batch certificate record that takes another record's id is a problem on its line
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the batch certificate record takes the log.record.uid of <other>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_certificate_uid_taken
+      And every problem is on the batch certificate record's line
+
+      Examples:
+        | other                  |
+        | the second record      |
+        | the first batch record |
+
+    Scenario: The copies of a batch certificate record share their id
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the batch certificate record is in the file twice
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 0
+
+    Scenario: A copy of a batch certificate record that keeps another certificate is blamed alone
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the batch certificate record is in the file twice, the copy keeping the vendor's certificate
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_certificate_mismatch
+      And the problems hold 0 with code batch_certificate_uid_taken
+
+    Scenario: Two batch certificate records of different certificates that share an id are both blamed
+      Nothing tells which of the two was changed.
+      Given the folder calls from a stopped proxy, with 3 calls
+      When a batch certificate record of the vendor's certificate is added, with the batch certificate record's id
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold 2 with code batch_certificate_uid_taken
+
+    Scenario: With --integration, another integration's ids are not judged
+      Given the integrations checkout and refunds
+      When the app sends GET /orders as checkout 3 times and GET /refunds as refunds 2 times
+      And hotline-proxy is stopped
+      And log.record.uid of the first refunds record is changed to "0"
+      And I run hotline-proxy verify calls --integration checkout
+      Then it exits with 0
+
   Rule: Every copy of a record is checked in full
 
     Scenario Outline: A copy that differs from the record is a problem

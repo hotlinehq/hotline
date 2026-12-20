@@ -1,0 +1,61 @@
+# A short fuzz run on pull requests that change the proxy's code, apart
+# from the nightly fuzz workflow, so a change that breaks a fuzz target is
+# caught on its own pull request (Peter, 2026-12-20, Q2 of the fuzz
+# failures thread). FuzzVerifyChange runs for 1 minute: it changes one
+# field of a folder the proxy wrote and checks that verify notices, so a
+# new record field no check covers fails here, not at night. A target
+# that finds an input fails the job and saves the input as the artifact
+# fuzz-pr-<target>, as the nightly run does. See docs/decisions/fuzzing.md.
+name: fuzz pr
+on:
+  pull_request:
+    paths:
+      - 'src/hotline-proxy/**'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
+    defaults:
+      run:
+        working-directory: src/hotline-proxy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-proxy/go.sum
+            go.work.sum
+      - name: fuzz ${{ matrix.target }}
+        env:
+          TAGS: ${{ matrix.tags }}
+          TARGET: ${{ matrix.target }}
+          PACKAGE: ${{ matrix.package }}
+          HOTLINE_FUZZ_LOGS: ${{ github.workspace }}/fuzz-logs
+        run: '"$GITHUB_WORKSPACE"/.github/scripts/fuzz-target.sh "$TARGET" "$PACKAGE" "$TAGS" 1m'
+      - name: show why a fuzz process crashed
+        if: failure()
+        env:
+          HOTLINE_FUZZ_LOGS: ${{ github.workspace }}/fuzz-logs
+        run: '"$GITHUB_WORKSPACE"/.github/scripts/fuzz-crashes.sh'
+      - name: save the input that broke a rule
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-pr-${{ matrix.target }}
+          path: |
+            src/hotline-proxy/**/testdata/fuzz/${{ matrix.target }}/
+            fuzz-logs/
+          if-no-files-found: ignore
+          retention-days: 30

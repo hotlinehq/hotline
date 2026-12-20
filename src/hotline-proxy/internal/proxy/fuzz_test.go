@@ -536,6 +536,10 @@ func FuzzVerifyChange(f *testing.F) {
 	// as the empty list it held, so its trace's hash still matched (found
 	// 2026-12-08).
 	f.Add(uint8(0), "attributes.hotline.trace.spans", "0")
+	// The batch certificate record's id changed: no hash covers it, so
+	// verify found nothing until it checked every record's id (found
+	// 2026-12-19, after log.record.uid came in).
+	f.Add(uint8(4), "attributes.log.record.uid", "0")
 	f.Fuzz(func(t *testing.T, line uint8, field, value string) {
 		at := int(line) % len(lines)
 		changed, name, ok := changeOneField(lines[at], field, value)

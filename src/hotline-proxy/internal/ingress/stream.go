@@ -46,6 +46,9 @@ type responseStream struct {
 	appLeft bool
 	// unwatch stops watching for the app to leave, once the stream ends.
 	unwatch func()
+	// endedWhole says the vendor ended the stream whole before the proxy
+	// cut it off; the call's mu guards it, as cutVendor reads it.
+	endedWhole bool
 	// recording counts the stream item records not yet made, and invalid the
 	// stream items whose check found a problem, for the stream record.
 	recording sync.WaitGroup
@@ -82,8 +85,16 @@ func (s *responseStream) Pass(p []byte) {
 }
 
 // EndedWhole says the vendor ended the stream whole, so a stream item left open
-// is read as its format says.
-func (s *responseStream) EndedWhole() { s.read.End() }
+// is read as its format says. When the proxy had already cut the vendor
+// off, the cut won and the stream is cut: a stream item left open is no
+// item then (from the pull request's review).
+func (s *responseStream) EndedWhole() {
+	var whole bool
+	s.c.mark(func() { whole = !s.c.vendorCut; s.endedWhole = whole })
+	if whole {
+		s.read.End()
+	}
+}
 
 // streamOpened is called once the response's headers have reached the app: the call
 // ends there and is recorded now, while the stream goes on. The proxy keeps
@@ -105,12 +116,12 @@ func (c *call) streamOpened() {
 	// input for a closed connection; over HTTP/2 only an app that left ends
 	// it.
 	if c.in.ProtoMajor == 2 {
-		c.stream.unwatch = c.app.whenGone(c.cancel)
+		c.stream.unwatch = c.app.whenGone(c.cutVendor)
 	}
 	c.mu.Unlock()
 	c.checkRequest(at)
 	c.checkResponse(at, resp)
-	c.recordThen(func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
+	c.recordThen(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
 }
 
 // appFailed says the app did not get the whole response. A stream's call
@@ -136,7 +147,7 @@ func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	s.recording.Add(1)
 	// The stream item is done once its record is handed on, so the stream
 	// record, which waits for every stream item, always comes after them.
-	s.c.recordThen(func() (evidence.Call, *evidence.CertificateChain) {
+	s.c.recordThen(e.End, func() (evidence.Call, *evidence.CertificateChain) {
 		<-s.called
 		return s.record(index, e, check), nil
 	}, s.recording.Done)
@@ -166,12 +177,12 @@ func (c *call) streamRecord(end time.Time) evidence.Call {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()
-	opened := s.opened
+	opened, cut := s.opened, c.vendorCut
 	c.mu.Unlock()
 	bytes := bodyFacts(s.bytes)
 	who := c.who()
 	return record.Stream(&who, &record.Streamed{
 		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
-		Bytes: bytes, Cut: bytes.Broken || c.app.failed(),
+		Bytes: bytes, Cut: bytes.Broken || c.app.failed() || cut,
 	}, c.h.Hashes)
 }
