@@ -165,6 +165,19 @@ Feature: Reloading the config without a restart
       Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
       And the proxy does not log that a change needs a restart
 
+    Scenario: The admin port can be added again
+      When the config file changes so that the admin section is removed
+      And the proxy checks its files
+      And the config file changes so that the admin section comes back on another port
+      And the proxy checks its files
+      Then the proxy logs that the admin port started
+
+    Scenario: A listener whose socket cannot be opened leaves the old config in use
+      When the config file changes so that a capture listener whose folder is a file is added
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming capture.sock
+      And an app calls Talon.One as talon-shop-a
+
   Rule: Exporters change at once
     The exporters of the new config start at once. The ones they replace
     let go of their files and queue folders first: what waits in memory
@@ -203,6 +216,22 @@ Feature: Reloading the config without a restart
       And an app calls Talon.One as talon-shop-b
       Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
       And the proxy does not log that a change needs a restart
+
+    Scenario: An exporter of call metrics only changes too
+      Given the exporter sends call metrics only
+      When the config file changes so that there is one more exporter
+      And the proxy checks its files
+      Then the proxy logs that the config was reloaded
+
+    Scenario: Exporters that cannot start leave the old config in use
+      The new exporters are refused, the old ones start again, and a port
+      the new config opened is closed again.
+
+      When the config file changes so that a file exporter whose folder lock cannot be opened is added and the admin port moves
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming .lock
+      And nothing listens at the new admin port
+      And an app calls Talon.One as talon-shop-a
 
     Scenario: The records labels need a restart
       When the config file changes so that the records labels change, and talon-shop-b also uses Talon.One

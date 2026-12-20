@@ -330,7 +330,7 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 	})
 	sc.Step(`^the transparent listener's port takes no more connections$`, func() error {
 		closed := eventually(5*time.Second, func() bool {
-			conn, err := net.DialTimeout("tcp", sut.transparentAddr, time.Second)
+			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.transparentAddr)
 			if err != nil {
 				return true
 			}

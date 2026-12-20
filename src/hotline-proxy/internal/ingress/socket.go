@@ -84,28 +84,21 @@ func (s *Socket) acceptAll() {
 }
 
 // deliver gives one accepted connection to the current taker, waiting
-// for one while there is none or it is closed. It is false when the socket
-// closed first.
+// for one while there is none or it is closed: a closed taker takes no
+// more, so the wait goes on until the next takes over. It is false when
+// the socket closed first.
 func (s *Socket) deliver(a accepted) bool {
 	for {
 		s.mu.Lock()
 		t, changed := s.taker, s.changed
 		s.mu.Unlock()
 		var items chan accepted
-		var closed chan struct{}
 		if t != nil {
-			items, closed = t.items, t.closed
+			items = t.items
 		}
 		select {
 		case items <- a:
 			return true
-		case <-closed:
-			// The taker stopped: wait for the next one.
-			select {
-			case <-changed:
-			case <-s.closing:
-				return false
-			}
 		case <-changed:
 		case <-s.closing:
 			return false

@@ -40,3 +40,16 @@ Feature: A stop or a reload in the middle of a call
       | headers |
       | body    |
       | close   |
+
+  Scenario: A replaced listener whose call outlasts the wait is named in a warning
+    The old listener stops taking connections at once, but lets its calls
+    finish only for a while: past that the proxy names it in a warning and
+    lets it go, so a reload never waits forever. The call still ends well.
+
+    Given a replaced listener has 100ms to finish its calls
+    And calls to the vendor hold at headers
+    When the app's call reaches the held step
+    And the proxy listener moves to another port and the proxy reloads it
+    Then the proxy logs a warning that listener proxy did not finish its calls in time
+    And the held step goes on
+    And the app gets the vendor's answer

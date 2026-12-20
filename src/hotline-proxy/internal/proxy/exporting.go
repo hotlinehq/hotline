@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"time"
@@ -41,13 +42,11 @@ type batchCertificate struct {
 	attrs []attribute.KeyValue
 }
 
-// newExporting starts the exporters of cfg.
+// newExporting starts the exporters of cfg. build gives a set that sends
+// nowhere with its error.
 func newExporting(cfg *config.Config, build func(*config.Config) (*export.Exporters, error)) (*exporting, error) {
 	set, err := build(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return &exporting{set: set, build: build}, nil
+	return &exporting{set: set, build: build}, err
 }
 
 // sameExporters says whether two configs send to the same exporters.
@@ -55,30 +54,25 @@ func sameExporters(old, cfg *config.Config) bool {
 	return reflect.DeepEqual(old.Exporters, cfg.Exporters) && reflect.DeepEqual(old.FileExporters, cfg.FileExporters) && reflect.DeepEqual(old.Console, cfg.Console)
 }
 
-// change moves to the exporters of cfg when they differ from those of
-// old, and gives the set it left, still sending what it holds, for the
-// caller to shut down. The old set first lets go of its files and queue
-// folders, which the new one may take; ctx bounds how long its files may
-// take to write what waits. When the new set cannot start, the old
-// config's exporters start again and the error says why.
+// change moves to the exporters of cfg, which differ from those of old
+// (sameExporters), and gives the set it left, still sending what it
+// holds, for the caller to shut down. The old set first lets go of its
+// files and queue folders, which the new one may take; ctx bounds how
+// long its files may take to write what waits. When the new set cannot
+// start, the old config's exporters start again and the error says why.
 func (e *exporting) change(ctx context.Context, old, cfg *config.Config) (*export.Exporters, error) {
-	if sameExporters(old, cfg) {
-		return nil, nil
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	left := e.set
 	_ = left.Release(ctx)
 	set, err := e.build(cfg)
 	if err != nil {
-		// The old exporters took these files and folders a moment ago.
-		back, backErr := e.build(old)
-		if backErr != nil {
-			// Not even those start again: records go nowhere until a
-			// config whose exporters start.
-			back, _ = e.build(&config.Config{})
-		}
-		set = back
+		// The old exporters took these files and folders a moment ago. If
+		// even they cannot start, the set sends nowhere until a config
+		// whose exporters start.
+		var backErr error
+		set, backErr = e.build(old)
+		err = errors.Join(err, backErr)
 	}
 	e.set = set
 	e.certificateMu.Lock()

@@ -84,7 +84,24 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		}
 		return p.waitForExit(10 * time.Second)
 	})
-	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too)$`, sut.sendChanged)
+	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config)$`, sut.sendChanged)
+	sc.Step(`^the control plane holds a config (that is not valid YAML|with no file for the role config)$`, func(change string) error {
+		if err := sut.holdTestConfig(); err != nil {
+			return err
+		}
+		sut.change(change)
+		return nil
+	})
+	sc.Step(`^the environment variable (\S+) holds (\S+)$`, func(name, value string) error {
+		p.env = append(p.env, name+"="+value)
+		return nil
+	})
+	sc.Step(`^standard error says "(.*)" within (\d+) seconds$`, func(text string, seconds int) error {
+		if !eventually(time.Duration(seconds)*time.Second, func() bool { return strings.Contains(p.stderr.String(), text) }) {
+			return failf("standard error does not say %q; it is:\n%s", text, p.stderr.String())
+		}
+		return nil
+	})
 	sc.Step(`^the control plane is told the config is applied, with the hotline.config.version the proxy logged$`, func() error {
 		return sut.toldApplied(func(version string) bool { return version != "" && version == p.startLabel() })
 	})
@@ -156,18 +173,27 @@ func (sut *controlPlaneSUT) holdTestConfig() error {
 	return nil
 }
 
-// sendChanged changes the config the server holds and sends it.
-func (sut *controlPlaneSUT) sendChanged(change string) error {
+// change changes the config the server holds.
+func (sut *controlPlaneSUT) change(change string) {
 	sut.mu.Lock()
+	defer sut.mu.Unlock()
 	config := sut.files["hotline-proxy.yaml"]
 	switch change {
 	case "that is not valid YAML":
 		config.Body = []byte("listeners: [proxy\n")
 	case "whose spec is not valid":
 		sut.files["specs/test-vendor.yaml"].Body = []byte("openapi: 3.2.0\npaths: [not, a, map]\n")
+	case "with no file for the role config":
+		config.Role = "spec"
 	default:
 		config.Body = append(config.Body, []byte("  - id: other-shop\n    apis: [test-vendor]\n")...)
 	}
+}
+
+// sendChanged changes the config the server holds and sends it.
+func (sut *controlPlaneSUT) sendChanged(change string) error {
+	sut.change(change)
+	sut.mu.Lock()
 	sockets := sut.sockets
 	message := &protobufs.ServerToAgent{RemoteConfig: sut.remoteConfig()}
 	sut.mu.Unlock()
@@ -193,7 +219,7 @@ func (sut *controlPlaneSUT) remoteConfig() *protobufs.AgentRemoteConfig {
 // start starts the server on a free port of this computer.
 func (sut *controlPlaneSUT) start() error {
 	sut.address = sut.program.ports.take()
-	listener, err := net.Listen("tcp", sut.address)
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", sut.address)
 	if err != nil {
 		return err
 	}

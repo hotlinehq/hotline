@@ -98,4 +98,4 @@ Give the apps the certificate authority's certificate (`ca.crt`, never the key),
 - `connect.go`: the `CONNECT` handler (answers `200`, takes over the connection over HTTP/1.1 or carries the tunnel in its stream over HTTP/2, sets up TLS inside the tunnel, records a failed setup), how a call in a tunnel finds its vendor, and the interceptor that makes and keeps the per host certificates.
 - `appconn.go`: the app connection as the HTTP server sees it, with the handshake timing, and the listener that hands tunnels to a second HTTP server for their calls.
 - `appcert.go`: one type that follows a certificate and key in files, for the `tls` and `connect` parts. On a TLS port the proxy now sets up TLS itself, on the server's own goroutine for the connection.
-- `internal/config`: the `certs` section and the `connect` part (since 2026-11-13 in `listeners.go`).
+- `src/hotline-proxy-config`: the `certs` section and the `connect` part (since 2026-11-13 in `listeners.go`).

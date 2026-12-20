@@ -39,9 +39,36 @@ Feature: The config from the control plane
     And the proxy is ready
 
     Examples:
-      | broken                  | problem           |
-      | that is not valid YAML  | not valid YAML    |
-      | whose spec is not valid | test-vendor.yaml  |
+      | broken                           | problem                     |
+      | that is not valid YAML           | not valid YAML              |
+      | whose spec is not valid          | test-vendor.yaml            |
+      | with no file for the role config | no file has the role config |
+
+  Scenario Outline: A broken first config is refused, and with no other the proxy gives up
+    Given the control plane holds a config <broken>
+    When hotline-proxy is run with the control plane at ws and "--opamp-start-timeout 2s"
+    Then it exits with code 1
+    And the control plane is told the config failed, naming "<problem>"
+
+    Examples:
+      | broken                           | problem                     |
+      | that is not valid YAML           | not valid YAML              |
+      | with no file for the role config | no file has the role config |
+
+  Scenario: The proxy reads its token from an environment variable
+    Given the environment variable OPAMP_TOKEN holds second-token
+    When hotline-proxy runs with the control plane at ws and "--opamp-token-env OPAMP_TOKEN"
+    Then the control plane got the bearer token second-token
+
+  Scenario: A token variable that is not set is named in a warning, and the proxy connects without it
+    When hotline-proxy runs with the control plane at ws and "--opamp-token-env HOTLINE_NO_SUCH_TOKEN"
+    Then standard error says "HOTLINE_NO_SUCH_TOKEN" within 5 seconds
+    And the control plane is told the config is applied, with the hotline.config.version the proxy logged
+
+  Scenario: A HUP signal loads the config the control plane sent again
+    When hotline-proxy runs with the control plane at ws and ""
+    And the program gets SIGHUP
+    Then standard error says "config reloaded" within 5 seconds
 
   Scenario: Over plain HTTP the proxy asks for its config
     When hotline-proxy runs with the control plane at http and ""
@@ -66,3 +93,13 @@ Feature: The config from the control plane
     When hotline-proxy is run with the control plane at ws and "--opamp-start-timeout 1s"
     Then it exits with code 1
     And standard error says "no config from the OpAMP server within 1s"
+
+  Scenario Outline: A wrong control plane setting stops the proxy at start
+    When hotline-proxy is run with "run <arguments>"
+    Then it exits with code 1
+    And standard error says "<message>"
+
+    Examples:
+      | arguments                                                         | message                                 |
+      | --opamp-server ftp://localhost:1                                  | must start with ws://, wss://, http://  |
+      | --opamp-server ws://localhost:1 --opamp-trust-file missing.pem    | OpAMP trust file refused                |

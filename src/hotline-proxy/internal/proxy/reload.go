@@ -123,23 +123,23 @@ func (p *Proxy) load() error {
 		r.own.Reloaded(false, false)
 		return err
 	}
-	releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
-	left, err := p.exporters.change(releasing, old, cfg)
-	cancel()
-	if left != nil {
+	if !sameExporters(old, cfg) {
+		releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
+		left, err := p.exporters.change(releasing, old, cfg)
+		cancel()
 		// The set left still sends what it holds, also when the old
 		// config's exporters had to start again.
 		p.drain(func(ctx context.Context) { _ = left.Shutdown(ctx) })
-	}
-	if err != nil {
-		for address, s := range sockets {
-			if p.sockets[address] != s {
-				_ = s.Close()
+		if err != nil {
+			for address, s := range sockets {
+				if p.sockets[address] != s {
+					_ = s.Close()
+				}
 			}
+			r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
+			r.own.Reloaded(false, false)
+			return err
 		}
-		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
-		r.own.Reloaded(false, false)
-		return err
 	}
 	p.handler.Config.Store(cfg)
 	p.relisten(cfg, sockets)

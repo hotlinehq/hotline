@@ -386,7 +386,7 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 	if cfg.Admin == nil {
 		return
 	}
-	var l net.Listener = p.sockets[adminListener(cfg.Admin).URL()].Take()
+	l := p.sockets[adminListener(cfg.Admin).URL()].Take()
 	if cfg.Admin.TLS != nil {
 		p.adminTLS = ingress.NewTLSHolder(cfg.Admin.TLS, p.handler.HostCertificates, p.handler.Clock, p.logger)
 		l = tls.NewListener(l, p.adminTLS.Config())

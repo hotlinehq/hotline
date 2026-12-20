@@ -133,15 +133,13 @@ func Connect(s Settings) (*Agent, error) {
 	a.overHTTP = address.Scheme == "http" || address.Scheme == "https"
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if err := a.start(); err != nil {
-		return nil, err
-	}
+	a.start()
 	return a, nil
 }
 
 // start starts a client for the current transport, telling the server
 // everything told so far. mu is held.
-func (a *Agent) start() error {
+func (a *Agent) start() {
 	address := *a.address
 	var c client.OpAMPClient
 	settings := types.StartSettings{
@@ -174,19 +172,14 @@ func (a *Agent) start() error {
 		protobufs.AgentCapabilities_AgentCapabilities_ReportsRemoteConfig |
 		protobufs.AgentCapabilities_AgentCapabilities_ReportsHealth |
 		protobufs.AgentCapabilities_AgentCapabilities_ReportsHeartbeat
-	err := errors.Join(
-		c.SetCapabilities(&capabilities),
-		c.SetAgentDescription(a.description),
-		c.SetHealth(a.health),
-	)
-	if err == nil {
-		err = c.Start(context.Background(), settings)
-	}
-	if err != nil {
-		return fmt.Errorf("the OpAMP client did not start: %w", err)
-	}
+	// These refuse only what is never given: no capabilities, no
+	// description, no health, a client started twice, or settings this
+	// agent never sets, such as a proxy with its own dialer.
+	_ = c.SetCapabilities(&capabilities)
+	_ = c.SetAgentDescription(a.description)
+	_ = c.SetHealth(a.health)
+	_ = c.Start(context.Background(), settings)
 	a.client = c
-	return nil
 }
 
 // withToken adds the bearer token to a request's headers, read now.
@@ -227,27 +220,26 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 // WebSocket handshake without taking it: it speaks HTTP, or something in
 // between does not pass WebSocket on. A server that cannot be reached
 // is tried again over WebSocket.
-func (a *Agent) onConnectFailed(_ context.Context, err error) {
+func (a *Agent) onConnectFailed(ctx context.Context, err error) {
 	if !errors.Is(err, websocket.ErrBadHandshake) {
 		return
 	}
-	// uncaught: it only swaps the client, outside the client's callback.
-	go a.fallBack()
+	// uncaught: it only swaps the client, outside the client's callback,
+	// which may end before the swap.
+	go a.fallBack(context.WithoutCancel(ctx))
 }
 
 // fallBack stops the WebSocket client and starts the plain HTTP one.
-func (a *Agent) fallBack() {
+func (a *Agent) fallBack(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.overHTTP || a.stopped {
 		return
 	}
 	a.settings.Logger.Info("the OpAMP server does not take WebSocket; asking it over plain HTTP", "every", pollEvery.String())
-	_ = a.client.Stop(context.Background())
+	_ = a.client.Stop(ctx)
 	a.overHTTP = true
-	if err := a.start(); err != nil {
-		a.settings.Logger.Error("the OpAMP client cannot ask over plain HTTP", "error", err.Error())
-	}
+	a.start()
 }
 
 // Next waits for the next config the server sends, until ctx ends. A
@@ -285,7 +277,7 @@ func read(sent *protobufs.AgentRemoteConfig) (Config, error) {
 	case 0:
 		problems = append(problems, "no file has the role config")
 	default:
-		problems = append(problems, fmt.Sprintf("only one file may have the role config, not %s", strings.Join(configs, ", ")))
+		problems = append(problems, "only one file may have the role config, not "+strings.Join(configs, ", "))
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
@@ -302,7 +294,10 @@ func (a *Agent) Applied(hash []byte, version string) {
 	defer a.mu.Unlock()
 	a.description = a.describe(version)
 	a.status = &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
-	a.tell(a.client.SetAgentDescription(a.description), a.client.SetRemoteConfigStatus(a.status))
+	// Each refuses only nil; the client tells the server what it holds
+	// again on its next connection.
+	_ = a.client.SetAgentDescription(a.description)
+	_ = a.client.SetRemoteConfigStatus(a.status)
 }
 
 // Failed tells the server the config with hash was refused, with each
@@ -311,7 +306,7 @@ func (a *Agent) Failed(hash []byte, problems error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.status = &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, ErrorMessage: problems.Error()}
-	a.tell(a.client.SetRemoteConfigStatus(a.status))
+	_ = a.client.SetRemoteConfigStatus(a.status)
 }
 
 // Health tells the server whether the last reload of the proxy's own
@@ -328,21 +323,16 @@ func (a *Agent) Health(problems error) {
 	if !healthy {
 		a.health.Status, a.health.LastError = "local files refused", problems.Error()
 	}
-	a.tell(a.client.SetHealth(a.health))
+	_ = a.client.SetHealth(a.health)
 }
 
-// tell logs what could not be told to the server; the client tells it
-// again on its next connection.
-func (a *Agent) tell(errs ...error) {
-	if err := errors.Join(errs...); err != nil {
-		a.settings.Logger.Warn("the OpAMP server cannot be told the proxy's state", "error", err.Error())
-	}
-}
-
-// Stop says goodbye to the server.
+// Stop says goodbye to the server; once is enough.
 func (a *Agent) Stop(ctx context.Context) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.stopped {
+		return nil
+	}
 	a.stopped = true
 	return a.client.Stop(ctx)
 }

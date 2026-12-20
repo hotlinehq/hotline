@@ -154,8 +154,10 @@ type Setup struct {
 // variables.
 //
 // Each file exporter takes its folder's lock, so New fails with
-// ErrFolderTaken when another proxy writes to the same folder.
+// ErrFolderTaken when another proxy writes to the same folder. A failed
+// New still gives a set, one that sends nowhere.
 func New(setup Setup) (*Exporters, error) {
+	asked := setup
 	exporters, files, console, out, clockOf := setup.OTLP, setup.Files, setup.Console, setup.Out, setup.Clock
 	roots, service, timing, logger, meter := setup.Roots, setup.Service, setup.Timing, setup.Logger, setup.Meter
 	s := &Exporters{logger: logger}
@@ -171,7 +173,7 @@ func New(setup Setup) (*Exporters, error) {
 		writer, err := openFileWriter(e)
 		if err != nil {
 			s.closeFiles()
-			return nil, err
+			return sendingNowhere(asked), err
 		}
 		up := &atomic.Int64{}
 		up.Store(1)
@@ -216,7 +218,7 @@ func New(setup Setup) (*Exporters, error) {
 		if err != nil {
 			s.exporters = append(s.exporters, d)
 			s.closeAll()
-			return nil, fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
+			return sendingNowhere(asked), fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
 		}
 		if m := e.CallMetrics; m != nil {
 			d.calls = &callMetrics{
@@ -260,6 +262,14 @@ func New(setup Setup) (*Exporters, error) {
 	}
 	s.observing = observeExporters(meter, s.exporters, s.local())
 	return s, nil
+}
+
+// sendingNowhere is a set with no exporters, which a failed New gives so
+// its caller always has a set to hand calls to.
+func sendingNowhere(setup Setup) *Exporters {
+	// With no exporter, New has nothing that can fail.
+	s, _ := New(Setup{Service: setup.Service, Labels: setup.Labels, Logger: setup.Logger, Meter: setup.Meter, Clock: setup.Clock})
+	return s
 }
 
 // local are the exporters on this machine: the files and the console.
@@ -525,10 +535,9 @@ func (s *Exporters) Release(ctx context.Context) error {
 
 // Shutdown sends what is still queued, within the time ctx allows.
 func (s *Exporters) Shutdown(ctx context.Context) error {
+	// The queues stay observed, so the proxy's own numbers sent last
+	// still show them; a set a reload left was unobserved by Release.
 	var errs []error
-	if !s.released {
-		errs = append(errs, s.observing.Unregister())
-	}
 	for _, d := range s.exporters {
 		for _, q := range []*Queue{d.queue, d.spans} {
 			if q != nil && !d.onDisk {

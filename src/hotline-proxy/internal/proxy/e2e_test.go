@@ -970,6 +970,11 @@ func (p *program) close() {
 		undo()
 	}
 	p.releaseVendor()
+	if p.fromServer != nil && p.process != nil {
+		// A program that got its config from the control plane stops as
+		// it would in a cluster, so its way of stopping is measured too.
+		_ = p.stop()
+	}
 	if p.process != nil && p.process.ProcessState == nil {
 		_ = p.process.Process.Kill()
 		<-p.exited

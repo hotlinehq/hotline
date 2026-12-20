@@ -48,7 +48,7 @@ This feature encrypts the first connection. The app opens a TLS connection (an e
 
 ## How it is built
 
-- The `tls` part is read in `internal/config`, which also checks the pair and its expiry. The same check runs at every renewal.
+- The `tls` part is read in `src/hotline-proxy-config`, which also checks the pair and its expiry. The same check runs at every renewal.
 - The proxy shows its certificate through `GetCertificate`. On each new app connection it looks at the two files (two quick file lookups) and loads them again only when either is a new file or was written since. A Kubernetes Secret update swaps both files at once, which this sees.
 - A small wrapper on each new connection reads the first byte: TLS always starts with `0x16`. Anything else is answered `400` with `Proxy-Status: hotline; error=http_request_error` and closed. Go's own check only catches requests whose line starts with `GET /` and the like, not the full addresses of the forward proxy ingress.
 - An app gets 30 seconds to set up TLS, so a connection that never finishes the setup cannot stay open forever. Not asked for in the requirements; added because Go's server has no such limit on its own.

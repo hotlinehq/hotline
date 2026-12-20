@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"hotline-proxy/internal/proxy"
 	"io"
 	"net/http"
 	"time"
@@ -34,6 +35,9 @@ func (sut *midCallSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the app's WebSocket session to the shop reaches the held step$`, func() error { return sut.reachHold(sut.webSocketSession) })
 	sc.Step(`^the held step goes on$`, sut.goOn)
 	sc.Step(`^the config changes and the proxy reloads it$`, sut.reload)
+	sc.Step(`^a replaced listener has (\d+)ms to finish its calls$`, sut.drainWithin)
+	sc.Step(`^the proxy listener moves to another port and the proxy reloads it$`, sut.moveListener)
+	sc.Step(`^the proxy logs a warning that listener proxy did not finish its calls in time$`, sut.listenerOutlasted)
 	sc.Step(`^the app gets the vendor's answer$`, sut.appGotAnswer)
 	sc.Step(`^the app's next call gets the vendor's answer too$`, sut.nextCall)
 	sc.Step(`^the receiver got (\d+) call records?$`, sut.callRecords)
@@ -99,6 +103,29 @@ func (sut *midCallSUT) goOn() error {
 func (sut *midCallSUT) reload() error {
 	sut.proxy.markChanged()
 	return sut.proxy.reloadConfig()
+}
+
+func (sut *midCallSUT) drainWithin(ms int) error {
+	sut.proxy.options = append(sut.proxy.options, func(o *proxy.Options) { o.DrainTimeout = time.Duration(ms) * time.Millisecond })
+	return nil
+}
+
+func (sut *midCallSUT) moveListener() error {
+	sut.proxy.addr = sut.proxy.ports.take()
+	return sut.proxy.reloadConfig()
+}
+
+// listenerOutlasted waits for the warning, which comes once the wait for
+// the old listener's calls is over.
+func (sut *midCallSUT) listenerOutlasted() error {
+	var err error
+	if !eventually(waitLimit, func() bool {
+		err = sut.proxy.warned("a replaced listener did not finish its calls in time", "listener=proxy")
+		return err == nil
+	}) {
+		return err
+	}
+	return nil
 }
 
 func (sut *midCallSUT) appGotAnswer() error {

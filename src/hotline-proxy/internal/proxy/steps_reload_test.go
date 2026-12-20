@@ -1,7 +1,9 @@
 package proxy_test
 
 import (
+	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -69,6 +71,18 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		return nil
 	})
 	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
+	sc.Step(`^the exporter sends call metrics only$`, func() error {
+		sut.otlp.setFirstExporterLines("      signals: [metrics]\n")
+		return nil
+	})
+	sc.Step(`^nothing listens at the new admin port$`, func() error {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.newAdmin)
+		if err == nil {
+			_ = conn.Close()
+			return failf("the new admin port %s takes connections", sut.newAdmin)
+		}
+		return nil
+	})
 	sc.Step(`^the proxy is told to reload$`, func() error {
 		_ = sut.proxy.running.Reload()
 		return nil
@@ -144,7 +158,7 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	})
 	sc.Step(`^the old port of listener proxy takes no more connections$`, func() error {
 		closed := eventually(5*time.Second, func() bool {
-			conn, err := net.DialTimeout("tcp", sut.oldAddr, time.Second)
+			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.oldAddr)
 			if err != nil {
 				return true
 			}
@@ -191,6 +205,15 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.otlp.addExporterThatIsDown()
 	case "a file exporter is added":
 		sut.fileExport.add("calls", "")
+	case "a file exporter whose folder lock cannot be opened is added and the admin port moves":
+		// The folder takes files, so the config is valid; its lock file
+		// is a folder, so the exporter cannot start.
+		sut.fileExport.add("calls", "")
+		if err := os.MkdirAll(filepath.Join(sut.fileExport.folder(0), ".lock"), 0o750); err != nil {
+			return err
+		}
+		sut.newAdmin = sut.proxy.ports.take()
+		sut.listeners.useAdminAddress(sut.newAdmin)
 	case "the file exporter is removed":
 		sut.fileExport.leaveOutAll()
 	case "the exporter sends records every 20ms":
@@ -211,6 +234,14 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.transparent.listenOn(sut.proxy.ports.take(), "customer")
 	case "the connect part is added":
 		sut.connect.useInterceptionAuthority(newAuthority())
+	case "a capture listener whose folder is a file is added":
+		// The proxy makes a missing folder, but cannot make one where a
+		// file is.
+		sut.connect.useInterceptionAuthority(newAuthority())
+		sut.proxy.writeFile("taken", "")
+		sut.capture.useSocketFile(filepath.Join(sut.proxy.dir, "taken", "capture.sock"))
+	case "the admin section comes back on another port":
+		sut.listeners.useAdmin(sut.proxy.ports.take())
 	case "the capture listener is added":
 		sut.connect.useInterceptionAuthority(newAuthority())
 		sut.capture.useSocketFile(filepath.Join(sut.proxy.dir, "capture.sock"))
@@ -296,6 +327,8 @@ func (sut *proxySUT) warned(parts ...string) error {
 type reloadSUT struct {
 	// oldAddr is where the proxy listener was before it moved.
 	oldAddr string
+	// newAdmin is where a reload moved the admin port.
+	newAdmin string
 	// holding is set while the exporter holds records for a minute, so a
 	// call does not wait for its record.
 	holding     bool

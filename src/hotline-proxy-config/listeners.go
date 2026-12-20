@@ -49,8 +49,9 @@ type Listener struct {
 // URL is the listener's address as the config writes it.
 func (l *Listener) URL() string { return l.Network + "://" + l.Address }
 
-// Shape is what a reload cannot change without a restart: the address,
-// the protocol and which parts the listener has.
+// Shape is what a reload cannot change in a running listener, so a new
+// listener takes over: the address, the protocol and which parts the
+// listener has.
 func (l *Listener) Shape() string {
 	return fmt.Sprintf("%s tcp=%t tls=%t sign=%t connect=%t transparent=%t capture=%t socks5=%t",
 		l.URL(), l.TCP, l.TLS != nil, l.TLS != nil && l.TLS.Sign, l.Connect != nil, l.Transparent != nil, l.Capture != nil, l.Socks5 != nil)

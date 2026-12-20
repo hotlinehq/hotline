@@ -145,12 +145,8 @@ func (li *Listening) settings(cfg *config.Config) *proxyconfig.Listener {
 // its address, protocol and parts. Otherwise a new listener replaces it.
 func (li *Listening) Keeps(c *proxyconfig.Listener) bool { return c.Shape() == li.shape }
 
-// Reload takes the settings of a new config, when the listener keeps its
-// shape there.
+// Reload takes the settings of a new config, which the listener Keeps.
 func (li *Listening) Reload(c *proxyconfig.Listener) {
-	if c == nil || c.Shape() != li.shape {
-		return
-	}
 	li.cfg.Store(c)
 	if li.tls != nil {
 		li.tls.Set(c.TLS)

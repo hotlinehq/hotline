@@ -24,13 +24,9 @@ var (
 // tags are the --opamp-tag flags, each name=value.
 type tags map[string]string
 
-func (t tags) String() string {
-	parts := make([]string, 0, len(t))
-	for name, value := range t {
-		parts = append(parts, name+"="+value)
-	}
-	return strings.Join(parts, ",")
-}
+// String is for the flag package, which shows no default for tags. Maps
+// print in name order.
+func (t tags) String() string { return fmt.Sprint(map[string]string(t)) }
 
 func (t tags) Set(s string) error {
 	name, value, ok := strings.Cut(s, "=")
@@ -87,7 +83,7 @@ func (c *controlPlane) token() func() (string, error) {
 		}
 	case c.tokenFile != "":
 		return func() (string, error) {
-			data, err := os.ReadFile(c.tokenFile) //nolint:gosec // the operator chooses the token file
+			data, err := os.ReadFile(c.tokenFile)
 			return strings.TrimSpace(string(data)), err
 		}
 	}
@@ -159,19 +155,21 @@ func watchServer(p *proxy.Proxy, agent *opamp.Agent, signals, reloads <-chan os.
 	}
 	configs := make(chan sent)
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	// uncaught: it only hands over what the server sends.
+	// uncaught: it only hands over what the server sends, until cancelled.
 	go func() {
+		defer close(configs)
 		for {
 			cfg, err := agent.Next(ctx)
 			if ctx.Err() != nil {
 				return
 			}
-			select {
-			case configs <- sent{cfg, err}:
-			case <-ctx.Done():
-				return
-			}
+			configs <- sent{cfg, err}
+		}
+	}()
+	defer func() {
+		// A config sent while stopping is let go, so the goroutine ends.
+		cancel()
+		for range configs {
 		}
 	}()
 	check := time.NewTicker(checkEvery)
