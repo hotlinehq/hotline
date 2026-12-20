@@ -53,6 +53,11 @@ func FuzzSimulation(f *testing.F) {
 	for seed := range uint64(8) {
 		f.Add(seed)
 	}
+	// The vendor stalled a stream past vendorTimeout, and ended its answer
+	// cleanly as the proxy cut it; when that end came in before the cut,
+	// the stream was recorded whole (found 2026-12-19; it fails about 1 run
+	// in 600, only when goroutines race).
+	f.Add(uint64(318))
 	f.Fuzz(func(t *testing.T, seed uint64) {
 		synctest.Test(t, func(t *testing.T) { run(t, fixed, seed) })
 	})

@@ -70,7 +70,7 @@ func (c *call) Switched() {
 		c.checkRequest(at)
 	}
 	c.mark(func() { c.session.opened = at })
-	c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) })
+	c.recordLater(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) })
 }
 
 // sessionRecord builds the session's record and span, once it has ended.

@@ -31,6 +31,7 @@ Decisions already made, so a new session does not have to dig through old thread
 - The proxy is its own Go module, `hotline-proxy`, in `src/hotline-proxy/`: the `proxy` package at the top, then `cmd/` (the program), `features/`, `internal/` and `testdata/`. The metrics code stays in module `hotline`, in `src/hotline/metrics/`. Both are listed in `go.work` (Peter, 2026-10-30). The old OpenTelemetry Collector add-on (`src/otel-hotline`) and its collector build (`src/otelcol-dev`) were removed as not needed yet; `src/hotline` stays for the coming new metrics (Peter, 2026-12-06).
 
 - The proxy's packages know each other only through what they need: the user defines the interface (Peter, 2026-12-07). The wiring is `internal/proxy` (the root package until Q22); the rest lives in `internal/` packages, and a finished call is handed to `internal/record` as plain facts: [docs/decisions/packages.md](docs/decisions/packages.md). Earlier steps: `internal/verify`, `notary`, `evidence`, `signature`, `clock` (ledger decisions 68 to 71), `probe` (probe decision 26), `checks` and `tap`, first named `traffic` (spec-checks decision 71). Picture: `/mnt/project-files/package-map/`.
+- Read the clock once per event, where it happens, and pass the time on; don't read it again further down (packages decision 8, Peter, 2026-12-20).
 
 ## Testing, in one line each
 
@@ -96,7 +97,7 @@ Open only the file for the topic at hand.
 - Own OTLP encoder for records and spans, `h2c`, and no more gRPC: [docs/decisions/otlp-encoder.md](docs/decisions/otlp-encoder.md)
 - Own forwarder, `Forwarder` in `internal/ingress` (was `internal/forward`), instead of Go's reverse proxy; one request copy: [docs/decisions/forwarder.md](docs/decisions/forwarder.md)
 - Tests in CI (no race detector; ports picked again when taken): [docs/decisions/tests-in-ci.md](docs/decisions/tests-in-ci.md)
-- Fuzzing (nightly `fuzz.yml`; rules about the answer, mostly at the unit level, a little through the ingresses; shared unusual inputs in `internal/tricky`; `FuzzSimulation` runs the whole proxy on a fake clock and network): [docs/decisions/fuzzing.md](docs/decisions/fuzzing.md)
+- Fuzzing (nightly `fuzz.yml`, and `fuzz-pr.yml` on pull requests; rules about the answer, mostly at the unit level, a little through the ingresses; shared unusual inputs in `internal/tricky`; `FuzzSimulation` runs the whole proxy on a fake clock and network): [docs/decisions/fuzzing.md](docs/decisions/fuzzing.md)
 - Mutation testing (nightly Gremlins on the core files; a planted bug no test catches fails the job): [docs/decisions/mutation.md](docs/decisions/mutation.md)
 - Security (a panic fails only its call, through the panic catcher `internal/panics`; CI refuses a goroutine with no catcher; every growing thing has a named limit, so the spec check stops near 1,000 mistakes and the JSON Schema library reads no number over 4,096 characters; full reports stay in the private `hotline-strategic`): [docs/decisions/security.md](docs/decisions/security.md)
 - Code review (an independent `proxy-reviewer` agent on every pull request that changes proxy code outside tests): [docs/decisions/code-review.md](docs/decisions/code-review.md)

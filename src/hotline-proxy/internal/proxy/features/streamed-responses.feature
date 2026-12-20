@@ -270,6 +270,20 @@ Feature: Streamed responses checked item by item
     Then there are 1 stream item records
     And the stream record says hotline.stream.items 1, hotline.stream.end cut
 
+  Scenario: A JSON Lines response the proxy cuts as the vendor ends it is cut, without its last line
+    The vendor's end of the stream and the proxy's cut of a vendor silent
+    for vendorTimeout can come at the same moment. Whichever comes first
+    wins: once the proxy has cut the vendor off, the stream is cut, and a
+    last line without a line end is no stream item, though the vendor
+    ended the stream after it (streamed-responses decision 18). Here the
+    cut comes inside the moment the proxy reads the vendor's end.
+    Given the order feed spec
+    And the feed vendor, with a vendorTimeout of 7 seconds and no checks, streams one order, then holds a second without a line end
+    When the app reads the first order, and the vendor ends its stream with the second just as the proxy's wait for it runs out
+    Then the app got the second order whole
+    And there are 1 stream item records
+    And the stream record says hotline.stream.items 1, hotline.stream.end cut
+
   Scenario: A line over 2 MiB is not checked, and the next one still is
     Given the order feed spec
     And the feed vendor streams a JSON Lines order of 3 MiB, then one small order

@@ -42,14 +42,14 @@ func (c *call) finish() {
 		// The call was recorded when its headers reached the app; what
 		// ended now is the stream.
 		unwatch()
-		c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.streamRecord(end), nil })
+		c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.streamRecord(end), nil })
 		return
 	}
 	if switched {
 		// The call was recorded at its 101; what ended now is the session.
 		// Its wires read what is left of its messages.
 		c.session.endReading()
-		c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.sessionRecord(end), nil })
+		c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.sessionRecord(end), nil })
 		return
 	}
 	if c.api != nil {
@@ -59,7 +59,7 @@ func (c *call) finish() {
 		c.mu.Unlock()
 		c.checkResponse(end, resp)
 	}
-	c.recordLater(func() (evidence.Call, *evidence.CertificateChain) { return c.record(end) })
+	c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.record(end) })
 }
 
 // record gathers the call's facts once its checks have ended, tells the
@@ -157,23 +157,26 @@ func (h *Services) recordShort(ctx context.Context, s record.Short, header http.
 	end := h.Clock.Now()
 	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
-	h.recordThen(ctx, s.Config, s.Config.Integration(s.ID).Name, recorded(record.Minimal(&s, traced, parent, end, h.Hashes)), nil)
+	h.recordThen(ctx, s.Config, s.Config.Integration(s.ID).Name, end, recorded(record.Minimal(&s, traced, parent, end, h.Hashes)), nil)
 }
 
-// recordLater records what build makes, in the call's chain of the config
-// it started with.
-func (c *call) recordLater(build func() (evidence.Call, *evidence.CertificateChain)) {
-	c.recordThen(build, nil)
+// recordLater records what build makes, observed at ended, in the call's
+// chain of the config it started with.
+func (c *call) recordLater(ended time.Time, build func() (evidence.Call, *evidence.CertificateChain)) {
+	c.recordThen(ended, build, nil)
 }
 
 // recordThen is recordLater, and then runs then, as Services.recordThen.
-func (c *call) recordThen(build func() (evidence.Call, *evidence.CertificateChain), then func()) {
-	c.h.recordThen(c.logContext(), c.cfg, c.integration.Name, build, then)
+func (c *call) recordThen(ended time.Time, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
+	c.h.recordThen(c.logContext(), c.cfg, c.integration.Name, ended, build, then)
 }
 
 // recordThen is the one way every call is recorded: in the background,
 // apart from the call, so the app's connection is free as soon as its response
-// is sent (Peter, 2026-11-12). build makes the record and trace, and gives
+// is sent (Peter, 2026-11-12). ended is when what the record is about
+// ended, which the caller read from the clock as
+// it happened: the record's observed time (packages decision 8). build
+// makes the record and trace, and gives
 // the vendor's certificate when there is one; they are then handed to the
 // notary, in chain of cfg, and measured for the proxy's own numbers.
 // Shutdown waits for it, as for a call in flight. It is only called while
@@ -183,7 +186,7 @@ func (c *call) recordThen(build func() (evidence.Call, *evidence.CertificateChai
 // and the record starts from it, without its cancel, with the record's
 // trace on it, so the call's duration measure keeps that trace as the
 // exemplar of its bucket.
-func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain string, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
+func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain string, ended time.Time, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
 	h.Calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
 	// then runs even when that panics, so the records that wait for this
@@ -192,6 +195,7 @@ func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain str
 		defer h.Calls.Done()
 		h.Catcher.Run(ctx, "record", func() {
 			call, vendor := build()
+			call.Observed = ended
 			recordCtx := trace.ContextWithSpanContext(context.WithoutCancel(ctx), call.Trace)
 			h.Notary.Record(recordCtx, cfg, chain, call, vendor)
 			if call.Event == "" {

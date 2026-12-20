@@ -336,7 +336,9 @@ func (p *Probes) runProbe(ctx context.Context, job probeJob) probeEnd {
 		// says nothing about the vendor.
 		return probeEnd{}
 	}
-	f := found.recordAndTrace(t, start, p.clock.Now(), job.causeSpan)
+	end := p.clock.Now()
+	f := found.recordAndTrace(t, start, end, job.causeSpan)
+	f.Observed = end
 	hash := p.recorder.Record(trace.ContextWithSpanContext(context.WithoutCancel(ctx), f.Trace), cfg, evidence.ProbeChain, f, nil)
 	return probeEnd{start: start, link: &Link{recordHash: hash, traceID: f.Trace.TraceID(), side: found.side, verdict: found.verdict, ended: f.Spans[0].End}}
 }

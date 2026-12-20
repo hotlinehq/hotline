@@ -469,7 +469,7 @@ func (s *Exporters) gets(signal func(exporter) bool) bool {
 }
 
 // countCall counts a call in the call metrics of every exporter that gets
-// them, at the time its record was written. Only calls are counted: a
+// them, at its record's observed time, when the call ended. Only calls are counted: a
 // vendor's certificate, a session or a probe is not one.
 func (s *Exporters) countCall(c evidence.Call) {
 	if callEvent(c) != evidence.CallEvent {

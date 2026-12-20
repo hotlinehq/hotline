@@ -270,7 +270,7 @@ A streamed response whose media type has an `itemSchema` in the spec gets one mo
 | `hotline.stream.size` | number | Bytes the vendor sent after the headers, as they passed, without TLS. |
 | `hotline.stream.hash` | text | The hash of those bytes, made as a body's hash is, with the side `stream` and the stream's trace and span ids ([proxy-ledger.md](proxy-ledger.md)). |
 | `hotline.stream.duration_us` | number | How long the stream was open, from its headers reaching the app to its end, in whole microseconds. |
-| `hotline.stream.end` | text | `complete` when the vendor ended the stream and the app got all of it; `cut` when the vendor broke off, the app left or the proxy stopped. |
+| `hotline.stream.end` | text | `complete` when the vendor ended the stream and the app got all of it; `cut` when the vendor broke off, the app left, the proxy stopped, or the proxy cut the vendor off itself, as after `vendorTimeout` of silence, even when the vendor then ended its answer. |
 
 Under `content: full`, the file exporters also get `hotline.content.stream.body`, the stream's first `maxBodySize` bytes as base64, with `hotline.content.stream.body.truncated` true when it was longer, and `hotline.content.hash` over that flag. `hotline-proxy verify` checks the kept stream against `hotline.stream.hash` ([proxy-file-export.md](proxy-file-export.md)).
 
