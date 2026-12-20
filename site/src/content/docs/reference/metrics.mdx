@@ -40,11 +40,11 @@ The histogram has no status and no error, so it holds fewer series than the coun
 - `url.template`: the route in the vendor's spec that the call matched, such as `/v1/customers/{id}`. A call that matched no route has none, so ids in paths never turn into new series.
 - `http.request.method`: `GET`, `POST` and so on.
 - `http.response.status_code`: the status the app got back.
-- `error.type`: why a call failed, such as `dns_error` or `timeout`. Only on a call that failed.
+- `error.type`: why a call failed, such as `dns_error`, `connection_timeout` or `http_response_timeout`. Only on a call that failed.
 
 **Exemplars.** Each duration series keeps, for every send, the slowest call whose trace was sampled, with its trace id and span id. In Grafana this shows as a dot on the chart that opens that call's trace.
 
-**Overflow.** When a metric already holds as many series as `maxSeriesPerMetric` allows, new series are counted together in one series marked `otel.metric.overflow=true`. Every call is still counted. A series that gets no call for `dropIdleSeriesAfter` is forgotten and starts again from 0.
+**Overflow.** `maxSeriesPerMetric` counts the overflow series too, and keeps one place for it. So with the default of 2,000, a metric holds up to 1,999 series of its own, and after that new series are counted together in one series marked `otel.metric.overflow=true`. With `maxSeriesPerMetric: 1`, every call goes to the overflow series. Every call is still counted. A series that gets no call for `dropIdleSeriesAfter` is forgotten and starts again from 0.
 
 ## Hotline's own health numbers
 
@@ -54,7 +54,7 @@ None of these is split by app, vendor, host or route, so there are as few of the
 |---|---|---|---|---|
 | `http.server.active_requests` | up and down count | `{request}` | `hotline.ingress` | calls from apps that have started and not yet ended. One that keeps growing means calls are stuck, often on a vendor that does not answer |
 | `http.server.request.duration` | histogram | `s` | `hotline.ingress`, `http.response.status_code`, `error.type` | how long each call took as the app saw it, by ingress. It has exemplars too |
-| `hotline.app_tls.failures` | counter | `{connection}` | `error.type` | app connections that failed to set up TLS with Hotline, before any call, so no record exists for them |
+| `hotline.app_tls.failures` | counter | `{connection}` | `error.type`, and `hotline.ingress` inside a CONNECT tunnel or on the transparent or capture ingress | app connections that failed to set up TLS with Hotline, before any call. On a TLS listener port no record exists for them; a failed tunnel or intercepted connection also gets a record |
 | `hotline.exporter.up` | gauge, 1 or 0 | none | `hotline.exporter` | 1 while sends to the exporter work, 0 from the first failed send until one works again |
 | `hotline.exporter.queue.size` | up and down count | `{item}` | `hotline.exporter`, `hotline.signal` | records or spans waiting to be sent |
 | `hotline.exporter.queue.oldest.age` | gauge | `s` | `hotline.exporter`, `hotline.signal` | how long the oldest record or span waiting for the exporter, in memory or on disk, has waited; 0 when none waits |
@@ -138,11 +138,11 @@ exporters:
       metricInterval: 60s                # how often they go out
       temporality: cumulative            # running totals; delta sends only what changed since the last send
       dropIdleSeriesAfter: 10m           # forget a series with no call for this long; longer than metricInterval
-      maxSeriesPerMetric: 2000           # past this, new series share one overflow series
+      maxSeriesPerMetric: 2000           # series a metric holds, one of them the overflow series new ones share
 ```
 
 - Use `temporality: delta` for a backend that wants changes, such as Datadog or Dynatrace. Prometheus and Grafana Cloud want `cumulative`.
-- An exporter with `signals: [metrics]` gets only the call metrics, and needs no disk queue, as metrics are not queued: a send that fails is let go, and the next running total makes up for it.
+- An exporter with `signals: [metrics]` gets only the call metrics, and needs no disk queue, as metrics are not queued: a send that fails is let go. With `cumulative`, the next running total makes up for it. With `delta`, the calls of that interval are lost, as each send holds only its own interval.
 - `file` and `console` exporters get no metrics.
 
 ### Choose which health numbers are sent
