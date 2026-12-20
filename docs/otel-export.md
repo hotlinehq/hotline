@@ -335,7 +335,7 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 
 ## Signal 4: the proxy's own numbers
 
-Metrics about the proxy itself, sent only to the `telemetry` section and never mixed with the records and traces above. Without a `telemetry` section, nothing of this is measured or sent. No number is split by integration, vendor, host or route, so their count stays small however many integrations there are.
+Metrics about the proxy itself, sent only to the `telemetry` section and never mixed with the records and traces above. Without a `telemetry` section, it is measured but not sent, and a section added on a reload gets the totals since the start. No number is split by integration, vendor, host or route, so their count stays small however many integrations there are.
 
 - Calls: `http.server.active_requests`, `http.server.request.duration` and `hotline.app_tls.failures`.
 - Each exporter: `hotline.exporter.up`, `hotline.exporter.queue.size`, `hotline.exporter.sent` and `hotline.exporter.dropped`.

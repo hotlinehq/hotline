@@ -6,7 +6,7 @@ Feature: Reloading the config without a restart
   read in full only then. The new config is checked like at start and used
   only if all of it is valid; new calls use it, calls in progress finish on
   the old one. A broken config is not used and is logged as a warning.
-  The records labels and the telemetry section need a restart. Every
+  The records labels need a restart. Every
   record carries a fingerprint of the config, specs and overlays (Peter,
   2026-10-31).
 
@@ -221,8 +221,11 @@ Feature: Reloading the config without a restart
       Then the exporter gets 1 records while the proxy runs
 
     Scenario: Records that cannot go to the queue folder are named in a warning
+      The proxy's own numbers show when the record waits in memory.
       Given the exporter sends records every minute
+      And a fake OTLP receiver for the proxy's own telemetry
       When an app calls Talon.One as talon-shop-a
+      And hotline.exporter.queue.size counts some for that exporter and hotline.signal record
       And the config file changes so that the exporter's queue folder cannot take files and the exporter sends records every 20ms
       And the proxy checks its files
       Then the proxy logs a warning that the replaced exporters lost what they held

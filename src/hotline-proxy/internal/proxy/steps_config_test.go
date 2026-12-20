@@ -375,9 +375,6 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.problem = "an integration has no id"
 	case "there are no exporters":
 		sut.proxy.rawConfig, sut.proxy.problem = start, "there are no exporters"
-	case "the telemetry section's temporality is neither cumulative nor delta":
-		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    temporality: weekly\n"
-		sut.proxy.problem = "temporality weekly must be cumulative or delta"
 	case "an exporter's endpoint is not a valid address":
 		sut.proxy.rawConfig = start + exporters + "  - otlp:\n      endpoint: \"http://col%zz:4318\"\n"
 		sut.proxy.problem = "endpoint http://col%zz:4318"

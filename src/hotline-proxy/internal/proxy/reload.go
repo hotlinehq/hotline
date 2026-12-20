@@ -146,6 +146,9 @@ func (p *Proxy) load() error {
 	p.relisten(cfg, sockets)
 	p.notary.Reloaded(cfg)
 	p.checks.Resize(cfg.CheckQueueMemory)
+	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
+		p.telemetry.Change(cfg.Telemetry)
+	}
 	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 	return nil
@@ -257,9 +260,6 @@ func adminSetup(cfg *config.Config) string {
 	return fmt.Sprintf("%s pprof=%t", adminShape(cfg.Admin), cfg.Pprof)
 }
 
-// needRestart names the settings that changed but take effect only on a
-// restart: the labels every record is sent with, and the proxy's own
-// numbers.
 // ErrNeedsRestart is a setting of the config in use that takes effect
 // only on a restart.
 var ErrNeedsRestart = errors.New("changed and needs a restart")
@@ -274,13 +274,13 @@ func (p *Proxy) NeedsRestart() error {
 	return fmt.Errorf("%s %w", strings.Join(changed, " and "), ErrNeedsRestart)
 }
 
+// needRestart names the settings that changed but take effect only on a
+// restart: the labels every record is sent with, as every record's hash
+// covers the same resource.
 func needRestart(old, cfg *config.Config) []string {
 	var changed []string
 	if !reflect.DeepEqual(old.Records, cfg.Records) {
 		changed = append(changed, "records")
-	}
-	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
-		changed = append(changed, "telemetry")
 	}
 	return changed
 }

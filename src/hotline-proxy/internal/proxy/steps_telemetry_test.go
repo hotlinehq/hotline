@@ -119,7 +119,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the telemetry section (?:does not set (?:temporality|compression)|sets (temporality|compression|h2c) to (\S+))$`, func(name, value string) error {
+	sc.Step(`^the telemetry section (?:does not set compression|sets (compression|h2c|temporality) to (\S+))$`, func(name, value string) error {
 		if name != "" {
 			sut.telemetryExtra = "    " + name + ": " + value + "\n"
 		}
@@ -158,24 +158,75 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		return nil
 	})
 
-	sc.Step(`^the telemetry sums are (cumulative|delta)$`, func(kind string) error {
+	sc.Step(`^the telemetry sums are running totals$`, func() error {
 		sut.proxy.settle()
-		want := map[string]metrics.AggregationTemporality{
-			"cumulative": metrics.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
-			"delta":      metrics.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA,
-		}[kind]
 		sums := 0
 		for _, p := range sut.receiver.metricPoints() {
 			if p.kind != "sum" {
 				continue
 			}
 			sums++
-			if p.temporality != want {
-				return failf("%s has %v totals, want %s", p.name, p.temporality, kind)
+			if p.temporality != metrics.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
+				return failf("%s has %v totals, want running totals", p.name, p.temporality)
 			}
 		}
 		if sums == 0 {
 			return failf("the telemetry receiver got no sum")
+		}
+		return nil
+	})
+	sc.Step(`^the telemetry sends soon leave out every metric starting with (\S+)$`, func(prefix string) error {
+		return sut.soonEverySend(func(points []receivedPoint) error {
+			for _, p := range points {
+				if strings.HasPrefix(p.name, prefix) {
+					return failf("the latest send holds %s", p.name)
+				}
+			}
+			return nil
+		})
+	})
+	sc.Step(`^the telemetry sends soon carry (\S+) (\S+) in their resource$`, func(name, value string) error {
+		return sut.soonEverySend(func(points []receivedPoint) error { return has(points[0].resource, name, value) })
+	})
+	sc.Step(`^the telemetry receiver soon gets no more sends$`, func() error {
+		return sut.proxy.eventually(func() error {
+			_, before := sut.receiver.latestSend()
+			pause(200 * time.Millisecond)
+			if _, after := sut.receiver.latestSend(); after != before {
+				return failf("the telemetry receiver got %d more sends in 200ms", after-before)
+			}
+			return nil
+		})
+	})
+	sc.Step(`^the telemetry receiver soon gets several sends a second$`, func() error {
+		return sut.proxy.eventually(func() error {
+			_, before := sut.receiver.latestSend()
+			pause(200 * time.Millisecond)
+			if _, after := sut.receiver.latestSend(); after-before < 3 {
+				return failf("the telemetry receiver got %d sends in 200ms", after-before)
+			}
+			return nil
+		})
+	})
+	sc.Step(`^the (old )?telemetry receiver got (\S+) counting (\d+) calls?$`, func(old, name string, want uint64) error {
+		r := sut.receiver
+		if old != "" {
+			r = sut.retired[len(sut.retired)-1]
+		}
+		return sut.proxy.eventually(func() error {
+			for _, p := range r.metricPoints() {
+				if p.name == name && p.count == want {
+					return nil
+				}
+			}
+			return failf("the receiver got no %s counting %d", name, want)
+		})
+	})
+	sc.Step(`^the old telemetry receiver gets no more sends$`, func() error {
+		_, before := sut.retired[len(sut.retired)-1].latestSend()
+		pause(200 * time.Millisecond)
+		if _, after := sut.retired[len(sut.retired)-1].latestSend(); after != before {
+			return failf("the old telemetry receiver got %d more sends in 200ms", after-before)
 		}
 		return nil
 	})
@@ -444,6 +495,19 @@ func (sut *telemetrySUT) ownPoints(name string) ([]receivedPoint, error) {
 	return points, err
 }
 
+// soonEverySend waits until the latest send the telemetry receiver got
+// passes a check. A send made before a reload fails it, as every send
+// holds every metric.
+func (sut *telemetrySUT) soonEverySend(check func([]receivedPoint) error) error {
+	return sut.proxy.eventually(func() error {
+		points, _ := sut.receiver.latestSend()
+		if len(points) == 0 {
+			return failf("the telemetry receiver got no send")
+		}
+		return check(points)
+	})
+}
+
 // lastPoints are the latest data points of a metric, one for each set of
 // labels, as the telemetry receiver got them.
 func (sut *telemetrySUT) lastPoints(name string) []receivedPoint {
@@ -588,8 +652,13 @@ type telemetrySUT struct {
 	otlp       *otlpSUT
 	tlsIngress *tlsIngressSUT
 	connect    *connectSUT
-	// receiver, when set, is where the proxy's own health data goes.
+	// receiver, when set, is where the proxy's own health data goes, and
+	// retired are those it went to before a reload.
 	receiver *receiver
+	retired  []*receiver
+	// removed leaves the telemetry section out of the config, while the
+	// receiver still listens.
+	removed bool
 	// telemetryDisable are the metrics the telemetry section turns off.
 	telemetryDisable []string
 	// lastMetric is the proxy's own metric a scenario last looked at.
@@ -616,14 +685,16 @@ func (sut *telemetrySUT) AddSteps(sc *godog.ScenarioContext) {
 
 // Close stops what the proxy's own telemetry left running.
 func (sut *telemetrySUT) Close() {
-	if sut.receiver != nil {
-		sut.receiver.stop()
+	for _, r := range append(sut.retired, sut.receiver) {
+		if r != nil {
+			r.stop()
+		}
 	}
 }
 
 // section is the config's telemetry section.
 func (sut *telemetrySUT) section() string {
-	if sut.receiver == nil {
+	if sut.receiver == nil || sut.removed {
 		if sut.telemetryPprof {
 			return "telemetry:\n  pprof: true\n"
 		}
@@ -653,6 +724,22 @@ func (sut *telemetrySUT) turnOffMetrics(metric string) {
 	sut.telemetryDisable = append(sut.telemetryDisable, metric)
 }
 func (sut *telemetrySUT) turnOnProfilePages() { sut.telemetryPprof = true }
+
+// moveToAnotherReceiver sends the proxy's own numbers to a new receiver,
+// or adds the section when there was none; sendEvery20ms sets the
+// interval tests use; removeSection takes the section out; and
+// addResource gives the numbers one more resource label.
+func (sut *telemetrySUT) moveToAnotherReceiver() {
+	if sut.receiver != nil {
+		sut.retired = append(sut.retired, sut.receiver)
+	}
+	sut.receiver = newTelemetryReceiver()
+}
+func (sut *telemetrySUT) sendEvery20ms() { sut.unsetOwnInterval = false }
+func (sut *telemetrySUT) removeSection() { sut.removed = true }
+func (sut *telemetrySUT) addResource(name, value string) {
+	sut.telemetryExtra += "    resource:\n      " + name + ": " + value + "\n"
+}
 
 // metricPoints are the proxy's own metric points the receiver got.
 func (sut *telemetrySUT) metricPoints() []receivedPoint { return sut.receiver.metricPoints() }

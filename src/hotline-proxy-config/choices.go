@@ -45,7 +45,6 @@ func Choices() map[string][]string {
 		"exporters[].console.color":    colorChoice().values,
 		"telemetry.otlp.compression":   compressionChoice().values,
 		"telemetry.otlp.h2c":           h2cChoice().values,
-		"telemetry.otlp.temporality":   temporalityChoice().values,
 		"integrations[].content":       contentChoice().values,
 		"integrations[].traceFormat":   traceFormatChoice().values,
 		"ledger.signing.hourlyKeyType": HourlyKeyTypes(),

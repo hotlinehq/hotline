@@ -21,7 +21,7 @@ Replaced by "Call metrics to exporters" below (Peter, 2026-12-19): points 1, 3 a
 1. The `hotline.requests` counter is removed: exporters get records and spans only. There was no use case yet, and the control plane works out counts and latencies from the records. Revisit if: no metrics at all should leave the proxy.
 2. The proxy's own telemetry stays, and no number in it is ever split by integration.
 3. `metricInterval` and `temporality` under an exporter are ignored, with no error and no warning, since only edge versions exist so far. Revisit if: a stable release ships and old configs need a clear message.
-4. The two settings live on `config.Telemetry` (`MetricInterval`, `Delta`), not on `config.Exporter`, so an exporter cannot carry a setting it ignores.
+4. The setting lives on `config.Telemetry` (`MetricInterval`), not on `config.Exporter`, so an exporter cannot carry a setting it ignores. Its `Delta` is gone (Peter, 2026-12-20): the proxy's own sums are always running totals, and `telemetry.otlp.temporality` is ignored with a warning. See config-reload.md, decision 13.
 
 ## Call metrics to exporters (Peter, 2026-12-19)
 

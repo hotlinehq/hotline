@@ -245,6 +245,14 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.tlsIngress.useAppCertificate()
 	case "the telemetry section turns off go.*":
 		sut.telemetry.turnOffMetrics("go.*")
+	case "the telemetry section goes to another receiver", "a telemetry section is added":
+		sut.telemetry.moveToAnotherReceiver()
+	case "the telemetry section sends every 20ms":
+		sut.telemetry.sendEvery20ms()
+	case "the telemetry section is removed":
+		sut.telemetry.removeSection()
+	case "the telemetry resource gains deployment.environment.name staging":
+		sut.telemetry.addResource("deployment.environment.name", "staging")
 	case "telemetry.pprof is turned on":
 		sut.telemetry.turnOnProfilePages()
 	case "the transparent listener is added":

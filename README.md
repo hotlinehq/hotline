@@ -189,7 +189,6 @@ telemetry:                              # the proxy's own health numbers, kept a
   otlp:                                 # the same settings as an otlp exporter
     endpoint: http://otel-collector.observability:4318
     metricInterval: 60s                 # how often the numbers go out
-    temporality: delta                  # sums as changes; cumulative (default) as running totals
   disable: [go.*]                       # metrics to turn off, by name or prefix
   pprof: false                          # true serves Go's profile pages on the admin port
 ```
