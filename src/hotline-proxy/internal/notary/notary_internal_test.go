@@ -65,6 +65,17 @@ var _ = Describe("A batch certificate that cannot be read back", func() {
 	})
 })
 
+var _ = Describe("A relabel on a clock that has not moved", func() {
+	sut := notarySUT{}
+
+	It("still starts the new runs after the old ones, so verify tells them apart", func() {
+		sut.forHourlyKeyType("")
+		before := sut.RunStarted()
+		sut.Relabel()
+		Expect(sut.RunStarted()).To(Equal(before.Add(time.Microsecond)))
+	})
+})
+
 // notarySUT is the notary, with a file exporter, maybe an OTLP
 // exporter, a clock the test moves, and what the notary logged.
 type notarySUT struct {
@@ -130,6 +141,16 @@ func (s *notarySUT) ReadBatchCertificateOfAnAuthorityThatCannotBeRead() bool {
 	signer := authoritiesOf{Signer: s.keys.SignerAt(s.clock.Now()), authorities: []string{"not a certificate"}}
 	return s.notary.readBatchCertificate(signer) != nil
 }
+
+// RunStarted is when the notary's runs started.
+func (s *notarySUT) RunStarted() time.Time {
+	s.notary.mu.Lock()
+	defer s.notary.mu.Unlock()
+	return s.notary.runStarted
+}
+
+// Relabel relabels the notary at once, changing nothing else.
+func (s *notarySUT) Relabel() { s.notary.Relabel(func() {}) }
 
 // AnHourPasses moves the clock an hour, so the vault makes a new key.
 func (s *notarySUT) AnHourPasses() { s.clock.pass(time.Hour) }
