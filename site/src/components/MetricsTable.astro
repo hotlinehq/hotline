@@ -1,0 +1,74 @@
+---
+// One table of the metrics Hotline sends, read from the metrics registry,
+// docs/architecture/data/metrics.yaml, which `make metrics` writes from the
+// proxy's code and what its tests received (Peter, 2026-12-20). So the
+// table can't drift from what the proxy sends. sentTo picks the metrics
+// of the exporters or of the telemetry section.
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+
+interface Props {
+  sentTo: 'exporters' | 'telemetry';
+}
+
+interface Metric {
+  name: string;
+  instrument: string;
+  unit: string;
+  brief: string;
+  attributes?: { ref: string; requirement_level: string }[];
+  annotations: { hotline: { sent_to: string[] } };
+}
+
+const { sentTo } = Astro.props;
+// The build runs in site/, next to docs/.
+const registry = parse(readFileSync('../docs/architecture/data/metrics.yaml', 'utf8'));
+const shown: Metric[] = registry.metrics.filter((m: Metric) => m.annotations.hotline.sent_to.includes(sentTo));
+// An empty table means a section was renamed in the proxy's tests or here:
+// stop the build rather than publish a page with no metrics.
+if (shown.length === 0) {
+  throw new Error(`metrics.yaml has no metric sent to ${sentTo}`);
+}
+
+const kinds: Record<string, string> = {
+  counter: 'counter',
+  updowncounter: 'up and down count',
+  gauge: 'gauge',
+  histogram: 'histogram',
+};
+
+// The name Grafana Cloud and Prometheus show: dots become underscores, a
+// unit of seconds or bytes adds _seconds or _bytes, and a counter adds _total.
+function grafanaName(m: Metric): string {
+  const units: Record<string, string> = { s: '_seconds', By: '_bytes' };
+  return m.name.replaceAll('.', '_') + (units[m.unit] ?? '') + (m.instrument === 'counter' ? '_total' : '');
+}
+---
+
+<table>
+  <thead>
+    <tr><th>Metric</th><th>Kind</th><th>Unit</th><th>Attributes</th><th>What it says</th><th>In Grafana</th></tr>
+  </thead>
+  <tbody>
+    {shown.map((m) => (
+      <tr>
+        <td><code>{m.name}</code></td>
+        <td>{kinds[m.instrument] ?? m.instrument}</td>
+        <td>{m.unit ? <code>{m.unit}</code> : 'none'}</td>
+        <td>
+          {m.attributes?.length
+            ? m.attributes.map((a, i) => (
+                <>
+                  {i > 0 && ', '}
+                  <code>{a.ref}</code>
+                  {a.requirement_level !== 'required' && ' (sometimes)'}
+                </>
+              ))
+            : 'none'}
+        </td>
+        <td>{m.brief}</td>
+        <td><code>{grafanaName(m)}</code></td>
+      </tr>
+    ))}
+  </tbody>
+</table>

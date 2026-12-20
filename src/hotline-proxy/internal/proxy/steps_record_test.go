@@ -290,7 +290,9 @@ func (sut *otlpSUT) useExample() error {
 	config = strings.Replace(config, "tcp://:8080", "tcp://"+sut.proxy.addr, 1)
 	config = strings.ReplaceAll(config, "/var/lib/hotline/queue/", filepath.Join(sut.proxy.dir, "queue")+"/")
 	config = strings.ReplaceAll(config, "http://hotline-control-plane.hotline:4318", sut.receivers[0].endpoint)
-	sut.receivers = append(sut.receivers, newReceiver())
+	// The example's own collector takes an exporter's signals and the
+	// telemetry section's metrics.
+	sut.receivers = append(sut.receivers, newReceiverWith(receiverSetup{section: sharedSection}))
 	config = strings.ReplaceAll(config, "http://otel-collector.observability:4318", sut.receivers[1].endpoint)
 	sut.proxy.rawConfig = config
 	return nil

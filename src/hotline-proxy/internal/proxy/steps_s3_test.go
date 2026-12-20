@@ -83,6 +83,9 @@ func s3Steps(sc *godog.ScenarioContext, sut *awsSUT, app *exampleApp) {
 	})
 	sc.Step(`^the proxy runs with the shop's hotline-proxy.yaml$`, func() error {
 		sut.proxy.addr = sut.proxy.ports.take()
+		// The shop's one collector takes the exporter's signals and the
+		// telemetry section's metrics.
+		sut.otlp.first().section = sharedSection
 		config, err := shopConfig(
 			[2]string{"tcp://:8080", "tcp://" + sut.proxy.addr},
 			[2]string{"http://localhost:4318", sut.otlp.first().endpoint},

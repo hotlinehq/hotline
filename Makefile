@@ -10,12 +10,16 @@ image:
 	docker buildx build -f src/hotline-proxy/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-proxy .
 
 test:
-	rm -f cover.out metrics-cover.out
+	rm -f cover.out metrics-cover.out .metrics/received.jsonl
+	mkdir -p .metrics
 	go clean -testcache
 	# No test runs with the race detector, which made CI too slow (Peter,
 	# 2026-11-11). The metrics tests measure all metrics code, as digestcompare
 	# also covers tdigest and ddsketch.
-	go test ./src/hotline-proxy/... -coverprofile=./cover.out -covermode=atomic -coverpkg=./src/hotline-proxy/...
+	# The feature tests also write down every metric they receive, for make
+	# metrics-file.
+	HOTLINE_RECEIVED_METRICS=$(CURDIR)/.metrics/received.jsonl \
+		go test ./src/hotline-proxy/... -coverprofile=./cover.out -covermode=atomic -coverpkg=./src/hotline-proxy/...
 	go test ./src/hotline/... -coverprofile=./metrics-cover.out -covermode=atomic -coverpkg=./src/hotline/...
 	tail -n +2 metrics-cover.out >> cover.out
 	go test ./examples/aws-shop/...
@@ -23,6 +27,7 @@ test:
 	go test ./tools/stripe-openapi/...
 	go test ./tools/c4-arch-lint/...
 	go test ./tools/go-lineage/...
+	go test ./tools/metrics-registry/...
 	go test ./load/...
 	$(MAKE) e2e
 	tail -n +2 e2e-cover.out >> cover.out
@@ -217,6 +222,26 @@ lineage:
 	go run ./tools/go-lineage -module src/hotline-proxy -rules tools/go-lineage/rules.txt -examples tools/go-lineage/examples.txt \
 		-out docs/architecture/data
 
+# metrics writes docs/architecture/data/metrics.yaml, the metrics the proxy
+# sends in OpenTelemetry's registry format, which the docs site's page
+# "Metrics Hotline sends" shows (Peter, 2026-12-20). Names, kinds, units
+# and descriptions come from the proxy's Go code; attributes from what the
+# feature tests received, which make test and metrics-received write to
+# .metrics/received.jsonl. Metrics no test can make are listed by hand in
+# tools/metrics-registry/untested.txt. It fails when a metric of the code
+# reached no test, and CI fails when the committed file differs.
+metrics: metrics-received metrics-file
+
+metrics-received:
+	rm -f .metrics/received.jsonl
+	mkdir -p .metrics
+	cd src/hotline-proxy && HOTLINE_RECEIVED_METRICS=$(CURDIR)/.metrics/received.jsonl \
+		go test -count=1 -run TestFeatures ./internal/proxy
+
+metrics-file:
+	go run ./tools/metrics-registry -module src/hotline-proxy -received .metrics/received.jsonl \
+		-untested tools/metrics-registry/untested.txt -out docs/architecture/data
+
 lint:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
@@ -229,5 +254,6 @@ lint:
 	golangci-lint run ./tools/stripe-openapi/...
 	golangci-lint run ./tools/c4-arch-lint/...
 	golangci-lint run ./tools/go-lineage/...
+	golangci-lint run ./tools/metrics-registry/...
 	golangci-lint run ./load/...
 	cd load/k6ws && GOWORK=off golangci-lint run ./...

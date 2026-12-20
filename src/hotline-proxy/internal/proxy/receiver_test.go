@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -141,6 +142,9 @@ type receiverSetup struct {
 	// http2 offers HTTP/2 over TLS; h2c takes HTTP/2 on a plain port.
 	http2 bool
 	h2c   bool
+	// section is the config section the receiver stands in for:
+	// exportersSection when not set.
+	section string
 }
 
 // receiver is a fake OTLP exporter over HTTP on a local port.
@@ -176,6 +180,11 @@ type receiver struct {
 	refused  int
 	points   []receivedPoint
 	spanList []receivedSpan
+	// section is the config section the receiver stands in for, and
+	// metricsFile where it notes each metric it gets, from
+	// HOTLINE_RECEIVED_METRICS (make metrics).
+	section     string
+	metricsFile string
 	// hold, while open, keeps every export waiting.
 	hold chan struct{}
 	// delay slows every export down.
@@ -196,7 +205,10 @@ func newReceiverWith(setup receiverSetup) *receiver {
 		listener = listenLocal()
 	}
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	r := &receiver{endpoint: "http://" + listener.Addr().String()}
+	r := &receiver{
+		endpoint: "http://" + listener.Addr().String(), section: cmp.Or(setup.section, exportersSection),
+		metricsFile: os.Getenv("HOTLINE_RECEIVED_METRICS"),
+	}
 	if setup.tls != nil {
 		r.endpoint = "https://localhost:" + port
 	}
@@ -397,6 +409,7 @@ func (r *receiver) exportMetrics(ctx context.Context, req *colmetrics.ExportMetr
 		res := values(rm.GetResource().GetAttributes())
 		for _, sm := range rm.GetScopeMetrics() {
 			for _, m := range sm.GetMetrics() {
+				r.noteMetric(sm.GetScope().GetName(), m)
 				for _, p := range pointsOf(m) {
 					p.resource = res
 					r.points = append(r.points, p)
