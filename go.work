@@ -8,5 +8,6 @@ use (
 	./tools/aws-openapi
 	./tools/c4-arch-lint
 	./tools/go-lineage
+	./tools/metrics-registry
 	./tools/stripe-openapi
 )

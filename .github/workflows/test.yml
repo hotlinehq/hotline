@@ -26,6 +26,7 @@ jobs:
             tools/stripe-openapi/go.sum
             tools/c4-arch-lint/go.sum
             tools/go-lineage/go.sum
+            tools/metrics-registry/go.sum
             go.work.sum
       - name: check the Mac signing script
         run: bash .github/scripts/sign-mac-program-test.sh
@@ -49,6 +50,16 @@ jobs:
         run: |
           make clean-cache
           make test
+      # The metrics page shows docs/architecture/data/metrics.yaml, built
+      # from the proxy's code and what make test's feature tests received, so
+      # the page never drifts from what the proxy sends (Peter, 2026-12-20).
+      - name: metrics.yaml matches the code and the tests
+        run: |
+          make metrics-file
+          git diff --exit-code docs/architecture/data/metrics.yaml || {
+            echo "::error::run make metrics and commit metrics.yaml"
+            exit 1
+          }
       - name: check coverage threshold
         run: make cover
       - name: render coverage report

@@ -9,12 +9,14 @@ on:
       - site/**
       - docs/architecture/hotline-proxy.svg
       - docs/architecture/data/openlineage.json
+      - docs/architecture/data/metrics.yaml
       - .github/workflows/docs-site.yml
   pull_request:
     paths:
       - site/**
       - docs/architecture/hotline-proxy.svg
       - docs/architecture/data/openlineage.json
+      - docs/architecture/data/metrics.yaml
       - .github/workflows/docs-site.yml
   workflow_dispatch:
 

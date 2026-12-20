@@ -20,12 +20,12 @@ import (
 func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	sc.Step(`^the proxy runs$`, func() error {
 		if sut.receiver == nil {
-			sut.receiver = newReceiver()
+			sut.receiver = newTelemetryReceiver()
 		}
 		return sut.app.defaultCall()
 	})
 	sc.Step(`^a fake OTLP receiver for the proxy's own telemetry$`, func() error {
-		sut.receiver = newReceiver()
+		sut.receiver = newTelemetryReceiver()
 		return nil
 	})
 	sc.Step(`^the telemetry section does not set metricInterval$`, func() error {
@@ -127,7 +127,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	})
 	sc.Step(`^the telemetry receiver is plain and offers h2c$`, func() error {
 		sut.receiver.stop()
-		sut.receiver = newReceiverWith(receiverSetup{h2c: true})
+		sut.receiver = newReceiverWith(receiverSetup{h2c: true, section: telemetrySection})
 		return nil
 	})
 	sc.Step(`^every request to the telemetry receiver came over (HTTP/2.0|HTTP/1.1)$`, func(proto string) error {

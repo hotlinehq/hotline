@@ -1,0 +1,143 @@
+---
+title: Metrics Hotline sends
+description: Every metric Hotline sends, the attributes on it, and the config that adds to them or changes how they are sent.
+prev: false
+next: false
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import MetricsTable from '../../../components/MetricsTable.astro';
+
+Hotline sends two groups of metrics, to two different places:
+
+- **Call metrics**, about the calls your apps make to vendors. Every OTLP exporter gets them, next to the records and spans.
+- **Hotline's own health numbers**, about the proxy itself: its exporters, its config, its certificates and its memory. Only the `telemetry` section's collector gets them.
+
+The two never mix, so a board of vendor calls and a board of the proxy's health can live in different places.
+
+A few words used on this page:
+
+- **Metric**: a number Hotline sends again and again, such as a count of calls.
+- **Attribute**: a name and a value on a metric, used to split it, such as `http.request.method=GET`. Grafana calls them labels.
+- **Series**: one metric with one set of attribute values. A count of `GET` calls to one route is one series.
+- **Resource labels**: attributes that describe where Hotline runs, such as its name and its environment. They sit on every metric the proxy sends, not on each series.
+- **OTLP**: OpenTelemetry's protocol for sending telemetry to a collector.
+
+## Call metrics
+
+Both follow OpenTelemetry's names for an HTTP client, as Hotline makes each call to the vendor for your app. The tables on this page are built from [metrics.yaml](https://github.com/hotlinehq/hotline/blob/main/docs/architecture/data/metrics.yaml), which is worked out from Hotline's code and what its tests receive, so they can't drift from what Hotline sends. The file is in OpenTelemetry's registry format, which tools such as Weaver read.
+
+<MetricsTable sentTo="exporters" />
+
+The histogram has no status and no error, so it holds fewer series than the counter. Split the count by status to see errors, and the histogram by route to see what is slow.
+
+**Where each attribute comes from**
+
+- `hotline.integration.id`: the app's name, which the app gives Hotline as the proxy user name. Calls with no known name count as `not-passed`.
+- `server.address`: the vendor's host, such as `api.stripe.com`.
+- `url.template`: the route in the vendor's spec that the call matched, such as `/v1/customers/{id}`. A call that matched no route has none, so ids in paths never turn into new series.
+- `http.request.method`: `GET`, `POST` and so on.
+- `http.response.status_code`: the status the app got back.
+- `error.type`: why a call failed, such as `dns_error`, `connection_timeout` or `http_response_timeout`. Only on a call that failed.
+
+**Exemplars.** Each duration series keeps, for every send, the slowest call whose trace was sampled, with its trace id and span id. In Grafana this shows as a dot on the chart that opens that call's trace.
+
+**Overflow.** `maxSeriesPerMetric` counts the overflow series too, and keeps one place for it. So with the default of 2,000, a metric holds up to 1,999 series of its own, and after that new series are counted together in one series marked `otel.metric.overflow=true`. With `maxSeriesPerMetric: 1`, every call goes to the overflow series. Every call is still counted. A series that gets no call for `dropIdleSeriesAfter` is forgotten and starts again from 0.
+
+## Hotline's own health numbers
+
+None of these is split by app, vendor, host or route, so there are as few of them with a million apps as with one.
+
+<MetricsTable sentTo="telemetry" />
+
+`go.memory.limit` is sent too when `GOMEMLIMIT` is set. "(sometimes)" after an attribute means not every data point holds it, such as `error.type`, which only a failed call has.
+
+**The attribute values**
+
+- `hotline.ingress`: how the app reached Hotline: `forward_proxy`, `host_header`, `url_in_path`, `connect`, `transparent`, `capture` or `socks5`.
+- `hotline.exporter`: the exporter's endpoint, as the config writes it.
+- `hotline.signal`: `record`, `span`, `metric`, or `batch` for a ledger batch record.
+- `hotline.drop.reason`: `queue_full` or `send_failed`.
+- `hotline.certificate.use`: where the certificate is used, such as `apps.tls`, `apps.connect` or `ledger.signing`.
+- `hotline.panic.place`: `check`, `record`, `websocket`, `transparent` or `probe`.
+
+## Labels on every metric
+
+Every metric carries these resource labels:
+
+| Label | Value |
+|---|---|
+| `service.name` | `hotline-proxy`, unless you set it |
+| `service.namespace` | always `hotline`. It is how a query finds Hotline's metrics, so a config can't change it |
+| `service.version` | Hotline's version |
+| `service.instance.id` | one id per running proxy. Random per run unless you set it |
+
+Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance`, and keeps the other labels in `target_info`.
+
+## Config that adds to the metrics
+
+### Add your own labels
+
+Labels you add under `records.transform` go on the call metrics, as well as on every record and span. Use them to tell environments, regions or clusters apart.
+
+```yaml title="hotline-proxy.yaml"
+records:
+  transform:
+    - labels:
+        deployment.environment.name: prod
+        cloud.region: eu-west-1
+        service.instance.id: { env: POD_NAME }   # one name per pod, instead of a random one
+```
+
+Labels for the health numbers are set apart, under `telemetry.otlp.resource`:
+
+```yaml title="hotline-proxy.yaml"
+telemetry:
+  otlp:
+    endpoint: http://otel-collector.observability:4318
+    resource:
+      service.name: payments-proxy
+      deployment.environment.name: prod
+```
+
+<Aside>
+Labels are the same on every series, so they add no new series. To split calls further, give each app its own integration id: that is what `hotline.integration.id` holds.
+</Aside>
+
+### Get routes in `url.template`
+
+A call gets `url.template` only when it matched a route in the vendor's spec. Give each api its spec, under `apis.<name>.spec`, and calls are counted by route instead of only by host. A vendor without a spec is still counted, by host and method.
+
+### Choose how the call metrics are sent
+
+Each OTLP exporter has its own settings. These are the defaults:
+
+```yaml title="hotline-proxy.yaml"
+exporters:
+  - otlp:
+      endpoint: http://otel-collector.observability:4318
+      signals: [logs, traces, metrics]   # leave out metrics, and this exporter gets no call metrics
+      metricInterval: 60s                # how often they go out
+      temporality: cumulative            # running totals; delta sends only what changed since the last send
+      dropIdleSeriesAfter: 10m           # forget a series with no call for this long; longer than metricInterval
+      maxSeriesPerMetric: 2000           # series a metric holds, one of them the overflow series new ones share
+```
+
+- Use `temporality: delta` for a backend that wants changes, such as Datadog or Dynatrace. Prometheus and Grafana Cloud want `cumulative`.
+- An exporter with `signals: [metrics]` gets only the call metrics, and needs no disk queue, as metrics are not queued: a send that fails is let go. With `cumulative`, the next running total makes up for it. With `delta`, the calls of that interval are lost, as each send holds only its own interval.
+- `file` and `console` exporters get no metrics.
+
+### Choose which health numbers are sent
+
+```yaml title="hotline-proxy.yaml"
+telemetry:
+  otlp:
+    endpoint: http://otel-collector.observability:4318
+    metricInterval: 60s
+    temporality: cumulative
+  disable: [http.server.request.duration, go.*]   # by exact name, or a name ending in *
+```
+
+A name in `disable` that matches no metric is a config warning, so a typo shows. Without a `telemetry` section, no health numbers are measured or sent, and Hotline logs one warning at start.
+
+Changes to exporters and to `telemetry` take effect after a restart. Until then, `hotline.config.restart_needed` is 1.

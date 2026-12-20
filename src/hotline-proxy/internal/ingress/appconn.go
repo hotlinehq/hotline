@@ -22,9 +22,9 @@ type Conn struct {
 	net.Conn
 	// Tunnel, when set, is the CONNECT that opened this connection.
 	Tunnel *Tunnel
-	// setUp, when set, sets up TLS with the app on the first read, in the
-	// server's own goroutine for the connection, so a slow app holds up
-	// nobody.
+	// setUp, when set, runs once on the first read, in the server's own
+	// goroutine for the connection, so a slow app holds up nobody: it sets
+	// up TLS with the app, or watches for the alert of a real ECH client.
 	setUp func()
 	once  sync.Once
 	// Secure says the app set up TLS with the proxy, and handshake when
