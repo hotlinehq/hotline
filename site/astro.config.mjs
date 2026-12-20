@@ -28,7 +28,10 @@ export default defineConfig({
         },
         {
           label: 'Reference',
-          items: [{ label: 'Where each field comes from', slug: 'reference/lineage' }],
+          items: [
+            { label: 'Where each field comes from', slug: 'reference/lineage' },
+            { label: 'Metrics Hotline sends', slug: 'reference/metrics' },
+          ],
         },
         {
           // Pages not written for the site yet: they open the docs on GitHub.
