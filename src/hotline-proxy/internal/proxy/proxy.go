@@ -84,9 +84,9 @@ type Options struct {
 	ConfigPath string
 	// Files hold the config, its specs and its overlays: this machine's
 	// disk when not set, or the files the control plane sent.
-	Files proxyconfig.Files
-	Resolver   Resolver
-	Dialer     Connector
+	Files    proxyconfig.Files
+	Resolver Resolver
+	Dialer   Connector
 	// Ports opens the listeners' ports and the admin port, and
 	// ExportDialer the connections to the OTLP exporters' collectors. Both
 	// are the real network when not set; the simulation tests set them to

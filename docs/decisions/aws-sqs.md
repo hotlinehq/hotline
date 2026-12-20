@@ -12,5 +12,5 @@ Full wording in [docs/proxy-aws.md](../proxy-aws.md).
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: in `src/hotline-proxy`, the word `Authorization` appears in code only in the list of fields never sent after a body (`internal/ingress/forward.go`) and in a spec's login for redaction (`internal/spec/compile.go`); nothing reads the header's value.
+- Confirmation: in `src/hotline-proxy`, the word `Authorization` appears in code only in the list of fields never sent after a body (`internal/ingress/forward.go`), in a spec's login for redaction (`internal/spec/compile.go`), and where the proxy sends its own bearer token to the control plane (`internal/opamp/opamp.go`); nothing reads the header's value of a call.
 - Revisit if an AWS service, or a VPC endpoint, cannot be reached through the forward proxy, so apps would need the proxy to sign calls itself.

@@ -18,7 +18,7 @@ Feature: The code still follows the decision log
       And every file in docs/decisions has a scenario in this feature named after it
 
     Scenario: aws-sqs. The proxy never reads the Authorization header
-      Then the text "\"Authorization\"" is in proxy code only in internal/ingress/forward.go and internal/spec/compile.go
+      Then the text "\"Authorization\"" is in proxy code only in internal/ingress/forward.go, internal/spec/compile.go and internal/opamp/opamp.go
 
     Scenario: capture. Only a capture listener reads the capture headers
       Then the text "captureHeader" is in proxy code only in internal/ingress/capture.go
