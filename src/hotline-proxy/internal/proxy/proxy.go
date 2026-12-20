@@ -179,7 +179,7 @@ type Proxy struct {
 	notary     *notary.Notary
 	checks     *checks.Line
 	transports []*http.Transport
-	exporters  *export.Exporters
+	exporters  *exporting
 	// telemetry sends the proxy's own numbers.
 	telemetry    *export.Own
 	tunnelServed chan struct{}
@@ -218,9 +218,14 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	service := export.Service{Version: o.Version, InstanceID: o.InstanceID}
 	timing := export.Timing{Timeout: o.ExportTimeout}
 	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
-	exporters, err := export.New(export.Setup{
-		OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: o.Console.export(o.LookupEnv),
-		Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
+	// Every set of exporters sends the labels the proxy started with; a
+	// change to them needs a restart (see exporting).
+	labels, out := cfg.Records.Labels, o.Console.export(o.LookupEnv)
+	exporters, err := newExporting(cfg, func(cfg *config.Config) (*export.Exporters, error) {
+		return export.New(export.Setup{
+			OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: out,
+			Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
+		})
 	})
 	if err != nil {
 		closeSockets(sockets)
@@ -483,7 +488,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	// Every record is in, so each chain ends with its last batch.
 	p.notary.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
-	err = errors.Join(err, p.exporters.Shutdown(ctx), p.telemetry.Shutdown(ctx))
+	err = errors.Join(err, p.exporters.shutdown(ctx), p.telemetry.Shutdown(ctx))
 	if p.admin != nil {
 		_ = p.admin.Close()
 		<-p.adminServed

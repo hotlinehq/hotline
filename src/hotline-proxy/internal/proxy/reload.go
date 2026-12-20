@@ -97,6 +97,24 @@ func (p *Proxy) load() {
 		r.own.Reloaded(false, false)
 		return
 	}
+	releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
+	left, err := p.exporters.change(releasing, old, cfg)
+	cancel()
+	if left != nil {
+		// The set left still sends what it holds, also when the old
+		// config's exporters had to start again.
+		p.drain(func(ctx context.Context) { _ = left.Shutdown(ctx) })
+	}
+	if err != nil {
+		for address, s := range sockets {
+			if p.sockets[address] != s {
+				_ = s.Close()
+			}
+		}
+		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
+		r.own.Reloaded(false, false)
+		return
+	}
 	p.handler.Config.Store(cfg)
 	p.relisten(cfg, sockets)
 	p.notary.Reloaded(cfg)
@@ -145,12 +163,7 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 	if len(replaced) == 0 && len(unused) == 0 && stopAdmin == nil {
 		return
 	}
-	p.draining.Add(1)
-	// uncaught: it only waits for replaced listeners to finish.
-	go func() {
-		defer p.draining.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
-		defer cancel()
+	p.drain(func(ctx context.Context) {
 		for _, li := range replaced {
 			if err := li.Shutdown(ctx); err != nil {
 				p.logger.Warn("a replaced listener did not finish its calls in time", "listener", li.Name, "error", err.Error())
@@ -162,6 +175,19 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 		for _, s := range unused {
 			_ = s.Close()
 		}
+	})
+}
+
+// drain runs stop in the background, with drainTimeout to finish; a stop
+// of the proxy waits for it.
+func (p *Proxy) drain(stop func(context.Context)) {
+	p.draining.Add(1)
+	// uncaught: it only waits for what a reload replaced to finish.
+	go func() {
+		defer p.draining.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
+		defer cancel()
+		stop(ctx)
 	}()
 }
 
@@ -197,12 +223,10 @@ func adminSetup(cfg *config.Config) string {
 }
 
 // needRestart names the settings that changed but take effect only on a
-// restart: where the proxy sends records and its own numbers.
+// restart: the labels every record is sent with, and the proxy's own
+// numbers.
 func needRestart(old, cfg *config.Config) []string {
 	var changed []string
-	if !reflect.DeepEqual(old.Exporters, cfg.Exporters) || !reflect.DeepEqual(old.FileExporters, cfg.FileExporters) || !reflect.DeepEqual(old.Console, cfg.Console) {
-		changed = append(changed, "exporters")
-	}
 	if !reflect.DeepEqual(old.Records, cfg.Records) {
 		changed = append(changed, "records")
 	}

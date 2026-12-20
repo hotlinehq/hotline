@@ -63,6 +63,12 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		sut.proxy.running.CheckFiles()
 		return nil
 	})
+	sc.Step(`^the exporter sends records every minute$`, func() error {
+		sut.otlp.setFirstExporterLines("      logInterval: 1m\n")
+		sut.holding = true
+		return nil
+	})
+	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
 	sc.Step(`^the proxy is told to reload$`, func() error {
 		sut.proxy.running.Reload()
 		return nil
@@ -183,6 +189,13 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.listeners.useAdminAddress(sut.proxy.ports.take())
 	case "there is one more exporter":
 		sut.otlp.addExporterThatIsDown()
+	case "a file exporter is added":
+		sut.fileExport.add("calls", "")
+	case "the file exporter is removed":
+		sut.fileExport.leaveOutAll()
+	case "the exporter sends records every 20ms":
+		sut.otlp.setFirstExporterLines("")
+		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
 	case "the tls part is added":
@@ -245,7 +258,7 @@ func (sut *reloadSUT) callAs(id string) error {
 	if err := sut.app.defaultCall(); err != nil {
 		return err
 	}
-	if !sut.otlp.hasExporters() {
+	if !sut.otlp.hasExporters() || sut.holding {
 		return nil
 	}
 	return sut.otlp.waitForRecords(before + 1)
@@ -282,7 +295,10 @@ func (sut *proxySUT) warned(parts ...string) error {
 // needs a restart, and what it keeps when a change is wrong.
 type reloadSUT struct {
 	// oldAddr is where the proxy listener was before it moved.
-	oldAddr     string
+	oldAddr string
+	// holding is set while the exporter holds records for a minute, so a
+	// call does not wait for its record.
+	holding     bool
 	proxy       *proxySUT
 	vendors     *vendorsSUT
 	certs       *certsSUT
@@ -295,10 +311,11 @@ type reloadSUT struct {
 	capture     *captureSUT
 	transparent *transparentSUT
 	listeners   *listenersSUT
+	fileExport  *fileExportSUT
 }
 
-func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT) *reloadSUT {
-	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners}
+func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT, fileExport *fileExportSUT) *reloadSUT {
+	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners, fileExport: fileExport}
 }
 
 // AddSteps adds the steps of reloading the config.

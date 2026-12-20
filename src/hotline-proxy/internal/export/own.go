@@ -99,8 +99,9 @@ func newSendStats(meter metric.Meter) sendStats {
 }
 
 // observeExporters sends, for every exporter, how many items wait in
-// its queues and whether its last send worked.
-func observeExporters(meter metric.Meter, exporters []exporter, files []fileExporter) {
+// its queues and whether its last send worked, until the registration it
+// gives is undone.
+func observeExporters(meter metric.Meter, exporters []exporter, files []fileExporter) metric.Registration {
 	size, _ := meter.Int64ObservableUpDownCounter("hotline.exporter.queue.size", metric.WithUnit("{item}"),
 		metric.WithDescription("Records or spans waiting to be sent to this exporter. "+
 			"A queue that keeps growing will soon drop items."))
@@ -124,7 +125,8 @@ func observeExporters(meter metric.Meter, exporters []exporter, files []fileExpo
 			o.ObserveInt64(disk, bytes, labels)
 		}
 	}
-	_, _ = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+	// The instruments are this meter's own, so the callback is taken.
+	observing, _ := meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
 		for _, d := range exporters {
 			for _, q := range []*Queue{d.queue, d.spans} {
 				if q != nil {
@@ -139,6 +141,7 @@ func observeExporters(meter metric.Meter, exporters []exporter, files []fileExpo
 		}
 		return nil
 	}, size, up, age, disk)
+	return observing
 }
 
 // exporterLabel names an exporter by its endpoint, as the config writes

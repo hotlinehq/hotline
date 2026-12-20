@@ -71,6 +71,12 @@ type Exporters struct {
 	// scratch holds buffers to write a record or a call's spans in,
 	// before they are copied to their own exact size.
 	scratch sync.Pool
+	// observing reports the queues in the proxy's own numbers, until
+	// Release or Shutdown.
+	observing metric.Registration
+	// released is set once Release has let go of the files, the console
+	// and the queue folders, so Shutdown leaves them be.
+	released bool
 }
 
 // exporter is the pipeline of one otlp exporter.
@@ -84,8 +90,10 @@ type exporter struct {
 	// place names the exporter in the proxy's own numbers.
 	up    *atomic.Int64
 	place attribute.Set
-	// lock holds the exporter's queueFolder, when it has one.
-	lock *os.File
+	// lock holds the exporter's queueFolder, when it has one, until
+	// Release puts what waits on disk and sets onDisk.
+	lock   *os.File
+	onDisk bool
 	// calls, when set, are the exporter's call metrics.
 	calls *callMetrics
 }
@@ -250,7 +258,7 @@ func New(setup Setup) (*Exporters, error) {
 			Counts: QueueCounts{Sent: stats.sent, Dropped: stats.dropped, Labels: attribute.NewSet(label, attribute.String("hotline.signal", "record"))},
 		})
 	}
-	observeExporters(meter, s.exporters, s.local())
+	s.observing = observeExporters(meter, s.exporters, s.local())
 	return s, nil
 }
 
@@ -482,12 +490,48 @@ func (s *Exporters) countCall(c evidence.Call) {
 	}
 }
 
+// Release lets go of everything a set of exporters built from the next
+// config may take, so that set can start while this one still sends what
+// it holds (Peter, 2026-12-20). The files and the console write what
+// waits for them within the time ctx allows, and each exporter with a
+// queueFolder puts what waits in its memory on its disk, sending nothing,
+// and lets go of the folder: the next set sends it from there. No call
+// may be handed to this set once Release starts; Shutdown then sends what
+// the other exporters still hold.
+func (s *Exporters) Release(ctx context.Context) error {
+	errs := []error{s.observing.Unregister()}
+	// Nothing is sent from a queue folder now: what waits goes to disk.
+	toDisk, cancel := context.WithCancel(ctx)
+	cancel()
+	for i := range s.exporters {
+		d := &s.exporters[i]
+		if d.lock == nil {
+			continue
+		}
+		for _, q := range []*Queue{d.queue, d.spans} {
+			if q != nil {
+				errs = append(errs, q.Shutdown(toDisk))
+			}
+		}
+		errs = append(errs, d.lock.Close())
+		d.lock, d.onDisk = nil, true
+	}
+	for _, f := range s.local() {
+		errs = append(errs, f.queue.Shutdown(ctx))
+	}
+	s.released = true
+	return errors.Join(errs...)
+}
+
 // Shutdown sends what is still queued, within the time ctx allows.
 func (s *Exporters) Shutdown(ctx context.Context) error {
 	var errs []error
+	if !s.released {
+		errs = append(errs, s.observing.Unregister())
+	}
 	for _, d := range s.exporters {
 		for _, q := range []*Queue{d.queue, d.spans} {
-			if q != nil {
+			if q != nil && !d.onDisk {
 				errs = append(errs, q.Shutdown(ctx))
 			}
 		}
@@ -499,8 +543,10 @@ func (s *Exporters) Shutdown(ctx context.Context) error {
 			errs = append(errs, d.lock.Close())
 		}
 	}
-	for _, f := range s.local() {
-		errs = append(errs, f.queue.Shutdown(ctx))
+	if !s.released {
+		for _, f := range s.local() {
+			errs = append(errs, f.queue.Shutdown(ctx))
+		}
 	}
 	return errors.Join(errs...)
 }

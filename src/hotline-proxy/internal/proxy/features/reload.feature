@@ -6,8 +6,9 @@ Feature: Reloading the config without a restart
   read in full only then. The new config is checked like at start and used
   only if all of it is valid; new calls use it, calls in progress finish on
   the old one. A broken config is not used and is logged as a warning.
-  Listen addresses and exporters need a restart. Every record carries a
-  fingerprint of the config, specs and overlays (Peter, 2026-10-31).
+  The records labels and the telemetry section need a restart. Every
+  record carries a fingerprint of the config, specs and overlays (Peter,
+  2026-10-31).
 
   Background:
     Given a config with integration talon-shop-a for Talon.One
@@ -164,14 +165,48 @@ Feature: Reloading the config without a restart
       Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
       And the proxy does not log that a change needs a restart
 
-  Scenario Outline: Exporters and the proxy's own numbers need a restart
-    When the config file changes so that <change>, and talon-shop-b also uses Talon.One
-    And the proxy checks its files
-    And an app calls Talon.One as talon-shop-b
-    Then the proxy logs a warning that <setting> needs a restart
-    And record 1 has url.template /v2/customer_sessions/{customerSessionId}
+  Rule: Exporters change at once
+    The exporters of the new config start at once. The ones they replace
+    let go of their files and queue folders first: what waits in memory
+    for an exporter with a queueFolder goes to its disk, and the new
+    exporter sends it from there (Peter, 2026-12-20). Every exporter keeps
+    sending the records labels the proxy started with, so a record's hash
+    covers the same fields whichever exporter sends it.
 
-    Examples:
-      | change                                   | setting              |
-      | there is one more exporter               | exporters            |
-      | the records labels change                | records              |
+    Scenario: A file exporter that is added gets the next calls
+      When the config file changes so that a file exporter is added
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then calls.jsonl has one line
+      And the proxy does not log that a change needs a restart
+
+    Scenario: A file exporter that is removed gets no more calls
+      Given a file exporter
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the file exporter is removed
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then calls.jsonl has one line
+
+    Scenario: A changed exporter sends from its queue folder what it held
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter sends records every 20ms
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the exporter gets 2 records while the proxy runs
+      And the proxy does not log that a change needs a restart
+
+    Scenario: An exporter that is added does not need a restart
+      When the config file changes so that there is one more exporter, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+    Scenario: The records labels need a restart
+      When the config file changes so that the records labels change, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then the proxy logs a warning that records needs a restart
+      And record 1 has url.template /v2/customer_sessions/{customerSessionId}
