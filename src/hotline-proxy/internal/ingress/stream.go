@@ -87,7 +87,7 @@ func (s *responseStream) Pass(p []byte) {
 // EndedWhole says the vendor ended the stream whole, so a stream item left open
 // is read as its format says. When the proxy had already cut the vendor
 // off, the cut won and the stream is cut: a stream item left open is no
-// item then (from the pull request's review).
+// item then (from the pull request's review; see streamed-responses decision 18).
 func (s *responseStream) EndedWhole() {
 	var whole bool
 	s.c.mark(func() { whole = !s.c.vendorCut; s.endedWhole = whole })
