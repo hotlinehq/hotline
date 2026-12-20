@@ -125,9 +125,15 @@ func vendorCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT) {
 		host := "api.shop.test"
 		ledger.vendors.replaceTLS(host, ledger.vendors.authority.leaf(host, time.Now().Add(time.Hour), false))
 		// The proxy's open connections to the vendor still show the old
-		// one, so they are closed.
+		// one, so they are closed. The proxy learns of it only when it next
+		// reads from them; a call sent before that goes out on the closed
+		// connection and gets 502 (seen with scenarios side by side), so
+		// wait until the proxy has closed its side too.
 		for _, server := range ledger.vendors.vendor(host).servers {
 			server.CloseClientConnections()
+		}
+		if !eventually(waitLimit, ledger.vendors.network.allClosed) {
+			return failf("the proxy kept a connection to %s open after the vendor closed it", host)
 		}
 		return nil
 	})

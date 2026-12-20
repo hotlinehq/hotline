@@ -111,6 +111,9 @@ Feature: How OpenTelemetry data is sent
     Then the receiver gets no record
     And the record waits in the exporter's disk queue
 
+  # It sets the variables for the whole process, so no other scenario may
+  # run at the same time.
+  @alone
   Scenario: The standard environment variables are ignored
     Given a receiver
     And OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS and OTEL_EXPORTER_OTLP_COMPRESSION are set to other values

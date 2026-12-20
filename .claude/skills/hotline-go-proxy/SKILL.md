@@ -175,7 +175,7 @@ These protect the customer's traffic. Breaking one is a bug even if tests pass.
 - Every `select` that waits also watches `ctx.Done()`, so nothing hangs after shutdown.
 - Never start an unbounded number of goroutines per call; the checker workers are a fixed pool.
 - In loops that wait repeatedly, reuse one `time.Timer` instead of calling `time.After` each time.
-- Run tests with `-race` when touching concurrent code, and check that no goroutines are left running after a test with `go.uber.org/goleak` (`goleak.VerifyNone` in an `AfterEach`, or `goleak.VerifyTestMain`).
+- Run tests with `-race` when touching concurrent code, and check that no goroutines are left running after a test with `go.uber.org/goleak` (`goleak.VerifyNone` in an `AfterEach`, or `goleak.VerifyTestMain`). The feature scenarios run side by side, so their check looks only at the goroutines carrying the scenario's own pprof label (`leftovers_test.go`).
 - Test timing through the injected clock, not with real sleeps.
 - No flaky tests ([docs/flakes.md](../../../docs/flakes.md)): wait for a condition with `eventually`, act out a wait with `pause` (`wait_test.go`), never `time.Sleep`; take ports from `reservedPorts` (`ports_test.go`), never a port picked and closed; give every branch that depends on timing a test that forces it.
 

@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"runtime/pprof"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cucumber/godog"
-	"go.uber.org/goleak"
 )
 
 // TestFeatures runs the Gherkin files in ./features against the proxy as the
@@ -18,32 +21,54 @@ import (
 // End-to-end scenarios run on their own, and scenarios tagged @later wait
 // for a later slice.
 //
-// HOTLINE_FEATURES narrows the run while working on one part, to save the
-// minute and a half the whole suite takes: a feature file, or one scenario
-// by its line, several separated by commas. For example
+// Scenarios run side by side, one for each core Go may use, which takes
+// the whole suite from four and a half minutes to about two on four cores
+// (Peter, 2026-12-20). Scenarios tagged @alone run after the rest, one at a
+// time: they measure or change something of the whole process, such as its
+// memory or its environment variables.
+//
+// HOTLINE_FEATURES narrows the run while working on one part: a feature
+// file, or one scenario by its line, several separated by commas. For
+// example
 // HOTLINE_FEATURES=features/transparent.feature:179 go test -run TestFeatures .
-// Empty, as in CI, runs every feature.
+// Empty, as in CI, runs every feature. HOTLINE_CONCURRENCY sets how many
+// scenarios run side by side, such as 1 to run them one at a time.
 func TestFeatures(t *testing.T) {
 	paths := []string{"features"}
 	if only := os.Getenv("HOTLINE_FEATURES"); only != "" {
 		paths = strings.Split(only, ",")
 	}
+	concurrency := runtime.GOMAXPROCS(0)
+	if set := os.Getenv("HOTLINE_CONCURRENCY"); set != "" {
+		n, err := strconv.Atoi(set)
+		if err != nil || n < 1 {
+			t.Fatalf("HOTLINE_CONCURRENCY is %q, want a whole number from 1", set)
+		}
+		concurrency = n
+	}
 	app := &exampleApp{dir: t.TempDir()}
 	ports := newReservedPorts()
 	settings := newSettingValues()
-	suite := godog.TestSuite{
-		Name:                "hotline-proxy",
-		ScenarioInitializer: func(sc *godog.ScenarioContext) { initializeScenario(sc, app, ports, settings) },
-		Options: &godog.Options{
-			Format:   "progress",
-			Paths:    paths,
-			Tags:     "~@e2e && ~@later",
-			Strict:   true,
-			TestingT: t,
-		},
+	run := func(tags string, concurrency int) int {
+		suite := godog.TestSuite{
+			Name:                "hotline-proxy",
+			ScenarioInitializer: func(sc *godog.ScenarioContext) { initializeScenario(sc, app, ports, settings) },
+			Options: &godog.Options{
+				Format:      "progress",
+				Paths:       paths,
+				Tags:        "~@e2e && ~@later && " + tags,
+				Concurrency: concurrency,
+				Strict:      true,
+				TestingT:    t,
+			},
+		}
+		return suite.Run()
 	}
-	if suite.Run() != 0 {
+	if run("~@alone", concurrency) != 0 {
 		t.Fatal("feature files failed")
+	}
+	if run("@alone", 1) != 0 {
+		t.Fatal("feature files failed in the scenarios that run alone")
 	}
 	// Only the whole run can say a value is unused.
 	if os.Getenv("HOTLINE_FEATURES") == "" {
@@ -53,35 +78,48 @@ func TestFeatures(t *testing.T) {
 	}
 }
 
+// leftoversError says which goroutines of scenario id are still running.
+// Every goroutine the proxy started must be gone once it has shut down;
+// goroutines can take a moment to end, so it keeps looking for a while.
+// net/http keeps a closed connection's goroutine for half a second, to let
+// the other side read the response; it is not ours.
+func leftoversError(id string, stoppedEarly bool) error {
+	ignore := []string{"net/http.(*conn).closeWriteAndWait"}
+	limit := 2 * time.Second
+	if stoppedEarly {
+		// A stop with no time left leaves the check of the large body
+		// running to its end; a body check cannot be interrupted, and under
+		// the race detector it takes seconds. A stop that ran out of time
+		// also cuts off the exporters' sends, as the program then exits;
+		// only the proxy's own goroutines must still be gone.
+		limit = 30 * time.Second
+	}
+	var left []string
+	eventually(limit, func() bool {
+		left = leftovers(id, ignore...)
+		if stoppedEarly {
+			left = slices.DeleteFunc(left, func(stack string) bool { return !strings.Contains(stack, "hotline-proxy.") })
+		}
+		return len(left) == 0
+	})
+	if len(left) > 0 {
+		return failf("goroutines still running after the scenario:\n\n%s", strings.Join(left, "\n\n"))
+	}
+	return nil
+}
+
 func initializeScenario(sc *godog.ScenarioContext, app *exampleApp, ports *reservedPorts, settings *settingValues) {
 	s := newScenario(ports, app, settings)
-	var before goleak.Option
-	sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
-		before = goleak.IgnoreCurrent()
-		return ctx, s.open()
+	sc.Before(func(ctx context.Context, scenario *godog.Scenario) (context.Context, error) {
+		// Every goroutine this scenario starts carries its id, so the check
+		// below finds only its own (leftovers_test.go).
+		return underScenario(ctx, scenario.Id), s.open()
 	})
 	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
 		s.close()
-		if err == nil {
-			// Every goroutine the proxy started must be gone once it has
-			// shut down.
-			// net/http keeps a closed connection's goroutine for half a
-			// second, to let the other side read the response; it is not ours.
-			opts := []goleak.Option{before, goleak.IgnoreAnyFunction("net/http.(*conn).closeWriteAndWait")}
-			err = goleak.Find(opts...)
-			// A stop with no time left leaves the check of the large body
-			// running to its end; a body check cannot be interrupted, and
-			// under the race detector it takes seconds, longer than Find
-			// waits. Keep looking for a while.
-			for end := time.Now().Add(30 * time.Second); err != nil && s.proxy.stoppedEarly && time.Now().Before(end); {
-				pause(100 * time.Millisecond)
-				err = goleak.Find(opts...)
-			}
-		}
-		if err != nil && s.proxy.stoppedEarly && !strings.Contains(err.Error(), "hotline-proxy.") {
-			// A stop that ran out of time cuts off the exporters' sends,
-			// as the program then exits; the rest must still be gone.
-			err = nil
+		defer pprof.SetGoroutineLabels(context.Background())
+		if id, labelled := pprof.Label(ctx, scenarioLabel); labelled && err == nil {
+			err = leftoversError(id, s.proxy.stoppedEarly)
 		}
 		return ctx, err
 	})
