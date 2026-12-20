@@ -89,38 +89,12 @@ jobs:
           TARGET: ${{ matrix.target }}
           PACKAGE: ${{ matrix.package }}
           HOTLINE_FUZZ_LOGS: ${{ github.workspace }}/fuzz-logs
-        # go test's own -timeout does not cover fuzzing, so timeout stops a
-        # run that is still going 3 minutes after its fuzz time. SIGQUIT
-        # makes Go print where every goroutine waits before it exits.
-        run: |
-          mkdir -p "$HOTLINE_FUZZ_LOGS"
-          if [[ ! "$FUZZTIME" =~ ^([0-9]+)([smh])$ ]]; then
-            echo "fuzztime must be a number and s, m or h, such as 5m" >&2
-            exit 2
-          fi
-          number="${BASH_REMATCH[1]}"
-          case "${BASH_REMATCH[2]}" in
-            s) seconds=$((10#$number)) ;;
-            m) seconds=$((10#$number * 60)) ;;
-            h) seconds=$((10#$number * 3600)) ;;
-          esac
-          timeout --signal=QUIT --kill-after=30s "$((seconds + 180))s" \
-            go test -tags "$TAGS" -run '^$' -fuzz "^${TARGET}\$" -fuzztime "$FUZZTIME" "$PACKAGE"
+        run: '"$GITHUB_WORKSPACE"/.github/scripts/fuzz-target.sh "$TARGET" "$PACKAGE" "$TAGS" "$FUZZTIME"'
       - name: show why a fuzz process crashed
         if: failure()
-        # A crash leaves a Go panic or fatal error in its worker's file, and
-        # a fuzz test whose setup failed says "fuzz setup failed:".
-        run: |
-          crashed=0
-          for log in "$GITHUB_WORKSPACE"/fuzz-logs/*.log; do
-            first=$(grep -m1 -E '^(panic|fatal error|fuzz setup failed):' "$log" 2>/dev/null) || continue
-            crashed=1
-            echo "::error title=fuzz process crashed::$first"
-            echo "::group::$(basename "$log")"
-            cat "$log"
-            echo "::endgroup::"
-          done
-          [ "$crashed" = 1 ] || echo "no fuzz process crashed"
+        env:
+          HOTLINE_FUZZ_LOGS: ${{ github.workspace }}/fuzz-logs
+        run: '"$GITHUB_WORKSPACE"/.github/scripts/fuzz-crashes.sh'
       - name: save the input that broke a rule
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

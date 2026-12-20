@@ -212,8 +212,8 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	// once, by the forwarder (Peter, 2026-11-09).
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	defer h.CutOpenConnections.AfterFire(cancel)()
 	c.cancel = cancel
+	defer h.CutOpenConnections.AfterFire(c.cutVendor)()
 	ctx = egress.WithDeadline(ctx, h.Clock.Now().Add(c.timeout))
 	ctx = httptrace.WithClientTrace(ctx, c.clientTrace())
 	defer c.finish()
@@ -459,6 +459,12 @@ type call struct {
 	reqBody  *tap.Tap
 	respBody *tap.Tap
 	timedOut atomic.Bool
+	// vendorCut says the proxy cut the call to the vendor itself: the
+	// vendor was silent too long, a stop cut it, or an HTTP/2 app left. A
+	// stream it cut is never whole, even when the vendor's end of the
+	// answer still comes in after the cut (Peter, 2026-12-20, Q3 of the
+	// fuzz failures thread).
+	vendorCut atomic.Bool
 	// session is the WebSocket that follows a 101, if the vendor
 	// switched to one.
 	session *session
@@ -525,7 +531,7 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 	})
 	timer := c.h.Clock.AfterFunc(c.timeout, func() {
 		c.timedOut.Store(true)
-		c.cancel()
+		c.cutVendor()
 	})
 	resp, err := c.transport.RoundTrip(req)
 	timer.Stop()
@@ -620,7 +626,13 @@ func (c *call) flushed() {
 // vendorTimeout, so a vendor that goes quiet can't hold the call forever.
 // It returns the function that ends the wait.
 func (c *call) waitForVendor() func() bool {
-	return c.h.Clock.AfterFunc(c.timeout, c.cancel).Stop
+	return c.h.Clock.AfterFunc(c.timeout, c.cutVendor).Stop
+}
+
+// cutVendor cuts the call to the vendor, and notes that the proxy did.
+func (c *call) cutVendor() {
+	c.vendorCut.Store(true)
+	c.cancel()
 }
 
 func (c *call) mark(f func()) {

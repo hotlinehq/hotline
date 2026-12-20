@@ -25,6 +25,7 @@ import (
 
 	"github.com/cucumber/godog"
 
+	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/verify"
 )
@@ -268,6 +269,7 @@ func verifySteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 	var changedSpan string
 	signingSteps(sc, sut, &result)
 	strictVerifySteps(sc, sut, &result)
+	recordIDSteps(sc, sut, &result)
 	verifyFactsSteps(sc, sut, &result)
 	verifyExpectationsSteps(sc, sut)
 	verifyPolicySteps(sc, sut)
@@ -1140,7 +1142,8 @@ func (sut *ledgerSUT) pointToNewCertificate(line map[string]any, chain ...string
 	for i, c := range chain {
 		kept[i] = c
 	}
-	attrs := map[string]any{"tls.server.hash.sha256": fingerprint, "tls.server.certificate_chain": kept}
+	attrs := map[string]any{"tls.server.hash.sha256": fingerprint, "tls.server.certificate_chain": kept,
+		"log.record.uid": ledger.NewRecordUID(time.Now())}
 	// The record names its certificate as the proxy's does, so verify
 	// finds its copies match (Peter, 2026-12-07).
 	if certificate, err := x509.ParseCertificate(der); err == nil {

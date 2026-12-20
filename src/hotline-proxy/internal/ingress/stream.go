@@ -105,7 +105,7 @@ func (c *call) streamOpened() {
 	// input for a closed connection; over HTTP/2 only an app that left ends
 	// it.
 	if c.in.ProtoMajor == 2 {
-		c.stream.unwatch = c.app.whenGone(c.cancel)
+		c.stream.unwatch = c.app.whenGone(c.cutVendor)
 	}
 	c.mu.Unlock()
 	c.checkRequest(at)
@@ -172,6 +172,6 @@ func (c *call) streamRecord(end time.Time) evidence.Call {
 	who := c.who()
 	return record.Stream(&who, &record.Streamed{
 		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
-		Bytes: bytes, Cut: bytes.Broken || c.app.failed(),
+		Bytes: bytes, Cut: bytes.Broken || c.app.failed() || c.vendorCut.Load(),
 	}, c.h.Hashes)
 }

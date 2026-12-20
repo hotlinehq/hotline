@@ -643,6 +643,52 @@ Feature: Checking records with hotline-proxy verify
       And I run hotline-proxy verify calls
       Then it exits with 0
 
+  Rule: Every record has an id of its own
+
+    Every line holds log.record.uid, the record's own id: a UUID version 7,
+    the time in milliseconds and then random bits, written in lower case.
+    A reader drops a record sent twice by it. A batch certificate record is
+    covered by no hash and no signature, so verify checks its id on its
+    own: no other record may hold it. The copies of one batch certificate
+    record hold the same id, as the proxy sends the same line again (Peter,
+    2026-12-20, Q1 of the fuzz failures thread).
+
+    Scenario Outline: An id that is not a UUID version 7 is a problem
+      Given the folder calls from a stopped proxy, with 3 calls
+      When log.record.uid of <line> is <change>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code record_uid_invalid, and the file and line where it was found
+
+      Examples:
+        | line                             | change                                                   |
+        | the batch certificate record     | changed to "0"                                           |
+        | the batch certificate record     | removed                                                  |
+        | the batch certificate record     | changed to "0193d0a0-0000-4000-8000-000000000000"        |
+        | the batch certificate record     | changed to "0193D0A0-0000-7000-8000-000000000000"        |
+        | the batch certificate record     | changed to "0193d0a0-0000-7000-c000-000000000000"        |
+        | the second record                | removed                                                  |
+        | the first batch record           | changed to "not an id"                                   |
+
+    Scenario Outline: A batch certificate record that takes another record's id is a problem on its line
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the batch certificate record takes the log.record.uid of <other>
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 1
+      And the problems hold one with code batch_certificate_uid_taken
+      And every problem is on the batch certificate record's line
+
+      Examples:
+        | other                  |
+        | the second record      |
+        | the first batch record |
+
+    Scenario: The copies of a batch certificate record share their id
+      Given the folder calls from a stopped proxy, with 3 calls
+      When the batch certificate record is in the file twice
+      And I run hotline-proxy verify calls --format json
+      Then it exits with 0
+
   Rule: Every copy of a record is checked in full
 
     Scenario Outline: A copy that differs from the record is a problem
