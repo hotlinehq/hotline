@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"mime"
 	"net/http"
@@ -11,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/checks"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/spec"
@@ -65,7 +65,7 @@ type responseStream struct {
 // the tap its bytes pass through.
 func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body io.ReadCloser) *responseStream {
 	s := &responseStream{
-		c: c, span: newSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(config.PartResponseBody),
+		c: c, span: newSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(proxyconfig.PartResponseBody),
 		called: make(chan struct{}),
 	}
 	s.bytes = &tap.Tap{

@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net/http"
 	"sync"
@@ -8,7 +9,6 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
@@ -44,7 +44,7 @@ func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
 	vendor := resp.Body
 	if messages := c.route.Messages(); messages != nil {
 		app, fromVendor := tap.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
-		s.messageReader = newMessageReader(c, span, messages, c.api.Checks.Has(config.PartMessages), app, fromVendor)
+		s.messageReader = newMessageReader(c, span, messages, c.api.Checks.Has(proxyconfig.PartMessages), app, fromVendor)
 		vendor = &vendorSideTap{ReadCloser: vendor, r: s.messageReader}
 		toVendor = appSideTap{Writer: toVendor, r: s.messageReader}
 	}

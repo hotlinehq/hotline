@@ -23,8 +23,8 @@ import (
 	"time"
 	"unicode"
 
-	"hotline-proxy/internal/fuzzlog"
 	"hotline-proxy/internal/verify"
+	"hotline-testkit/fuzzlog"
 )
 
 // TestMain keeps each fuzz worker's output in a file, so a crash says why
@@ -466,7 +466,7 @@ func FuzzVerify(f *testing.F) {
 // spelling names the same site, so the vendor's own certificate must reach
 // the app. This is the minimal fuzz through an ingress over the unit-level
 // FuzzSiteNames (Peter, 2026-12-02): it catches an ingress that reads the
-// name without config.SiteName.
+// name without proxyconfig.SiteName.
 func FuzzPassthroughSpellings(f *testing.F) {
 	const site = "pinned.example.com"
 	s := fuzzWorld(f, func(s *scenario) {

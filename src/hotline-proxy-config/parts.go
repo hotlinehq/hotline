@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 // Parts is a set of the parts of a call that an api checks against its
 // spec.

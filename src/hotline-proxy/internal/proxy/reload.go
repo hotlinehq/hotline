@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"maps"
 	"os"
@@ -63,11 +64,11 @@ func (p *Proxy) load() {
 	// change made while it runs is seen by the next check; the load notes
 	// its own files the same way.
 	old := p.handler.Config.Load()
-	before := stat(old.Files)
+	before := stat(watched(old))
 	cfg, err := loadConfig(r.path, r.clock.Now(), r.lookupEnv)
 	// From now on the files of this load are watched, and after a failed
 	// one also those of the config still in use.
-	r.seen = maps.Clone(cfg.Files)
+	r.seen = watched(cfg)
 	if err != nil {
 		for path, info := range before {
 			if _, read := r.seen[path]; !read {
@@ -138,6 +139,14 @@ func needRestart(old, cfg *config.Config) []string {
 	return changed
 }
 
+// watched are the files a config's load read, on disk: the config, specs
+// and overlays, and the key, certificate and secret files.
+func watched(cfg *config.Config) map[string]os.FileInfo {
+	files := maps.Clone(cfg.ConfigFiles)
+	maps.Copy(files, cfg.LocalFiles)
+	return files
+}
+
 // stat looks up each file; a file that is missing is kept as nil, so its
 // arrival counts as a change.
 func stat(files map[string]os.FileInfo) map[string]os.FileInfo {
@@ -156,7 +165,7 @@ func same(a, b os.FileInfo) bool {
 }
 
 // adminShape is what a reload cannot change on the admin port.
-func adminShape(a *config.Admin) string {
+func adminShape(a *proxyconfig.Admin) string {
 	if a == nil {
 		return ""
 	}

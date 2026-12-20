@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"maps"
 	"os"
@@ -384,7 +385,7 @@ func keysOfRun(batches []*lineBatch) runKeys {
 		checked = true
 		keys.postQuantum = keys.postQuantum && signature.ChainPostQuantum(b.chain)
 		for _, c := range b.chain {
-			if keys.firstWeak == nil && signature.StrengthOf(c.PublicKey).Weak {
+			if keys.firstWeak == nil && proxyconfig.StrengthOf(c.PublicKey).Weak {
 				keys.firstWeak = c
 			}
 		}
@@ -1239,7 +1240,7 @@ func (v *verifier) checkChains() {
 			run.Notes = append(run.Notes, "batch_key_weak")
 			v.notes = append(v.notes, v.about(finding{Code: "batch_key_weak",
 				Message: fmt.Sprintf("the run's batches are signed under the %s key of %s, which could be forged later: 256-bit elliptic curves are in doubt since 2026-12-02, and RSA below 3072 bits is short",
-					signature.StrengthOf(weak.PublicKey).Name, safe(weak.Subject.CommonName))}, last))
+					proxyconfig.StrengthOf(weak.PublicKey).Name, safe(weak.Subject.CommonName))}, last))
 		}
 		// A self-signed key is vouched for by nothing outside the folder.
 		if run.BatchSigning == selfSigned || run.BatchSigning == bothSignings {

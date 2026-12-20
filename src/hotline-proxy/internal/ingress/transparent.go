@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/netip"
@@ -119,7 +120,7 @@ func serverName(b []byte) string {
 	if len(b) < 5+n {
 		return ""
 	}
-	return config.SiteName(string(b[5 : 5+n]))
+	return proxyconfig.SiteName(string(b[5 : 5+n]))
 }
 
 // serveTransparent takes the connections a firewall sent to a transparent

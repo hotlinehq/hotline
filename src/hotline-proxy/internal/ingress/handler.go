@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/egress"
@@ -384,7 +385,7 @@ func (a *toApp) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // vendorScheme is http or https for the vendor call. TLS origination and
 // HTTP/2 from the app always mean https. A Host header call names no
 // scheme: it goes out over https, unless its api turned TLS origination off.
-func vendorScheme(r *http.Request, target *url.URL, api *config.API, settings config.Settings) string {
+func vendorScheme(r *http.Request, target *url.URL, api *config.API, settings proxyconfig.Settings) string {
 	switch {
 	case settings.TLSOrigination, r.ProtoMajor == 2:
 		return "https"
@@ -401,7 +402,7 @@ func vendorScheme(r *http.Request, target *url.URL, api *config.API, settings co
 // span id for the proxy's call span. It comes with the app's span id, the
 // call span's parent, not valid when there is none, and with the
 // integration's trace settings.
-func traceOf(integration *config.Integration, header http.Header, start time.Time) (trace.SpanContext, trace.SpanID, config.Trace) {
+func traceOf(integration *config.Integration, header http.Header, start time.Time) (trace.SpanContext, trace.SpanID, proxyconfig.Trace) {
 	settings := integration.Trace
 	app, ok := readTrace(settings.Format, header)
 	traceID, flags, parent := app.TraceID(), app.TraceFlags(), app.SpanID()
@@ -435,7 +436,7 @@ type call struct {
 	vendorSpan trace.SpanID
 	// tracing says whether and how the call's trace context goes on to
 	// the vendor.
-	tracing config.Trace
+	tracing proxyconfig.Trace
 	// target is the vendor address the app named.
 	target  *url.URL
 	id      string
@@ -817,13 +818,13 @@ func planFor(api *config.API) checkPlan {
 	}
 	p := checkPlan{
 		routeInBody: api.Spec.NamesActionInBody(),
-		response:    api.Checks.Any(config.ResponseParts),
+		response:    api.Checks.Any(proxyconfig.ResponseParts),
 	}
-	p.request = p.routeInBody || api.Checks.Any(config.RequestParts)
-	if p.routeInBody || api.Checks.Has(config.PartBody) {
+	p.request = p.routeInBody || api.Checks.Any(proxyconfig.RequestParts)
+	if p.routeInBody || api.Checks.Has(proxyconfig.PartBody) {
 		p.keepRequest = tap.KeptBody
 	}
-	if api.Checks.Has(config.PartResponseBody) {
+	if api.Checks.Has(proxyconfig.PartResponseBody) {
 		p.keepResponse = tap.KeptBody
 	}
 	return p

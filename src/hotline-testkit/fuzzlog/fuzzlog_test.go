@@ -4,7 +4,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/fuzzlog"
+	"hotline-testkit/fuzzlog"
 )
 
 var _ = Describe("where a fuzz worker writes its output", func() {

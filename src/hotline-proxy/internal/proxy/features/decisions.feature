@@ -103,7 +103,7 @@ Feature: The code still follows the decision log
     Scenario: glossary. One word per thing
       Then the file GLOSSARY.md exists
       And the package internal/export declares no type named Sink
-      And the package internal/config declares no type named Intercept
+      And the package ../hotline-proxy-config declares no type named Intercept
 
     Scenario: proxy-telemetry. No request counter to exporters
       Then no proxy code holds "hotline.requests"
@@ -135,7 +135,7 @@ Feature: The code still follows the decision log
       And the file .claude/agents/proxy-reviewer.md exists
 
     Scenario: setting-values. Every allowed setting value is in some scenario
-      Then the proxy code in internal/config/choices.go holds "func Choices()"
+      Then the proxy code in ../hotline-proxy-config/choices.go holds "func Choices()"
       And the file src/hotline-proxy/internal/proxy/features_test.go holds "settings.unused()"
 
     Scenario: held-steps. Stop, reload and WebSocket tables hold a call at each step

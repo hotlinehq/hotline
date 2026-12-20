@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"maps"
 	"os"
@@ -28,7 +29,6 @@ import (
 
 	"hotline-proxy/internal/callmetrics"
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/queuefiles"
@@ -116,10 +116,10 @@ const queueLockFile = "hotline.lock"
 // times itself.
 type Setup struct {
 	// OTLP are the otlp exporters, Files the file exporters.
-	OTLP  []config.Exporter
-	Files []config.FileExporter
+	OTLP  []proxyconfig.Exporter
+	Files []proxyconfig.FileExporter
 	// Console is nil when the config has no console exporter.
-	Console *config.ConsoleExporter
+	Console *proxyconfig.ConsoleExporter
 	Out     Console
 	Roots   *x509.CertPool
 	// Dialer opens the connections to the OTLP exporters' collectors: Go's
@@ -295,7 +295,7 @@ func (s *Exporters) closeAll() {
 // openDisk takes an exporter's queueFolder, with its lock, and gives
 // where its records and its spans go when memory is full: no folder when
 // the config names none.
-func (d *exporter) openDisk(e config.Exporter) (QueueDisk, QueueDisk, error) {
+func (d *exporter) openDisk(e proxyconfig.Exporter) (QueueDisk, QueueDisk, error) {
 	if e.QueueFolder == "" {
 		return QueueDisk{}, QueueDisk{}, nil
 	}
@@ -359,7 +359,7 @@ const (
 )
 
 // tlsFor is the TLS setup for an exporter, nil for a plain one.
-func tlsFor(e config.Exporter, roots *x509.CertPool) *tls.Config {
+func tlsFor(e proxyconfig.Exporter, roots *x509.CertPool) *tls.Config {
 	if e.URL.Scheme != "https" {
 		return nil
 	}

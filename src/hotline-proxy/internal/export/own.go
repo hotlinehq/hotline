@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	proxyconfig "hotline-proxy-config"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -16,8 +17,6 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-
-	"hotline-proxy/internal/config"
 )
 
 // Own sends the numbers the proxy keeps about itself to the telemetry
@@ -30,7 +29,7 @@ type Own struct {
 // NewOwn starts the pipeline of the proxy's own numbers, with the Go
 // runtime's among them. A metric telemetry.disable names is dropped before
 // it is measured. With no telemetry section, nothing is measured.
-func NewOwn(t *config.Telemetry, roots *x509.CertPool, service Service, timing Timing) *Own {
+func NewOwn(t *proxyconfig.Telemetry, roots *x509.CertPool, service Service, timing Timing) *Own {
 	if t == nil {
 		return &Own{meter: noop.NewMeterProvider().Meter("hotline-proxy")}
 	}
@@ -70,7 +69,7 @@ func (o *Own) Shutdown(ctx context.Context) error {
 
 // exporterTLS trusts roots and the exporter's own certificate authorities, and shows
 // its client certificate, if any.
-func exporterTLS(e config.Exporter, roots *x509.CertPool) *tls.Config {
+func exporterTLS(e proxyconfig.Exporter, roots *x509.CertPool) *tls.Config {
 	pool := roots.Clone()
 	pool.AppendCertsFromPEM(e.CAs)
 	c := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
@@ -144,12 +143,12 @@ func observeExporters(meter metric.Meter, exporters []exporter, files []fileExpo
 
 // exporterLabel names an exporter by its endpoint, as the config writes
 // it.
-func exporterLabel(e config.Exporter) attribute.KeyValue {
+func exporterLabel(e proxyconfig.Exporter) attribute.KeyValue {
 	return attribute.String("hotline.exporter", e.Endpoint)
 }
 
 // signalLabels names an exporter and what it sends: record or span.
-func signalLabels(e config.Exporter, what string) attribute.Set {
+func signalLabels(e proxyconfig.Exporter, what string) attribute.Set {
 	return attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", what))
 }
 
@@ -171,7 +170,7 @@ func measured(ctx context.Context, sent, dropped metric.Int64Counter, n int, set
 
 // metricSender sends the proxy's own numbers to the telemetry section's
 // collector over HTTP.
-func metricSender(t *config.Telemetry, roots *x509.CertPool, timing Timing) sdkmetric.Exporter {
+func metricSender(t *proxyconfig.Telemetry, roots *x509.CertPool, timing Timing) sdkmetric.Exporter {
 	temporality := sdkmetric.DefaultTemporalitySelector
 	if t.Delta {
 		temporality = delta
@@ -181,7 +180,7 @@ func metricSender(t *config.Telemetry, roots *x509.CertPool, timing Timing) sdkm
 
 // httpMetrics sends metrics over HTTP as protobuf, to /v1/metrics after the
 // endpoint's own path.
-func httpMetrics(e config.Exporter, tlsConfig *tls.Config, timing Timing, temporality sdkmetric.TemporalitySelector) sdkmetric.Exporter {
+func httpMetrics(e proxyconfig.Exporter, tlsConfig *tls.Config, timing Timing, temporality sdkmetric.TemporalitySelector) sdkmetric.Exporter {
 	base := strings.TrimSuffix(e.URL.Path, "/")
 	compression := otlpmetrichttp.NoCompression
 	if e.Gzip {

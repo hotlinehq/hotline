@@ -3,6 +3,7 @@ package export_test
 import (
 	"bytes"
 	"context"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"log/slog"
 	"sync"
@@ -12,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 )
 
@@ -131,7 +131,7 @@ func (*consoleLogsSUT) consoleLogger(color string, out io.Writer, next slog.Hand
 		Terminal:  func() (int, bool) { return 0, false },
 		LookupEnv: func(string) (string, bool) { return "", false },
 	}
-	return slog.New(export.ConsoleLogs(&config.ConsoleExporter{Color: color}, console, next))
+	return slog.New(export.ConsoleLogs(&proxyconfig.ConsoleExporter{Color: color}, console, next))
 }
 
 // Logger is the logger to log with.

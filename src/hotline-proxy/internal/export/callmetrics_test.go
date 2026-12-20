@@ -2,6 +2,7 @@ package export_test
 
 import (
 	"context"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 )
@@ -57,9 +57,9 @@ func forCallMetricsToAStalledCollector() *callMetricsSUT {
 	u, err := url.Parse(collector.URL)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.exporters, err = export.New(export.Setup{
-		OTLP: []config.Exporter{{
+		OTLP: []proxyconfig.Exporter{{
 			Endpoint: collector.URL, URL: u, QueueSize: 1,
-			CallMetrics: &config.CallMetrics{Interval: time.Minute, DropIdleAfter: 10 * time.Minute, MaxSeries: 10},
+			CallMetrics: &proxyconfig.CallMetrics{Interval: time.Minute, DropIdleAfter: 10 * time.Minute, MaxSeries: 10},
 		}},
 		// A send may take 10 seconds, as in the proxy.
 		Timing: export.Timing{Timeout: 10 * time.Second}, Clock: s.clock,

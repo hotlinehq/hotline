@@ -24,6 +24,8 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
+	hotline-proxy-config v0.0.0
+	hotline-testkit v0.0.0
 )
 
 require (
@@ -55,3 +57,8 @@ require (
 replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261206122544-f63d32e141d3
 
 replace github.com/jpgomesr/netchaos => github.com/petercipov/netchaos v0.0.0-20261214131506-244a13c8b730
+
+replace (
+	hotline-proxy-config => ../hotline-proxy-config
+	hotline-testkit => ../hotline-testkit
+)

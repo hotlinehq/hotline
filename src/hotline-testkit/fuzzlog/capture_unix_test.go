@@ -12,7 +12,7 @@ import (
 	. "github.com/onsi/gomega"
 	"golang.org/x/sys/unix"
 
-	"hotline-proxy/internal/fuzzlog"
+	"hotline-testkit/fuzzlog"
 )
 
 var _ = Describe("capturing a fuzz worker's output", func() {

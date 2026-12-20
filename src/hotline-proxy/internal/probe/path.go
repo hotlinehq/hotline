@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/fits"
 	"math"
@@ -14,8 +15,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
-
-	"hotline-proxy/internal/config"
 )
 
 // The path trace of a probe (slice 2, Peter, 2026-11-22). It runs only when
@@ -57,7 +56,7 @@ type hop struct {
 // that replaces the connect's own: where the packets stop, and who turned
 // them away. Where this machine cannot send path packets, both questions
 // stay not checked and the connect's verdict stands.
-func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, settings config.Probe, f *probeFound, verdict string) string {
+func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, settings proxyconfig.Probe, f *probeFound, verdict string) string {
 	path, host, accepts := &f.questions[1], &f.questions[2], &f.questions[3]
 	// The port comes from an address the proxy already dialled. Text that is
 	// not a port reads as 0, or as 65535 when it is too big, as before.
@@ -121,7 +120,7 @@ func (p *Probes) tracePath(ctx context.Context, ip netip.Addr, port string, sett
 // trace sends packets to ip with a growing TTL, until the vendor's machine
 // or a router turning the packets away answers, the packets cannot be
 // sent, maxHops routers have been asked, or three in a row stay silent.
-func (p *Probes) trace(ctx context.Context, transport Transport, ip netip.Addr, port uint16, settings config.Probe) []hop {
+func (p *Probes) trace(ctx context.Context, transport Transport, ip netip.Addr, port uint16, settings proxyconfig.Probe) []hop {
 	var hops []hop
 	silent := 0
 	last := settings.MaxHops

@@ -2,6 +2,7 @@ package export_test
 
 import (
 	"compress/gzip"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,6 @@ import (
 	coltrace "go.opentelemetry.io/proto/slim/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 )
 
@@ -115,10 +115,10 @@ func (s *sendSUT) WaitUntilTheCollectorRefusedASend() {
 	}).WithOffset(1).Should(BeNumerically(">", 0))
 }
 
-func (*sendSUT) exporterTo(rawURL string) config.Exporter {
+func (*sendSUT) exporterTo(rawURL string) proxyconfig.Exporter {
 	u, err := url.Parse(rawURL)
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
-	return config.Exporter{
+	return proxyconfig.Exporter{
 		Endpoint: rawURL, URL: u, Gzip: true, QueueSize: 1000,
 		LogInterval: 2 * time.Millisecond, TraceInterval: 2 * time.Millisecond, Logs: true, Traces: true,
 	}

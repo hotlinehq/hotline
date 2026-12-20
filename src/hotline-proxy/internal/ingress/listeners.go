@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"context"
+	proxyconfig "hotline-proxy-config"
 	"log"
 	"log/slog"
 	"net"
@@ -20,7 +21,7 @@ type Listening struct {
 	Name string
 	// cfg is the settings it last took. A connection reads them only when
 	// its config has none of this shape: see settings.
-	cfg atomic.Pointer[config.Listener]
+	cfg atomic.Pointer[proxyconfig.Listener]
 	// shape is the shape it was opened with.
 	shape    string
 	listener net.Listener
@@ -49,7 +50,7 @@ func listeningOf(r *http.Request) *Listening {
 
 // NewListening sets up a listener that is already open: its certificates
 // and, but for a transparent one, its HTTP server.
-func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *Listening {
+func (h *Handler) NewListening(c *proxyconfig.Listener, l net.Listener, newServer func(http.Handler) *http.Server) *Listening {
 	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
@@ -79,7 +80,7 @@ func (h *Handler) NewListening(c *config.Listener, l net.Listener, newServer fun
 // when the listener has none of them, or relays with protocol tcp. It is
 // the one place that asks which part a listener has for signing (Peter,
 // 2026-11-16, from the decomplect review).
-func signing(c *config.Listener) (string, *config.TLS) {
+func signing(c *proxyconfig.Listener) (string, *proxyconfig.TLS) {
 	switch {
 	case c.Connect != nil:
 		return "connect", c.Connect.Authority
@@ -133,7 +134,7 @@ func (li *Listening) Shutdown(ctx context.Context) error {
 // or took away a part, or dropped it, the listener keeps the settings it
 // last took, until a restart (Peter, 2026-11-17, from the decomplect
 // review).
-func (li *Listening) settings(cfg *config.Config) *config.Listener {
+func (li *Listening) settings(cfg *config.Config) *proxyconfig.Listener {
 	if c := cfg.Listener(li.Name); c != nil && c.Shape() == li.shape {
 		return c
 	}
@@ -142,7 +143,7 @@ func (li *Listening) settings(cfg *config.Config) *config.Listener {
 
 // Reload takes the settings of a new config, when the listener keeps its
 // shape there.
-func (li *Listening) Reload(c *config.Listener) {
+func (li *Listening) Reload(c *proxyconfig.Listener) {
 	if c == nil || c.Shape() != li.shape {
 		return
 	}

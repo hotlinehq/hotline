@@ -2,13 +2,12 @@ package proxy_test
 
 import (
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"slices"
 	"strings"
 	"sync"
 
 	"go.yaml.in/yaml/v3"
-
-	"hotline-proxy/internal/config"
 )
 
 // settingValues counts, over the whole feature run, the values the
@@ -33,7 +32,7 @@ func (s *settingValues) note(text string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for place := range config.Choices() {
+	for place := range proxyconfig.Choices() {
 		for _, value := range valuesAt(root.Content[0], strings.Split(place, ".")) {
 			s.used[place+" "+value] = true
 		}
@@ -46,7 +45,7 @@ func (s *settingValues) unused() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var missing []string
-	for place, values := range config.Choices() {
+	for place, values := range proxyconfig.Choices() {
 		for _, value := range values {
 			if !s.used[place+" "+value] {
 				missing = append(missing, fmt.Sprintf("%s: %s", place, value))
@@ -57,7 +56,7 @@ func (s *settingValues) unused() []string {
 	return missing
 }
 
-// valuesAt are the text values at a place under node, as config.Choices
+// valuesAt are the text values at a place under node, as proxyconfig.Choices
 // writes places: a key, "[]" after it for each item of its list, "*" for
 // each entry of a map.
 func valuesAt(node *yaml.Node, keys []string) []string {

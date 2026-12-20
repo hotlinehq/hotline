@@ -5,6 +5,8 @@ use (
 	./load
 	./src/hotline
 	./src/hotline-proxy
+	./src/hotline-proxy-config
+	./src/hotline-testkit
 	./tools/aws-openapi
 	./tools/c4-arch-lint
 	./tools/go-lineage

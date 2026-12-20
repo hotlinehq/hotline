@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"hotline-proxy/internal/fuzzlog"
 	"hotline-proxy/internal/spec"
+	"hotline-testkit/fuzzlog"
 )
 
 // TestMain keeps each fuzz worker's output in a file, so a crash says why

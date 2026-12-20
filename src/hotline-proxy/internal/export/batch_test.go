@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -17,7 +18,6 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 )
@@ -53,7 +53,7 @@ var _ = Describe("Queueing a batch record", func() {
 	It("counts a batch record lost when even the places kept for batch records are taken", func() {
 		// Nothing answers there, so nothing leaves the queue, which has
 		// room for 1 item and 64 batch records.
-		sut.forOTLPExporter(config.Exporter{
+		sut.forOTLPExporter(proxyconfig.Exporter{
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 			LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 		})
@@ -72,7 +72,7 @@ var _ = Describe("Queueing a batch certificate record", func() {
 	It("says an exporter did not take it when even the places kept for batch records are taken", func() {
 		// Nothing answers there, so nothing leaves the queue, which has
 		// room for 1 item and 64 batch records.
-		sut.forOTLPExporter(config.Exporter{
+		sut.forOTLPExporter(proxyconfig.Exporter{
 			Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 			LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 		})
@@ -107,18 +107,20 @@ func (s *exportersSUT) forFileExporter() { s.forFileExporterWithQueueMemory(1 <<
 func (s *exportersSUT) forFileExporterWithQueueMemory(memory int64) {
 	s.dir = GinkgoT().TempDir()
 	s.start(export.Setup{
-		Files: []config.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: memory}},
+		Files: []proxyconfig.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: memory}},
 	})
 }
 
 // forOTLPExporter is one OTLP exporter as the config gives it, whose each
 // send may take up to 2 seconds.
-func (s *exportersSUT) forOTLPExporter(e config.Exporter) { s.forOTLPExporterWithin(e, 2*time.Second) }
+func (s *exportersSUT) forOTLPExporter(e proxyconfig.Exporter) {
+	s.forOTLPExporterWithin(e, 2*time.Second)
+}
 
 // forOTLPExporterWithin is one OTLP exporter whose each send may take up
 // to timeout.
-func (s *exportersSUT) forOTLPExporterWithin(e config.Exporter, timeout time.Duration) {
-	s.start(export.Setup{OTLP: []config.Exporter{e}, Timing: export.Timing{Timeout: timeout}})
+func (s *exportersSUT) forOTLPExporterWithin(e proxyconfig.Exporter, timeout time.Duration) {
+	s.start(export.Setup{OTLP: []proxyconfig.Exporter{e}, Timing: export.Timing{Timeout: timeout}})
 }
 
 // StartErrorWithFolderInPlaceOfTheLock is why a file exporter could not
@@ -128,7 +130,7 @@ func (s *exportersSUT) StartErrorWithFolderInPlaceOfTheLock() error {
 	s.dir = GinkgoT().TempDir()
 	Expect(os.Mkdir(filepath.Join(s.dir, ".lock"), 0o750)).WithOffset(1).To(Succeed())
 	exporters, err := export.New(s.withDefaults(export.Setup{
-		Files: []config.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2}},
+		Files: []proxyconfig.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2}},
 	}))
 	if err == nil {
 		s.exporters = exporters

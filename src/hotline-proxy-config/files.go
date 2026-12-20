@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 import (
 	"fmt"

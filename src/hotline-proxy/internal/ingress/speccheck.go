@@ -1,10 +1,10 @@
 package ingress
 
 import (
+	proxyconfig "hotline-proxy-config"
 	"net/http"
 	"time"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/spec"
 )
 
@@ -89,13 +89,13 @@ func (c *call) specRoute() spec.Route {
 // picked keeps what the check found in the parts the api checks. A part
 // left out leaves no finding, and no skipped reason when it was the body
 // that would have been skipped.
-func picked(parts config.Parts, found spec.Checked, request bool) spec.Checked {
-	if parts == config.AllParts {
+func picked(parts proxyconfig.Parts, found spec.Checked, request bool) spec.Checked {
+	if parts == proxyconfig.AllParts {
 		return found
 	}
-	findings, body := &found.Response, config.PartResponseBody
+	findings, body := &found.Response, proxyconfig.PartResponseBody
 	if request {
-		findings, body = &found.Request, config.PartBody
+		findings, body = &found.Request, proxyconfig.PartBody
 	}
 	kept := (*findings)[:0]
 	for _, r := range *findings {
@@ -111,24 +111,24 @@ func picked(parts config.Parts, found spec.Checked, request bool) spec.Checked {
 }
 
 // partOf is the checks entry that a finding's part belongs to.
-func partOf(part string, request bool) config.Parts {
+func partOf(part string, request bool) proxyconfig.Parts {
 	switch part {
 	case "query":
-		return config.PartQuery
+		return proxyconfig.PartQuery
 	case "cookie":
-		return config.PartCookies
+		return proxyconfig.PartCookies
 	case "header":
 		if request {
-			return config.PartHeaders
+			return proxyconfig.PartHeaders
 		}
-		return config.PartResponseHeaders
+		return proxyconfig.PartResponseHeaders
 	case "body":
 		if request {
-			return config.PartBody
+			return proxyconfig.PartBody
 		}
-		return config.PartResponseBody
+		return proxyconfig.PartResponseBody
 	case "status":
-		return config.PartStatus
+		return proxyconfig.PartStatus
 	}
-	return config.PartPath
+	return proxyconfig.PartPath
 }

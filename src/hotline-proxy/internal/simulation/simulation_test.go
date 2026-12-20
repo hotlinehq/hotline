@@ -24,9 +24,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"hotline-proxy/internal/fuzzlog"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/proxy"
+	"hotline-testkit/fuzzlog"
 
 	"github.com/jpgomesr/netchaos"
 )

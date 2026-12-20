@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"expvar"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/ingress"
@@ -199,7 +200,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// listeners listen, so until then Kubernetes finds the proxy not ready.
 	var adminListener net.Listener
 	if cfg.Admin != nil {
-		adminListener, err = ingress.OpenListener(ctx, o.Ports, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
+		adminListener, err = ingress.OpenListener(ctx, o.Ports, &proxyconfig.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
 		if err != nil {
 			closeAll(opened...)
 			return nil, err
@@ -282,7 +283,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
-	p.reload.seen = cfg.Files
+	p.reload.seen = watched(cfg)
 	// uncaught: the server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.tunnelServed)
@@ -465,7 +466,7 @@ func (p *Proxy) certificates() map[string]time.Time {
 // only to format its log (Peter, 2026-12-07, package review).
 func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(string) (string, bool), next slog.Handler) slog.Handler {
 	plain := export.Console{Out: out, Terminal: terminal, LookupEnv: lookupEnv}
-	return export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, next)
+	return export.ConsoleLogs(&proxyconfig.ConsoleExporter{Color: "auto"}, plain, next)
 }
 
 // loadConfig loads the config at path, its specs checked with the

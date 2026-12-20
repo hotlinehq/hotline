@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 import (
 	"cmp"
@@ -83,7 +83,7 @@ type Admin struct {
 func (a *Admin) URL() string { return a.Network + "://" + a.Address }
 
 // Listener finds a listener by name, nil when there is none.
-func (c *Config) Listener(name string) *Listener {
+func (c *Config[S]) Listener(name string) *Listener {
 	for _, l := range c.Listeners {
 		if l.Name == name {
 			return l
