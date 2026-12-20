@@ -92,6 +92,12 @@ Feature: The SOCKS5 ingress
       Then the app's TLS setup fails because the proxy answered as the outer name ech.example.net and offered no ECH keys
       And the socks5 record has hotline.ingress socks5, server.address ech.example.net and error.type ech_rejected
 
+    Scenario: A fake ECH marker is intercepted like any call
+      When the app asks the socks5 listener for api.talon.one:443 as Chrome, with a fake ECH marker
+      And the app sends its call
+      Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
+      And the record says hotline.ingress socks5 and ID not-passed
+
   Rule: The user name of the sign-in names the integration
 
     Scenario: A known user name is the integration
