@@ -492,6 +492,22 @@ func (n *network) answerBeforeNextWrite() {
 	}
 }
 
+// allClosed says whether the proxy has closed every connection it opened
+// to a vendor.
+func (n *network) allClosed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, c := range n.conns {
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if !closed {
+			return false
+		}
+	}
+	return true
+}
+
 func (n *network) route(address, local string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -560,6 +576,8 @@ type fakeConn struct {
 	// when the scenario holds calls at TLS; read says one happened.
 	network *network
 	read    bool
+	// closed says the proxy closed the connection.
+	closed bool
 }
 
 func (c *fakeConn) RemoteAddr() net.Addr { return c.remote }
@@ -607,6 +625,13 @@ func (c *fakeConn) Read(b []byte) (int, error) {
 		c.mu.Unlock()
 	}
 	return n, err
+}
+
+func (c *fakeConn) Close() error {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	return c.Conn.Close()
 }
 
 // CloseWrite stops sending and keeps reading, as a real TCP connection to

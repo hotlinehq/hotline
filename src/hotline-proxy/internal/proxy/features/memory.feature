@@ -1,3 +1,4 @@
+@alone
 Feature: Memory each call uses
   The proxy hands out as little memory as it can for each call, so the
   garbage collector (the part of Go that frees unused memory) has little

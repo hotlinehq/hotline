@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -251,7 +252,19 @@ func (sut *captureSUT) sendConnect(conn net.Conn, authority string, headers []st
 		return err
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	// The reply is read a byte at a time, up to its blank line: a reader
+	// with a buffer could also take the first bytes from the far end that
+	// follow it in the same packet, such as a server's greeting, and they
+	// would never reach the app (seen with scenarios side by side).
+	var reply []byte
+	for !bytes.HasSuffix(reply, []byte("\r\n\r\n")) {
+		b := make([]byte, 1)
+		if _, err := io.ReadFull(conn, b); err != nil {
+			return err
+		}
+		reply = append(reply, b[0])
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(reply)), nil)
 	if err != nil {
 		return err
 	}
