@@ -196,7 +196,10 @@ func attributeTypes(entries []entry) (map[string]string, error) {
 	for _, e := range entries {
 		for _, a := range e.Attributes {
 			if before, seen := types[a.Key]; seen && before != a.Type {
-				problems = append(problems, fmt.Sprintf("%s is %s and %s", a.Key, before, a.Type))
+				// In a fixed order, as the entries come in any.
+				two := []string{before, a.Type}
+				slices.Sort(two)
+				problems = append(problems, fmt.Sprintf("%s is %s and %s", a.Key, two[0], two[1]))
 			}
 			types[a.Key] = a.Type
 		}
