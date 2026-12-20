@@ -625,7 +625,15 @@ func (sut *otlpSUT) lastTrace() (callTrace, error) {
 	if len(records) == 0 {
 		return callTrace{}, failf("no record arrived; the app got %v %q", sut.app.resp, sut.app.respBody)
 	}
-	t := sut.traceOf(records[len(records)-1])
+	// A span is sent once it ends, and the call's own span ends after the
+	// spans under it, so the trace is whole once that one has come.
+	var t callTrace
+	for deadline := time.Now().Add(waitLimit); ; pause(10 * time.Millisecond) {
+		t = sut.traceOf(records[len(records)-1])
+		if t.call().spanID != "" || time.Now().After(deadline) {
+			break
+		}
+	}
 	if len(t.spans) == 0 {
 		return t, failf("the record's trace has no spans; the receiver got %d spans", len(sut.receivers[0].spans()))
 	}
