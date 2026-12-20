@@ -138,18 +138,19 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 
 	flags := flag.NewFlagSet("hotline-proxy "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	configPath := flags.String("config", "", "the hotline-proxy.yaml file (required)")
+	configPath := flags.String("config", "", "the hotline-proxy.yaml file; required unless --opamp-server gives the config")
 	trustFile := flags.String("trust-file", "", "a PEM file of extra trusted certificate authorities for vendor certificates, on top of the system's own")
 	level := slog.LevelInfo
 	flags.TextVar(&level, "log-level", slog.LevelInfo, "the lowest level logged: debug, info, warn or error")
 	shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop may take (run only)")
 	drainDelay := flags.Duration("drain-delay", 5*time.Second, "how long new calls are still taken after the stop signal, while Kubernetes stops sending them; part of the shutdown timeout (run only)")
 	f := formatFlag(flags)
+	server := controlPlaneFlags(flags)
 	if code, ok := parse(flags, args[1:], stderr); !ok {
 		return code
 	}
-	if *configPath == "" {
-		_, _ = fmt.Fprintln(stderr, "--config is required")
+	if wrong := sourceProblem(command, *configPath, server); wrong != "" {
+		_, _ = fmt.Fprintln(stderr, wrong)
 		flags.Usage()
 		return exitUsage
 	}
@@ -172,7 +173,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		logger.Info("config is valid", "config", *configPath)
 		return exitOK
 	}
-	return serve(logger, proxy.Options{
+	o := proxy.Options{
 		ConfigPath:    *configPath,
 		Resolver:      net.DefaultResolver,
 		Dialer:        &net.Dialer{},
@@ -186,7 +187,32 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 
 		OriginalDestination: originalDestination,
 		Console:             proxy.Console{Out: stdout, Terminal: terminal(asFile(stdout)), JSON: *f == "json"},
-	}, stopping{timeout: *shutdownTimeout, drainDelay: *drainDelay}, signals, reloads)
+	}
+	stop := stopping{timeout: *shutdownTimeout, drainDelay: *drainDelay}
+	if server.server != "" {
+		return serveFromServer(logger, server, o, stop, signals, reloads)
+	}
+	return serve(logger, o, stop, signals, reloads)
+}
+
+// sourceProblem says what is wrong with where the config comes from: a
+// file with --config, or the OpAMP server with --opamp-server, never both
+// (Peter, 2026-12-20, Q9); empty when nothing is.
+func sourceProblem(command, configPath string, server *controlPlane) string {
+	usesServer := server.server != "" || server.tokenEnv != "" || server.tokenFile != "" || server.trustFile != "" || len(server.tags) > 0
+	switch {
+	case configPath != "" && usesServer:
+		return "give --config or the --opamp- flags, not both"
+	case command == "validate" && usesServer:
+		return "validate checks a config file: give --config"
+	case usesServer && server.server == "":
+		return "the --opamp- flags need --opamp-server"
+	case configPath == "" && !usesServer:
+		return "--config or --opamp-server is required"
+	case server.check() != nil:
+		return server.check().Error()
+	}
+	return ""
 }
 
 // makeOverlay writes to stdout an overlay that turns the --from spec into
@@ -310,7 +336,13 @@ func serve(logger *slog.Logger, o proxy.Options, stop stopping, signals, reloads
 		logProblems(logger, "hotline proxy did not start", err)
 		return exitFail
 	}
-	sig := watch(p, signals, reloads)
+	return stopWhenAsked(logger, p, stop, signals, func() os.Signal { return watch(p, signals, reloads) })
+}
+
+// stopWhenAsked runs watch until it gives the stop signal, then stops the
+// proxy within the stop's time, and gives the exit code.
+func stopWhenAsked(logger *slog.Logger, p *proxy.Proxy, stop stopping, signals <-chan os.Signal, watch func() os.Signal) int {
+	sig := watch()
 	p.Drain()
 	logger.Info("hotline proxy stopping", "signal", sig.String(), "timeout", stop.timeout.String(), "drain_delay", stop.drainDelay.String())
 	ctx, cancel := context.WithTimeoutCause(context.Background(), stop.timeout, errOutOfTime)
@@ -355,9 +387,10 @@ func watch(p *proxy.Proxy, signals, reloads <-chan os.Signal) os.Signal {
 		case sig := <-signals:
 			return sig
 		case <-reloads:
-			p.Reload()
+			// A failed reload is logged; the config before stays in use.
+			_ = p.Reload()
 		case <-check.C:
-			p.CheckFiles()
+			_, _ = p.CheckFiles()
 		}
 	}
 }

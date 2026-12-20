@@ -60,7 +60,7 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		if err := sut.proxy.start(); err != nil {
 			return err
 		}
-		sut.proxy.running.CheckFiles()
+		_, _ = sut.proxy.running.CheckFiles()
 		return nil
 	})
 	sc.Step(`^the exporter sends records every minute$`, func() error {
@@ -70,7 +70,7 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	})
 	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
 	sc.Step(`^the proxy is told to reload$`, func() error {
-		sut.proxy.running.Reload()
+		_ = sut.proxy.running.Reload()
 		return nil
 	})
 

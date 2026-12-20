@@ -54,7 +54,7 @@ func (s *callNamesSUT) forLogger() {
 	s.logger = slog.New(logctx.NewHandler(slog.NewTextHandler(s.out, nil)))
 	path := filepath.Join(GinkgoT().TempDir(), "hotline-proxy.yaml")
 	Expect(os.WriteFile(path, []byte("listeners:\n  apps:\n    address: tcp://127.0.0.1:0\nexporters:\n  - console: {}\n"), 0o600)).WithOffset(1).To(Succeed())
-	cfg, err := config.Load(path, time.Now(), func(string) (string, bool) { return "", false }, nil)
+	cfg, err := config.Load(config.Disk{}, path, time.Now(), func(string) (string, bool) { return "", false }, nil)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.cfg = cfg
 }

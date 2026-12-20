@@ -3,7 +3,8 @@ Feature: The hotline-proxy program
   The proxy runs as one program, hotline-proxy, with three commands: run
   starts the proxy, validate only checks a config, and version prints the
   version. verify checks the records in a file exporter's folder
-  (docs/proxy-ledger.md). The config file is given only with --config. --trust-file adds
+  (docs/proxy-ledger.md). The config file is given with --config, or comes from the control plane
+  with --opamp-server (control-plane.feature), never both. --trust-file adds
   trusted certificate authorities on top of the system's own. The program's own
   log lines go to standard error. Every command takes --format: console,
   the default, writes plain lines for a person, and json writes one JSON
@@ -91,8 +92,13 @@ Feature: The hotline-proxy program
       | arguments                                        | message                          |
       |                                                  | usage: hotline-proxy             |
       | start                                            | unknown command "start"          |
-      | run                                              | --config is required             |
-      | validate                                         | --config is required             |
+      | run                                              | --config or --opamp-server is required |
+      | validate                                         | --config or --opamp-server is required |
+      | run --config hotline-proxy.yaml --opamp-server ws://localhost:1 | give --config or the --opamp- flags, not both |
+      | validate --opamp-server ws://localhost:1         | validate checks a config file    |
+      | run --opamp-token-file token                     | the --opamp- flags need --opamp-server |
+      | run --opamp-server ws://localhost:1 --opamp-token-env T --opamp-token-file token | not both |
+      | run --opamp-server ws://localhost:1 --opamp-tag zone | must be name=value          |
       | run --config hotline-proxy.yaml --colour         | flag provided but not defined    |
       | run --config hotline-proxy.yaml --log-level loud | invalid value "loud"             |
       | run --config hotline-proxy.yaml extra            | unexpected argument "extra"      |

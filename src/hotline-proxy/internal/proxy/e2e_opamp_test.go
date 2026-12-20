@@ -1,0 +1,288 @@
+//go:build e2e
+
+package proxy_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/cucumber/godog"
+	"github.com/open-telemetry/opamp-go/protobufs"
+	opampserver "github.com/open-telemetry/opamp-go/server"
+	"github.com/open-telemetry/opamp-go/server/types"
+)
+
+// controlPlaneSUT is a stand-in for Hotline's control plane: an OpAMP
+// server that hands the program the config it holds, and keeps what the
+// program tells it (Peter, 2026-12-20).
+type controlPlaneSUT struct {
+	program *program
+	// noWebSocket makes the server refuse WebSocket, as a proxy in
+	// between that does not pass it on would.
+	noWebSocket bool
+	server      opampserver.OpAMPServer
+	address     string
+
+	mu sync.Mutex
+	// files are the config the server holds, each by name, with its role.
+	files map[string]*protobufs.AgentConfigObject
+	// sockets are the WebSocket connections, to push a new config on.
+	sockets []types.Connection
+	// tags and tokens are what the program sent: its non-identifying
+	// attributes and its Authorization headers.
+	tags   map[string]string
+	tokens []string
+	// status and health are the last the program reported.
+	status *protobufs.RemoteConfigStatus
+	health *protobufs.ComponentHealth
+}
+
+func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
+	sut := &controlPlaneSUT{program: p}
+	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
+		sut.stop()
+		return ctx, err
+	})
+	sc.Step(`^the control plane holds the config of integration test-shop for the test vendor( with TLS on the proxy port)?$`, func(withTLS string) error {
+		p.tls = withTLS != ""
+		return sut.holdTestConfig()
+	})
+	sc.Step(`^the control plane does not take WebSocket$`, func() error {
+		sut.noWebSocket = true
+		return nil
+	})
+	sc.Step(`^the control plane holds no config$`, func() error {
+		sut.mu.Lock()
+		defer sut.mu.Unlock()
+		sut.files = nil
+		return nil
+	})
+	sc.Step(`^the token file holds (\S+)$`, func(token string) error {
+		return os.WriteFile(filepath.Join(p.dir, "token"), []byte(token+"\n"), 0o600)
+	})
+	sc.Step(`^hotline-proxy runs with the control plane at (ws|http) and "([^"]*)"$`, func(scheme, flags string) error {
+		if err := sut.start(); err != nil {
+			return err
+		}
+		p.fromServer = append([]string{"--opamp-server", scheme + "://" + sut.address + "/v1/opamp"}, strings.Fields(flags)...)
+		return p.launch()
+	})
+	sc.Step(`^hotline-proxy is run with the control plane at ws and "([^"]*)"$`, func(flags string) error {
+		if err := sut.start(); err != nil {
+			return err
+		}
+		args := append([]string{"run", "--opamp-server", "ws://" + sut.address + "/v1/opamp", "--drain-delay", "0s"}, strings.Fields(flags)...)
+		if err := p.startProcess(args...); err != nil {
+			return err
+		}
+		return p.waitForExit(10 * time.Second)
+	})
+	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too)$`, sut.sendChanged)
+	sc.Step(`^the control plane is told the config is applied, with the hotline.config.version the proxy logged$`, func() error {
+		return sut.toldApplied(func(version string) bool { return version != "" && version == p.startLabel() })
+	})
+	sc.Step(`^the control plane is told the new config is applied, with another hotline.config.version$`, func() error {
+		before := p.startLabel()
+		return sut.toldApplied(func(version string) bool { return version != "" && version != before })
+	})
+	sc.Step(`^the control plane is told the config failed, naming "([^"]*)"$`, sut.toldFailed)
+	sc.Step(`^the control plane sees the tag (\S+)=(\S+)$`, func(name, value string) error {
+		return sut.waitFor("the tag "+name, func() bool { return sut.tags[name] == value })
+	})
+	sc.Step(`^the control plane got the bearer token (\S+)$`, func(token string) error {
+		return sut.waitFor("the token "+token, func() bool {
+			for _, t := range sut.tokens {
+				if t == "Bearer "+token {
+					return true
+				}
+			}
+			return false
+		})
+	})
+	sc.Step(`^the control plane is told the proxy is unhealthy, naming "([^"]*)"$`, func(part string) error {
+		return sut.waitFor("an unhealthy report", func() bool {
+			return sut.health != nil && !sut.health.GetHealthy() && strings.Contains(sut.health.GetLastError(), part)
+		})
+	})
+	sc.Step(`^the proxy's certificate file is broken$`, func() error {
+		return os.WriteFile(filepath.Join(p.dir, "tls", "cert.pem"), []byte("not a certificate\n"), 0o600)
+	})
+	sc.Step(`^the proxy is ready$`, func() error {
+		status, err := p.askAdmin(http.MethodGet, "/readyz")
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return failf("/readyz answered %d", status)
+		}
+		return nil
+	})
+}
+
+// holdTestConfig has the server hold the program's usual config and its
+// spec, as files named as the config names them.
+func (sut *controlPlaneSUT) holdTestConfig() error {
+	p := sut.program
+	if p.vendor == nil {
+		p.startVendors()
+		p.receiver = newReceiver()
+	}
+	p.pickPorts()
+	p.writeConfig(p.config(false))
+	config, err := os.ReadFile(filepath.Join(p.dir, "hotline-proxy.yaml"))
+	if err != nil {
+		return err
+	}
+	spec, err := os.ReadFile(filepath.Join(p.dir, "specs", "test-vendor.yaml"))
+	if err != nil {
+		return err
+	}
+	// The program reads only what the server sends.
+	_ = os.Remove(filepath.Join(p.dir, "hotline-proxy.yaml"))
+	_ = os.RemoveAll(filepath.Join(p.dir, "specs"))
+	sut.mu.Lock()
+	defer sut.mu.Unlock()
+	sut.files = map[string]*protobufs.AgentConfigObject{
+		"hotline-proxy.yaml":     {Body: config, Role: "config", ContentType: "text/yaml"},
+		"specs/test-vendor.yaml": {Body: spec, Role: "spec", ContentType: "text/yaml"},
+	}
+	return nil
+}
+
+// sendChanged changes the config the server holds and sends it.
+func (sut *controlPlaneSUT) sendChanged(change string) error {
+	sut.mu.Lock()
+	config := sut.files["hotline-proxy.yaml"]
+	switch change {
+	case "that is not valid YAML":
+		config.Body = []byte("listeners: [proxy\n")
+	case "whose spec is not valid":
+		sut.files["specs/test-vendor.yaml"].Body = []byte("openapi: 3.2.0\npaths: [not, a, map]\n")
+	default:
+		config.Body = append(config.Body, []byte("  - id: other-shop\n    apis: [test-vendor]\n")...)
+	}
+	sockets := sut.sockets
+	message := &protobufs.ServerToAgent{RemoteConfig: sut.remoteConfig()}
+	sut.mu.Unlock()
+	for _, s := range sockets {
+		_ = s.Send(context.Background(), message)
+	}
+	return nil
+}
+
+// remoteConfig is the config the server holds, with its hash. mu is held.
+func (sut *controlPlaneSUT) remoteConfig() *protobufs.AgentRemoteConfig {
+	if sut.files == nil {
+		return nil
+	}
+	hash := sha256.New()
+	for _, name := range []string{"hotline-proxy.yaml", "specs/test-vendor.yaml"} {
+		hash.Write([]byte(name))
+		hash.Write(sut.files[name].Body)
+	}
+	return &protobufs.AgentRemoteConfig{Config: &protobufs.AgentConfigMap{ConfigMap: sut.files}, ConfigHash: hash.Sum(nil)}
+}
+
+// start starts the server on a free port of this computer.
+func (sut *controlPlaneSUT) start() error {
+	sut.address = sut.program.ports.take()
+	listener, err := net.Listen("tcp", sut.address)
+	if err != nil {
+		return err
+	}
+	sut.server = opampserver.New(nil)
+	settings := opampserver.StartSettings{Listener: listener}
+	settings.Callbacks.OnConnecting = func(r *http.Request) types.ConnectionResponse {
+		sut.mu.Lock()
+		sut.tokens = append(sut.tokens, r.Header.Get("Authorization"))
+		sut.mu.Unlock()
+		if sut.noWebSocket && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			return types.ConnectionResponse{Accept: false, HTTPStatusCode: http.StatusBadRequest}
+		}
+		return types.ConnectionResponse{Accept: true, ConnectionCallbacks: types.ConnectionCallbacks{
+			OnConnected: func(_ context.Context, conn types.Connection) {
+				if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+					sut.mu.Lock()
+					sut.sockets = append(sut.sockets, conn)
+					sut.mu.Unlock()
+				}
+			},
+			OnMessage: sut.answer,
+		}}
+	}
+	return sut.server.Start(settings)
+}
+
+// answer keeps what the program told, and sends the config it holds when
+// the program has not got it yet.
+func (sut *controlPlaneSUT) answer(_ context.Context, _ types.Connection, msg *protobufs.AgentToServer) *protobufs.ServerToAgent {
+	sut.mu.Lock()
+	defer sut.mu.Unlock()
+	if d := msg.GetAgentDescription(); d != nil {
+		sut.tags = map[string]string{}
+		for _, kv := range d.GetNonIdentifyingAttributes() {
+			sut.tags[kv.GetKey()] = kv.GetValue().GetStringValue()
+		}
+	}
+	if s := msg.GetRemoteConfigStatus(); s != nil {
+		sut.status = s
+	}
+	if h := msg.GetHealth(); h != nil {
+		sut.health = h
+	}
+	answer := &protobufs.ServerToAgent{InstanceUid: msg.GetInstanceUid()}
+	held := sut.remoteConfig()
+	if held != nil && string(sut.status.GetLastRemoteConfigHash()) != string(held.GetConfigHash()) {
+		answer.RemoteConfig = held
+	}
+	return answer
+}
+
+// toldApplied waits until the program reports the config it holds as
+// applied, with a hotline.config.version that wanted takes.
+func (sut *controlPlaneSUT) toldApplied(wanted func(version string) bool) error {
+	return sut.waitFor("an applied config", func() bool {
+		held := sut.remoteConfig()
+		return sut.status.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED &&
+			string(sut.status.GetLastRemoteConfigHash()) == string(held.GetConfigHash()) &&
+			wanted(sut.tags["hotline.config.version"])
+	})
+}
+
+// toldFailed waits until the program reports the config it holds as
+// failed, naming part.
+func (sut *controlPlaneSUT) toldFailed(part string) error {
+	return sut.waitFor("a failed config", func() bool {
+		held := sut.remoteConfig()
+		return sut.status.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED &&
+			string(sut.status.GetLastRemoteConfigHash()) == string(held.GetConfigHash()) &&
+			strings.Contains(sut.status.GetErrorMessage(), part)
+	})
+}
+
+// waitFor waits until done holds, read under mu.
+func (sut *controlPlaneSUT) waitFor(what string, done func() bool) error {
+	if !eventually(15*time.Second, func() bool {
+		sut.mu.Lock()
+		defer sut.mu.Unlock()
+		return done()
+	}) {
+		sut.mu.Lock()
+		defer sut.mu.Unlock()
+		return failf("the control plane was not told %s: status %v, health %v, tags %v\n%s", what, sut.status, sut.health, sut.tags, sut.program.stderr.String())
+	}
+	return nil
+}
+
+func (sut *controlPlaneSUT) stop() {
+	if sut.server != nil {
+		_ = sut.server.Stop(context.Background())
+	}
+}

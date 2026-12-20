@@ -19,6 +19,9 @@ import (
 // reloader loads the config again when asked to, and switches the proxy
 // over only when all of it is valid.
 type reloader struct {
+	// files hold the config at path: this machine's disk, or the files the
+	// control plane sent last that loaded.
+	files     proxyconfig.Files
 	path      string
 	clock     Clock
 	lookupEnv func(string) (string, bool)
@@ -37,39 +40,62 @@ type reloader struct {
 // CheckFiles reloads the config when one of its files changed since the
 // last load: the config, a spec, an overlay, a key file or a certificate.
 // A file counts as changed when it is another file than before, or its
-// time or size changed; it is not read otherwise.
-func (p *Proxy) CheckFiles() {
+// time or size changed; it is not read otherwise. It says whether it
+// reloaded, and why that failed.
+func (p *Proxy) CheckFiles() (reloaded bool, err error) {
 	r := p.reload
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for path, before := range r.seen {
 		if now, _ := os.Stat(path); !same(before, now) {
-			p.load()
-			return
+			return true, p.load()
 		}
 	}
+	return false, nil
 }
 
-// Reload loads the config again now, whether or not a file changed.
-func (p *Proxy) Reload() {
+// Reload loads the config again now, whether or not a file changed, and
+// gives why it failed.
+func (p *Proxy) Reload() error {
 	p.reload.mu.Lock()
 	defer p.reload.mu.Unlock()
-	p.load()
+	return p.load()
 }
 
+// Use loads the config at path from files, as the control plane sent
+// them, and keeps reading from them on later reloads once they load. It
+// gives why they did not, and the files before stay in use then.
+func (p *Proxy) Use(files proxyconfig.Files, path string) error {
+	r := p.reload
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	files, r.files = r.files, files
+	path, r.path = r.path, path
+	err := p.load()
+	if err != nil {
+		r.files, r.path = files, path
+	}
+	return err
+}
+
+// ConfigVersion is the fingerprint of the config in use, as every record
+// carries it in hotline.config.version.
+func (p *Proxy) ConfigVersion() string { return p.handler.Config.Load().Label() }
+
 // load reads and checks everything, and switches over only when all of it
-// is valid. Calls in progress finish on the config they started with.
-func (p *Proxy) load() {
+// is valid. Calls in progress finish on the config they started with. It
+// gives why it failed.
+func (p *Proxy) load() error {
 	r := p.reload
 	// The files of the config in use are looked at before the load, so a
 	// change made while it runs is seen by the next check; the load notes
 	// its own files the same way.
 	old := p.handler.Config.Load()
-	before := stat(watched(old))
-	cfg, err := loadConfig(r.path, r.clock.Now(), r.lookupEnv)
+	before := stat(r.watched(old))
+	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv)
 	// From now on the files of this load are watched, and after a failed
 	// one also those of the config still in use.
-	r.seen = watched(cfg)
+	r.seen = r.watched(cfg)
 	if err != nil {
 		for path, info := range before {
 			if _, read := r.seen[path]; !read {
@@ -83,7 +109,7 @@ func (p *Proxy) load() {
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", problem)
 		}
 		r.own.Reloaded(false, false)
-		return
+		return err
 	}
 	for _, setting := range needRestart(old, cfg) {
 		r.logger.Warn(setting + " changed and needs a restart; the rest of the config is in use")
@@ -95,7 +121,7 @@ func (p *Proxy) load() {
 	if err != nil {
 		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
 		r.own.Reloaded(false, false)
-		return
+		return err
 	}
 	releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
 	left, err := p.exporters.change(releasing, old, cfg)
@@ -113,7 +139,7 @@ func (p *Proxy) load() {
 		}
 		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
 		r.own.Reloaded(false, false)
-		return
+		return err
 	}
 	p.handler.Config.Store(cfg)
 	p.relisten(cfg, sockets)
@@ -121,6 +147,7 @@ func (p *Proxy) load() {
 	p.checks.Resize(cfg.CheckQueueMemory)
 	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
+	return nil
 }
 
 // relisten moves the proxy to the listeners and admin port of cfg, which
@@ -236,11 +263,14 @@ func needRestart(old, cfg *config.Config) []string {
 	return changed
 }
 
-// watched are the files a config's load read, on disk: the config, specs
-// and overlays, and the key, certificate and secret files.
-func watched(cfg *config.Config) map[string]os.FileInfo {
-	files := maps.Clone(cfg.ConfigFiles)
-	maps.Copy(files, cfg.LocalFiles)
+// watched are the files a config's load read on this machine's disk: the
+// key, certificate and secret files, and the config, specs and overlays
+// when they are on disk too, not sent by the control plane.
+func (r *reloader) watched(cfg *config.Config) map[string]os.FileInfo {
+	files := maps.Clone(cfg.LocalFiles)
+	if _, onDisk := r.files.(config.Disk); onDisk {
+		maps.Copy(files, cfg.ConfigFiles)
+	}
 	return files
 }
 

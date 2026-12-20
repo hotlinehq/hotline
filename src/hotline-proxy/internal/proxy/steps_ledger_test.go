@@ -1029,7 +1029,7 @@ func (sut *proxySUT) reloadConfig() error {
 		return err
 	}
 	sut.replaceFile("hotline-proxy.yaml", sut.configText())
-	sut.running.Reload()
+	_ = sut.running.Reload()
 	return nil
 }
 

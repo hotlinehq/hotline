@@ -23,11 +23,11 @@ type (
 	API         = proxyconfig.API[*spec.Spec]
 )
 
-// Load reads the config file at path on this machine's disk, with the
-// specs and overlays it names, and builds each api's spec with an engine
-// newEngine makes.
-func Load(path string, now time.Time, lookupEnv func(string) (string, bool), newEngine spec.NewEngine) (*Config, error) {
-	return proxyconfig.Load(disk{}, path, now, lookupEnv, BuildSpec(newEngine))
+// Load reads the config file at path from files, with the specs and
+// overlays it names, and builds each api's spec with an engine newEngine
+// makes.
+func Load(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), newEngine spec.NewEngine) (*Config, error) {
+	return proxyconfig.Load(files, path, now, lookupEnv, BuildSpec(newEngine))
 }
 
 // BuildSpec applies an api's overlays to its spec, in order, and parses
@@ -52,11 +52,13 @@ func BuildSpec(newEngine spec.NewEngine) proxyconfig.BuildSpec[*spec.Spec] {
 	}
 }
 
-// disk reads a config's files from this machine's disk.
-type disk struct{}
+// Disk reads a config's files from this machine's disk.
+type Disk struct{}
 
-func (disk) ReadFile(name string) ([]byte, error) {
+// ReadFile reads the file at name.
+func (Disk) ReadFile(name string) ([]byte, error) {
 	return os.ReadFile(name) //nolint:gosec // the operator chooses the config, and the config its specs
 }
 
-func (disk) Stat(name string) (fs.FileInfo, error) { return os.Stat(name) }
+// Stat describes the file at name.
+func (Disk) Stat(name string) (fs.FileInfo, error) { return os.Stat(name) }

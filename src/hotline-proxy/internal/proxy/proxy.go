@@ -80,8 +80,11 @@ func (SystemClock) AfterFunc(d time.Duration, f func()) Timer { return time.Afte
 
 // Options hold what the proxy needs from the world. Every field is required.
 type Options struct {
-	// ConfigPath is the hotline-proxy.yaml file.
+	// ConfigPath is the hotline-proxy.yaml file, in Files.
 	ConfigPath string
+	// Files hold the config, its specs and its overlays: this machine's
+	// disk when not set, or the files the control plane sent.
+	Files proxyconfig.Files
 	Resolver   Resolver
 	Dialer     Connector
 	// Ports opens the listeners' ports and the admin port, and
@@ -202,7 +205,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// Every line written with a call's or a probe's context carries its
 	// names (Peter, 2026-12-08, Q31 and Q34).
 	o.Logger = slog.New(logctx.NewHandler(o.Logger.Handler()))
-	cfg, err := loadConfig(o.ConfigPath, o.Clock.Now(), o.LookupEnv)
+	if o.Files == nil {
+		o.Files = config.Disk{}
+	}
+	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +298,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	for _, c := range cfg.Listeners {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
-	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
+	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, so they are all set
 	// above, before it starts.
@@ -300,7 +306,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
-	p.reload.seen = watched(cfg)
+	p.reload.seen = p.reload.watched(cfg)
 	// uncaught: the server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.tunnelServed)
@@ -362,7 +368,7 @@ func closeSockets(sockets map[string]*ingress.Socket) {
 // without starting anything. A config with problems is refused with all of
 // them listed. A valid config may still come with warnings, as at start.
 func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool)) ([]string, error) {
-	cfg, err := loadConfig(configPath, clock.Now(), lookupEnv)
+	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -550,8 +556,8 @@ func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(st
 
 // loadConfig loads the config at path, its specs checked with the
 // santhosh schema engine: the proxy is where the engine is chosen.
-func loadConfig(path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
-	return config.Load(path, now, lookupEnv, santhosh.NewEngine)
+func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
+	return config.Load(files, path, now, lookupEnv, santhosh.NewEngine)
 }
 
 // ledgerHashes is the ledger's hasher as a record and an ingress know it:
