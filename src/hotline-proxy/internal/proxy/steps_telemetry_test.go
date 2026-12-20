@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,6 +61,13 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	})
 	sc.Step(`^the telemetry section turns on the profile pages$`, func() error {
 		sut.telemetryPprof = true
+		return nil
+	})
+	sc.Step(`^lock waits are (not )?sampled$`, func(not string) error {
+		// -1 reads the setting without changing it.
+		if sampled := runtime.SetMutexProfileFraction(-1); (sampled == 0) != (not != "") {
+			return failf("one lock wait in %d is sampled", sampled)
+		}
 		return nil
 	})
 	sc.Step(`^the telemetry section turns off (\S+)$`, func(name string) error {

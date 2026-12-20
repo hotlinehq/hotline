@@ -420,15 +420,21 @@ func profileRun(p *proxyProcess, folder, duration string, load func(summary stri
 		return err
 	}
 	seconds := max(1, int(length.Seconds())-4)
-	cpu := make(chan error, 1)
+	cpu, mutex := make(chan error, 1), make(chan error, 1)
 	go func() {
 		time.Sleep(2 * time.Second)
 		cpu <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/profile?seconds=%d", p.pprofAddr, seconds), filepath.Join(folder, "cpu.pprof"))
 	}()
+	// The waits on locks over the same span: with seconds, the page gives
+	// only what changed in it, not every wait since the proxy started.
+	go func() {
+		time.Sleep(2 * time.Second)
+		mutex <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/mutex?seconds=%d", p.pprofAddr, seconds), filepath.Join(folder, "mutex.pprof"))
+	}()
 	if err := load(filepath.Join(folder, "proxy-summary.json")); err != nil {
 		return err
 	}
-	if err := <-cpu; err != nil {
+	if err := errors.Join(<-cpu, <-mutex); err != nil {
 		return err
 	}
 	return FetchProfile("http://"+p.pprofAddr+"/debug/pprof/allocs", filepath.Join(folder, "allocs.pprof"))

@@ -255,6 +255,8 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.telemetry.addResource("deployment.environment.name", "staging")
 	case "telemetry.pprof is turned on":
 		sut.telemetry.turnOnProfilePages()
+	case "telemetry.pprof is turned off":
+		sut.telemetry.telemetryPprof = false
 	case "the transparent listener is added":
 		sut.certs.useAuthority(newAuthority())
 		sut.transparent.listenOn(sut.proxy.ports.take(), "customer")
