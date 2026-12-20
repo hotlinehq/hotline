@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -71,6 +72,11 @@ type Probes struct {
 	// config is the config in use now, for each endpoint's settings.
 	config   func() *config.Config
 	recorder Recorder
+
+	// scheduled counts the schedules, so a call that did not fail skips
+	// the lock while no endpoint has one: the lock was 6 percent of the
+	// time calls waited on locks in the load test (2026-12-20).
+	scheduled atomic.Int64
 
 	mu        sync.Mutex
 	schedules map[string]*probeSchedule
@@ -223,6 +229,9 @@ func (p *Probes) NoteCall(endpoint string, tls, allowInternal bool, errorType, p
 // once the next is due; a call that connected ends the endpoint's
 // schedule.
 func (p *Probes) note(t target, how outcome, cause trace.SpanContext) *Link {
+	if how != failedToConnect && p.scheduled.Load() == 0 {
+		return nil
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	key := net.JoinHostPort(t.Host, t.Port)
@@ -231,13 +240,12 @@ func (p *Probes) note(t target, how outcome, cause trace.SpanContext) *Link {
 	if e != nil {
 		latest = e.latestProbe
 	}
-	switch how {
-	case connected:
-		if e != nil {
+	if how != failedToConnect {
+		// A call that connected ends the schedule; one that never tried
+		// leaves it as it is.
+		if how == connected && e != nil {
 			p.endSchedule(e)
 		}
-		return latest
-	case neverTried:
 		return latest
 	}
 	settings := p.config().ProbeFor(t.Host)
@@ -251,6 +259,7 @@ func (p *Probes) note(t target, how outcome, cause trace.SpanContext) *Link {
 		e = &probeSchedule{key: key, dueTimer: noTimer{}}
 		e.quietTimer = p.clock.AfterFunc(settings.QuietAfter, func() { p.quietCheck(e) })
 		p.schedules[key] = e
+		p.scheduled.Add(1)
 	}
 	// The newest call's settings: a reload may have changed them.
 	e.target = t
@@ -276,6 +285,7 @@ func (p *Probes) endSchedule(e *probeSchedule) {
 	e.dueTimer.Stop()
 	e.quietTimer.Stop()
 	delete(p.schedules, e.key)
+	p.scheduled.Add(-1)
 }
 
 // noTimer is the wait of an endpoint with no probe due yet.

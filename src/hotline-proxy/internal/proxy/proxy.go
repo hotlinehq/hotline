@@ -392,6 +392,15 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 	p.partsMu.Lock()
 	p.admin, p.adminTLS, p.adminShape = nil, holder, adminSetup(cfg)
 	p.partsMu.Unlock()
+	// One wait on a lock in 100 is sampled while the profile pages can
+	// show it, so the mutex page shows which locks calls wait on. The
+	// setting is the whole program's, so a reload that takes the pages
+	// away sets it back.
+	sampled := 0
+	if cfg.Admin != nil && cfg.Pprof {
+		sampled = 100
+	}
+	runtime.SetMutexProfileFraction(sampled)
 	if cfg.Admin == nil {
 		return
 	}

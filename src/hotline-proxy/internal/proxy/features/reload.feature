@@ -142,6 +142,16 @@ Feature: Reloading the config without a restart
         | the capture listener is added            | listener capture     |
         | telemetry.pprof is turned on             | the admin port       |
 
+    @alone
+    Scenario: Lock waits are sampled only while the profile pages are on
+      Sampling is set for the whole program, so this runs alone.
+      Given the telemetry section turns on the profile pages
+      And the proxy runs
+      And lock waits are sampled
+      When the config file changes so that telemetry.pprof is turned off
+      And the proxy checks its files
+      Then lock waits are not sampled
+
     Scenario: A listener that takes TLS from now on is used at once
       When the config file changes so that the tls part is added
       And the proxy checks its files

@@ -440,6 +440,25 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 	})
 
 	// The health checks.
+	sc.Step(`^GET (\S+) on the admin port says "([^"]+)"$`, func(path, want string) error {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+p.adminAddr+path, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(string(body), want) {
+			return failf("GET %s says %q, want %q in it", path, body, want)
+		}
+		return nil
+	})
 	sc.Step(`^(GET|HEAD|POST) (\S+) on the admin port answers (\d+)$`, func(method, path string, status int) error {
 		// A signal reaches the program a moment after it is sent, so the
 		// answer may take that moment to change.
