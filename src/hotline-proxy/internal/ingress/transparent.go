@@ -243,7 +243,9 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 		host = src.fallback
 	}
 	switch {
-	case first.ech && src.relays(host):
+	case first.ech && src.relays(first.name):
+		// Only a name from the handshake is an outer name: a marker with no
+		// name is fake, so it is never relayed as ECH.
 		h.relay(ctx, src, inner, start, host, "ech")
 		return
 	case host == "":
@@ -259,10 +261,14 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 	a := &Conn{Conn: secure, Tunnel: t, Secure: true}
 	a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
 	if err != nil {
-		h.Own.TLSFailed(tlsFailure(err), src.ingressAttr())
-		s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
-		s.AppTLS = &a.Handshake
-		h.recordShort(ctx, s, nil)
+		// A real ECH client may hang up before its handshake ends, or
+		// after, which watchECH sees.
+		if !h.recordECHRejection(ctx, src, conn, start, host, err) {
+			h.Own.TLSFailed(tlsFailure(err), src.ingressAttr())
+			s := src.unforwardedRecord(conn, start, host, untrustedOr(err))
+			s.AppTLS = &a.Handshake
+			h.recordShort(ctx, s, nil)
+		}
 		_ = conn.Close()
 		return
 	}
@@ -284,10 +290,19 @@ func (h *Handler) watchECH(ctx context.Context, src *source, a *Conn, start time
 	reader := bufio.NewReaderSize(a.Conn, 16)
 	a.Conn = &bufferedConn{Conn: a.Conn, r: reader}
 	a.setUp = func() {
-		if _, err := reader.Peek(1); err != nil && echRequired(err) {
-			h.transparentRecord(ctx, src, a.Conn, start, a.Tunnel.Host, "ech_rejected")
-		}
+		_, err := reader.Peek(1)
+		h.recordECHRejection(ctx, src, a.Conn, start, a.Tunnel.Host, err)
 	}
+}
+
+// recordECHRejection records ech_rejected when err is the alert a real ECH
+// client hangs up with, and says whether it did.
+func (h *Handler) recordECHRejection(ctx context.Context, src *source, conn net.Conn, start time.Time, host string, err error) bool {
+	if err == nil || !echRequired(err) {
+		return false
+	}
+	h.transparentRecord(ctx, src, conn, start, host, "ech_rejected")
+	return true
 }
 
 // relay passes a connection on untouched to host, which the proxy looks up

@@ -105,6 +105,10 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the transparent listener lists the address of (\S+) in ech.relay$`, func(host string) error {
+		sut.setting.relay = append(sut.setting.relay, sut.vendors.vendor(host).ip.String())
+		return nil
+	})
 	sc.Step(`^the original destination of the connection is the address of (\S+)$`, func(host string) error {
 		sut.original = netip.AddrPortFrom(sut.vendors.vendor(host).ip, 443)
 		sut.originalKnown = true
