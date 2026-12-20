@@ -28,13 +28,7 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		sut.apis.addIntegration(integration("talon-shop-a", sut.apis.talonAPI("")))
 		return nil
 	})
-	sc.Step(`^an app calls Talon\.One as (\S+)$`, func(id string) error {
-		if err := sut.proxy.start(); err != nil {
-			return err
-		}
-		sut.app.appID = id
-		return sut.app.defaultCall()
-	})
+	sc.Step(`^an app calls Talon\.One as (\S+)$`, sut.callAs)
 	sc.Step(`^the config file changes so that ([^,]+)$`, func(change string) error {
 		return sut.changeConfig(change)
 	})
@@ -164,6 +158,28 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	}
 	sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
 	return nil
+}
+
+// callAs makes one call to Talon.One as the integration id, and waits
+// for its record, so records are numbered in the order of the calls. A
+// record is sent when its call's work is done, so without the wait a later
+// call with less to check can send its record first.
+func (sut *reloadSUT) callAs(id string) error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	before := 0
+	if sut.otlp.hasExporters() {
+		before = len(sut.otlp.first().got())
+	}
+	sut.app.appID = id
+	if err := sut.app.defaultCall(); err != nil {
+		return err
+	}
+	if !sut.otlp.hasExporters() {
+		return nil
+	}
+	return sut.otlp.waitForRecords(before + 1)
 }
 
 // nth is the scenario's record number n, counted from 1, once the proxy
