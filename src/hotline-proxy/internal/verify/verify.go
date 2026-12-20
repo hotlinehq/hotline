@@ -145,8 +145,9 @@ type verifier struct {
 	certificateUIDs []certificateUID
 }
 
-// certificateUID is the log.record.uid of one batch certificate record,
-// with the fingerprint of the certificate it keeps and where it was read.
+// certificateUID is the log.record.uid of one batch certificate record
+// that checks out, with the fingerprint of the certificate it keeps and
+// where it was read.
 type certificateUID struct {
 	place
 	uid, fingerprint string
@@ -483,8 +484,8 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 			return &finding{Code: "batch_format_unknown", File: at.file, Line: at.line, Message: fmt.Sprintf("%s line %d: %s is not a known format", safe(at.file), at.line, safe(format))}
 		}
 		b.id = b.text("hotline.batch.id")
-		v.checkUID(at, line)
 		if v.o.Integration == "" || b.text("hotline.batch.integration") == v.o.Integration {
+			v.checkUID(at, line)
 			v.batches = append(v.batches, b)
 		}
 	case evidence.BatchCertificateEvent:
@@ -495,11 +496,11 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		r := &lineRecord{place: at, read: line, traceID: line.TraceID, spanID: line.SpanID, attrs: line.Attributes}
 		r.batchID = r.text("hotline.batch.id")
 		r.hash = r.text("hotline.record.hash")
-		v.checkUID(at, line)
 		if n, ok := r.attrs["hotline.batch.index"].(json.Number); ok {
 			r.index, _ = n.Int64()
 		}
 		if v.o.Integration == "" || r.text("hotline.integration.id") == v.o.Integration {
+			v.checkUID(at, line)
 			v.records = append(v.records, r)
 		}
 	default:
@@ -517,6 +518,7 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 // again in each new file, so copies are expected (Peter, 2026-12-04, Q2
 // and Q3). It belongs to no integration.
 func (v *verifier) readBatchCertificate(at place, line export.Line) {
+	problems := v.problemCount()
 	values, _ := line.Attributes["tls.server.certificate_chain"].([]any)
 	chain := make([]string, len(values))
 	for i, value := range values {
@@ -536,8 +538,6 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 				Message: "the batch certificate record's " + name + " is not what the certificate it keeps says"})
 		}
 	}
-	uid, _ := line.Attributes["log.record.uid"].(string)
-	v.certificateUIDs = append(v.certificateUIDs, certificateUID{place: at, uid: uid, fingerprint: fingerprint})
 	kept, found := v.batchCertificates[fingerprint]
 	switch {
 	case !read:
@@ -549,6 +549,12 @@ func (v *verifier) readBatchCertificate(at place, line export.Line) {
 			Message: "the batch certificate record keeps other authorities than an earlier copy of the same certificate"})
 	case !found:
 		v.batchCertificates[fingerprint] = chain
+	}
+	// A record that failed its own checks is the changed one, so its id
+	// is not judged against the others (from the code review).
+	if v.problemCount() == problems {
+		uid, _ := line.Attributes["log.record.uid"].(string)
+		v.certificateUIDs = append(v.certificateUIDs, certificateUID{place: at, uid: uid, fingerprint: fingerprint})
 	}
 }
 
@@ -700,9 +706,12 @@ func isRecordUID(s string) bool {
 // checkCertificateUIDs blames a batch certificate record whose
 // log.record.uid another record holds: a reader that drops repeats by it
 // would drop one of the two. Only the copies of one batch certificate
-// record share an id. A record or batch record whose own hash or signature
-// fails is the changed one and is blamed for that, so it takes no id
-// away (Peter, 2026-12-20, Q1 of the fuzz failures thread).
+// record share an id. A record or batch record whose own hash or
+// signature fails is the changed one and is blamed for that, so it takes
+// no id away; nor does a batch certificate record that failed its own
+// checks. Two batch certificate records of different certificates that
+// share an id are both blamed, as nothing tells which one was changed
+// (Peter, 2026-12-20, Q1 of the fuzz failures thread).
 func (v *verifier) checkCertificateUIDs() {
 	taken := map[string]bool{}
 	for _, r := range v.records {
@@ -715,18 +724,21 @@ func (v *verifier) checkCertificateUIDs() {
 			taken[b.text("log.record.uid")] = true
 		}
 	}
-	certificates := map[string]string{}
+	fingerprints := map[string]map[string]bool{}
 	for _, c := range v.certificateUIDs {
-		fingerprint, seen := certificates[c.uid]
+		if fingerprints[c.uid] == nil {
+			fingerprints[c.uid] = map[string]bool{}
+		}
+		fingerprints[c.uid][c.fingerprint] = true
+	}
+	for _, c := range v.certificateUIDs {
 		switch {
 		case taken[c.uid]:
 			v.add(finding{Code: "batch_certificate_uid_taken", File: c.file, Line: c.line,
 				Message: "the batch certificate record's log.record.uid is another record's"})
-		case seen && fingerprint != c.fingerprint:
+		case len(fingerprints[c.uid]) > 1:
 			v.add(finding{Code: "batch_certificate_uid_taken", File: c.file, Line: c.line,
 				Message: "the batch certificate record's log.record.uid is that of a batch certificate record of another certificate"})
-		case !seen:
-			certificates[c.uid] = c.fingerprint
 		}
 	}
 }

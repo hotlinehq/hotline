@@ -46,6 +46,9 @@ type responseStream struct {
 	appLeft bool
 	// unwatch stops watching for the app to leave, once the stream ends.
 	unwatch func()
+	// endedWhole says the vendor ended the stream whole; the call's mu
+	// guards it, as cutVendor reads it.
+	endedWhole bool
 	// recording counts the stream item records not yet made, and invalid the
 	// stream items whose check found a problem, for the stream record.
 	recording sync.WaitGroup
@@ -83,7 +86,10 @@ func (s *responseStream) Pass(p []byte) {
 
 // EndedWhole says the vendor ended the stream whole, so a stream item left open
 // is read as its format says.
-func (s *responseStream) EndedWhole() { s.read.End() }
+func (s *responseStream) EndedWhole() {
+	s.c.mark(func() { s.endedWhole = true })
+	s.read.End()
+}
 
 // streamOpened is called once the response's headers have reached the app: the call
 // ends there and is recorded now, while the stream goes on. The proxy keeps
@@ -166,12 +172,12 @@ func (c *call) streamRecord(end time.Time) evidence.Call {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()
-	opened := s.opened
+	opened, cut := s.opened, c.vendorCut
 	c.mu.Unlock()
 	bytes := bodyFacts(s.bytes)
 	who := c.who()
 	return record.Stream(&who, &record.Streamed{
 		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
-		Bytes: bytes, Cut: bytes.Broken || c.app.failed() || c.vendorCut.Load(),
+		Bytes: bytes, Cut: bytes.Broken || c.app.failed() || cut,
 	}, c.h.Hashes)
 }

@@ -26,6 +26,9 @@ func recordIDSteps(sc *godog.ScenarioContext, ledger *ledgerSUT, result *verifie
 	sc.Step(`^the batch certificate record takes the log.record.uid of (the second record|the first batch record)$`, sut.certificateTakesIDOf)
 	sc.Step(`^the batch certificate record is in the file twice$`, sut.certificateTwice)
 	sc.Step(`^every problem is on the batch certificate record's line$`, sut.problemsOnlyOnCertificateLine)
+	sc.Step(`^the batch certificate record is in the file twice, the copy keeping the vendor's certificate$`, sut.certificateCopyKeepsVendorCertificate)
+	sc.Step(`^log.record.uid of the first refunds record is changed to "([^"]*)"$`, sut.changeFirstRefundsID)
+	sc.Step(`^a batch certificate record of the vendor's certificate is added, with the batch certificate record's id$`, sut.vendorCertificateSharesID)
 }
 
 // lineOf is the index, in lines, of the line a step names: the first
@@ -112,4 +115,66 @@ func (sut recordIDSUT) problemsOnlyOnCertificateLine() error {
 		}
 	}
 	return nil
+}
+
+// vendorCertificateSharesID adds a batch certificate record that keeps
+// the vendor's certificate and names it as such a record should, but
+// holds the id of the proxy's own batch certificate record.
+func (sut recordIDSUT) vendorCertificateSharesID() error {
+	return sut.addCertificateCopy(func(copied, vendor map[string]any) {
+		for _, name := range []string{"tls.server.certificate_chain", "tls.server.hash.sha256", "tls.server.subject", "tls.server.issuer", "tls.server.not_after"} {
+			copied[name] = vendor[name]
+		}
+	})
+}
+
+// certificateCopyKeepsVendorCertificate writes the batch certificate
+// record again at the end of the file, keeping, with the same id, the
+// vendor's certificate in place of its own: a readable certificate whose
+// fingerprint the copy does not claim.
+func (sut recordIDSUT) certificateCopyKeepsVendorCertificate() error {
+	return sut.addCertificateCopy(func(copied, vendor map[string]any) {
+		copied["tls.server.certificate_chain"] = vendor["tls.server.certificate_chain"]
+	})
+}
+
+// addCertificateCopy adds a copy of the batch certificate record at the
+// end of the file, its attributes changed with those of the vendor's
+// certificate record.
+func (sut recordIDSUT) addCertificateCopy(change func(copied, vendor map[string]any)) error {
+	lines, err := sut.fileExport.folderLines()
+	if err != nil {
+		return err
+	}
+	at := lineOf(lines, "the batch certificate record")
+	vendor := -1
+	for i, line := range lines {
+		if line["event"] == "hotline.vendor_certificate" {
+			vendor = i
+			break
+		}
+	}
+	if at < 0 || vendor < 0 {
+		return failf("the folder has no batch certificate record or no vendor certificate record")
+	}
+	copied := cloneLine(lines[at])
+	change(copied["attributes"].(map[string]any), lines[vendor]["attributes"].(map[string]any))
+	return sut.writeLines(append(lines, copied))
+}
+
+// changeFirstRefundsID changes the log.record.uid of the first record of
+// the refunds integration.
+func (sut recordIDSUT) changeFirstRefundsID(id string) error {
+	lines, err := sut.fileExport.folderLines()
+	if err != nil {
+		return err
+	}
+	for _, line := range lines {
+		attrs, _ := line["attributes"].(map[string]any)
+		if attrs["hotline.integration.id"] == "refunds" {
+			attrs["log.record.uid"] = id
+			return sut.writeLines(lines)
+		}
+	}
+	return failf("the folder has no refunds record")
 }

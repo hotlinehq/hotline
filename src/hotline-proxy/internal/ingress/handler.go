@@ -459,12 +459,6 @@ type call struct {
 	reqBody  *tap.Tap
 	respBody *tap.Tap
 	timedOut atomic.Bool
-	// vendorCut says the proxy cut the call to the vendor itself: the
-	// vendor was silent too long, a stop cut it, or an HTTP/2 app left. A
-	// stream it cut is never whole, even when the vendor's end of the
-	// answer still comes in after the cut (Peter, 2026-12-20, Q3 of the
-	// fuzz failures thread).
-	vendorCut atomic.Bool
 	// session is the WebSocket that follows a 101, if the vendor
 	// switched to one.
 	session *session
@@ -483,7 +477,13 @@ type call struct {
 	// hands it back with its results (see specRoute).
 	route spec.Route
 
-	mu        sync.Mutex
+	mu sync.Mutex
+	// vendorCut says the proxy cut the call to the vendor itself before
+	// the vendor ended its stream whole: the vendor was silent too long, a
+	// stop cut it, or an HTTP/2 app left. Such a stream is never whole,
+	// even when the vendor's end of the answer still comes in after the
+	// cut (Peter, 2026-12-20, Q3 of the fuzz failures thread).
+	vendorCut bool
 	phase     phase
 	times     map[phase][2]time.Time
 	firstByte time.Time
@@ -552,7 +552,9 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 		// What follows the headers is the stream's, not the call's: the
 		// call's response has no body, and the stream reads its bytes as
 		// stream items (Peter, 2026-11-21, M2).
-		c.stream = c.newStream(itemSchema, resp.Header, resp.Body)
+		// The lock, as a cut from a timer reads the stream (cutVendor).
+		stream := c.newStream(itemSchema, resp.Header, resp.Body)
+		c.mark(func() { c.stream = stream })
 		c.app.headersFirst = true
 		body = http.NoBody
 	}
@@ -629,9 +631,12 @@ func (c *call) waitForVendor() func() bool {
 	return c.h.Clock.AfterFunc(c.timeout, c.cutVendor).Stop
 }
 
-// cutVendor cuts the call to the vendor, and notes that the proxy did.
+// cutVendor cuts the call to the vendor, and notes that the proxy did,
+// unless the vendor had already ended its stream whole: a cut that comes
+// after the end, as when an HTTP/2 app's context ends once the handler
+// returns, cuts nothing (from the code review).
 func (c *call) cutVendor() {
-	c.vendorCut.Store(true)
+	c.mark(func() { c.vendorCut = c.vendorCut || c.stream == nil || !c.stream.endedWhole })
 	c.cancel()
 }
 
