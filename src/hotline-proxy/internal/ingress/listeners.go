@@ -141,6 +141,10 @@ func (li *Listening) settings(cfg *config.Config) *proxyconfig.Listener {
 	return li.cfg.Load()
 }
 
+// Keeps says whether the listener can take c's settings as it is: c has
+// its address, protocol and parts. Otherwise a new listener replaces it.
+func (li *Listening) Keeps(c *proxyconfig.Listener) bool { return c.Shape() == li.shape }
+
 // Reload takes the settings of a new config, when the listener keeps its
 // shape there.
 func (li *Listening) Reload(c *proxyconfig.Listener) {

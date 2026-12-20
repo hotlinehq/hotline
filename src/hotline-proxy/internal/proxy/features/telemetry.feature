@@ -192,13 +192,13 @@ Feature: The proxy's own telemetry
 
   Scenario: A change that needs a restart shows until the restart
     Given the proxy runs
-    When the config file changes so that the proxy listener moves to another port
+    When the config file changes so that there is one more exporter
     And the proxy checks its files
     Then hotline.config.restart_needed turns 1
 
   Scenario: A change put back no longer needs a restart
     Given the proxy runs
-    And the config file changes so that the proxy listener moves to another port
+    And the config file changes so that there is one more exporter
     And the proxy checks its files
     When the config file is put back as it was
     And the proxy checks its files

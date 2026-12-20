@@ -283,14 +283,14 @@ Feature: The capture ingress
       And the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
       Then the app sees a certificate for api.talon.one signed by the second certificate authority
 
-    Scenario: A socket file the config no longer has keeps working until a restart
+    Scenario: A socket file the config no longer has is removed at once
+      A reload may change the whole config (Peter, 2026-12-20): a dropped
+      listener finishes its calls, and its socket file goes.
+
       Given the proxy starts
       When the config file drops the capture listener
       And the proxy checks its files
-      And the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
-      And the app sends its call
-      Then the proxy logs a warning that listener capture needs a restart
-      And the record says hotline.ingress capture and ID not-passed
+      Then there is no file at the capture path
 
     Scenario: The socket file is removed at stop
       When the proxy starts

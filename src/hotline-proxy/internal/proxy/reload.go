@@ -1,17 +1,18 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"maps"
 	"os"
 	"reflect"
-	"slices"
 	"strings"
 	"sync"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/ingress"
 	"hotline-proxy/internal/telemetry"
 )
 
@@ -90,40 +91,115 @@ func (p *Proxy) load() {
 	for _, w := range cfg.Warnings {
 		r.logger.Warn("config warning", "reason", w)
 	}
-	if p.adminTLS != nil && cfg.Admin != nil && cfg.Admin.TLS != nil && cfg.Admin.TLS.Sign == r.started.Admin.TLS.Sign {
-		p.adminTLS.Set(cfg.Admin.TLS)
-	}
-	for _, li := range p.listeners {
-		li.Reload(cfg.Listener(li.Name))
+	sockets, err := openSockets(context.Background(), p.ports, p.sockets, cfg)
+	if err != nil {
+		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
+		r.own.Reloaded(false, false)
+		return
 	}
 	p.handler.Config.Store(cfg)
+	p.relisten(cfg, sockets)
 	p.notary.Reloaded(cfg)
 	p.checks.Resize(cfg.CheckQueueMemory)
 	r.own.Reloaded(true, len(needRestart(r.started, cfg)) > 0)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 }
 
+// relisten moves the proxy to the listeners and admin port of cfg, which
+// sockets are open for. A listener that keeps its name and shape stays as
+// it is and takes the new settings, such as a renewed certificate. One
+// that is new, or changed shape, starts on its socket, which it takes
+// over from the listener there before, if any, without closing it. A
+// listener that is replaced or dropped stops taking connections and
+// finishes its calls in the background, as at a stop, and a socket that
+// no listener uses any more is closed once it has (Peter, 2026-12-20).
+func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket) {
+	old := map[string]*ingress.Listening{}
+	for _, li := range p.listeners {
+		old[li.Name] = li
+	}
+	var next, replaced []*ingress.Listening
+	for _, c := range cfg.Listeners {
+		if li, kept := old[c.Name]; kept && li.Keeps(c) {
+			li.Reload(c)
+			next = append(next, li)
+			delete(old, c.Name)
+			continue
+		}
+		li := p.handler.NewListening(c, sockets[c.URL()].Take(), p.newServer)
+		li.Serve(p.handler, p.where)
+		p.logger.Info("listener started", "listener", c.Name, "address", li.Addr())
+		next = append(next, li)
+	}
+	for _, li := range old {
+		replaced = append(replaced, li)
+	}
+	var unused []*ingress.Socket
+	for address, s := range p.sockets {
+		if _, used := sockets[address]; !used {
+			unused = append(unused, s)
+		}
+	}
+	p.listeners, p.sockets = next, sockets
+	stopAdmin := p.readmin(cfg)
+	if len(replaced) == 0 && len(unused) == 0 && stopAdmin == nil {
+		return
+	}
+	p.draining.Add(1)
+	// uncaught: it only waits for replaced listeners to finish.
+	go func() {
+		defer p.draining.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
+		defer cancel()
+		for _, li := range replaced {
+			if err := li.Shutdown(ctx); err != nil {
+				p.logger.Warn("a replaced listener did not finish its calls in time", "listener", li.Name, "error", err.Error())
+			}
+		}
+		if stopAdmin != nil {
+			stopAdmin(ctx)
+		}
+		for _, s := range unused {
+			_ = s.Close()
+		}
+	}()
+}
+
+// readmin moves the admin port to cfg's. With the same address and setup,
+// it stays and takes a renewed certificate; otherwise a new admin server
+// starts, on the socket of the old one if the address is the same, and
+// the old one is returned, to be stopped once it has answered.
+func (p *Proxy) readmin(cfg *config.Config) (stopOld func(context.Context)) {
+	if adminSetup(cfg) == p.adminShape {
+		if p.adminTLS != nil {
+			p.adminTLS.Set(cfg.Admin.TLS)
+		}
+		return nil
+	}
+	oldServer, oldServed := p.admin, p.adminServed
+	p.startAdmin(cfg)
+	if cfg.Admin != nil {
+		p.logger.Info("admin port started", "address", cfg.Admin.Address)
+	}
+	if oldServer == nil {
+		return nil
+	}
+	return func(ctx context.Context) {
+		_ = oldServer.Shutdown(ctx)
+		<-oldServed
+	}
+}
+
+// adminSetup is what the admin server is built from: its address, whether
+// it takes TLS and how, and whether it serves the profile pages.
+func adminSetup(cfg *config.Config) string {
+	return fmt.Sprintf("%s pprof=%t", adminShape(cfg.Admin), cfg.Pprof)
+}
+
 // needRestart names the settings that changed but take effect only on a
-// restart: the listeners added, removed or changed in shape, the admin
-// port, and where the proxy sends records.
+// restart: where the proxy sends records and its own numbers.
 func needRestart(old, cfg *config.Config) []string {
 	var changed []string
-	if adminShape(old.Admin) != adminShape(cfg.Admin) {
-		changed = append(changed, "admin")
-	}
-	shapes := map[string]string{}
-	for _, l := range old.Listeners {
-		shapes[l.Name] = l.Shape()
-	}
-	for _, l := range cfg.Listeners {
-		if before, kept := shapes[l.Name]; !kept || before != l.Shape() {
-			changed = append(changed, "listener "+l.Name)
-		}
-		delete(shapes, l.Name)
-	}
-	for _, name := range slices.Sorted(maps.Keys(shapes)) {
-		changed = append(changed, "listener "+name)
-	}
 	if !reflect.DeepEqual(old.Exporters, cfg.Exporters) || !reflect.DeepEqual(old.FileExporters, cfg.FileExporters) || !reflect.DeepEqual(old.Console, cfg.Console) {
 		changed = append(changed, "exporters")
 	}
@@ -132,9 +208,6 @@ func needRestart(old, cfg *config.Config) []string {
 	}
 	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
 		changed = append(changed, "telemetry")
-	}
-	if old.Pprof != cfg.Pprof {
-		changed = append(changed, "telemetry.pprof")
 	}
 	return changed
 }

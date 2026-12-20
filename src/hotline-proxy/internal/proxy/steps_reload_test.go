@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"net"
 	"path/filepath"
 	"strings"
 	"time"
@@ -113,6 +114,42 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	sc.Step(`^the proxy logs a warning that the reload failed, naming (.+)$`, func(name string) error {
 		return sut.proxy.warned("config reload failed", name)
 	})
+	sc.Step(`^the proxy logs that (listener \S+|the admin port) started$`, func(part string) error {
+		want := `msg="listener started" listener=` + strings.TrimPrefix(part, "listener ")
+		if part == "the admin port" {
+			want = `msg="admin port started"`
+		}
+		if !strings.Contains(sut.proxy.logs.String(), want) {
+			return failf("the proxy did not log that %s started; the log is %s", part, sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the proxy does not log that listener (\S+) started$`, func(name string) error {
+		if strings.Contains(sut.proxy.logs.String(), `msg="listener started" listener=`+name+" ") {
+			return failf("listener %s started again; the log is %s", name, sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the proxy does not log that a change needs a restart$`, func() error {
+		if strings.Contains(sut.proxy.logs.String(), "needs a restart") {
+			return failf("a change needs a restart; the log is %s", sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the old port of listener proxy takes no more connections$`, func() error {
+		closed := eventually(5*time.Second, func() bool {
+			conn, err := net.DialTimeout("tcp", sut.oldAddr, time.Second)
+			if err != nil {
+				return true
+			}
+			_ = conn.Close()
+			return false
+		})
+		if !closed {
+			return failf("the old port %s still takes connections", sut.oldAddr)
+		}
+		return nil
+	})
 	sc.Step(`^the proxy logs a warning that (.+) needs a restart$`, func(setting string) error {
 		return sut.proxy.warned(setting, "needs a restart")
 	})
@@ -123,6 +160,7 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	if err := sut.proxy.start(); err != nil {
 		return err
 	}
+	sut.proxy.configBefore = sut.proxy.configText()
 	switch change {
 	case "talon-shop-b also uses Talon.One":
 		sut.apis.addIntegration(integration("talon-shop-b", sut.apis.talonAPI("")))
@@ -137,9 +175,8 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	case "Talon.One has the overlay no-paths.yaml":
 		sut.apis.addToFirstAPI("    overlays: [./overlays/no-paths.yaml]\n")
 	case "the proxy listener moves to another port":
-		addr := sut.proxy.addr
+		sut.oldAddr = sut.proxy.addr
 		sut.proxy.addr = sut.proxy.ports.take()
-		defer func() { sut.proxy.addr = addr }()
 	case "the admin section is removed":
 		sut.listeners.leaveOutAdmin()
 	case "the admin port moves to another port":
@@ -244,6 +281,8 @@ func (sut *proxySUT) warned(parts ...string) error {
 // reloadSUT is a running proxy whose files change: what it reloads, what
 // needs a restart, and what it keeps when a change is wrong.
 type reloadSUT struct {
+	// oldAddr is where the proxy listener was before it moved.
+	oldAddr     string
 	proxy       *proxySUT
 	vendors     *vendorsSUT
 	certs       *certsSUT

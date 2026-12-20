@@ -117,11 +117,54 @@ Feature: Reloading the config without a restart
       And an app calls Talon.One as talon-shop-b
       Then record 1 and record 2 carry different hotline.config.version
 
-  Scenario Outline: Listener changes and exporters need a restart
-    A listener that moves, or gains or loses a part, keeps running as it
-    started until a restart; the rest of the new config is used at once
-    (Peter, 2026-11-13).
+  Rule: Listeners and the admin port change at once
+    A reload may change the whole config (Peter, 2026-12-20). A listener
+    that keeps its name and shape stays as it is. One that moves, or gains
+    or loses a part, is replaced: the new one takes over the port when the
+    address stays, without closing it, and the old one finishes its calls,
+    as at a stop. A port no listener uses any more is closed.
 
+    Scenario Outline: A listener or admin change is used at once
+      When the config file changes so that <change>, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then the proxy logs that <part> started
+      And record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+      Examples:
+        | change                                   | part                 |
+        | the proxy listener moves to another port | listener proxy       |
+        | the admin port moves to another port     | the admin port       |
+        | the connect part is added                | listener proxy       |
+        | the transparent listener is added        | listener transparent |
+        | the capture listener is added            | listener capture     |
+        | telemetry.pprof is turned on             | the admin port       |
+
+    Scenario: A listener that takes TLS from now on is used at once
+      When the config file changes so that the tls part is added
+      And the proxy checks its files
+      Then the proxy logs that listener proxy started
+      And the proxy does not log that a change needs a restart
+
+    Scenario: A listener that does not change stays as it is
+      When the config file changes so that talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      Then the proxy does not log that listener proxy started
+
+    Scenario: The port a listener left is closed
+      When the config file changes so that the proxy listener moves to another port
+      And the proxy checks its files
+      Then the old port of listener proxy takes no more connections
+
+    Scenario: The admin port can be removed
+      When the config file changes so that the admin section is removed
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+  Scenario Outline: Exporters and the proxy's own numbers need a restart
     When the config file changes so that <change>, and talon-shop-b also uses Talon.One
     And the proxy checks its files
     And an app calls Talon.One as talon-shop-b
@@ -130,13 +173,5 @@ Feature: Reloading the config without a restart
 
     Examples:
       | change                                   | setting              |
-      | the proxy listener moves to another port | listener proxy       |
-      | the admin port moves to another port     | admin                |
-      | the admin section is removed             | admin                |
       | there is one more exporter               | exporters            |
       | the records labels change                | records              |
-      | the tls part is added                    | listener proxy       |
-      | the connect part is added                | listener proxy       |
-      | the transparent listener is added        | listener transparent |
-      | the capture listener is added            | listener capture     |
-      | telemetry.pprof is turned on             | telemetry.pprof      |

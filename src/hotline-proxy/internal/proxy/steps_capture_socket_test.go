@@ -88,7 +88,13 @@ func captureSocketSteps(sc *godog.ScenarioContext, sut *captureSUT) {
 		return nil
 	})
 	sc.Step(`^there is no file at the capture path$`, func() error {
-		if _, err := os.Stat(sut.captureFile); !errors.Is(err, os.ErrNotExist) {
+		// A listener a reload dropped removes its file once its calls
+		// are done, so this waits a little.
+		var err error
+		if !eventually(5*time.Second, func() bool {
+			_, err = os.Stat(sut.captureFile)
+			return errors.Is(err, os.ErrNotExist)
+		}) {
 			return failf("the capture path holds a file: %v", err)
 		}
 		return nil

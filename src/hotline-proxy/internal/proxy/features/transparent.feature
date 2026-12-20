@@ -247,13 +247,14 @@ Feature: The transparent ingress
       And the proxy stops, with 1 second to stop
       Then the transparent record has hotline.ingress transparent, server.address pinned.example.com and hotline.intercept.mode passthrough
 
-    Scenario: A listener the config no longer has keeps working until a restart
+    Scenario: A listener the config no longer has stops at once
+      A reload may change the whole config (Peter, 2026-12-20): a dropped
+      listener finishes its calls, and its port closes.
+
       Given the app has connected to the listener naming api.stripe.com in the handshake
       When the config file drops the transparent listener
       And the proxy checks its files
-      And the app connects to the listener naming api.stripe.com in the handshake
-      Then the proxy logs a warning that listener transparent needs a restart
-      And the app sees a certificate for api.stripe.com signed by the interception certificate authority
+      Then the transparent listener's port takes no more connections
 
   Rule: The listener and its certificate authority
 

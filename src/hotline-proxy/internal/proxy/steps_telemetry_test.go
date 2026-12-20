@@ -354,7 +354,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		return sut.ownValue(name, "", float64(want))
 	})
 	sc.Step(`^the config file is put back as it was$`, func() error {
-		sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
+		sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configBefore)
 		return nil
 	})
 
