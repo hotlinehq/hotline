@@ -529,7 +529,7 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 	l.resolve(&doc, "")
 	var f file
 	if err := doc.Decode(&f); err != nil {
-		return &Config[S]{ConfigFiles: l.configRead, LocalFiles: l.localRead}, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
+		return &Config[S]{ConfigFiles: l.configRead, LocalFiles: l.localRead}, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
 	}
 	// The file as written is checked for settings the proxy does not know;
 	// a reference where a section's settings would be is not one of them.
@@ -730,7 +730,7 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 	c.ConfigFiles, c.LocalFiles = l.configRead, l.localRead
 	c.Warnings = append(c.Warnings, l.warnings...)
 	if len(l.problems) > 0 {
-		return &Config[S]{ConfigFiles: c.ConfigFiles, LocalFiles: c.LocalFiles}, errors.Join(l.problems...)
+		return &Config[S]{ConfigFiles: c.ConfigFiles, LocalFiles: c.LocalFiles}, l.hide(errors.Join(l.problems...))
 	}
 	c.Digest = l.digest()
 	c.Fingerprint = strings.TrimPrefix(c.Digest, "sha256:")[:12]
@@ -846,6 +846,9 @@ type loader struct {
 	warnings  []string
 	lookupEnv func(string) (string, bool)
 	problems  []error
+	// referenced are the values read from { env: } and { file: }, each
+	// with the reference it came from, which problems show in its place.
+	referenced map[string]string
 	// configRead are the files the load read or tried to read from files,
 	// and localRead those from this machine's disk, as they were just
 	// before; hashed are those the fingerprint covers, with what they held.

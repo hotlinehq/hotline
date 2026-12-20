@@ -1,0 +1,78 @@
+package proxyconfig_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	proxyconfig "hotline-proxy-config"
+)
+
+// A value read from { env: } or { file: } stays on the proxy's machine:
+// the config's problems go to the control plane, so they name the
+// reference, never what it read (Peter, 2026-12-20, Q13).
+var _ = Describe("A value read from the environment or a file", func() {
+	It("is named by its reference in a problem, never by what it holds", func() {
+		sut := forReferences()
+		sut.env["OTLP_ENDPOINT"] = "https://user:s3cret@collector.example"
+		sut.env["API_KEY"] = "s3cret"
+		sut.exporter("otlp: { endpoint: { env: OTLP_ENDPOINT }, headers: { x-api-key: { env: API_KEY } } }")
+		problem := sut.Problem()
+		Expect(problem).To(ContainSubstring("exporter { env: OTLP_ENDPOINT }: the endpoint may not hold a user name or password"))
+		Expect(problem).NotTo(ContainSubstring("s3cret"))
+	})
+
+	It("is not shown when it cannot be read as the setting's kind", func() {
+		sut := forReferences()
+		sut.file("size.txt", "s3cretvalue-of-a-file")
+		sut.exporter("otlp: { endpoint: https://collector.example, queueSize: { file: size.txt } }")
+		problem := sut.Problem()
+		Expect(problem).To(ContainSubstring("is not valid YAML"))
+		Expect(problem).NotTo(ContainSubstring("s3cret"))
+	})
+
+	It("is shown as it is when it is too short to be a secret", func() {
+		sut := forReferences()
+		sut.env["SIZE"] = "0"
+		sut.exporter("otlp: { endpoint: https://collector.example, queueSize: { env: SIZE } }")
+		Expect(sut.Problem()).To(ContainSubstring("queueSize must be at least 1"))
+	})
+})
+
+// referencesSUT is a config on disk, with one exporter, the environment it
+// is read with, and files beside it.
+type referencesSUT struct {
+	dir       string
+	exporters string
+	env       map[string]string
+}
+
+func forReferences() *referencesSUT {
+	return &referencesSUT{dir: GinkgoT().TempDir(), env: map[string]string{}}
+}
+
+func (s *referencesSUT) exporter(line string) { s.exporters = "  - " + line + "\n" }
+
+func (s *referencesSUT) file(name, content string) {
+	Expect(os.WriteFile(filepath.Join(s.dir, name), []byte(content), 0o600)).WithOffset(1).To(Succeed())
+}
+
+// Problem loads the config, which must be refused, and gives why.
+func (s *referencesSUT) Problem() string {
+	config := strings.Replace(namedConfig, "  - console: {}\n", s.exporters, 1)
+	files := proxyconfig.Named(map[string][]byte{
+		filepath.Join(s.dir, "hotline-proxy.yaml"): []byte(config),
+		filepath.Join(s.dir, "specs/a.yaml"):       []byte("openapi: 3.2.0\n"),
+	})
+	lookup := func(name string) (string, bool) { v, ok := s.env[name]; return v, ok }
+	build := func(name string, _ proxyconfig.File, _ []proxyconfig.File) (string, []string, error) {
+		return name, nil, nil
+	}
+	_, err := proxyconfig.Load(files, filepath.Join(s.dir, "hotline-proxy.yaml"), time.Now(), lookup, build)
+	Expect(err).WithOffset(1).To(MatchError(proxyconfig.ErrInvalid))
+	return err.Error()
+}

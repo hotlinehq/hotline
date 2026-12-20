@@ -1,7 +1,10 @@
 package proxyconfig
 
 import (
+	"cmp"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,6 +89,7 @@ func (l *loader) replace(node *yaml.Node, setting, from, name string) {
 			l.problem("%s: the environment variable %s is not set", setting, name)
 		}
 	}
+	l.remember(value, "{ "+from+": "+name+" }")
 	*node = yaml.Node{Kind: yaml.ScalarNode, Value: value, Line: node.Line, Column: node.Column}
 	// A value such as "null" or "~" would read as no value at all; it is
 	// what the reference holds, so it stays text.
@@ -93,3 +97,53 @@ func (l *loader) replace(node *yaml.Node, setting, from, name string) {
 		node.Tag = "!!str"
 	}
 }
+
+// shortestHidden is the length from which a referenced value is hidden in
+// problems. A shorter one, such as a 0 or a true, is no secret, and
+// hiding it would garble every message that has the same letters.
+const shortestHidden = 4
+
+// remember notes a referenced value, to hide it in the problems.
+func (l *loader) remember(value, reference string) {
+	if len(value) < shortestHidden {
+		return
+	}
+	if l.referenced == nil {
+		l.referenced = map[string]string{}
+	}
+	l.referenced[value] = reference
+}
+
+// hide shows each referenced value in err as its reference. The problems
+// go to the control plane, and a secret stays on this machine (Peter,
+// 2026-12-20, Q13). YAML shortens a value it cannot read to its first 7
+// letters, so those are hidden too. Longer values go first, so one that
+// holds another is hidden whole.
+func (l *loader) hide(err error) error {
+	values := slices.SortedFunc(maps.Keys(l.referenced), func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	text := err.Error()
+	for _, value := range values {
+		text = strings.ReplaceAll(text, value, l.referenced[value])
+		if len(value) > yamlShortened {
+			text = strings.ReplaceAll(text, "`"+value[:yamlShortened]+"...`", l.referenced[value])
+		}
+	}
+	if text == err.Error() {
+		return err
+	}
+	return hidden{text: text, err: err}
+}
+
+// yamlShortened is how many letters of a value the YAML library shows
+// when it cannot read the value.
+const yamlShortened = 7
+
+// hidden is a problem whose text hides the referenced values; errors.Is
+// still finds what it wraps.
+type hidden struct {
+	text string
+	err  error
+}
+
+func (h hidden) Error() string { return h.text }
+func (h hidden) Unwrap() error { return h.err }
