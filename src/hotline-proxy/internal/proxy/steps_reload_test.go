@@ -168,12 +168,18 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		return nil
 	})
 	sc.Step(`^record (\d+) is sent with (\S+) (\S+)$`, func(n int, label, value string) error {
-		sut.proxy.settle()
-		records := sut.otlp.records()
-		if n > len(records) {
-			return failf("there are %d records, not %d", len(records), n)
+		resource, err := sut.resourceOf(n)
+		if err != nil {
+			return err
 		}
-		return has(records[n-1].resource, label, value)
+		return has(resource, label, value)
+	})
+	sc.Step(`^record (\d+) is sent without (\S+)$`, func(n int, label string) error {
+		resource, err := sut.resourceOf(n)
+		if err != nil {
+			return err
+		}
+		return hasNo(resource, label)
 	})
 }
 
@@ -237,6 +243,10 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
+	case "the records labels change and the exporter sends records every 20ms":
+		sut.otlp.addLabels("deployment.environment.name: staging")
+		sut.otlp.setFirstExporterLines("")
+		sut.holding = false
 	case "the records labels give service.instance.id shop-proxy-2":
 		sut.otlp.addLabels("service.instance.id: shop-proxy-2")
 	case "the console exporter has color always":
@@ -337,6 +347,16 @@ func (sut *reloadSUT) nth(n int) (map[string]any, error) {
 		return nil, failf("there are %d records, not %d", len(records), n)
 	}
 	return records[n-1].attrs, nil
+}
+
+// resourceOf is the resource record n was sent with.
+func (sut *reloadSUT) resourceOf(n int) (map[string]any, error) {
+	sut.proxy.settle()
+	records := sut.otlp.records()
+	if n > len(records) {
+		return nil, failf("there are %d records, not %d", len(records), n)
+	}
+	return records[n-1].resource, nil
 }
 
 // warned checks that one warning in the log holds every part.

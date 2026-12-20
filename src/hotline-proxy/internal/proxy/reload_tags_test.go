@@ -39,24 +39,29 @@ var _ = Describe("Every config setting", func() {
 
 // shownBy is, for each top level setting tagged live, a scenario whose
 // reload changes it and checks that the change is used.
-var shownBy = map[string]string{
-	"Admin":             "The admin port can be added again",
-	"Listeners":         "A listener that takes TLS from now on is used at once",
-	"Certs":             "A changed referenced file is noticed, but keeps the version",
-	"Exporters":         "An exporter that is added does not need a restart",
-	"FileExporters":     "A file exporter that is added gets the next calls",
-	"Console":           "A console exporter changed on a reload prints the next calls its new way",
-	"Telemetry":         "A reload sends the numbers to a new receiver",
-	"Pprof":             "Lock waits are sampled only while the profile pages are on",
-	"NotPassed":         "A not-passed entry changed on a reload applies to the next call",
-	"CheckQueueMemory":  "A smaller cap applies on reload",
-	"MaxRecordedErrors": "A new cap applies on reload",
-	"Ledger":            "A new authority at a reload vouches for a new key at once",
-	"Records":           "Changed records labels are used at once, and the ledger stays sound",
-	"integrations":      "A changed config is used once the proxy checks its files",
-	"notPassed":         "A not-passed entry changed on a reload applies to the next call",
-	"probes":            "A reload applies new settings from the next wait",
+func shownBy() []settingShown {
+	return []settingShown{
+		{"Admin", "The admin port can be added again"},
+		{"Listeners", "A listener that takes TLS from now on is used at once"},
+		{"Certs", "A changed referenced file is noticed, but keeps the version"},
+		{"Exporters", "An exporter that is added does not need a restart"},
+		{"FileExporters", "A file exporter that is added gets the next calls"},
+		{"Console", "A console exporter changed on a reload prints the next calls its new way"},
+		{"Telemetry", "A reload sends the numbers to a new receiver"},
+		{"Pprof", "Lock waits are sampled only while the profile pages are on"},
+		{"NotPassed", "A not-passed entry changed on a reload applies to the next call"},
+		{"CheckQueueMemory", "A smaller cap applies on reload"},
+		{"MaxRecordedErrors", "A new cap applies on reload"},
+		{"Ledger", "A new authority at a reload vouches for a new key at once"},
+		{"Records", "Changed records labels are used at once, and the ledger stays sound"},
+		{"integrations", "A changed config is used once the proxy checks its files"},
+		{"notPassed", "A not-passed entry changed on a reload applies to the next call"},
+		{"probes", "A reload applies new settings from the next wait"},
+	}
 }
+
+// settingShown is a setting and the scenario that shows it change.
+type settingShown struct{ setting, scenario string }
 
 // reloadTagsSUT is the config's type, read field by field, and the
 // scenarios of the feature files.
@@ -129,7 +134,8 @@ func (sut *reloadTagsSUT) fieldsWithoutAKnownTag() []string {
 func (sut *reloadTagsSUT) liveSettingsWithoutAScenario() []string {
 	var missing []string
 	for name, tag := range sut.top {
-		if _, named := shownBy[name]; tag == "live" && !named {
+		named := slices.ContainsFunc(shownBy(), func(s settingShown) bool { return s.setting == name })
+		if tag == "live" && !named {
 			missing = append(missing, name)
 		}
 	}
@@ -141,9 +147,9 @@ func (sut *reloadTagsSUT) liveSettingsWithoutAScenario() []string {
 // file has.
 func (sut *reloadTagsSUT) scenariosNotFound() []string {
 	var missing []string
-	for _, scenario := range shownBy {
-		if !slices.Contains(sut.scenarios, scenario) {
-			missing = append(missing, scenario)
+	for _, s := range shownBy() {
+		if !slices.Contains(sut.scenarios, s.scenario) {
+			missing = append(missing, s.scenario)
 		}
 	}
 	slices.Sort(missing)

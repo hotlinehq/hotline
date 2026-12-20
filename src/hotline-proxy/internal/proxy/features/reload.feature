@@ -282,6 +282,19 @@ Feature: Reloading the config without a restart
       Then record 2 is sent with deployment.environment.name staging
       And hotline-proxy verify finds every record and batch of the file sound
 
+    Scenario: A record waiting in the queue folder keeps the labels it was hashed with
+      Each queued record holds its own resource, so the new exporter sends
+      it with the labels its hash covers (Peter, 2026-12-20).
+
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the records labels change and the exporter sends records every 20ms
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the exporter gets 2 records while the proxy runs
+      And record 1 is sent without deployment.environment.name
+      And record 2 is sent with deployment.environment.name staging
+
     Scenario: A new service.instance.id ends the run and starts one under the new name
       Given a file exporter
       When an app calls Talon.One as talon-shop-a

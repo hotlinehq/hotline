@@ -66,6 +66,8 @@ type Exporters struct {
 	// resource is the resource every exporter sends, the same for all of
 	// them, as every record's hash covers it.
 	resource []attribute.KeyValue
+	// written is that resource as OTLP writes it, for each queued item.
+	written []byte
 	// lines holds buffers to write a call line in.
 	lines sync.Pool
 	// scratch holds buffers to write a record or a call's spans in,
@@ -169,7 +171,8 @@ func New(setup Setup) (*Exporters, error) {
 	s.lines.New = func() any { return &bytes.Buffer{} }
 	stats := newSendStats(meter)
 	s.resource = describe(service, setup.Labels).Attributes()
-	written := resourceOf(s.resource)
+	s.written = resourceOf(s.resource)
+	written := s.written
 	for _, e := range files {
 		writer, err := openFileWriter(e)
 		if err != nil {
@@ -211,10 +214,10 @@ func New(setup Setup) (*Exporters, error) {
 		var err error
 		logSetup.Disk, spanSetup.Disk, err = d.openDisk(e)
 		if err == nil && e.Logs {
-			d.queue, err = newItemQueue(records, t, written, timing.Timeout, logSetup)
+			d.queue, err = newItemQueue(records, t, timing.Timeout, logSetup)
 		}
 		if err == nil && e.Traces {
-			d.spans, err = newItemQueue(spans, t, written, timing.Timeout, spanSetup)
+			d.spans, err = newItemQueue(spans, t, timing.Timeout, spanSetup)
 		}
 		if err != nil {
 			s.exporters = append(s.exporters, d)
@@ -233,8 +236,9 @@ func New(setup Setup) (*Exporters, error) {
 		s.exporters = append(s.exporters, d)
 		if d.queue != nil {
 			s.batches = append(s.batches, batchDestination{
-				queue: d.queue.addBatchRecord, render: otlpBatchRecord,
-				lost: lostBatch(stats, attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", "batch"))),
+				queue:  d.queue.addBatchRecord,
+				render: func(b evidence.Batch) []byte { return appendEntry(nil, written, otlpBatchRecord(b)) },
+				lost:   lostBatch(stats, attribute.NewSet(exporterLabel(e), attribute.String("hotline.signal", "batch"))),
 			})
 		}
 	}
@@ -472,7 +476,7 @@ func (s *Exporters) LedgerRecord(c evidence.Call) ledger.Record {
 func (s *Exporters) record(c evidence.Call) {
 	scratch := s.scratch.Get().(*[]byte)
 	b := appendRecord((*scratch)[:0], callEvent(c), c.At, c.Observed, c.Severity, c.Trace, c.Body, c.Attrs)
-	written := slices.Clone(b)
+	written := appendEntry(nil, s.written, b)
 	*scratch = b
 	s.scratch.Put(scratch)
 	for _, d := range s.exporters {

@@ -1,8 +1,6 @@
 package export
 
 import (
-	"slices"
-
 	"go.opentelemetry.io/otel/trace"
 
 	"hotline-proxy/internal/evidence"
@@ -19,11 +17,15 @@ func (s *Exporters) trace(sc trace.SpanContext, spans []evidence.Span) {
 	// A call's span ends fit on the stack, so they cost no allocation.
 	var endsOnStack [16]int
 	ends := endsOnStack[:0]
+	var written []byte
 	for _, span := range spans {
+		// Each span is an entry of its own, with the resource, so it
+		// keeps its labels in the queue (appendEntry).
+		start := len(b)
 		b = appendSpan(b, sc, span)
-		ends = append(ends, len(b))
+		written = appendEntry(written, s.written, b[start:])
+		ends = append(ends, len(written))
 	}
-	written := slices.Clone(b)
 	*scratch = b
 	s.scratch.Put(scratch)
 	start := 0

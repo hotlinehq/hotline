@@ -584,13 +584,18 @@ func (q *Queue) flushUntil(ctx context.Context, dropLeft bool) error {
 }
 
 // newItemQueue is the queue of one kind of written items for one
-// exporter. A send writes the waiting items into one request, in a
-// buffer and a zipper the queue keeps, since its sends come one at a time.
-func newItemQueue(k signal, t *httpTransport, resource []byte, timeout time.Duration, s QueueSetup) (*Queue, error) {
+// exporter, each item a whole entry of a request with its resource
+// (appendEntry). A send puts the waiting items one after another into one
+// request, in a buffer and a zipper the queue keeps, since its sends come
+// one at a time.
+func newItemQueue(k signal, t *httpTransport, timeout time.Duration, s QueueSetup) (*Queue, error) {
 	var body []byte
 	z := t.newZipper()
 	s.Send = func(ctx context.Context, items [][]byte) error {
-		body = appendBatch(body[:0], resource, items)
+		body = body[:0]
+		for _, item := range items {
+			body = append(body, item...)
+		}
 		return sendWithRetry(ctx, t, k, z, body, timeout)
 	}
 	// The exporter closes the transport once both queues are done.
