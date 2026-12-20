@@ -47,6 +47,11 @@ func TestEndToEnd(t *testing.T) {
 	}
 	app := &exampleApp{dir: t.TempDir()}
 	ports := newReservedPorts()
+	// HOTLINE_FEATURES narrows the run to one feature, as for TestFeatures.
+	paths := []string{"features"}
+	if only := os.Getenv("HOTLINE_FEATURES"); only != "" {
+		paths = []string{only}
+	}
 	suite := godog.TestSuite{
 		Name: "hotline-proxy-e2e",
 		ScenarioInitializer: func(sc *godog.ScenarioContext) {
@@ -55,7 +60,7 @@ func TestEndToEnd(t *testing.T) {
 		},
 		Options: &godog.Options{
 			Format:   "progress",
-			Paths:    []string{"features"},
+			Paths:    paths,
 			Tags:     "@e2e && ~@later",
 			Strict:   true,
 			TestingT: t,
@@ -105,6 +110,9 @@ type program struct {
 	terminal *terminal
 	// cleanups undo what the scenario changed outside the program.
 	cleanups []func()
+	// fromServer, when set, are the flags that get the config from the
+	// control plane, in place of --config.
+	fromServer []string
 
 	process  *exec.Cmd
 	stdout   syncBuffer
@@ -148,6 +156,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 
 	overlayCommandSteps(sc, p)
 	consoleProgramSteps(sc, p)
+	controlPlaneSteps(sc, p)
 
 	// Running the program.
 	sc.Step(`^hotline-proxy is run with "([^"]*)"$`, func(args string) error {
@@ -677,7 +686,11 @@ func (p *program) launch(flags ...string) error {
 	if err := os.WriteFile(filepath.Join(p.dir, "authority.pem"), block, 0o600); err != nil {
 		return err
 	}
-	args := append([]string{"run", "--config", "hotline-proxy.yaml", "--trust-file", "authority.pem"}, flags...)
+	source := []string{"--config", "hotline-proxy.yaml"}
+	if p.fromServer != nil {
+		source = p.fromServer
+	}
+	args := append(append([]string{"run", "--trust-file", "authority.pem"}, source...), flags...)
 	if !slices.Contains(flags, "--drain-delay") {
 		// Scenarios about other things stop at once, not after the
 		// usual wait for Kubernetes.
@@ -957,6 +970,11 @@ func (p *program) close() {
 		undo()
 	}
 	p.releaseVendor()
+	if p.fromServer != nil && p.process != nil {
+		// A program that got its config from the control plane stops as
+		// it would in a cluster, so its way of stopping is measured too.
+		_ = p.stop()
+	}
 	if p.process != nil && p.process.ProcessState == nil {
 		_ = p.process.Process.Kill()
 		<-p.exited

@@ -6,8 +6,9 @@ Feature: Reloading the config without a restart
   read in full only then. The new config is checked like at start and used
   only if all of it is valid; new calls use it, calls in progress finish on
   the old one. A broken config is not used and is logged as a warning.
-  Listen addresses and exporters need a restart. Every record carries a
-  fingerprint of the config, specs and overlays (Peter, 2026-10-31).
+  The records labels need a restart. Every
+  record carries a fingerprint of the config, specs and overlays (Peter,
+  2026-10-31).
 
   Background:
     Given a config with integration talon-shop-a for Talon.One
@@ -72,26 +73,200 @@ Feature: Reloading the config without a restart
     And an app calls Talon.One as talon-shop-a
     Then record 1 has no url.template
 
-  Scenario Outline: Listener changes and exporters need a restart
-    A listener that moves, or gains or loses a part, keeps running as it
-    started until a restart; the rest of the new config is used at once
-    (Peter, 2026-11-13).
+  Rule: Any setting may be written out, or read from { env: NAME } or { file: path }
+    So a config sent over the network needs no secret in it (Peter,
+    2026-12-20). Only the reference counts in the fingerprint, never the
+    value it holds, and a file named this way is watched like a key file.
 
-    When the config file changes so that <change>, and talon-shop-b also uses Talon.One
-    And the proxy checks its files
-    And an app calls Talon.One as talon-shop-b
-    Then the proxy logs a warning that <setting> needs a restart
-    And record 1 has url.template /v2/customer_sessions/{customerSessionId}
+    Scenario Outline: A setting read from the environment or a file is used
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from <reference>
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
 
-    Examples:
-      | change                                   | setting              |
-      | the proxy listener moves to another port | listener proxy       |
-      | the admin port moves to another port     | admin                |
-      | the admin section is removed             | admin                |
-      | there is one more exporter               | exporters            |
-      | the records labels change                | records              |
-      | the tls part is added                    | listener proxy       |
-      | the connect part is added                | listener proxy       |
-      | the transparent listener is added        | listener transparent |
-      | the capture listener is added            | listener capture     |
-      | telemetry.pprof is turned on             | telemetry.pprof      |
+      Examples:
+        | reference                     |
+        | the environment variable SHOP |
+        | the file shop-id              |
+
+    Scenario Outline: A reference that cannot be read is named in the warning, without its value
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from <reference>, which is missing
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming <named>
+
+      Examples:
+        | reference                     | named                                                         |
+        | the environment variable SHOP | integrations[1].id: the environment variable SHOP is not set |
+        | the file shop-id              | integrations[1].id: the file shop-id cannot be read          |
+
+    Scenario: A changed referenced file is noticed, but keeps the version
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from the file shop-id
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      And the file shop-id changes to talon-shop-c
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-c
+      Then record 2 has url.template /v2/customer_sessions/{customerSessionId}
+      And record 1 and record 2 carry the same hotline.config.version
+
+    Scenario: Another reference changes the version
+      When the config file changes so that talon-shop-b also uses Talon.One, with its id read from the environment variable SHOP
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      And the config file changes so that talon-shop-b's id is read from the environment variable OTHER_SHOP, not SHOP
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 and record 2 carry different hotline.config.version
+
+  Rule: Listeners and the admin port change at once
+    A reload may change the whole config (Peter, 2026-12-20). A listener
+    that keeps its name and shape stays as it is. One that moves, or gains
+    or loses a part, is replaced: the new one takes over the port when the
+    address stays, without closing it, and the old one finishes its calls,
+    as at a stop. A port no listener uses any more is closed.
+
+    Scenario Outline: A listener or admin change is used at once
+      When the config file changes so that <change>, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then the proxy logs that <part> started
+      And record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+      Examples:
+        | change                                   | part                 |
+        | the proxy listener moves to another port | listener proxy       |
+        | the admin port moves to another port     | the admin port       |
+        | the connect part is added                | listener proxy       |
+        | the transparent listener is added        | listener transparent |
+        | the capture listener is added            | listener capture     |
+        | telemetry.pprof is turned on             | the admin port       |
+
+    Scenario: A listener that takes TLS from now on is used at once
+      When the config file changes so that the tls part is added
+      And the proxy checks its files
+      Then the proxy logs that listener proxy started
+      And the proxy does not log that a change needs a restart
+
+    Scenario: A listener that does not change stays as it is
+      When the config file changes so that talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      Then the proxy does not log that listener proxy started
+
+    Scenario: The port a listener left is closed
+      When the config file changes so that the proxy listener moves to another port
+      And the proxy checks its files
+      Then the old port of listener proxy takes no more connections
+
+    Scenario: The admin port can be removed
+      When the config file changes so that the admin section is removed
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+    Scenario: The admin port can be added again
+      When the config file changes so that the admin section is removed
+      And the proxy checks its files
+      And the config file changes so that the admin section comes back on another port
+      And the proxy checks its files
+      Then the proxy logs that the admin port started
+
+    Scenario: A listener whose socket cannot be opened leaves the old config in use
+      When the config file changes so that a capture listener whose folder is a file is added
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming capture.sock
+      And an app calls Talon.One as talon-shop-a
+
+  Rule: Exporters change at once
+    The exporters of the new config start at once. The ones they replace
+    let go of their files and queue folders first: what waits in memory
+    for an exporter with a queueFolder goes to its disk, and the new
+    exporter sends it from there (Peter, 2026-12-20). Every exporter keeps
+    sending the records labels the proxy started with, so a record's hash
+    covers the same fields whichever exporter sends it.
+
+    Scenario: A file exporter that is added gets the next calls
+      When the config file changes so that a file exporter is added
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then calls.jsonl has one line
+      And the proxy does not log that a change needs a restart
+
+    Scenario: A file exporter that is removed gets no more calls
+      Given a file exporter
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the file exporter is removed
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then calls.jsonl has one line
+
+    Scenario: A changed exporter sends from its queue folder what it held
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter sends records every 20ms
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the exporter gets 2 records while the proxy runs
+      And the proxy does not log that a change needs a restart
+
+    Scenario: An exporter whose queue folder moves sends what it held from memory
+      Nothing reads the old folder any more, so what the old exporter held
+      is sent from its memory, not left on that disk.
+
+      Given the exporter sends records every minute
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter keeps its queue in another folder
+      And the proxy checks its files
+      Then the exporter gets 1 records while the proxy runs
+
+    Scenario: Records that cannot go to the queue folder are named in a warning
+      The proxy's own numbers show when the record waits in memory.
+      Given the exporter sends records every minute
+      And a fake OTLP receiver for the proxy's own telemetry
+      When an app calls Talon.One as talon-shop-a
+      And hotline.exporter.queue.size counts some for that exporter and hotline.signal record
+      And the config file changes so that the exporter's queue folder cannot take files and the exporter sends records every 20ms
+      And the proxy checks its files
+      Then the proxy logs a warning that the replaced exporters lost what they held
+
+    Scenario: A stop does not wait for a replaced exporter longer than its own time
+      The exporters a reload replaced send what they hold while the stop
+      runs, and end when its time does.
+
+      When the config file changes so that there is one more exporter
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      And the config file changes so that the exporter that is down is removed
+      And the proxy checks its files
+      Then the proxy stops, with 1 second to stop
+
+    Scenario: An exporter that is added does not need a restart
+      When the config file changes so that there is one more exporter, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+      And the proxy does not log that a change needs a restart
+
+    Scenario: An exporter of call metrics only changes too
+      Given the exporter sends call metrics only
+      When the config file changes so that there is one more exporter
+      And the proxy checks its files
+      Then the proxy logs that the config was reloaded
+
+    Scenario: Exporters that cannot start leave the old config in use
+      The new exporters are refused, the old ones start again, and a port
+      the new config opened is closed again.
+
+      When the config file changes so that a file exporter whose folder lock cannot be opened is added and the admin port moves
+      And the proxy checks its files
+      Then the proxy logs a warning that the reload failed, naming .lock
+      And nothing listens at the new admin port
+      And an app calls Talon.One as talon-shop-a
+
+    Scenario: The records labels need a restart
+      When the config file changes so that the records labels change, and talon-shop-b also uses Talon.One
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-b
+      Then the proxy logs a warning that records needs a restart
+      And record 1 has url.template /v2/customer_sessions/{customerSessionId}

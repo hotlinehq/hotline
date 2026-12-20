@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 import (
 	"maps"
@@ -13,9 +13,6 @@ type Telemetry struct {
 	Exporter Exporter
 	// MetricInterval is how often the numbers are sent.
 	MetricInterval time.Duration
-	// Delta sends each sum as the change since the last send, not as the
-	// running total since the start.
-	Delta bool
 	// Disable are metric names, each exact or ending in * for every name
 	// that starts with what is before it.
 	Disable []string
@@ -77,14 +74,17 @@ func (l *loader) telemetry(f *telemetryFile, now time.Time) *Telemetry {
 		// A data point a minute is what Grafana Cloud's standard pricing
 		// covers (Peter, 2026-11-01).
 		MetricInterval: l.interval(label, "metricInterval", f.OTLP.MetricInterval, time.Minute),
-		Delta:          f.OTLP.Temporality == "delta",
 		Disable:        f.Disable,
 	}
 	if len(f.OTLP.Resource) > 0 {
 		t.Exporter.Resource = map[string]string{}
 		l.labels("exporter "+f.OTLP.Endpoint+": resource", f.OTLP.Resource, t.Exporter.Resource)
 	}
-	l.choose(label, temporalityChoice(), f.OTLP.Temporality)
+	// The proxy's own sums are always running totals, so a send that fails
+	// loses nothing and the next one makes up for it (Peter, 2026-12-20).
+	if f.OTLP.Temporality != "" {
+		l.warnings = append(l.warnings, "telemetry.otlp.temporality is ignored: the proxy's own sums are always running totals")
+	}
 	// The exporter gets only the proxy's own metrics.
 	ignored := map[string]bool{
 		"logInterval":         f.OTLP.LogInterval != nil,

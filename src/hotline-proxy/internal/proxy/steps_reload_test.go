@@ -1,6 +1,9 @@
 package proxy_test
 
 import (
+	"context"
+	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -36,6 +39,17 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		sut.apis.addIntegration(integration("talon-shop-b", sut.apis.talonAPI("")))
 		return sut.changeConfig(change)
 	})
+	sc.Step(`^the config file changes so that talon-shop-b also uses Talon\.One, with its id read from (the environment variable|the file) (\S+)(, which is missing)?$`, func(from, name, missing string) error {
+		return sut.referToShop(from, name, missing == "")
+	})
+	sc.Step(`^the config file changes so that talon-shop-b's id is read from the environment variable (\S+), not \S+$`, func(name string) error {
+		sut.apis.leaveOutLastIntegration()
+		return sut.referToShop("the environment variable", name, true)
+	})
+	sc.Step(`^the file (\S+) changes to (\S+)$`, func(name, value string) error {
+		sut.proxy.writeFile(name, value+"\n")
+		return nil
+	})
 	sc.Step(`^the Talon\.One spec file changes so that it has no paths$`, func() error {
 		sut.proxy.writeFile("specs/talon-one.openapi.yaml", noPathsSpec)
 		return nil
@@ -48,11 +62,32 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		if err := sut.proxy.start(); err != nil {
 			return err
 		}
-		sut.proxy.running.CheckFiles()
+		_, _ = sut.proxy.running.CheckFiles()
+		return nil
+	})
+	sc.Step(`^the exporter sends records every minute$`, func() error {
+		sut.otlp.setFirstExporterLines("      logInterval: 1m\n")
+		sut.holding = true
+		return nil
+	})
+	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
+	sc.Step(`^the proxy logs a warning that the replaced exporters lost what they held$`, func() error {
+		return sut.proxy.warned("the exporters a reload replaced could not hand over all they held")
+	})
+	sc.Step(`^the exporter sends call metrics only$`, func() error {
+		sut.otlp.setFirstExporterLines("      signals: [metrics]\n")
+		return nil
+	})
+	sc.Step(`^nothing listens at the new admin port$`, func() error {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.newAdmin)
+		if err == nil {
+			_ = conn.Close()
+			return failf("the new admin port %s takes connections", sut.newAdmin)
+		}
 		return nil
 	})
 	sc.Step(`^the proxy is told to reload$`, func() error {
-		sut.proxy.running.Reload()
+		_ = sut.proxy.running.Reload()
 		return nil
 	})
 
@@ -102,6 +137,42 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	sc.Step(`^the proxy logs a warning that the reload failed, naming (.+)$`, func(name string) error {
 		return sut.proxy.warned("config reload failed", name)
 	})
+	sc.Step(`^the proxy logs that (listener \S+|the admin port) started$`, func(part string) error {
+		want := `msg="listener started" listener=` + strings.TrimPrefix(part, "listener ")
+		if part == "the admin port" {
+			want = `msg="admin port started"`
+		}
+		if !strings.Contains(sut.proxy.logs.String(), want) {
+			return failf("the proxy did not log that %s started; the log is %s", part, sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the proxy does not log that listener (\S+) started$`, func(name string) error {
+		if strings.Contains(sut.proxy.logs.String(), `msg="listener started" listener=`+name+" ") {
+			return failf("listener %s started again; the log is %s", name, sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the proxy does not log that a change needs a restart$`, func() error {
+		if strings.Contains(sut.proxy.logs.String(), "needs a restart") {
+			return failf("a change needs a restart; the log is %s", sut.proxy.logs.String())
+		}
+		return nil
+	})
+	sc.Step(`^the old port of listener proxy takes no more connections$`, func() error {
+		closed := eventually(5*time.Second, func() bool {
+			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.oldAddr)
+			if err != nil {
+				return true
+			}
+			_ = conn.Close()
+			return false
+		})
+		if !closed {
+			return failf("the old port %s still takes connections", sut.oldAddr)
+		}
+		return nil
+	})
 	sc.Step(`^the proxy logs a warning that (.+) needs a restart$`, func(setting string) error {
 		return sut.proxy.warned(setting, "needs a restart")
 	})
@@ -112,6 +183,7 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	if err := sut.proxy.start(); err != nil {
 		return err
 	}
+	sut.proxy.configBefore = sut.proxy.configText()
 	switch change {
 	case "talon-shop-b also uses Talon.One":
 		sut.apis.addIntegration(integration("talon-shop-b", sut.apis.talonAPI("")))
@@ -126,15 +198,45 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	case "Talon.One has the overlay no-paths.yaml":
 		sut.apis.addToFirstAPI("    overlays: [./overlays/no-paths.yaml]\n")
 	case "the proxy listener moves to another port":
-		addr := sut.proxy.addr
+		sut.oldAddr = sut.proxy.addr
 		sut.proxy.addr = sut.proxy.ports.take()
-		defer func() { sut.proxy.addr = addr }()
 	case "the admin section is removed":
 		sut.listeners.leaveOutAdmin()
 	case "the admin port moves to another port":
 		sut.listeners.useAdminAddress(sut.proxy.ports.take())
 	case "there is one more exporter":
 		sut.otlp.addExporterThatIsDown()
+	case "the exporter that is down is removed":
+		sut.otlp.downEndpoints = nil
+	case "a file exporter is added":
+		sut.fileExport.add("calls", "")
+	case "a file exporter whose folder lock cannot be opened is added and the admin port moves":
+		// The folder takes files, so the config is valid; its lock file
+		// is a folder, so the exporter cannot start.
+		sut.fileExport.add("calls", "")
+		if err := os.MkdirAll(filepath.Join(sut.fileExport.folder(0), ".lock"), 0o750); err != nil {
+			return err
+		}
+		sut.newAdmin = sut.proxy.ports.take()
+		sut.listeners.useAdminAddress(sut.newAdmin)
+	case "the file exporter is removed":
+		sut.fileExport.leaveOutAll()
+	case "the exporter's queue folder cannot take files and the exporter sends records every 20ms":
+		// The records part of the folder becomes a file, so what waits
+		// in memory cannot go there.
+		records := filepath.Join(sut.proxy.dir, "queue-0", "records")
+		if err := os.RemoveAll(records); err != nil {
+			return err
+		}
+		sut.proxy.writeFile("queue-0/records", "")
+		sut.otlp.setFirstExporterLines("")
+		sut.holding = false
+	case "the exporter keeps its queue in another folder":
+		// Still a minute, so only the stop of the old exporters sends.
+		sut.otlp.setFirstExporterLines("      logInterval: 1m\n      queueFolder: queue-moved\n      queueDisk: 64MiB\n")
+	case "the exporter sends records every 20ms":
+		sut.otlp.setFirstExporterLines("")
+		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
 	case "the tls part is added":
@@ -143,6 +245,14 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.tlsIngress.useAppCertificate()
 	case "the telemetry section turns off go.*":
 		sut.telemetry.turnOffMetrics("go.*")
+	case "the telemetry section goes to another receiver", "a telemetry section is added":
+		sut.telemetry.moveToAnotherReceiver()
+	case "the telemetry section sends every 20ms":
+		sut.telemetry.sendEvery20ms()
+	case "the telemetry section is removed":
+		sut.telemetry.removeSection()
+	case "the telemetry resource gains deployment.environment.name staging":
+		sut.telemetry.addResource("deployment.environment.name", "staging")
 	case "telemetry.pprof is turned on":
 		sut.telemetry.turnOnProfilePages()
 	case "the transparent listener is added":
@@ -150,12 +260,41 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.transparent.listenOn(sut.proxy.ports.take(), "customer")
 	case "the connect part is added":
 		sut.connect.useInterceptionAuthority(newAuthority())
+	case "a capture listener whose folder is a file is added":
+		// The proxy makes a missing folder, but cannot make one where a
+		// file is.
+		sut.connect.useInterceptionAuthority(newAuthority())
+		sut.proxy.writeFile("taken", "")
+		sut.capture.useSocketFile(filepath.Join(sut.proxy.dir, "taken", "capture.sock"))
+	case "the admin section comes back on another port":
+		sut.listeners.useAdmin(sut.proxy.ports.take())
 	case "the capture listener is added":
 		sut.connect.useInterceptionAuthority(newAuthority())
 		sut.capture.useSocketFile(filepath.Join(sut.proxy.dir, "capture.sock"))
 	default:
 		return godog.ErrPending
 	}
+	sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
+	return nil
+}
+
+// referToShop adds talon-shop-b for Talon.One, with its id read from an
+// environment variable or a file named name, which holds talon-shop-b
+// unless it is missing.
+func (sut *reloadSUT) referToShop(from, name string, present bool) error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	reference := "{ env: " + name + " }"
+	if from == "the file" {
+		reference = "{ file: " + name + " }"
+		if present {
+			sut.proxy.writeFile(name, "talon-shop-b\n")
+		}
+	} else if present {
+		sut.proxy.setEnv(name, "talon-shop-b")
+	}
+	sut.apis.addIntegration(integration(reference, sut.apis.talonAPI("")))
 	sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
 	return nil
 }
@@ -176,7 +315,7 @@ func (sut *reloadSUT) callAs(id string) error {
 	if err := sut.app.defaultCall(); err != nil {
 		return err
 	}
-	if !sut.otlp.hasExporters() {
+	if !sut.otlp.hasExporters() || sut.holding {
 		return nil
 	}
 	return sut.otlp.waitForRecords(before + 1)
@@ -212,6 +351,13 @@ func (sut *proxySUT) warned(parts ...string) error {
 // reloadSUT is a running proxy whose files change: what it reloads, what
 // needs a restart, and what it keeps when a change is wrong.
 type reloadSUT struct {
+	// oldAddr is where the proxy listener was before it moved.
+	oldAddr string
+	// newAdmin is where a reload moved the admin port.
+	newAdmin string
+	// holding is set while the exporter holds records for a minute, so a
+	// call does not wait for its record.
+	holding     bool
 	proxy       *proxySUT
 	vendors     *vendorsSUT
 	certs       *certsSUT
@@ -224,10 +370,11 @@ type reloadSUT struct {
 	capture     *captureSUT
 	transparent *transparentSUT
 	listeners   *listenersSUT
+	fileExport  *fileExportSUT
 }
 
-func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT) *reloadSUT {
-	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners}
+func newReloadSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, apis *apisSUT, otlp *otlpSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT, transparent *transparentSUT, listeners *listenersSUT, fileExport *fileExportSUT) *reloadSUT {
+	return &reloadSUT{proxy: root, vendors: vendors, certs: certs, app: app, apis: apis, otlp: otlp, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture, transparent: transparent, listeners: listeners, fileExport: fileExport}
 }
 
 // AddSteps adds the steps of reloading the config.

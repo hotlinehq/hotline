@@ -11,7 +11,7 @@ You review a change to the Hotline proxy (`src/hotline-proxy`, Go) that someone 
 1. Find the change: `git diff origin/main...HEAD` unless you are given a pull request or a range. Read the pull request's description or the commit messages for what it claims to do.
 2. Read each changed function in full, and grep for its callers and for every reader of what it writes. A change can break code it does not touch.
 3. For each changed piece, try the cases the author may not have thought of:
-   - **Unusual valid input.** Host names and addresses from `internal/tricky` (a final dot, upper case, IPv4 inside IPv6, reserved ranges), empty and very large values, every value a setting allows, not only the default.
+   - **Unusual valid input.** Host names and addresses from `src/hotline-testkit/tricky` (a final dot, upper case, IPv4 inside IPv6, reserved ranges), empty and very large values, every value a setting allows, not only the default.
    - **Lifecycle.** A stop, a config reload or a failed call at each step: lookup, connect, TLS, headers, body, close. What leaks (a goroutine, a reader, a file), what is lost, what is counted twice?
    - **Concurrency.** Two goroutines on the same map, slice or counter; a channel closed twice; a wait that never ends.
    - **Errors.** An error swallowed, or one that leaves state half changed.

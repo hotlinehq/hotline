@@ -7,14 +7,13 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"hotline-proxy/internal/config"
 )
 
 // ErrRefused is a send the collector did not take.
@@ -129,7 +128,7 @@ type Dialer interface {
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
 
-func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, dialer Dialer, version string) *httpTransport {
+func newHTTPTransport(e proxyconfig.Exporter, tlsConfig *tls.Config, dialer Dialer, version string) *httpTransport {
 	base := e.URL.Scheme + "://" + e.URL.Host + strings.TrimSuffix(e.URL.Path, "/")
 	t := &httpTransport{
 		client:  httpClient(e, tlsConfig, dialer),
@@ -144,7 +143,7 @@ func newHTTPTransport(e config.Exporter, tlsConfig *tls.Config, dialer Dialer, v
 // httpClient is the HTTP client of one exporter: HTTP/2 over TLS when
 // the collector offers it, and h2c to a plain endpoint when set. It
 // connects with dialer, or Go's own dialer when dialer is nil.
-func httpClient(e config.Exporter, tlsConfig *tls.Config, dialer Dialer) *http.Client {
+func httpClient(e proxyconfig.Exporter, tlsConfig *tls.Config, dialer Dialer) *http.Client {
 	rt := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
 		TLSClientConfig:     tlsConfig,

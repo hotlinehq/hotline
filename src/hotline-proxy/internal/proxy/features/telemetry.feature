@@ -84,19 +84,14 @@ Feature: The proxy's own telemetry
       | dropIdleSeriesAfter |
       | maxSeriesPerMetric  |
 
-  Scenario Outline: Telemetry temporality
-    Sums go out as running totals since the start, unless
-    telemetry.otlp.temporality is delta: then only the change since the
-    last send.
-    Given the telemetry section <sets>
+  Scenario: Sums are always running totals
+    A send that fails then loses nothing: the next one makes up for it.
+    The temporality setting is gone, and ignored with a warning (Peter,
+    2026-12-20).
+    Given the telemetry section sets temporality to delta
     When a call ends
-    Then the telemetry sums are <kind>
-
-    Examples:
-      | sets                      | kind       |
-      | does not set temporality       | cumulative |
-      | sets temporality to cumulative | cumulative |
-      | sets temporality to delta      | delta      |
+    Then the telemetry sums are running totals
+    And the proxy logs a warning naming telemetry.otlp.temporality
 
   Scenario Outline: The telemetry section speaks h2c when asked
     As an exporter does: with h2c true, a plain http:// endpoint gets
@@ -192,13 +187,13 @@ Feature: The proxy's own telemetry
 
   Scenario: A change that needs a restart shows until the restart
     Given the proxy runs
-    When the config file changes so that the proxy listener moves to another port
+    When the config file changes so that the records labels change
     And the proxy checks its files
     Then hotline.config.restart_needed turns 1
 
   Scenario: A change put back no longer needs a restart
     Given the proxy runs
-    And the config file changes so that the proxy listener moves to another port
+    And the config file changes so that the records labels change
     And the proxy checks its files
     When the config file is put back as it was
     And the proxy checks its files
@@ -327,8 +322,56 @@ Feature: The proxy's own telemetry
     Then the proxy logs a warning that its own telemetry is not sent
     And the product receiver gets no metric
 
-  Scenario: A change to the telemetry section needs a restart
-    Given the proxy runs
-    When the config file changes so that the telemetry section turns off go.*
-    And the proxy checks its files
-    Then the proxy logs a warning that telemetry needs a restart
+  Rule: The telemetry section changes on a reload
+    One set of numbers is measured for the proxy's whole life, and only
+    where it goes changes, so a counter keeps its total across a reload
+    (Peter, 2026-12-20, Q18). The place the numbers went before gets them
+    up to the reload.
+
+    Scenario: A reload sends the numbers to a new receiver
+      Given the proxy runs
+      When the config file changes so that the telemetry section goes to another receiver
+      And the proxy checks its files
+      Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
+      And the old telemetry receiver gets no more sends
+
+    Scenario: The old receiver gets the numbers up to the reload
+      Given the telemetry section does not set metricInterval
+      And the proxy runs
+      When the config file changes so that the telemetry section goes to another receiver
+      And the proxy checks its files
+      Then the old telemetry receiver got http.server.request.duration counting 1 call
+
+    Scenario: A reload turns off a metric
+      Given the proxy runs
+      When the config file changes so that the telemetry section turns off go.*
+      And the proxy checks its files
+      Then the telemetry sends soon leave out every metric starting with go.
+      And the proxy does not log that a change needs a restart
+
+    Scenario: A reload changes how often the numbers go out
+      Given the telemetry section does not set metricInterval
+      And the proxy runs
+      When the config file changes so that the telemetry section sends every 20ms
+      And the proxy checks its files
+      Then the telemetry receiver soon gets several sends a second
+
+    Scenario: A reload changes the resource of the numbers
+      Given the proxy runs
+      When the config file changes so that the telemetry resource gains deployment.environment.name staging
+      And the proxy checks its files
+      Then the telemetry sends soon carry deployment.environment.name staging in their resource
+
+    Scenario: A telemetry section added on a reload gets the totals since the start
+      Without a telemetry section the numbers are still measured.
+      Given a config with no telemetry section
+      When a call ends
+      And the config file changes so that a telemetry section is added
+      And the proxy checks its files
+      Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
+
+    Scenario: A telemetry section removed on a reload stops the sends
+      Given the proxy runs
+      When the config file changes so that the telemetry section is removed
+      And the proxy checks its files
+      Then the telemetry receiver soon gets no more sends

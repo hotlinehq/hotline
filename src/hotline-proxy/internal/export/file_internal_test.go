@@ -1,14 +1,13 @@
 package export
 
 import (
+	proxyconfig "hotline-proxy-config"
 	"os"
 	"path/filepath"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-
-	"hotline-proxy/internal/config"
 )
 
 // A rotation that fails cannot be made from outside: a write opens a
@@ -98,7 +97,7 @@ func (s *rotationSUT) forWriter() { s.forSmallFiles(1 << 20) }
 func (s *rotationSUT) forSmallFiles(size int64) {
 	s.dir = GinkgoT().TempDir()
 	var err error
-	s.writer, err = openFileWriter(config.FileExporter{Path: s.dir, MaxFileSize: size, MaxFiles: 2})
+	s.writer, err = openFileWriter(proxyconfig.FileExporter{Path: s.dir, MaxFileSize: size, MaxFiles: 2})
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	DeferCleanup(func() { _ = s.writer.close() })
 }

@@ -3,6 +3,7 @@ package export_test
 import (
 	"context"
 	"errors"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"net/url"
 	"os"
@@ -19,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/queuefiles"
@@ -359,8 +359,8 @@ func (s *queueFolderSUT) forExporterUsingAQueueFolder() {
 	s.exporters.forOTLPExporter(s.exporterWithFolder(s.folder))
 }
 
-func (*queueFolderSUT) exporterWithFolder(folder string) config.Exporter {
-	return config.Exporter{
+func (*queueFolderSUT) exporterWithFolder(folder string) proxyconfig.Exporter {
+	return proxyconfig.Exporter{
 		Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true, QueueFolder: folder, QueueDisk: 64 << 20,
 	}
@@ -380,7 +380,7 @@ func (s *queueFolderSUT) StartError(folder string) error {
 // StartErrorAfterAnExporterWithNoFolder is why exporters could not start
 // when the one with this queue folder comes after one with no folder.
 func (s *queueFolderSUT) StartErrorAfterAnExporterWithNoFolder(folder string) error {
-	first := config.Exporter{
+	first := proxyconfig.Exporter{
 		Endpoint: "http://127.0.0.1:2", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:2"}, QueueSize: 10,
 		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 	}
@@ -391,13 +391,13 @@ func (s *queueFolderSUT) StartErrorAfterAnExporterWithNoFolder(folder string) er
 // start when the one with this queue folder comes after one that sends
 // call metrics.
 func (s *queueFolderSUT) StartErrorAfterAnExporterWithCallMetrics(folder string) error {
-	first := config.Exporter{
+	first := proxyconfig.Exporter{
 		Endpoint: "http://127.0.0.1:2", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:2"}, QueueSize: 10,
-		CallMetrics: &config.CallMetrics{Interval: time.Minute, DropIdleAfter: 10 * time.Minute, MaxSeries: 10},
+		CallMetrics: &proxyconfig.CallMetrics{Interval: time.Minute, DropIdleAfter: 10 * time.Minute, MaxSeries: 10},
 	}
 	s.clock = &waitsClock{}
 	_, err := export.New(export.Setup{
-		OTLP: []config.Exporter{first, s.exporterWithFolder(folder)}, Clock: s.clock,
+		OTLP: []proxyconfig.Exporter{first, s.exporterWithFolder(folder)}, Clock: s.clock,
 		Logger: slog.New(slog.DiscardHandler), Meter: noop.NewMeterProvider().Meter("test"),
 	})
 	return err
@@ -415,7 +415,7 @@ func (s *queueFolderSUT) StartErrorWithAFileInPlaceOfTheSpansFolder() error {
 	return s.StartError(folder)
 }
 
-func (*queueFolderSUT) startError(exporters ...config.Exporter) error {
+func (*queueFolderSUT) startError(exporters ...proxyconfig.Exporter) error {
 	started, err := export.New(export.Setup{
 		OTLP: exporters, Logger: slog.New(slog.DiscardHandler), Meter: noop.NewMeterProvider().Meter("test"),
 	})

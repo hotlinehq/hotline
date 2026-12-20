@@ -15,7 +15,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"hotline-proxy/internal/signature"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"math/big"
 	"net"
@@ -64,7 +64,7 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 	})
 	sc.Step(`^its key is (ML-DSA-87|ECDSA P-384)$`, func(kind string) error {
 		leaf := sut.app.tunnelCerts[len(sut.app.tunnelCerts)-1]
-		if got := signature.StrengthOf(leaf.PublicKey).Name; got != kind {
+		if got := proxyconfig.StrengthOf(leaf.PublicKey).Name; got != kind {
 			return failf("the certificate's key is %s, want %s", got, kind)
 		}
 		return nil
@@ -84,7 +84,7 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		if certs[0].VerifyHostname("api.stripe.com") != nil || certs[1].VerifyHostname("api.talon.one") != nil {
 			return failf("the certificates are for %v and %v", certs[0].DNSNames, certs[1].DNSNames)
 		}
-		if got := signature.StrengthOf(certs[0].PublicKey).Name; got != kind {
+		if got := proxyconfig.StrengthOf(certs[0].PublicKey).Name; got != kind {
 			return failf("the first certificate's key is %s, want %s", got, kind)
 		}
 		if !bytes.Equal(certs[0].RawSubjectPublicKeyInfo, certs[1].RawSubjectPublicKeyInfo) {

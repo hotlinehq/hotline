@@ -32,6 +32,9 @@ type fileExporter struct {
 	extra string
 	// raw, when set, is the whole entry in place of the generated one.
 	raw string
+	// leftOut is set once a reload's config no longer has it; its folder
+	// still holds what it wrote.
+	leftOut bool
 }
 
 func fileSteps(sc *godog.ScenarioContext, sut *fileExportSUT) {
@@ -770,6 +773,9 @@ func (sut *fileExportSUT) AddSteps(sc *godog.ScenarioContext) {
 func (sut *fileExportSUT) section() string {
 	var b strings.Builder
 	for _, f := range sut.exporters {
+		if f.leftOut {
+			continue
+		}
 		if f.raw != "" {
 			b.WriteString(f.raw)
 			continue
@@ -799,6 +805,14 @@ func (sut *fileExportSUT) setExporterLines(i int, extra string) { sut.exporters[
 // scenario's.
 func (sut *fileExportSUT) moveFirst(folder string) {
 	sut.exporters[0].path = filepath.Join(sut.proxy.dir, folder)
+}
+
+// leaveOutAll leaves every file exporter out of the config, keeping their
+// folders to read.
+func (sut *fileExportSUT) leaveOutAll() {
+	for i := range sut.exporters {
+		sut.exporters[i].leftOut = true
+	}
 }
 
 // removeAll leaves every file exporter out of the config.

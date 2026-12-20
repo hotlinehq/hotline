@@ -2,11 +2,11 @@ package proxy_test
 
 import (
 	"crypto/tls"
+	proxyconfig "hotline-proxy-config"
 	"net"
 	"net/http/httptest"
 	"time"
 
-	"hotline-proxy/internal/config"
 	proxy "hotline-proxy/internal/proxy"
 )
 
@@ -56,7 +56,7 @@ func (sut *vendorsSUT) Close() {
 func (sut *vendorsSUT) vendor(host string) *vendor {
 	// A name in other case, or with a final dot, is the same name, as in
 	// DNS.
-	host = config.SiteName(host)
+	host = proxyconfig.SiteName(host)
 	if v, ok := sut.vendors[host]; ok {
 		return v
 	}

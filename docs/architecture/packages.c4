@@ -103,10 +103,6 @@ model {
       #spec-checks #test-only
       metadata { path 'internal/spectest' }
     }
-    tricky = package 'tricky' {
-      #spec-checks #test-only
-      metadata { path 'internal/tricky' }
-    }
   }
 
   extend hotline.proxy.recorder {
@@ -168,6 +164,11 @@ model {
       #domain
       metadata { path 'internal/config' }
     }
+    opamp = package 'opamp' {
+      #network
+      description 'Gets the config from a control plane over OpAMP'
+      metadata { path 'internal/opamp' }
+    }
   }
 
   extend hotline.proxy.probes {
@@ -205,10 +206,6 @@ model {
       #utilities
       metadata { path 'internal/logctx' }
     }
-    fuzzlog = package 'fuzzlog' {
-      #utilities #test-only
-      metadata { path 'internal/fuzzlog' }
-    }
   }
 
   // Who may import whom. Each arrow is one allowed import; make arch-rules
@@ -218,14 +215,12 @@ model {
   hotline.proxy.checker.checks -[imports]-> hotline.proxy.checker.spec
   hotline.proxy.cmd -[imports]-> hotline.proxy.checker.overlay
   hotline.proxy.cmd -[imports]-> hotline.proxy.proxy
+  hotline.proxy.cmd -[imports]-> hotline.proxy.configLoader.opamp
   hotline.proxy.cmd -[imports]-> hotline.verify.verify
   hotline.proxy.configLoader.config -[imports]-> hotline.proxy.checker.overlay
-  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.ledger.signature
   hotline.proxy.configLoader.config -[imports]-> hotline.proxy.checker.spec
-  hotline.proxy.configLoader.config -[imports]-> hotline.proxy.vault.vault
   hotline.proxy.guard.egress -[imports]-> hotline.proxy.helpers.clock
   hotline.proxy.ledger.evidence -[imports]-> hotline.proxy.ledger.ledger
-  hotline.proxy.exporters.export -[imports]-> hotline.proxy.configLoader.config
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.exporters.callmetrics
   hotline.proxy.exporters.export -[imports]-> hotline.proxy.helpers.clock
   hotline.proxy.exporters.callmetrics -[imports]-> hotline.proxy.exporters.exponential
@@ -265,6 +260,7 @@ model {
   hotline.proxy.proxy -[imports]-> hotline.proxy.guard.egress
   hotline.proxy.proxy -[imports]-> hotline.proxy.exporters.export
   hotline.proxy.proxy -[imports]-> hotline.proxy.ingress.ingress
+  hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.evidence
   hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.ledger
   hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.logctx
   hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.notary

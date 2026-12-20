@@ -62,9 +62,6 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "bufio.Reader.Peek"
-      },
-      {
        "name": "crypto/tls.VersionName"
       },
       {
@@ -152,16 +149,10 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
-       "name": "constant \" \""
-      },
-      {
        "name": "constant \"\""
       },
       {
        "name": "constant \"$\""
-      },
-      {
-       "name": "constant \",\""
       },
       {
        "name": "constant \".\""
@@ -191,9 +182,6 @@
        "name": "constant \"REDACTED\""
       },
       {
-       "name": "constant \"additionalOperations\""
-      },
-      {
        "name": "constant \"additionalProperties\""
       },
       {
@@ -204,9 +192,6 @@
       },
       {
        "name": "constant \"app\""
-      },
-      {
-       "name": "constant \"application/json\""
       },
       {
        "name": "constant \"base64\""
@@ -650,19 +635,10 @@
        "name": "constant \"yes\""
       },
       {
-       "name": "constant \"|\""
-      },
-      {
        "name": "constant 0"
       },
       {
        "name": "constant 1"
-      },
-      {
-       "name": "constant 2"
-      },
-      {
-       "name": "constant 3"
       },
       {
        "name": "constant 400"
@@ -690,9 +666,6 @@
       },
       {
        "name": "constant 9"
-      },
-      {
-       "name": "constant config.AllParts"
       },
       {
        "name": "constant evidence.StatusError"
@@ -734,18 +707,6 @@
        "name": "constant probe.UDP"
       },
       {
-       "name": "constant splitter.ReadsForm"
-      },
-      {
-       "name": "constant splitter.ReadsJSON"
-      },
-      {
-       "name": "constant splitter.ReadsText"
-      },
-      {
-       "name": "constant time.Minute"
-      },
-      {
        "name": "constant trace.SpanKindClient"
       },
       {
@@ -758,43 +719,10 @@
        "name": "constant true"
       },
       {
-       "name": "constant zero *spec.Messages"
-      },
-      {
-       "name": "constant zero *spec.Spec"
-      },
-      {
-       "name": "constant zero *spec.bodySpec"
-      },
-      {
-       "name": "constant zero *spec.param"
-      },
-      {
-       "name": "constant zero *splitter.FormShape"
-      },
-      {
-       "name": "constant zero [][]spec.credential"
-      },
-      {
        "name": "constant zero []any"
       },
       {
        "name": "constant zero []byte"
-      },
-      {
-       "name": "constant zero []spec.credential"
-      },
-      {
-       "name": "constant zero []spec.field"
-      },
-      {
-       "name": "constant zero []spec.messageSchema"
-      },
-      {
-       "name": "constant zero []spec.param"
-      },
-      {
-       "name": "constant zero []spec.queryWord"
       },
       {
        "name": "constant zero []string"
@@ -812,15 +740,6 @@
        "name": "constant zero map[string]any"
       },
       {
-       "name": "constant zero spec.ResponseCheck"
-      },
-      {
-       "name": "constant zero spec.field"
-      },
-      {
-       "name": "constant zero spec.schemaAt"
-      },
-      {
        "name": "constant zero spec.there"
       },
       {
@@ -833,40 +752,52 @@
        "name": "constant zero xml.Token"
       },
       {
-       "name": "flag.FlagSet.String"
-      },
-      {
        "name": "go.opentelemetry.io/otel/log.Severity.String"
       },
       {
        "name": "go.opentelemetry.io/otel/sdk/resource.Resource.Attributes"
       },
       {
-       "name": "hash.Hash.Sum"
+       "name": "hotline-proxy-config.Config.Label"
+      },
+      {
+       "name": "hotline-proxy-config.Exporter.Endpoint"
+      },
+      {
+       "name": "hotline-proxy-config.Exporter.Resource"
+      },
+      {
+       "name": "hotline-proxy-config.FileExporter.Path"
+      },
+      {
+       "name": "hotline-proxy-config.Integration[*hotline-proxy/internal/spec.Spec].Name"
+      },
+      {
+       "name": "hotline-proxy-config.Probe.Timeout"
+      },
+      {
+       "name": "hotline-proxy-config.Records.Labels"
+      },
+      {
+       "name": "hotline-proxy-config.Signing.HourlyKeyType"
+      },
+      {
+       "name": "hotline-proxy-config.SiteName"
+      },
+      {
+       "name": "hotline-proxy-config.Socks5.Integration"
+      },
+      {
+       "name": "hotline-proxy-config.Transparent.Integration"
       },
       {
        "name": "hotline-proxy/cmd.buildVersion"
       },
       {
-       "name": "hotline-proxy/internal/config.HourlyKeyType"
+       "name": "hotline-proxy/internal/config.Config.Digest"
       },
       {
-       "name": "hotline-proxy/internal/config.exporterFile.Endpoint"
-      },
-      {
-       "name": "hotline-proxy/internal/config.fileExporterFile.Path"
-      },
-      {
-       "name": "hotline-proxy/internal/config.settingsFile.AllowInternalIPs"
-      },
-      {
-       "name": "hotline-proxy/internal/config.settingsFile.TLSOrigination"
-      },
-      {
-       "name": "hotline-proxy/internal/config.socks5File.Integration"
-      },
-      {
-       "name": "hotline-proxy/internal/config.transparentFile.Integration"
+       "name": "hotline-proxy/internal/config.Integration.Name"
       },
       {
        "name": "hotline-proxy/internal/ledger.TraceHash traceID"
@@ -875,43 +806,7 @@
        "name": "hotline-proxy/internal/record.Timing.Phases"
       },
       {
-       "name": "hotline-proxy/internal/spec.document.ActionField"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.document.ActionHeader"
-      },
-      {
        "name": "hotline-proxy/internal/spec.document.Paths"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.AdditionalOperations"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Delete"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Get"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Head"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Options"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Patch"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Post"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Put"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Query"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.pathItem.Trace"
       },
       {
        "name": "hotline-proxy/internal/spec.server.URL"
@@ -936,9 +831,6 @@
       },
       {
        "name": "time.Now"
-      },
-      {
-       "name": "time.ParseDuration"
       }
      ]
     }
@@ -954,12 +846,6 @@
      "fields": [
       {
        "name": "github.com/santhosh-tekuri/jsonschema/v6.ErrorKind.KeywordPath"
-      },
-      {
-       "name": "github.com/santhosh-tekuri/jsonschema/v6.Schema.Location"
-      },
-      {
-       "name": "github.com/santhosh-tekuri/jsonschema/v6.Types.ToStrings"
       },
       {
        "name": "github.com/santhosh-tekuri/jsonschema/v6/kind.AdditionalProperties.Properties"
@@ -1038,7 +924,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.HourlyKeyType",
+         "field": "hotline-proxy-config.Signing.HourlyKeyType",
          "transformations": [
           {
            "type": "DIRECT",
@@ -1234,7 +1120,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hash.Hash.Sum",
+         "field": "hotline-proxy/internal/config.Config.Digest",
          "transformations": [
           {
            "type": "DIRECT",
@@ -1294,116 +1180,6 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \" \"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \",\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \".\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \";\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"Authorization\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"additionalOperations\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"answer\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"application/json\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"header\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"hotline.probe\"",
          "transformations": [
           {
@@ -1415,7 +1191,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-passed\"",
+         "field": "hotline-proxy-config.Integration[*hotline-proxy/internal/spec.Spec].Name",
          "transformations": [
           {
            "type": "DIRECT",
@@ -1426,568 +1202,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"push\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"reply\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"request\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"|\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 0",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 1",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 2",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant 3",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant config.AllParts",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant false",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant splitter.ReadsForm",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant splitter.ReadsJSON",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant splitter.ReadsText",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant time.Minute",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant true",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero *spec.Messages",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero *spec.Spec",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero *spec.bodySpec",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero *spec.param",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero *splitter.FormShape",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero [][]spec.credential",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []spec.credential",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []spec.field",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []spec.messageSchema",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []spec.param",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []spec.queryWord",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero []string",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero any",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero map[string]any",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero spec.ResponseCheck",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero spec.field",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant zero spec.schemaAt",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.settingsFile.AllowInternalIPs",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.settingsFile.TLSOrigination",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.document.ActionField",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.document.ActionHeader",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.document.Paths",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.AdditionalOperations",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Delete",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Get",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Head",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Options",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Patch",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Post",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Put",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Query",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.pathItem.Trace",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.server.URL",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "maps.Keys",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "time.ParseDuration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Schema check",
-         "field": "github.com/santhosh-tekuri/jsonschema/v6.Schema.Location",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Schema check",
-         "field": "github.com/santhosh-tekuri/jsonschema/v6.Types.ToStrings",
+         "field": "hotline-proxy/internal/config.Integration.Name",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2092,7 +1307,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.HourlyKeyType",
+         "field": "hotline-proxy-config.Signing.HourlyKeyType",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2519,7 +1734,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "time.Now",
+         "field": "hotline-proxy-config.Probe.Timeout",
          "transformations": [
           {
            "type": "DIRECT",
@@ -2530,7 +1745,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "time.ParseDuration",
+         "field": "time.Now",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3233,7 +2448,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "time.Now",
+         "field": "hotline-proxy-config.Probe.Timeout",
          "transformations": [
           {
            "type": "DIRECT",
@@ -3244,7 +2459,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "time.ParseDuration",
+         "field": "time.Now",
          "transformations": [
           {
            "type": "DIRECT",
@@ -4472,18 +3687,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "flag.FlagSet.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hash.Hash.Sum",
+         "field": "hotline-proxy-config.Config.Label",
          "transformations": [
           {
            "type": "DIRECT",
@@ -4638,7 +3842,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Socks5.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -4649,7 +3853,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -6057,17 +5261,6 @@
         {
          "namespace": "hotline-proxy",
          "name": "Connections",
-         "field": "bufio.Reader.Peek",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Connections",
          "field": "net/netip.Addr.String",
          "transformations": [
           {
@@ -6080,6 +5273,17 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "constant \"\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy-config.SiteName",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7423,7 +6627,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Socks5.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7434,7 +6638,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8201,7 +7405,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Socks5.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8212,7 +7416,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9817,7 +9021,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Socks5.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -9828,7 +9032,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11443,7 +10647,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Socks5.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11454,7 +10658,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12505,17 +11709,6 @@
         {
          "namespace": "hotline-proxy",
          "name": "Connections",
-         "field": "bufio.Reader.Peek",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export, internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Connections",
          "field": "crypto/tls.VersionName",
          "transformations": [
           {
@@ -12747,7 +11940,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "flag.FlagSet.String",
+         "field": "hotline-proxy-config.Config.Label",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12758,7 +11951,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hash.Hash.Sum",
+         "field": "hotline-proxy-config.Exporter.Resource",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12769,7 +11962,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.socks5File.Integration",
+         "field": "hotline-proxy-config.Probe.Timeout",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12780,7 +11973,40 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.transparentFile.Integration",
+         "field": "hotline-proxy-config.Records.Labels",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy-config.SiteName",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy-config.Socks5.Integration",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy-config.Transparent.Integration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12880,17 +12106,6 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "time.Now",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export, internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "time.ParseDuration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -13045,17 +12260,6 @@
          "namespace": "hotline-proxy",
          "name": "Schema check",
          "field": "github.com/santhosh-tekuri/jsonschema/v6/kind.Type.Want",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export, internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Not followed to the end",
-         "field": "no input found",
          "transformations": [
           {
            "type": "DIRECT",
@@ -13417,7 +12621,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "flag.FlagSet.String",
+         "field": "hotline-proxy-config.Exporter.Endpoint",
          "transformations": [
           {
            "type": "DIRECT",
@@ -13428,18 +12632,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.exporterFile.Endpoint",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/config.fileExporterFile.Path",
+         "field": "hotline-proxy-config.FileExporter.Path",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14606,6 +13799,17 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
+         "field": "hotline-proxy-config.Probe.Timeout",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/ledger"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
          "field": "maps.Keys",
          "transformations": [
           {
@@ -14629,17 +13833,6 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "time.Now",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/ledger"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "time.ParseDuration",
          "transformations": [
           {
            "type": "DIRECT",
@@ -15464,7 +14657,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "0069cebc-9b1f-5f8a-88f5-834423b46036"
+  "runId": "54e11b7b-3a27-589f-b71e-d2b02845cca2"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

@@ -19,6 +19,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/signature"
 	"math/big"
 	"slices"
@@ -30,18 +31,6 @@ var ErrUnknownKeyType = errors.New("vault: unknown key type")
 
 // ErrAuthorityCannotSign is an authority whose key cannot sign certificates.
 var ErrAuthorityCannotSign = errors.New("vault: the authority's key cannot sign")
-
-// DefaultHourlyKeyType is the type of the proxy's own hourly keys when the
-// config names none: ML-DSA-87, since the NSA advisory of 2026-12-02 put
-// 256-bit elliptic curves such as Ed25519 in doubt (Peter, 2026-12-04).
-const DefaultHourlyKeyType = signature.MLDSA87
-
-// HourlyKeyTypes are the types the proxy's own hourly keys can be: the
-// default first, then Ed25519 or a lower ML-DSA level by choice (Peter,
-// 2026-11-26).
-func HourlyKeyTypes() []string {
-	return []string{DefaultHourlyKeyType, signature.MLDSA65, signature.MLDSA44, signature.Ed25519}
-}
 
 // HourlyKeys is how the vault makes its keys: their type, and the
 // authority that signs their certificates. Without an authority each key
@@ -206,7 +195,7 @@ func newKey(keyType string) (hourlyKey, error) {
 		_, private, err := ed25519.GenerateKey(rand.Reader)
 		return hourlyKey{private: private, algorithm: signature.Ed25519, options: crypto.Hash(0)}, err
 	case "", signature.MLDSA44, signature.MLDSA65, signature.MLDSA87:
-		keyType = cmp.Or(keyType, DefaultHourlyKeyType)
+		keyType = cmp.Or(keyType, proxyconfig.DefaultHourlyKeyType)
 		private, err := mldsa.GenerateKey(mldsaParameters(keyType))
 		return hourlyKey{private: private, algorithm: keyType, options: &mldsa.Options{}}, err
 	}

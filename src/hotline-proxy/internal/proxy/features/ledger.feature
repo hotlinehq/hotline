@@ -497,6 +497,15 @@ Feature: Records a third party can trust
       And 10 seconds pass
       Then the exporter got 2 batch certificate records, and each batch record points to the one of its hour
 
+    Scenario: A file exporter added on a reload gets the certificate record before its first batch record
+      When the app sends GET /orders
+      And 10 seconds pass
+      And the config file changes so that a file exporter is added
+      And the proxy checks its files
+      And the app sends GET /orders
+      And 10 seconds pass
+      Then the file holds the batch certificate record before the first batch record
+
     Scenario: Each new file starts with the certificate record
       Given an OTLP exporter and a file exporter
       And the file exporter has maxFileSize 1KiB and maxFiles 50

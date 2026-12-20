@@ -125,8 +125,20 @@ A named certificate and key pair under `certs`. Where it is used, `mode` says wh
 _Avoid_: issuer, in both its meanings: our signing pair (the old `issuers` section) and the authority that signed a vendor's certificate. Say "certificate authority", with "our" or "the vendor's" in front. Also avoid: CA cert, keypair
 
 **Config reload**:
-Reading the config, specs, overlays, keys and certs again while running, every few seconds or at once on a `HUP` signal, without dropping calls.
+Reading the config, specs, overlays, keys and certs again while running, every few seconds, at once on a `HUP` signal, or when the control plane sends a new config, without dropping calls. Only the parts that changed are started again: a listener whose port and kind stay keeps its port.
 _Avoid_: hot reload, refresh, restart
+
+**Control plane**:
+A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
+_Avoid_: management server, config server, fleet manager
+
+**OpAMP**:
+The OpenTelemetry project's open protocol for a control plane to manage programs like collectors and proxies: it sends config files and gets status back. The proxy speaks it over WebSocket, and falls back to plain HTTP asked every 5 seconds.
+_Avoid_: agent protocol
+
+**Tags**:
+Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels.
+_Avoid_: labels (those are the `records.transform` labels on records), selectors
 
 **Disk queue**:
 The part of an OTLP exporter's queue kept as files in `queueFolder`, at most `queueDisk` bytes. Every OTLP exporter has one. It is used when the memory queue is full, and stays in use until it is empty. An item leaves it only after the collector accepts it.

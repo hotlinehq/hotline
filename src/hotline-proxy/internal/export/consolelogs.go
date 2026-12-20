@@ -3,13 +3,12 @@ package export
 import (
 	"context"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode"
-
-	"hotline-proxy/internal/config"
 )
 
 // consoleLogs writes the proxy's own logs as plain lines, for a person
@@ -35,7 +34,7 @@ type consoleLogs struct {
 
 // ConsoleLogs is a handler that writes plain lines to out in place of
 // next, coloured as the console exporter's lines are.
-func ConsoleLogs(e *config.ConsoleExporter, out Console, next slog.Handler) slog.Handler {
+func ConsoleLogs(e *proxyconfig.ConsoleExporter, out Console, next slog.Handler) slog.Handler {
 	_, terminal := out.Terminal()
 	return &consoleLogs{next: next, out: out, color: coloured(e, terminal, out.LookupEnv), mu: &sync.Mutex{}}
 }

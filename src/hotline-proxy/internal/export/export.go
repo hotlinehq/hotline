@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"maps"
 	"os"
@@ -28,7 +29,6 @@ import (
 
 	"hotline-proxy/internal/callmetrics"
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
 	"hotline-proxy/internal/queuefiles"
@@ -71,6 +71,12 @@ type Exporters struct {
 	// scratch holds buffers to write a record or a call's spans in,
 	// before they are copied to their own exact size.
 	scratch sync.Pool
+	// observing reports the queues in the proxy's own numbers, until
+	// Release or Shutdown.
+	observing metric.Registration
+	// released is set once Release has let go of the files, the console
+	// and the queue folders, so Shutdown leaves them be.
+	released bool
 }
 
 // exporter is the pipeline of one otlp exporter.
@@ -84,8 +90,11 @@ type exporter struct {
 	// place names the exporter in the proxy's own numbers.
 	up    *atomic.Int64
 	place attribute.Set
-	// lock holds the exporter's queueFolder, when it has one.
-	lock *os.File
+	// lock holds the exporter's queueFolder, when it has one, until
+	// Release puts what waits on disk and sets onDisk.
+	folder string
+	lock   *os.File
+	onDisk bool
 	// calls, when set, are the exporter's call metrics.
 	calls *callMetrics
 }
@@ -116,10 +125,10 @@ const queueLockFile = "hotline.lock"
 // times itself.
 type Setup struct {
 	// OTLP are the otlp exporters, Files the file exporters.
-	OTLP  []config.Exporter
-	Files []config.FileExporter
+	OTLP  []proxyconfig.Exporter
+	Files []proxyconfig.FileExporter
 	// Console is nil when the config has no console exporter.
-	Console *config.ConsoleExporter
+	Console *proxyconfig.ConsoleExporter
 	Out     Console
 	Roots   *x509.CertPool
 	// Dialer opens the connections to the OTLP exporters' collectors: Go's
@@ -146,8 +155,10 @@ type Setup struct {
 // variables.
 //
 // Each file exporter takes its folder's lock, so New fails with
-// ErrFolderTaken when another proxy writes to the same folder.
+// ErrFolderTaken when another proxy writes to the same folder. A failed
+// New still gives a set, one that sends nowhere.
 func New(setup Setup) (*Exporters, error) {
+	asked := setup
 	exporters, files, console, out, clockOf := setup.OTLP, setup.Files, setup.Console, setup.Out, setup.Clock
 	roots, service, timing, logger, meter := setup.Roots, setup.Service, setup.Timing, setup.Logger, setup.Meter
 	s := &Exporters{logger: logger}
@@ -163,7 +174,7 @@ func New(setup Setup) (*Exporters, error) {
 		writer, err := openFileWriter(e)
 		if err != nil {
 			s.closeFiles()
-			return nil, err
+			return sendingNowhere(asked), err
 		}
 		up := &atomic.Int64{}
 		up.Store(1)
@@ -208,7 +219,7 @@ func New(setup Setup) (*Exporters, error) {
 		if err != nil {
 			s.exporters = append(s.exporters, d)
 			s.closeAll()
-			return nil, fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
+			return sendingNowhere(asked), fmt.Errorf("exporter %s: the disk queue in %s: %w", e.Endpoint, e.QueueFolder, err)
 		}
 		if m := e.CallMetrics; m != nil {
 			d.calls = &callMetrics{
@@ -250,8 +261,16 @@ func New(setup Setup) (*Exporters, error) {
 			Counts: QueueCounts{Sent: stats.sent, Dropped: stats.dropped, Labels: attribute.NewSet(label, attribute.String("hotline.signal", "record"))},
 		})
 	}
-	observeExporters(meter, s.exporters, s.local())
+	s.observing = observeExporters(meter, s.exporters, s.local())
 	return s, nil
+}
+
+// sendingNowhere is a set with no exporters, which a failed New gives so
+// its caller always has a set to hand calls to.
+func sendingNowhere(setup Setup) *Exporters {
+	// With no exporter, New has nothing that can fail.
+	s, _ := New(Setup{Service: setup.Service, Labels: setup.Labels, Logger: setup.Logger, Meter: setup.Meter, Clock: setup.Clock})
+	return s
 }
 
 // local are the exporters on this machine: the files and the console.
@@ -295,7 +314,7 @@ func (s *Exporters) closeAll() {
 // openDisk takes an exporter's queueFolder, with its lock, and gives
 // where its records and its spans go when memory is full: no folder when
 // the config names none.
-func (d *exporter) openDisk(e config.Exporter) (QueueDisk, QueueDisk, error) {
+func (d *exporter) openDisk(e proxyconfig.Exporter) (QueueDisk, QueueDisk, error) {
 	if e.QueueFolder == "" {
 		return QueueDisk{}, QueueDisk{}, nil
 	}
@@ -307,7 +326,7 @@ func (d *exporter) openDisk(e config.Exporter) (QueueDisk, QueueDisk, error) {
 		_ = lock.Close()
 		return QueueDisk{}, QueueDisk{}, ErrFolderTaken
 	}
-	d.lock = lock
+	d.folder, d.lock = e.QueueFolder, lock
 	budget := queuefiles.NewBudget(e.QueueDisk)
 	return QueueDisk{Folder: filepath.Join(e.QueueFolder, "records"), Budget: budget},
 		QueueDisk{Folder: filepath.Join(e.QueueFolder, "spans"), Budget: budget}, nil
@@ -359,7 +378,7 @@ const (
 )
 
 // tlsFor is the TLS setup for an exporter, nil for a plain one.
-func tlsFor(e config.Exporter, roots *x509.CertPool) *tls.Config {
+func tlsFor(e proxyconfig.Exporter, roots *x509.CertPool) *tls.Config {
 	if e.URL.Scheme != "https" {
 		return nil
 	}
@@ -482,12 +501,50 @@ func (s *Exporters) countCall(c evidence.Call) {
 	}
 }
 
+// Release lets go of everything a set of exporters built from the next
+// config may take, so that set can start while this one still sends what
+// it holds (Peter, 2026-12-20). The files and the console write what
+// waits for them within the time ctx allows, and each exporter with a
+// queueFolder puts what waits in its memory on its disk, sending nothing,
+// and lets go of the folder: the next set sends it from there. That is
+// only for a folder kept says the next set takes; an exporter whose
+// folder no exporter of the next set names keeps its folder and sends
+// what it holds at Shutdown, so nothing is left on a disk nobody reads.
+// No call may be handed to this set once Release starts; Shutdown then
+// sends what the other exporters still hold.
+func (s *Exporters) Release(ctx context.Context, kept func(folder string) bool) error {
+	errs := []error{s.observing.Unregister()}
+	// Nothing is sent from a queue folder now: what waits goes to disk.
+	toDisk, cancel := context.WithCancel(ctx)
+	cancel()
+	for i := range s.exporters {
+		d := &s.exporters[i]
+		if d.lock == nil || !kept(d.folder) {
+			continue
+		}
+		for _, q := range []*Queue{d.queue, d.spans} {
+			if q != nil {
+				errs = append(errs, q.Shutdown(toDisk))
+			}
+		}
+		errs = append(errs, d.lock.Close())
+		d.lock, d.onDisk = nil, true
+	}
+	for _, f := range s.local() {
+		errs = append(errs, f.queue.Shutdown(ctx))
+	}
+	s.released = true
+	return errors.Join(errs...)
+}
+
 // Shutdown sends what is still queued, within the time ctx allows.
 func (s *Exporters) Shutdown(ctx context.Context) error {
+	// The queues stay observed, so the proxy's own numbers sent last
+	// still show them; a set a reload left was unobserved by Release.
 	var errs []error
 	for _, d := range s.exporters {
 		for _, q := range []*Queue{d.queue, d.spans} {
-			if q != nil {
+			if q != nil && !d.onDisk {
 				errs = append(errs, q.Shutdown(ctx))
 			}
 		}
@@ -499,8 +556,10 @@ func (s *Exporters) Shutdown(ctx context.Context) error {
 			errs = append(errs, d.lock.Close())
 		}
 	}
-	for _, f := range s.local() {
-		errs = append(errs, f.queue.Shutdown(ctx))
+	if !s.released {
+		for _, f := range s.local() {
+			errs = append(errs, f.queue.Shutdown(ctx))
+		}
 	}
 	return errors.Join(errs...)
 }

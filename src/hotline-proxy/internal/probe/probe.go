@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/netip"
@@ -441,7 +442,7 @@ type probeFound struct {
 // probe asks the endpoint its questions, one after the other, each step
 // waiting at most timeout by the proxy's clock: is the vendor's name right,
 // does its port accept us, and does TLS work. It sends no HTTP request.
-func (p *Probes) probe(ctx context.Context, t target, settings config.Probe) probeFound {
+func (p *Probes) probe(ctx context.Context, t target, settings proxyconfig.Probe) probeFound {
 	endpoint, timeout := net.JoinHostPort(t.Host, t.Port), settings.Timeout
 	f := probeFound{questions: [5]question{
 		{id: "name_resolves", text: "Is the vendor's name right?", pointsTo: sideOurs, answer: answerNotChecked},

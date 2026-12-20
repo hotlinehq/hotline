@@ -1,10 +1,8 @@
-package config
+package proxyconfig
 
 import (
 	"slices"
 	"strings"
-
-	"hotline-proxy/internal/vault"
 )
 
 // A choice is a setting with a fixed set of values, the first being the
@@ -47,10 +45,9 @@ func Choices() map[string][]string {
 		"exporters[].console.color":    colorChoice().values,
 		"telemetry.otlp.compression":   compressionChoice().values,
 		"telemetry.otlp.h2c":           h2cChoice().values,
-		"telemetry.otlp.temporality":   temporalityChoice().values,
 		"integrations[].content":       contentChoice().values,
 		"integrations[].traceFormat":   traceFormatChoice().values,
-		"ledger.signing.hourlyKeyType": vault.HourlyKeyTypes(),
+		"ledger.signing.hourlyKeyType": HourlyKeyTypes(),
 		"listeners.*.protocol":         protocolChoice().values,
 		"listeners.*.tls.mode":         tlsModeChoice().values,
 		"admin.tls.mode":               tlsModeChoice().values,

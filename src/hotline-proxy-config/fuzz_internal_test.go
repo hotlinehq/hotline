@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 // Fuzz tests on the site names the config lists, at the unit level (Peter,
 // 2026-12-02): every spelling of one site gets the same answer. Plain go
@@ -12,8 +12,8 @@ import (
 	"testing"
 	"unicode"
 
-	"hotline-proxy/internal/fuzzlog"
-	"hotline-proxy/internal/tricky"
+	"hotline-testkit/fuzzlog"
+	"hotline-testkit/tricky"
 )
 
 // TestMain keeps each fuzz worker's output in a file, so a crash says why

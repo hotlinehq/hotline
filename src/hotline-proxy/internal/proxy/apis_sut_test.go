@@ -44,6 +44,11 @@ func (sut *apisSUT) addIntegration(yaml string) {
 	sut.integrations = append(sut.integrations, yaml)
 }
 
+// leaveOutLastIntegration takes back the integration added last.
+func (sut *apisSUT) leaveOutLastIntegration() {
+	sut.integrations = sut.integrations[:len(sut.integrations)-1]
+}
+
 // namedAPI is one entry of the config's apis section.
 type namedAPI struct {
 	name string

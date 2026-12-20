@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
 )
 
@@ -55,7 +55,7 @@ type consoleExporter struct {
 // newConsole starts the console's queue. Colour is used when the config
 // says always, or says auto and the output is a terminal and NO_COLOR is
 // not set.
-func newConsole(e *config.ConsoleExporter, out Console, setup QueueSetup) *consoleExporter {
+func newConsole(e *proxyconfig.ConsoleExporter, out Console, setup QueueSetup) *consoleExporter {
 	width, terminal := out.Terminal()
 	c := &consoleExporter{out: out, color: coloured(e, terminal, out.LookupEnv)}
 	c.columns.Store(int64(c.width(width, terminal)))
@@ -72,7 +72,7 @@ func newConsole(e *config.ConsoleExporter, out Console, setup QueueSetup) *conso
 // coloured says whether the console's lines are coloured: when the config
 // says always, or says auto and the output is a terminal and NO_COLOR is
 // not set.
-func coloured(e *config.ConsoleExporter, terminal bool, lookupEnv func(string) (string, bool)) bool {
+func coloured(e *proxyconfig.ConsoleExporter, terminal bool, lookupEnv func(string) (string, bool)) bool {
 	noColor, _ := lookupEnv("NO_COLOR")
 	return e.Color == "always" || e.Color == "auto" && terminal && noColor == ""
 }

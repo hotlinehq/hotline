@@ -375,9 +375,6 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.problem = "an integration has no id"
 	case "there are no exporters":
 		sut.proxy.rawConfig, sut.proxy.problem = start, "there are no exporters"
-	case "the telemetry section's temporality is neither cumulative nor delta":
-		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    temporality: weekly\n"
-		sut.proxy.problem = "temporality weekly must be cumulative or delta"
 	case "an exporter's endpoint is not a valid address":
 		sut.proxy.rawConfig = start + exporters + "  - otlp:\n      endpoint: \"http://col%zz:4318\"\n"
 		sut.proxy.problem = "endpoint http://col%zz:4318"
@@ -408,13 +405,13 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.problem = "exporter https://collector:4318: tls: the cert or key file cannot be read"
 	case "an exporter's header is neither a value, a file nor an env":
 		sut.proxy.rawConfig = start + exporters + "      headers:\n        Authorization: [a, b]\n"
-		sut.proxy.problem = "a value is written out, or read from { file: path } or { env: NAME }"
+		sut.proxy.problem = "cannot unmarshal !!seq into string"
 	case "an exporter's header secret file does not exist":
 		sut.proxy.rawConfig = start + exporters + "      headers:\n        Authorization: { file: missing-token }\n"
-		sut.proxy.problem = "header Authorization: the file"
+		sut.proxy.problem = "exporters[0].otlp.headers.Authorization: the file missing-token cannot be read"
 	case "an exporter's header environment variable is not set":
 		sut.proxy.rawConfig = start + exporters + "      headers:\n        Authorization: { env: OTLP_TOKEN }\n"
-		sut.proxy.problem = "header Authorization: the environment variable OTLP_TOKEN is not set"
+		sut.proxy.problem = "exporters[0].otlp.headers.Authorization: the environment variable OTLP_TOKEN is not set"
 	case "an exporter sets h2c on an https:// endpoint":
 		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      h2c: true\n"
 		sut.proxy.problem = "exporter https://collector:4318: h2c needs a plain http:// endpoint"
@@ -435,7 +432,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.problem = `records.transform labels: the name "my label" may only hold letters, digits, dots and underscores`
 	case "a records labels environment variable is not set":
 		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - labels:\n        deployment.environment.name: { env: HOTLINE_ENV }\n"
-		sut.proxy.problem = "records.transform labels deployment.environment.name: the environment variable HOTLINE_ENV is not set"
+		sut.proxy.problem = "records.transform[0].labels.deployment.environment.name: the environment variable HOTLINE_ENV is not set"
 	case "a records transform step is not labels":
 		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - rename: { a: b }\n"
 		sut.proxy.problem = "records.transform: each step is labels"

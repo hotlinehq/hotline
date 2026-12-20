@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"errors"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"log/slog"
 	"net"
@@ -15,7 +16,6 @@ import (
 	"time"
 
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/onetime"
 )
 
@@ -31,11 +31,11 @@ type certHolder struct {
 }
 
 // newAppCert holds the proxy's own certificate, from listen.tls.
-func newAppCert(t *config.TLS, logger *slog.Logger) *certHolder {
+func newAppCert(t *proxyconfig.TLS, logger *slog.Logger) *certHolder {
 	return newCertHolder(t, logger, "new TLS certificate in use")
 }
 
-func newCertHolder(t *config.TLS, logger *slog.Logger, taken string) *certHolder {
+func newCertHolder(t *proxyconfig.TLS, logger *slog.Logger, taken string) *certHolder {
 	c := &certHolder{logger: logger, taken: taken}
 	c.current.Store(t.Certificate)
 	return c
@@ -58,7 +58,7 @@ func (c *certHolder) Get() *tls.Certificate {
 }
 
 // Set puts in the certificate of a new config, when it is another one.
-func (c *certHolder) Set(t *config.TLS) {
+func (c *certHolder) Set(t *proxyconfig.TLS) {
 	if bytes.Equal(c.Get().Certificate[0], t.Certificate.Certificate[0]) {
 		return
 	}

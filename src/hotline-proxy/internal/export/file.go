@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"hotline-proxy/internal/config"
 )
 
 // ErrFolderTaken is a file exporter's folder that another proxy writes to.
@@ -35,7 +34,7 @@ const (
 type fileWriter struct {
 	// mu lets the records and the batch records be written apart.
 	mu sync.Mutex
-	e  config.FileExporter
+	e  proxyconfig.FileExporter
 	// lock is held for as long as the writer lives, so a second proxy
 	// cannot write to the same folder.
 	lock *os.File
@@ -94,7 +93,7 @@ func (w *fileWriter) written(line []byte) {
 
 // openFileWriter takes the folder's lock. The config has made the folder.
 // The current file is opened by the first write.
-func openFileWriter(e config.FileExporter) (*fileWriter, error) {
+func openFileWriter(e proxyconfig.FileExporter) (*fileWriter, error) {
 	lock, err := os.OpenFile(filepath.Join(e.Path, lockFile), os.O_CREATE|os.O_RDWR, 0o640)
 	if err != nil {
 		return nil, err

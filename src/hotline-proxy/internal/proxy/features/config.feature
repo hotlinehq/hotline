@@ -102,7 +102,6 @@ Feature: Loading the config file
       | there are no listeners                               |
       | an integration has no id                             |
       | there are no exporters                               |
-      | the telemetry section's temporality is neither cumulative nor delta |
       | an exporter's endpoint is not a valid address        |
       | an exporter's queueSize is zero                      |
       | an exporter has no disk queue                        |

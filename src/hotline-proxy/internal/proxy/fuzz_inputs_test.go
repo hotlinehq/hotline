@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"hotline-proxy/internal/fuzzlog"
+	"hotline-testkit/fuzzlog"
 )
 
 // keptInputs is how many of the last inputs a fuzz worker keeps.

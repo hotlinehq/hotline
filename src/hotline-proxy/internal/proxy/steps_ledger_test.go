@@ -391,9 +391,11 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		return nil
 	})
 	sc.Step(`^their hotline.batch.index are 1, 2 and 3, in the order they were written, after the vendor's certificate record at 0$`, func() error {
-		records := sut.otlp.records()
-		sort.Slice(records, func(i, j int) bool { return records[i].timestamp < records[j].timestamp })
-		for i, r := range records {
+		// In the order the exporter got them, which is the order they were
+		// written. A record's time is when its call started, and a call's
+		// record is written after its app has the answer, so under load
+		// the next call's record can be written first.
+		for i, r := range sut.otlp.records() {
 			if r.attrs["hotline.batch.index"] != int64(i+1) {
 				return failf("record %d has index %v", i, r.attrs["hotline.batch.index"])
 			}
@@ -1029,7 +1031,7 @@ func (sut *proxySUT) reloadConfig() error {
 		return err
 	}
 	sut.replaceFile("hotline-proxy.yaml", sut.configText())
-	sut.running.Reload()
+	_ = sut.running.Reload()
 	return nil
 }
 

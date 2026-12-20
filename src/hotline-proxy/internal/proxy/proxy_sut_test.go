@@ -23,6 +23,8 @@ import (
 // addOption, and what to do before each start with beforeEachStart, so the
 // root never reads an area's own fields.
 type proxySUT struct {
+	// configBefore is the config file as it was before the last change.
+	configBefore string
 	// ports hands out the ports the proxy is given, shared by the whole test
 	// run so none is handed out twice.
 	ports *reservedPorts

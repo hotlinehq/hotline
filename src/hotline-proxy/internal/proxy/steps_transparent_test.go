@@ -328,6 +328,20 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 		sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configText())
 		return nil
 	})
+	sc.Step(`^the transparent listener's port takes no more connections$`, func() error {
+		closed := eventually(5*time.Second, func() bool {
+			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", sut.transparentAddr)
+			if err != nil {
+				return true
+			}
+			_ = conn.Close()
+			return false
+		})
+		if !closed {
+			return failf("the transparent listener's port %s still takes connections", sut.transparentAddr)
+		}
+		return nil
+	})
 	sc.Step(`^the app's TLS setup fails$`, func() error {
 		if sut.app.tunnelErr == nil {
 			return failf("TLS with the listener was set up")

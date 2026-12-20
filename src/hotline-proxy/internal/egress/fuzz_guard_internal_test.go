@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"hotline-proxy/internal/tricky"
+	"hotline-testkit/tricky"
 )
 
 // reservedRanges are the address ranges the guard refuses, written out

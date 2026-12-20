@@ -7,14 +7,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/netip"
 	"slices"
 	"strconv"
 	"time"
-
-	"hotline-proxy/internal/config"
 )
 
 // The bytes of SOCKS5 the proxy reads and sends: RFC 1928 for the greeting
@@ -225,7 +224,7 @@ func readRequest(in *greetingReader, greeting *socks5Greeting) (byte, error) {
 	}
 	if ip, ok := netip.AddrFromSlice(address); ok && head[3] != socks5HostName {
 		greeting.host = ip.Unmap().String()
-	} else if greeting.host = config.SiteName(string(address)); !isHostName(greeting.host) {
+	} else if greeting.host = proxyconfig.SiteName(string(address)); !isHostName(greeting.host) {
 		return 0, errNotSocks5
 	}
 	if port == 0 {

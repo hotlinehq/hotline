@@ -30,12 +30,12 @@ components:
   exponential: { in: internal/exponential }
   export: { in: internal/export }
   fits: { in: internal/fits }
-  fuzzlog: { in: internal/fuzzlog }
   ingress: { in: internal/ingress }
   ledger: { in: internal/ledger }
   logctx: { in: internal/logctx }
   notary: { in: internal/notary }
   onetime: { in: internal/onetime }
+  opamp: { in: internal/opamp }
   overlay: { in: internal/overlay }
   panics: { in: internal/panics }
   probe: { in: internal/probe }
@@ -49,7 +49,6 @@ components:
   splitter: { in: internal/splitter }
   tap: { in: internal/tap }
   telemetry: { in: internal/telemetry }
-  tricky: { in: internal/tricky }
   vault: { in: internal/vault }
   verify: { in: internal/verify }
 
@@ -65,15 +64,14 @@ deps:
       - spec
   cmd:
     mayDependOn:
+      - opamp
       - overlay
       - proxy
       - verify
   config:
     mayDependOn:
       - overlay
-      - signature
       - spec
-      - vault
   egress:
     mayDependOn:
       - clock
@@ -87,7 +85,6 @@ deps:
     mayDependOn:
       - callmetrics
       - clock
-      - config
       - evidence
       - fits
       - ledger
@@ -128,6 +125,7 @@ deps:
       - clock
       - config
       - egress
+      - evidence
       - export
       - ingress
       - ledger

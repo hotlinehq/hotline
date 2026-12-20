@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"errors"
+	proxyconfig "hotline-proxy-config"
 	"io"
 	"net"
 	"net/http"
@@ -76,7 +77,7 @@ func parseTunnel(r *http.Request, cfg *config.Config) (*Tunnel, bool) {
 	var err error
 	t.Host, t.Port, err = net.SplitHostPort(r.Host)
 	// The name is trimmed before it is checked, so "." counts as empty.
-	t.Host = config.SiteName(t.Host)
+	t.Host = proxyconfig.SiteName(t.Host)
 	if port, _ := strconv.Atoi(t.Port); err != nil || t.Host == "" || port < 1 || port > 65535 {
 		return t, false
 	}

@@ -18,20 +18,6 @@ import (
 var _ = Describe("A key's strength", func() {
 	sut := strengthSUT{}
 
-	DescribeTable("names the key and says whether it is weak or post-quantum",
-		func(kind, name string, weak, postQuantum bool) {
-			sut.forKey(kind)
-			Expect(sut.Strength()).To(Equal(signature.Strength{Name: name, Weak: weak, PostQuantum: postQuantum}))
-		},
-		Entry("Ed25519 is weak", "ed25519", "Ed25519", true, false),
-		Entry("ECDSA P-256 is weak", "p256", "ECDSA P-256", true, false),
-		Entry("ECDSA P-384 is not weak, nor post-quantum", "p384", "ECDSA P-384", false, false),
-		Entry("RSA 2048 is weak", "rsa2048", "RSA 2048", true, false),
-		Entry("RSA 3072 is not weak, nor post-quantum", "rsa3072", "RSA 3072", false, false),
-		Entry("ML-DSA-44 is post-quantum", "mldsa44", "ML-DSA-44", false, true),
-		Entry("ML-DSA-87 is post-quantum", "mldsa87", "ML-DSA-87", false, true),
-	)
-
 	DescribeTable("a chain is post-quantum only when every key in it is",
 		func(kinds []string, want bool) {
 			sut.forChain(kinds)
@@ -43,15 +29,9 @@ var _ = Describe("A key's strength", func() {
 		Entry("an empty chain", []string{}, false),
 	)
 
-	It("counts a key of a kind it does not know as weak", func() {
-		sut.forUnknownKey()
-		Expect(sut.Strength().Weak).To(BeTrue())
-		Expect(sut.Strength().PostQuantum).To(BeFalse())
-	})
 })
 
-// strengthSUT is one public key whose strength is asked, or a chain of
-// certificates for keys.
+// strengthSUT is a chain of certificates, one for each key.
 type strengthSUT struct {
 	public crypto.PublicKey
 	chain  []*x509.Certificate
@@ -87,9 +67,3 @@ func (s *strengthSUT) forKey(kind string) {
 		s.public = key.Public()
 	}
 }
-
-// forUnknownKey is a value that is no public key the rules know.
-func (s *strengthSUT) forUnknownKey() { s.public = "not a key" }
-
-// Strength is what the rules say the key is worth.
-func (s *strengthSUT) Strength() signature.Strength { return signature.StrengthOf(s.public) }

@@ -7,6 +7,7 @@ package notary
 import (
 	"bytes"
 	"context"
+	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"net/url"
 	"os"
@@ -87,23 +88,23 @@ func (s *notarySUT) forHourlyKeyType(keyType string) { s.start(keyType, nil) }
 // and an OTLP exporter whose collector never answers, so its queue, with
 // room for 1 record and 64 batch records, fills.
 func (s *notarySUT) forAnOTLPExporterThatNeverTakesAnything() {
-	s.start("", []config.Exporter{{
+	s.start("", []proxyconfig.Exporter{{
 		Endpoint: "http://127.0.0.1:1", URL: &url.URL{Scheme: "http", Host: "127.0.0.1:1"}, QueueSize: 1,
 		LogInterval: time.Hour, TraceInterval: time.Hour, Logs: true, Traces: true,
 	}})
 }
 
-func (s *notarySUT) start(keyType string, otlp []config.Exporter) {
+func (s *notarySUT) start(keyType string, otlp []proxyconfig.Exporter) {
 	s.dir, s.logs, s.mu = GinkgoT().TempDir(), &bytes.Buffer{}, &sync.Mutex{}
 	logger := slog.New(slog.NewTextHandler(lockedWriter{s.logs, s.mu}, nil))
 	exporters, err := export.New(export.Setup{
 		OTLP:   otlp,
-		Files:  []config.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: 1 << 20}},
+		Files:  []proxyconfig.FileExporter{{Path: s.dir, MaxFileSize: 1 << 20, MaxFiles: 2, QueueMemory: 1 << 20}},
 		Timing: export.Timing{Timeout: 100 * time.Millisecond},
 		Logger: logger, Meter: noop.NewMeterProvider().Meter("test"),
 	})
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
-	cfg := &config.Config{Ledger: config.Ledger{Every: 10 * time.Second, Signing: config.Signing{HourlyKeyType: keyType}}}
+	cfg := &config.Config{Ledger: proxyconfig.Ledger{Every: 10 * time.Second, Signing: proxyconfig.Signing{HourlyKeyType: keyType}}}
 	s.clock = &testClock{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	s.exporters = exporters
 	s.keys = &vaultKeys{vault: vault.New("hotline-proxy", time.Hour, vault.HourlyKeys{Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Type: keyType}}

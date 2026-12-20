@@ -9,8 +9,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"hash/maphash"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/signature"
 	"log/slog"
 	"math/big"
@@ -81,7 +81,7 @@ const (
 	leafMLDSA87 leafKind = "ml-dsa-87"
 )
 
-func newInterceptor(t *config.TLS, slots uint64, clock clock.Clock, logger *slog.Logger) *interceptor {
+func newInterceptor(t *proxyconfig.TLS, slots uint64, clock clock.Clock, logger *slog.Logger) *interceptor {
 	i := &interceptor{
 		Authority: newCertHolder(t, logger, "new interception certificate authority in use"),
 		slots:     slots,

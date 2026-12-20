@@ -38,6 +38,7 @@ model {
   captureHelper = system 'Hotline Capture' 'macOS system extension, built in its own project'
   runner = system 'Kubernetes or other runner' 'Starts the proxy and asks if it is healthy'
   otlpBackend = system 'OTLP backend' 'OpenTelemetry Collector, Grafana Cloud or similar'
+  controlPlane = system 'Control plane' 'An OpAMP server that hands each proxy its config, picked by the proxy\'s tags'
   terminal = system 'Terminal' 'Standard output of the proxy'
   vendors = external 'Vendor APIs' 'Stripe, Slack webhooks, Anthropic, Kraken WebSocket, AWS: anything over HTTP or WebSocket'
 
@@ -76,8 +77,8 @@ model {
         description 'otlp, file and console. Each sends the records.transform labels as the resource, has a memory queue and signs its own batch record. An otlp exporter tries a busy collector again, and with queueFolder keeps on disk what does not fit in memory'
       }
       configLoader = component 'Config loader' {
-        technology 'internal/config'
-        description 'Reads the config, specs and certs; reloads within 5 seconds or on kill -HUP'
+        technology 'internal/config, internal/opamp'
+        description 'Reads the config, specs and certs, from files or from a control plane over OpAMP; changes what changed, live, within 5 seconds, on kill -HUP or when the control plane sends a new config'
       }
       probes = component 'Probes' {
         description 'When calls fail to connect, checks the vendor\'s host and port (DNS, TCP, TLS, and a path trace to where the path stops) to say which side the problem is on; one per host and port, with backoff, 2 workers'
@@ -120,6 +121,7 @@ model {
   hotline.proxy.guard -> vendors 'calls and WebSockets, unchanged, HTTPS'
   hotline.proxy.probes -> vendors 'DNS lookup, path trace, TCP connect, TLS handshake'
   hotline.proxy.configLoader -> hotline.config 'reads, watches'
+  hotline.proxy.configLoader -> controlPlane 'gets its config, reports applied or failed and health, OpAMP over WebSocket or HTTP'
   hotline.proxy.exporters -> otlpBackend 'records, traces, call metrics, OTLP'
   hotline.proxy.exporters -> hotline.folder 'JSON lines'
   hotline.proxy.exporters -> terminal 'two lines per call'

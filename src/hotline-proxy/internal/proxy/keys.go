@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	proxyconfig "hotline-proxy-config"
 	"time"
 
 	"hotline-proxy/internal/config"
@@ -32,7 +33,7 @@ func (k hourlyKeys) SignerAt(now time.Time) notary.Signer {
 }
 
 // keysOf is how the vault makes keys under the config's signing settings.
-func keysOf(s config.Signing) vault.HourlyKeys {
+func keysOf(s proxyconfig.Signing) vault.HourlyKeys {
 	keys := vault.HourlyKeys{Type: s.HourlyKeyType}
 	if s.Authority != nil {
 		keys.Authority = s.Authority.Certificate

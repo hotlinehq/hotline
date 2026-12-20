@@ -314,3 +314,6 @@ func (sut *listenersSUT) adminSection() string {
 // the admin section out.
 func (sut *listenersSUT) useAdminAddress(address string) { sut.adminAddr = address }
 func (sut *listenersSUT) leaveOutAdmin()                 { sut.noAdmin = true }
+
+// useAdmin puts the admin section back, at address.
+func (sut *listenersSUT) useAdmin(address string) { sut.noAdmin, sut.adminAddr = false, address }

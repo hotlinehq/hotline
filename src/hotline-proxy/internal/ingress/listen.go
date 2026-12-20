@@ -10,8 +10,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/clock"
-	"hotline-proxy/internal/config"
 	"log/slog"
 	"net"
 	"os"
@@ -75,7 +75,7 @@ type Ports interface {
 // OpenListener opens a listener's port with ports, or its socket file. A
 // socket file is always a real file: the proxy checks who owns it and who
 // may open it.
-func OpenListener(ctx context.Context, ports Ports, c *config.Listener) (net.Listener, error) {
+func OpenListener(ctx context.Context, ports Ports, c *proxyconfig.Listener) (net.Listener, error) {
 	if c.Network == "unix" {
 		return listenSocket(ctx, "listener "+c.Name, c.Address)
 	}
@@ -89,7 +89,7 @@ type TLSHolder struct {
 	signer *interceptor
 }
 
-func NewTLSHolder(t *config.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *TLSHolder {
+func NewTLSHolder(t *proxyconfig.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *TLSHolder {
 	if t.Sign {
 		return &TLSHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
 	}
@@ -120,7 +120,7 @@ func (t *TLSHolder) Config() *tls.Config {
 }
 
 // Set puts in the certificate of a new config.
-func (t *TLSHolder) Set(c *config.ListenerTLS) {
+func (t *TLSHolder) Set(c *proxyconfig.ListenerTLS) {
 	if t.shown != nil {
 		t.shown.Set(c.Cert)
 		return

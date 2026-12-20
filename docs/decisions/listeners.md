@@ -15,5 +15,5 @@ Full wording in [docs/proxy-listeners.md](../proxy-listeners.md). Breaking chang
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: `internal/config` reads `listen` and `issuers` only to warn about them.
+- Confirmation: `src/hotline-proxy-config` reads `listen` and `issuers` only to warn about them.
 - Revisit if a deployment needs one listener with two parts that today each need a listener of their own, such as `transparent` and `capture`.

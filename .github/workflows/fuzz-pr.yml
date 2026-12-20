@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - 'src/hotline-proxy/**'
+      - 'src/hotline-proxy-config/**'
 
 permissions:
   contents: read
@@ -25,6 +26,7 @@ jobs:
       matrix:
         include:
           - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
+          - { target: FuzzNamedFiles, package: ../hotline-proxy-config, tags: '' }
     defaults:
       run:
         working-directory: src/hotline-proxy
@@ -36,6 +38,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
             go.work.sum
       - name: fuzz ${{ matrix.target }}
         env:
@@ -55,7 +58,7 @@ jobs:
         with:
           name: fuzz-pr-${{ matrix.target }}
           path: |
-            src/hotline-proxy/**/testdata/fuzz/${{ matrix.target }}/
+            src/hotline-proxy*/**/testdata/fuzz/${{ matrix.target }}/
             fuzz-logs/
           if-no-files-found: ignore
           retention-days: 30

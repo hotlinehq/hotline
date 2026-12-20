@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
-	"hotline-proxy/internal/config"
+	proxyconfig "hotline-proxy-config"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -28,13 +28,13 @@ import (
 // headers are missing or broken in any way, so the proxy makes a new trace
 // id. The span id is not valid when the app sent none: X-Ray may leave it
 // out.
-func readTrace(f config.TraceFormat, h http.Header) (trace.SpanContext, bool) {
+func readTrace(f proxyconfig.TraceFormat, h http.Header) (trace.SpanContext, bool) {
 	switch f {
-	case config.TraceB3:
+	case proxyconfig.TraceB3:
 		return readB3(h)
-	case config.TraceXRay:
+	case proxyconfig.TraceXRay:
 		return readXRay(h)
-	case config.TraceJaeger:
+	case proxyconfig.TraceJaeger:
 		return readJaeger(h)
 	}
 	return readW3C(h)
@@ -42,23 +42,23 @@ func readTrace(f config.TraceFormat, h http.Header) (trace.SpanContext, bool) {
 
 // writeTrace puts the proxy's trace context on a call to the vendor, in place of
 // the app's.
-func writeTrace(f config.TraceFormat, h http.Header, sc trace.SpanContext) {
+func writeTrace(f proxyconfig.TraceFormat, h http.Header, sc trace.SpanContext) {
 	traceID, spanID := sc.TraceID().String(), sc.SpanID().String()
 	sampled := "0"
 	if sc.IsSampled() {
 		sampled = "1"
 	}
 	switch f {
-	case config.TraceB3:
+	case proxyconfig.TraceB3:
 		for _, name := range []string{"b3", "X-B3-ParentSpanId", "X-B3-Flags"} {
 			h.Del(name)
 		}
 		h.Set("X-B3-TraceId", traceID)
 		h.Set("X-B3-SpanId", spanID)
 		h.Set("X-B3-Sampled", sampled)
-	case config.TraceXRay:
+	case proxyconfig.TraceXRay:
 		h.Set("X-Amzn-Trace-Id", "Root=1-"+traceID[:8]+"-"+traceID[8:]+";Parent="+spanID+";Sampled="+sampled)
-	case config.TraceJaeger:
+	case proxyconfig.TraceJaeger:
 		h.Set("uber-trace-id", traceID+":"+spanID+":0:"+sampled)
 	default:
 		h.Set("traceparent", "00-"+traceID+"-"+spanID+"-"+sc.TraceFlags().String())
@@ -67,10 +67,10 @@ func writeTrace(f config.TraceFormat, h http.Header, sc trace.SpanContext) {
 
 // newTraceID makes a random trace id. For X-Ray its first four bytes are
 // the time in seconds, as X-Ray needs.
-func newTraceID(f config.TraceFormat, now time.Time) trace.TraceID {
+func newTraceID(f proxyconfig.TraceFormat, now time.Time) trace.TraceID {
 	var id trace.TraceID
 	_, _ = rand.Read(id[:]) // never fails
-	if f == config.TraceXRay {
+	if f == proxyconfig.TraceXRay {
 		binary.BigEndian.PutUint32(id[:4], uint32(now.Unix())) //nolint:gosec // X-Ray holds the seconds in 32 bits
 	}
 	return id

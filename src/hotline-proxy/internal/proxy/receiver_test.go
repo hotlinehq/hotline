@@ -177,9 +177,13 @@ type receiver struct {
 	// busy answers every log and trace export with 503, until it is back.
 	busy bool
 	// refused counts the call records refused while busy.
-	refused  int
-	points   []receivedPoint
-	spanList []receivedSpan
+	refused int
+	points  []receivedPoint
+	// lastSend are the data points of the latest metrics export alone.
+	lastSend []receivedPoint
+	// metricSends counts the metrics exports.
+	metricSends int
+	spanList    []receivedSpan
 	// section is the config section the receiver stands in for, and
 	// metricsFile where it notes each metric it gets, from
 	// HOTLINE_RECEIVED_METRICS (make metrics).
@@ -405,6 +409,8 @@ func (r *receiver) exportMetrics(ctx context.Context, req *colmetrics.ExportMetr
 	r.wait(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.metricSends++
+	r.lastSend = nil
 	for _, rm := range req.GetResourceMetrics() {
 		res := values(rm.GetResource().GetAttributes())
 		for _, sm := range rm.GetScopeMetrics() {
@@ -413,6 +419,7 @@ func (r *receiver) exportMetrics(ctx context.Context, req *colmetrics.ExportMetr
 				for _, p := range pointsOf(m) {
 					p.resource = res
 					r.points = append(r.points, p)
+					r.lastSend = append(r.lastSend, p)
 				}
 			}
 		}
@@ -463,6 +470,14 @@ func pointsOf(m *metrics.Metric) []receivedPoint {
 		})
 	}
 	return points
+}
+
+// latestSend are the data points of the latest metrics export, and how
+// many metrics exports came.
+func (r *receiver) latestSend() ([]receivedPoint, int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]receivedPoint(nil), r.lastSend...), r.metricSends
 }
 
 // metricPoints are every data point the receiver got, oldest first.

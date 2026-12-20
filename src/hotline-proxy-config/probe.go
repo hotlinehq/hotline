@@ -1,4 +1,4 @@
-package config
+package proxyconfig
 
 import "time"
 
@@ -72,7 +72,7 @@ func (l *loader) probe(label string, f *probeFile) Probe {
 // ProbeFor is how the proxy probes a host. When several apis reach the host,
 // the most careful setting wins: off when any is off, the longest of each
 // wait (Peter, 2026-11-21), and the fewest routers to trace. A host outside the apis has the defaults.
-func (c *Config) ProbeFor(host string) Probe {
+func (c *Config[S]) ProbeFor(host string) Probe {
 	if p, found := c.probes[host]; found {
 		return p
 	}

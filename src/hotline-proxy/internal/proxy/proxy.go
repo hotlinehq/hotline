@@ -3,11 +3,13 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"expvar"
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/egress"
 	"hotline-proxy/internal/ingress"
@@ -25,6 +27,8 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"runtime"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -76,10 +80,13 @@ func (SystemClock) AfterFunc(d time.Duration, f func()) Timer { return time.Afte
 
 // Options hold what the proxy needs from the world. Every field is required.
 type Options struct {
-	// ConfigPath is the hotline-proxy.yaml file.
+	// ConfigPath is the hotline-proxy.yaml file, in Files.
 	ConfigPath string
-	Resolver   Resolver
-	Dialer     Connector
+	// Files hold the config, its specs and its overlays: this machine's
+	// disk when not set, or the files the control plane sent.
+	Files    proxyconfig.Files
+	Resolver Resolver
+	Dialer   Connector
 	// Ports opens the listeners' ports and the admin port, and
 	// ExportDialer the connections to the OTLP exporters' collectors. Both
 	// are the real network when not set; the simulation tests set them to
@@ -118,6 +125,10 @@ type Options struct {
 	// whether it is a terminal. Left empty, a console exporter prints
 	// nothing.
 	Console Console
+	// DrainTimeout is how long a listener, the admin port or an exporter
+	// that a reload replaced may take to finish its calls and send what it
+	// holds, as a stop does (Peter, 2026-12-20): 25 seconds when not set.
+	DrainTimeout time.Duration
 }
 
 // Console is standard output, for a console exporter, and the width of
@@ -147,8 +158,26 @@ func (c Console) export(lookupEnv func(string) (string, bool)) export.Console {
 
 // Proxy is a running proxy.
 type Proxy struct {
-	// listeners are the config's listeners, open and served, by name.
+	// listeners are the config's listeners, open and served, by name, and
+	// sockets the ports and socket files they take calls from, by address,
+	// kept open across reloads. ports opens new ones. partsMu guards
+	// listeners and adminTLS, which a reload changes while the own
+	// telemetry reads their certificates from its goroutine.
+	partsMu   sync.Mutex
 	listeners []*ingress.Listening
+	sockets   map[string]*ingress.Socket
+	ports     Ports
+	// newServer makes the HTTP server of a listener, and where reads where
+	// a redirected connection was first sent.
+	newServer func(http.Handler) *http.Server
+	where     OriginalDestination
+	// drainTimeout is how long a part a reload replaced may take to
+	// finish, and draining are those still finishing. drainsEnd ends
+	// them all when a stop runs out of time, as their time is the stop's
+	// too.
+	drainTimeout time.Duration
+	draining     sync.WaitGroup
+	drainsEnd    *onetime.Event
 	// tunnelServer serves the calls inside tunnels opened by CONNECT.
 	tunnelServer *http.Server
 	handler      *ingress.Handler
@@ -159,15 +188,18 @@ type Proxy struct {
 	notary     *notary.Notary
 	checks     *checks.Line
 	transports []*http.Transport
-	exporters  *export.Exporters
+	exporters  *exporting
 	// telemetry sends the proxy's own numbers.
 	telemetry    *export.Own
 	tunnelServed chan struct{}
 	// admin serves the health checks, when the config names an admin
-	// address, and adminTLS is its certificate when it takes TLS.
+	// address, adminTLS is its certificate when it takes TLS, and
+	// adminShape what it was started with.
 	admin       *http.Server
 	adminServed chan struct{}
 	adminTLS    *ingress.TLSHolder
+	adminShape  string
+	logger      *slog.Logger
 	// stopping is set from the first stop signal on, so /readyz says no.
 	stopping atomic.Bool
 	reload   *reloader
@@ -179,41 +211,36 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// Every line written with a call's or a probe's context carries its
 	// names (Peter, 2026-12-08, Q31 and Q34).
 	o.Logger = slog.New(logctx.NewHandler(o.Logger.Handler()))
-	cfg, err := loadConfig(o.ConfigPath, o.Clock.Now(), o.LookupEnv)
+	if o.Files == nil {
+		o.Files = config.Disk{}
+	}
+	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv)
 	if err != nil {
 		return nil, err
 	}
 	if o.Ports == nil {
 		o.Ports = &net.ListenConfig{}
 	}
-	opened := make([]net.Listener, 0, len(cfg.Listeners))
-	for _, c := range cfg.Listeners {
-		l, err := ingress.OpenListener(ctx, o.Ports, c)
-		if err != nil {
-			closeAll(opened...)
-			return nil, err
-		}
-		opened = append(opened, l)
-	}
 	// The admin port listens only once the config is loaded and the
 	// listeners listen, so until then Kubernetes finds the proxy not ready.
-	var adminListener net.Listener
-	if cfg.Admin != nil {
-		adminListener, err = ingress.OpenListener(ctx, o.Ports, &config.Listener{Name: "admin", Network: cfg.Admin.Network, Address: cfg.Admin.Address})
-		if err != nil {
-			closeAll(opened...)
-			return nil, err
-		}
+	sockets, err := openSockets(ctx, o.Ports, nil, cfg)
+	if err != nil {
+		return nil, err
 	}
 	service := export.Service{Version: o.Version, InstanceID: o.InstanceID}
 	timing := export.Timing{Timeout: o.ExportTimeout}
 	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
-	exporters, err := export.New(export.Setup{
-		OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: o.Console.export(o.LookupEnv),
-		Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: cfg.Records.Labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
-	})
+	// Every set of exporters sends the labels the proxy started with; a
+	// change to them needs a restart (see exporting).
+	labels, out := cfg.Records.Labels, o.Console.export(o.LookupEnv)
+	exporters, err := newExporting(cfg, func(cfg *config.Config) (*export.Exporters, error) {
+		return export.New(export.Setup{
+			OTLP: cfg.Exporters, Files: cfg.FileExporters, Console: cfg.Console, Out: out,
+			Roots: o.RootCAs, Dialer: o.ExportDialer, Service: service, Labels: labels, Timing: timing, Logger: o.Logger, Meter: ownExport.Meter(), Clock: o.Clock,
+		})
+	}, o.Logger)
 	if err != nil {
-		closeAll(append(opened, adminListener)...)
+		closeSockets(sockets)
 		_ = ownExport.Shutdown(ctx)
 		return nil, err
 	}
@@ -267,22 +294,26 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		exporters:    exporters,
 		telemetry:    ownExport,
 		tunnelServed: make(chan struct{}),
+		sockets:      sockets,
+		ports:        o.Ports,
+		newServer:    newServer,
+		where:        o.OriginalDestination,
+		drainTimeout: cmp.Or(o.DrainTimeout, 25*time.Second),
+		drainsEnd:    onetime.NewEvent(),
+		logger:       o.Logger,
 	}
-	for i, c := range cfg.Listeners {
-		p.listeners = append(p.listeners, h.NewListening(c, opened[i], newServer))
+	for _, c := range cfg.Listeners {
+		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
-	if adminListener != nil && cfg.Admin.TLS != nil {
-		p.adminTLS = ingress.NewTLSHolder(cfg.Admin.TLS, h.HostCertificates, o.Clock, o.Logger)
-	}
-	p.reload = &reloader{path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
+	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own, started: cfg}
 	// From now on the own telemetry reads the listeners' and the admin
-	// port's certificates from a goroutine of its own, so they are all set
-	// above, before it starts.
+	// port's certificates from a goroutine of its own, under partsMu, as
+	// a reload may change them.
 	own.Observe(p.certificates, line.Held)
 	// The files as the load found them, just before it read them: a
 	// change made since, even while the listeners opened, is seen by the
 	// first check.
-	p.reload.seen = cfg.Files
+	p.reload.seen = p.reload.watched(cfg)
 	// uncaught: the server's loop, which catches a panic in a call.
 	go func() {
 		defer close(p.tunnelServed)
@@ -293,12 +324,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		li.Serve(h, o.OriginalDestination)
 		addresses = append(addresses, "listener."+li.Name, li.Addr())
 	}
-	if adminListener != nil {
-		if p.adminTLS != nil {
-			adminListener = tls.NewListener(adminListener, p.adminTLS.Config())
-		}
-		p.serveAdmin(adminListener, o.Logger, cfg.Pprof)
-	}
+	p.startAdmin(cfg)
 	for _, w := range cfg.Warnings {
 		o.Logger.Warn("config warning", "reason", w)
 	}
@@ -306,12 +332,42 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	return p, nil
 }
 
-// closeAll closes the listeners opened so far, when the proxy cannot start.
-func closeAll(listeners ...net.Listener) {
-	for _, l := range listeners {
-		if l != nil {
-			_ = l.Close()
+// adminListener is the admin port as a listener, so it opens like one.
+func adminListener(a *proxyconfig.Admin) *proxyconfig.Listener {
+	return &proxyconfig.Listener{Name: "admin", Network: a.Network, Address: a.Address}
+}
+
+// openSockets opens the ports and socket files of cfg's listeners and
+// admin port, by address, taking those already in open as they are. When
+// one cannot be opened, those it opened are closed again and the error
+// says why.
+func openSockets(ctx context.Context, ports Ports, open map[string]*ingress.Socket, cfg *config.Config) (map[string]*ingress.Socket, error) {
+	wanted := slices.Clone(cfg.Listeners)
+	if cfg.Admin != nil {
+		wanted = append(wanted, adminListener(cfg.Admin))
+	}
+	sockets := map[string]*ingress.Socket{}
+	opened := map[string]*ingress.Socket{}
+	for _, c := range wanted {
+		if s, kept := open[c.URL()]; kept {
+			sockets[c.URL()] = s
+			continue
 		}
+		l, err := ingress.OpenListener(ctx, ports, c)
+		if err != nil {
+			closeSockets(opened)
+			return nil, err
+		}
+		opened[c.URL()] = ingress.NewSocket(l)
+		sockets[c.URL()] = opened[c.URL()]
+	}
+	return sockets, nil
+}
+
+// closeSockets closes each socket.
+func closeSockets(sockets map[string]*ingress.Socket) {
+	for _, s := range sockets {
+		_ = s.Close()
 	}
 }
 
@@ -319,17 +375,38 @@ func closeAll(listeners ...net.Listener) {
 // without starting anything. A config with problems is refused with all of
 // them listed. A valid config may still come with warnings, as at start.
 func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool)) ([]string, error) {
-	cfg, err := loadConfig(configPath, clock.Now(), lookupEnv)
+	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv)
 	if err != nil {
 		return nil, err
 	}
 	return cfg.Warnings, nil
 }
 
+// startAdmin serves the admin port of cfg, when it names one, on its
+// socket.
+func (p *Proxy) startAdmin(cfg *config.Config) {
+	var holder *ingress.TLSHolder
+	if cfg.Admin != nil && cfg.Admin.TLS != nil {
+		holder = ingress.NewTLSHolder(cfg.Admin.TLS, p.handler.HostCertificates, p.handler.Clock, p.logger)
+	}
+	p.partsMu.Lock()
+	p.admin, p.adminTLS, p.adminShape = nil, holder, adminSetup(cfg)
+	p.partsMu.Unlock()
+	if cfg.Admin == nil {
+		return
+	}
+	l := p.sockets[adminListener(cfg.Admin).URL()].Take()
+	if holder != nil {
+		l = tls.NewListener(l, holder.Config())
+	}
+	p.serveAdmin(l, p.logger, cfg.Pprof)
+}
+
 // serveAdmin answers the health checks: /livez says the proxy is alive
 // while it answers at all, /readyz says it takes calls until it starts to
 // stop. Nothing else is served there, and nothing there is recorded, except
 // Go's profile pages when telemetry.pprof is on.
+
 func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -351,16 +428,17 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 		mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
 		mux.Handle("GET /debug/vars", expvar.Handler())
 	}
-	p.admin = &http.Server{
+	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ErrorLog:          log.New(ingress.ServerLog{Logger: logger}, "", 0),
 	}
-	p.adminServed = make(chan struct{})
+	served := make(chan struct{})
+	p.admin, p.adminServed = server, served
 	// uncaught: the admin server's loop, which catches a panic in a call.
 	go func() {
-		defer close(p.adminServed)
-		_ = p.admin.Serve(l)
+		defer close(served)
+		_ = server.Serve(l)
 	}()
 }
 
@@ -390,11 +468,22 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 		// uncaught: the stop of one listener, with no call data.
 		go func() { stopped <- li.Shutdown(ctx) }()
 	}
+	// The ports close at once, so apps find them closed and go elsewhere;
+	// the admin port answers until the end.
+	admin := p.adminSocket()
+	for _, s := range p.sockets {
+		if s != admin {
+			_ = s.Close()
+		}
+	}
 	err := p.tunnelServer.Shutdown(ctx)
 	for range p.listeners {
 		err = errors.Join(err, <-stopped)
 	}
 	<-p.tunnelServed
+	// Parts an earlier reload replaced finish alongside, and end when
+	// the stop's time does, so they never take the time of what is in use.
+	defer context.AfterFunc(ctx, p.drainsEnd.Fire)()
 	finished := make(chan struct{})
 	// uncaught: it only waits for the calls.
 	go func() {
@@ -419,12 +508,25 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	// Every record is in, so each chain ends with its last batch.
 	p.notary.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
-	err = errors.Join(err, p.exporters.Shutdown(ctx), p.telemetry.Shutdown(ctx))
+	err = errors.Join(err, p.exporters.shutdown(ctx))
+	p.draining.Wait()
+	err = errors.Join(err, p.telemetry.Shutdown(ctx))
 	if p.admin != nil {
 		_ = p.admin.Close()
 		<-p.adminServed
 	}
+	if admin != nil {
+		_ = admin.Close()
+	}
 	return err
+}
+
+// adminSocket is the admin port's socket, or nil without one.
+func (p *Proxy) adminSocket() *ingress.Socket {
+	if cfg := p.handler.Config.Load(); cfg.Admin != nil {
+		return p.sockets[adminListener(cfg.Admin).URL()]
+	}
+	return nil
 }
 
 // cutContext ends when a stop cuts what is still open: four fifths into
@@ -444,6 +546,8 @@ func cutContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // where it is used: the listener's name and part, or admin.tls.
 func (p *Proxy) certificates() map[string]time.Time {
 	at := map[string]time.Time{}
+	p.partsMu.Lock()
+	defer p.partsMu.Unlock()
 	if p.adminTLS != nil {
 		at["admin.tls"] = p.adminTLS.NotAfter()
 	}
@@ -465,13 +569,13 @@ func (p *Proxy) certificates() map[string]time.Time {
 // only to format its log (Peter, 2026-12-07, package review).
 func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(string) (string, bool), next slog.Handler) slog.Handler {
 	plain := export.Console{Out: out, Terminal: terminal, LookupEnv: lookupEnv}
-	return export.ConsoleLogs(&config.ConsoleExporter{Color: "auto"}, plain, next)
+	return export.ConsoleLogs(&proxyconfig.ConsoleExporter{Color: "auto"}, plain, next)
 }
 
 // loadConfig loads the config at path, its specs checked with the
 // santhosh schema engine: the proxy is where the engine is chosen.
-func loadConfig(path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
-	return config.Load(path, now, lookupEnv, santhosh.NewEngine)
+func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
+	return config.Load(files, path, now, lookupEnv, santhosh.NewEngine)
 }
 
 // ledgerHashes is the ledger's hasher as a record and an ingress know it:

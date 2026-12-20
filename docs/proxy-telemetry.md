@@ -4,7 +4,7 @@ Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metric
 
 ## What it does
 
-The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, as running totals unless `telemetry.otlp.temporality` is `delta`) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter has been down for 5 minutes", "a reload failed" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
+The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, always as running totals) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter has been down for 5 minutes", "a reload failed" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
 
 ```yaml
 telemetry:
@@ -34,7 +34,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | `hotline.exporter.sent` | count | `{item}` | `hotline.exporter`, `hotline.signal` | records or spans delivered | `hotline_exporter_sent_total` |
 | `hotline.exporter.dropped` | count | `{item}` | `hotline.exporter`, `hotline.signal`, `hotline.drop.reason` (`queue_full`, `send_failed`) | records or spans lost: the queue overflowed, or the receiver refused the send or could not be reached | `hotline_exporter_dropped_total` |
 | `hotline.config.reload_failed` | gauge, 1 or 0 | none | none | 1 while the last reload failed and the proxy still runs the config before it | `hotline_config_reload_failed` |
-| `hotline.config.restart_needed` | gauge, 1 or 0 | none | none | 1 while a changed listen address, exporter or telemetry setting waits for a restart | `hotline_config_restart_needed` |
+| `hotline.config.restart_needed` | gauge, 1 or 0 | none | none | 1 while a changed records labels setting waits for a restart | `hotline_config_restart_needed` |
 | `hotline.certificate.not_after` | gauge | `s` | `hotline.certificate.use` (`<listener>.<part>`, such as `apps.tls`, `apps.connect` or `admin.tls`, or `ledger.signing`) | when the proxy's own certificate, the CONNECT certificate authority or the batch signing authority expires, in seconds since 1970 | `hotline_certificate_not_after_seconds` |
 | `hotline.spec_check.queue.memory.usage` | up and down count | `By` | none | memory the bodies of spec checks waiting for a worker hold now; at most `specChecks.queueMemory` | `hotline_spec_check_queue_memory_usage_bytes` |
 | `hotline.spec_check.queue.size` | up and down count | `{check}` | none | spec checks waiting for a worker now | `hotline_spec_check_queue_size` |
@@ -73,13 +73,13 @@ Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 1. **An exporter's state is a 1 or 0 gauge,** next to the counts of sent and lost records, like HAProxy's server state and Envoy's `server.live`. No time of the last good send.
 2. **The queue and send numbers use OpenTelemetry's SDK metric names,** though the standard still marks them "development". If the standard renames them, we follow and say so in the release notes. Numbers with no standard name use `hotline.`.
 3. **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
-4. **Without a `telemetry` section nothing of the proxy's own is measured or sent,** and the proxy logs one warning at start, like a missing admin port.
+4. **Without a `telemetry` section nothing of the proxy's own is sent,** and the proxy logs one warning at start, like a missing admin port. The numbers are still measured, so a section added on a reload gets the totals since the start (2026-12-20).
 5. **The proxy's own time is a small histogram,** `hotline.proxy.overhead`, by ingress only, in seconds (Peter first asked for microseconds, then for seconds so it reads like the standard histograms on one board).
 6. **Each call's total time is the standard `http.server.request.duration`,** in seconds, with the standard's labels. `http.route` is left out on purpose: for the proxy it is the vendor's route, and grows with apis.
 7. **The warnings about dropped records stay** (once a minute per exporter, and once at shutdown), so `kubectl logs` still shows a problem when the telemetry receiver is down or not set up. So do the reload warnings.
 8. **The Go runtime numbers are sent,** from `go.opentelemetry.io/contrib/instrumentation/runtime` (Apache-2.0, the OpenTelemetry project).
-9. **Every metric can be turned off on its own** with `telemetry.disable`: exact names, or a name ending in `*` for every name that starts with what is before it. A turned off metric is not measured or sent. A name that matches none of ours is a config warning, so a typo is seen.
-10. **`telemetry` changes only on a restart,** like exporters; a change is logged as `telemetry changed and needs a restart` and sets `hotline.config.restart_needed`.
-11. **Profile pages are off by default.** `telemetry.pprof: true` serves Go's profile pages (`/debug/pprof/`, `/debug/vars`) on the admin port, for finding why a proxy is slow, with a warning at start because the admin port has no password. It needs a restart to change. Details: [decisions/profile-pages.md](decisions/profile-pages.md).
+9. **Every metric can be turned off on its own** with `telemetry.disable`: exact names, or a name ending in `*` for every name that starts with what is before it. A turned off metric is not sent; it is still measured, so turning it on again on a reload gives its total since the start (2026-12-20). A name that matches none of ours is a config warning, so a typo is seen.
+10. **`telemetry` changes on a reload** (2026-12-20, Q18): where the numbers go, how often, their resource and what `disable` leaves out. The place they went before gets them up to the reload. Sums are always running totals; `temporality` is ignored with a warning. Details: [decisions/config-reload.md](decisions/config-reload.md), decision 13.
+11. **Profile pages are off by default.** `telemetry.pprof: true` serves Go's profile pages (`/debug/pprof/`, `/debug/vars`) on the admin port, for finding why a proxy is slow, with a warning at start because the admin port has no password. It changes on a reload, with the admin port. Details: [decisions/profile-pages.md](decisions/profile-pages.md).
 
 Chosen without a question: the certificate expiry is a time, not "days left", so it does not change every day; telemetry is sent on the same timing as the exporters; when the telemetry receiver itself is down only the warning lines show it.
