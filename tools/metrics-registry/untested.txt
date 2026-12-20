@@ -1,0 +1,9 @@
+# Metrics the proxy makes that no test of the whole proxy can receive, with
+# their attributes written by hand (Peter, 2026-12-20). One metric a line:
+# its name, the config section it is sent to, then each attribute as
+# key=type, with ? after one that is not always there. Keep this list short:
+# a metric a scenario can make belongs in a scenario.
+
+# A caught panic is a bug, so no scenario can make one. The panics
+# package's own tests check the attribute (catcher_test.go).
+hotline.panics.caught telemetry hotline.panic.place=string

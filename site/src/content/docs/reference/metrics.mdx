@@ -6,6 +6,7 @@ next: false
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import MetricsTable from '../../../components/MetricsTable.astro';
 
 Hotline sends two groups of metrics, to two different places:
 
@@ -24,12 +25,9 @@ A few words used on this page:
 
 ## Call metrics
 
-Both follow OpenTelemetry's names for an HTTP client, as Hotline makes each call to the vendor for your app.
+Both follow OpenTelemetry's names for an HTTP client, as Hotline makes each call to the vendor for your app. The tables on this page are built from [metrics.yaml](https://github.com/hotlinehq/hotline/blob/main/docs/architecture/data/metrics.yaml), which is worked out from Hotline's code and what its tests receive, so they can't drift from what Hotline sends. The file is in OpenTelemetry's registry format, which tools such as Weaver read.
 
-| Metric | Kind | Unit | Attributes | What it says | In Grafana |
-|---|---|---|---|---|---|
-| `http.client.requests` | counter | `{request}` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, and `error.type` on a failed call | how many calls each app made to each vendor route, and how they ended | `http_client_requests_total` |
-| `http.client.request.duration` | exponential histogram | `s` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method` | how long each call took as the app saw it: from when it reached Hotline until the last byte went back to the app | `http_client_request_duration_seconds` |
+<MetricsTable sentTo="exporters" />
 
 The histogram has no status and no error, so it holds fewer series than the counter. Split the count by status to see errors, and the histogram by route to see what is slow.
 
@@ -50,25 +48,9 @@ The histogram has no status and no error, so it holds fewer series than the coun
 
 None of these is split by app, vendor, host or route, so there are as few of them with a million apps as with one.
 
-| Metric | Kind | Unit | Attributes | What it says |
-|---|---|---|---|---|
-| `http.server.active_requests` | up and down count | `{request}` | `hotline.ingress` | calls from apps that have started and not yet ended. One that keeps growing means calls are stuck, often on a vendor that does not answer |
-| `http.server.request.duration` | histogram | `s` | `hotline.ingress`, `http.response.status_code`, `error.type` | how long each call took as the app saw it, by ingress. It has exemplars too |
-| `hotline.app_tls.failures` | counter | `{connection}` | `error.type`, and `hotline.ingress` inside a CONNECT tunnel or on the transparent or capture ingress | app connections that failed to set up TLS with Hotline, before any call. On a TLS listener port no record exists for them; a failed tunnel or intercepted connection also gets a record |
-| `hotline.exporter.up` | gauge, 1 or 0 | none | `hotline.exporter` | 1 while sends to the exporter work, 0 from the first failed send until one works again |
-| `hotline.exporter.queue.size` | up and down count | `{item}` | `hotline.exporter`, `hotline.signal` | records or spans waiting to be sent |
-| `hotline.exporter.queue.oldest.age` | gauge | `s` | `hotline.exporter`, `hotline.signal` | how long the oldest record or span waiting for the exporter, in memory or on disk, has waited; 0 when none waits |
-| `hotline.exporter.queue.disk.usage` | up and down count | `By` | `hotline.exporter`, `hotline.signal` | bytes the exporter's disk queue takes, for exporters with a `queueFolder` |
-| `hotline.exporter.sent` | counter | `{item}` | `hotline.exporter`, `hotline.signal` | records, spans or call metric points delivered |
-| `hotline.exporter.dropped` | counter | `{item}` | `hotline.exporter`, `hotline.signal`, `hotline.drop.reason` | items lost, because the queue was full or the send failed |
-| `hotline.config.reload_failed` | gauge, 1 or 0 | none | none | 1 while the last reload failed and Hotline still runs the config from before |
-| `hotline.config.restart_needed` | gauge, 1 or 0 | none | none | 1 while a changed setting, such as a listen address or an exporter, waits for a restart |
-| `hotline.certificate.not_after` | gauge | `s` | `hotline.certificate.use` | when one of Hotline's own certificates expires, in seconds since 1970 |
-| `hotline.spec_check.queue.size` | up and down count | `{check}` | none | spec checks waiting for a worker |
-| `hotline.spec_check.queue.memory.usage` | up and down count | `By` | none | memory the bodies of those waiting checks hold |
-| `hotline.spec_check.dropped` | counter | `{check}` | none | spec checks skipped because too many were waiting |
-| `hotline.panics.caught` | counter | `{panic}` | `hotline.panic.place` | crashes Hotline caught in its work on one call. Only that work failed. Any of them is a bug worth reporting |
-| `go.memory.used`, `go.memory.limit`, `go.memory.gc.goal`, `go.goroutine.count`, `go.memory.allocated` | gauges and a counter | `By`, `{goroutine}` | as OpenTelemetry's Go names say | the Go runtime's memory and goroutines. The limit is sent only when `GOMEMLIMIT` is set |
+<MetricsTable sentTo="telemetry" />
+
+`go.memory.limit` is sent too when `GOMEMLIMIT` is set. "(sometimes)" after an attribute means not every data point holds it, such as `error.type`, which only a failed call has.
 
 **The attribute values**
 

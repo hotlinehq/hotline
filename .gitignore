@@ -8,3 +8,4 @@ e2e-cover.out
 load/out/
 load/results/
 .arch-rules/
+.metrics/

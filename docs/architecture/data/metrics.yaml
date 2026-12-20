@@ -1,0 +1,340 @@
+# The metrics the Hotline proxy sends, in OpenTelemetry's registry format
+# (Weaver's definition/2). Written by `make metrics` from the proxy's code
+# and what its tests received: do not edit it by hand.
+file_format: definition/2
+attributes:
+- key: error.type
+  type: string
+  brief: ""
+  stability: development
+- key: go.memory.type
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.certificate.use
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.drop.reason
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.exporter
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.ingress
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.integration.id
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.panic.place
+  type: string
+  brief: ""
+  stability: development
+- key: hotline.signal
+  type: string
+  brief: ""
+  stability: development
+- key: http.request.method
+  type: string
+  brief: ""
+  stability: development
+- key: http.response.status_code
+  type: int
+  brief: ""
+  stability: development
+- key: otel.metric.overflow
+  type: boolean
+  brief: ""
+  stability: development
+- key: server.address
+  type: string
+  brief: ""
+  stability: development
+- key: url.template
+  type: string
+  brief: ""
+  stability: development
+metrics:
+- name: go.goroutine.count
+  instrument: updowncounter
+  unit: "{goroutine}"
+  brief: "Count of live goroutines."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      library: "go.opentelemetry.io/contrib/instrumentation/runtime"
+- name: go.memory.allocated
+  instrument: counter
+  unit: "By"
+  brief: "Memory allocated to the heap by the application."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      library: "go.opentelemetry.io/contrib/instrumentation/runtime"
+- name: go.memory.gc.goal
+  instrument: updowncounter
+  unit: "By"
+  brief: "Heap size target for the end of the GC cycle."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      library: "go.opentelemetry.io/contrib/instrumentation/runtime"
+- name: go.memory.used
+  instrument: updowncounter
+  unit: "By"
+  brief: "Memory used by the Go runtime."
+  stability: development
+  attributes:
+  - ref: go.memory.type
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      library: "go.opentelemetry.io/contrib/instrumentation/runtime"
+- name: hotline.app_tls.failures
+  instrument: counter
+  unit: "{connection}"
+  brief: "App connections that failed to set up TLS with the proxy, before any call was made, so no record exists for them. error.type says why, such as an app that does not trust the proxy's certificate."
+  stability: development
+  attributes:
+  - ref: error.type
+    requirement_level: required
+  - ref: hotline.ingress
+    requirement_level: recommended
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.certificate.not_after
+  instrument: gauge
+  unit: "s"
+  brief: "When a certificate of the proxy's own expires, in seconds since 1970, by where it is used: apps.tls is the tls certificate of the listener apps, apps.connect the certificate authority of its CONNECT tunnels, admin.tls the admin port's. Once it expires, apps stop trusting the proxy."
+  stability: development
+  attributes:
+  - ref: hotline.certificate.use
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.config.reload_failed
+  instrument: gauge
+  unit: ""
+  brief: "1 while the last reload of the config files failed and the proxy still runs the config before it, else 0."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.config.restart_needed
+  instrument: gauge
+  unit: ""
+  brief: "1 while a changed setting, such as a listen address or an exporter, waits for a restart to take effect, else 0."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.exporter.dropped
+  instrument: counter
+  unit: "{item}"
+  brief: "Records, spans or counts lost on the way to this exporter: queue_full when the queue overflowed, send_failed when the receiver refused the send or could not be reached."
+  stability: development
+  attributes:
+  - ref: hotline.drop.reason
+    requirement_level: required
+  - ref: hotline.exporter
+    requirement_level: required
+  - ref: hotline.signal
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.exporter.queue.disk.usage
+  instrument: updowncounter
+  unit: "By"
+  brief: "Bytes the disk queue's files of this exporter take, for exporters with a queueFolder."
+  stability: development
+  attributes:
+  - ref: hotline.exporter
+    requirement_level: required
+  - ref: hotline.signal
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.exporter.queue.oldest.age
+  instrument: gauge
+  unit: "s"
+  brief: "How long the oldest item waiting for this exporter, in memory or on disk, has waited; 0 when none waits."
+  stability: development
+  attributes:
+  - ref: hotline.exporter
+    requirement_level: required
+  - ref: hotline.signal
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.exporter.queue.size
+  instrument: updowncounter
+  unit: "{item}"
+  brief: "Records or spans waiting to be sent to this exporter. A queue that keeps growing will soon drop items."
+  stability: development
+  attributes:
+  - ref: hotline.exporter
+    requirement_level: required
+  - ref: hotline.signal
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.exporter.sent
+  instrument: counter
+  unit: "{item}"
+  brief: "Records, spans or counts delivered to this exporter."
+  stability: development
+  attributes:
+  - ref: hotline.exporter
+    requirement_level: required
+  - ref: hotline.signal
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.exporter.up
+  instrument: gauge
+  unit: ""
+  brief: "1 while sends to this exporter work, 0 from the first failed send until one works again."
+  stability: development
+  attributes:
+  - ref: hotline.exporter
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/own.go
+- name: hotline.panics.caught
+  instrument: counter
+  unit: "{panic}"
+  brief: "Panics the proxy caught in work on what an app or a vendor sent, by hotline.panic.place: check, record, websocket, transparent or probe. Only that work failed, and the proxy went on; a failed check's record says hotline.schema.skipped=check_failed. Any panic is a bug: the log has its stack."
+  stability: development
+  attributes:
+  - ref: hotline.panic.place
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.spec_check.dropped
+  instrument: counter
+  unit: "{check}"
+  brief: "Spec checks skipped because the line of checks waiting for a worker was full: the oldest waiting checks give way, and their call's record says hotline.schema.skipped=overloaded. A growing number means the proxy needs more processor time or a larger specChecks.queueMemory."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.spec_check.queue.memory.usage
+  instrument: updowncounter
+  unit: "By"
+  brief: "Memory the bodies of spec checks waiting for a worker hold now. It stays at most specChecks.queueMemory: beyond it, the oldest waiting checks are skipped."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.spec_check.queue.size
+  instrument: updowncounter
+  unit: "{check}"
+  brief: "Spec checks waiting for a worker now. A number that stays high means the checks cannot keep up with the calls."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: http.client.request.duration
+  instrument: histogram
+  unit: "s"
+  brief: "How long each call took, as the app sees it: from when the call reached the proxy until the last byte went back to the app, by integration, host, route and method."
+  stability: development
+  attributes:
+  - ref: hotline.integration.id
+    requirement_level: required
+  - ref: http.request.method
+    requirement_level: required
+  - ref: otel.metric.overflow
+    requirement_level: recommended
+  - ref: server.address
+    requirement_level: recommended
+  - ref: url.template
+    requirement_level: recommended
+  annotations:
+    hotline:
+      sent_to: [exporters]
+      code: internal/callmetrics/callmetrics.go
+- name: http.client.requests
+  instrument: counter
+  unit: "{request}"
+  brief: "Calls the proxy made to vendors, by integration, host, route, method, status and error."
+  stability: development
+  attributes:
+  - ref: error.type
+    requirement_level: recommended
+  - ref: hotline.integration.id
+    requirement_level: required
+  - ref: http.request.method
+    requirement_level: required
+  - ref: http.response.status_code
+    requirement_level: required
+  - ref: otel.metric.overflow
+    requirement_level: recommended
+  - ref: server.address
+    requirement_level: recommended
+  - ref: url.template
+    requirement_level: recommended
+  annotations:
+    hotline:
+      sent_to: [exporters]
+      code: internal/callmetrics/callmetrics.go
+- name: http.server.active_requests
+  instrument: updowncounter
+  unit: "{request}"
+  brief: "Calls from apps that the proxy has started and not yet finished. A number that keeps growing means calls are stuck, often on a vendor that does not answer."
+  stability: development
+  attributes:
+  - ref: hotline.ingress
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: http.server.request.duration
+  instrument: histogram
+  unit: "s"
+  brief: "How long each call took, as the app sees it: from when the call reached the proxy until the last byte went back to the app. Vendor time included."
+  stability: development
+  attributes:
+  - ref: error.type
+    requirement_level: recommended
+  - ref: hotline.ingress
+    requirement_level: required
+  - ref: http.response.status_code
+    requirement_level: recommended
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
