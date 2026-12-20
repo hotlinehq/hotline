@@ -91,7 +91,7 @@ func New(settings Settings, now time.Time) *Table {
 }
 
 // Record counts one call from its record's attributes, its trace and the
-// time now. Its duration is the record's hotline.timing.total_us.
+// time it ended. Its duration is the record's hotline.timing.total_us.
 func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now time.Time) {
 	var requestAttrs, durationAttrs [6]attribute.KeyValue
 	requestLabels, durationLabels := requestAttrs[:0], durationAttrs[:0]

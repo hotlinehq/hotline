@@ -67,7 +67,7 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m tap.Message)
 			return r.messages.Check(named, w.fromApp, m.Data), spec.Route{}
 		})
 	}
-	r.c.recordLater(func() (evidence.Call, *evidence.CertificateChain) {
+	r.c.recordLater(seen.end, func() (evidence.Call, *evidence.CertificateChain) {
 		return r.record(w, seen, &m, named, check, ""), nil
 	})
 }
@@ -80,7 +80,7 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 		r.unreadFrom = seen.index
 	}
 	r.mu.Unlock()
-	r.c.recordLater(func() (evidence.Call, *evidence.CertificateChain) {
+	r.c.recordLater(seen.end, func() (evidence.Call, *evidence.CertificateChain) {
 		return r.record(w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason), nil
 	})
 }

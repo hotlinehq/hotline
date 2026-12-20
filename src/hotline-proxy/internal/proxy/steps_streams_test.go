@@ -52,6 +52,9 @@ type streamingVendor struct {
 	// once the proxy is stopping; restAfter, the rest once it closes.
 	restAtStop bool
 	restAfter  chan struct{}
+	// endsWithLast sends the last piece unflushed, so it leaves together
+	// with the end of the stream and the proxy reads both at once.
+	endsWithLast bool
 	// whole answers the message as one JSON body.
 	whole bool
 	// holdsHeaders says the vendor sends its headers only once the proxy
@@ -89,10 +92,13 @@ const (
 // anthropicSpec is the Anthropic spec, as the repository holds it.
 const anthropicSpec = "../../../../specs/anthropic/messages/2023-06-01.openapi.yaml"
 
-// The made-up order feed, streamed as JSON Lines or JSON sequences.
+// The made-up order feed, streamed as JSON Lines or JSON sequences, and
+// the vendorTimeout of the scenario that cuts it: no other wait of the
+// proxy is as long.
 const (
-	feedHost = "feed.shop.test"
-	feedSpec = "testdata/streams/order-feed.openapi.yaml"
+	feedHost          = "feed.shop.test"
+	feedSpec          = "testdata/streams/order-feed.openapi.yaml"
+	feedVendorTimeout = 7 * time.Second
 )
 
 // helloResponse is the stream of Anthropic's streaming docs, which says
@@ -153,6 +159,27 @@ func streamSteps(sc *godog.ScenarioContext, sut *streamedResponseSUT) {
 	sc.Step(`^the feed vendor streams (\S+) bytes (".*"), then breaks off$`, func(contentType, quoted string) error {
 		sut.streaming.contentType, sut.streaming.breaksOff = contentType, true
 		return sut.streamBytes(quoted)
+	})
+	sc.Step(`^the feed vendor, with a vendorTimeout of 7 seconds and no checks, streams one order, then holds a second without a line end$`, func() error {
+		sut.proxy.clock = &fakeClock{}
+		// The check workers read the clock to time each check; with no
+		// checks, the stream is the only part of the proxy that reads it
+		// while it waits for the vendor (packages decision 8).
+		sut.streaming.extra = sprintf("    vendorTimeout: %s\n    checks: []\n", feedVendorTimeout)
+		sut.writeStreamingSpec()
+		sut.vendors.speaksOnlyHTTP1(feedHost)
+		sut.streaming.contentType, sut.streaming.endsWithLast = "application/jsonl", true
+		sut.streaming.events = [][]byte{[]byte(`{"id":"A-1001","total":1}` + "\n"), []byte(`{"id":"A-1002","total":2}`)}
+		sut.streaming.restAfter = make(chan struct{})
+		return nil
+	})
+	sc.Step(`^the app reads the first order, and the vendor ends its stream with the second just as the proxy's wait for it runs out$`, sut.endStreamAsWaitRunsOut)
+	sc.Step(`^the app got the second order whole$`, func() error {
+		rest, _ := io.ReadAll(sut.open.body)
+		if string(rest) != `{"id":"A-1002","total":2}` {
+			return failf("the app got %q after the first order, want the second order whole", rest)
+		}
+		return nil
 	})
 	sc.Step(`^the feed vendor streams a JSON Lines order of 3 MiB, then one small order$`, func() error {
 		head, tail := `{"id":"A-1001","total":1,"note":"`, `"}`+"\n"
@@ -635,6 +662,10 @@ func (sut *streamedResponseSUT) streamingVendor(rw http.ResponseWriter, r *http.
 			// The vendor breaks off: the app must see a broken response.
 			panic(http.ErrAbortHandler)
 		}
+		if v.endsWithLast && i == len(pieces)-1 {
+			v.write(rw, func() error { return nil }, piece)
+			continue
+		}
 		v.write(rw, flush, piece)
 		if v.restAtStop && i == 0 {
 			v.waitForStop()
@@ -785,6 +816,54 @@ func (sut *streamedResponseSUT) askOnOwnConnection() error {
 		return err
 	}
 	sut.open = &openStream{conn: conn, reader: bufio.NewReader(conn)}
+	return nil
+}
+
+// endStreamAsWaitRunsOut reads the first order on a connection of the
+// app's own, waits until the proxy waits for the vendor's next part, then
+// lets the vendor send the second order with the end of its stream. The
+// proxy reads the clock as the last bytes and the end come in, before it
+// marks the stream ended, and the clock ends the proxy's wait for the
+// vendor right then, as if vendorTimeout had run out, so the proxy cuts
+// the vendor off inside that moment: no event from outside could land
+// there (streamed-responses decision 18). It works because the proxy
+// reads the clock only where something happens and passes the time on
+// (packages decision 8): while the stream waits, nothing else reads it.
+func (sut *streamedResponseSUT) endStreamAsWaitRunsOut() error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	conn, err := sut.app.dialProxy()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(waitLimit))
+	if _, err := io.WriteString(conn, "GET https://"+feedHost+"/orders/feed HTTP/1.1\r\nHost: "+feedHost+"\r\n"+basic(anthropicApp+":x")+"\r\n\r\n"); err != nil {
+		return err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body := bufio.NewReader(resp.Body)
+	if first, err := body.ReadString('\n'); err != nil || !strings.Contains(first, "A-1001") {
+		return failf("the app read %q, %v; want the first order", first, err)
+	}
+	// The proxy's wait for the vendor is the only one as long as
+	// vendorTimeout; the wait for the first order ended before the app
+	// got it.
+	if !eventually(waitLimit, func() bool { return sut.proxy.clock.waitsOf(feedVendorTimeout) > 0 }) {
+		return failf("the proxy never waited for the stream's next part")
+	}
+	sut.proxy.clock.endWaitsAtNextRead(feedVendorTimeout)
+	close(sut.streaming.restAfter)
+	rest, err := io.ReadAll(body)
+	sut.open = &openStream{body: bytes.NewReader(rest)}
+	if err != nil {
+		return failf("the app's read of the rest broke off: %v, after %q", err, rest)
+	}
 	return nil
 }
 

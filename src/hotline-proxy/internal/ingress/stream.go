@@ -121,7 +121,7 @@ func (c *call) streamOpened() {
 	c.mu.Unlock()
 	c.checkRequest(at)
 	c.checkResponse(at, resp)
-	c.recordThen(func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
+	c.recordThen(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
 }
 
 // appFailed says the app did not get the whole response. A stream's call
@@ -147,7 +147,7 @@ func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	s.recording.Add(1)
 	// The stream item is done once its record is handed on, so the stream
 	// record, which waits for every stream item, always comes after them.
-	s.c.recordThen(func() (evidence.Call, *evidence.CertificateChain) {
+	s.c.recordThen(e.End, func() (evidence.Call, *evidence.CertificateChain) {
 		<-s.called
 		return s.record(index, e, check), nil
 	}, s.recording.Done)

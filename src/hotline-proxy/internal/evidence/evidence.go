@@ -57,8 +57,9 @@ type Call struct {
 	// hotline.request, or SessionEvent for a WebSocket session.
 	Event string
 	Trace trace.SpanContext
-	// At is the record's time, and Observed when the record was written:
-	// both cut to whole microseconds, as the record's hash covers them.
+	// At is the record's time, and Observed when what the record is about
+	// ended, as the code that saw it end read the clock (packages decision
+	// 8): both cut to whole microseconds, as the record's hash covers them.
 	At, Observed time.Time
 	// Severity is the record's level, worked out once by Level, before
 	// the hash, so the level hashed is the level sent.

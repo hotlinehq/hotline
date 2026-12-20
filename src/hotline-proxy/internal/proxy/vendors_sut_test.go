@@ -113,6 +113,17 @@ func (sut *vendorsSUT) acceptOnly(host string, curve tls.CurveID) {
 	sut.network.route(net.JoinHostPort(v.ip.String(), "443"), s.Listener.Addr().String())
 }
 
+// speaksOnlyHTTP1 makes the vendor at host offer only HTTP/1.1 on https
+// port 443.
+func (sut *vendorsSUT) speaksOnlyHTTP1(host string) {
+	v := sut.vendor(host)
+	s := httptest.NewUnstartedServer(v.record("https", "443"))
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{sut.authority.leaf(host, v.notAfter, false)}, NextProtos: []string{"http/1.1"}}
+	s.StartTLS()
+	v.servers = append(v.servers, s)
+	sut.network.route(net.JoinHostPort(v.ip.String(), "443"), s.Listener.Addr().String())
+}
+
 // route sends an address of the fake network to a local listener.
 func (sut *vendorsSUT) routeTo(host, port string, listener net.Listener) {
 	v := sut.vendor(host)

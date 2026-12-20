@@ -16,7 +16,7 @@ Some terms, in plain words:
 | Attribute | What it holds |
 |---|---|
 | `hotline.record.hash` | `sha256:` and the hex of the record's hash. |
-| `log.record.uid` | The record's own id, OpenTelemetry's id for one log record: a UUID version 7, the time the record was written in milliseconds, then 74 random bits from the secure random source. Made once, before the hash, so it is the same in every exporter and every send tried again, and a reader can drop a repeat by it. It sits beside the batch id and index, not in their place (Peter, 2026-12-18). Every record has one, the certificate records, batch records and batch certificate records too. |
+| `log.record.uid` | The record's own id, OpenTelemetry's id for one log record: a UUID version 7, the record's observed time in milliseconds, then 74 random bits from the secure random source. Made once, before the hash, so it is the same in every exporter and every send tried again, and a reader can drop a repeat by it. It sits beside the batch id and index, not in their place (Peter, 2026-12-18). Every record has one, the certificate records, batch records and batch certificate records too. |
 | `hotline.batch.id`, `hotline.batch.index` | The batch the record is in, and its place in that batch, from 0. |
 | `hotline.trace.hash` | The hash of the call's trace (its spans). |
 | `hotline.request.body.hash`, `hotline.response.body.hash` | The hash of each body as it passed, an empty body too. Only records with an HTTP exchange have them: a relayed tunnel or tcp connection, or a failed TLS handshake, has none. |
@@ -31,14 +31,14 @@ The hash covers every field the proxy sends on the record, not only its attribut
 | Name | What it holds |
 |---|---|
 | `log.record.timestamp` | The record's time, in microseconds since 1970 (a whole number). |
-| `log.record.observed_time` | When the record was written, the same way. For a WebSocket session or a stream, that is its end. |
+| `log.record.observed_time` | When what the record is about ended, the same way: such as a call, a stream, a stream item, a WebSocket message or session, or a probe. |
 | `log.record.trace_id`, `log.record.span_id` | The trace id and span id in hex. |
 | `log.record.severity_number`, `log.record.severity_text` | The level, as OTLP numbers it (9 for `INFO`, 13 for `WARN`, 17 for `ERROR`) and its name. |
 | `log.record.event_name` | The event, such as `hotline.request`. |
 | `log.record.body` | The record's text: a probe's sentence, empty for every other record. |
 | `log.record.resource` | The resource the record is sent with, as one map: the same for every exporter. |
 
-That is the closed list of what the proxy sends on a record: the OTLP LogRecord fields 1, 2, 3, 5, 6, 8, 9, 10, 11 and 12, and the resource. The scope name is always `hotline-proxy`. A test fails when the proxy sends a field that is not on the list. Every time is cut to whole microseconds before it is hashed and sent, so the hash covers the time as sent. The observed time is read once, before the hash, so the time sent is the time hashed.
+That is the closed list of what the proxy sends on a record: the OTLP LogRecord fields 1, 2, 3, 5, 6, 8, 9, 10, 11 and 12, and the resource. The scope name is always `hotline-proxy`. A test fails when the proxy sends a field that is not on the list. Every time is cut to whole microseconds before it is hashed and sent, so the hash covers the time as sent. The observed time is read once, where what the record is about ended, and passed on, so the time sent is the time hashed.
 
 Each part goes in as raw bytes, with no quoting and no escaping:
 

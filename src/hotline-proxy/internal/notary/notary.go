@@ -201,14 +201,16 @@ func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, versi
 // goes in: its integration's name in that config, not-passed, or
 // evidence.ProbeChain. vendor is the certificate the vendor showed, which
 // the record names and the batch keeps; nil when the call was not secure.
-// The notary sets the record's Observed time and Severity.
+// call.Observed is when what the record is about ended, as its caller
+// read it: the notary reads no clock of its own for it, only when a batch
+// closes, an event of its own (packages decision 8). The notary sets the record's Severity.
 func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, call evidence.Call, vendor *evidence.CertificateChain) string {
 	validText(&call)
 	// Every time is cut to whole microseconds, so the hashes cover each
-	// time as it is sent. The observed time is read once, here, so the
-	// time sent is the time hashed (Peter, 2026-11-25).
+	// time as it is sent, and the time sent is the time hashed (Peter,
+	// 2026-11-25).
 	call.At = wholeMicros(call.At)
-	observed := wholeMicros(n.clock.Now())
+	observed := wholeMicros(call.Observed)
 	for i := range call.Spans {
 		call.Spans[i].Start, call.Spans[i].End = wholeMicros(call.Spans[i].Start), wholeMicros(call.Spans[i].End)
 	}
@@ -229,7 +231,7 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 	}
 	newCertificate := false
 	if vendor != nil {
-		ch.forgetCertificatesUnless(n.keyInUse())
+		ch.forgetCertificatesUnless(n.keyInUse(observed))
 		_, written := ch.certificates[vendor.Fingerprint]
 		newCertificate = !written
 	}
@@ -244,7 +246,7 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 		n.close(ch, false)
 	}
 	if ch.open == nil {
-		ch.lastID, ch.config = ledger.NewBatchID(n.clock.Now(), ch.lastID), cfg.Digest
+		ch.lastID, ch.config = ledger.NewBatchID(observed, ch.lastID), cfg.Digest
 		ch.open = &openBatch{
 			id: ch.lastID, config: cfg.Digest, maxRecords: cfg.Ledger.MaxRecords,
 		}
@@ -289,11 +291,13 @@ func (n *Notary) add(ctx context.Context, open *openBatch, call evidence.Call, t
 	return hash
 }
 
-// keyInUse is the certificate of the hourly key in use now. It is asked
-// for at each call, not when the batch closes, so the first call after a
-// new key writes its vendor's certificate again (Peter, 2026-12-02, Q13).
-func (n *Notary) keyInUse() string {
-	return n.keys.SignerAt(n.clock.Now()).Certificate()
+// keyInUse is the certificate of the hourly key in use for a record
+// observed at at: the newest key, made again once at is an hour past it,
+// never an older one. It is asked for at each call, not when the batch closes, so the
+// first call after a new key writes its vendor's certificate again
+// (Peter, 2026-12-02, Q13).
+func (n *Notary) keyInUse(at time.Time) string {
+	return n.keys.SignerAt(at).Certificate()
 }
 
 // forgetCertificatesUnless forgets the certificate records the chain wrote
