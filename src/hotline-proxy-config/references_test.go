@@ -35,6 +35,24 @@ var _ = Describe("A value read from the environment or a file", func() {
 		Expect(problem).NotTo(ContainSubstring("s3cret"))
 	})
 
+	It("is never a label, header or resource attribute that is named env or file", func() {
+		sut := forReferences()
+		sut.env["ZONE"] = "eu-west"
+		sut.exporter("otlp: { endpoint: https://collector.example, headers: { env: staging, file: x }, resource: { env: { env: ZONE } } }")
+		sut.labels("{ env: production }")
+		problem := sut.Problem()
+		Expect(problem).To(ContainSubstring("needs queueFolder and queueDisk"))
+		Expect(problem).NotTo(ContainSubstring("environment variable"))
+		Expect(problem).NotTo(ContainSubstring("a value is written out"))
+	})
+
+	It("comes from a file of at most a MiB", func() {
+		sut := forReferences()
+		sut.file("big.txt", strings.Repeat("a", 1<<20+1))
+		sut.exporter("otlp: { endpoint: https://collector.example, headers: { x-key: { file: big.txt } } }")
+		Expect(sut.Problem()).To(ContainSubstring("exporters[0].otlp.headers.x-key: the file big.txt holds more than 1048576 bytes"))
+	})
+
 	It("is shown as it is when it is too short to be a secret", func() {
 		sut := forReferences()
 		sut.env["SIZE"] = "0"
@@ -48,6 +66,7 @@ var _ = Describe("A value read from the environment or a file", func() {
 type referencesSUT struct {
 	dir       string
 	exporters string
+	records   string
 	env       map[string]string
 }
 
@@ -57,13 +76,18 @@ func forReferences() *referencesSUT {
 
 func (s *referencesSUT) exporter(line string) { s.exporters = "  - " + line + "\n" }
 
+// labels gives the records these labels.
+func (s *referencesSUT) labels(labels string) {
+	s.records = "records:\n  transform:\n    - labels: " + labels + "\n"
+}
+
 func (s *referencesSUT) file(name, content string) {
 	Expect(os.WriteFile(filepath.Join(s.dir, name), []byte(content), 0o600)).WithOffset(1).To(Succeed())
 }
 
 // Problem loads the config, which must be refused, and gives why.
 func (s *referencesSUT) Problem() string {
-	config := strings.Replace(namedConfig, "  - console: {}\n", s.exporters, 1)
+	config := strings.Replace(namedConfig, "  - console: {}\n", s.exporters, 1) + s.records
 	files := proxyconfig.Named(map[string][]byte{
 		filepath.Join(s.dir, "hotline-proxy.yaml"): []byte(config),
 		filepath.Join(s.dir, "specs/a.yaml"):       []byte("openapi: 3.2.0\n"),

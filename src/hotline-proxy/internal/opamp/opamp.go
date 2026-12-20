@@ -99,12 +99,17 @@ type Agent struct {
 	// mu guards the client, which changes once when falling back to
 	// plain HTTP, and what is told to the server, which a new client
 	// tells again.
-	mu          sync.Mutex
-	client      client.OpAMPClient
-	overHTTP    bool
-	status      *protobufs.RemoteConfigStatus
-	health      *protobufs.ComponentHealth
-	description *protobufs.AgentDescription
+	mu       sync.Mutex
+	client   client.OpAMPClient
+	overHTTP bool
+	// started counts the clients started, so a failure reported by a
+	// client that was replaced already changes nothing.
+	started int
+	// retryWebSocket is retryWebSocket as it was at Connect.
+	retryWebSocket time.Duration
+	status         *protobufs.RemoteConfigStatus
+	health         *protobufs.ComponentHealth
+	description    *protobufs.AgentDescription
 	// stopped is set by Stop, after which nothing falls back.
 	stopped bool
 }
@@ -122,10 +127,11 @@ func Connect(s Settings) (*Agent, error) {
 		return nil, fmt.Errorf("%w: %q", ErrAddress, s.Server)
 	}
 	a := &Agent{
-		settings: s,
-		address:  address,
-		configs:  make(chan *protobufs.AgentRemoteConfig, 1),
-		health:   &protobufs.ComponentHealth{Healthy: true, StartTimeUnixNano: uint64(time.Now().UnixNano())},
+		settings:       s,
+		address:        address,
+		configs:        make(chan *protobufs.AgentRemoteConfig, 1),
+		retryWebSocket: retryWebSocket,
+		health:         &protobufs.ComponentHealth{Healthy: true, StartTimeUnixNano: uint64(time.Now().UnixNano())},
 	}
 	// A new id for each run, as the server keeps the config of each.
 	_, _ = rand.Read(a.uid[:])
@@ -148,10 +154,12 @@ func (a *Agent) start() {
 		InstanceUid:        a.uid,
 		RemoteConfigStatus: a.status,
 		MaxMessageSize:     maxMessage,
-		Callbacks: types.Callbacks{
-			OnMessage:       a.onMessage,
-			OnConnectFailed: a.onConnectFailed,
-		},
+	}
+	a.started++
+	this := a.started
+	settings.Callbacks = types.Callbacks{
+		OnMessage:       a.onMessage,
+		OnConnectFailed: func(ctx context.Context, err error) { a.onConnectFailed(ctx, this, err) },
 	}
 	if a.overHTTP {
 		address.Scheme = strings.Replace(strings.Replace(address.Scheme, "wss", "https", 1), "ws", "http", 1)
@@ -217,29 +225,45 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 }
 
 // onConnectFailed falls back to plain HTTP when the server answered the
-// WebSocket handshake without taking it: it speaks HTTP, or something in
-// between does not pass WebSocket on. A server that cannot be reached
-// is tried again over WebSocket.
-func (a *Agent) onConnectFailed(ctx context.Context, err error) {
+// WebSocket handshake of this start without taking it: it speaks only
+// HTTP, or something in between does not pass WebSocket on. A server
+// that cannot be reached is tried again over WebSocket.
+func (a *Agent) onConnectFailed(ctx context.Context, this int, err error) {
 	if !errors.Is(err, websocket.ErrBadHandshake) {
 		return
 	}
 	// uncaught: it only swaps the client, outside the client's callback,
 	// which may end before the swap.
-	go a.fallBack(context.WithoutCancel(ctx))
+	go a.swap(context.WithoutCancel(ctx), this)
 }
 
-// fallBack stops the WebSocket client and starts the plain HTTP one.
-func (a *Agent) fallBack(ctx context.Context) {
+// retryWebSocket is how long the proxy asks over plain HTTP before it
+// tries WebSocket again. The handshake may have been refused for a
+// while only, such as for an expired token or a control plane that was
+// restarting, and the proxy should not stay off WebSocket for good.
+var retryWebSocket = time.Minute
+
+// swap stops the client of this start and starts one over the other
+// transport, unless the client was replaced or stopped already. Over
+// plain HTTP, WebSocket is tried again after retryWebSocket.
+func (a *Agent) swap(ctx context.Context, this int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.overHTTP || a.stopped {
+	if a.started != this || a.stopped {
 		return
 	}
-	a.settings.Logger.Info("the OpAMP server does not take WebSocket; asking it over plain HTTP", "every", pollEvery.String())
 	_ = a.client.Stop(ctx)
-	a.overHTTP = true
+	a.overHTTP = !a.overHTTP
+	if a.overHTTP {
+		a.settings.Logger.Info("the OpAMP server does not take WebSocket; asking it over plain HTTP", "every", pollEvery.String(), "websocket_again_in", a.retryWebSocket.String())
+	} else {
+		a.settings.Logger.Info("trying WebSocket again with the OpAMP server")
+	}
 	a.start()
+	if a.overHTTP {
+		polling := a.started
+		time.AfterFunc(a.retryWebSocket, func() { a.swap(ctx, polling) })
+	}
 }
 
 // Next waits for the next config the server sends, until ctx ends. A
@@ -371,9 +395,9 @@ func text(key, value string) *protobufs.KeyValue {
 type logger struct{ *slog.Logger }
 
 func (l logger) Debugf(ctx context.Context, format string, v ...any) {
-	l.DebugContext(ctx, "opamp: "+fmt.Sprintf(format, v...))
+	l.DebugContext(ctx, "opamp client", "detail", fmt.Sprintf(format, v...))
 }
 
 func (l logger) Errorf(ctx context.Context, format string, v ...any) {
-	l.WarnContext(ctx, "opamp: "+fmt.Sprintf(format, v...))
+	l.WarnContext(ctx, "opamp client", "detail", fmt.Sprintf(format, v...))
 }

@@ -192,6 +192,22 @@ var _ = Describe("Connecting to the control plane", func() {
 		})
 	})
 
+	Context("when the server refuses a WebSocket handshake only for a while", func() {
+		It("tries WebSocket again after a while", func() {
+			sut := forServer("ws")
+			sut.refuseSockets, sut.noHTTP = 1, true
+			opamp.RetryWebSocketAfter(50 * time.Millisecond)
+			DeferCleanup(sut.Close)
+			sut.holds(configFile("hotline-proxy.yaml"))
+			sut.Connect()
+			cfg, err := sut.NextConfig()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(cfg.Path).To(Equal("hotline-proxy.yaml"))
+			Expect(sut.Logged()).To(ContainSubstring("trying WebSocket again"))
+			Expect(sut.Upgrades()).To(Equal(2))
+		})
+	})
+
 	Context("when the server cannot be reached", func() {
 		It("keeps trying over WebSocket", func() {
 			sut := forServer("ws")
@@ -222,13 +238,17 @@ var _ = Describe("Connecting to the control plane", func() {
 type agentSUT struct {
 	scheme      string
 	noWebSocket bool
-	unreachable bool
-	noToken     bool
-	tokenErr    error
-	address     string
-	server      opampserver.OpAMPServer
-	agent       *opamp.Agent
-	log         syncBuffer
+	// refuseSockets is how many WebSocket handshakes are refused first,
+	// and noHTTP refuses every plain HTTP request.
+	refuseSockets int
+	noHTTP        bool
+	unreachable   bool
+	noToken       bool
+	tokenErr      error
+	address       string
+	server        opampserver.OpAMPServer
+	agent         *opamp.Agent
+	log           syncBuffer
 
 	mu          sync.Mutex
 	files       []*file
@@ -284,7 +304,7 @@ func (s *agentSUT) Connect() {
 	agent, err := opamp.Connect(settings)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.agent = agent
-	if !s.unreachable && s.scheme != "wss" {
+	if !s.unreachable && s.scheme != "wss" && !s.noHTTP {
 		Eventually(s.MessagesSeen).WithOffset(1).Should(BeNumerically(">=", 1))
 	}
 }
@@ -347,6 +367,13 @@ func (s *agentSUT) connecting(r *http.Request) types.ConnectionResponse {
 	}
 	if socket && s.noWebSocket {
 		return types.ConnectionResponse{Accept: false, HTTPStatusCode: http.StatusBadRequest}
+	}
+	if socket && s.refuseSockets > 0 {
+		s.refuseSockets--
+		return types.ConnectionResponse{Accept: false, HTTPStatusCode: http.StatusUnauthorized}
+	}
+	if !socket && s.noHTTP {
+		return types.ConnectionResponse{Accept: false, HTTPStatusCode: http.StatusNotFound}
 	}
 	return types.ConnectionResponse{Accept: true, ConnectionCallbacks: types.ConnectionCallbacks{
 		OnConnected: func(_ context.Context, conn types.Connection) {

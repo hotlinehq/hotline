@@ -2,6 +2,8 @@ package proxyconfig
 
 import (
 	"cmp"
+	"errors"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -30,6 +32,14 @@ func (l *loader) resolve(node *yaml.Node, setting string) {
 			l.resolve(child, at)
 		}
 	case yaml.MappingNode:
+		if namesAreFree(setting) {
+			// Its keys are names the operator picks, so a label named
+			// env is a label, and only its values may be references.
+			for i := 0; i+1 < len(node.Content); i += 2 {
+				l.resolve(node.Content[i+1], setting+"."+node.Content[i].Value)
+			}
+			return
+		}
 		if from, name, isReference := reference(node); isReference {
 			l.replace(node, setting, from, name)
 			return
@@ -42,6 +52,17 @@ func (l *loader) resolve(node *yaml.Node, setting string) {
 			l.resolve(node.Content[i+1], strings.TrimPrefix(setting+"."+node.Content[i].Value, "."))
 		}
 	}
+}
+
+// namesAreFree says whether the keys of setting are names the operator
+// picks, each with a value: headers, resource attributes and records
+// labels.
+func namesAreFree(setting string) bool {
+	switch setting[strings.LastIndex(setting, ".")+1:] {
+	case "headers", "resource", "labels":
+		return true
+	}
+	return false
 }
 
 // reference says whether node is { env: NAME } or { file: path }, and
@@ -75,8 +96,11 @@ func (l *loader) replace(node *yaml.Node, setting, from, name string) {
 	case "file":
 		path := l.path(name)
 		l.noteRead(path)
-		data, err := os.ReadFile(path) //nolint:gosec // the config names its secret files
-		if err != nil {
+		data, err := readAtMost(path, maxReferenced)
+		switch {
+		case errors.Is(err, errTooLarge):
+			l.problem("%s: the file %s holds more than %d bytes", setting, name, maxReferenced)
+		case err != nil:
 			l.problem("%s: the file %s cannot be read", setting, name)
 		}
 		// Secret files often end in a line break, which is not part of
@@ -147,3 +171,24 @@ type hidden struct {
 
 func (h hidden) Error() string { return h.text }
 func (h hidden) Unwrap() error { return h.err }
+
+// maxReferenced is the most a file named by { file: } may hold. A setting
+// is a token, a name or an address, never more than a few KiB, and a
+// config sent over the network could name any file, such as /dev/zero.
+const maxReferenced = 1 << 20
+
+var errTooLarge = errors.New("too large")
+
+// readAtMost reads the file at path, which must hold at most limit bytes.
+func readAtMost(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // the config names its secret files
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	_ = f.Close() // only read, so closing loses nothing
+	if err == nil && int64(len(data)) > limit {
+		err = errTooLarge
+	}
+	return data, err
+}
