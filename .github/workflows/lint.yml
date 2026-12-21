@@ -54,6 +54,11 @@ jobs:
       - name: fuzz tests build
         working-directory: src/hotline-proxy
         run: go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-proxy-spec/... ../hotline-testkit/...
+      # The workspace lets a module import another one its go.mod does not
+      # require. The spec rules are shared, so they must build without it.
+      - name: spec rules build on their own
+        working-directory: src/hotline-proxy-spec
+        run: GOWORK=off go vet ./...
       # Every arrow between the proxy's packages is on the allowed list in
       # .go-arch-lint.yml; a new one fails here until Peter agrees to it
       # (Peter, 2026-12-07).

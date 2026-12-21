@@ -21,6 +21,10 @@ const header = `# Built from the C4 model in docs/architecture/packages.c4 by
 # receiver's own interface (rule 1) is written as that interface, such as
 # probe.Recorder(notaries), so the scan sees the receiver's own type
 # (packages.md, rule 1b).
+#
+# Only arrows inside this module are here. An arrow to a package of another
+# module is in the C4 model alone, and "make arch-rules", which CI runs,
+# checks it (packages.md, rule 9).
 version: 3
 workdir: .
 
