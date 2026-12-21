@@ -21,6 +21,7 @@ jobs:
           cache-dependency-path: |
             src/hotline/go.sum
             src/hotline-proxy/go.sum
+            src/hotline-proxy-spec/go.sum
             src/hotline-proxy-config/go.sum
             src/hotline-testkit/go.sum
             examples/aws-shop/go.sum

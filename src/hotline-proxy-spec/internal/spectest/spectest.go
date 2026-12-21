@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // Checks adds the shared checks, made with the engine whose constructor is

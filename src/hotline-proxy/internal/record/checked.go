@@ -6,7 +6,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // recordedPrefix starts the name of every field copied because the spec

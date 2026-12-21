@@ -36,17 +36,12 @@ components:
   notary: { in: internal/notary }
   onetime: { in: internal/onetime }
   opamp: { in: internal/opamp }
-  overlay: { in: internal/overlay }
   panics: { in: internal/panics }
   probe: { in: internal/probe }
   proxy: { in: internal/proxy }
   queuefiles: { in: internal/queuefiles }
   record: { in: internal/record }
-  santhosh: { in: internal/santhosh }
   signature: { in: internal/signature }
-  spec: { in: internal/spec }
-  spectest: { in: internal/spectest }
-  splitter: { in: internal/splitter }
   tap: { in: internal/tap }
   telemetry: { in: internal/telemetry }
   vault: { in: internal/vault }
@@ -61,17 +56,11 @@ deps:
     mayDependOn:
       - clock
       - panics
-      - spec
   cmd:
     mayDependOn:
       - opamp
-      - overlay
       - proxy
       - verify
-  config:
-    mayDependOn:
-      - overlay
-      - spec
   egress:
     mayDependOn:
       - clock
@@ -102,7 +91,6 @@ deps:
       - panics
       - record
       - signature
-      - spec
       - tap
   notary:
     mayDependOn:
@@ -135,7 +123,6 @@ deps:
       - panics
       - probe
       - record
-      - santhosh
       - telemetry
       - vault
   queuefiles:
@@ -146,20 +133,6 @@ deps:
       - config
       - evidence
       - ledger
-      - spec
-  santhosh:
-    mayDependOn:
-      - spec
-      - splitter
-  spec:
-    mayDependOn:
-      - splitter
-  spectest:
-    mayDependOn:
-      - spec
-  tap:
-    mayDependOn:
-      - spec
   vault:
     mayDependOn:
       - signature

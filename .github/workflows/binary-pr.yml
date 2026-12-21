@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - 'src/hotline-proxy/**'
+      - 'src/hotline-proxy-spec/**'
 
 permissions:
   contents: read

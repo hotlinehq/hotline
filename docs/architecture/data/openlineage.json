@@ -770,7 +770,7 @@
        "name": "hotline-proxy-config.FileExporter.Path"
       },
       {
-       "name": "hotline-proxy-config.Integration[*hotline-proxy/internal/spec.Spec].Name"
+       "name": "hotline-proxy-config.Integration[*hotline-proxy-spec/spec.Spec].Name"
       },
       {
        "name": "hotline-proxy-config.Probe.Timeout"
@@ -791,6 +791,12 @@
        "name": "hotline-proxy-config.Transparent.Integration"
       },
       {
+       "name": "hotline-proxy-spec/spec.document.Paths"
+      },
+      {
+       "name": "hotline-proxy-spec/spec.server.URL"
+      },
+      {
        "name": "hotline-proxy/cmd.buildVersion"
       },
       {
@@ -804,12 +810,6 @@
       },
       {
        "name": "hotline-proxy/internal/record.Timing.Phases"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.document.Paths"
-      },
-      {
-       "name": "hotline-proxy/internal/spec.server.URL"
       },
       {
        "name": "maps.Keys"
@@ -1191,7 +1191,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy-config.Integration[*hotline-proxy/internal/spec.Spec].Name",
+         "field": "hotline-proxy-config.Integration[*hotline-proxy-spec/spec.Spec].Name",
          "transformations": [
           {
            "type": "DIRECT",
@@ -5543,7 +5543,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.document.Paths",
+         "field": "hotline-proxy-spec/spec.document.Paths",
          "transformations": [
           {
            "type": "DIRECT",
@@ -5554,7 +5554,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.server.URL",
+         "field": "hotline-proxy-spec/spec.server.URL",
          "transformations": [
           {
            "type": "DIRECT",
@@ -12017,29 +12017,29 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
+         "field": "hotline-proxy-spec/spec.document.Paths",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy-spec/spec.server.URL",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
          "field": "hotline-proxy/internal/record.Timing.Phases",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export, internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.document.Paths",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/export, internal/notary"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy/internal/spec.server.URL",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14657,7 +14657,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "54e11b7b-3a27-589f-b71e-d2b02845cca2"
+  "runId": "2ad895d2-89a6-545f-9989-ad0b15cc423e"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

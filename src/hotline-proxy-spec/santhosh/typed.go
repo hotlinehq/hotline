@@ -9,8 +9,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/splitter"
+	"hotline-proxy-spec/internal/splitter"
+	"hotline-proxy-spec/spec"
 )
 
 // validateText checks a value split from text, from a query, header,

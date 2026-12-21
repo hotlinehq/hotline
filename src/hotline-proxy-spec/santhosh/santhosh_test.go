@@ -12,9 +12,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/santhosh"
-	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/spectest"
+	"hotline-proxy-spec/internal/spectest"
+	"hotline-proxy-spec/santhosh"
+	"hotline-proxy-spec/spec"
 )
 
 func TestSanthosh(t *testing.T) {
@@ -376,7 +376,7 @@ type memorySUT struct {
 // forSpecFile loads a vendor spec from the repository's specs folder,
 // counting the memory loading takes.
 func (s *memorySUT) forSpecFile(path string) {
-	specs, err := os.OpenRoot("../../../../specs")
+	specs, err := os.OpenRoot("../../../specs")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(specs.Close)
 	data, err := specs.ReadFile(path)

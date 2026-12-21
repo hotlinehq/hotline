@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 	"hotline-testkit/fuzzlog"
 )
 

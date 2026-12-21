@@ -6,7 +6,7 @@ import (
 	"mime"
 	"net/textproto"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // partReader reads a multipart/form-data request body part by part as it

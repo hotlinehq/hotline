@@ -32,6 +32,15 @@ var _ = Describe("Working out where each field comes from", func() {
 		Expect(sut.Sources("app.call", "server.address")).To(ConsistOf("Request from your app: net/http.Request.Host"))
 	})
 
+	It("follows a value through another module the rules name", func() {
+		sut := forProgram().
+			Code(`func Handle(r *http.Request) rec.Call {
+				return rec.Call{Attrs: []attr.KeyValue{attr.String("server.address", shared.Host(r))}}
+			}`)
+
+		Expect(sut.Sources("app.call", "server.address")).To(ConsistOf("Request from your app: net/http.Request.Host"))
+	})
+
 	It("comes back out of a function only through the call it went in by", func() {
 		sut := forProgram().
 			Code(`func same(s string) string { return s }
@@ -343,7 +352,15 @@ var _ = Describe("Writing OpenLineage", func() {
 // and the record and span types.
 func fixedFiles() map[string]string {
 	return map[string]string{
-		"go.mod": "module sample\n\ngo 1.27\n",
+		"go.mod": "module sample\n\ngo 1.27\n\nrequire shared v0.0.0\n\nreplace shared => ./shared\n",
+		// A second module, whose code the rules say to read too.
+		"shared/go.mod": "module shared\n\ngo 1.27\n",
+		"shared/host/host.go": `package host
+
+import "net/http"
+
+func Host(r *http.Request) string { return r.Host }
+`,
 		"attr/attr.go": `package attr
 
 type Key string
@@ -388,6 +405,7 @@ type Span struct {
 const sampleRules = `
 # attr and semconv stand for other modules, as OpenTelemetry's are.
 skip sample/attr sample/semconv
+module shared
 sink sample/attr
 helper sample/semconv
 record sample/rec.Call event=Event default=app.call attrs=Attrs spans=Spans
@@ -431,12 +449,14 @@ import (
 	"sample/attr"
 	"sample/rec"
 	"sample/semconv"
+	shared "shared/host"
 )
 
 var (
 	_ = strings.ToLower
 	_ = time.Now
 	_ = semconv.ServerAddress
+	_ = shared.Host
 	_ http.Header
 )
 

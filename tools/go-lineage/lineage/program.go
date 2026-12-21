@@ -1,11 +1,11 @@
 package lineage
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"go/types"
 	"os"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/callgraph"
@@ -21,6 +21,8 @@ import (
 // can go from a read to the writes behind it.
 type program struct {
 	module string
+	// modules are the other modules whose code counts as the module's own.
+	modules []string
 	// skip lists the packages that are not part of the running program,
 	// such as test helpers, or code that only reads what it sent.
 	skip  []string
@@ -38,10 +40,10 @@ type program struct {
 
 var errLoad = errors.New("the code does not load")
 
-// load reads every package of the Go module in dir, outside tests, and
-// builds its SSA form. Code of other modules is read from its types
-// only: the walk stops at its edge.
-func load(dir string, skip []string) (*program, error) {
+// load reads every package of the Go module in dir and of the other
+// modules named, outside tests, and builds their SSA form. Code of any
+// further module is read from its types only: the walk stops at its edge.
+func load(dir string, modules, skip []string) (*program, error) {
 	// The code is read as built for Linux on amd64 whatever machine runs
 	// this, so the files a build tag picks, and so the output, are the
 	// same everywhere, as on CI.
@@ -49,7 +51,11 @@ func load(dir string, skip []string) (*program, error) {
 		Mode: packages.LoadSyntax | packages.NeedModule, Dir: dir,
 		Env: append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"),
 	}
-	pkgs, err := packages.Load(cfg, "./...")
+	patterns := []string{"./..."}
+	for _, m := range modules {
+		patterns = append(patterns, m+"/...")
+	}
+	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errLoad, err)
 	}
@@ -66,7 +72,8 @@ func load(dir string, skip []string) (*program, error) {
 	ssaProg.Build()
 	all := ssautil.AllFunctions(ssaProg)
 	p := &program{
-		module:       pkgs[0].Module.Path,
+		module:       tracedModule(pkgs, modules),
+		modules:      modules,
 		skip:         skip,
 		fieldStores:  map[*types.Var][]ssa.Value{},
 		globalStores: map[*ssa.Global][]ssa.Value{},
@@ -85,6 +92,17 @@ func load(dir string, skip []string) (*program, error) {
 		p.index(fn)
 	}
 	return p, nil
+}
+
+// tracedModule is the path of the module in the folder the load ran in:
+// the one that is not among the other modules.
+func tracedModule(pkgs []*packages.Package, modules []string) string {
+	for _, p := range pkgs {
+		if !slices.Contains(modules, p.Module.Path) {
+			return p.Module.Path
+		}
+	}
+	return ""
 }
 
 func (p *program) index(fn *ssa.Function) {
@@ -124,11 +142,13 @@ func (p *program) own(fn *ssa.Function) bool {
 }
 
 func (p *program) ownPath(path string) bool {
-	return path == p.module || strings.HasPrefix(path, p.module+"/")
+	within := func(module string) bool { return path == module || strings.HasPrefix(path, module+"/") }
+	return within(p.module) || slices.ContainsFunc(p.modules, within)
 }
 
 // place names the package a function sits in, from the module's root,
-// such as internal/record.
+// such as internal/record, or by its whole path when it is in another
+// module.
 func (p *program) place(fn *ssa.Function) string {
 	pkg := fn.Pkg
 	if pkg == nil && fn.Origin() != nil {
@@ -137,8 +157,11 @@ func (p *program) place(fn *ssa.Function) string {
 	if pkg == nil {
 		return fn.String()
 	}
-	path := strings.TrimPrefix(pkg.Pkg.Path(), p.module)
-	return strings.TrimPrefix(cmp.Or(path, "/"+p.module), "/")
+	path := pkg.Pkg.Path()
+	if folder, inside := strings.CutPrefix(path, p.module+"/"); inside {
+		return folder
+	}
+	return path
 }
 
 // callers lists the call sites of a function in the module's own code.

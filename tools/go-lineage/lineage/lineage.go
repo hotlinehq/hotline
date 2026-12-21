@@ -58,9 +58,10 @@ const notInAMessage = "not in a message"
 
 var errUngrouped = errors.New("no group rule matches these sources")
 
-// Trace reads the Go module in dir and works out its messages.
+// Trace reads the Go module in dir, and the other modules the rules name,
+// and works out its messages.
 func Trace(dir string, rules Rules) ([]Message, error) {
-	p, err := load(dir, rules.skip)
+	p, err := load(dir, rules.modules, rules.skip)
 	if err != nil {
 		return nil, err
 	}

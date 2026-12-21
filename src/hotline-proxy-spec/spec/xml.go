@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"hotline-proxy/internal/splitter"
+	"hotline-proxy-spec/internal/splitter"
 )
 
 // How an XML body is read is worked out here, from the schema's summary

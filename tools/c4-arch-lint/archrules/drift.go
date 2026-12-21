@@ -12,11 +12,12 @@ import (
 	"strings"
 )
 
-const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy. Do not edit
-// by hand. The diff "code" holds what the Go code imports that packages.c4 does
-// not show (add), and the arrows there that no code uses (remove). Pick it in
-// the panel at the top right of a view to see it. "make arch-rules" fails while
-// the diff holds anything: change the code or the model until it is empty.
+const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy and
+// src/hotline-proxy-spec. Do not edit by hand. The diff "code" holds what the Go
+// code imports that packages.c4 does not show (add), and the arrows there that no
+// code uses (remove). Pick it in the panel at the top right of a view to see it.
+// "make arch-rules" fails while the diff holds anything: change the code or the
+// model until it is empty.
 `
 
 // goPackage is one package as "go list -json" writes it.
@@ -35,26 +36,25 @@ type arrow struct {
 // one after another). It returns a .c4 file with a LikeC4 model diff named
 // code: add holds the imports the model lacks, remove the arrows no code
 // uses, so the compare view shows the difference as a picture. differences
-// says the same in words, and is empty when the two agree.
-func Drift(export, goList []byte, module fs.FS) (file []byte, differences []string, err error) {
+// says the same in words, and is empty when the two agree. modules are all
+// the Go modules the model's packages are in, so an import from one module
+// to another is compared too.
+func Drift(export, goList []byte, modules ...fs.FS) (file []byte, differences []string, err error) {
 	model, err := readProject(export)
 	if err != nil {
 		return nil, nil, err
 	}
-	folders, err := goFolders(module)
-	if err != nil {
-		return nil, nil, fmt.Errorf("reading the Go module: %w", err)
+	modulePaths := make([]string, len(modules))
+	for i, module := range modules {
+		if modulePaths[i], err = readModulePath(module); err != nil {
+			return nil, nil, err
+		}
 	}
-	modulePath, err := readModulePath(module)
+	ids, err := importPaths(model.Elements, modulePaths)
 	if err != nil {
 		return nil, nil, err
 	}
-	names, paths, _ := packages(model.Elements, folders)
-	ids := map[string]string{} // folder to element id
-	for id, name := range names {
-		ids[paths[name]] = id
-	}
-	code, err := codeArrows(goList, modulePath, ids)
+	code, err := codeArrows(goList, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -68,23 +68,41 @@ func Drift(export, goList []byte, module fs.FS) (file []byte, differences []stri
 	for a := range code {
 		if !drawn[a] {
 			add = append(add, a)
-			differences = append(differences, fmt.Sprintf("%s imports %s in the code, but the model has no arrow", names[a.from], names[a.to]))
+			differences = append(differences, fmt.Sprintf("%s imports %s in the code, but the model has no arrow", packageName(a.from), packageName(a.to)))
 		}
 	}
 	for a := range drawn {
 		if !code[a] {
 			remove = append(remove, a)
-			differences = append(differences, fmt.Sprintf("the model lets %s import %s, but no code does", names[a.from], names[a.to]))
+			differences = append(differences, fmt.Sprintf("the model lets %s import %s, but no code does", packageName(a.from), packageName(a.to)))
 		}
 	}
 	slices.Sort(differences)
 	return renderDrift(add, remove), differences, nil
 }
 
-// codeArrows reads the imports between the module's own packages that the
-// model has, keyed by element ids. An import of a package the model lacks
-// is left out: Build already refuses that folder.
-func codeArrows(goList []byte, modulePath string, ids map[string]string) (map[arrow]bool, error) {
+// importPaths maps the import path of every package in the model to its
+// element id. A package of a module not in modulePaths would never be
+// compared, so it is refused.
+func importPaths(elements map[string]element, modulePaths []string) (map[string]string, error) {
+	ids := map[string]string{}
+	for _, id := range sortedKeys(elements) {
+		e := elements[id]
+		if e.Kind != "package" {
+			continue
+		}
+		if !slices.Contains(modulePaths, e.module()) {
+			return nil, fmt.Errorf("%w: package %s: module %s is not one of %s", errMismatch, packageName(id), e.module(), strings.Join(modulePaths, ", "))
+		}
+		ids[e.module()+"/"+e.Metadata["path"]] = id
+	}
+	return ids, nil
+}
+
+// codeArrows reads the imports between the packages the model has, keyed
+// by element ids. An import of a package the model lacks is left out:
+// Build already refuses that folder.
+func codeArrows(goList []byte, ids map[string]string) (map[arrow]bool, error) {
 	arrows := map[arrow]bool{}
 	decoder := json.NewDecoder(bytes.NewReader(goList))
 	for {
@@ -96,13 +114,12 @@ func codeArrows(goList []byte, modulePath string, ids map[string]string) (map[ar
 		if err != nil {
 			return nil, fmt.Errorf("reading the go list output: %w", err)
 		}
-		from, ok := ids[strings.TrimPrefix(p.ImportPath, modulePath+"/")]
+		from, ok := ids[p.ImportPath]
 		if !ok {
 			continue
 		}
 		for _, imported := range p.Imports {
-			folder, inModule := strings.CutPrefix(imported, modulePath+"/")
-			if to, known := ids[folder]; inModule && known {
+			if to, known := ids[imported]; known {
 				arrows[arrow{from, to}] = true
 			}
 		}

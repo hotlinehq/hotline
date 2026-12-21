@@ -1,6 +1,6 @@
 # What Hotline does not support from OpenAPI and AsyncAPI
 
-What the proxy can't read today, checked 2026-11-21 against `hotlinehq/hotline` main (commit f00ecbf), mostly `src/hotline-proxy/internal/spec/` and `internal/santhosh/`.
+What the proxy can't read today, checked 2026-11-21 against `hotlinehq/hotline` main (commit f00ecbf), mostly `src/hotline-proxy/internal/spec/` and `internal/santhosh/` (since 2026-12-21 `src/hotline-proxy-spec/spec/` and `santhosh/`).
 
 What the edge proxy will support is in [support-list.md](support-list.md), and the order of the work in [roadmap.md](roadmap.md).
 

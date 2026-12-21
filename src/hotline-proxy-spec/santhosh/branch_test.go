@@ -6,8 +6,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/santhosh"
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/santhosh"
+	"hotline-proxy-spec/spec"
 )
 
 // A branch note is written by spec, never by a person, so a note the

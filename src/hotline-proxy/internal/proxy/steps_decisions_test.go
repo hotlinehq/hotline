@@ -78,6 +78,7 @@ func decisionSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^only the workflow (\S+) names the runner "([^"]+)"$`, onlyWorkflowNamesRunner)
 	sc.Step(`^the file (\S+) matches "([^"]+)"$`, repoFileMatches)
 	sc.Step(`^the file (\S+) holds "([^"]+)"$`, repoFileHolds)
+	sc.Step(`^the file (\S+) does not hold "([^"]+)"$`, repoFileDoesNotHold)
 	sc.Step(`^the Makefile's test target does not hold "([^"]+)"$`, makeTestDoesNotHold)
 	sc.Step(`^every link in (\S+) leads to a file that exists$`, everyLinkExists)
 	sc.Step(`^the proxy code in (\S+) does not import "([^"]+)"$`, proxyFileDoesNotImport)
@@ -167,11 +168,22 @@ func everyDecisionHasAScenario() error {
 	return nil
 }
 
-// proxyCode is every Go file of this module but its tests, by its path
-// from the module, read without its comments.
+// walkModules walks this module and the spec rules' module, whose code is
+// the proxy's own too.
+func walkModules(visit fs.WalkDirFunc) error {
+	for _, module := range []string{moduleRoot, inModule("../hotline-proxy-spec")} {
+		if err := filepath.WalkDir(module, visit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// proxyCode is every Go file of this module and of the spec rules' module
+// but their tests, by its path from this module, read without its comments.
 func proxyCode() (map[string]string, error) {
 	code := map[string]string{}
-	err := filepath.WalkDir(moduleRoot, func(path string, d fs.DirEntry, err error) error {
+	add := func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -187,12 +199,15 @@ func proxyCode() (map[string]string, error) {
 		text, err := withoutComments(rel)
 		code[filepath.ToSlash(rel)] = text
 		return err
-	})
-	if _, found := code["internal/proxy/proxy.go"]; err == nil && !found {
+	}
+	if err := walkModules(add); err != nil {
+		return nil, err
+	}
+	if _, found := code["internal/proxy/proxy.go"]; !found {
 		// Run from another folder, every "no proxy code" check would pass.
 		return nil, fmt.Errorf("%w: found no internal/proxy/proxy.go: the checks must run in the proxy package's folder", errNotFollowed)
 	}
-	return code, err
+	return code, nil
 }
 
 // withoutComments is a Go file, by its path from the module, printed again
@@ -526,12 +541,12 @@ func linterIsOn(name string) error {
 	return nil
 }
 
-// everyFuzzPackageCapturesLogs reads every folder of this module whose
+// everyFuzzPackageCapturesLogs reads every folder of both modules whose
 // tests hold a fuzz test, comments left out, and wants fuzzlog.Capture()
 // called in one of its tests.
 func everyFuzzPackageCapturesLogs() error {
 	fuzz, capture := map[string]bool{}, map[string]bool{}
-	err := filepath.WalkDir(moduleRoot, func(path string, d fs.DirEntry, err error) error {
+	err := walkModules(func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -565,6 +580,17 @@ func everyFuzzPackageCapturesLogs() error {
 	}
 	if len(fuzz) == 0 {
 		return fmt.Errorf("%w: found no fuzz tests, so the check checks nothing", errNotFollowed)
+	}
+	return nil
+}
+
+func repoFileDoesNotHold(path, text string) error {
+	got, err := readRepo(path)
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(got, []byte(text)) {
+		return fmt.Errorf("%w: %s holds %q", errNotFollowed, path, text)
 	}
 	return nil
 }

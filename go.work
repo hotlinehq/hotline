@@ -6,6 +6,7 @@ use (
 	./src/hotline
 	./src/hotline-proxy
 	./src/hotline-proxy-config
+	./src/hotline-proxy-spec
 	./src/hotline-testkit
 	./tools/aws-openapi
 	./tools/c4-arch-lint

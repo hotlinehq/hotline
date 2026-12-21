@@ -61,9 +61,9 @@ jobs:
           - { target: FuzzSSEEvents, package: ./internal/tap, tags: fuzz }
           - { target: FuzzLineItems, package: ./internal/tap, tags: fuzz }
           - { target: FuzzFormParts, package: ./internal/tap, tags: fuzz }
-          - { target: FuzzForm, package: ./internal/splitter, tags: fuzz }
-          - { target: FuzzXML, package: ./internal/splitter, tags: fuzz }
-          - { target: FuzzDecodeJSON, package: ./internal/splitter, tags: fuzz }
+          - { target: FuzzForm, package: ../hotline-proxy-spec/internal/splitter, tags: fuzz }
+          - { target: FuzzXML, package: ../hotline-proxy-spec/internal/splitter, tags: fuzz }
+          - { target: FuzzDecodeJSON, package: ../hotline-proxy-spec/internal/splitter, tags: fuzz }
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
           - { target: FuzzSiteNames, package: ../hotline-proxy-config, tags: '' }
           - { target: FuzzNamedFiles, package: ../hotline-proxy-config, tags: '' }
@@ -82,6 +82,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-spec/go.sum
             src/hotline-proxy-config/go.sum
             go.work.sum
       - name: fuzz ${{ matrix.target }}
@@ -126,6 +127,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-spec/go.sum
             src/hotline-proxy-config/go.sum
             go.work.sum
       # The path probe's ping tests need the ICMP socket an ordinary user
@@ -135,7 +137,7 @@ jobs:
       # The fuzz tag adds the parsers' fuzz targets, whose saved inputs then
       # run as plain tests too.
       - name: every test under the race detector
-        run: go test -race -count=1 -timeout 25m -tags fuzz ./...
+        run: go test -race -count=1 -timeout 25m -tags fuzz ./... ../hotline-proxy-spec/...
 
   mutation:
     name: mutation ${{ matrix.target }}
@@ -165,6 +167,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
+            src/hotline-proxy-spec/go.sum
             src/hotline-proxy-config/go.sum
             go.work.sum
       # Gremlins measures coverage over the whole module first, and the

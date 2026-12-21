@@ -1,0 +1,39 @@
+# Built from the C4 model in docs/architecture/packages.c4 by
+# "make arch-rules". Do not edit by hand: change the model, then run
+# "make arch-rules". CI fails when this file is out of date (Peter, 2026-12-15).
+#
+# The allowed arrows between the proxy's packages (Peter, 2026-12-07): an
+# import not listed here fails "make lint" and CI. Deep scan is on
+# (Peter, 2026-12-08, Q36): it reads calls too, and counts a value of one
+# package handed to another as an arrow. A value handed over through the
+# receiver's own interface (rule 1) is written as that interface, such as
+# probe.Recorder(notaries), so the scan sees the receiver's own type
+# (packages.md, rule 1b).
+version: 3
+workdir: .
+
+allow:
+  depOnAnyVendor: true
+  deepScan: true
+
+excludeFiles:
+  - "^.*_test\\.go$"
+
+components:
+  overlay: { in: overlay }
+  santhosh: { in: santhosh }
+  spec: { in: spec }
+  spectest: { in: internal/spectest }
+  splitter: { in: internal/splitter }
+
+deps:
+  santhosh:
+    mayDependOn:
+      - spec
+      - splitter
+  spec:
+    mayDependOn:
+      - splitter
+  spectest:
+    mayDependOn:
+      - spec
