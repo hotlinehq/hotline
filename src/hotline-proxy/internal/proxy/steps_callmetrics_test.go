@@ -30,7 +30,7 @@ func callMetricsSteps(sc *godog.ScenarioContext, sut *callMetricsSUT) {
 	})
 	sc.Step(`^calls end with the methods (\w+), (\w+) and (\w+)$`, func(a, b, c string) error {
 		for _, method := range []string{a, b, c} {
-			if err := sut.app.call(method, sut.app.target); err != nil {
+			if err := sut.Counted(func() error { return sut.app.call(method, sut.app.target) }); err != nil {
 				return err
 			}
 		}
@@ -172,11 +172,17 @@ func (sut *callMetricsSUT) forExporterSetting(exporter int, line string) {
 	sut.otlp.exporterExtra[exporter] += "      " + line + "\n"
 }
 
-// CallCounted makes the app's usual call and waits until it is counted:
-// its record, which is counted as it is queued, has arrived.
+// CallCounted makes the app's usual call and waits until it is counted.
 func (sut *callMetricsSUT) CallCounted() error {
+	return sut.Counted(func() error { return sut.app.defaultCall() })
+}
+
+// Counted makes a call and waits until it is counted: its record, which is
+// counted as it is queued, has arrived. So calls are counted in the order
+// they are made.
+func (sut *callMetricsSUT) Counted(call func() error) error {
 	before := len(sut.otlp.first().got())
-	if err := sut.app.defaultCall(); err != nil {
+	if err := call(); err != nil {
 		return err
 	}
 	return sut.otlp.waitForRecords(before + 1)
