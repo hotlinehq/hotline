@@ -87,5 +87,5 @@ The record is the same as every exporter gets, with the same `hotline.record.has
 - **A folder that cannot be written refuses the config,** at start and at reload. The folder is made when missing, mode 0750, and the files are mode 0640.
 - **Writing never slows a call.** The file exporter has its own queue, of at most 10 000 calls and `queueMemory` bytes. A full queue refuses the new call, which the usual warning line counts.
 - **A failed write** (a full disk) loses that batch, counted in the same warning, and the next write tries again. If the folder or the current file is deleted or moved away while the proxy runs, the next write makes them again.
-- **Changing a file exporter needs a restart,** as for every exporter ([proxy-config-reload.md](proxy-config-reload.md)); `content` and `maxBodySize` change on a reload.
+- **A file exporter changes on a reload,** as every exporter does ([decisions/config-reload.md](decisions/config-reload.md), decision 9); so do `content` and `maxBodySize`.
 - The proxy's own numbers for the `telemetry` section count each file exporter like any other, named by its folder.

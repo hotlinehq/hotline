@@ -70,6 +70,27 @@ var _ = Describe("export queue", func() {
 	})
 })
 
+var _ = Describe("An export queue whose items each hold several spans", func() {
+	sut := queueSUT{}
+
+	It("holds as many spans as its size, not as many items", func() {
+		sut.forQueueCountingLetters(3)
+		sut.AddGroup("ab")
+		sut.AddGroup("c")
+		sut.AddGroup("d")
+		sut.SendWaiting()
+		Expect(sut.SentItems()).To(Equal([]string{"ab", "c"}))
+	})
+
+	It("counts every span of an item it refuses", func() {
+		sut.forQueueCountingLetters(3)
+		sut.AddGroup("abcd")
+		sut.Stop()
+		Expect(sut.SentItems()).To(BeEmpty())
+		Expect(sut.Logs()).To(ContainSubstring("dropped=4 calls=1"))
+	})
+})
+
 // queueSUT is one export queue of text items, a fake sender that keeps
 // every batch it is given, and the log the queue warns in.
 type queueSUT struct {
@@ -86,14 +107,24 @@ func (s *queueSUT) forQueue() { s.forQueueHolding(4) }
 
 // forQueueHolding is an empty queue that holds at most size items. It
 // sends only when the test says so, and stops when the test ends.
-func (s *queueSUT) forQueueHolding(size int) {
+func (s *queueSUT) forQueueHolding(size int) { s.start(size, nil) }
+
+// forQueueCountingLetters is an empty queue that holds at most size
+// spans, each letter of an item being one, as one item holds all of a
+// call's spans.
+func (s *queueSUT) forQueueCountingLetters(size int) {
+	s.start(size, func(item []byte) int { return len(item) })
+}
+
+func (s *queueSUT) start(size int, count func([]byte) int) {
 	counter, err := noop.NewMeterProvider().Meter("test").Int64Counter("test")
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	s.batches, s.stopped, s.logs = nil, false, &lockedLog{}
 	s.queue, err = export.NewQueue(export.QueueSetup{
 		ItemName:     "spans",
 		ExporterName: "http://collector.test",
 		Size:         size,
+		Count:        count,
 		Interval:     time.Hour,
 		Logger:       slog.New(slog.NewTextHandler(s.logs, nil)),
 		Counts:       export.QueueCounts{Sent: counter, Dropped: counter},

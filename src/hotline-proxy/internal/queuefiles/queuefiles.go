@@ -35,9 +35,11 @@ const (
 	// space comes back soon and the smallest queueDisk stays small
 	// (Peter, 2026-11-27).
 	queueFileSize = 16 << 20
-	// queueMagic starts every queue file, then its format version.
+	// queueMagic starts every queue file, then its format version: 2
+	// since each item an exporter queues holds its own resource (Peter,
+	// 2026-12-20). A file of another version is counted lost and removed.
 	queueMagic   = "HTLQ"
-	queueVersion = 1
+	queueVersion = 2
 	// queueHeaderSize is the magic, the version and the number of the
 	// file's first item.
 	queueHeaderSize = 4 + 1 + 8

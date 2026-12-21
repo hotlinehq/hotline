@@ -134,15 +134,6 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/telemetry/telemetry.go
-- name: hotline.config.restart_needed
-  instrument: gauge
-  unit: ""
-  brief: "1 while a changed setting, such as a listen address or an exporter, waits for a restart to take effect, else 0."
-  stability: development
-  annotations:
-    hotline:
-      sent_to: [telemetry]
-      code: internal/telemetry/telemetry.go
 - name: hotline.exporter.dropped
   instrument: counter
   unit: "{item}"

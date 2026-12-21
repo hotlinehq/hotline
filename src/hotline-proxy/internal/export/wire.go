@@ -196,11 +196,48 @@ func resourceOf(attrs []attribute.KeyValue) []byte {
 	return b
 }
 
-// appendBatch writes a whole export request from the items' own content:
-// one resource, one scope named hotline-proxy, and the items one after
-// another. ExportLogsServiceRequest and ExportTraceServiceRequest have the
-// same field numbers down to the items, so one function writes both.
-func appendBatch(b, resource []byte, items [][]byte) []byte {
+// spansIn is how many spans an entry appendEntry wrote holds: the items
+// of its scope. An entry that cannot be read counts as one.
+func spansIn(entry []byte) int {
+	n := 0
+	eachField(entry, 1, func(resourceSpans []byte) {
+		eachField(resourceSpans, 2, func(scopeSpans []byte) {
+			eachField(scopeSpans, 2, func([]byte) { n++ })
+		})
+	})
+	return max(n, 1)
+}
+
+// eachField calls each with the content of every field of msg with the
+// number that holds bytes, and stops at bytes it cannot read.
+func eachField(msg []byte, number protowire.Number, each func([]byte)) {
+	for len(msg) > 0 {
+		got, kind, n := protowire.ConsumeTag(msg)
+		if n < 0 {
+			return
+		}
+		msg = msg[n:]
+		size := protowire.ConsumeFieldValue(got, kind, msg)
+		if size < 0 {
+			return
+		}
+		if got == number && kind == protowire.BytesType {
+			content, _ := protowire.ConsumeBytes(msg)
+			each(content)
+		}
+		msg = msg[size:]
+	}
+}
+
+// appendEntry writes one resource_logs, resource_spans or
+// resource_metrics field of an export request: the resource, one scope
+// named hotline-proxy, and the items under it. The three requests have the
+// same field numbers down to the items, so one function writes them all.
+// A queued record or span is one such field holding it alone, so it keeps
+// the labels its hash covers even when the labels change before it is
+// sent, and a request is queued items one after another (Peter,
+// 2026-12-20).
+func appendEntry(b, resource []byte, items ...[]byte) []byte {
 	b, outer := openField(b, 1) // resource_logs or resource_spans
 	b = appendBytes(b, 1, resource)
 	b, inner := openField(b, 2) // scope_logs or scope_spans

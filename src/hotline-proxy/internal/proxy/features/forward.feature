@@ -15,6 +15,13 @@ Feature: Forwarding a call to the vendor
       | a not-passed call with the built-in settings        | http://api.x.com/a         | https  | 443  |
       | a not-passed entry with tlsOrigination set to false | http://api.x.com/a         | http   | 80   |
 
+  Scenario: A not-passed entry changed on a reload applies to the next call
+    Given a not-passed call with the built-in settings
+    When the config file changes so that the not-passed entry sets tlsOrigination to false
+    And the proxy checks its files
+    And an app sends "GET http://api.x.com/a"
+    Then the proxy calls the vendor over http on port 80
+
   Scenario: Upgrading an address with an explicit port
     Given an api with TLS origination on, the default
     When an app sends "GET http://api.talon.one:8080/v2/x"

@@ -11,7 +11,7 @@ exporters:
   #     color: auto        # auto (default), always or never
 ```
 
-A console exporter may stand alone or next to `otlp` and `file` exporters. There is one at most. Changing it needs a restart.
+A console exporter may stand alone or next to `otlp` and `file` exporters. There is one at most. It changes on a reload.
 
 ## What it prints
 

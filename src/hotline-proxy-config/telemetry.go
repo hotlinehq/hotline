@@ -10,12 +10,12 @@ import (
 // Telemetry says where the proxy's own numbers go, and the metrics
 // turned off by name.
 type Telemetry struct {
-	Exporter Exporter
+	Exporter Exporter `reload:"live"`
 	// MetricInterval is how often the numbers are sent.
-	MetricInterval time.Duration
+	MetricInterval time.Duration `reload:"live"`
 	// Disable are metric names, each exact or ending in * for every name
 	// that starts with what is before it.
-	Disable []string
+	Disable []string `reload:"live"`
 }
 
 // telemetryFile is the telemetry section as the config writes it.
@@ -40,7 +40,6 @@ func OwnMetrics() []string {
 		"hotline.exporter.sent",
 		"hotline.exporter.dropped",
 		"hotline.config.reload_failed",
-		"hotline.config.restart_needed",
 		"hotline.certificate.not_after",
 		"go.memory.used",
 		"go.memory.allocated",

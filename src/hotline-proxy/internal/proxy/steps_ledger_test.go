@@ -824,6 +824,24 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the batch records come from one run$`, func() error {
+		_, err := sut.runBatches(1)
+		return err
+	})
+	sc.Step(`^the second run's batch certificate names the service (\S+)$`, func(name string) error {
+		runs, err := sut.runBatches(2)
+		if err != nil {
+			return err
+		}
+		certificate, err := certificateOf(runs[1][0], sut.batchCertificates())
+		if err != nil {
+			return err
+		}
+		if certificate.Subject.CommonName != name {
+			return failf("the certificate names %q", certificate.Subject.CommonName)
+		}
+		return nil
+	})
 	sc.Step(`^no file the proxy wrote holds a private key$`, func() error {
 		return filepath.WalkDir(sut.proxy.dir, func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() {

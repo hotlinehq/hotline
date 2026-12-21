@@ -79,14 +79,6 @@ Feature: The config from the control plane
     When hotline-proxy runs with the control plane at ws and ""
     Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
 
-  Scenario: A setting that waits for a restart shows in the health report
-    The rest of the config is in use, so its status is applied.
-
-    When hotline-proxy runs with the control plane at ws and ""
-    And the control plane sends a config whose records labels change
-    Then the control plane is told the new config is applied, with another hotline.config.version
-    And the control plane is told the proxy is unhealthy, naming "records changed and needs a restart"
-
   Scenario: A broken file on the proxy's own disk shows in the health report
     The control plane's config was fine, so its status stays applied.
 

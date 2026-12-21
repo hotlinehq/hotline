@@ -6,14 +6,14 @@ import "strings"
 // sent to the proxy, which carry no CONNECT.
 type Transparent struct {
 	// Certificate authority signs the certificates shown for each site.
-	Authority *TLS
+	Authority *TLS `reload:"live"`
 	// Integration is the ID of every call on the port; empty means
 	// not-passed.
-	Integration string
+	Integration string `reload:"live"`
 	// Passthrough lists sites relayed untouched.
-	Passthrough Passthrough
+	Passthrough Passthrough `reload:"live"`
 	// ECHRelay lists the ECH outer names relayed untouched.
-	ECHRelay []string
+	ECHRelay []string `reload:"live"`
 }
 
 // ByPort is how a part handles a connection whose host and port the app
@@ -22,12 +22,12 @@ type Transparent struct {
 // and socks5 parts share it (Peter, 2026-11-13 and 2026-12-09).
 type ByPort struct {
 	// Certificate authority signs the certificates shown for each site.
-	Authority *TLS
+	Authority *TLS `reload:"live"`
 	// Passthrough lists sites relayed untouched.
-	Passthrough Passthrough
+	Passthrough Passthrough `reload:"live"`
 	// ports are the ports, written as text, whose connections are read as
 	// calls. Every other port is relayed untouched.
-	ports map[string]bool
+	ports map[string]bool `reload:"live"`
 }
 
 // Reads says whether a connection to port is read as calls: TLS, or else
@@ -37,17 +37,17 @@ func (b *ByPort) Reads(port string) bool { return b.ports[port] }
 // Capture is the capture part of a listener, the ingress of the macOS
 // capture extension.
 type Capture struct {
-	ByPort
+	ByPort `reload:"live"`
 }
 
 // Socks5 is the socks5 part of a listener: apps greet it in SOCKS5 to reach
 // a host, and the connection then carries their bytes there (Peter,
 // 2026-12-09).
 type Socks5 struct {
-	ByPort
+	ByPort `reload:"live"`
 	// Integration is the ID of the calls of an app whose user name names
 	// no known integration, or that sends none; empty means not-passed.
-	Integration string
+	Integration string `reload:"live"`
 }
 
 // Passes says whether host is relayed untouched: it is listed in

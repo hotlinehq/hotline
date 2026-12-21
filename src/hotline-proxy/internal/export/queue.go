@@ -29,9 +29,12 @@ type Queue struct {
 	endpoint string
 	// signalName names the signal in warnings: records or spans.
 	signalName string
-	size       int
-	interval   time.Duration
-	logger     *slog.Logger
+	// size is how many things wait at most, and countOf how many things,
+	// such as spans, one item holds.
+	size     int
+	countOf  func([]byte) int
+	interval time.Duration
+	logger   *slog.Logger
 	// sent and dropped count what the queue did, with labels naming the
 	// exporter and the signal; up is the exporter's state.
 	sent    metric.Int64Counter
@@ -56,6 +59,8 @@ type Queue struct {
 	queuedAt []time.Time
 	first    int
 	count    int
+	// things is how many things the waiting items hold.
+	things int
 	// batch is the sender's own copy of the items it sends, kept between
 	// sends, since sends come one at a time.
 	batch [][]byte
@@ -85,8 +90,11 @@ type QueueSetup struct {
 	// ExporterName names the exporter in warnings: its endpoint, its
 	// folder, or console.
 	ExporterName string
-	// Size is how many items wait at most.
+	// Size is how many things wait at most.
 	Size int
+	// Count, when set, is how many things, such as spans, an item holds,
+	// for Size and the counts; otherwise each item is one.
+	Count func([]byte) int
 	// Memory, when above zero, limits the bytes the waiting items hold.
 	Memory   int64
 	Interval time.Duration
@@ -167,6 +175,7 @@ func buildQueue(s QueueSetup) *Queue {
 		endpoint:   s.ExporterName,
 		signalName: s.ItemName,
 		size:       s.Size,
+		countOf:    s.Count,
 		memory:     s.Memory,
 		eager:      s.Eager,
 		interval:   s.Interval,
@@ -205,7 +214,8 @@ func (q *Queue) Add(items ...[]byte) bool {
 			weight += int64(len(item))
 		}
 	}
-	fits := len(items) <= q.size-q.count && (q.memory == 0 || q.held+weight <= q.memory)
+	n := q.counted(items)
+	fits := n <= q.size-q.things && (q.memory == 0 || q.held+weight <= q.memory)
 	if q.disk != nil && q.disk.goesToDisk(fits) {
 		if q.disk.add(items) {
 			return true
@@ -213,9 +223,9 @@ func (q *Queue) Add(items ...[]byte) bool {
 		fits = false
 	}
 	if !fits {
-		q.crowded.count += len(items)
+		q.crowded.count += n
 		q.crowded.groups++
-		q.dropped.Add(context.Background(), int64(len(items)), dropReason(q.labels, "queue_full"))
+		q.dropped.Add(context.Background(), int64(n), dropReason(q.labels, "queue_full"))
 		return false
 	}
 	q.put(items, weight)
@@ -233,6 +243,7 @@ func (q *Queue) put(items [][]byte, weight int64) {
 		q.queuedAt[(end+i)%len(q.queuedAt)] = now
 	}
 	q.count += len(items)
+	q.things += q.counted(items)
 	q.held += weight
 	if q.count >= batchSize || q.eager {
 		q.wake()
@@ -280,6 +291,7 @@ func (q *Queue) remove(n int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	head, tail := q.front(n)
+	q.things -= q.counted(head) + q.counted(tail)
 	if q.memory > 0 {
 		for _, part := range [][][]byte{head, tail} {
 			for _, item := range part {
@@ -374,7 +386,7 @@ func (q *Queue) send(ctx context.Context, all bool) error {
 			}
 			return nil
 		}
-		n := len(batch)
+		items, n := len(batch), q.counted(batch)
 		err := q.export(ctx, batch)
 		// The batch is kept for the next send; let go of what it held.
 		clear(batch)
@@ -382,7 +394,7 @@ func (q *Queue) send(ctx context.Context, all bool) error {
 			q.up.Store(0)
 			return err
 		}
-		q.remove(n)
+		q.remove(items)
 		measured(ctx, q.sent, q.dropped, n, q.labels, err, q.up)
 		if err != nil {
 			q.mu.Lock()
@@ -412,7 +424,7 @@ func (q *Queue) sendDisk(ctx context.Context) error {
 		for _, item := range read {
 			q.batch = append(q.batch, item.Parts...)
 		}
-		n := len(q.batch)
+		n := q.counted(q.batch)
 		err := q.export(ctx, q.batch)
 		clear(q.batch)
 		if busyErr(err) {
@@ -444,8 +456,10 @@ func (q *Queue) dropWaiting(err error) {
 	q.sendMu.Lock()
 	defer q.sendMu.Unlock()
 	// The collector was busy with what waits, so something waits.
-	n := q.waitingCount()
-	q.remove(n)
+	q.mu.Lock()
+	items, n := q.count, q.things
+	q.mu.Unlock()
+	q.remove(items)
 	q.dropped.Add(context.Background(), int64(n), dropReason(q.labels, "send_failed"))
 	q.mu.Lock()
 	q.failed.count += n
@@ -510,11 +524,23 @@ func (q *Queue) oldest() time.Time {
 	return q.disk.oldestQueued()
 }
 
-// fill is how many items wait, and how many the queue holds at most.
+// fill is how many things wait, and how many the queue holds at most.
 func (q *Queue) fill() (int, int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.count, q.size
+	return q.things, q.size
+}
+
+// counted is how many things items hold.
+func (q *Queue) counted(items [][]byte) int {
+	if q.countOf == nil {
+		return len(items)
+	}
+	n := 0
+	for _, item := range items {
+		n += q.countOf(item)
+	}
+	return n
 }
 
 // ForceFlush sends everything queued.
@@ -584,13 +610,18 @@ func (q *Queue) flushUntil(ctx context.Context, dropLeft bool) error {
 }
 
 // newItemQueue is the queue of one kind of written items for one
-// exporter. A send writes the waiting items into one request, in a
-// buffer and a zipper the queue keeps, since its sends come one at a time.
-func newItemQueue(k signal, t *httpTransport, resource []byte, timeout time.Duration, s QueueSetup) (*Queue, error) {
+// exporter, each item a whole entry of a request with its resource
+// (appendEntry). A send puts the waiting items one after another into one
+// request, in a buffer and a zipper the queue keeps, since its sends come
+// one at a time.
+func newItemQueue(k signal, t *httpTransport, timeout time.Duration, s QueueSetup) (*Queue, error) {
 	var body []byte
 	z := t.newZipper()
 	s.Send = func(ctx context.Context, items [][]byte) error {
-		body = appendBatch(body[:0], resource, items)
+		body = body[:0]
+		for _, item := range items {
+			body = append(body, item...)
+		}
 		return sendWithRetry(ctx, t, k, z, body, timeout)
 	}
 	// The exporter closes the transport once both queues are done.

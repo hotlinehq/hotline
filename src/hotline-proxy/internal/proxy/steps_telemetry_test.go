@@ -412,10 +412,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	sc.Step(`^(hotline\.config\.\S+) (?:is|turns) (\d+)$`, func(name string, want int) error {
 		return sut.ownValue(name, "", float64(want))
 	})
-	sc.Step(`^the config file is put back as it was$`, func() error {
-		sut.proxy.writeFile("hotline-proxy.yaml", sut.proxy.configBefore)
-		return nil
-	})
 
 	sc.Step(`^the proxy port takes TLS(?: with a certificate that expires in (\d+) days)?$`, func(days string) error {
 		n, _ := strconv.Atoi(days)
@@ -577,7 +573,7 @@ func (sut *telemetrySUT) ownCount(name, labels string, want uint64) error {
 // noOwnMetric checks that no metric the test names arrived, once the
 // proxy's own numbers have been sent at least once.
 func (sut *telemetrySUT) noOwnMetric(unwanted func(string) bool) error {
-	if _, err := sut.ownPoints("hotline.config.restart_needed"); err != nil {
+	if _, err := sut.ownPoints("hotline.config.reload_failed"); err != nil {
 		return err
 	}
 	for _, p := range sut.receiver.metricPoints() {

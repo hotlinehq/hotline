@@ -140,4 +140,4 @@ telemetry:
 
 A name in `disable` that matches no metric is a config warning, so a typo shows. Without a `telemetry` section, no health numbers are measured or sent, and Hotline logs one warning at start.
 
-Changes to exporters and to `telemetry` take effect after a restart. Until then, `hotline.config.restart_needed` is 1.
+Every setting, `telemetry` and the exporters too, takes effect on a reload, without a restart.

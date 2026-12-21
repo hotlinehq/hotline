@@ -334,8 +334,7 @@ func (a *Agent) Failed(hash []byte, problems error) {
 
 // Health tells the server whether all of the config the server sent is
 // in use: problems is why not, such as a renewed key file of the proxy's
-// own that was refused, or a setting that waits for a restart, or nil.
-// The server's config itself was fine, so its status stays.
+// own that was refused, or nil. The server's config itself was fine, so its status stays.
 func (a *Agent) Health(problems error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -83,7 +83,7 @@ func (m *callMetrics) sendNow(ctx context.Context) {
 		items[i], _ = proto.Marshal(metric)
 		points += len(metric.GetSum().GetDataPoints()) + len(metric.GetExponentialHistogram().GetDataPoints())
 	}
-	err := m.send(ctx, appendBatch(nil, m.resource, items))
+	err := m.send(ctx, appendEntry(nil, m.resource, items...))
 	m.counted(ctx, points, err)
 	if err != nil {
 		m.logger.Warn("could not send the call metrics, they are let go", "exporter", m.endpoint, "error", err.Error())

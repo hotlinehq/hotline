@@ -92,7 +92,7 @@ type Notary struct {
 	instance  string
 	// runStarted is when this run started, so two runs of the same
 	// instance are told apart (Peter, 2026-11-27).
-	runStarted string
+	runStarted time.Time
 	version    string
 	config     func() *config.Config
 	// hashes makes the record and trace hashes, reusing its writers.
@@ -178,7 +178,7 @@ func batchCertificateOf(signer Signer) (*evidence.CertificateChain, error) {
 // New is a notary that signs with keys and hands its records to exporters.
 func New(c clock.Clock, exporters Exporter, keys Keys, cfg *config.Config, version string, current func() *config.Config, logger *slog.Logger) *Notary {
 	n := &Notary{
-		clock: c, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(c.Now()).UTC().Format(time.RFC3339Nano), version: version, config: current, logger: logger,
+		clock: c, exporters: exporters, instance: exporters.ServiceInstanceID(), runStarted: wholeMicros(c.Now()), version: version, config: current, logger: logger,
 		keys: keys, chains: map[string]*chain{}, closedChains: map[string]*chain{}, every: cfg.Ledger.Every,
 	}
 	n.timer = c.AfterFunc(n.every, n.tick)
@@ -361,6 +361,30 @@ func (n *Notary) Reloaded(cfg *config.Config) {
 	}
 }
 
+// Relabel ends every run with a last batch, as Stop does, lets relabel
+// move the exporters to other records labels, and starts new runs, under
+// the instance the labels give now (Peter, 2026-12-20). Each record's hash
+// and each batch's signature cover the labels it is sent with, so no
+// record waits to be sent meanwhile: a record hashed under the old labels
+// could be sent under the new ones.
+func (n *Notary) Relabel(relabel func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, ch := range n.chains {
+		n.close(ch, true)
+	}
+	n.chains, n.closedChains = map[string]*chain{}, map[string]*chain{}
+	n.signing.Wait()
+	relabel()
+	n.instance = n.exporters.ServiceInstanceID()
+	// The new runs start after the old ones did, even on a clock that has
+	// not moved, so verify never takes two runs for one.
+	before := n.runStarted
+	if n.runStarted = wholeMicros(n.clock.Now()); !n.runStarted.After(before) {
+		n.runStarted = before.Add(time.Microsecond)
+	}
+}
+
 // Stop closes every chain with a last batch, sent even with no records in
 // it, so a clean Stop shows (Peter, 2026-11-16).
 func (n *Notary) Stop() {
@@ -423,7 +447,7 @@ func (n *Notary) close(ch *chain, last bool) {
 		attribute.String("hotline.batch.id", open.id),
 		attribute.String("hotline.batch.integration", ch.name),
 		attribute.String("hotline.batch.instance", n.instance),
-		attribute.String("hotline.batch.run_started", n.runStarted),
+		attribute.String("hotline.batch.run_started", n.runStarted.UTC().Format(time.RFC3339Nano)),
 		attribute.Int64("hotline.batch.sequence", ch.sequence),
 		attribute.Int("hotline.batch.records", len(open.leaves)),
 		attribute.String("hotline.batch.root", root),

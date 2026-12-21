@@ -80,7 +80,7 @@ Calls on a transparent listener say `hotline.ingress=transparent`. A connection 
 
 ## Reload
 
-A reload changes a listener's certs, passthrough lists, ports and integration for new connections. Adding, removing or moving a listener, or changing its protocol or which parts it has, needs a restart: the old ports stay open as they started, the rest of the new config is used at once, and the log names the listener. The same holds for the admin port.
+A reload changes a listener's certs, passthrough lists, ports and integration for new connections. Adding, removing or moving a listener, or changing its protocol or which parts it has, takes effect on a reload too (2026-12-20): a new listener starts, and the one it replaces finishes its calls in the background. The same holds for the admin port.
 
 ## The old layout
 

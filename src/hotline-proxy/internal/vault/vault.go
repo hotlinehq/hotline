@@ -32,19 +32,20 @@ var ErrUnknownKeyType = errors.New("vault: unknown key type")
 // ErrAuthorityCannotSign is an authority whose key cannot sign certificates.
 var ErrAuthorityCannotSign = errors.New("vault: the authority's key cannot sign")
 
-// HourlyKeys is how the vault makes its keys: their type, and the
-// authority that signs their certificates. Without an authority each key
-// signs its own.
+// HourlyKeys is how the vault makes its keys: the service their
+// certificates name, their type, and the authority that signs their
+// certificates. Without an authority each key signs its own.
 type HourlyKeys struct {
+	Service   string
 	Type      string
 	Authority *tls.Certificate
 }
 
 // same tells whether keys made under other are made as under s: the same
-// type, and the same authority certificates, the ones above it too, so a
-// renewed authority above it also makes a new key.
+// service and type, and the same authority certificates, the ones above
+// it too, so a renewed authority above it also makes a new key.
 func (s HourlyKeys) same(other HourlyKeys) bool {
-	if s.Type != other.Type || (s.Authority == nil) != (other.Authority == nil) {
+	if s.Service != other.Service || s.Type != other.Type || (s.Authority == nil) != (other.Authority == nil) {
 		return false
 	}
 	return s.Authority == nil || slices.EqualFunc(s.Authority.Certificate, other.Authority.Certificate, bytes.Equal)
@@ -58,18 +59,16 @@ func (s HourlyKeys) same(other HourlyKeys) bool {
 // not safe for use by two goroutines at once: its caller must ask it under
 // a lock of its own.
 type Vault struct {
-	// service is the name each key's certificate gives the proxy.
-	service string
-	life    time.Duration
-	setup   HourlyKeys
-	signer  Signer
-	made    time.Time
+	life   time.Duration
+	setup  HourlyKeys
+	signer Signer
+	made   time.Time
 }
 
-// New is a vault whose keys last life each, certified for the service,
-// with its first key made at now under setup.
-func New(service string, life time.Duration, setup HourlyKeys, now time.Time) *Vault {
-	v := &Vault{service: service, life: life}
+// New is a vault whose keys last life each, with its first key made at
+// now under setup.
+func New(life time.Duration, setup HourlyKeys, now time.Time) *Vault {
+	v := &Vault{life: life}
 	v.make(setup, now)
 	return v
 }
@@ -86,7 +85,7 @@ func (v *Vault) Signer(setup HourlyKeys, now time.Time) Signer {
 
 func (v *Vault) make(setup HourlyKeys, now time.Time) {
 	v.setup, v.made = setup, now
-	v.signer = newSigner(v.service, setup, now, v.life)
+	v.signer = newSigner(setup, now, v.life)
 }
 
 // Signer signs the digests of one batch with one key, and gives the
@@ -122,13 +121,13 @@ func (Signer) String() string { return "redacted" }
 func (Signer) GoString() string { return "redacted" }
 
 // newSigner makes a new key of the setup's type from the system's random
-// source, with a certificate naming the service, valid from made for life,
+// source, with a certificate naming the setup's service, valid from made for life,
 // and not an authority itself. The authority signs it, or the key itself.
 // Certificate times are whole seconds, so the start is cut down to a whole
 // second and the end is cut down plus one second, so the whole life is
 // covered. A signer whose certificate cannot be made fails to sign, and
 // says why.
-func newSigner(service string, setup HourlyKeys, made time.Time, life time.Duration) Signer {
+func newSigner(setup HourlyKeys, made time.Time, life time.Duration) Signer {
 	key, err := newKey(setup.Type)
 	if err != nil {
 		return failing(err)
@@ -137,7 +136,7 @@ func newSigner(service string, setup HourlyKeys, made time.Time, life time.Durat
 	end := made.Add(life)
 	template := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: service},
+		Subject:               pkix.Name{CommonName: setup.Service},
 		NotBefore:             made.Truncate(time.Second),
 		NotAfter:              end.Truncate(time.Second).Add(time.Second),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
