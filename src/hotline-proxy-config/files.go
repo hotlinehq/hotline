@@ -2,7 +2,6 @@ package proxyconfig
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"go.yaml.in/yaml/v3"
@@ -45,23 +44,8 @@ func (l *loader) fileExporter(f fileExporterFile, before []FileExporter) FileExp
 			l.problem("two file exporters write to the folder %s", f.Path)
 		}
 	}
-	if err := writable(e.Path); err != nil {
-		l.problem("%s: the folder cannot be written to: %v", label, err)
-	}
+	l.writable(label, "folder", e.Path, 0o750)
 	return e
-}
-
-// writable makes the folder if it is missing and checks that a file can be
-// made in it.
-func writable(dir string) error {
-	// A folder that cannot be made shows in the check below.
-	_ = os.MkdirAll(dir, 0o750)
-	f, err := os.CreateTemp(dir, ".hotline-check-*")
-	if err != nil {
-		return err
-	}
-	_ = f.Close()
-	return os.Remove(f.Name())
 }
 
 // content reads an integration's content and maxBodySize. Set says the

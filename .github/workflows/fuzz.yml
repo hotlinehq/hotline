@@ -67,6 +67,7 @@ jobs:
           - { target: FuzzReadLine, package: ./internal/export, tags: fuzz }
           - { target: FuzzSiteNames, package: ../hotline-proxy-config, tags: '' }
           - { target: FuzzNamedFiles, package: ../hotline-proxy-config, tags: '' }
+          - { target: FuzzValidateWithoutMachine, package: ../hotline-proxy-config, tags: '' }
           - { target: FuzzAddressGuard, package: ./internal/egress, tags: '' }
           - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
           - { target: FuzzPassthroughSpellings, package: ./internal/proxy, tags: '' }

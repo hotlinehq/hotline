@@ -3,9 +3,7 @@ package proxyconfig
 import (
 	"cmp"
 	"errors"
-	"io"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,14 +87,16 @@ func referenceShaped(node *yaml.Node) bool {
 
 // replace puts the value a reference names in place of the reference, as
 // a value written out, so the setting reads it as it would read the same
-// value written in the file.
+// value written in the file. Without a machine the value is unknown.
 func (l *loader) replace(node *yaml.Node, setting, from, name string) {
+	if l.machine == nil {
+		l.unknowns.add(node)
+		return
+	}
 	var value string
 	switch from {
 	case "file":
-		path := l.path(name)
-		l.noteRead(path)
-		data, err := readAtMost(path, maxReferenced)
+		data, err := l.machine.readSecret(l.path(name))
 		switch {
 		case errors.Is(err, errTooLarge):
 			l.problem("%s: the file %s holds more than %d bytes", setting, name, maxReferenced)
@@ -108,7 +108,7 @@ func (l *loader) replace(node *yaml.Node, setting, from, name string) {
 		value = strings.TrimRight(string(data), "\r\n")
 	default:
 		var set bool
-		value, set = l.lookupEnv(name)
+		value, set = l.machine.lookupEnv(name)
 		if !set {
 			l.problem("%s: the environment variable %s is not set", setting, name)
 		}
@@ -171,24 +171,3 @@ type hidden struct {
 
 func (h hidden) Error() string { return h.text }
 func (h hidden) Unwrap() error { return h.err }
-
-// maxReferenced is the most a file named by { file: } may hold. A setting
-// is a token, a name or an address, never more than a few KiB, and a
-// config sent over the network could name any file, such as /dev/zero.
-const maxReferenced = 1 << 20
-
-var errTooLarge = errors.New("too large")
-
-// readAtMost reads the file at path, which must hold at most limit bytes.
-func readAtMost(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // the config names its secret files
-	if err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	_ = f.Close() // only read, so closing loses nothing
-	if err == nil && int64(len(data)) > limit {
-		err = errTooLarge
-	}
-	return data, err
-}

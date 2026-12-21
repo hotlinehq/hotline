@@ -28,6 +28,7 @@ jobs:
         include:
           - { target: FuzzVerifyChange, package: ./internal/proxy, tags: '' }
           - { target: FuzzNamedFiles, package: ../hotline-proxy-config, tags: '' }
+          - { target: FuzzValidateWithoutMachine, package: ../hotline-proxy-config, tags: '' }
     defaults:
       run:
         working-directory: src/hotline-proxy
