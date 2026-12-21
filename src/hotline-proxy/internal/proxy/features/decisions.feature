@@ -158,7 +158,7 @@ Feature: The code still follows the decision log
       And the workflow load-test.yml has no concurrency group
       And only the workflow load-test.yml names the runner "hotline-load"
       And the file .github/workflows/load-test.yml holds "=~ ^[0-9a-f]{40}$ ]]"
-      And the file .github/workflows/load-test.yml holds "HEAD:src/hotline-proxy"
+      And the file .github/workflows/load-test.yml holds "ls-tree -d HEAD src/hotline-proxy src/hotline-proxy-spec"
       And the file Makefile holds "small-json 20000 $(SSM_SPEC)"
 
     Scenario: floci-example. Floci is pinned and its workflow starts on main, by hand, or on pull requests that change the shop
