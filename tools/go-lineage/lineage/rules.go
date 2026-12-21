@@ -14,6 +14,9 @@ type Rules struct {
 	sinks   []string
 	helpers []string
 	skip    []string
+	// modules are the other Go modules whose code is read with the traced
+	// module's own.
+	modules []string
 	records map[string]record
 	follow  []string
 	groups  []group
@@ -67,6 +70,8 @@ func (r *Rules) add(words []string) error {
 		r.sinks = append(r.sinks, args...)
 	case verb == "skip" && len(args) > 0:
 		r.skip = append(r.skip, args...)
+	case verb == "module" && len(args) > 0:
+		r.modules = append(r.modules, args...)
 	case verb == "helper" && len(args) > 0:
 		r.helpers = append(r.helpers, args...)
 	case verb == "follow" && len(args) > 0:

@@ -1,11 +1,14 @@
 // Package archrules builds the go-arch-lint rules of the proxy from its C4
 // model, so the picture of who may import whom is the rule itself (Peter,
 // 2026-12-15). It reads the JSON that "likec4 export json" writes: every
-// element of kind package is one Go package, named by its metadata path,
-// and every arrow of kind imports is one allowed import.
+// element of kind package is one Go package, named by its metadata path
+// from the root of its Go module, and every arrow of kind imports is one
+// allowed import. A package outside the proxy's own module names its module
+// in the metadata too (2026-12-21).
 package archrules
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +21,9 @@ import (
 // testOnly marks a package that only tests use. It is not a group tag.
 const testOnly = "test-only"
 
+// proxyModule is the module of a package that names none.
+const proxyModule = "hotline-proxy"
+
 const header = `# Built from the C4 model in docs/architecture/packages.c4 by
 # "make arch-rules". Do not edit by hand: change the model, then run
 # "make arch-rules". CI fails when this file is out of date (Peter, 2026-12-15).
@@ -29,6 +35,10 @@ const header = `# Built from the C4 model in docs/architecture/packages.c4 by
 # receiver's own interface (rule 1) is written as that interface, such as
 # probe.Recorder(notaries), so the scan sees the receiver's own type
 # (packages.md, rule 1b).
+#
+# Only arrows inside this module are here. An arrow to a package of another
+# module is in the C4 model alone, and "make arch-rules", which CI runs,
+# checks it (packages.md, rule 9).
 version: 3
 workdir: .
 
@@ -57,6 +67,11 @@ type element struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
+// module is the path of the Go module a package element belongs to.
+func (e element) module() string {
+	return cmp.Or(e.Metadata["module"], proxyModule)
+}
+
 type relation struct {
 	Kind   string `json:"kind"`
 	Source end    `json:"source"`
@@ -68,9 +83,15 @@ type end struct {
 }
 
 // Build returns the .go-arch-lint.yml for the Go module in module, from a
-// LikeC4 JSON export of its model. It names every problem it finds at once.
+// LikeC4 JSON export of the model. go-arch-lint reads one module at a time,
+// so an arrow to a package of another module is not in the rules: Drift
+// checks those. Build names every problem it finds at once.
 func Build(export []byte, module fs.FS) ([]byte, error) {
 	model, err := readProject(export)
+	if err != nil {
+		return nil, err
+	}
+	modulePath, err := readModulePath(module)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +99,7 @@ func Build(export []byte, module fs.FS) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the Go module: %w", err)
 	}
-	names, paths, problems := packages(model.Elements, folders)
+	names, paths, problems := packages(model.Elements, modulePath, folders)
 	deps, arrowProblems := allowedImports(model, names)
 	problems = append(problems, arrowProblems...)
 	if len(problems) > 0 {
@@ -95,19 +116,19 @@ func readProject(export []byte) (project, error) {
 	return p, nil
 }
 
-// packages reads the package elements: names maps each element id to its
-// package name, paths each package name to its folder. It checks them
-// against the folders of Go code.
-func packages(elements map[string]element, folders map[string]bool) (names, paths map[string]string, problems []string) {
+// packages reads the package elements of one module: names maps each
+// element id to its package name, paths each package name to its folder.
+// It checks them against the folders of Go code.
+func packages(elements map[string]element, modulePath string, folders map[string]bool) (names, paths map[string]string, problems []string) {
 	names = map[string]string{}
 	paths = map[string]string{}
 	byFolder := map[string]string{}
 	for _, id := range sortedKeys(elements) {
 		e := elements[id]
-		if e.Kind != "package" {
+		if e.Kind != "package" || e.module() != modulePath {
 			continue
 		}
-		name := id[strings.LastIndex(id, ".")+1:]
+		name := packageName(id)
 		folder := e.Metadata["path"]
 		if _, seen := paths[name]; seen {
 			problems = append(problems, "two packages are named "+name)
@@ -140,8 +161,8 @@ func packages(elements map[string]element, folders map[string]bool) (names, path
 	return names, paths, problems
 }
 
-// allowedImports reads the import arrows between packages: for each package,
-// the packages it may import.
+// allowedImports reads the import arrows between packages: for each package
+// in names, the others there it may import.
 func allowedImports(model project, names map[string]string) (deps map[string][]string, problems []string) {
 	deps = map[string][]string{}
 	for _, id := range sortedKeys(model.Relations) {
@@ -149,16 +170,21 @@ func allowedImports(model project, names map[string]string) (deps map[string][]s
 		if r.Kind != "imports" {
 			continue
 		}
-		from, fromOK := names[r.Source.Model]
-		to, toOK := names[r.Target.Model]
-		if !fromOK || !toOK {
+		source, target := model.Elements[r.Source.Model], model.Elements[r.Target.Model]
+		if source.Kind != "package" || target.Kind != "package" {
 			problems = append(problems, fmt.Sprintf("an import arrow joins %s and %s, which are not both packages", r.Source.Model, r.Target.Model))
 			continue
 		}
-		if !testOnlyPackage(model.Elements[r.Source.Model]) && testOnlyPackage(model.Elements[r.Target.Model]) {
-			problems = append(problems, fmt.Sprintf("package %s imports %s, which is test-only", from, to))
+		from, ok := names[r.Source.Model]
+		if !ok {
+			continue
 		}
-		deps[from] = append(deps[from], to)
+		if !testOnlyPackage(source) && testOnlyPackage(target) {
+			problems = append(problems, fmt.Sprintf("package %s imports %s, which is test-only", from, packageName(r.Target.Model)))
+		}
+		if to, ok := names[r.Target.Model]; ok {
+			deps[from] = append(deps[from], to)
+		}
 	}
 	return deps, problems
 }
@@ -180,6 +206,11 @@ func goFolders(module fs.FS) (map[string]bool, error) {
 		return nil
 	})
 	return folders, err
+}
+
+// packageName is the last part of a package's element id.
+func packageName(id string) string {
+	return id[strings.LastIndex(id, ".")+1:]
 }
 
 func groupTags(tags []string) []string {

@@ -6,8 +6,9 @@ Feature: The code still follows the decision log
   repeat what another feature file tests, on purpose: this file holds every
   check in one place (Peter, 2026-11-25, tripwires decisions 2 and 3).
 
-  "Proxy code" is every Go file of this module but its tests, read without
-  its comments, so a word in a comment never counts. "The proxy code in X"
+  "Proxy code" is every Go file of this module and of the spec rules in
+  ../hotline-proxy-spec but their tests, read without their comments, so a
+  word in a comment never counts. "The proxy code in X"
   and "the package X" start from this module's folder, src/hotline-proxy;
   "the file X" and "the workflow X" from the repository's root.
 
@@ -18,7 +19,7 @@ Feature: The code still follows the decision log
       And every file in docs/decisions has a scenario in this feature named after it
 
     Scenario: aws-sqs. The proxy never reads the Authorization header
-      Then the text "\"Authorization\"" is in proxy code only in internal/ingress/forward.go, internal/spec/compile.go and internal/opamp/opamp.go
+      Then the text "\"Authorization\"" is in proxy code only in internal/ingress/forward.go, ../hotline-proxy-spec/spec/compile.go and internal/opamp/opamp.go
 
     Scenario: capture. Only a capture listener reads the capture headers
       Then the text "captureHeader" is in proxy code only in internal/ingress/capture.go
@@ -75,7 +76,7 @@ Feature: The code still follows the decision log
       And the proxy code in internal/ingress/handler.go holds "Relays Dialer"
 
     Scenario: packages. Config, record and ingress know other packages only through what they need
-      Then the proxy code in internal/config/config.go does not import "hotline-proxy/internal/santhosh"
+      Then the proxy code in internal/config/config.go does not import "hotline-proxy-spec/santhosh"
       And the proxy code in internal/record/facts.go does not import "hotline-proxy/internal/ledger"
       And the proxy code in internal/record/facts.go holds "Body(side string, traceID [16]byte, spanID [8]byte) Hash"
 
@@ -84,6 +85,10 @@ Feature: The code still follows the decision log
       And the proxy code in internal/probe/probe.go does not import "hotline-proxy/internal/notary"
       And the proxy code in internal/record/call.go does not import "hotline-proxy/internal/notary"
       And the proxy code in internal/notary/notary.go holds "call evidence.Call, vendor *evidence.CertificateChain) string"
+
+    Scenario: packages. The spec rules know nothing of the proxy
+      Then the file src/hotline-proxy-spec/go.mod does not hold "hotline-proxy v"
+      And the file src/hotline-proxy-spec/go.mod does not hold "hotline-proxy-config"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
@@ -109,8 +114,8 @@ Feature: The code still follows the decision log
       Then no proxy code holds "hotline.requests"
 
     Scenario: spec-checks. A content's place has its own type, and reading stops 64 levels deep
-      Then the proxy code in internal/spec/schemacheck.go holds "type ContentIndex int"
-      And the proxy code in internal/splitter/doc.go matches "maxDepth\s+= 64"
+      Then the proxy code in ../hotline-proxy-spec/spec/schemacheck.go holds "type ContentIndex int"
+      And the proxy code in ../hotline-proxy-spec/internal/splitter/doc.go matches "maxDepth\s+= 64"
 
     Scenario: websockets. Sessions and messages have records of their own
       Then the proxy code in internal/evidence/evidence.go holds "hotline.websocket.session"
@@ -153,7 +158,7 @@ Feature: The code still follows the decision log
       And the workflow load-test.yml has no concurrency group
       And only the workflow load-test.yml names the runner "hotline-load"
       And the file .github/workflows/load-test.yml holds "=~ ^[0-9a-f]{40}$ ]]"
-      And the file .github/workflows/load-test.yml holds "HEAD:src/hotline-proxy"
+      And the file .github/workflows/load-test.yml holds "ls-tree -d HEAD src/hotline-proxy src/hotline-proxy-spec"
       And the file Makefile holds "small-json 20000 $(SSM_SPEC)"
 
     Scenario: floci-example. Floci is pinned and its workflow starts on main, by hand, or on pull requests that change the shop
@@ -169,7 +174,7 @@ Feature: The code still follows the decision log
       And the proxy code in internal/checks/line.go holds "l.catcher.Run("
 
     Scenario: security. The spec check has a limit on mistakes and on number length
-      Then the proxy code in internal/santhosh/compile.go holds "c.MaxErrors(mostErrors)"
+      Then the proxy code in ../hotline-proxy-spec/santhosh/compile.go holds "c.MaxErrors(mostErrors)"
       And the file src/hotline-proxy/go.mod holds "=> github.com/petercipov/jsonschema/v6"
 
     Scenario: tests-in-ci. make test runs nothing under the race detector

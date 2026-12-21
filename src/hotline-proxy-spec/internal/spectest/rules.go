@@ -7,7 +7,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // readOnce holds the cases of rule 3 of the schema rules (Peter,

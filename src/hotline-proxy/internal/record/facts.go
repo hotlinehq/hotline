@@ -16,9 +16,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/evidence"
-	"hotline-proxy/internal/spec"
 )
 
 // Hashes are the ledger's hashes a record needs: of its content, and of a

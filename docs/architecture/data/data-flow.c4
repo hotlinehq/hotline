@@ -46,7 +46,7 @@ model {
       description 'Cuts streamed responses, WebSocket messages and multipart uploads into items as they pass. Each item is checked and recorded on its own'
     }
     checks = flowStep 'Spec checks' {
-      technology 'speccheck.go, internal/checks, internal/spec, internal/santhosh'
+      technology 'speccheck.go, internal/checks, hotline-proxy-spec/spec and santhosh'
       description 'Check each side against the vendor spec on a worker queue. Out: findings, the route, and body fields marked x-hotline-record. The copy is given back after'
     }
     records = flowStep 'Record pipeline' {
@@ -56,7 +56,7 @@ model {
         description 'Turns the call into attributes. Full record when the api has a spec, minimal otherwise'
       }
       redact = flowStep 'Redaction' {
-        technology 'internal/spec redact.go Redact and Hide'
+        technology 'hotline-proxy-spec/spec redact.go Redact and Hide'
         description 'Path and query values become REDACTED unless marked safe. Only allowed headers kept, secrets never. Upload file names hidden'
       }
       content = flowStep 'Full content' {

@@ -1,7 +1,10 @@
 // The proxy's Go packages and who may import whom. This file is the rule:
-// `make arch-rules` builds src/hotline-proxy/.go-arch-lint.yml from it, and
-// CI fails when that file is out of date (Peter, 2026-12-15). A new package or
-// a new import arrow needs Peter's agreement, then a line here.
+// `make arch-rules` builds the .go-arch-lint.yml of each module from it, and
+// CI fails when one is out of date (Peter, 2026-12-15). A package names its
+// module in its metadata when it is not hotline-proxy's own: the spec rules
+// are in hotline-proxy-spec, which the control plane will use too (Peter,
+// 2026-12-21). A new package or a new import arrow needs Peter's agreement,
+// then a line here.
 //
 // Each package sits inside the part of the proxy it belongs to, carries one
 // group tag from the package map review, and #test-only when only tests use it.
@@ -85,23 +88,38 @@ model {
     }
     spec = package 'spec' {
       #spec-checks
-      metadata { path 'internal/spec' }
+      metadata {
+        module 'hotline-proxy-spec'
+        path 'spec'
+      }
     }
     santhosh = package 'santhosh' {
       #spec-checks
-      metadata { path 'internal/santhosh' }
+      metadata {
+        module 'hotline-proxy-spec'
+        path 'santhosh'
+      }
     }
     splitter = package 'splitter' {
       #spec-checks
-      metadata { path 'internal/splitter' }
+      metadata {
+        module 'hotline-proxy-spec'
+        path 'internal/splitter'
+      }
     }
     overlay = package 'overlay' {
       #spec-checks
-      metadata { path 'internal/overlay' }
+      metadata {
+        module 'hotline-proxy-spec'
+        path 'overlay'
+      }
     }
     spectest = package 'spectest' {
       #spec-checks #test-only
-      metadata { path 'internal/spectest' }
+      metadata {
+        module 'hotline-proxy-spec'
+        path 'internal/spectest'
+      }
     }
   }
 
@@ -209,7 +227,8 @@ model {
   }
 
   // Who may import whom. Each arrow is one allowed import; make arch-rules
-  // turns them into src/hotline-proxy/.go-arch-lint.yml.
+  // turns them into the .go-arch-lint.yml of each module, and checks an arrow
+  // from one module to another itself.
   hotline.proxy.checker.checks -[imports]-> hotline.proxy.helpers.clock
   hotline.proxy.checker.checks -[imports]-> hotline.proxy.helpers.panics
   hotline.proxy.checker.checks -[imports]-> hotline.proxy.checker.spec

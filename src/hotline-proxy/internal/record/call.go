@@ -13,9 +13,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
+	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
-	"hotline-proxy/internal/spec"
 )
 
 // recordRoom is the room made for a full record's attributes: the call's own,

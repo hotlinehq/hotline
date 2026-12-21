@@ -9,7 +9,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // keywordsFound are the summary keywords of one spec's schemas, by the

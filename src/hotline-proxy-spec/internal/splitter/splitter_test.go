@@ -7,7 +7,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy/internal/splitter"
+	"hotline-proxy-spec/internal/splitter"
 )
 
 func TestSplitter(t *testing.T) {

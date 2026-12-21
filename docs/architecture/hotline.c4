@@ -60,7 +60,7 @@ model {
       guard = component 'Address guard' 'Refuses loopback and private addresses unless allowInternalIPs'
       tap = component 'Body tap' 'Passes bodies straight on, keeps a copy up to 2 MiB; cuts WebSocket messages, streamed responses (Server-Sent Events, JSON Lines, JSON sequences) and multipart uploads into items as they pass'
       checker = component 'Spec checks' {
-        technology 'internal/spec, one worker per core'
+        technology 'hotline-proxy-spec/spec, one worker per core'
         description 'Checks each side, each WebSocket message and each stream item against the OpenAPI 3.2 spec beside the call; waiting copies capped by specChecks.queueMemory'
       }
       recorder = component 'Record builder' 'Redacts secrets, builds the records and spans (per call, WebSocket session and message, stream and stream item), writes values the spec marks to copy under hotline.recorded.*, hashes each record with SHA-256'

@@ -19,8 +19,8 @@ test:
 	# The feature tests also write down every metric they receive, for make
 	# metrics-file.
 	HOTLINE_RECEIVED_METRICS=$(CURDIR)/.metrics/received.jsonl \
-		go test ./src/hotline-proxy/... ./src/hotline-proxy-config/... ./src/hotline-testkit/... -coverprofile=./cover.out -covermode=atomic \
-		-coverpkg=./src/hotline-proxy/...,./src/hotline-proxy-config/...,./src/hotline-testkit/...
+		go test ./src/hotline-proxy/... ./src/hotline-proxy-config/... ./src/hotline-proxy-spec/... ./src/hotline-testkit/... -coverprofile=./cover.out -covermode=atomic \
+		-coverpkg=./src/hotline-proxy/...,./src/hotline-proxy-config/...,./src/hotline-proxy-spec/...,./src/hotline-testkit/...
 	go test ./src/hotline/... -coverprofile=./metrics-cover.out -covermode=atomic -coverpkg=./src/hotline/...
 	tail -n +2 metrics-cover.out >> cover.out
 	go test ./examples/aws-shop/...
@@ -38,7 +38,7 @@ test:
 e2e:
 	rm -rf e2e-cover e2e-cover.out
 	mkdir -p e2e-cover/data
-	cd src/hotline-proxy && go build -cover -covermode=atomic -coverpkg=./...,hotline-proxy-config/... -o ../../e2e-cover/hotline-proxy ./cmd
+	cd src/hotline-proxy && go build -cover -covermode=atomic -coverpkg=./...,hotline-proxy-config/...,hotline-proxy-spec/... -o ../../e2e-cover/hotline-proxy ./cmd
 	HOTLINE_PROXY=$(CURDIR)/e2e-cover/hotline-proxy GOCOVERDIR=$(CURDIR)/e2e-cover/data \
 		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-proxy/internal/proxy/
 	go tool covdata textfmt -i=e2e-cover/data -o e2e-cover.out
@@ -196,22 +196,22 @@ cover:
 deps:
 	go mod download
 
-# arch-rules builds two files from the C4 model of the proxy's packages
-# (docs/architecture/packages.c4) and the proxy's Go code (Peter, 2026-12-15):
-# src/hotline-proxy/.go-arch-lint.yml from the model, so the picture of who may
-# import whom is the rule, and docs/architecture/code.c4, a LikeC4 model diff
+# arch-rules builds its files from the C4 model of the proxy's packages
+# (docs/architecture/packages.c4) and their Go code (Peter, 2026-12-15): the
+# .go-arch-lint.yml of src/hotline-proxy and of src/hotline-proxy-spec from the
+# model, so the picture of who may import whom is the rule, and docs/architecture/code.c4, a LikeC4 model diff
 # of where the code's imports differ from the model. It fails while that diff
 # holds anything; pick the diff "code" in a view to see it. The imports come
 # from go list for Linux and macOS, so one behind a build tag is not missed.
 # It needs Node for LikeC4, and keeps its work files in .arch-rules/. CI runs
-# it and fails when either committed file differs.
+# it and fails when a committed file differs.
 arch-rules:
 	mkdir -p .arch-rules
 	npx --yes likec4@1.61.1 export json --skip-layout -o .arch-rules/model.json docs/architecture >/dev/null
-	cd src/hotline-proxy && GOOS=linux go list -json=ImportPath,Imports ./... > ../../.arch-rules/packages.json
-	cd src/hotline-proxy && GOOS=darwin go list -json=ImportPath,Imports ./... >> ../../.arch-rules/packages.json
+	cd src/hotline-proxy && GOOS=linux go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... > ../../.arch-rules/packages.json
+	cd src/hotline-proxy && GOOS=darwin go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... >> ../../.arch-rules/packages.json
 	go run ./tools/c4-arch-lint -model .arch-rules/model.json -packages .arch-rules/packages.json \
-		-module src/hotline-proxy -rules src/hotline-proxy/.go-arch-lint.yml -drift docs/architecture/code.c4
+		-module src/hotline-proxy -module src/hotline-proxy-spec -drift docs/architecture/code.c4
 
 # lineage works out, from the proxy's Go code, where every field the proxy
 # sends comes from, and writes it as OpenLineage (Peter, 2026-12-15):
@@ -246,11 +246,16 @@ metrics-file:
 lint:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
-	cd src/hotline-proxy && go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-testkit/...
+	bash .github/scripts/check-goroutines.sh src/hotline-proxy-spec
+	cd src/hotline-proxy && go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-proxy-spec/... ../hotline-testkit/...
+	# Outside the workspace, so an import its go.mod does not require fails.
+	cd src/hotline-proxy-spec && GOWORK=off go vet ./...
 	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+	cd src/hotline-proxy-spec && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	golangci-lint run ./src/hotline/...
 	golangci-lint run ./src/hotline-proxy/...
 	golangci-lint run ./src/hotline-proxy-config/...
+	golangci-lint run ./src/hotline-proxy-spec/...
 	golangci-lint run ./src/hotline-testkit/...
 	golangci-lint run ./examples/aws-shop/...
 	golangci-lint run ./tools/aws-openapi/...

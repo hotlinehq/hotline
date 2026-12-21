@@ -247,7 +247,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		args := []string{"build", "-buildvcs=false", "-o", p.binary, "-ldflags", ldflags}
 		if os.Getenv("GOCOVERDIR") != "" {
 			// make e2e: this program records its coverage like the main one.
-			args = append(args, "-cover", "-covermode=atomic", "-coverpkg=hotline-proxy/...")
+			args = append(args, "-cover", "-covermode=atomic", "-coverpkg=hotline-proxy/...,hotline-proxy-config/...,hotline-proxy-spec/...")
 		}
 		build := exec.CommandContext(context.Background(), "go", append(args, "hotline-proxy/cmd")...) //nolint:gosec // builds the program under test
 		if out, err := build.CombinedOutput(); err != nil {

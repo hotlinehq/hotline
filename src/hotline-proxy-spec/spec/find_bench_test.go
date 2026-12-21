@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // These measure one search for a call's route in our two largest AWS
@@ -27,7 +27,7 @@ func parsedFile(b *testing.B, read func() ([]byte, error)) *spec.Spec {
 }
 
 func BenchmarkFindSSM(b *testing.B) {
-	s := parsedFile(b, func() ([]byte, error) { return os.ReadFile("../../../../specs/aws/ssm/2014-11-06.openapi.yaml") })
+	s := parsedFile(b, func() ([]byte, error) { return os.ReadFile("../../../specs/aws/ssm/2014-11-06.openapi.yaml") })
 	e := spec.Exchange{Method: "POST", EscapedPath: "/", Header: http.Header{"X-Amz-Target": {"AmazonSSM.GetParameter"}}}
 	b.ReportAllocs()
 	for b.Loop() {
@@ -36,7 +36,7 @@ func BenchmarkFindSSM(b *testing.B) {
 }
 
 func BenchmarkFindS3(b *testing.B) {
-	s := parsedFile(b, func() ([]byte, error) { return os.ReadFile("../../../../specs/aws/s3/2006-03-01.openapi.yaml") })
+	s := parsedFile(b, func() ([]byte, error) { return os.ReadFile("../../../specs/aws/s3/2006-03-01.openapi.yaml") })
 	e := spec.Exchange{Method: "GET", EscapedPath: "/my-bucket/some/key.txt", RawQuery: "versionId=1"}
 	b.ReportAllocs()
 	for b.Loop() {

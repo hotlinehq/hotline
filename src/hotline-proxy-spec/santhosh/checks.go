@@ -11,8 +11,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"hotline-proxy/internal/spec"
-	"hotline-proxy/internal/splitter"
+	"hotline-proxy-spec/internal/splitter"
+	"hotline-proxy-spec/spec"
 )
 
 // whole names a whole body in a finding.

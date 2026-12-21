@@ -21,6 +21,10 @@ const header = `# Built from the C4 model in docs/architecture/packages.c4 by
 # receiver's own interface (rule 1) is written as that interface, such as
 # probe.Recorder(notaries), so the scan sees the receiver's own type
 # (packages.md, rule 1b).
+#
+# Only arrows inside this module are here. An arrow to a package of another
+# module is in the C4 model alone, and "make arch-rules", which CI runs,
+# checks it (packages.md, rule 9).
 version: 3
 workdir: .
 
@@ -171,6 +175,48 @@ deps:
 		)))
 	})
 
+	It("lists only the packages of the module it is asked for", func() {
+		sut := forModel().Package("config").SharedPackage("spec").SharedPackage("splitter").
+			Imports("config", "spec").
+			Imports("spec", "splitter")
+
+		rules, err := sut.SharedRules()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rules).To(Equal(header + `
+components:
+  spec: { in: spec }
+  splitter: { in: splitter }
+
+deps:
+  spec:
+    mayDependOn:
+      - splitter
+`))
+	})
+
+	It("leaves an arrow to another module out of the rules, which hold one module only", func() {
+		sut := forModel().Package("config").SharedPackage("spec").Imports("config", "spec")
+
+		rules, err := sut.Rules()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(rules).To(Equal(header + `
+components:
+  config: { in: internal/config }
+
+deps:
+`))
+	})
+
+	It("refuses a running package that imports a test-only one of another module", func() {
+		sut := forModel().Package("config").SharedTestOnlyPackage("spectest").Imports("config", "spectest")
+
+		_, err := sut.Rules()
+
+		Expect(err).To(MatchError(ContainSubstring("package config imports spectest, which is test-only")))
+	})
+
 	It("refuses an export that is not JSON", func() {
 		sut := forModel().BrokenExport()
 
@@ -180,11 +226,12 @@ deps:
 	})
 })
 
-const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy. Do not edit
-// by hand. The diff "code" holds what the Go code imports that packages.c4 does
-// not show (add), and the arrows there that no code uses (remove). Pick it in
-// the panel at the top right of a view to see it. "make arch-rules" fails while
-// the diff holds anything: change the code or the model until it is empty.
+const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy and
+// src/hotline-proxy-spec. Do not edit by hand. The diff "code" holds what the Go
+// code imports that packages.c4 does not show (add), and the arrows there that no
+// code uses (remove). Pick it in the panel at the top right of a view to see it.
+// "make arch-rules" fails while the diff holds anything: change the code or the
+// model until it is empty.
 `
 
 var _ = Describe("Showing where the Go code differs from the C4 model", func() {
@@ -239,6 +286,32 @@ diff code 'Where the Go code differs from the model' {
 		Expect(differences).To(BeEmpty())
 	})
 
+	It("shows an import of another module's package that the model does not have", func() {
+		sut := forModel().Package("tap").SharedPackage("spec").CodeImportsPath("tap", "hotline-proxy-spec/spec")
+
+		_, differences, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(differences).To(Equal([]string{"tap imports spec in the code, but the model has no arrow"}))
+	})
+
+	It("holds only its header when an arrow to another module is in the code too", func() {
+		sut := forModel().Package("tap").SharedPackage("spec").Imports("tap", "spec").CodeImportsPath("tap", "hotline-proxy-spec/spec")
+
+		file, _, err := sut.Drift()
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(file).To(Equal(driftHeader))
+	})
+
+	It("refuses a package of a module it was not given", func() {
+		sut := forModel().Package("tap").PackageOf("hotline-proxy-spek", "spec")
+
+		_, _, err := sut.Drift()
+
+		Expect(err).To(MatchError(ContainSubstring("package spec: module hotline-proxy-spek is not one of hotline-proxy, hotline-proxy-spec")))
+	})
+
 	It("counts an import once when the list for each system repeats it", func() {
 		sut := forModel().Package("ledger").Package("vault").CodeImports("ledger", "vault").CodeImports("ledger", "vault")
 
@@ -280,13 +353,39 @@ type modelSUT struct {
 	elements   map[string]any
 	relations  map[string]any
 	module     fstest.MapFS
+	shared     fstest.MapFS
 	broken     bool
 	goList     []map[string]any
 	brokenList bool
 }
 
 func forModel() *modelSUT {
-	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: fstest.MapFS{"go.mod": {Data: []byte("module hotline-proxy\n\ngo 1.27.4\n")}}}
+	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: goModule("hotline-proxy"), shared: goModule("hotline-proxy-spec")}
+}
+
+func goModule(path string) fstest.MapFS {
+	return fstest.MapFS{"go.mod": {Data: []byte("module " + path + "\n\ngo 1.27.4\n")}}
+}
+
+// SharedPackage adds a package of a second module, hotline-proxy-spec,
+// with Go code in <name>.
+func (s *modelSUT) SharedPackage(name string) *modelSUT {
+	s.shared[name+"/code.go"] = &fstest.MapFile{Data: []byte("package x\n")}
+	return s.PackageOf("hotline-proxy-spec", name, "spec-checks")
+}
+
+func (s *modelSUT) SharedTestOnlyPackage(name string) *modelSUT {
+	return s.PackageOf("hotline-proxy-spec", name, "spec-checks", "test-only")
+}
+
+// PackageOf adds a package to the model only, in the module named.
+func (s *modelSUT) PackageOf(module, name string, tags ...string) *modelSUT {
+	id := "hotline.proxy.part." + name
+	s.elements[id] = map[string]any{
+		"id": id, "kind": "package", "title": name, "tags": tags,
+		"metadata": map[string]any{"module": module, "path": name},
+	}
+	return s
 }
 
 // Package adds a package in the ledger group, with Go code in internal/<name>.
@@ -413,12 +512,18 @@ func (s *modelSUT) Drift() (string, []string, error) {
 			list = append(list, '\n')
 		}
 	}
-	file, differences, err := archrules.Drift(s.export(), list, s.module)
+	file, differences, err := archrules.Drift(s.export(), list, s.module, s.shared)
 	return string(file), differences, err
 }
 
 func (s *modelSUT) Rules() (string, error) {
 	rules, err := archrules.Build(s.export(), s.module)
+	return string(rules), err
+}
+
+// SharedRules asks for the rules of the second module.
+func (s *modelSUT) SharedRules() (string, error) {
+	rules, err := archrules.Build(s.export(), s.shared)
 	return string(rules), err
 }
 

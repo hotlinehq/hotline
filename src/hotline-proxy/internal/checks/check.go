@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // Check is one side of a call's check against the spec, run alongside

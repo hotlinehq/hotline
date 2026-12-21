@@ -1,6 +1,6 @@
 // Package checks runs the spec checks of calls beside them, on a few
 // workers with a memory budget, so checking never slows a call down. The
-// rules themselves are internal/spec's (Peter, 2026-12-07, from the package
+// rules themselves are hotline-proxy-spec/spec's (Peter, 2026-12-07, from the package
 // map review).
 package checks
 
@@ -8,9 +8,9 @@ import (
 	"context"
 	"sync"
 
+	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/panics"
-	"hotline-proxy/internal/spec"
 )
 
 // Line runs the spec checks of every call on a few workers, one per

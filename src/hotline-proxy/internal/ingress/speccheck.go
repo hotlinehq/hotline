@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"hotline-proxy/internal/spec"
+	"hotline-proxy-spec/spec"
 )
 
 // checkRequest starts the check of the request.

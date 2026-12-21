@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"hotline-proxy/internal/splitter"
+	"hotline-proxy-spec/internal/splitter"
 )
 
 // sharedPrefix starts a $ref to a shared schema of the spec, and defsPrefix
