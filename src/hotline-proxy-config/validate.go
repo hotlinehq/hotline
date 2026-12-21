@@ -1,9 +1,6 @@
 package proxyconfig
 
 import (
-	"fmt"
-	"strings"
-
 	"go.yaml.in/yaml/v3"
 )
 
@@ -12,7 +9,8 @@ import (
 // before it hands a config out. It reads files, and touches nothing on the
 // machine it runs on: no environment variable, no other file, no folder.
 // So an admin cannot learn about the control plane's server through a
-// config (Peter, 2026-12-21). build must keep to the same.
+// config (Peter, 2026-12-21). files must then be NamedFiles, never a disk,
+// and build must touch nothing either.
 //
 // It never refuses a config Load may take on some machine. What only the
 // proxy's machine can tell is left to Load there: whether a certificate or
@@ -21,6 +19,8 @@ import (
 // checked together with others, so the whole section around it is left to
 // the proxy, and a warning names the section. A refused config has no
 // warnings.
+//
+// A large config takes long to read, so the caller limits its size first.
 func ValidateWithoutMachine[S any](files Files, path string, build BuildSpec[S]) (warnings []string, err error) {
 	c, err := load(files, path, nil, build)
 	return c.Warnings, err
@@ -50,15 +50,15 @@ func (u *unknowns) add(node *yaml.Node) {
 	u.within[node] = true
 }
 
-// in says whether the part of the config at place, the keys and list
-// indexes that lead to it, holds an unknown value. When a key on the way
-// may be merged in with <<, any unknown value in the config counts.
-func (u *unknowns) in(place []any) bool {
+// in says whether the part of the config at at holds an unknown value.
+// When a key on the way may be merged in with <<, any unknown value in the
+// config counts.
+func (u *unknowns) in(at place) bool {
 	if len(u.within) == 0 {
 		return false
 	}
 	node := u.root
-	for _, step := range place {
+	for _, step := range at {
 		parts := u.partsOf(node)
 		next, written := parts[step]
 		if !written {
@@ -71,8 +71,8 @@ func (u *unknowns) in(place []any) bool {
 }
 
 // partsOf are the values of a mapping by key, or the entries of a list by
-// index, with aliases followed. Entries of a list with nothing in them do
-// not count, as reading the config skips them.
+// index, with aliases followed. An empty entry of a list does not count, as
+// reading the config skips it.
 func (u *unknowns) partsOf(node *yaml.Node) map[any]*yaml.Node {
 	if parts, looked := u.parts[node]; looked {
 		return parts
@@ -82,8 +82,8 @@ func (u *unknowns) partsOf(node *yaml.Node) map[any]*yaml.Node {
 		part = target(part)
 		switch {
 		case node.Kind == yaml.MappingNode && i%2 == 1:
-			parts[node.Content[i-1].Value] = part
-		case node.Kind == yaml.SequenceNode && part.ShortTag() != "!!null":
+			parts[key(node.Content[i-1])] = part
+		case node.Kind == yaml.SequenceNode && (part.Kind != yaml.ScalarNode || part.ShortTag() != "!!null"):
 			parts[len(parts)] = part
 		}
 	}
@@ -99,6 +99,14 @@ func target(node *yaml.Node) *yaml.Node {
 	return node
 }
 
+// key is a mapping's key as reading the config takes it: an alias or an
+// encoded key is the text it stands for.
+func key(node *yaml.Node) string {
+	var text string
+	_ = node.Decode(&text) // a key that is no text is no setting
+	return text
+}
+
 // holds says whether node or a part of it is an unknown value. Values
 // under names the operator picks, such as headers, do not count: nothing
 // checks them.
@@ -107,11 +115,12 @@ func (u *unknowns) holds(node *yaml.Node) bool {
 	if held, looked := u.within[node]; looked {
 		return held
 	}
-	// A part that holds itself would never end. Reading it is refused.
-	u.within[node] = false
+	// A part that leads back to itself would never end, so it counts as
+	// unknown.
+	u.within[node] = true
 	held := false
 	for i, part := range node.Content {
-		if node.Kind == yaml.MappingNode && i%2 == 1 && namesAreFree(node.Content[i-1].Value) {
+		if node.Kind == yaml.MappingNode && i%2 == 1 && namesAreFree(key(node.Content[i-1])) {
 			continue
 		}
 		held = u.holds(part) || held
@@ -120,23 +129,14 @@ func (u *unknowns) holds(node *yaml.Node) bool {
 	return held
 }
 
-// section reads the section of the config at place. When a value in it is
-// unknown, what read found wrong may not be, so it is dropped and the
+// section reads the section of the config at a place. When a value in it
+// is unknown, what read found wrong may not be, so it is dropped and the
 // section is left to the proxy.
-func (l *loader) section(read func(), place ...any) {
+func (l *loader) section(read func(), steps ...any) {
 	problems, warnings := len(l.problems), len(l.warnings)
 	read()
-	if !l.unknowns.in(place) {
-		return
+	if at := place(steps); l.unknowns.in(at) {
+		l.problems = l.problems[:problems]
+		l.warnings = append(l.warnings[:warnings], at.String()+": a setting is read on the proxy's machine, so the proxy checks this section")
 	}
-	var name strings.Builder
-	for _, step := range place {
-		if index, isIndex := step.(int); isIndex {
-			fmt.Fprintf(&name, "[%d]", index)
-			continue
-		}
-		fmt.Fprintf(&name, ".%s", step)
-	}
-	l.problems = l.problems[:problems]
-	l.warnings = append(l.warnings[:warnings], strings.TrimPrefix(name.String(), ".")+": a setting is read on the proxy's machine, so the proxy checks this section")
 }

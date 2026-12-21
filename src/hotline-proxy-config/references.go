@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -19,22 +18,22 @@ import (
 // fingerprint covers names and paths, never the values they hold. A file
 // named this way is watched like a key file. Each reference that cannot be
 // read is a problem naming its setting, never its value.
-func (l *loader) resolve(node *yaml.Node, setting string) {
+func (l *loader) resolve(node *yaml.Node, setting place) {
 	switch node.Kind {
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for i, child := range node.Content {
 			at := setting
 			if node.Kind == yaml.SequenceNode {
-				at += "[" + strconv.Itoa(i) + "]"
+				at = append(at, i)
 			}
 			l.resolve(child, at)
 		}
 	case yaml.MappingNode:
-		if namesAreFree(setting) {
+		if namesAreFree(setting.last()) {
 			// Its keys are names the operator picks, so a label named
 			// env is a label, and only its values may be references.
 			for i := 0; i+1 < len(node.Content); i += 2 {
-				l.resolve(node.Content[i+1], setting+"."+node.Content[i].Value)
+				l.resolve(node.Content[i+1], append(setting, node.Content[i].Value))
 			}
 			return
 		}
@@ -47,16 +46,16 @@ func (l *loader) resolve(node *yaml.Node, setting string) {
 			return
 		}
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			l.resolve(node.Content[i+1], strings.TrimPrefix(setting+"."+node.Content[i].Value, "."))
+			l.resolve(node.Content[i+1], append(setting, node.Content[i].Value))
 		}
 	}
 }
 
-// namesAreFree says whether the keys of setting are names the operator
+// namesAreFree says whether the keys under this key are names the operator
 // picks, each with a value: headers, resource attributes and records
 // labels.
-func namesAreFree(setting string) bool {
-	switch setting[strings.LastIndex(setting, ".")+1:] {
+func namesAreFree(key any) bool {
+	switch key {
 	case "headers", "resource", "labels":
 		return true
 	}
@@ -88,7 +87,7 @@ func referenceShaped(node *yaml.Node) bool {
 // replace puts the value a reference names in place of the reference, as
 // a value written out, so the setting reads it as it would read the same
 // value written in the file. Without a machine the value is unknown.
-func (l *loader) replace(node *yaml.Node, setting, from, name string) {
+func (l *loader) replace(node *yaml.Node, setting place, from, name string) {
 	if l.machine == nil {
 		l.unknowns.add(node)
 		return

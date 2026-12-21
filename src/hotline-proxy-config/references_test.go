@@ -53,6 +53,13 @@ var _ = Describe("A value read from the environment or a file", func() {
 		Expect(sut.Problem()).To(ContainSubstring("exporters[0].otlp.headers.x-key: the file big.txt holds more than 1048576 bytes"))
 	})
 
+	It("is watched for changes, and so is an exporter's client certificate", func() {
+		sut := forReferences()
+		sut.file("key.txt", "s3cret")
+		sut.exporter("otlp: { endpoint: https://collector.example, headers: { x-key: { file: key.txt } }, tls: { cert: client.crt, key: client.key } }")
+		Expect(sut.Watched()).To(ConsistOf("key.txt", "client.crt", "client.key"))
+	})
+
 	It("is shown as it is when it is too short to be a secret", func() {
 		sut := forReferences()
 		sut.env["SIZE"] = "0"
@@ -87,6 +94,22 @@ func (s *referencesSUT) file(name, content string) {
 
 // Problem loads the config, which must be refused, and gives why.
 func (s *referencesSUT) Problem() string {
+	_, err := s.load()
+	Expect(err).WithOffset(1).To(MatchError(proxyconfig.ErrInvalid))
+	return err.Error()
+}
+
+// Watched are the names of the files beside the config that it read.
+func (s *referencesSUT) Watched() []string {
+	cfg, _ := s.load()
+	var names []string
+	for path := range cfg.LocalFiles {
+		names = append(names, filepath.Base(path))
+	}
+	return names
+}
+
+func (s *referencesSUT) load() (*proxyconfig.Config[string], error) {
 	config := strings.Replace(namedConfig, "  - console: {}\n", s.exporters, 1) + s.records
 	files := proxyconfig.Named(map[string][]byte{
 		filepath.Join(s.dir, "hotline-proxy.yaml"): []byte(config),
@@ -96,7 +119,5 @@ func (s *referencesSUT) Problem() string {
 	build := func(name string, _ proxyconfig.File, _ []proxyconfig.File) (string, []string, error) {
 		return name, nil, nil
 	}
-	_, err := proxyconfig.Load(files, filepath.Join(s.dir, "hotline-proxy.yaml"), time.Now(), lookup, build)
-	Expect(err).WithOffset(1).To(MatchError(proxyconfig.ErrInvalid))
-	return err.Error()
+	return proxyconfig.Load(files, filepath.Join(s.dir, "hotline-proxy.yaml"), time.Now(), lookup, build)
 }

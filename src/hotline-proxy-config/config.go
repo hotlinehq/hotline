@@ -542,7 +542,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return refused, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
 	}
-	l.resolve(&doc, "")
+	l.resolve(&doc, nil)
 	if len(doc.Content) > 0 {
 		l.unknowns.root = doc.Content[0]
 	}
@@ -652,7 +652,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 		// Another setting of the api does not keep its spec from being
 		// checked. A spec with only some of its overlays is not one the
 		// proxy would use, so it is not built.
-		if !l.unknowns.in([]any{"apis", name, "spec"}) && !l.unknowns.in([]any{"apis", name, "overlays"}) {
+		if !l.unknowns.in(place{"apis", name, "spec"}) && !l.unknowns.in(place{"apis", name, "overlays"}) {
 			if a.Spec == "" {
 				l.problem("%s has no spec", label)
 			}
@@ -763,7 +763,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	c.ConfigFiles = l.configRead
 	c.Warnings = l.warnings
 	if len(l.problems) > 0 {
-		return refused, l.hide(errors.Join(l.problems...))
+		return refused, l.refusal()
 	}
 	c.Digest = l.digest()
 	c.Fingerprint = strings.TrimPrefix(c.Digest, "sha256:")[:12]
@@ -1091,7 +1091,22 @@ func (l *loader) authorities(label, path string) []byte {
 }
 
 func (l *loader) problem(format string, args ...any) {
-	l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+	if len(l.problems) <= mostProblems {
+		l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+	}
+}
+
+// mostProblems is how many problems a refused config lists at most. A
+// small config can repeat one mistake millions of times, such as an api
+// named twice with thousands of hosts.
+const mostProblems = 100
+
+// refusal is the problems, joined, the first mostProblems of them.
+func (l *loader) refusal() error {
+	if len(l.problems) > mostProblems {
+		l.problems = append(l.problems[:mostProblems], fmt.Errorf("%w: there are more problems than these %d", ErrInvalid, mostProblems))
+	}
+	return l.hide(errors.Join(l.problems...))
 }
 
 // interval reads one of an exporter's intervals, or gives the default.

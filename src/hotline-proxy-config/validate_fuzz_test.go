@@ -29,6 +29,18 @@ exporters: [~, { console: { color: { env: C } } }]
 exporters: [{ otlp: { endpoint: https://c.example, signals: [metrics], metricInterval: 20m, dropIdleSeriesAfter: { env: D } } }]
 ledger: { batch: { every: { env: D } } }
 `), "1h")
+	f.Add([]byte(`listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters: [{ console: {} }]
+x: &k admin
+y: &headers address
+*k : { *headers : { env: A } }
+`), "tcp://127.0.0.1:1")
+	f.Add([]byte(`listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters:
+  - !!null { console: {} }
+  - otlp: &a { endpoint: { env: A }, signals: [metrics], extra: &b { <<: *a } }
+  - otlp: *b
+`), "http://c.example")
 	f.Fuzz(func(t *testing.T, config []byte, value string) {
 		path := filepath.Join(t.TempDir(), "hotline-proxy.yaml")
 		files := proxyconfig.Named(map[string][]byte{path: config, filepath.Join(filepath.Dir(path), "specs/a.yaml"): []byte("openapi: 3.2.0\n")})

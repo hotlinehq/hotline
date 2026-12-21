@@ -61,6 +61,14 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 		Expect(sut.Problems()).To(ContainSubstring("specChecks.maxRecordedErrors must be a whole number"))
 	})
 
+	It("refuses a socket file whose path is too long in any home folder", func() {
+		longest := strings.Repeat("s", 102)
+		sut := forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "unix://~/"+longest, 1))
+		Expect(sut.Problems()).To(BeEmpty())
+		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "unix://~/s"+longest, 1))
+		Expect(sut.Problems()).To(ContainSubstring("listener proxy: the path is longer than 103 bytes"))
+	})
+
 	It("still refuses a reference written wrong", func() {
 		sut := forConfig(namedConfig + "records: { transform: [{ labels: { zone: { env: A, file: b } } }] }\n")
 		Expect(sut.Problems()).To(ContainSubstring("records.transform[0].labels.zone: line 13: a value is written out"))
@@ -106,6 +114,35 @@ exporters: [{ console: {} }]
   <<: { labels: { address: { env: A } } }
 exporters: [{ console: {} }]
 `, map[string]string{"A": "tcp://127.0.0.1:0"}),
+		Entry("in a section whose key is an alias", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters: [{ console: {} }]
+x: &k admin
+*k : { address: { env: A } }
+`, map[string]string{"A": "tcp://127.0.0.1:1"}),
+		Entry("in a section whose key is written in base64", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters: [{ console: {} }]
+!!binary YWRtaW4=: { address: { env: A } }
+`, map[string]string{"A": "tcp://127.0.0.1:1"}),
+		Entry("under a key whose anchor has the name of a setting with free names", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters: [{ console: {} }]
+x: &headers address
+y: &v { env: A }
+admin: { *headers : *v }
+`, map[string]string{"A": "tcp://127.0.0.1:1"}),
+		Entry("in two sections that lead to each other", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters:
+  - otlp: &a
+      endpoint: { env: A }
+      signals: [metrics]
+      extra: &b
+        <<: *a
+  - otlp: *b
+`, map[string]string{"A": "http://c.example"}),
+		Entry("after a list entry tagged as empty that is not", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
+exporters:
+  - !!null { console: {} }
+  - otlp: { endpoint: { env: A }, signals: [metrics] }
+`, map[string]string{"A": "http://c.example"}),
 		Entry("in entries merged into apis", `listeners: { proxy: { address: "tcp://127.0.0.1:0" } }
 apis:
   <<: { a: { hosts: [a.example], spec: specs/a.yaml, vendorTimeout: { env: T } } }
@@ -122,6 +159,20 @@ exporters: [{ console: {} }]
 		}
 		sut := forConfig(withExporter("{ " + bomb.String() + " }"))
 		Expect(sut.Problems()).To(BeEmpty())
+	})
+
+	It("lists the first 100 problems of a mistake repeated many times", func() {
+		sut := forConfig(namedConfig + strings.Repeat("  - file: { path: p }\n", 5_000))
+		problems := strings.Split(sut.Problems(), "\n")
+		Expect(problems).To(HaveLen(101))
+		Expect(problems[100]).To(ContainSubstring("there are more problems than these 100"))
+	})
+
+	It("names a deep setting only when something is wrong with it", func() {
+		sut := forConfig(namedConfig + "deep: " + strings.Repeat("{ "+strings.Repeat("k", 50)+": ", 9_000) + "1" + strings.Repeat(" }", 9_000) + "\n")
+		start := time.Now()
+		Expect(sut.Problems()).To(BeEmpty())
+		Expect(time.Since(start)).To(BeNumerically("<", 5*time.Second))
 	})
 
 	It("answers soon for a long config", func() {
