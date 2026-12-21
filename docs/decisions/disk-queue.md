@@ -23,4 +23,4 @@ Decided with Peter on 2026-11-27 (Q1 to Q10 in `otel-disk-buffer/findings.md` in
 - Revisit if outages often outlast `queueDisk`, or a crash losing the memory part matters in normal traffic (Q3).
 - Revisit if people care more about the latest records than the earliest after long outages (Q2).
 - Revisit if the load test shows one sender can't keep up with traffic plus the waiting disk (Q10).
-- **Each item keeps its own labels** (2026-12-20): an item is a whole OTLP resource entry, so a record queued under other labels, before a reload or a restart, is still sent with the labels its hash covers. Queue files are format 2; a file of format 1 is counted lost and removed. See [config-reload.md](config-reload.md), decision 16.
+- **Each item keeps its own labels** (2026-12-20): an item is a whole OTLP resource entry, one record or one call's spans, so a record queued under other labels, before a reload or a restart, is still sent with the labels its hash covers. Queue files are format 2; a file of format 1 is counted lost and removed. See [config-reload.md](config-reload.md), decision 16.

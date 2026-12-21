@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -54,7 +55,13 @@ func newExporting(cfg *config.Config, build func(*config.Config) (*export.Export
 // sameExporters says whether two configs send to the same exporters, with
 // the same labels.
 func sameExporters(old, cfg *config.Config) bool {
-	return reflect.DeepEqual(old.Records, cfg.Records) && reflect.DeepEqual(old.Exporters, cfg.Exporters) && reflect.DeepEqual(old.FileExporters, cfg.FileExporters) && reflect.DeepEqual(old.Console, cfg.Console)
+	return sameLabels(old, cfg) && reflect.DeepEqual(old.Exporters, cfg.Exporters) && reflect.DeepEqual(old.FileExporters, cfg.FileExporters) && reflect.DeepEqual(old.Console, cfg.Console)
+}
+
+// sameLabels says whether two configs send records with the same labels.
+// No records section and one with no labels are the same.
+func sameLabels(old, cfg *config.Config) bool {
+	return maps.Equal(old.Records.Labels, cfg.Records.Labels)
 }
 
 // change moves to the exporters of cfg, which differ from those of old

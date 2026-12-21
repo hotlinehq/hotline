@@ -196,6 +196,39 @@ func resourceOf(attrs []attribute.KeyValue) []byte {
 	return b
 }
 
+// spansIn is how many spans an entry appendEntry wrote holds: the items
+// of its scope. An entry that cannot be read counts as one.
+func spansIn(entry []byte) int {
+	n := 0
+	eachField(entry, 1, func(resourceSpans []byte) {
+		eachField(resourceSpans, 2, func(scopeSpans []byte) {
+			eachField(scopeSpans, 2, func([]byte) { n++ })
+		})
+	})
+	return max(n, 1)
+}
+
+// eachField calls each with the content of every field of msg with the
+// number that holds bytes, and stops at bytes it cannot read.
+func eachField(msg []byte, number protowire.Number, each func([]byte)) {
+	for len(msg) > 0 {
+		got, kind, n := protowire.ConsumeTag(msg)
+		if n < 0 {
+			return
+		}
+		msg = msg[n:]
+		size := protowire.ConsumeFieldValue(got, kind, msg)
+		if size < 0 {
+			return
+		}
+		if got == number && kind == protowire.BytesType {
+			content, _ := protowire.ConsumeBytes(msg)
+			each(content)
+		}
+		msg = msg[size:]
+	}
+}
+
 // appendEntry writes one resource_logs, resource_spans or
 // resource_metrics field of an export request: the resource, one scope
 // named hotline-proxy, and the items under it. The three requests have the

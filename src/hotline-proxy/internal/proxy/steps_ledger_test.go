@@ -824,6 +824,10 @@ func ledgerSteps(sc *godog.ScenarioContext, sut *ledgerSUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the batch records come from one run$`, func() error {
+		_, err := sut.runBatches(1)
+		return err
+	})
 	sc.Step(`^the second run's batch certificate names the service (\S+)$`, func(name string) error {
 		runs, err := sut.runBatches(2)
 		if err != nil {

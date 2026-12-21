@@ -210,6 +210,7 @@ func New(setup Setup) (*Exporters, error) {
 		spanSetup.ItemName = "spans"
 		spanSetup.Counts.Labels = signalLabels(e, "span")
 		spanSetup.Interval = e.TraceInterval
+		spanSetup.Count = spansIn
 		d := exporter{transport: t, up: up, place: attribute.NewSet(exporterLabel(e))}
 		var err error
 		logSetup.Disk, spanSetup.Disk, err = d.openDisk(e)

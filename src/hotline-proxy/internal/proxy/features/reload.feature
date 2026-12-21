@@ -282,6 +282,15 @@ Feature: Reloading the config without a restart
       Then record 2 is sent with deployment.environment.name staging
       And hotline-proxy verify finds every record and batch of the file sound
 
+    Scenario: A records step with no labels keeps the runs going
+      No labels and an empty list of them send the same, so nothing ends.
+
+      When an app calls Talon.One as talon-shop-a
+      And the config file changes so that a records step with no labels is added
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then the batch records come from one run
+
     Scenario: A record waiting in the queue folder keeps the labels it was hashed with
       Each queued record holds its own resource, so the new exporter sends
       it with the labels its hash covers (Peter, 2026-12-20).

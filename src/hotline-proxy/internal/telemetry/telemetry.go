@@ -122,8 +122,9 @@ func (o *Own) TLSFailed(errorType string, labels ...attribute.KeyValue) {
 
 // Reloaded keeps whether the last reload failed.
 func (o *Own) Reloaded(ok bool) {
-	o.reloadFailed.Store(1)
+	failed := int64(1)
 	if ok {
-		o.reloadFailed.Store(0)
+		failed = 0
 	}
+	o.reloadFailed.Store(failed)
 }

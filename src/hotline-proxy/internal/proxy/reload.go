@@ -125,7 +125,7 @@ func (p *Proxy) load() error {
 			defer cancel()
 			left, err = p.exporters.change(releasing, old, cfg)
 		}
-		if reflect.DeepEqual(old.Records, cfg.Records) {
+		if sameLabels(old, cfg) {
 			change()
 		} else {
 			// The records labels change what every record's hash covers.

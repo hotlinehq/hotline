@@ -243,6 +243,8 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
+	case "a records step with no labels is added":
+		sut.otlp.addLabels("{}")
 	case "the records labels change and the exporter sends records every 20ms":
 		sut.otlp.addLabels("deployment.environment.name: staging")
 		sut.otlp.setFirstExporterLines("")
