@@ -1,6 +1,7 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
-// admin API until SIGTERM or SIGINT, or makes the tables in its database.
+// admin API until SIGTERM or SIGINT, makes the tables in its database, or
+// makes its first user.
 package main
 
 import (
@@ -14,9 +15,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
+	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/postgres"
 )
@@ -30,8 +33,9 @@ const (
 
 const usage = `usage: hotline-control-plane <command> [flags]
 
-  run      serves the admin API
-  migrate  makes the tables in the database, or brings them up to date
+  run                  serves the admin API
+  migrate              makes the tables in the database, or brings them up to date
+  create-server-admin  makes the first user, who creates organizations
 
 Run "hotline-control-plane <command> --help" for the flags of a command.
 `
@@ -46,19 +50,31 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "run" && args[0] != "migrate" {
+	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin"}, args[0]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
 	flags := flag.NewFlagSet("hotline-control-plane "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	database := databaseFlags(flags)
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
-	command := func(store *postgres.Store) error { return migrate(ctx, store, logger) }
-	if args[0] == "run" {
+	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
+	secrets := []*secret{databaseURL}
+	var command func(store *postgres.Store, logger *slog.Logger) error
+	switch args[0] {
+	case "migrate":
+		command = func(store *postgres.Store, logger *slog.Logger) error { return migrate(ctx, store, logger) }
+	case "create-server-admin":
+		email := flags.String("email", "", "the server admin's email address, to log in with")
+		password := secretFlags(flags, "password", "their password, of 15 to 200 characters")
+		secrets = append(secrets, password)
+		command = func(store *postgres.Store, logger *slog.Logger) error {
+			return createServerAdmin(ctx, *email, password, store, logger)
+		}
+	case "run":
 		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
-		command = func(store *postgres.Store) error { return serve(ctx, *address, *shutdownTimeout, store, logger) }
+		command = func(store *postgres.Store, logger *slog.Logger) error {
+			return serve(ctx, *address, *shutdownTimeout, store, logger)
+		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		return exitOK
@@ -66,19 +82,27 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		return exitUsage
 	}
 	if flags.NArg() > 0 {
-		// It is not repeated, as it may be the database's URL.
+		// It is not repeated, as it may be a secret.
 		_, _ = fmt.Fprintln(stderr, "a word too many after the flags")
 		flags.Usage()
 		return exitUsage
 	}
-	if err := database.check(); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		flags.Usage()
-		return exitUsage
+	for _, secret := range secrets {
+		if err := secret.check(); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			flags.Usage()
+			return exitUsage
+		}
 	}
-	store, err := database.open()
+	logger, flush, err := newLogger(ctx, stderr)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "the log cannot be sent to a collector:", err)
+		return exitFail
+	}
+	defer flush()
+	store, err := openDatabase(databaseURL)
 	if err == nil {
-		err = command(store)
+		err = command(store, logger)
 	}
 	if err != nil {
 		logger.Error("hotline control plane failed", "error", err.Error())
@@ -100,6 +124,22 @@ func migrate(ctx context.Context, store *postgres.Store, logger *slog.Logger) er
 	return nil
 }
 
+// createServerAdmin makes the one user who creates organizations. No
+// operation of the admin API does it (Peter, 2026-12-22): whoever may run this
+// command already has the database.
+func createServerAdmin(ctx context.Context, email string, password *secret, store *postgres.Store, logger *slog.Logger) error {
+	text, err := password.read()
+	if err != nil {
+		return err
+	}
+	admin, err := accounts.New(accounts.Store(store), time.Now).CreateServerAdmin(ctx, email, text)
+	if err != nil {
+		return err
+	}
+	logger.Info("server admin made", "user.id", admin.ID.String())
+	return nil
+}
+
 // serve serves the admin API until ctx ends, then lets the calls under way
 // finish, for at most the shutdown timeout. A database that cannot be used
 // yet does not stop it: it is alive and not ready until the database can.
@@ -109,7 +149,7 @@ func serve(ctx context.Context, address string, shutdownTimeout time.Duration, s
 		return err
 	}
 	server := &http.Server{
-		Handler: adminapi.Handler(store.Ready, logger),
+		Handler: adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), logger),
 		// A caller that is slow on purpose holds a connection this long at
 		// most.
 		ReadHeaderTimeout: 10 * time.Second,

@@ -62,7 +62,39 @@ func NoContent[Q any](pattern string, read func(*http.Request) (Q, error), run f
 	}}
 }
 
-// Handler serves the routes. Every error is an RFC 9457 problem: a *ProblemError
+// Cookie is the route of an operation that answers with a 204 and a cookie.
+func Cookie[Q any](pattern string, read func(*http.Request) (Q, error), run func(context.Context, Q) (*http.Cookie, error)) Route {
+	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
+		request, err := read(r)
+		if err != nil {
+			return err
+		}
+		cookie, err := run(r.Context(), request)
+		if err != nil {
+			return err
+		}
+		// It takes the place of one that the session's lookup set.
+		w.Header().Set("Set-Cookie", cookie.String())
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}}
+}
+
+// WithSession is a route for callers with a session alone. find looks for the
+// session before the request is read, may set its cookie, and gives the
+// context the operation runs in, or the error to answer with.
+func WithSession(find func(http.ResponseWriter, *http.Request) (context.Context, error), route Route) Route {
+	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
+		ctx, err := find(w, r)
+		if err != nil {
+			return err
+		}
+		return route.serve(w, r.WithContext(ctx))
+	}}
+}
+
+// Handler serves the routes. A call that another website had a browser make,
+// and that may change something, gets a 403. Every error is an RFC 9457 problem: a *ProblemError
 // an operation gives as it is, anything else, a panic too, as a 500 that
 // tells the caller nothing and the log everything.
 func Handler(routes []Route, logger *slog.Logger) http.Handler {
@@ -92,11 +124,16 @@ func Handler(routes []Route, logger *slog.Logger) http.Handler {
 			writeProblem(w, problem)
 		})
 	}
+	sameSite := http.NewCrossOriginProtection()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// What is told to one caller is not kept for another, and a browser
 		// takes a reply for nothing but what its content type says.
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if sameSite.Check(r) != nil {
+			writeProblem(w, &ProblemError{Status: http.StatusForbidden, Detail: "the call comes from another website"})
+			return
+		}
 		if own, pattern := mux.Handler(r); pattern == "" {
 			// The mux's own answer, 404 or 405, is plain text. Its status and
 			// headers, such as Allow, stay. It may also send the caller on to

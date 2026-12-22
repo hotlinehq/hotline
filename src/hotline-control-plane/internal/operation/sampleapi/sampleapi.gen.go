@@ -5,6 +5,7 @@ package sampleapi
 
 import (
 	"context"
+	"net/http"
 	"time"
 	"uuid"
 
@@ -56,6 +57,13 @@ type Operations interface {
 	ListOrders(ctx context.Context, request ListOrdersRequest) (OrderList, error)
 	// CreateOrder answers POST /shops/{shopId}/orders: Makes an order in a shop.
 	CreateOrder(ctx context.Context, request CreateOrderRequest) (Order, error)
+	// EndVisit answers DELETE /visit: Ends the visit.
+	EndVisit(ctx context.Context, request EndVisitRequest) error
+	// StartVisit answers POST /visit: Starts a visit.
+	StartVisit(ctx context.Context, request StartVisitRequest) (*http.Cookie, error)
+	// Session finds the session of a call that needs one, and gives the
+	// context its operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
 }
 
 // DeleteShopRequest is what a call of DELETE /shops/{shopId} holds.
@@ -80,12 +88,22 @@ type CreateOrderRequest struct {
 	Body           NewOrder
 }
 
+// EndVisitRequest is what a call of DELETE /visit holds.
+type EndVisitRequest struct {
+}
+
+// StartVisitRequest is what a call of POST /visit holds.
+type StartVisitRequest struct {
+}
+
 // Routes are the routes of the operations, for operation.Handler to serve.
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 		operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
+		operation.WithSession(api.Session, operation.NoContent("DELETE /visit", readEndVisit, api.EndVisit)),
+		operation.Cookie("POST /visit", readStartVisit, api.StartVisit),
 	}
 }
 
@@ -136,3 +154,9 @@ var readCreateOrder = operation.Request[CreateOrderRequest](
 	),
 		func(v *CreateOrderRequest, x NewOrder) { v.Body = x }),
 )
+
+// readEndVisit reads and checks a call of DELETE /visit.
+var readEndVisit = operation.Request[EndVisitRequest]()
+
+// readStartVisit reads and checks a call of POST /visit.
+var readStartVisit = operation.Request[StartVisitRequest]()

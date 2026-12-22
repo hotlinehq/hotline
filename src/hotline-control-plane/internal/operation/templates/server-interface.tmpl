@@ -28,11 +28,17 @@ and its message shows the text.
 {{- end}}
 {{- end -}}
 
+{{$session := false}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
 	// {{.OperationId}} answers {{.Method}} {{.Path}}: {{.Summary}}
 	{{.OperationId}}(ctx context.Context, request {{.OperationId}}Request) {{template "result" .}}
+{{- end}}
+{{- if $session}}
+	// Session finds the session of a call that needs one, and gives the
+	// context its operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
 {{- end}}
 }
 
@@ -41,15 +47,16 @@ type Operations interface {
 {{- $problems := false -}}
 {{- range .Responses -}}
 {{- if eq .StatusCode "default"}}{{$problems = true}}
-{{- if .Headers}}{{slice "headers of a reply are not generated yet" 999}}{{end}}
+{{- if .Headers}}{{slice "the default reply has no header" 999}}{{end}}
 {{- range .Contents}}{{if ne .ContentType "application/problem+json"}}{{slice "the default reply is application/problem+json" 999}}{{end}}
 {{- else}}{{slice "the default reply is application/problem+json" 999}}{{end}}
 {{- else if $found}}{{slice "an operation has one reply besides its default" 999}}
 {{- else}}{{$found = true}}
-{{- if .Headers}}{{slice "headers of a reply are not generated yet" 999}}{{end}}
+{{- range .Headers}}{{if ne .Name "Set-Cookie"}}{{slice "the only header of a reply is Set-Cookie" 999}}{{end}}{{end}}
+{{- if and .Headers .Contents}}{{slice "a reply with a cookie is a 204" 999}}{{end}}
 {{- if .Contents}}{{if not (eq .StatusCode "200" "201" "202")}}{{slice "a reply with a body is a 200, 201 or 202" 999}}{{end}}
 {{- else if ne .StatusCode "204"}}{{slice "a reply without a body is a 204" 999}}{{end}}
-{{- range .Contents}}{{if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}({{.Schema.TypeDecl}}, error){{else}}error{{end}}
+{{- range .Contents}}{{if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}({{.Schema.TypeDecl}}, error){{else}}{{if .Headers}}(*http.Cookie, error){{else}}error{{end}}{{end}}
 {{- end -}}
 {{- end -}}
 {{- if not $problems}}{{slice "every operation needs a default reply, the problem" 999}}{{end}}
@@ -61,7 +68,10 @@ type {{.OperationId}}Request struct {
 {{- /* Each operation says it itself: the generator drops a security of the
 whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- if not .Spec.Security}}{{slice "every operation has a security of its own, [] for none" 999}}{{end}}
-{{- if len .Spec.Security}}{{slice "security is not generated yet" 999}}{{end}}
+{{- range $way := .Spec.Security}}
+{{- if or (ne (len $op.Spec.Security) 1) (ne (len $way) 1)}}{{slice "security is [] or the session alone" 999}}{{end}}
+{{- range $scheme, $scopes := $way}}{{if or (ne $scheme "session") (len $scopes)}}{{slice "security is [] or the session alone" 999}}{{end}}{{end}}
+{{- end}}
 {{- range .Spec.Parameters}}
 {{- if not (eq .Value.In "path" "query" "header" "cookie")}}{{slice "a parameter is in the path, the query or a header" 999}}{{end}}
 {{- if .Value.AllowEmptyValue}}{{slice "allowEmptyValue is not generated" 999}}{{end}}

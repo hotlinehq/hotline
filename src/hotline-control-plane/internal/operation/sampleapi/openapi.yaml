@@ -52,7 +52,27 @@ paths:
       responses:
         '204': { description: It is gone. }
         default: { $ref: '#/components/responses/Problem' }
+  /visit:
+    post:
+      operationId: startVisit
+      security: []
+      summary: Starts a visit.
+      responses:
+        '204':
+          description: It has started.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: endVisit
+      security: [{ session: [] }]
+      summary: Ends the visit.
+      responses:
+        '204': { description: It has ended. }
+        default: { $ref: '#/components/responses/Problem' }
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: visit }
   responses:
     Problem:
       description: What went wrong, as RFC 9457 has it.

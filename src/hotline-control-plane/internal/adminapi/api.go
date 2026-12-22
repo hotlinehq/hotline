@@ -4,14 +4,31 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 
+	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/operation"
 )
 
 // Handler serves the admin API. What an operation cannot do goes to the
-// log. ready says why calls cannot be taken now, if they cannot.
-func Handler(ready func(context.Context) error, logger *slog.Logger) http.Handler {
-	return operation.Handler(Routes(api{ready, logger}), logger)
+// log, and so does everything that matters for security, with no secret in it.
+// ready says why calls cannot be taken now, if they cannot.
+func Handler(ready func(context.Context) error, users *accounts.Accounts, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, logger}), logger)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// It is no address when the server listens on no network, and then
+		// all such callers count as one.
+		from, _ := netip.ParseAddrPort(r.RemoteAddr)
+		operations.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), addressKey{}, from.Addr().Unmap())))
+	})
+}
+
+// addressKey is where the context of every call has the caller's address.
+type addressKey struct{}
+
+func addressOf(ctx context.Context) netip.Addr {
+	address, _ := ctx.Value(addressKey{}).(netip.Addr)
+	return address
 }
 
 // api does the operations of the admin API. It turns what a request holds
@@ -19,6 +36,7 @@ func Handler(ready func(context.Context) error, logger *slog.Logger) http.Handle
 // package (Peter, 2026-12-21).
 type api struct {
 	ready  func(context.Context) error
+	users  *accounts.Accounts
 	logger *slog.Logger
 }
 

@@ -101,6 +101,11 @@ Feature: The code still follows the decision log
       And the file src/hotline-control-plane/internal/postgres/schema.go holds "goose.NewProvider"
       And the file .github/workflows/lint.yml holds "package arrows of the control plane"
 
+    Scenario: control-plane. Passwords are hashed with Argon2id, and logs go to OpenTelemetry too
+      Then the file src/hotline-control-plane/internal/accounts/password.go holds "argon2.IDKey"
+      And the file src/hotline-control-plane/internal/adminapi/login.go holds "__Host-hotline-session"
+      And the file src/hotline-control-plane/cmd/logs.go holds "slog.NewMultiHandler"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

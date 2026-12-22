@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it serves the admin API with two operations, its health checks, and keeps organizations and users in PostgreSQL, which no operation shows yet. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now users can log in through its admin API. It keeps organizations and users in PostgreSQL, but no operation makes or changes them yet, apart from the first user. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -16,20 +16,37 @@ curl http://127.0.0.1:8090/readyz
 
 `/livez` says the program runs. `/readyz` gives a 503 until the database answers and has its tables; each such call logs which is missing.
 
-Both commands take one of the first two flags. The URL is no flag itself, as every user of the machine could read it there.
+## The first user
+
+`create-server-admin` makes the first user, the server admin, who creates organizations. It works while there is none. The admin API cannot do it: only someone who can reach the database makes the server admin.
+
+```
+read -rs PASSWORD && export PASSWORD     # 15 to 200 characters, not shown while you type
+go run ./cmd create-server-admin --email eva@acme.example --password-env PASSWORD --database-url-env DATABASE_URL
+unset PASSWORD
+```
+
+They then log in with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
+
+## Flags
+
+Every command takes one of the first two flags. The URL and the password are no flags themselves, as every user of the machine could read them there.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--database-url-env` | | the environment variable that holds the database's URL |
 | `--database-url-file` | | the file that holds the database's URL |
-| `--address` | `127.0.0.1:8090` | where the admin API listens |
-| `--shutdown-timeout` | `25s` | how long a stop waits for the calls that are under way |
+| `--email` | | `create-server-admin`: the server admin's email address |
+| `--password-env` | | `create-server-admin`: the environment variable that holds their password |
+| `--password-file` | | `create-server-admin`: the file that holds their password |
+| `--address` | `127.0.0.1:8090` | `run`: where the admin API listens |
+| `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
-`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
+`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
 
 ## Changing the database's tables
 
-1. Add the next file to [`internal/postgres/schema`](internal/postgres/schema), such as `00002_sessions.sql`, starting with `-- +goose Up`. Never change a file that was released.
+1. Add the next file to [`internal/postgres/schema`](internal/postgres/schema), such as `00002_links.sql`, starting with `-- +goose Up`. Never change a file that was released. Until the first release there is one file, `00001_accounts.sql`: change that, and make your own database anew.
 2. The version before must work with the new tables, and this version with the old ones, as both run during an update. Add a column in one release and need it in the next.
 3. A command that runs in no transaction, such as `CREATE INDEX CONCURRENTLY`, gets a file of its own, starting with `-- +goose NO TRANSACTION`. When it fails, PostgreSQL may keep a broken index: drop that by hand before `migrate` runs again.
 
@@ -48,7 +65,7 @@ A run of `make test-postgres` makes a database with a random name and migrates i
 
 ## Adding an operation to the admin API
 
-1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none), one reply and `default: { $ref: '#/components/responses/Problem' }`.
+1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in), one reply and `default: { $ref: '#/components/responses/Problem' }`.
 2. Run `make api-code` at the top of the repository. When the file holds a rule the templates do not know, it stops and the message says which.
 3. Write a failing test in `internal/adminapi`, then the method the generated `Operations` interface asks for. To answer with an error the caller should read, return an `*operation.ProblemError`. Any other error becomes a 500 that tells the caller nothing, and goes to the log.
 

@@ -17,5 +17,7 @@ func TestInMemory(t *testing.T) {
 }
 
 var _ = Describe("The store in memory", func() {
-	storetest.KeepsAccounts(func() accounts.Store { return inmemory.New() })
+	empty := func() accounts.Store { return inmemory.New() }
+	storetest.KeepsAccounts(empty)
+	storetest.KeepsLogins(empty)
 })

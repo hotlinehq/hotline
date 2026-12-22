@@ -148,6 +148,14 @@ _Avoid_: tenant, account, workspace, org
 Someone with an account on the control plane: one email address, and one account for all their organizations.
 _Avoid_: person, account. A user of a database or of a machine is called that in full.
 
+**Server admin**:
+The first user, made with `hotline-control-plane create-server-admin`, who creates the organizations. They see inside an organization only when they are a member of it.
+_Avoid_: superuser, root, owner
+
+**Session**:
+The time a user is logged in to the control plane, in one browser. The browser holds its token, a random text, in a cookie; the control plane keeps only the token's hash, and gives the browser a new token every 10 minutes.
+_Avoid_: login (that is what starts one)
+
 **Member**:
 A user in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.
 _Avoid_: collaborator, seat

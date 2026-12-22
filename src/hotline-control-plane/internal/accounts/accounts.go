@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/mail"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +24,12 @@ var (
 	ErrEmailTaken    = errors.New("another user has this email address")
 	ErrAlreadyMember = errors.New("the user is a member already")
 	ErrNotFound      = errors.New("no such organization or user")
+
+	ErrPassword          = errors.New("a password is 15 to 200 characters")
+	ErrLogin             = errors.New("the email or the password is wrong")
+	ErrTooManyLogins     = errors.New("too many failed logins: wait 10 minutes")
+	ErrNoSession         = errors.New("no such session, or it has ended")
+	ErrServerAdminExists = errors.New("there is a server admin already")
 )
 
 // Organization is a company or a team that has its own users, proxies,
@@ -38,6 +45,9 @@ type User struct {
 	ID        uuid.UUID
 	Email     string
 	CreatedAt time.Time
+	// ServerAdmin is the one user who creates organizations. They see inside
+	// none they are not a member of.
+	ServerAdmin bool
 }
 
 // Role is what a member may do in an organization.
@@ -68,6 +78,10 @@ type Store interface {
 	AddOrganization(ctx context.Context, organization Organization) error
 	// AddUser gives ErrEmailTaken when another has their email.
 	AddUser(ctx context.Context, user User) error
+	// AddServerAdmin adds the server admin with the hash of their password. It
+	// gives ErrServerAdminExists when there is one, or else ErrEmailTaken when
+	// another user has their email.
+	AddServerAdmin(ctx context.Context, admin User, passwordHash string) error
 	// UserByEmail gives ErrNotFound when nobody has the email.
 	UserByEmail(ctx context.Context, email string) (User, error)
 	// AddMember gives ErrNotFound when there is no such organization or
@@ -78,17 +92,24 @@ type Store interface {
 	// Memberships are those of one user, in the order of the
 	// organizations' names.
 	Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error)
+
+	loginStore
+	sessionStore
 }
 
-// Accounts makes organizations and users and puts them together.
+// Accounts makes organizations and users, puts them together, and lets users
+// in.
 type Accounts struct {
 	store Store
 	now   func() time.Time
+	// hashing holds one place for each password that is hashed now. Hashing
+	// takes much memory on purpose, so only so many run at once.
+	hashing chan struct{}
 }
 
 // New makes Accounts over a store, with now as its clock.
 func New(store Store, now func() time.Time) *Accounts {
-	return &Accounts{store: store, now: now}
+	return &Accounts{store: store, now: now, hashing: make(chan struct{}, runtime.GOMAXPROCS(0))}
 }
 
 // CreateOrganization makes an organization with no members.
@@ -106,15 +127,39 @@ func (a *Accounts) CreateOrganization(ctx context.Context, name string) (Organiz
 
 // CreateUser makes the account of the user with the email address.
 func (a *Accounts) CreateUser(ctx context.Context, email string) (User, error) {
-	email, err := address(email)
+	user, err := a.newUser(email)
 	if err != nil {
 		return User{}, err
 	}
-	user := User{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}
 	if err := a.store.AddUser(ctx, user); err != nil {
 		return User{}, err
 	}
 	return user, nil
+}
+
+// CreateServerAdmin makes the one user who creates organizations.
+func (a *Accounts) CreateServerAdmin(ctx context.Context, email, password string) (User, error) {
+	admin, err := a.newUser(email)
+	if err != nil {
+		return User{}, err
+	}
+	hash, err := a.hashPassword(ctx, password)
+	if err != nil {
+		return User{}, err
+	}
+	admin.ServerAdmin = true
+	if err := a.store.AddServerAdmin(ctx, admin, hash); err != nil {
+		return User{}, err
+	}
+	return admin, nil
+}
+
+func (a *Accounts) newUser(email string) (User, error) {
+	email, err := address(email)
+	if err != nil {
+		return User{}, err
+	}
+	return User{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}, nil
 }
 
 // UserByEmail finds a user by their email address, in any case of

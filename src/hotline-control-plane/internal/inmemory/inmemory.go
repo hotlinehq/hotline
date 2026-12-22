@@ -6,8 +6,10 @@ package inmemory
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sync"
+	"time"
 	"uuid"
 
 	"hotline-control-plane/internal/accounts"
@@ -19,6 +21,14 @@ type Store struct {
 	organizations map[uuid.UUID]accounts.Organization
 	users         map[uuid.UUID]accounts.User
 	members       []member
+	passwords     map[uuid.UUID]string
+	logins        map[accounts.Hash]loginCount
+	sessions      map[uuid.UUID]accounts.Session
+}
+
+type loginCount struct {
+	count int
+	began time.Time
 }
 
 type member struct {
@@ -28,7 +38,13 @@ type member struct {
 
 // New makes an empty store.
 func New() *Store {
-	return &Store{organizations: map[uuid.UUID]accounts.Organization{}, users: map[uuid.UUID]accounts.User{}}
+	return &Store{
+		organizations: map[uuid.UUID]accounts.Organization{},
+		users:         map[uuid.UUID]accounts.User{},
+		passwords:     map[uuid.UUID]string{},
+		logins:        map[accounts.Hash]loginCount{},
+		sessions:      map[uuid.UUID]accounts.Session{},
+	}
 }
 
 func (s *Store) AddOrganization(_ context.Context, organization accounts.Organization) error {
@@ -111,4 +127,115 @@ func (s *Store) Memberships(_ context.Context, user uuid.UUID) ([]accounts.Membe
 	}
 	slices.SortFunc(memberships, func(a, b accounts.Membership) int { return cmp.Compare(a.Organization.Name, b.Organization.Name) })
 	return memberships, nil
+}
+
+func (s *Store) AddServerAdmin(_ context.Context, admin accounts.User, passwordHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, user := range s.users {
+		if user.ServerAdmin {
+			return accounts.ErrServerAdminExists
+		}
+	}
+	if _, taken := s.userByEmail(admin.Email); taken {
+		return accounts.ErrEmailTaken
+	}
+	s.users[admin.ID], s.passwords[admin.ID] = admin, passwordHash
+	return nil
+}
+
+func (s *Store) PasswordHash(_ context.Context, email string) (accounts.User, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, found := s.userByEmail(email)
+	if !found {
+		return accounts.User{}, "", accounts.ErrNotFound
+	}
+	return user, s.passwords[user.ID], nil
+}
+
+func (s *Store) CountLogin(_ context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	login := s.logins[key]
+	if !login.began.After(windowStart) {
+		login = loginCount{began: now}
+	}
+	login.count++
+	s.logins[key] = login
+	return login.count, nil
+}
+
+func (s *Store) UncountLogin(_ context.Context, keys ...accounts.Hash) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, key := range keys {
+		if login := s.logins[key]; login.count > 0 {
+			login.count--
+			s.logins[key] = login
+		}
+	}
+	return nil
+}
+
+func (s *Store) DeleteLoginCounts(_ context.Context, windowStart time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.logins, func(_ accounts.Hash, login loginCount) bool { return !login.began.After(windowStart) })
+	return nil
+}
+
+func (s *Store) AddSession(_ context.Context, session accounts.Session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, found := s.users[session.User.ID]; !found {
+		return accounts.ErrNotFound
+	}
+	s.sessions[session.ID] = session
+	return nil
+}
+
+func (s *Store) SessionByToken(_ context.Context, token accounts.Hash) (accounts.Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, session := range s.sessions {
+		if session.Token == token || session.PreviousToken == token {
+			return session, nil
+		}
+	}
+	return accounts.Session{}, accounts.ErrNoSession
+}
+
+func (s *Store) UpdateSession(_ context.Context, session accounts.Session, was accounts.Hash) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if kept, found := s.sessions[session.ID]; !found || kept.Token != was {
+		return false, nil
+	}
+	s.sessions[session.ID] = session
+	return true, nil
+}
+
+func (s *Store) DeleteSession(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.sessions, id)
+	return nil
+}
+
+func (s *Store) DeleteEndedSessions(_ context.Context, madeBy, usedBy time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool {
+		return !session.CreatedAt.After(madeBy) || !session.UsedAt.After(usedBy)
+	})
+	return nil
+}
+
+// LoginCounts is how many counts it keeps, for a test that they do not pile
+// up.
+func (s *Store) LoginCounts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.logins)
 }

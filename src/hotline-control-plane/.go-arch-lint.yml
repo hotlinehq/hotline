@@ -37,9 +37,11 @@ components:
 deps:
   adminapi:
     mayDependOn:
+      - accounts
       - operation
   cmd:
     mayDependOn:
+      - accounts
       - adminapi
       - postgres
   inmemory:
