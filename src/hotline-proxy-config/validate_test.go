@@ -103,6 +103,12 @@ listeners:
 		}
 	})
 
+	It("offers listeners: {} only to a config with no listener at all", func() {
+		hint := "write listeners: {}"
+		Expect(forConfig("exporters: [{ console: {} }]\n").Problems()).To(ContainSubstring(hint))
+		Expect(forConfig("listeners: { proxy: }\nexporters: [{ console: {} }]\n").Problems()).NotTo(ContainSubstring(hint))
+	})
+
 	DescribeTable("does not take for idle a config whose listeners are not written out, when",
 		func(config string) {
 			sut := forConfig(config)

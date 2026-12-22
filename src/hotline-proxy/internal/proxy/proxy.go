@@ -419,7 +419,6 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 // config has no listeners, nor once the proxy starts to stop. Nothing else
 // is served there, and nothing there is recorded, except
 // Go's profile pages when telemetry.pprof is on.
-
 func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {

@@ -597,8 +597,11 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	switch {
 	case idle:
 		l.warnings = append(l.warnings, "there are no listeners, so the proxy takes no calls")
-	case c.Idle():
+	case f.Listeners == nil:
 		l.problem("there are no listeners, so the proxy would take no calls; write listeners: {} if it should")
+	case c.Idle():
+		// A listener is named, but with nothing the proxy can open.
+		l.problem("there are no listeners, so the proxy would take no calls")
 	}
 	if len(f.Exporters) == 0 && !idle {
 		l.problem("there are no exporters")
