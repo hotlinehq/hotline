@@ -159,6 +159,8 @@ func specLineSteps(sc *godog.ScenarioContext, sut *checkQueueSUT) {
 // worker busy while the small orders after it arrive: just under the 2 MiB
 // the checks read, so the check takes as long as a check can.
 func (sut *appSUT) largeOrder() error {
+	// The small orders after it must arrive while its check runs.
+	sut.overlap = true
 	lines := strings.TrimSuffix(strings.Repeat(`{"sku":"S-1"},`, 140_000), ",")
 	return sut.shopCall("POST", "/orders", true, "Idempotency-Key: large", "json", `{"item":"L","quantity":1,"lines":[`+lines+`]}`)
 }

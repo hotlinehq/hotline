@@ -83,6 +83,22 @@ type appSUT struct {
 	// transparentHost is the site the app's last connection to the
 	// transparent or capture listener named.
 	transparentHost string
+	// records tells the app when the proxy has made its call's record.
+	records callRecords
+	// overlap lets calls run side by side: a call does not wait for its
+	// record.
+	overlap bool
+	// answeredIn is how long the app's last call took, from connecting to
+	// the proxy to its whole answer.
+	answeredIn time.Duration
+}
+
+// callRecords is what the app needs to wait for its call's record: how
+// many call records the proxy has made so far, and whether a call's record
+// comes soon after the call.
+type callRecords interface {
+	made() int
+	comeSoon() bool
 }
 
 func newAppSUT(root *proxySUT, vendors *vendorsSUT) *appSUT {
@@ -183,6 +199,7 @@ func (sut *appSUT) send(r request) error {
 	if _, err := netip.ParseAddr(host); err != nil && !sut.vendors.missing[host] && host != "" {
 		sut.vendors.vendor(host)
 	}
+	began := time.Now()
 	conn, err := sut.dialProxy()
 	if errors.Is(err, errTLSSetup) {
 		return nil
@@ -190,9 +207,39 @@ func (sut *appSUT) send(r request) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close() }()
 	sut.sent++
-	return sut.exchange(conn, r)
+	wait, answered := sut.waitsForRecord(), sut.resp
+	before := 0
+	if wait {
+		before = sut.records.made()
+	}
+	err = sut.exchange(conn, r)
+	sut.answeredIn = time.Since(began)
+	_ = conn.Close()
+	if err != nil {
+		return err
+	}
+	if wait && sut.resp != nil && sut.resp != answered {
+		// The proxy sends a call's record after the app has its answer, so
+		// without this wait a later call with less work could send its
+		// record first, and a step could read the call's record, count or
+		// spans before they are there (docs/flakes.md, rule 6).
+		eventually(recordWait, func() bool { return sut.records.made() > before })
+	}
+	return nil
+}
+
+// recordWait is how long a call the proxy answered waits for its record.
+// A record not there by then is one the call does not make, such as when
+// the collector cannot be reached; the steps that check records wait for
+// them on their own.
+const recordWait = 2 * time.Second
+
+// waitsForRecord says whether a call waits until the proxy has made its
+// record: when the record comes soon after the call, and the scenario's
+// calls need not overlap.
+func (sut *appSUT) waitsForRecord() bool {
+	return sut.records != nil && !sut.overlap && sut.records.comeSoon()
 }
 
 // dialProxy opens a connection to the proxy port, with TLS when the app

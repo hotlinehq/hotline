@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -231,11 +232,16 @@ func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
 		return conn.Close()
 	})
 	sc.Step(`^the proxy's HTTP server logged a warning about "([^"]+)"$`, func(text string) error {
-		sut.proxy.settle()
-		for _, line := range strings.Split(sut.proxy.logs.String(), "\n") {
-			if strings.Contains(line, `level=WARN msg="http server"`) && strings.Contains(line, text) {
-				return nil
-			}
+		logged := func() bool {
+			return slices.ContainsFunc(strings.Split(sut.proxy.logs.String(), "\n"), func(line string) bool {
+				return strings.Contains(line, `level=WARN msg="http server"`) && strings.Contains(line, text)
+			})
+		}
+		// The server logs the failed handshake once it has read the hang
+		// up, which can be after the step that hung up has ended, so the
+		// check waits for the line before it stops the proxy.
+		if eventually(waitLimit, logged) {
+			return nil
 		}
 		return failf("no warning from the proxy's HTTP server about %q in:\n%s", text, sut.proxy.logs.String())
 	})

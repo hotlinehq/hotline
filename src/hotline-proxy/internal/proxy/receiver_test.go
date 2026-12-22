@@ -626,6 +626,14 @@ func (r *receiver) countRefused(encoding string, data []byte) {
 	r.mu.Unlock()
 }
 
+// prompt says whether the receiver takes every export at once: none is
+// held, slowed, refused or given another answer.
+func (r *receiver) prompt() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.hold == nil && r.delay == 0 && !r.busy && len(r.answers) == 0
+}
+
 // callsMade counts the call records the receiver got or refused.
 func (r *receiver) callsMade() int {
 	r.mu.Lock()
@@ -677,10 +685,25 @@ func (r *receiver) everyRecord() []receivedRecord {
 		r.probes, r.certificates, r.batchCertificates)
 }
 
+// got are the call records the receiver got, in the order they came, each
+// once. The exporter sends at least once, so after a lost reply or a
+// reload a record can come again, with the same log.record.uid; got drops
+// the copy, as a reader does (docs/otel-export.md), so a step that reads
+// record 2 reads the second call's. everyRecord keeps every copy.
 func (r *receiver) got() []receivedRecord {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]receivedRecord(nil), r.records...)
+	seen := make(map[any]bool, len(r.records))
+	var once []receivedRecord
+	for _, rec := range r.records {
+		id, found := rec.attrs["log.record.uid"]
+		if found && seen[id] {
+			continue
+		}
+		seen[id] = true
+		once = append(once, rec)
+	}
+	return once
 }
 
 func (r *receiver) stop() {

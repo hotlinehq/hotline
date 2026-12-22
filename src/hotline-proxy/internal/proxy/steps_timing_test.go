@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -198,16 +199,22 @@ func timingSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		return hasNo(record, "hotline.connection.reused", "dns.question.name")
 	})
 
+	// lastPartSent is when the vendor began to send the last part of its
+	// response, in nanoseconds since 1970. The checks compare the spans
+	// with it, not with a length of time: under load the proxy can read
+	// the first part late, so the time between the parts it saw can be far
+	// shorter than the vendor's pause (seen with 16 scenarios side by side).
+	var lastPartSent atomic.Int64
 	sc.Step(`^the last byte of the response has gone to the app$`, func() error {
 		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(rw, "first part ")
 			rw.(http.Flusher).Flush()
 			pause(150 * time.Millisecond)
+			lastPartSent.Store(time.Now().UnixNano())
 			_, _ = io.WriteString(rw, "last part")
 		})
-		started := time.Now()
 		err := sut.app.defaultCall()
-		sut.app.appTook = time.Since(started)
+		sut.app.appTook = sut.app.answeredIn
 		return err
 	})
 	sc.Step(`^"hotline call" ends at that moment$`, func() error {
@@ -216,18 +223,25 @@ func timingSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 			return err
 		}
 		call := t.call()
-		response, err := t.one("receive response")
-		if err != nil {
-			return err
-		}
-		if call.end < response.start+int64(140*time.Millisecond) || time.Duration(call.end-call.start) > sut.app.appTook {
-			return failf("the call span ends %v after the response started, and lasts %v; want it after the last part and within the app's %v",
-				time.Duration(call.end-response.start), time.Duration(call.end-call.start), sut.app.appTook)
+		if call.end < lastPartSent.Load() || time.Duration(call.end-call.start) > sut.app.appTook {
+			return failf("the call span ends %v after the vendor began its last part, and lasts %v; want it after the last part and within the app's %v",
+				time.Duration(call.end-lastPartSent.Load()), time.Duration(call.end-call.start), sut.app.appTook)
 		}
 		return nil
 	})
 	sc.Step(`^"receive response" lasts at least as long as the vendor took to send the rest$`, func() error {
-		return sut.lasts("receive response", 140*time.Millisecond, time.Hour)
+		t, err := sut.otlp.lastTrace()
+		if err != nil {
+			return err
+		}
+		response, err := t.one("receive response")
+		if err != nil {
+			return err
+		}
+		if response.end < lastPartSent.Load() {
+			return failf(`"receive response" ends %v before the vendor began its last part`, time.Duration(lastPartSent.Load()-response.end))
+		}
+		return nil
 	})
 
 	sc.Step(`^a vendor reached over plain http$`, func() error {

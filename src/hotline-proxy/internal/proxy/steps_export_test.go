@@ -222,6 +222,10 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	})
 	sc.Step(`^the other keeps receiving$`, func() error { return sut.waitForRecords(2) })
 
+	// queueSendLimit is how long the step waits for a full queue to reach
+	// the receiver. It bounds the wait, not the proxy: the race detector
+	// makes sending many times slower.
+	const queueSendLimit = 2 * time.Minute
 	sc.Step(`^an exporter with no queue size set$`, func() error {
 		sut.receivers[0].hold = make(chan struct{})
 		sut.exportTimeout = time.Minute
@@ -259,6 +263,13 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		// proxy's shutdown waiting.
 		client.CloseIdleConnections()
 		sut.receivers[0].release()
+		// The proxy sends the queue while it runs, and its stop has only a
+		// few seconds to send what is left: under the race detector, with
+		// every scenario side by side, sending 10 000 records took longer,
+		// and the stop cut the rest (nightly run, 2026-12-22). So the step
+		// waits until all have come, and only then stops the proxy.
+		received := func() int { return len(sut.receivers[0].got()) + len(sut.receivers[0].certificateRecords()) }
+		eventually(queueSendLimit, func() bool { return received() >= 10_000 })
 		if got := len(sut.records()) + len(sut.receivers[0].certificateRecords()); got != 10_000 {
 			return failf("the receiver got %d records, want all 10 000", got)
 		}
@@ -445,6 +456,18 @@ func (sut *otlpSUT) waitForRecords(n int) error {
 		return failf("%d records did not arrive", n)
 	}
 	return nil
+}
+
+// made counts the call records the first receiver got or refused.
+func (sut *otlpSUT) made() int { return sut.first().callsMade() }
+
+// comeSoon says whether a call's record reaches the first receiver soon
+// after the call: it is not held, and sends every 20 milliseconds.
+func (sut *otlpSUT) comeSoon() bool {
+	if !sut.hasExporters() || sut.unsetIntervals || !sut.first().prompt() {
+		return false
+	}
+	return len(sut.exporterExtra) == 0 || !strings.Contains(sut.exporterExtra[0], "logInterval") && !strings.Contains(sut.exporterExtra[0], "signals: [metrics]")
 }
 
 // first is the receiver of the first OTLP exporter, and second of the
