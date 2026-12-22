@@ -263,7 +263,7 @@ model {
     }
     accounts = package 'accounts' {
       #domain
-      description 'Organizations, users and who is a member of what'
+      description 'Organizations, users, who is a member of what, and logging in'
       metadata {
         module 'hotline-control-plane'
         path 'internal/accounts'
@@ -387,7 +387,9 @@ model {
   // or postgres: each says what it needs, and an adapter fits it.
   controlPlane.cmd -[imports]-> controlPlane.adminapi
   controlPlane.cmd -[imports]-> controlPlane.postgres
+  controlPlane.cmd -[imports]-> controlPlane.accounts
   controlPlane.adminapi -[imports]-> controlPlane.operation
+  controlPlane.adminapi -[imports]-> controlPlane.accounts
   controlPlane.sampleapi -[imports]-> controlPlane.operation
   controlPlane.postgres -[imports]-> controlPlane.accounts
   controlPlane.postgrestest -[imports]-> controlPlane.postgres

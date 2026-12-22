@@ -1,0 +1,110 @@
+package accounts
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"net/netip"
+	"time"
+	"uuid"
+)
+
+// So many logins may fail within loginWindow, for one email and from one
+// network address. An address may stand for a whole office.
+const (
+	loginWindow          = 10 * time.Minute
+	loginsFailingEmail   = 10
+	loginsFailingAddress = 100
+)
+
+type loginStore interface {
+	// PasswordHash gives the user with the email and the hash of their
+	// password, empty when they have none. It gives ErrNotFound when nobody
+	// has the email.
+	PasswordHash(ctx context.Context, email string) (User, string, error)
+	// CountLogin counts a login under a key and gives the count. The count
+	// starts again at 1 when it began at windowStart or before.
+	CountLogin(ctx context.Context, key Hash, now, windowStart time.Time) (int, error)
+	// UncountLogin takes one off the count of each key.
+	UncountLogin(ctx context.Context, keys ...Hash) error
+	// DeleteLoginCounts deletes the counts that began at windowStart or
+	// before.
+	DeleteLoginCounts(ctx context.Context, windowStart time.Time) error
+}
+
+// LogIn starts a session for the user with the email and the password, and
+// gives its token. from is the network address the login comes from.
+//
+// A wrong email and a wrong password both give ErrLogin after the same time,
+// so nobody learns who has an account. Too many of them give
+// ErrTooManyLogins, for the right password too. The user comes with ErrLogin
+// when only the password was wrong, for the log alone.
+func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password string) (User, string, error) {
+	now := a.time()
+	windowStart := now.Add(-loginWindow)
+	// What was typed as an email is kept as a hash, as it may be a password.
+	email, notAnEmail := address(email)
+	byEmail, byAddress := hashOf("email "+email), hashOf("address "+network(from))
+	// A login counts before its password is checked, so many at once cannot
+	// get past the limit. A right one is taken off again.
+	if err := a.countLogin(ctx, byAddress, loginsFailingAddress, now, windowStart); err != nil {
+		return User{}, "", err
+	}
+	if notAnEmail != nil {
+		return User{}, "", ErrLogin
+	}
+	if err := a.countLogin(ctx, byEmail, loginsFailingEmail, now, windowStart); err != nil {
+		return User{}, "", err
+	}
+	user, hash, err := a.store.PasswordHash(ctx, email)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return User{}, "", err
+	}
+	if right, err := a.isPassword(ctx, password, cmp.Or(hash, nobodysHash)); err != nil {
+		return User{}, "", err
+	} else if !right {
+		return user, "", ErrLogin
+	}
+	if err := a.store.UncountLogin(ctx, byEmail, byAddress); err != nil {
+		return User{}, "", err
+	}
+	if err := a.store.DeleteLoginCounts(ctx, windowStart); err != nil {
+		return User{}, "", err
+	}
+	token, err := a.startSession(ctx, user, now)
+	return user, token, err
+}
+
+// countLogin gives ErrTooManyLogins when there were more than most.
+func (a *Accounts) countLogin(ctx context.Context, key Hash, most int, now, windowStart time.Time) error {
+	count, err := a.store.CountLogin(ctx, key, now, windowStart)
+	if err == nil && count > most {
+		return ErrTooManyLogins
+	}
+	return err
+}
+
+// network is the address itself for IPv4. For IPv6 it is the first 64 bits,
+// as one computer picks the rest as it likes.
+func network(address netip.Addr) string {
+	address = address.Unmap().WithZone("")
+	if address.Is6() {
+		// It never fails: an IPv6 address has 128 bits.
+		prefix, _ := address.Prefix(64)
+		return prefix.String()
+	}
+	return address.String()
+}
+
+// startSession also deletes the sessions of everybody that have ended.
+func (a *Accounts) startSession(ctx context.Context, user User, now time.Time) (string, error) {
+	if err := a.store.DeleteEndedSessions(ctx, now.Add(-SessionLife), now.Add(-sessionIdle)); err != nil {
+		return "", err
+	}
+	token := newToken()
+	session := Session{ID: uuid.NewV7(), User: user, CreatedAt: now, UsedAt: now, Token: hashOf(token), TokenAt: now, TokenUsedAt: &now}
+	if err := a.store.AddSession(ctx, session); err != nil {
+		return "", err
+	}
+	return token, nil
+}

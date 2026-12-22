@@ -268,6 +268,51 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
+	Context("a session", func() {
+		It("is needed before the request is looked at", func() {
+			sut := forShop()
+
+			Expect(sut.EndVisit("")).To(beProblem(http.StatusUnauthorized, "Unauthorized", "no visit"))
+			Expect(sut.shop.visitor).To(BeEmpty())
+		})
+
+		It("reaches the operation in its context", func() {
+			sut := forShop()
+
+			Expect(sut.EndVisit("eva").Code).To(Equal(http.StatusNoContent))
+			Expect(sut.shop.visitor).To(Equal("eva"))
+		})
+
+		It("starts with a cookie", func() {
+			reply := forShop().Call(http.MethodPost, "/visit", "")
+
+			Expect(reply.Code).To(Equal(http.StatusNoContent))
+			Expect(reply.Header().Values("Set-Cookie")).To(Equal([]string{"visit=eva; HttpOnly; Secure; SameSite=Lax"}))
+		})
+
+		It("starts with no cookie when the operation fails, or cannot read the request", func() {
+			sut := forShop()
+			sut.FailWith(&operation.ProblemError{Status: http.StatusConflict})
+
+			for reply, status := range map[*httptest.ResponseRecorder]int{
+				sut.Call(http.MethodPost, "/visit", ""):           http.StatusConflict,
+				sut.Call(http.MethodPost, "/visit?limit=%zz", ""): http.StatusBadRequest,
+			} {
+				Expect(reply.Code).To(Equal(status))
+				Expect(reply.Header()).NotTo(HaveKey("Set-Cookie"))
+			}
+		})
+	})
+
+	Context("a call another website makes", func() {
+		It("changes nothing", func() {
+			sut := forShop()
+
+			Expect(sut.CallFrom("cross-site", http.MethodPost)).To(beProblem(http.StatusForbidden, "Forbidden", "the call comes from another website"))
+			Expect(sut.CallFrom("same-origin", http.MethodPost).Code).To(Equal(http.StatusNoContent))
+		})
+	})
+
 	It("sends a whole problem when its words are not UTF-8", func() {
 		sut := forShop()
 		sut.FailWith(&operation.ProblemError{Status: http.StatusConflict, Detail: "order \xff was made before"})
@@ -390,6 +435,22 @@ func (s *shopSUT) DeleteShop() *httptest.ResponseRecorder {
 	return s.send(r)
 }
 
+// EndVisit calls with the visitor's cookie, if there is a visitor.
+func (s *shopSUT) EndVisit(visitor string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodDelete, "/visit", nil)
+	if visitor != "" {
+		r.Header.Set("Cookie", "visit="+visitor)
+	}
+	return s.send(r)
+}
+
+// CallFrom calls as a browser does for a page of the same or another website.
+func (s *shopSUT) CallFrom(site, method string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, "/visit", nil)
+	r.Header.Set("Sec-Fetch-Site", site)
+	return s.send(r)
+}
+
 func (s *shopSUT) Call(method, target, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, target, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
@@ -419,8 +480,29 @@ const shopPath = "/shops/0197f3a0-0000-7000-8000-000000000001"
 type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
+	// visitor is who ended their visit.
+	visitor string
 	err     error
 	panics  string
+}
+
+type visitorKey struct{}
+
+func (s *shop) Session(_ http.ResponseWriter, r *http.Request) (context.Context, error) {
+	cookie, err := r.Cookie("visit")
+	if err != nil {
+		return nil, &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "no visit"}
+	}
+	return context.WithValue(r.Context(), visitorKey{}, cookie.Value), nil
+}
+
+func (s *shop) StartVisit(context.Context, sampleapi.StartVisitRequest) (*http.Cookie, error) {
+	return &http.Cookie{Name: "visit", Value: "eva", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}, s.err
+}
+
+func (s *shop) EndVisit(ctx context.Context, _ sampleapi.EndVisitRequest) error {
+	s.visitor, _ = ctx.Value(visitorKey{}).(string)
+	return s.err
 }
 
 func (s *shop) CreateOrder(_ context.Context, request sampleapi.CreateOrderRequest) (sampleapi.Order, error) {

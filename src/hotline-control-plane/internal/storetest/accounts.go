@@ -4,6 +4,9 @@ package storetest
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -116,6 +119,167 @@ func KeepsAccounts(empty func() accounts.Store) {
 	})
 }
 
+// KeepsLogins are the tests of what every accounts.Store does so that users
+// can log in.
+func KeepsLogins(empty func() accounts.Store) {
+	It("makes the server admin with the setup code, once", func() {
+		sut := forStore(empty())
+		sut.SetupCode("code", noon().Add(time.Hour))
+
+		eva, err := sut.AddServerAdmin("eva@acme.example", "code")
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(eva.ServerAdmin).To(BeTrue())
+		Expect(sut.UserByEmail("eva@acme.example")).To(Equal(eva))
+		_, err = sut.AddServerAdmin("jan@acme.example", "code")
+		Expect(err).To(MatchError(accounts.ErrServerAdminExists))
+		Expect(sut.KeepSetupCode("next", noon().Add(time.Hour))).To(MatchError(accounts.ErrServerAdminExists))
+	})
+
+	It("makes one server admin when many use the code at once", func() {
+		sut := forStore(empty())
+		sut.SetupCode("code", noon().Add(time.Hour))
+
+		results := sut.AddServerAdminManyTimesAtOnce("code")
+
+		Expect(results).To(ContainElement(Succeed()))
+		Expect(results).To(ContainElements(slices.Repeat([]any{MatchError(accounts.ErrServerAdminExists)}, 9)))
+	})
+
+	It("refuses a setup code that is wrong, was replaced or has ended", func() {
+		sut := forStore(empty())
+		_, err := sut.AddServerAdmin("eva@acme.example", "code")
+		Expect(err).To(MatchError(accounts.ErrSetupCode))
+
+		sut.SetupCode("old", noon().Add(time.Hour))
+		sut.SetupCode("late", noon())
+		for _, code := range []string{"old", "late"} {
+			_, err := sut.AddServerAdmin("eva@acme.example", code)
+			Expect(err).To(MatchError(accounts.ErrSetupCode), code)
+		}
+	})
+
+	It("keeps the setup code when the server admin cannot be made", func() {
+		sut := forStore(empty())
+		sut.User("jan@acme.example")
+		sut.SetupCode("code", noon().Add(time.Hour))
+
+		_, err := sut.AddServerAdmin("jan@acme.example", "code")
+		Expect(err).To(MatchError(accounts.ErrEmailTaken))
+
+		_, err = sut.AddServerAdmin("eva@acme.example", "code")
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("gives a user with the hash of their password", func() {
+		sut := forStore(empty())
+		jan := sut.User("jan@acme.example")
+		sut.SetupCode("code", noon().Add(time.Hour))
+		eva, err := sut.AddServerAdmin("eva@acme.example", "code")
+		Expect(err).NotTo(HaveOccurred())
+
+		user, hash, err := sut.PasswordHash(context.Background(), "eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(user).To(Equal(eva))
+		Expect(hash).To(Equal("hash"))
+		user, hash, err = sut.PasswordHash(context.Background(), "jan@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(user).To(Equal(jan))
+		Expect(hash).To(BeEmpty())
+		_, _, err = sut.PasswordHash(context.Background(), "nobody@acme.example")
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+	})
+
+	It("counts the logins of each key within a window", func() {
+		sut := forStore(empty())
+		windowStart := noon().Add(-time.Minute)
+
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon(), windowStart)).To(Equal(1))
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon().Add(time.Second), windowStart)).To(Equal(2))
+		Expect(sut.CountLogin(context.Background(), hash("jan"), noon(), windowStart)).To(Equal(1))
+		// The window began with the first login, not with the last.
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon().Add(time.Minute), noon())).To(Equal(1))
+	})
+
+	It("counts every one of many logins at once", func() {
+		sut := forStore(empty())
+
+		Expect(sut.CountLoginManyTimesAtOnce("eva")).To(ConsistOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10))
+	})
+
+	It("takes a login off the count again, and never goes below none", func() {
+		sut := forStore(empty())
+		sut.CountLoginManyTimesAtOnce("eva")
+
+		Expect(sut.UncountLogin(context.Background(), hash("eva"), hash("jan"))).To(Succeed())
+
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon(), noon().Add(-time.Minute))).To(Equal(10))
+		Expect(sut.CountLogin(context.Background(), hash("jan"), noon(), noon().Add(-time.Minute))).To(Equal(1))
+	})
+
+	It("deletes the counts whose window is over, and no others", func() {
+		sut := forStore(empty())
+		sut.CountLoginManyTimesAtOnce("eva")
+
+		Expect(sut.DeleteLoginCounts(context.Background(), noon().Add(-time.Second))).To(Succeed())
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon(), noon().Add(-time.Minute))).To(Equal(11))
+		Expect(sut.DeleteLoginCounts(context.Background(), noon())).To(Succeed())
+		Expect(sut.CountLogin(context.Background(), hash("eva"), noon(), noon().Add(-time.Minute))).To(Equal(1))
+	})
+
+	It("finds a session by its token or the one before", func() {
+		sut := forStore(empty())
+		session := sut.Session(sut.User("eva@acme.example"), "first")
+		Expect(sut.SessionByToken(context.Background(), hash("first"))).To(Equal(session))
+
+		session.PreviousToken, session.Token, session.TokenUsedAt = session.Token, hash("second"), nil
+		session.UsedAt, session.TokenAt = noon().Add(time.Minute), noon().Add(time.Minute)
+		Expect(sut.UpdateSession(context.Background(), session, hash("first"))).To(BeTrue())
+
+		Expect(sut.SessionByToken(context.Background(), hash("first"))).To(Equal(session))
+		Expect(sut.SessionByToken(context.Background(), hash("second"))).To(Equal(session))
+		_, err := sut.SessionByToken(context.Background(), hash("third"))
+		Expect(err).To(MatchError(accounts.ErrNoSession))
+	})
+
+	It("does not update a session that got another token, or is gone", func() {
+		sut := forStore(empty())
+		session := sut.Session(sut.User("eva@acme.example"), "first")
+
+		Expect(sut.UpdateSession(context.Background(), session, hash("other"))).To(BeFalse())
+		Expect(sut.DeleteSession(context.Background(), session.ID)).To(Succeed())
+		Expect(sut.UpdateSession(context.Background(), session, hash("first"))).To(BeFalse())
+
+		_, err := sut.SessionByToken(context.Background(), hash("first"))
+		Expect(err).To(MatchError(accounts.ErrNoSession))
+		Expect(sut.DeleteSession(context.Background(), session.ID)).To(Succeed())
+	})
+
+	It("makes no session for a user it does not have", func() {
+		sut := forStore(empty())
+
+		Expect(sut.AddSession(context.Background(), newSession(newUser("eva@acme.example"), "first"))).To(MatchError(accounts.ErrNotFound))
+	})
+
+	It("deletes the sessions that ended, and no others", func() {
+		sut := forStore(empty())
+		sut.Session(sut.User("eva@acme.example"), "first")
+		before := noon().Add(-time.Second)
+		left := func() error {
+			_, err := sut.SessionByToken(context.Background(), hash("first"))
+			return err
+		}
+
+		Expect(sut.DeleteEndedSessions(context.Background(), before, before)).To(Succeed())
+		Expect(left()).To(Succeed())
+		Expect(sut.DeleteEndedSessions(context.Background(), before, noon())).To(Succeed())
+		Expect(left()).To(MatchError(accounts.ErrNoSession))
+		sut.Session(sut.User("jan@acme.example"), "first")
+		Expect(sut.DeleteEndedSessions(context.Background(), noon(), before)).To(Succeed())
+		Expect(left()).To(MatchError(accounts.ErrNoSession))
+	})
+}
+
 // taken is so many refusals of an email someone has.
 func taken(times int) []any {
 	matchers := make([]any, times)
@@ -125,6 +289,11 @@ func taken(times int) []any {
 	return matchers
 }
 
+// noon is when everything in these tests is made, as fine as a store keeps it.
+func noon() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 123456000, time.UTC) }
+
+func hash(text string) accounts.Hash { return sha256.Sum256([]byte(text)) }
+
 // storeSUT is a store, called with the values a test does not care about
 // filled in.
 type storeSUT struct{ accounts.Store }
@@ -132,11 +301,11 @@ type storeSUT struct{ accounts.Store }
 func forStore(store accounts.Store) storeSUT { return storeSUT{store} }
 
 func newOrganization(name string) accounts.Organization {
-	return accounts.Organization{ID: uuid.NewV7(), Name: name, CreatedAt: time.Date(2026, 12, 22, 13, 30, 0, 123456000, time.UTC)}
+	return accounts.Organization{ID: uuid.NewV7(), Name: name, CreatedAt: noon()}
 }
 
 func newUser(email string) accounts.User {
-	return accounts.User{ID: uuid.NewV7(), Email: email, CreatedAt: time.Date(2026, 12, 22, 13, 30, 0, 123456000, time.UTC)}
+	return accounts.User{ID: uuid.NewV7(), Email: email, CreatedAt: noon()}
 }
 
 func (s storeSUT) AddOrganization(name string) error {
@@ -149,13 +318,64 @@ func (s storeSUT) AddUser(email string) error {
 
 // AddUserManyTimesAtOnce adds ten users with one email side by side.
 func (s storeSUT) AddUserManyTimesAtOnce(email string) []error {
-	results := make([]error, 10)
+	return tenAtOnce(func(int) error { return s.AddUser(email) })
+}
+
+func tenAtOnce[T any](do func(i int) T) []T {
+	results := make([]T, 10)
 	var all sync.WaitGroup
 	for i := range results {
-		all.Go(func() { results[i] = s.AddUser(email) })
+		all.Go(func() { results[i] = do(i) })
 	}
 	all.Wait()
 	return results
+}
+
+func (s storeSUT) KeepSetupCode(code string, end time.Time) error {
+	return s.Store.KeepSetupCode(context.Background(), hash(code), end)
+}
+
+// SetupCode keeps a code the test only needs to be there.
+func (s storeSUT) SetupCode(code string, end time.Time) {
+	Expect(s.KeepSetupCode(code, end)).WithOffset(1).To(Succeed())
+}
+
+// AddServerAdmin gives the user as they were given to the store.
+func (s storeSUT) AddServerAdmin(email, code string) (accounts.User, error) {
+	user := newUser(email)
+	user.ServerAdmin = true
+	return user, s.Store.AddServerAdmin(context.Background(), user, "hash", hash(code))
+}
+
+// AddServerAdminManyTimesAtOnce lets ten people use one code side by side.
+func (s storeSUT) AddServerAdminManyTimesAtOnce(code string) []error {
+	return tenAtOnce(func(i int) error {
+		_, err := s.AddServerAdmin(fmt.Sprintf("eva%d@acme.example", i), code)
+		return err
+	})
+}
+
+// CountLoginManyTimesAtOnce counts ten logins of one key side by side.
+func (s storeSUT) CountLoginManyTimesAtOnce(key string) []int {
+	return tenAtOnce(func(int) int {
+		count, err := s.CountLogin(context.Background(), hash(key), noon(), noon().Add(-time.Minute))
+		if err != nil {
+			return -1
+		}
+		return count
+	})
+}
+
+func newSession(user accounts.User, token string) accounts.Session {
+	used := noon()
+	return accounts.Session{ID: uuid.NewV7(), User: user, CreatedAt: noon(), UsedAt: noon(), Token: hash(token), TokenAt: noon(), TokenUsedAt: &used}
+}
+
+// Session stores a session the test only needs to be there.
+func (s storeSUT) Session(user accounts.User, token string) accounts.Session {
+	session := newSession(user, token)
+	Expect(s.AddSession(context.Background(), session)).WithOffset(1).To(Succeed())
+	return session
 }
 
 func (s storeSUT) UserByEmail(email string) (accounts.User, error) {

@@ -24,9 +24,9 @@ import (
 )
 
 var _ = Describe("The store in PostgreSQL", func() {
-	storetest.KeepsAccounts(func() accounts.Store {
-		return forDatabase(postgrestest.Database()).Store
-	})
+	empty := func() accounts.Store { return forDatabase(postgrestest.Database()).Store }
+	storetest.KeepsAccounts(empty)
+	storetest.KeepsLogins(empty)
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -38,6 +38,39 @@ var _ = Describe("The store in PostgreSQL", func() {
 		Expect(err).To(MatchError(ContainSubstring(`"members" does not exist`)))
 		_, err = sut.Memberships(context.Background(), uuid.NewV7())
 		Expect(err).To(MatchError(ContainSubstring(`"members" does not exist`)))
+	})
+
+	It("tells when the database fails while a user logs in", func() {
+		sut := forEmptyDatabase()
+		ctx, now := context.Background(), time.Now()
+
+		_, _, notFound := sut.PasswordHash(ctx, "eva@acme.example")
+		_, notCounted := sut.CountLogin(ctx, accounts.Hash{}, now, now)
+		_, noSession := sut.SessionByToken(ctx, accounts.Hash{})
+		_, notUpdated := sut.UpdateSession(ctx, accounts.Session{}, accounts.Hash{})
+		Expect([]error{
+			notFound, notCounted, noSession, notUpdated,
+			sut.KeepSetupCode(ctx, accounts.Hash{}, now), sut.AddServerAdmin(ctx, accounts.User{}, "", accounts.Hash{}),
+			sut.UncountLogin(ctx, accounts.Hash{}), sut.DeleteLoginCounts(ctx, now),
+			sut.AddSession(ctx, accounts.Session{}), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("has one server admin, also with a setup code made just as they were", func() {
+		sut := forDatabase(postgrestest.Database())
+		code := "INSERT INTO setup_code (code_hash, ends_at) VALUES (decode(repeat('00', 32), 'hex'), 'infinity')"
+		sut.Run(code)
+		Expect(sut.AddServerAdmin(context.Background(), accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}, "", accounts.Hash{})).To(Succeed())
+		sut.Run(code)
+
+		Expect(sut.AddServerAdmin(context.Background(), accounts.User{ID: uuid.NewV7(), Email: "jan@acme.example"}, "", accounts.Hash{})).To(MatchError(accounts.ErrServerAdminExists))
+	})
+
+	It("tells when it cannot look for a server admin", func() {
+		sut := forDatabase(postgrestest.Database())
+		sut.Run("ALTER TABLE users RENAME TO people")
+
+		Expect(sut.AddServerAdmin(context.Background(), accounts.User{}, "", accounts.Hash{})).To(MatchError(ContainSubstring(`"users" does not exist`)))
 	})
 
 	It("passes on an error of the database it has no word for", func() {

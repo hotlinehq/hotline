@@ -9,13 +9,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/inmemory"
 )
 
 var _ = Describe("The admin API", func() {
@@ -100,7 +103,8 @@ func forAdminAPINotReady(why string) adminAPISUT {
 
 func forAdminAPIThatIs(ready error) adminAPISUT {
 	log := gbytes.NewBuffer()
-	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, slog.New(slog.NewTextHandler(log, nil))), log}
+	users := accounts.New(inmemory.New(), time.Now)
+	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, slog.New(slog.NewTextHandler(log, nil))), log}
 }
 
 func (s adminAPISUT) Get(target string) *httptest.ResponseRecorder {

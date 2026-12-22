@@ -94,7 +94,9 @@ refuses "a body is application/json" $'required: true\n        content:\n       
   $'required: true\n        content:\n          text/plain:'
 refuses "a body is application/json" $'description: The order.\n          content:\n            application/json:' \
   $'description: The order.\n          content:\n            application/vnd.order+json:'
-refuses "security is not generated yet" "security: []" "security: [{ token: [] }]"
+for more in "{ token: [] }" "{ session: [admin] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
+  refuses "security is [] or the session alone" "security: [{ session: [] }]" "security: [$more]"
+done
 refuses "every operation has a security of its own" "      security: []" ""
 refuses "a parameter is in the path, the query or a header" "name: dryRun, in: query" "name: dryRun, in: querystring"
 refuses "allowEmptyValue is not generated" "name: dryRun, in: query" "name: dryRun, in: query, allowEmptyValue: true"
@@ -111,8 +113,12 @@ refuses "a reply with a body is a 200, 201 or 202" "'201':" "'204':"
 refuses "the default reply is application/problem+json" "application/problem+json:" "text/plain:"
 refuses "an operation has one reply besides its default" \
   "$gone" "$gone"$'\n        \'202\': { description: Later., content: { application/json: { schema: { $ref: \'#/components/schemas/Order\' } } } }'
-refuses "headers of a reply are not generated yet" \
+refuses "the only header of a reply is Set-Cookie" \
   "$gone" "'204': { description: It is gone., headers: { Etag: { schema: { type: string } } } }"
+refuses "a reply with a cookie is a 204" "description: The orders." \
+  $'description: The orders.\n          headers: { Set-Cookie: { schema: { type: string } } }'
+refuses "the default reply has no header" "description: What went wrong, as RFC 9457 has it." \
+  $'description: What went wrong, as RFC 9457 has it.\n      headers: { Set-Cookie: { schema: { type: string } } }'
 refuses "an object inside an object needs a name of its own" \
   "createdAt: { type: string, format: date-time }" "createdAt: { type: object, properties: { day: { type: string } } }"
 exit "$failed"

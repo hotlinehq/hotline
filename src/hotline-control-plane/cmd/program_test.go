@@ -3,9 +3,11 @@
 package main_test
 
 import (
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +40,41 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Eventually(sut.Session).Should(gexec.Exit(0))
 		Expect(sut.Err).To(gbytes.Say("stopping"))
 		Expect(sut.Err).To(gbytes.Say("stopped"))
+	})
+
+	It("sends its log to an OpenTelemetry collector too, with the last lines before it ends", func() {
+		collector := forCollector()
+		sut := forProgramWithCollector(collector.URL, "run", "--address", "127.0.0.1:0")
+		sut.Address()
+
+		sut.Stop()
+
+		Eventually(sut.Session).Should(gexec.Exit(0))
+		Expect(collector.Received()).To(And(
+			ContainSubstring("hotline control plane started"), ContainSubstring("hotline control plane stopped"),
+			ContainSubstring("service.name"), ContainSubstring("hotline-control-plane"),
+			ContainSubstring("service.namespace"), ContainSubstring("service.instance.id"),
+		))
+		Expect(sut.Err).To(gbytes.Say("hotline control plane stopped"))
+	})
+
+	It("goes on when the collector does not answer, and says so", func() {
+		sut := forProgramWithCollector("http://127.0.0.1:1", "run", "--address", "127.0.0.1:0")
+		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+
+		sut.Stop()
+
+		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
+		Expect(sut.Err).To(gbytes.Say("the collector did not get all log lines"))
+	})
+
+	It("does not start with a collector it cannot be set up for", func() {
+		// A certificate is of no use to a connection without TLS.
+		sut := forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1",
+			"OTEL_EXPORTER_OTLP_CERTIFICATE="+aCertificate()), []string{"run", "--database-url-env", "DATABASE"})
+
+		Eventually(sut.Session).Should(gexec.Exit(1))
+		Expect(sut.Err).To(gbytes.Say("the log cannot be sent to a collector"))
 	})
 
 	It("stops on Ctrl+C too", func() {
@@ -174,6 +211,40 @@ func forProgramWith(database string, args ...string) programSUT {
 	return forCommand(append(os.Environ(), "DATABASE="+database), append(args, "--database-url-env", "DATABASE"))
 }
 
+// forProgramWithCollector runs the program with a collector and a database
+// that does not answer.
+func forProgramWithCollector(url string, args ...string) programSUT {
+	return forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_EXPORTER_OTLP_ENDPOINT="+url), append(args, "--database-url-env", "DATABASE"))
+}
+
+// collector is an OpenTelemetry collector that keeps what it is sent.
+type collector struct {
+	*httptest.Server
+
+	received *gbytes.Buffer
+}
+
+func forCollector() collector {
+	received := gbytes.NewBuffer()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/logs" {
+			_, _ = io.Copy(received, r.Body)
+		}
+	}))
+	DeferCleanup(server.Close)
+	return collector{server, received}
+}
+
+// Received is all it was sent. The texts in it stand there as they are.
+func (c collector) Received() string { return string(c.received.Contents()) }
+
+func aCertificate() string {
+	server := httptest.NewUnstartedServer(nil)
+	server.StartTLS()
+	defer server.Close()
+	return fileWith(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
+}
+
 func forCommand(environment, args []string) programSUT {
 	command := exec.CommandContext(GinkgoT().Context(), programPath(), args...) //nolint:gosec // the program under test
 	command.Env = environment
@@ -192,7 +263,7 @@ func silentDatabase() string {
 }
 
 func fileWith(text string) string {
-	name := filepath.Join(GinkgoT().TempDir(), "database-url")
+	name := filepath.Join(GinkgoT().TempDir(), "file")
 	Expect(os.WriteFile(name, []byte(text), 0o600)).WithOffset(1).To(Succeed())
 	return name
 }

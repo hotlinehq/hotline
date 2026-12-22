@@ -5,6 +5,8 @@ package adminapi
 
 import (
 	"context"
+	"net/http"
+	"uuid"
 
 	"hotline-control-plane/internal/operation"
 )
@@ -12,6 +14,12 @@ import (
 // The values of HealthStatus.
 const (
 	Ok HealthStatus = "ok"
+)
+
+// The values of Role.
+const (
+	Admin  Role = "admin"
+	Viewer Role = "viewer"
 )
 
 // Health The control plane is well. One that is not gives a problem, or no answer.
@@ -22,12 +30,80 @@ type Health struct {
 // HealthStatus defines model for HealthStatus.
 type HealthStatus string
 
+// Login defines model for Login.
+type Login struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+// Me The user who is logged in.
+type Me struct {
+	Email       string       `json:"email"`
+	ID          uuid.UUID    `json:"id"`
+	Memberships []Membership `json:"memberships"`
+	ServerAdmin bool         `json:"serverAdmin"`
+}
+
+// Membership defines model for Membership.
+type Membership struct {
+	Organization Organization `json:"organization"`
+	Role         Role         `json:"role"`
+}
+
+// NewPassword A password, of any characters. A few words make a good one.
+type NewPassword = string
+
+// Organization defines model for Organization.
+type Organization struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Role A viewer sees all of the organization, and an admin also changes it.
+type Role string
+
+// Setup defines model for Setup.
+type Setup struct {
+	Code     string      `json:"code"`
+	Email    string      `json:"email"`
+	Password NewPassword `json:"password"`
+}
+
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
+	// GetMe answers GET /api/v1/me: Tells who is logged in, and what they are a member of.
+	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
+	// LogOut answers DELETE /api/v1/session: Logs the user out, in this browser alone.
+	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
+	// LogIn answers POST /api/v1/session: Logs a user in.
+	LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, error)
+	// SetUp answers POST /api/v1/setup: Makes the server admin, with the setup code.
+	SetUp(ctx context.Context, request SetUpRequest) error
 	// GetLiveness answers GET /livez: Tells whether the control plane runs.
 	GetLiveness(ctx context.Context, request GetLivenessRequest) (Health, error)
 	// GetReadiness answers GET /readyz: Tells whether the control plane can take calls.
 	GetReadiness(ctx context.Context, request GetReadinessRequest) (Health, error)
+	// Session finds the session of a call that needs one, and gives the
+	// context its operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
+}
+
+// GetMeRequest is what a call of GET /api/v1/me holds.
+type GetMeRequest struct {
+}
+
+// LogOutRequest is what a call of DELETE /api/v1/session holds.
+type LogOutRequest struct {
+}
+
+// LogInRequest is what a call of POST /api/v1/session holds.
+type LogInRequest struct {
+	Body Login
+}
+
+// SetUpRequest is what a call of POST /api/v1/setup holds.
+type SetUpRequest struct {
+	Body Setup
 }
 
 // GetLivenessRequest is what a call of GET /livez holds.
@@ -41,10 +117,44 @@ type GetReadinessRequest struct {
 // Routes are the routes of the operations, for operation.Handler to serve.
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
+		operation.WithSession(api.Session, operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
+		operation.WithSession(api.Session, operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
+		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
+		operation.NoContent("POST /api/v1/setup", readSetUp, api.SetUp),
 		operation.Reply("GET /livez", 200, readGetLiveness, api.GetLiveness),
 		operation.Reply("GET /readyz", 200, readGetReadiness, api.GetReadiness),
 	}
 }
+
+// readGetMe reads and checks a call of GET /api/v1/me.
+var readGetMe = operation.Request[GetMeRequest]()
+
+// readLogOut reads and checks a call of DELETE /api/v1/session.
+var readLogOut = operation.Request[LogOutRequest]()
+
+// readLogIn reads and checks a call of POST /api/v1/session.
+var readLogIn = operation.Request[LogInRequest](
+	operation.Body(operation.Object(
+		operation.Required("email", operation.Text(operation.MaxLength(254)),
+			func(v *Login, x string) { v.Email = x }),
+		operation.Required("password", operation.Text(operation.MaxLength(200)),
+			func(v *Login, x string) { v.Password = x }),
+	),
+		func(v *LogInRequest, x Login) { v.Body = x }),
+)
+
+// readSetUp reads and checks a call of POST /api/v1/setup.
+var readSetUp = operation.Request[SetUpRequest](
+	operation.Body(operation.Object(
+		operation.Required("code", operation.Text(operation.MaxLength(100)),
+			func(v *Setup, x string) { v.Code = x }),
+		operation.Required("email", operation.Text(operation.MaxLength(254)),
+			func(v *Setup, x string) { v.Email = x }),
+		operation.Required("password", operation.Text(operation.MinLength(15), operation.MaxLength(200)),
+			func(v *Setup, x NewPassword) { v.Password = x }),
+	),
+		func(v *SetUpRequest, x Setup) { v.Body = x }),
+)
 
 // readGetLiveness reads and checks a call of GET /livez.
 var readGetLiveness = operation.Request[GetLivenessRequest]()
