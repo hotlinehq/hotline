@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -117,6 +118,10 @@ type Agent struct {
 	description *protobufs.AgentDescription
 	// stopped is set by Stop, after which nothing falls back.
 	stopped bool
+
+	// serverError is the error the server answered with last, nil once it
+	// sent a config after it.
+	serverError atomic.Pointer[string]
 }
 
 // Connect starts talking to the server. It returns at once: the
@@ -164,6 +169,7 @@ func (a *Agent) start() {
 	this := a.started
 	settings.Callbacks = types.Callbacks{
 		OnMessage:       a.onMessage,
+		OnError:         a.onError,
 		OnConnectFailed: func(ctx context.Context, err error) { a.onConnectFailed(ctx, this, err) },
 	}
 	if a.overHTTP {
@@ -215,6 +221,7 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 	if msg.RemoteConfig == nil {
 		return
 	}
+	a.serverError.Store(nil)
 	for {
 		select {
 		case a.configs <- msg.RemoteConfig:
@@ -227,6 +234,20 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 			}
 		}
 	}
+}
+
+// onError logs why the server does not take what the proxy said, such as
+// tags its token does not allow (Peter, 2026-12-22). The server says it
+// again for each message, so the same error is logged once until a config
+// comes. That it cannot answer now is logged each time, as it passes.
+func (a *Agent) onError(_ context.Context, answer *protobufs.ServerErrorResponse) {
+	why := answer.GetErrorMessage()
+	if answer.GetType() != protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable {
+		if before := a.serverError.Swap(&why); before != nil && *before == why {
+			return
+		}
+	}
+	a.settings.Logger.Warn("the OpAMP server answered with an error", "error", why)
 }
 
 // onConnectFailed falls back to plain HTTP when the server answered the
@@ -316,11 +337,23 @@ func (a *Agent) Applied(hash []byte, version string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.description = a.describe(version)
-	a.status = &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
-	// Each refuses only nil; the client tells the server what it holds
-	// again on its next connection.
+	a.tellStatus(&protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED})
+	// It refuses only nil. It goes last, as a server that gets it before
+	// the status may send the config again.
 	_ = a.client.SetAgentDescription(a.description)
-	_ = a.client.SetRemoteConfigStatus(a.status)
+}
+
+// tellStatus tells the server what became of a config, also when it is
+// what the client told last: the server sends a config again when it did
+// not hear that. The client leaves out a status that did not change, so
+// this one changes twice. mu is held.
+func (a *Agent) tellStatus(status *protobufs.RemoteConfigStatus) {
+	a.status = status
+	// Each refuses only nil.
+	_ = a.client.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+		LastRemoteConfigHash: status.GetLastRemoteConfigHash(), Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING,
+	})
+	_ = a.client.SetRemoteConfigStatus(status)
 }
 
 // Failed tells the server the config with hash was refused, with each
@@ -328,8 +361,7 @@ func (a *Agent) Applied(hash []byte, version string) {
 func (a *Agent) Failed(hash []byte, problems error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.status = &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, ErrorMessage: problems.Error()}
-	_ = a.client.SetRemoteConfigStatus(a.status)
+	a.tellStatus(&protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, ErrorMessage: problems.Error()})
 }
 
 // Health tells the server whether all of the config the server sent is

@@ -17,6 +17,14 @@ const (
 	Ok HealthStatus = "ok"
 )
 
+// The values of ProxyState.
+const (
+	Failed  ProxyState = "failed"
+	Idle    ProxyState = "idle"
+	Refused ProxyState = "refused"
+	Sent    ProxyState = "sent"
+)
+
 // The values of Role.
 const (
 	Admin  Role = "admin"
@@ -157,6 +165,30 @@ type PasswordLink struct {
 	Token  string    `json:"token"`
 }
 
+// Proxy defines model for Proxy.
+type Proxy struct {
+	Connected    bool       `json:"connected"`
+	ID           uuid.UUID  `json:"id"`
+	LastSeenAt   time.Time  `json:"lastSeenAt"`
+	Problem      string     `json:"problem"`
+	ProxyTokenID uuid.UUID  `json:"proxyTokenId"`
+	State        ProxyState `json:"state"`
+	Tags         Tags       `json:"tags"`
+	Version      string     `json:"version"`
+}
+
+// ProxyList defines model for ProxyList.
+type ProxyList struct {
+	Proxies []Proxy `json:"proxies"`
+}
+
+// ProxyState What became of the config the proxy was sent.
+// `sent`: the proxy has not answered yet.
+// `idle`: it runs a config with no listeners, as no config matches its tags.
+// `failed`: it did not take the config, and `problem` has its words.
+// `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
+type ProxyState string
+
 // ProxyToken defines model for ProxyToken.
 type ProxyToken struct {
 	CreatedAt time.Time `json:"createdAt"`
@@ -204,6 +236,8 @@ type Operations interface {
 	ChangeRole(ctx context.Context, request ChangeRoleRequest) error
 	// CreatePasswordLink answers POST /api/v1/organizations/{organizationId}/members/{userId}/password-link: Make a password link
 	CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error)
+	// ListProxies answers GET /api/v1/organizations/{organizationId}/proxies: List the proxies
+	ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyList, error)
 	// ListProxyTokens answers GET /api/v1/organizations/{organizationId}/proxy-tokens: List the proxy tokens
 	ListProxyTokens(ctx context.Context, request ListProxyTokensRequest) (ProxyTokenList, error)
 	// CreateProxyToken answers POST /api/v1/organizations/{organizationId}/proxy-tokens: Make a proxy token
@@ -296,6 +330,11 @@ type CreatePasswordLinkRequest struct {
 	UserID         uuid.UUID
 }
 
+// ListProxiesRequest is what a call of GET /api/v1/organizations/{organizationId}/proxies holds.
+type ListProxiesRequest struct {
+	OrganizationID uuid.UUID
+}
+
 // ListProxyTokensRequest is what a call of GET /api/v1/organizations/{organizationId}/proxy-tokens holds.
 type ListProxyTokensRequest struct {
 	OrganizationID uuid.UUID
@@ -351,6 +390,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/members/{userId}", readRemoveMember, api.RemoveMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("PUT /api/v1/organizations/{organizationId}/members/{userId}", readChangeRole, api.ChangeRole)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxies", 200, readListProxies, api.ListProxies)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
@@ -468,6 +508,12 @@ var readCreatePasswordLink = operation.Request[CreatePasswordLinkRequest](
 		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("userId", operation.UUID(),
 		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.UserID = x }),
+)
+
+// readListProxies reads and checks a call of GET /api/v1/organizations/{organizationId}/proxies.
+var readListProxies = operation.Request[ListProxiesRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListProxiesRequest, x uuid.UUID) { v.OrganizationID = x }),
 )
 
 // readListProxyTokens reads and checks a call of GET /api/v1/organizations/{organizationId}/proxy-tokens.

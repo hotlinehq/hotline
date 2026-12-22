@@ -28,6 +28,9 @@ type Store struct {
 	invitations   map[accounts.Hash]accounts.Invitation
 	passwordLinks map[accounts.Hash]passwordLink
 	proxyTokens   map[uuid.UUID]proxies.Token
+	// proxySecrets has the token of each secret, also of a deleted token.
+	proxySecrets map[proxies.Hash]uuid.UUID
+	proxies      map[proxyKey]proxies.Proxy
 }
 
 type passwordLink struct {
@@ -58,6 +61,8 @@ func New() *Store {
 		invitations:   map[accounts.Hash]accounts.Invitation{},
 		passwordLinks: map[accounts.Hash]passwordLink{},
 		proxyTokens:   map[uuid.UUID]proxies.Token{},
+		proxySecrets:  map[proxies.Hash]uuid.UUID{},
+		proxies:       map[proxyKey]proxies.Proxy{},
 	}
 }
 

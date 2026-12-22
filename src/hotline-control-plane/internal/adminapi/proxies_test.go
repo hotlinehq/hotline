@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"context"
 	"net/http"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -62,6 +63,43 @@ var _ = Describe("Proxy tokens through the admin API", func() {
 		Expect(jan.call(http.MethodPost, tokens, `{"name":"more","tags":{"a=b":"c"}}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.tags"`))
 	})
 })
+
+var _ = Describe("Proxies through the admin API", func() {
+	It("are listed with how they are", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		token := partOf(jan.call(http.MethodPost, "/api/v1/organizations/"+acme+"/proxy-tokens", `{"name":"prod","tags":{"env":"prod"}}`), "proxyToken", "id")
+		id := sut.ConnectProxy(acme, map[string]string{"env": "staging"})
+
+		Expect(jan.call(http.MethodGet, "/api/v1/organizations/"+acme+"/proxies", "").Body).To(MatchJSON(`{"proxies":[{
+			"id":"` + id + `","proxyTokenId":"` + token + `","tags":{"env":"staging"},"version":"0.9.0","connected":true,"lastSeenAt":"2026-12-22T12:00:00Z",
+			"state":"refused","problem":"the proxy token asks for the tag env=prod, and the proxy has env=staging"}]}`))
+	})
+
+	It("are none at first", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+
+		Expect(jan.call(http.MethodGet, "/api/v1/organizations/"+acme+"/proxies", "").Body).To(MatchJSON(`{"proxies":[]}`))
+	})
+})
+
+// ConnectProxy has a proxy with the tags connect with the organization's
+// first token, and gives its ID.
+func (s browserSUT) ConnectProxy(organization string, tags map[string]string) string {
+	id := uuid.NewV7()
+	_, _, err := s.proxies.Report(context.Background(), s.ProxyTokens(organization)[0],
+		proxies.Report{Proxy: id, Connection: uuid.NewV7(), Tags: tags, Version: "0.9.0"})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return id.String()
+}
+
+// Proxies are those of an organization.
+func (s browserSUT) Proxies(organization string) []proxies.Proxy {
+	list, err := s.proxies.List(context.Background(), idFrom(organization))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return list
+}
 
 // ProxyTokens are those of an organization.
 func (s browserSUT) ProxyTokens(organization string) []proxies.Token {

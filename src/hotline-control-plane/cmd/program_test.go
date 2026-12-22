@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -111,6 +112,15 @@ var _ = Describe("The hotline-control-plane program", func() {
 		first := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
 
 		second := forProgramWith(nowhere, "run", "--address", first.Address())
+
+		Eventually(second.Session).Should(gexec.Exit(1))
+		Expect(second.Err).To(gbytes.Say("address already in use"))
+	})
+
+	It("fails when the address for proxies is taken, and lets go of the other", func() {
+		first := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
+
+		second := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--opamp-address", first.Address())
 
 		Eventually(second.Session).Should(gexec.Exit(1))
 		Expect(second.Err).To(gbytes.Say("address already in use"))
@@ -216,13 +226,23 @@ func forProgram(args ...string) programSUT { return forCommand(os.Environ(), arg
 
 // forProgramWith runs the program with a database.
 func forProgramWith(database string, args ...string) programSUT {
-	return forCommand(append(os.Environ(), "DATABASE="+database), append(args, "--database-url-env", "DATABASE"))
+	return forCommand(append(os.Environ(), "DATABASE="+database), withDatabase(args))
+}
+
+// withDatabase adds the flag of the database, and lets proxies connect at a
+// free port unless the test names one.
+func withDatabase(args []string) []string {
+	args = append(args, "--database-url-env", "DATABASE")
+	if args[0] == "run" && !slices.Contains(args, "--opamp-address") {
+		args = append(args, "--opamp-address", "127.0.0.1:0")
+	}
+	return args
 }
 
 // forProgramWithCollector runs the program with a collector and a database
 // that does not answer.
 func forProgramWithCollector(url string, args ...string) programSUT {
-	return forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_EXPORTER_OTLP_ENDPOINT="+url), append(args, "--database-url-env", "DATABASE"))
+	return forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_EXPORTER_OTLP_ENDPOINT="+url), withDatabase(args))
 }
 
 // collector is an OpenTelemetry collector that keeps what it is sent.
@@ -286,12 +306,18 @@ func programPath() string {
 	return built
 }
 
-var startedAt = regexp.MustCompile(`started","address":"([^"]+)"`)
+var startedAt = regexp.MustCompile(`started","address":"([^"]+)","opamp_address":"([^"]+)"`)
 
 // Address is where the program listens, once it does.
 func (s programSUT) Address() string {
 	Eventually(s.Err.Contents).WithOffset(1).Should(MatchRegexp(startedAt.String()))
 	return string(startedAt.FindSubmatch(s.Err.Contents())[1])
+}
+
+// ProxyAddress is where proxies connect.
+func (s programSUT) ProxyAddress() string {
+	s.Address()
+	return string(startedAt.FindSubmatch(s.Err.Contents())[2])
 }
 
 func (s programSUT) Get(path string) string {

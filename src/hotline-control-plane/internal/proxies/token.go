@@ -9,7 +9,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"net/netip"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -39,7 +41,7 @@ type Token struct {
 // Hash is all that is kept of a token's secret.
 type Hash [sha256.Size]byte
 
-// Store keeps proxy tokens. Each method does all of its work or none. A
+// Store keeps proxy tokens and proxies. Each method does all of its work or none. A
 // change takes the admin who makes it as by, and fails with the store's own
 // error when they are no admin of the organization now: they may have been
 // removed since their call began.
@@ -52,12 +54,40 @@ type Store interface {
 	// DeleteProxyToken gives ErrNotFound when the organization has no such
 	// token.
 	DeleteProxyToken(ctx context.Context, by, organization, id uuid.UUID) error
+	// ProxyTokenBySecret gives ErrNotFound when no token has the secret.
+	ProxyTokenBySecret(ctx context.Context, secret Hash) (Token, error)
+	// ExistingProxyTokens gives those of the IDs that are tokens' of any
+	// organization.
+	ExistingProxyTokens(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
+
+	// Proxy gives ErrNoProxy when the organization has no such proxy.
+	Proxy(ctx context.Context, organization, id uuid.UUID) (Proxy, error)
+	// PutProxy stores a proxy, in the place of the one with its ID in its
+	// organization if there is one.
+	PutProxy(ctx context.Context, proxy Proxy) error
+	// Proxies are those of one organization that were seen after a time, in
+	// the order of their IDs.
+	Proxies(ctx context.Context, organization uuid.UUID, seenAfter time.Time) ([]Proxy, error)
+	// CloseProxyConnection leaves the proxy without a connection, if it still
+	// has this one.
+	CloseProxyConnection(ctx context.Context, organization, id, connection uuid.UUID) error
+	// DeleteProxies deletes the proxies of all organizations last seen at a
+	// time or before.
+	DeleteProxies(ctx context.Context, seenBy time.Time) error
+	// KeepLatestProxies deletes the proxies of an organization but for so
+	// many that were seen last.
+	KeepLatestProxies(ctx context.Context, organization uuid.UUID, most int) error
 }
 
-// Proxies makes and ends the tokens of proxies.
+// Proxies keeps the proxies, and makes and ends their tokens.
 type Proxies struct {
 	store Store
 	now   func() time.Time
+
+	// mu guards the count of tries with a wrong secret.
+	mu         sync.Mutex
+	tries      map[netip.Prefix]int
+	triesSince time.Time
 }
 
 // New makes Proxies over a store, with now as its clock.
@@ -69,6 +99,9 @@ func New(store Store, now func() time.Time) *Proxies {
 // program that looks for leaked secrets, can tell what it is.
 const secretStart = "hotline_proxy_"
 
+// mostTags is how many tags a token, or a proxy, may have.
+const mostTags = 20
+
 // CreateToken makes a token, and gives the secret that proxies connect with.
 // It is given only now, as the store keeps its hash alone. The token has no
 // end, and stays when the admin who made it leaves.
@@ -77,7 +110,7 @@ func (p *Proxies) CreateToken(ctx context.Context, by, organization uuid.UUID, n
 	if name == "" || !fits(name, 100) {
 		return Token{}, "", ErrName
 	}
-	if len(tags) > 20 {
+	if len(tags) > mostTags {
 		return Token{}, "", ErrTags
 	}
 	for tag, value := range tags {

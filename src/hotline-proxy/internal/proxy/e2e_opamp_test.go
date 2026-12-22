@@ -103,6 +103,11 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		return p.launchUntil(p.adminAddr)
 	})
 	sc.Step(`^the control plane sends (the config of integration test-shop for the test vendor)$`, sut.sendChanged)
+	sc.Step(`^the control plane goes away$`, sut.stop)
+	sc.Step(`^the control plane comes back with a config with (integration other-shop too)$`, func(change string) error {
+		sut.change(change)
+		return sut.listen()
+	})
 	sc.Step(`^the control plane holds a config (that is not valid YAML|with no file for the role config)$`, func(change string) error {
 		if err := sut.holdTestConfig(); err != nil {
 			return err
@@ -239,6 +244,11 @@ func (sut *controlPlaneSUT) remoteConfig() *protobufs.AgentRemoteConfig {
 // start starts the server on a free port of this computer.
 func (sut *controlPlaneSUT) start() error {
 	sut.address = sut.program.ports.take()
+	return sut.listen()
+}
+
+// listen starts the server at its address, for the first time or again.
+func (sut *controlPlaneSUT) listen() error {
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", sut.address)
 	if err != nil {
 		return err
@@ -330,5 +340,6 @@ func (sut *controlPlaneSUT) waitFor(what string, done func() bool) error {
 func (sut *controlPlaneSUT) stop() {
 	if sut.server != nil {
 		_ = sut.server.Stop(context.Background())
+		sut.server = nil
 	}
 }

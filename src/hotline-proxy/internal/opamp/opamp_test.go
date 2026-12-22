@@ -158,6 +158,50 @@ var _ = Describe("Connecting to the control plane", func() {
 			Expect(sut.HealthReports()).To(Equal(3))
 		})
 
+		It("says a config is applied again when the server sends it again", func() {
+			sut.holds(configFile("hotline-proxy.yaml"))
+			sut.Connect()
+			cfg, _ := sut.NextConfig()
+			sut.agent.Applied(cfg.Hash, "abc")
+			Eventually(sut.Status).Should(Equal("APPLIED"))
+
+			sut.forgetsStatus()
+			sut.sends(configFile("hotline-proxy.yaml"))
+			cfg, _ = sut.NextConfig()
+			sut.agent.Applied(cfg.Hash, "abc")
+
+			Eventually(sut.Status).Should(Equal("APPLIED"))
+		})
+
+		It("logs each time that the server cannot answer now", func() {
+			sut.refusalType = protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable
+			sut.refuses("the control plane cannot answer now")
+			sut.Connect()
+			logged := func() int { return strings.Count(sut.Logged(), "cannot answer now") }
+
+			Eventually(logged).WithTimeout(20 * time.Second).Should(BeNumerically(">=", 2))
+		})
+
+		It("logs why the server refuses it, once until the server sends a config", func() {
+			sut.refuses("the token asks for env=prod")
+			sut.Connect()
+			sut.agent.Health(errBrokenCert)
+			Eventually(sut.HealthError).Should(Equal("tls/cert.pem cannot be read"))
+			sut.agent.Health(nil)
+			Eventually(sut.Healthy).Should(BeTrue())
+			Eventually(sut.Logged).Should(ContainSubstring(`msg="the OpAMP server answered with an error" error="the token asks for env=prod"`))
+
+			sut.refuses("")
+			sut.sends(configFile("hotline-proxy.yaml"))
+			_, err := sut.NextConfig()
+			Expect(err).NotTo(HaveOccurred())
+			Expect(strings.Count(sut.Logged(), "answered with an error")).To(Equal(1))
+
+			sut.refuses("the token asks for env=prod")
+			sut.agent.Health(errBrokenCert)
+			Eventually(func() int { return strings.Count(sut.Logged(), "answered with an error") }).Should(Equal(2))
+		})
+
 		It("can be stopped twice", func() {
 			sut.Connect()
 			Expect(sut.agent.Stop(context.Background())).To(Succeed())
@@ -253,6 +297,8 @@ type agentSUT struct {
 	log            syncBuffer
 
 	mu          sync.Mutex
+	refusal     string
+	refusalType protobufs.ServerErrorResponseType
 	files       []*file
 	sockets     []types.Connection
 	tokens      []string
@@ -324,6 +370,21 @@ func (s *agentSUT) holds(files ...*file) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.files = files
+}
+
+// refuses has the server answer each message with this error, none when it
+// is empty.
+func (s *agentSUT) refuses(why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusal = why
+}
+
+// forgetsStatus has the server lose what it was told of a config.
+func (s *agentSUT) forgetsStatus() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status = nil
 }
 
 // sends has the server hold these files and push them over WebSocket.
@@ -406,6 +467,10 @@ func (s *agentSUT) answer(_ context.Context, _ types.Connection, msg *protobufs.
 		s.health = append(s.health, h)
 	}
 	answer := &protobufs.ServerToAgent{InstanceUid: msg.GetInstanceUid()}
+	if s.refusal != "" {
+		answer.ErrorResponse = &protobufs.ServerErrorResponse{ErrorMessage: s.refusal, Type: s.refusalType}
+		return answer
+	}
 	if held := s.remoteConfig(); held != nil && !bytes.Equal(s.status.GetLastRemoteConfigHash(), held.GetConfigHash()) {
 		answer.RemoteConfig = held
 		s.configsSent++

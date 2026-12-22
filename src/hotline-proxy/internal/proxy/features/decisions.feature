@@ -115,6 +115,11 @@ Feature: The code still follows the decision log
       Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"
       And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "secret_hash bytea"
 
+    Scenario: control-plane. Proxies connect over OpAMP on a port of their own, and deleted tokens are looked for
+      Then the file src/hotline-control-plane/cmd/main.go holds "127.0.0.1:4320"
+      And the file src/hotline-control-plane/cmd/main.go holds "deletedTokensEvery = 5 * time.Second"
+      And the file src/hotline-control-plane/internal/opampserver/opampserver.go holds "github.com/open-telemetry/opamp-go/server"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

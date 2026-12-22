@@ -32,6 +32,17 @@ Feature: The config from the control plane
     And the control plane sends a config with integration other-shop too
     Then the control plane is told the new config is applied, with another hotline.config.version
 
+  Scenario: The proxy goes on without the control plane, and takes a new config once it is back
+    # The control plane is no part of a call, and must not become one (Peter, 2026-12-22).
+    When hotline-proxy runs with the control plane at ws and ""
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+    When the control plane goes away
+    Then a new call through the proxy reaches the test vendor
+    And the proxy is ready
+    When the control plane comes back with a config with integration other-shop too
+    Then the control plane is told the new config is applied, with another hotline.config.version
+    And a new call through the proxy reaches the test vendor
+
   Scenario: A proxy waits idle until the control plane has a config with listeners for it
     Given the control plane holds a config with no listeners
     When hotline-proxy runs idle with the control plane at ws

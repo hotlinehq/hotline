@@ -20,12 +20,14 @@ func (s *Store) AddProxyToken(ctx context.Context, by uuid.UUID, token proxies.T
 
 func (s *Store) ProxyTokens(ctx context.Context, organization uuid.UUID) ([]proxies.Token, error) {
 	rows, _ := s.pool.Query(ctx, "SELECT id, organization_id, name, tags, created_at FROM proxy_tokens WHERE organization_id = $1 ORDER BY name", organization)
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxies.Token, error) {
-		var token proxies.Token
-		err := row.Scan(&token.ID, &token.Organization, &token.Name, &token.Tags, &token.CreatedAt)
-		token.CreatedAt = token.CreatedAt.UTC()
-		return token, err
-	})
+	return pgx.CollectRows(rows, scanProxyToken)
+}
+
+func scanProxyToken(row pgx.CollectableRow) (proxies.Token, error) {
+	var token proxies.Token
+	err := row.Scan(&token.ID, &token.Organization, &token.Name, &token.Tags, &token.CreatedAt)
+	token.CreatedAt = token.CreatedAt.UTC()
+	return token, err
 }
 
 func (s *Store) DeleteProxyToken(ctx context.Context, by, organization, id uuid.UUID) error {

@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,7 +19,8 @@ type AccountsAndProxies interface {
 	proxies.Store
 }
 
-// KeepsProxyTokens are the tests of what every proxies.Store does.
+// KeepsProxyTokens are the tests of what every proxies.Store does with the
+// tokens an organization has.
 func KeepsProxyTokens(empty func() AccountsAndProxies) {
 	It("gives an organization its proxy tokens, in the order of their names", func() {
 		sut := forProxies(empty())
@@ -81,6 +83,99 @@ func KeepsProxyTokens(empty func() AccountsAndProxies) {
 	})
 }
 
+// KeepsProxies are the tests of what every proxies.Store does with the proxies
+// themselves.
+func KeepsProxies(empty func() AccountsAndProxies) {
+	It("finds a proxy token by its secret, until it is deleted", func() {
+		sut := forProxies(empty())
+		acme, eva := sut.Company("Acme")
+		token, other := sut.ProxyToken(acme, eva, "prod", map[string]string{"env": "prod"}), sut.ProxyToken(acme, eva, "more", map[string]string{})
+
+		Expect(sut.ProxyTokenBySecret(context.Background(), secretOf(token))).To(Equal(token))
+		Expect(sut.ExistingProxyTokens(context.Background(), []uuid.UUID{token.ID, other.ID})).To(ConsistOf(token.ID, other.ID))
+
+		Expect(sut.DeleteProxyToken(context.Background(), eva.ID, acme.ID, token.ID)).To(Succeed())
+
+		_, err := sut.ProxyTokenBySecret(context.Background(), secretOf(token))
+		Expect(err).To(MatchError(proxies.ErrNotFound))
+		Expect(sut.ExistingProxyTokens(context.Background(), []uuid.UUID{token.ID, other.ID})).To(Equal([]uuid.UUID{other.ID}))
+	})
+
+	It("gives back a proxy as it was stored last", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		proxy := sut.Proxy(acme, noon())
+		proxy.Token, proxy.Connection, proxy.LastSeenAt = uuid.NewV7(), uuid.NewV7(), noon().Add(time.Minute)
+		proxy.Tags, proxy.Version = map[string]string{"env": "staging"}, "0.9.1"
+		proxy.State, proxy.Problem, proxy.Config = proxies.Failed, "line one\nline two", proxies.Hash{1}
+
+		Expect(sut.PutProxy(context.Background(), proxy)).To(Succeed())
+
+		Expect(sut.Store.Proxy(context.Background(), acme.ID, proxy.ID)).To(Equal(proxy))
+		Expect(sut.Proxies(context.Background(), acme.ID, noon())).To(Equal([]proxies.Proxy{proxy}))
+	})
+
+	It("keeps the proxies of organizations apart, also those with one ID", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		first := sut.Proxy(acme, noon())
+		second := first
+		second.Organization, second.Version = bolt.ID, "0.9.1"
+
+		_, err := sut.Store.Proxy(context.Background(), bolt.ID, first.ID)
+		Expect(err).To(MatchError(proxies.ErrNoProxy))
+		Expect(sut.PutProxy(context.Background(), second)).To(Succeed())
+
+		Expect(sut.Store.Proxy(context.Background(), acme.ID, first.ID)).To(Equal(first))
+		Expect(sut.Store.Proxy(context.Background(), bolt.ID, first.ID)).To(Equal(second))
+	})
+
+	It("lists the proxies seen after a time, and deletes the others", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		gone, here, more := sut.Proxy(acme, noon()), sut.Proxy(acme, noon().Add(time.Second)), sut.Proxy(acme, noon().Add(time.Hour))
+
+		Expect(sut.Proxies(context.Background(), acme.ID, noon())).To(Equal([]proxies.Proxy{here, more}))
+		Expect(sut.DeleteProxies(context.Background(), noon())).To(Succeed())
+
+		_, err := sut.Store.Proxy(context.Background(), acme.ID, gone.ID)
+		Expect(err).To(MatchError(proxies.ErrNoProxy))
+		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(Equal([]proxies.Proxy{here, more}))
+		Expect(sut.Proxies(context.Background(), uuid.NewV7(), noon())).To(Equal([]proxies.Proxy{}))
+	})
+
+	It("keeps so many proxies of an organization that were seen last", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		other := sut.Proxy(bolt, noon())
+		last := sut.Proxy(acme, noon().Add(2*time.Minute))
+		sut.Proxy(acme, noon())
+		middle := sut.Proxy(acme, noon().Add(time.Minute))
+
+		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 3)).To(Succeed())
+		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(HaveLen(3))
+		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 2)).To(Succeed())
+
+		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(Equal([]proxies.Proxy{last, middle}))
+		Expect(sut.Proxies(context.Background(), bolt.ID, time.Time{})).To(Equal([]proxies.Proxy{other}))
+	})
+
+	It("closes the connection a proxy has, not the one it had before", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		proxy := sut.Proxy(acme, noon())
+
+		Expect(sut.CloseProxyConnection(context.Background(), acme.ID, proxy.ID, uuid.NewV7())).To(Succeed())
+		Expect(sut.Store.Proxy(context.Background(), acme.ID, proxy.ID)).To(Equal(proxy))
+		Expect(sut.CloseProxyConnection(context.Background(), acme.ID, proxy.ID, proxy.Connection)).To(Succeed())
+
+		proxy.Connection = uuid.Nil()
+		Expect(sut.Store.Proxy(context.Background(), acme.ID, proxy.ID)).To(Equal(proxy))
+	})
+}
+
 type proxiesSUT struct {
 	storeSUT
 	proxies.Store
@@ -95,6 +190,18 @@ func newProxyToken(organization accounts.Organization, name string, tags map[str
 // ProxyToken stores a token the test only needs to be there.
 func (s proxiesSUT) ProxyToken(organization accounts.Organization, by accounts.User, name string, tags map[string]string) proxies.Token {
 	token := newProxyToken(organization, name, tags)
-	Expect(s.AddProxyToken(context.Background(), by.ID, token, proxies.Hash(hash(token.ID.String())))).WithOffset(1).To(Succeed())
+	Expect(s.AddProxyToken(context.Background(), by.ID, token, secretOf(token))).WithOffset(1).To(Succeed())
 	return token
+}
+
+func secretOf(token proxies.Token) proxies.Hash { return proxies.Hash(hash(token.ID.String())) }
+
+// Proxy stores a proxy the test only needs to be there.
+func (s proxiesSUT) Proxy(organization accounts.Organization, seenAt time.Time) proxies.Proxy {
+	proxy := proxies.Proxy{
+		ID: uuid.NewV7(), Organization: organization.ID, Token: uuid.NewV7(), Tags: map[string]string{"env": "prod"}, Version: "0.9.0",
+		Connection: uuid.NewV7(), LastSeenAt: seenAt, State: proxies.Sent,
+	}
+	Expect(s.PutProxy(context.Background(), proxy)).WithOffset(1).To(Succeed())
+	return proxy
 }

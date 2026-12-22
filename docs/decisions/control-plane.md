@@ -66,6 +66,15 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - It has no end, and stays when the admin who made it leaves, unlike what decision 22 says of invitations: the proxies of a company must not stop because somebody left it. The log says who made it.
     - Package `proxies` keeps its own errors and does not import `accounts`. Who may change an organization is checked by the store, in the same transaction, whose error passes through it as it is.
     - Revisit when a leaked token becomes a real risk: then a token may get an end, or a limit on how many proxies use it.
+25. **Proxies connect over OpAMP, on a port of their own** (Peter, 2026-12-22: "Own port", A49), 4320, so a firewall can let proxies in without showing them the login. Package `opampserver` is the only place with the OpAMP library, `github.com/open-telemetry/opamp-go`, which the proxy uses too.
+    - The store holds what each proxy said last, so any copy of the control plane can answer it, over WebSocket or plain HTTP. A proxy is sent its config again until it says what it did with it, and not after that.
+    - A proxy whose tags are not those its token asks for stays connected and is told why with each message. Closing the connection would make it come back at once, again and again. The proxy logs the reason once.
+    - Each copy asks the store every 5 seconds which tokens of its open connections were deleted.
+    - A proxy counts as not connected when its connection closes, or when nothing came from it for 90 seconds, such as after a control plane was killed. What says nothing new is stored every 20 seconds at most.
+    - A wrong token is looked up first and counted after, in memory: 100 in 10 minutes from one network address get a `429`. So a right token always works, also behind a load balancer where all share one address. Each copy counts for itself, 100,000 networks apart and the others together, and a `429` is not logged, so nobody without a token fills the memory or the log.
+    - An organization keeps its latest 10,000 proxies, and a proxy has at most 20 tags, so nobody with a token fills the store. Revisit when an organization runs that many at once, or when the list gets pages.
+    - The idle config opens port 8081 for health checks (A34), so one machine runs one idle proxy. Revisit if people run several there.
+    - Revisit the own port if most people run it where only one port or address can be opened.
 
 ## Tripwires
 

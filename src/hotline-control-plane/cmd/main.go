@@ -1,6 +1,6 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
-// admin API until SIGTERM or SIGINT, makes the tables in its database, makes
+// admin API and the proxies until SIGTERM or SIGINT, makes the tables in its database, makes
 // its first user, or lets a user set a new password.
 package main
 
@@ -21,6 +21,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
 )
@@ -34,7 +35,7 @@ const (
 
 const usage = `usage: hotline-control-plane <command> [flags]
 
-  run                  serves the admin API
+  run                  serves the admin API, and the proxies that connect
   migrate              makes the tables in the database, or brings them up to date
   create-server-admin  makes the first user, who creates organizations
   password-link        prints a token with which a user sets a new password
@@ -78,9 +79,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	case "run":
 		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
+		opampAddress := flags.String("opamp-address", "127.0.0.1:4320", "where proxies connect, at the path /v1/opamp")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			return serve(ctx, *address, *shutdownTimeout, store, logger)
+			return serve(ctx, *address, *opampAddress, *shutdownTimeout, store, logger)
 		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -160,18 +162,72 @@ func makePasswordLink(ctx context.Context, email string, store *postgres.Store, 
 	return err
 }
 
-// serve serves the admin API until ctx ends, then lets the calls under way
-// finish, for at most the shutdown timeout. A database that cannot be used
-// yet does not stop it: it is alive and not ready until the database can.
-func serve(ctx context.Context, address string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+// deletedTokensEvery is how often we look for proxy tokens that were deleted.
+// Their connections have to be closed within 10 seconds (rule 14).
+const deletedTokensEvery = 5 * time.Second
+
+// serve serves the admin API and the proxies until ctx ends, then lets the
+// calls under way finish, for at most the shutdown timeout. A database that
+// cannot be used yet does not stop it: it is alive and not ready until the
+// database can.
+func serve(ctx context.Context, address, opampAddress string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
 	if err != nil {
 		return err
 	}
-	server := &http.Server{
-		Handler: adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), proxies.New(proxies.Store(store), time.Now), logger),
-		// A caller that is slow on purpose holds a connection this long at
-		// most.
+	opampListener, err := new(net.ListenConfig).Listen(ctx, "tcp", opampAddress)
+	if err != nil {
+		return errors.Join(err, listener.Close())
+	}
+	fleet := proxies.New(proxies.Store(store), time.Now)
+	admin := newServer(adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, logger), logger)
+	proxyConnections := opampserver.New(fleet, logger)
+	opamp := newServer(proxyConnections.Handler, logger)
+	opamp.ConnContext = proxyConnections.ConnContext
+
+	// When one of the two ends by itself, the other has to end too.
+	ctx, end := context.WithCancel(ctx)
+	defer end()
+	// uncaught: it only compares token IDs with the store and closes
+	// connections, and reads nothing a proxy sent.
+	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
+	stopped := make(chan error, 1)
+	context.AfterFunc(ctx, func() {
+		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
+		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		failures := make(chan error)
+		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop} {
+			// uncaught: it only waits for one server to stop.
+			go func() { failures <- stop(within) }()
+		}
+		stopped <- errors.Join(<-failures, <-failures, <-failures)
+	})
+	logger.Info("hotline control plane started", "address", listener.Addr().String(), "opamp_address", opampListener.Addr().String())
+	ended := make(chan error)
+	for server, listener := range map[*http.Server]net.Listener{admin: listener, opamp: opampListener} {
+		// uncaught: a server's loop, which catches a panic in a call.
+		go func() {
+			err := server.Serve(listener)
+			if errors.Is(err, http.ErrServerClosed) {
+				err = nil
+			}
+			end()
+			ended <- err
+		}()
+	}
+	if err := errors.Join(<-ended, <-ended, <-stopped); err != nil {
+		return err
+	}
+	logger.Info("hotline control plane stopped")
+	return nil
+}
+
+// newServer gives a server on which a caller that is slow on purpose holds a
+// connection for a while at most.
+func newServer(handler http.Handler, logger *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -179,21 +235,4 @@ func serve(ctx context.Context, address string, shutdownTimeout time.Duration, s
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
-	stopped := make(chan error, 1)
-	context.AfterFunc(ctx, func() {
-		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
-		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-		defer cancel()
-		stopped <- server.Shutdown(within)
-	})
-	logger.Info("hotline control plane started", "address", listener.Addr().String())
-	err = server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
-		err = <-stopped
-	}
-	if err != nil {
-		return err
-	}
-	logger.Info("hotline control plane stopped")
-	return nil
 }

@@ -25,7 +25,7 @@ var _ = Describe("A proxy token", func() {
 		Expect(err).NotTo(HaveOccurred())
 
 		Expect(first).To(And(HaveField("Name", "prod sidecars"), HaveField("Tags", map[string]string{"env": "prod"}),
-			HaveField("Organization", sut.acme), HaveField("CreatedAt", sut.now)))
+			HaveField("Organization", sut.acme), HaveField("CreatedAt", *sut.now)))
 		Expect(firstSecret).To(MatchRegexp(`^hotline_proxy_[\w-]{43}$`))
 		Expect(secondSecret).NotTo(Equal(firstSecret))
 		tokens, err := sut.Tokens(context.Background(), sut.acme)
@@ -109,19 +109,20 @@ type proxiesSUT struct {
 	*proxies.Proxies
 
 	acme, eva uuid.UUID
-	now       time.Time
+	now       *time.Time
+	store     proxies.Store
 }
 
 func forAcme() proxiesSUT {
-	store, now := inmemory.New(), time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
-	clock := func() time.Time { return now }
+	store, now := inmemory.New(), new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
+	clock := func() time.Time { return *now }
 	users := accounts.New(store, clock)
 	acme, err := users.CreateOrganization(context.Background(), "Acme")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	return proxiesSUT{proxies.New(store, clock), acme.ID, eva.ID, now}
+	return proxiesSUT{proxies.New(store, clock), acme.ID, eva.ID, now, store}
 }
 
 func (s proxiesSUT) CreateToken(name string, tags map[string]string) (proxies.Token, string, error) {

@@ -29,7 +29,9 @@ var _ = Describe("The store in PostgreSQL", func() {
 	storetest.KeepsLogins(empty)
 	storetest.KeepsMembers(empty)
 	storetest.KeepsLinks(empty)
-	storetest.KeepsProxyTokens(func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store })
+	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
+	storetest.KeepsProxyTokens(both)
+	storetest.KeepsProxies(both)
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
