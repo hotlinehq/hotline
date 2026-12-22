@@ -33,6 +33,9 @@ type controlPlaneSUT struct {
 	mu sync.Mutex
 	// files are the config the server holds, each by name, with its role.
 	files map[string]*protobufs.AgentConfigObject
+	// testConfig is the program's usual config, while the server holds
+	// one with no listeners in its place.
+	testConfig []byte
 	// sockets are the WebSocket connections, to push a new config on.
 	sockets []types.Connection
 	// tags and tokens are what the program sent: its non-identifying
@@ -85,6 +88,21 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		return p.waitForExit(10 * time.Second)
 	})
 	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config)$`, sut.sendChanged)
+	sc.Step(`^the control plane holds a config with no listeners$`, func() error {
+		sut.mu.Lock()
+		defer sut.mu.Unlock()
+		config := sut.files["hotline-proxy.yaml"]
+		sut.testConfig, config.Body = config.Body, []byte(p.idleConfig())
+		return nil
+	})
+	sc.Step(`^hotline-proxy runs idle with the control plane at ws$`, func() error {
+		if err := sut.start(); err != nil {
+			return err
+		}
+		p.fromServer = []string{"--opamp-server", "ws://" + sut.address + "/v1/opamp"}
+		return p.launchUntil(p.adminAddr)
+	})
+	sc.Step(`^the control plane sends (the config of integration test-shop for the test vendor)$`, sut.sendChanged)
 	sc.Step(`^the control plane holds a config (that is not valid YAML|with no file for the role config)$`, func(change string) error {
 		if err := sut.holdTestConfig(); err != nil {
 			return err
@@ -185,6 +203,8 @@ func (sut *controlPlaneSUT) change(change string) {
 		sut.files["specs/test-vendor.yaml"].Body = []byte("openapi: 3.2.0\npaths: [not, a, map]\n")
 	case "with no file for the role config":
 		config.Role = "spec"
+	case "the config of integration test-shop for the test vendor":
+		config.Body = sut.testConfig
 	default:
 		config.Body = append(config.Body, []byte("  - id: other-shop\n    apis: [test-vendor]\n")...)
 	}

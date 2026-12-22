@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -63,6 +64,27 @@ var _ = Describe("Queueing a batch record", func() {
 		// The stop gives up on the busy collector.
 		Expect(sut.StopWithin(time.Second)).To(Succeed())
 		Expect(sut.Dropped("batch")).To(Equal(int64(1)))
+	})
+})
+
+// The notary asks for the names of the next batch while the last one is
+// still being written, which once raced (docs/flakes.md, 2026-12-22): only
+// a run with the race detector sees that.
+var _ = Describe("The proxy's names while a batch record is written", func() {
+	sut := exportersSUT{}
+
+	It("are read without touching the labels being written", func() {
+		sut.forFileExporter()
+		var names sync.WaitGroup
+		names.Go(func() {
+			defer GinkgoRecover()
+			Expect(sut.exporters.ServiceName()).To(Equal("hotline-proxy"))
+			Expect(sut.exporters.ServiceInstanceID()).To(Equal("run-1"))
+		})
+		sut.Batch("b-1")
+		names.Wait()
+		sut.Stop()
+		Expect(sut.FileText()).To(ContainSubstring("run-1"))
 	})
 })
 
@@ -153,6 +175,7 @@ func (s *exportersSUT) prepare() {
 
 func (s *exportersSUT) withDefaults(setup export.Setup) export.Setup {
 	setup.Logger = slog.New(slog.NewTextHandler(s.logs, nil))
+	setup.Service.InstanceID = "run-1"
 	setup.Meter = sdkmetric.NewMeterProvider(sdkmetric.WithReader(s.reader)).Meter("test")
 	return setup
 }

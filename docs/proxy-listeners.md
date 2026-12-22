@@ -84,7 +84,7 @@ A reload changes a listener's certs, passthrough lists, ports and integration fo
 
 ## The old layout
 
-The old `listen` section and `issuers` are not read any more; each gives a warning, and a config with no `listeners` is refused. Move them like this:
+The old `listen` section and `issuers` are not read any more; each gives a warning, and a config with no `listeners` section is refused. Write `listeners: {}` for a proxy that should run idle: it takes no calls, and `/readyz` says no. Move them like this:
 
 | Old | New |
 | --- | --- |

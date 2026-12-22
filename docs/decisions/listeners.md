@@ -3,7 +3,7 @@
 Full wording in [docs/proxy-listeners.md](../proxy-listeners.md). Breaking changes were allowed: the old layout is not read any more.
 
 1. Every port or socket file is a named listener under `listeners`, with an `address` (`tcp://host:port` or `unix://path`), a `protocol` (`http`, the default, or `tcp`) and parts: `tls`, `connect`, `transparent` (the old `listen.intercept`) and `capture`. A listener with no part is a forward proxy port. `transparent` and `capture` each need a listener of their own.
-2. The old `listen` section and `issuers` are ignored with a warning. A config with no listeners is refused.
+2. The old `listen` section and `issuers` are ignored with a warning. A config with no listeners is refused. *Since 2026-12-22 `listeners: {}` makes the proxy idle ([config-reload.md](config-reload.md), decision 18).*
 3. `issuers` is renamed `certs`: named cert and key pairs. The place that uses one says how, with `mode`: `serve` shows it as it is, `sign` treats it as a certificate authority and signs a certificate for each name. `tls` serves by default, like nginx and HAProxy; `connect`, `transparent` and `capture` always sign. A listener may name one `cert` for all its parts; a part's own `cert` wins.
 4. A pair is checked against its mode where it is used, and the error names the listener. A pair nothing uses is only checked to match and not to have expired.
 5. The admin port is a top-level `admin: { address, tls? }` section, never a listener, so apps never reach it by accident. Its `tls` works like a listener's. Client certificates come later.

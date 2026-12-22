@@ -328,9 +328,17 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		}
 		return p.waitForExit(10 * time.Second)
 	})
-	sc.Step(`^a config file with no listeners and no exporters$`, func() error {
+	sc.Step(`^a config file with no listeners section and no exporters$`, func() error {
 		p.writeConfig(fmt.Sprintf("admin:\n  address: %q\n", "tcp://"+p.adminAddr))
 		return nil
+	})
+	sc.Step(`^a config file with no listeners$`, func() error {
+		p.pickPorts()
+		p.writeConfig(p.idleConfig())
+		return nil
+	})
+	sc.Step(`^the hotline-proxy program runs with that config$`, func() error {
+		return p.launchUntil(p.adminAddr)
 	})
 	sc.Step(`^a config file whose tls key file does not exist$`, func() error {
 		p.tls = true
@@ -701,6 +709,16 @@ func (p *program) pickPorts() {
 // launch starts the program with the config already written, trusting the
 // test certificate authority, and waits until its proxy port listens.
 func (p *program) launch(flags ...string) error {
+	return p.launchUntil(p.proxyAddr, flags...)
+}
+
+// idleConfig is a config with no listeners: the admin port alone.
+func (p *program) idleConfig() string {
+	return fmt.Sprintf("admin:\n  address: %q\nlisteners: {}\n", "tcp://"+p.adminAddr)
+}
+
+// launchUntil is launch, but waits until address listens.
+func (p *program) launchUntil(address string, flags ...string) error {
 	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.authority.cert.Raw})
 	if err := os.WriteFile(filepath.Join(p.dir, "authority.pem"), block, 0o600); err != nil {
 		return err
@@ -719,7 +737,7 @@ func (p *program) launch(flags ...string) error {
 		return err
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); pause(20 * time.Millisecond) {
-		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", p.proxyAddr)
+		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", address)
 		if err == nil {
 			return conn.Close()
 		}
@@ -729,7 +747,7 @@ func (p *program) launch(flags ...string) error {
 		default:
 		}
 	}
-	return failf("the program did not listen on %s:\n%s", p.proxyAddr, p.stderr.String())
+	return failf("the program did not listen on %s:\n%s", address, p.stderr.String())
 }
 
 // askAdmin sends one request to the admin port and gives its status.

@@ -180,7 +180,11 @@ type Proxy struct {
 	drainsEnd    *onetime.Event
 	// tunnelServer serves the calls inside tunnels opened by CONNECT.
 	tunnelServer *http.Server
-	handler      *ingress.Handler
+	// config is the config in use. The handler has the one calls run
+	// under, which is the same, or while the proxy is idle the last one
+	// with listeners.
+	config  atomic.Pointer[config.Config]
+	handler *ingress.Handler
 	// probes are stopped at shutdown, after the last call.
 	probes *probe.Probes
 	// notary and checks are stopped at shutdown and resized on a reload;
@@ -300,6 +304,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		drainsEnd:    onetime.NewEvent(),
 		logger:       o.Logger,
 	}
+	p.config.Store(cfg)
 	for _, c := range cfg.Listeners {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
@@ -410,10 +415,10 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 }
 
 // serveAdmin answers the health checks: /livez says the proxy is alive
-// while it answers at all, /readyz says it takes calls until it starts to
-// stop. Nothing else is served there, and nothing there is recorded, except
+// while it answers at all, /readyz says it takes calls: not while the
+// config has no listeners, nor once the proxy starts to stop. Nothing else
+// is served there, and nothing there is recorded, except
 // Go's profile pages when telemetry.pprof is on.
-
 func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -422,6 +427,10 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if p.stopping.Load() {
 			http.Error(w, "not ready: stopping", http.StatusServiceUnavailable)
+			return
+		}
+		if p.config.Load().Idle() {
+			http.Error(w, "not ready: the config has no listeners", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = w.Write([]byte("ok\n"))
@@ -530,7 +539,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 
 // adminSocket is the admin port's socket, or nil without one.
 func (p *Proxy) adminSocket() *ingress.Socket {
-	if cfg := p.handler.Config.Load(); cfg.Admin != nil {
+	if cfg := p.config.Load(); cfg.Admin != nil {
 		return p.sockets[adminListener(cfg.Admin).URL()]
 	}
 	return nil

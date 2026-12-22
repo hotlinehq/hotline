@@ -74,6 +74,9 @@ type proxySUT struct {
 	// they are taken.
 	picked      []*string
 	wroteConfig bool
+	// idle leaves everything but the admin section out of the config, so
+	// it has no listeners and no exporters.
+	idle bool
 
 	// parts are the areas' parts of the config, by the place they go in.
 	parts map[configPlace][]func() string
@@ -174,6 +177,10 @@ func (sut *proxySUT) section(place configPlace) string {
 func (sut *proxySUT) configText() string {
 	var b strings.Builder
 	b.WriteString(sut.section(configAdmin))
+	if sut.idle {
+		b.WriteString("listeners: {}\n")
+		return b.String()
+	}
 	b.WriteString(sut.certsSection())
 	b.WriteString("listeners:\n" + sut.section(configListeners) + sut.section(configIngressListeners))
 	b.WriteString("exporters:\n" + sut.section(configExporters))

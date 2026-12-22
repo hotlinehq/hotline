@@ -77,8 +77,8 @@ func (p *Proxy) Use(files proxyconfig.Files, path string) error {
 }
 
 // ConfigVersion is the fingerprint of the config in use, as every record
-// carries it in hotline.config.version.
-func (p *Proxy) ConfigVersion() string { return p.handler.Config.Load().Label() }
+// of a call that starts under it carries it in hotline.config.version.
+func (p *Proxy) ConfigVersion() string { return p.config.Load().Label() }
 
 // load reads and checks everything, and switches over only when all of it
 // is valid. Calls in progress finish on the config they started with. It
@@ -88,7 +88,7 @@ func (p *Proxy) load() error {
 	// The files of the config in use are looked at before the load, so a
 	// change made while it runs is seen by the next check; the load notes
 	// its own files the same way.
-	old := p.handler.Config.Load()
+	old := p.config.Load()
 	before := stat(r.watched(old))
 	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv)
 	// From now on the files of this load are watched, and after a failed
@@ -118,14 +118,22 @@ func (p *Proxy) load() error {
 		r.own.Reloaded(false)
 		return err
 	}
-	if !sameExporters(old, cfg) {
+	// An idle proxy takes no new connections, but calls and tunnels may
+	// still be open. They go on under the config they had, exporters and
+	// all (Peter, 2026-12-22).
+	callsBefore := p.handler.Config.Load()
+	calls := cfg
+	if cfg.Idle() {
+		calls = callsBefore
+	}
+	if !sameExporters(callsBefore, calls) {
 		var left *export.Exporters
 		change := func() {
 			releasing, cancel := context.WithTimeout(context.Background(), p.drainTimeout)
 			defer cancel()
-			left, err = p.exporters.change(releasing, old, cfg)
+			left, err = p.exporters.change(releasing, callsBefore, calls)
 		}
-		if sameLabels(old, cfg) {
+		if sameLabels(callsBefore, calls) {
 			change()
 		} else {
 			// The records labels change what every record's hash covers.
@@ -145,10 +153,11 @@ func (p *Proxy) load() error {
 			return err
 		}
 	}
-	p.handler.Config.Store(cfg)
+	p.config.Store(cfg)
+	p.handler.Config.Store(calls)
 	p.relisten(cfg, sockets)
-	p.notary.Reloaded(cfg)
-	p.checks.Resize(cfg.CheckQueueMemory)
+	p.notary.Reloaded(calls)
+	p.checks.Resize(calls.CheckQueueMemory)
 	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
 		p.telemetry.Change(cfg.Telemetry)
 	}

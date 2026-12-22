@@ -46,7 +46,8 @@ var ErrInvalid = errors.New("config: invalid")
 type Config[S any] struct {
 	// Admin is the admin port; nil means none.
 	Admin *Admin `reload:"live"`
-	// Listeners are the ports and socket files the proxy opens, by name.
+	// Listeners are the ports and socket files the proxy opens, by name;
+	// none, written as listeners: {}, makes the proxy idle.
 	Listeners []*Listener `reload:"live"`
 	// Certs are the named cert and key pairs of the certs section, each
 	// checked to match, used or not.
@@ -104,6 +105,10 @@ type Config[S any] struct {
 	// probes are the probe settings of each host an api names.
 	probes map[string]Probe `reload:"live"`
 }
+
+// Idle says the config has no listeners, so a proxy with it runs but takes
+// no calls (Peter, 2026-12-22).
+func (c *Config[S]) Idle() bool { return len(c.Listeners) == 0 }
 
 // Integration is one integration's settings, with its trace, url and
 // content settings taken from the not-passed entry where it leaves them
@@ -585,10 +590,20 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	l.section(func() { c.Admin = l.admin(f.Admin, c.Certs) }, "admin")
 	c.Listeners = l.listeners(f.Listeners, c.Certs)
 	l.sameAddresses(c.Admin, c.Listeners)
-	if len(c.Listeners) == 0 {
+	// Only listeners: {} makes the proxy idle. A section that is missing or
+	// has nothing after its name is more likely misspelt, or in a file still
+	// being written, and must not stop a proxy that takes calls.
+	idle := f.Listeners != nil && len(f.Listeners) == 0
+	switch {
+	case idle:
+		l.warnings = append(l.warnings, "there are no listeners, so the proxy takes no calls")
+	case f.Listeners == nil:
+		l.problem("there are no listeners, so the proxy would take no calls; write listeners: {} if it should")
+	case c.Idle():
+		// A listener is named, but with nothing the proxy can open.
 		l.problem("there are no listeners, so the proxy would take no calls")
 	}
-	if len(f.Exporters) == 0 {
+	if len(f.Exporters) == 0 && !idle {
 		l.problem("there are no exporters")
 	}
 	for i, e := range f.Exporters {

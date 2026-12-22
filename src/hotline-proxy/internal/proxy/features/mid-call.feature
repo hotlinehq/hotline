@@ -41,6 +41,26 @@ Feature: A stop or a reload in the middle of a call
       | body    |
       | close   |
 
+  Scenario Outline: A call at any step is recorded when the proxy goes idle
+    The idle config names no exporters, but the call's record still goes
+    to those it started with (Peter, 2026-12-22).
+
+    Given calls to the vendor hold at <step>
+    When the app's call reaches the held step
+    And the proxy goes idle
+    And the held step goes on
+    Then the app gets the vendor's answer
+    And the receiver got 1 call record
+
+    Examples:
+      | step    |
+      | lookup  |
+      | connect |
+      | TLS     |
+      | headers |
+      | body    |
+      | close   |
+
   Scenario: A replaced listener whose call outlasts the wait is named in a warning
     The old listener stops taking connections at once, but lets its calls
     finish only for a while: past that the proxy names it in a warning and

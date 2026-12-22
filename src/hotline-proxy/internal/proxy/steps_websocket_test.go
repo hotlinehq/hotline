@@ -101,6 +101,7 @@ func websocketSteps(sc *godog.ScenarioContext, sut *webSocketSUT) {
 		_, _, err := sut.callAndSession()
 		return err
 	})
+	sc.Step(`^the session is recorded after its opening call$`, sut.sessionAfterCall)
 	sc.Step(`^the call record says hotline.schema.status valid and url.template (\S+)$`, func(template string) error {
 		call, _, err := sut.callAndSession()
 		if err != nil {
@@ -318,6 +319,27 @@ func (sut *webSocketSUT) callAndSession() (receivedRecord, receivedRecord, error
 		return receivedRecord{}, receivedRecord{}, failf("there are %d call records and %d session records, want one each", len(calls), len(sessions))
 	}
 	return calls[0], sessions[0], nil
+}
+
+// sessionAfterCall checks that the session took a later place in the
+// batch than the call that opened it.
+func (sut *webSocketSUT) sessionAfterCall() error {
+	calls := sut.otlp.records()
+	sessions := sut.otlp.first().sessionRecords()
+	if len(sessions) != 1 {
+		return failf("there are %d session records, want one", len(sessions))
+	}
+	session, _ := sessions[0].attrs["hotline.batch.index"].(int64)
+	for _, call := range calls {
+		if call.attrs["http.request.method"] != http.MethodGet {
+			continue
+		}
+		if opening, _ := call.attrs["hotline.batch.index"].(int64); opening >= session {
+			return failf("the call is record %d of the batch, and its session record %d", opening, session)
+		}
+		return nil
+	}
+	return failf("no record of the call that opened the WebSocket")
 }
 
 // webSocketSUT is calls that switch to WebSocket, and the messages both ends

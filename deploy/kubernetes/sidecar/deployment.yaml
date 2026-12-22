@@ -32,8 +32,11 @@ spec:
             limits: { memory: 256Mi }
           ports:
             - { name: proxy, containerPort: 8080 }
+          # Not /readyz: an idle proxy, whose config has no listeners yet,
+          # says no there, and Kubernetes would restart it over and over.
+          # The admin port opens only after the listeners do.
           startupProbe:
-            httpGet: { path: /readyz, port: 8081 }
+            httpGet: { path: /livez, port: 8081 }
             periodSeconds: 1
             failureThreshold: 30
           livenessProbe:

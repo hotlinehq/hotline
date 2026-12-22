@@ -161,7 +161,7 @@ Feature: The hotline-proxy program
     And standard error says "cert app: the cert or key file cannot be read"
 
   Scenario: validate lists every problem of a config
-    Given a config file with no listeners and no exporters
+    Given a config file with no listeners section and no exporters
     When hotline-proxy is run with "validate --config hotline-proxy.yaml"
     Then it exits with code 1
     And standard error says "ERROR config refused: config: invalid: there are no listeners, so the proxy would take no calls"
@@ -180,7 +180,7 @@ Feature: The hotline-proxy program
       | run      | a file trust.pem that holds no certificate | holds no certificate |
 
   Scenario: run refuses a config with problems
-    Given a config file with no listeners and no exporters
+    Given a config file with no listeners section and no exporters
     When hotline-proxy is run with "run --config hotline-proxy.yaml"
     Then it exits with code 1
     And standard error says "there are no listeners, so the proxy would take no calls"

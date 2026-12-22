@@ -271,6 +271,13 @@ Feature: The code still follows the decision log
       Then GET /readyz on the admin port answers 200
 
     @e2e
+    Scenario: health-checks. An idle proxy is alive but not ready
+      Given a config file with no listeners
+      When the hotline-proxy program runs with that config
+      Then GET /livez on the admin port answers 200
+      And GET /readyz on the admin port answers 503
+
+    @e2e
     Scenario: profile-pages. Off by default, the admin port has no profile pages
       Given a fake OTLP receiver
       And the hotline-proxy program runs with integration test-shop for the test vendor
