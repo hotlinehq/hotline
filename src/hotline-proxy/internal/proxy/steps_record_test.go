@@ -246,9 +246,8 @@ components:
 		return nil
 	})
 	sc.Step(`^an app makes a call$`, func() error {
-		started := time.Now()
 		err := sut.app.defaultCall()
-		sut.app.appTook = time.Since(started)
+		sut.app.appTook = sut.app.answeredIn
 		return err
 	})
 	sc.Step(`^the app gets the response without waiting for the record$`, func() error {

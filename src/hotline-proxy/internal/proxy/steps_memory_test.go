@@ -20,6 +20,9 @@ func memorySteps(sc *godog.ScenarioContext, sut *checkQueueSUT) {
 	// not part of a call's cost, then n more, and keeps the memory the
 	// whole test run handed out for each of those, on average.
 	measure := func(n uint64, call func() error) error {
+		// A call that waits for its record has the exporter send each
+		// record alone, and that sending would count as the call's memory.
+		sut.app.overlap = true
 		if err := call(); err != nil {
 			return err
 		}

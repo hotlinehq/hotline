@@ -30,13 +30,15 @@ func callMetricsSteps(sc *godog.ScenarioContext, sut *callMetricsSUT) {
 	})
 	sc.Step(`^calls end with the methods (\w+), (\w+) and (\w+)$`, func(a, b, c string) error {
 		for _, method := range []string{a, b, c} {
-			if err := sut.Counted(func() error { return sut.app.call(method, sut.app.target) }); err != nil {
+			if err := sut.app.call(method, sut.app.target); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	sc.Step(`^a call ends and is counted$`, sut.CallCounted)
+	// A call waits for its record, which is counted before it is queued,
+	// so calls are counted in the order they are made.
+	sc.Step(`^a call ends and is counted$`, func() error { return sut.app.defaultCall() })
 	sc.Step(`^a minute passes$`, func() error {
 		sut.Pass(1)
 		return nil
@@ -170,22 +172,6 @@ func (sut *callMetricsSUT) forExporterSetting(exporter int, line string) {
 		sut.otlp.exporterExtra = append(sut.otlp.exporterExtra, "")
 	}
 	sut.otlp.exporterExtra[exporter] += "      " + line + "\n"
-}
-
-// CallCounted makes the app's usual call and waits until it is counted.
-func (sut *callMetricsSUT) CallCounted() error {
-	return sut.Counted(func() error { return sut.app.defaultCall() })
-}
-
-// Counted makes a call and waits until it is counted: its record, which is
-// counted as it is queued, has arrived. So calls are counted in the order
-// they are made.
-func (sut *callMetricsSUT) Counted(call func() error) error {
-	before := len(sut.otlp.first().got())
-	if err := call(); err != nil {
-		return err
-	}
-	return sut.otlp.waitForRecords(before + 1)
 }
 
 // Pass lets minutes go by on the fake clock, one at a time, so each

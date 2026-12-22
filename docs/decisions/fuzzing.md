@@ -52,6 +52,9 @@ Fuzzing makes up input after input, changing each one a little, and keeps any in
 
 9. **A short fuzz run on pull requests (Peter, 2026-12-20, Q2 of the fuzz failures thread).** `FuzzVerifyChange` runs only at night, so a new record field no check covered (`log.record.uid`, ledger decision 72) merged and failed that night. `.github/workflows/fuzz-pr.yml`, a workflow of its own named `fuzz pr`, now runs it for 1 minute on every pull request that changes `src/hotline-proxy/`. Both workflows run a target with `.github/scripts/fuzz-target.sh` and show a crash with `.github/scripts/fuzz-crashes.sh`. Picked over a plain test that changes every field in turn, which would catch such a field every time; the fuzz run can miss one by chance. Revisit if a field slips past it again: then add the plain test.
 
+10. **A slow input fails only on a machine that ran the proxy (Peter, 2026-12-22).** The nightly `FuzzFirstBytes` of 2026-12-17 failed again with two connects of over 2 seconds, and where its goroutines waited then shows the proxy idle: the whole process had stopped. A slow input is now sent again, up to 5 times in all. Each resend runs a heartbeat, a goroutine that wakes every 10 milliseconds; a gap of over half a second means no goroutine of the process could run. The input fails at the first resend that is slow with no such gap, and after 5 slow sends whatever the heartbeat saw (`tryInput` in `fuzz_test.go`).
+   - Revisit if an input fails slow with no gap and its replay is fast: then the heartbeat misses some stops of the machine.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: every package with a fuzz test calls `fuzzlog.Capture()` in its tests, and `fuzz.yml` runs at 01:00 UTC (`0 1 * * *`).

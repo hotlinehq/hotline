@@ -67,7 +67,6 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	})
 	sc.Step(`^the exporter sends records every minute$`, func() error {
 		sut.otlp.setFirstExporterLines("      logInterval: 1m\n")
-		sut.holding = true
 		return nil
 	})
 	sc.Step(`^the exporter gets (\d+) records while the proxy runs$`, sut.otlp.waitForRecords)
@@ -242,13 +241,11 @@ func (sut *reloadSUT) changeConfig(change string) error {
 		}
 		sut.proxy.writeFile("queue-0/records", "")
 		sut.otlp.setFirstExporterLines("")
-		sut.holding = false
 	case "the exporter keeps its queue in another folder":
 		// Still a minute, so only the stop of the old exporters sends.
 		sut.otlp.setFirstExporterLines("      logInterval: 1m\n      queueFolder: queue-moved\n      queueDisk: 64MiB\n")
 	case "the exporter sends records every 20ms":
 		sut.otlp.setFirstExporterLines("")
-		sut.holding = false
 	case "the records labels change":
 		sut.otlp.addLabels("deployment.environment.name: staging")
 	case "a records step with no labels is added":
@@ -256,7 +253,6 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	case "the records labels change and the exporter sends records every 20ms":
 		sut.otlp.addLabels("deployment.environment.name: staging")
 		sut.otlp.setFirstExporterLines("")
-		sut.holding = false
 	case "the records labels give service.instance.id shop-proxy-2":
 		sut.otlp.addLabels("service.instance.id: shop-proxy-2")
 	case "the console exporter has color always":
@@ -327,26 +323,11 @@ func (sut *reloadSUT) referToShop(from, name string, present bool) error {
 	return nil
 }
 
-// callAs makes one call to Talon.One as the integration id, and waits
-// for its record, so records are numbered in the order of the calls. A
-// record is sent when its call's work is done, so without the wait a later
-// call with less to check can send its record first.
+// callAs makes one call to Talon.One as the integration id. The call
+// waits for its record, so records are numbered in the order of the calls.
 func (sut *reloadSUT) callAs(id string) error {
-	if err := sut.proxy.start(); err != nil {
-		return err
-	}
-	before := 0
-	if sut.otlp.hasExporters() {
-		before = len(sut.otlp.first().got())
-	}
 	sut.app.appID = id
-	if err := sut.app.defaultCall(); err != nil {
-		return err
-	}
-	if !sut.otlp.hasExporters() || sut.holding {
-		return nil
-	}
-	return sut.otlp.waitForRecords(before + 1)
+	return sut.app.defaultCall()
 }
 
 // nth is the scenario's record number n, counted from 1, once the proxy
@@ -392,10 +373,7 @@ type reloadSUT struct {
 	// oldAddr is where the proxy listener was before it moved.
 	oldAddr string
 	// newAdmin is where a reload moved the admin port.
-	newAdmin string
-	// holding is set while the exporter holds records for a minute, so a
-	// call does not wait for its record.
-	holding     bool
+	newAdmin    string
 	proxy       *proxySUT
 	vendors     *vendorsSUT
 	certs       *certsSUT

@@ -76,21 +76,61 @@ func setupFailed(f *testing.F, err error) {
 	f.Fatal(err)
 }
 
-// tryTwice sends one input with send, which says how long the proxy took
+// tryInput sends one input with send, which says how long the proxy took
 // over it, and checks the three rules. An input that takes too long is sent
-// once more, and only fails when it is slow again: on a busy machine one
-// slow moment is not the input's fault, but an input that always takes
-// long is.
-func (s *scenario) tryTwice(t *testing.T, send func() time.Duration) {
+// again, and fails only when it is slow on a machine that gave this
+// process the processor all along: on a busy runner the whole process can
+// stop for seconds, and then even connecting takes over fuzzWait with no
+// fault of the proxy's (nightly fuzz runs of 2026-12-14 and 2026-12-17,
+// whose list of waiting goroutines showed the proxy idle). An input slow
+// in every one of fuzzTries is still a failure, whatever the machine did.
+func (s *scenario) tryInput(t *testing.T, send func() time.Duration) {
 	t.Helper()
 	took := send()
-	if took > fuzzWait {
-		took = send()
-		if took > fuzzWait {
-			showWaits()
+	for try := 1; took > fuzzWait && try < fuzzTries; try++ {
+		var stalled time.Duration
+		took, stalled = sendWatched(send)
+		if took > fuzzWait && stalled < stallLimit {
+			break
 		}
 	}
+	if took > fuzzWait {
+		showWaits()
+	}
 	s.stillWell(t, took)
+}
+
+// fuzzTries is how many times a slow input is sent before it fails, and
+// stallLimit the gap in a heartbeat that says the machine, not the proxy,
+// was slow.
+const (
+	fuzzTries  = 5
+	stallLimit = 500 * time.Millisecond
+)
+
+// sendWatched sends once, and says how long it took and the longest gap
+// between the beats of a goroutine that wakes every 10 milliseconds
+// meanwhile. A long gap means no goroutine of this process could run, the
+// proxy's included.
+func sendWatched(send func() time.Duration) (took, longestGap time.Duration) {
+	done, gap := make(chan struct{}), make(chan time.Duration)
+	go func() {
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		last, longest := time.Now(), time.Duration(0)
+		for {
+			select {
+			case <-done:
+				gap <- max(longest, time.Since(last))
+				return
+			case now := <-tick.C:
+				longest, last = max(longest, now.Sub(last)), now
+			}
+		}
+	}()
+	took = send()
+	close(done)
+	return took, <-gap
 }
 
 // showWaits writes where every goroutine of this process waits, the
@@ -206,10 +246,10 @@ func FuzzFirstBytes(f *testing.F) {
 	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		kept.remember(t, data)
-		s.tryTwice(t, func() time.Duration { return sendRaw(t, "tcp", s.transparent.transparentAddr, data) })
+		s.tryInput(t, func() time.Duration { return sendRaw(t, "tcp", s.transparent.transparentAddr, data) })
 		connect := "CONNECT api.talon.one:443 HTTP/1.1\r\nHost: api.talon.one:443\r\n" +
 			"Hotline-Capture: 2\r\nHotline-Capture-Pid: 42\r\nHotline-Capture-Program: /usr/bin/app\r\n\r\n"
-		s.tryTwice(t, func() time.Duration {
+		s.tryInput(t, func() time.Duration {
 			return sendRaw(t, "unix", s.capture.captureFile, append([]byte(connect), data...))
 		})
 	})
@@ -231,7 +271,7 @@ func FuzzRequest(f *testing.F) {
 	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		kept.remember(t, data)
-		s.tryTwice(t, func() time.Duration { return sendRaw(t, "tcp", s.proxy.addr, data) })
+		s.tryInput(t, func() time.Duration { return sendRaw(t, "tcp", s.proxy.addr, data) })
 	})
 }
 
@@ -258,7 +298,7 @@ func FuzzRequestBody(f *testing.F) {
 	kept := &lastInputs{}
 	f.Fuzz(func(t *testing.T, kind uint8, body []byte) {
 		kept.remember(t, kind, body)
-		s.tryTwice(t, func() time.Duration {
+		s.tryInput(t, func() time.Duration {
 			start := time.Now()
 			s.sendBody(kind, body)
 			return s.recordTime(start)
@@ -317,7 +357,7 @@ func FuzzShippedSpecBody(f *testing.F) {
 	f.Fuzz(func(t *testing.T, action uint8, body []byte) {
 		kept.remember(t, action, body)
 		a := shippedActions[int(action)%len(shippedActions)]
-		s.tryTwice(t, func() time.Duration {
+		s.tryInput(t, func() time.Duration {
 			start := time.Now()
 			if a.host == sqsHost {
 				_ = s.aws.sqsCall("checkout", []string{"X-Amz-Target: " + a.target}, string(body))
@@ -368,7 +408,7 @@ func FuzzResponse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, mediaType string, body []byte) {
 		kept.remember(t, mediaType, body)
 		s.requestChecks.filesAnswer(200, mediaType, string(body))
-		s.tryTwice(t, func() time.Duration {
+		s.tryInput(t, func() time.Duration {
 			start := time.Now()
 			_ = s.app.send(request{method: "GET", target: "https://" + filesHost + "/?list-type=2", headers: []string{basic("talon-shop-a:x")}, length: -1})
 			return s.recordTime(start)
@@ -404,7 +444,7 @@ func FuzzStreamedResponse(f *testing.F) {
 		s.streamedResponses.streaming.mu.Lock()
 		s.streamedResponses.streaming.events = [][]byte{stream[:at], stream[at:]}
 		s.streamedResponses.streaming.mu.Unlock()
-		s.tryTwice(t, func() time.Duration {
+		s.tryInput(t, func() time.Duration {
 			start := time.Now()
 			streams := len(s.otlp.first().streamRecords())
 			_ = s.app.send(anthropicRequest(true))

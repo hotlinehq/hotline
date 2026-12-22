@@ -174,6 +174,7 @@ func newScenario(ports *reservedPorts, example *exampleApp, settings *settingVal
 	s.app = newAppSUT(s.proxy, s.vendors)
 	s.apis = newApisSUT(s.proxy, s.app, s.vendors)
 	s.otlp = newOTLPSUT(s.proxy, s.app, s.vendors, s.apis)
+	s.app.records = s.otlp
 	s.fileExport = newFileExportSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp)
 	s.console = newConsoleSUT(s.proxy, s.vendors, s.app)
 	s.tlsIngress = newTLSIngressSUT(s.proxy, s.vendors, s.app, s.otlp)

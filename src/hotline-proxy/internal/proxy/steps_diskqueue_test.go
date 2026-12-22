@@ -18,11 +18,10 @@ const queueFileHeader = 13
 func diskQueueSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	queueFolder := func() string { return filepath.Join(sut.proxy.dir, "queue") }
 	stripeCall := func(i int) error {
-		started := time.Now()
 		if err := sut.app.call("GET", fmt.Sprintf("https://api.stripe.com/v1/payment_intents/pi_%d", i)); err != nil {
 			return err
 		}
-		sut.app.appTook = max(sut.app.appTook, time.Since(started))
+		sut.app.appTook = max(sut.app.appTook, sut.app.answeredIn)
 		// A record is queued just after its response has gone back, so give
 		// it time to be queued before the next call.
 		pause(20 * time.Millisecond)
