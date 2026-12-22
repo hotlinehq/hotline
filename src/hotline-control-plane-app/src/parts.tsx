@@ -8,6 +8,9 @@ const drawings = {
   proxy:
     'M4.5 4h15A1.5 1.5 0 0 1 21 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 9.5v-4A1.5 1.5 0 0 1 4.5 4zM4.5 13h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-4A1.5 1.5 0 0 1 4.5 13zM7 7.5h.01M7 16.5h.01',
   token: 'M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11 12l8-8M16 7l3 3',
+  user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 20a8 8 0 0 1 16 0',
+  invitation: 'M3 6h18v12H3zM3 7l9 7 9-7',
+  organization: 'M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2M8 12h2M8 16h2',
   down: 'M6 9l6 6 6-6',
   close: 'M6 6l12 12M18 6L6 18',
   waiting: 'M12 3a9 9 0 1 0 9 9',
@@ -31,6 +34,11 @@ export function Icon({ of, className }: { of: keyof typeof drawings; className?:
 // so that the keyboard and a screen reader go on from there.
 export function focusHere(element: HTMLElement | null): void {
   element?.focus();
+}
+
+// focusTitle is for when the part the user just used is gone from the page.
+export function focusTitle(): void {
+  document.querySelector('h1')?.focus();
 }
 
 // Title is the page's heading, and what the browser's tab says.
@@ -68,7 +76,7 @@ export function Field({ label, hint = '', wrong = '', ...input }: FieldProps): J
     <div className="field">
       <label htmlFor={id}>{label}</label>
       <input {...input} id={id} aria-invalid={wrong !== ''} aria-describedby={`${id}-more`} />
-      <small id={`${id}-more`} className={wrong === '' ? 'soft' : 'wrong'}>
+      <small id={`${id}-more`} aria-live="polite" className={wrong === '' ? 'soft' : 'wrong'}>
         {wrong === '' ? hint : wrong}
       </small>
     </div>
@@ -80,6 +88,31 @@ export function inOrder(tags: Tags): string[] {
   return Object.entries(tags)
     .map(([name, value]) => `${name}=${value}`)
     .toSorted();
+}
+
+interface TableProps {
+  // of names the style that says how wide each column is.
+  of: string;
+  // names are those of the columns. Where there is little room, a wide one is
+  // gone, and one that is below stands in a line of its own in each row.
+  names: Record<string, '' | 'wide' | 'below'>;
+  children: ReactNode;
+}
+
+// Table is a list whose columns have names.
+export function Table({ of, names, children }: TableProps): JSX.Element {
+  return (
+    <div className={`table ${of}`}>
+      <div className="row names">
+        {Object.entries(names).map(([name, where]) => (
+          <span key={name} className={where}>
+            {name}
+          </span>
+        ))}
+      </div>
+      <ul className="list">{children}</ul>
+    </div>
+  );
 }
 
 export function TagList({ tags, none }: { tags: Tags; none: string }): JSX.Element {

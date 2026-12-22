@@ -1,4 +1,4 @@
-// The app under test, driven in the words of the people who use it. Each test
+// The app under test, driven in the words of its users. Each test
 // has an organization of its own, so they can run side by side.
 import { randomUUID } from 'node:crypto';
 import { test as base, expect } from '@playwright/test';
@@ -10,7 +10,7 @@ const serverAdmin = { email: 'eva@acme.example', password };
 
 type Role = 'admin' | 'viewer';
 
-export interface Person {
+export interface User {
   email: string;
   password: string;
 }
@@ -44,36 +44,41 @@ export class Hotline {
     return text === '' ? undefined : JSON.parse(text);
   }
 
-  private readonly someone = (): Person => ({ email: `${randomUUID().slice(0, 8)}@acme.example`, password });
+  readonly newUser = (): User => ({ email: `${randomUUID().slice(0, 8)}@acme.example`, password });
 
   async start(): Promise<void> {
     await this.call('/api/v1/session', serverAdmin);
     this.id = textAt(await this.call('/api/v1/organizations', { name: this.name }), 'id');
-    const admin = this.someone();
+    const admin = this.newUser();
     const invitation = await this.call(`/api/v1/organizations/${this.id}/first-admin`, { email: admin.email });
     await this.call('/api/v1/invitation/accept', { token: textAt(invitation, 'token'), password });
     await this.call('/api/v1/session', admin);
   }
 
-  async invited(role: Role, email = this.someone().email): Promise<{ token: string; email: string }> {
+  async invited(role: Role, email = this.newUser().email): Promise<{ token: string; email: string }> {
     const made = await this.call(`/api/v1/organizations/${this.id}/invitations`, { email, role });
     return { token: textAt(made, 'token'), email };
   }
 
-  async member(role: Role): Promise<Person> {
+  async member(role: Role): Promise<User> {
     const { token, email } = await this.invited(role);
     await this.call('/api/v1/invitation/accept', { token, password });
     return { email, password };
   }
 
-  async passwordLinkFor(person: Person): Promise<string> {
+  // accepts takes an invitation as the user who has an account already.
+  async accepts(token: string): Promise<void> {
+    await this.call('/api/v1/invitation/accept', { token, password });
+  }
+
+  async passwordLinkFor(user: User): Promise<string> {
     const answer = await this.api.get(`/api/v1/organizations/${this.id}/members`, {
       headers: { Cookie: this.cookie },
     });
     const list: unknown = await answer.json();
     const members: unknown = typeof list === 'object' && list !== null ? Reflect.get(list, 'members') : undefined;
     if (!Array.isArray(members)) throw new TypeError('no members in the answer');
-    const member: unknown = members.find((each: unknown) => textAt(each, 'email') === person.email);
+    const member: unknown = members.find((each: unknown) => textAt(each, 'email') === user.email);
     const path = `/api/v1/organizations/${this.id}/members/${textAt(member, 'id')}/password-link`;
     return textAt(await this.call(path, {}), 'token');
   }
@@ -91,19 +96,41 @@ export class Hotline {
     await this.page.goto(path);
   }
 
-  async logIn(person: Person): Promise<void> {
-    await this.page.getByLabel('Email').fill(person.email);
-    await this.page.getByLabel('Password', { exact: true }).fill(person.password);
+  async logIn(user: User): Promise<void> {
+    await this.page.getByLabel('Email').fill(user.email);
+    await this.page.getByLabel('Password', { exact: true }).fill(user.password);
     await this.press('Log in');
   }
 
   // as is the app where a member of the organization is logged in.
-  async as(role: Role): Promise<Person> {
-    const person = await this.member(role);
+  async as(role: Role): Promise<User> {
+    const user = await this.member(role);
     await this.open();
-    await this.logIn(person);
+    await this.logIn(user);
     await this.sees('Proxies');
-    return person;
+    return user;
+  }
+
+  async asServerAdmin(): Promise<void> {
+    await this.open();
+    await this.logIn(serverAdmin);
+    await this.sees('Proxies');
+  }
+
+  // link is the one-time link the page shows, which is shown only once.
+  async link(): Promise<string> {
+    const text = await this.page.getByLabel('the link', { exact: true }).textContent();
+    return text ?? '';
+  }
+
+  async leaves(): Promise<void> {
+    await this.press('Log out');
+    await this.sees('Log in');
+  }
+
+  // row is the line of a list that has a text in it.
+  row(text: string): Locator {
+    return this.rows().filter({ hasText: text });
   }
 
   async press(name: string): Promise<void> {
@@ -121,6 +148,20 @@ export class Hotline {
 
   async reads(text: string | RegExp): Promise<void> {
     await expect(this.page.getByText(text).first()).toBeVisible();
+  }
+
+  // columns are the names above the list that the user sees. Each has to stand
+  // right above what the first row has there.
+  async columns(): Promise<string[]> {
+    await expect(this.rows().first().locator('.row')).toBeVisible();
+    return this.page.locator('.table').evaluate((table) => {
+      const [names, row] = Array.from(table.querySelectorAll('.row'), (each) => Array.from(each.children));
+      return (names ?? []).flatMap((name, at) => {
+        if (name.clientWidth === 0 || name.textContent === '') return [];
+        const off = name.getBoundingClientRect().left - (row?.[at]?.getBoundingClientRect().left ?? 0);
+        return Math.abs(off) < 1 ? [name.textContent] : [`${name.textContent} is not above its column`];
+      });
+    });
   }
 
   rows(): Locator {

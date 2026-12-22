@@ -1,6 +1,6 @@
 # The control plane's browser app
 
-The pages of [the control plane](../hotline-control-plane/README.md): logging in, the proxies of an organization, adding one, and the tokens they connect with. It uses the [admin API](https://hotlinehq.github.io/hotline/reference/control-plane-api/) and nothing else, so a script can do whatever a page does. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md), decision 26.
+The pages of [the control plane](../hotline-control-plane/README.md): logging in, the proxies of an organization, adding one, the tokens they connect with, its users and invitations, and the organizations themselves for the server admin. It uses the [admin API](https://hotlinehq.github.io/hotline/reference/control-plane-api/) and nothing else, so a script can do whatever a page does. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md), decision 26.
 
 ## Trying it
 

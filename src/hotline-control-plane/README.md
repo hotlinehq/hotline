@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. People use it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -33,7 +33,9 @@ They then log in on the page, or with `POST /api/v1/session`, which takes `{"ema
 
 ## Organizations and members
 
-The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
+The browser app has pages for all of this: Organizations, for the server admin, and Users and Invitations. By hand, or from a script:
+
+The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin, or becomes it with `POST .../first-admin/me`. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
 
 The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. As a link it is `https://HOST/invitation#TOKEN`, where `HOST` is the control plane's own. What follows the `#` stays in the browser, so no server on the way writes it down. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 

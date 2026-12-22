@@ -32,18 +32,28 @@ func (s *Store) AddInvitation(ctx context.Context, invitation accounts.Invitatio
 }
 
 func (s *Store) AddFirstInvitation(ctx context.Context, invitation accounts.Invitation, token accounts.Hash) error {
+	return s.asFirst(ctx, invitation.Organization.ID, keepInvitation(invitation, token))
+}
+
+func (s *Store) AddFirstAdmin(ctx context.Context, organization, serverAdmin uuid.UUID) error {
+	return s.asFirst(ctx, organization, statement{
+		"INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)", []any{organization, serverAdmin, accounts.Admin},
+	})
+}
+
+// asFirst runs a change of an organization that has no members, and deletes
+// all invitations to it. The lock keeps others from joining meanwhile.
+func (s *Store) asFirst(ctx context.Context, organization uuid.UUID, change statement) error {
 	return s.together(ctx, func(tx pgx.Tx) error {
 		var members bool
-		err := lockOrganization(ctx, tx, invitation.Organization.ID)
+		err := lockOrganization(ctx, tx, organization)
 		if err == nil {
-			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM members WHERE organization_id = $1)", invitation.Organization.ID).Scan(&members)
+			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM members WHERE organization_id = $1)", organization).Scan(&members)
 		}
 		if members {
 			return accounts.ErrHasAdmin
 		}
-		return do(ctx, tx, err,
-			statement{"DELETE FROM invitations WHERE organization_id = $1", []any{invitation.Organization.ID}},
-			keepInvitation(invitation, token))
+		return do(ctx, tx, err, statement{"DELETE FROM invitations WHERE organization_id = $1", []any{organization}}, change)
 	})
 }
 

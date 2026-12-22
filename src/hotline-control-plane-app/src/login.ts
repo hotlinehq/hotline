@@ -76,13 +76,15 @@ function ask({ label, hint, isNew, button, refused, run }: Form): void {
 
 const newPassword = { hint: 'At least 15 characters. A few words are easy to remember.', isNew: true, refused: '' };
 
-// pageAskedFor is the page to show after the login: the one in the address bar, or
-// the one after the # when the app sent the user to /login. It is never a
-// page of another site.
+// pageAskedFor is the page to show after the login: the one in the address
+// bar, or the one after the # when the app sent the user to /login. It starts
+// with this site's origin, as a path that starts with two slashes would else
+// be read as another site.
 function pageAskedFor(): string {
-  if (window.location.pathname !== '/login') return window.location.pathname;
-  const page = URL.parse(window.location.hash.slice(1), window.location.origin);
-  return page?.origin === window.location.origin ? page.pathname : '/';
+  const { origin, pathname, hash } = window.location;
+  const page = pathname === '/login' ? URL.parse(hash.slice(1), origin) : URL.parse(origin + pathname);
+  const isOurs = page?.origin === origin && !['/login', '/invitation', '/password'].includes(page.pathname);
+  return isOurs ? origin + page.pathname : '/';
 }
 
 const reasons = new Map([
@@ -160,6 +162,7 @@ function newPasswordPage(token: string): void {
       form.hidden = true;
       say('Set a new password', 'You have a new password, and are logged out everywhere else.');
       part('next', HTMLAnchorElement).hidden = false;
+      title.focus();
     },
   });
 }

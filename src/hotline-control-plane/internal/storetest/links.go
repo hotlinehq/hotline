@@ -347,6 +347,33 @@ func KeepsLinks(empty func() accounts.Store) {
 		Expect(first(acme, "eva@acme.example")).To(MatchError(accounts.ErrHasAdmin))
 	})
 
+	It("lets the server admin in as an organization's first admin, until it has a member", func() {
+		sut := forStore(empty())
+		acme, eva, jan := sut.Organization("Acme"), sut.User("eva@acme.example"), sut.User("jan@acme.example")
+		Expect(sut.AddFirstInvitation(context.Background(), newInvitation(acme, eva, "zoe@acme.example"), hash("token"))).To(Succeed())
+		Expect(sut.AddFirstAdmin(context.Background(), uuid.NewV7(), eva.ID)).To(MatchError(accounts.ErrNotFound))
+		Expect(sut.AddFirstAdmin(context.Background(), acme.ID, uuid.NewV7())).To(MatchError(accounts.ErrNotFound))
+		_, err := sut.InvitationByToken(context.Background(), hash("token"), noon())
+		Expect(err).NotTo(HaveOccurred(), "a refused change deletes no invitation")
+
+		Expect(sut.AddFirstAdmin(context.Background(), acme.ID, eva.ID)).To(Succeed())
+
+		Expect(sut.Members(acme.ID)).To(Equal([]accounts.Member{{User: eva, Role: accounts.Admin}}))
+		_, err = sut.InvitationByToken(context.Background(), hash("token"), noon())
+		Expect(err).To(MatchError(accounts.ErrLink))
+		Expect(sut.AddFirstAdmin(context.Background(), acme.ID, jan.ID)).To(MatchError(accounts.ErrHasAdmin))
+	})
+
+	It("lets one of many who become the first admin at once in", func() {
+		sut := forStore(empty())
+		acme, eva := sut.Organization("Acme"), sut.User("eva@acme.example")
+
+		results := tenAtOnce(func(int) error { return sut.AddFirstAdmin(context.Background(), acme.ID, eva.ID) })
+
+		Expect(results).To(ContainElement(Succeed()))
+		Expect(results).To(ContainElements(slices.Repeat([]any{MatchError(accounts.ErrHasAdmin)}, 9)))
+	})
+
 	It("lets one of many who accept an invitation at once join", func() {
 		sut := forStore(empty())
 		acme, boss := sut.Company("Acme")

@@ -142,6 +142,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/first-admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Become the first admin
+         * @description For a server admin who runs the organization themselves. Any
+         *     invitation to the organization stops working. Once it has an admin,
+         *     this gives a `409`, and only its admins can let the server admin in.
+         */
+        post: operations["becomeFirstAdmin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organizationId}/members": {
         parameters: {
             query?: never;
@@ -488,7 +510,7 @@ export interface components {
         };
         NewInvitation: {
             invitation: components["schemas"]["Invitation"];
-            /** @description What the invited person joins with. */
+            /** @description What the invited user joins with. */
             token: string;
         };
         /** @description Names and values that tell proxies apart, such as `env` and `prod`. */
@@ -860,6 +882,27 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["NewInvitation"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    becomeFirstAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description You are its admin. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

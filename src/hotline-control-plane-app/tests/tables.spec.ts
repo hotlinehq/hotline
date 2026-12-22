@@ -1,0 +1,36 @@
+import { expect, test } from './sut.ts';
+
+test('every table says what its columns are, and where there is little room what still fits', async ({
+  hotline,
+  isMobile,
+}) => {
+  await hotline.proxyConnects(await hotline.token('prod', { env: 'prod' }), { env: 'prod' });
+  await hotline.as('admin');
+  expect(await hotline.columns()).toEqual(isMobile ? ['Tags', 'State'] : ['Tags', 'ID', 'State']);
+
+  await hotline.follow('Tokens');
+  await hotline.sees('Proxy tokens');
+  expect(await hotline.columns()).toEqual(isMobile ? ['Name'] : ['Name', 'Tags it asks for', 'Made', 'Connected']);
+  await expect(hotline.rows()).toContainText(/prod.*env=prod.*1/);
+
+  await hotline.follow('Users');
+  await hotline.sees('Users');
+  expect(await hotline.columns()).toEqual(['Email', 'Role']);
+
+  await hotline.follow('Invitations');
+  await hotline.page.getByLabel('Email of the user').fill('zoe@acme.example');
+  await hotline.press('Make the invitation');
+  expect(await hotline.columns()).toEqual(isMobile ? ['Email', 'Role'] : ['Email', 'Role', 'Works until']);
+
+  await hotline.follow('Proxies');
+  await hotline.follow('Add a proxy');
+  await hotline.page.getByLabel('Use a token you have').check();
+  expect(await hotline.columns()).toEqual(['Name', 'Tags it asks for']);
+});
+
+test('the table of organizations says what its column is', async ({ hotline }) => {
+  await hotline.asServerAdmin();
+  await hotline.follow('Organizations');
+
+  expect(await hotline.columns()).toEqual(['Name']);
+});

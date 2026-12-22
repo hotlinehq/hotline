@@ -229,6 +229,8 @@ type Operations interface {
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequest) (Organization, error)
 	// InviteFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin: Invite the first admin
 	InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error)
+	// BecomeFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin/me: Become the first admin
+	BecomeFirstAdmin(ctx context.Context, request BecomeFirstAdminRequest) error
 	// ListInvitations answers GET /api/v1/organizations/{organizationId}/invitations: List the open invitations
 	ListInvitations(ctx context.Context, request ListInvitationsRequest) (InvitationList, error)
 	// InviteMember answers POST /api/v1/organizations/{organizationId}/invitations: Invite someone
@@ -298,6 +300,11 @@ type CreateOrganizationRequest struct {
 type InviteFirstAdminRequest struct {
 	OrganizationID uuid.UUID
 	Body           FirstAdmin
+}
+
+// BecomeFirstAdminRequest is what a call of POST /api/v1/organizations/{organizationId}/first-admin/me holds.
+type BecomeFirstAdminRequest struct {
+	OrganizationID uuid.UUID
 }
 
 // ListInvitationsRequest is what a call of GET /api/v1/organizations/{organizationId}/invitations holds.
@@ -395,6 +402,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
+		operation.WithSession(api.Session, "serverAdmin", operation.NoContent("POST /api/v1/organizations/{organizationId}/first-admin/me", readBecomeFirstAdmin, api.BecomeFirstAdmin)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/invitations", 200, readListInvitations, api.ListInvitations)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/invitations", 201, readInviteMember, api.InviteMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
@@ -461,6 +469,12 @@ var readInviteFirstAdmin = operation.Request[InviteFirstAdminRequest](
 			func(v *FirstAdmin, x string) { v.Email = x }),
 	),
 		func(v *InviteFirstAdminRequest, x FirstAdmin) { v.Body = x }),
+)
+
+// readBecomeFirstAdmin reads and checks a call of POST /api/v1/organizations/{organizationId}/first-admin/me.
+var readBecomeFirstAdmin = operation.Request[BecomeFirstAdminRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *BecomeFirstAdminRequest, x uuid.UUID) { v.OrganizationID = x }),
 )
 
 // readListInvitations reads and checks a call of GET /api/v1/organizations/{organizationId}/invitations.
