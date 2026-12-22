@@ -10,8 +10,9 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
-// A file is in memory as a whole while it is read or sent, up to 10 MiB, and a caller may be slow on purpose. So few are under way at once, and
-// one organization cannot take the turns of the others.
+// A file is in memory as a whole while it is read or sent, up to 10 MiB, and a
+// caller may be slow on purpose. So few are under way at once, and one
+// organization cannot take the turns of the others.
 const (
 	filesAtOnce     = 16
 	longestFileWait = 5 * time.Second

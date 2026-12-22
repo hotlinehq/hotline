@@ -17,7 +17,6 @@ package opamp
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -30,6 +29,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"github.com/gorilla/websocket"
 	"github.com/open-telemetry/opamp-go/client"
@@ -140,11 +140,10 @@ func Connect(s Settings) (*Agent, error) {
 	a := &Agent{
 		settings: s,
 		address:  address,
+		uid:      types.InstanceUid(uuid.NewV7()),
 		configs:  make(chan *protobufs.AgentRemoteConfig, 1),
 		health:   &protobufs.ComponentHealth{Healthy: true, StartTimeUnixNano: uint64(time.Now().UnixNano())},
 	}
-	// A new id for each run, as the server keeps the config of each.
-	_, _ = rand.Read(a.uid[:])
 	a.description = a.describe("")
 	a.overHTTP = address.Scheme == "http" || address.Scheme == "https"
 	a.mu.Lock()

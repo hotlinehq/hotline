@@ -144,7 +144,7 @@ func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Ti
 		return v.ID == version && v.State == specs.Checking && v.began.Equal(began)
 	})
 	if place < 0 {
-		return nil
+		return specs.ErrNotFound
 	}
 	kept := s.specs[place]
 	kept.State, kept.Problems = specs.Ready, slices.Concat([]string{}, problems)

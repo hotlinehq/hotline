@@ -272,6 +272,12 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.shop.turns).To(Equal([]string{"took", "done", "took", "done"}))
 		})
 
+		It("gets more time than the server gives other calls", func() {
+			sut := forShop()
+
+			Expect(sut.HangSignSlowly()).To(HaveHTTPStatus(http.StatusNoContent))
+		})
+
 		It("is not done when its turn does not come", func() {
 			sut := forShop()
 			sut.shop.busy = &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: "too many files"}
@@ -538,6 +544,24 @@ func (s *shopSUT) HangSignAs(contentType, picture string) *httptest.ResponseReco
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/sign", strings.NewReader(picture))
 	r.Header.Set("Content-Type", contentType)
 	return s.send(r)
+}
+
+// HangSignSlowly sends a picture that needs three times as long as the server
+// gives other calls.
+func (s *shopSUT) HangSignSlowly() *http.Response {
+	const patience = 100 * time.Millisecond
+	server := httptest.NewUnstartedServer(s.handler)
+	server.Config.ReadTimeout, server.Config.WriteTimeout = patience, patience
+	server.Start()
+	DeferCleanup(server.Close)
+	picture, pen := io.Pipe()
+	time.AfterFunc(3*patience, func() { _, _ = pen.Write([]byte("tea")); _ = pen.Close() })
+	r, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, server.URL+shopPath+"/sign", picture)
+	Expect(err).NotTo(HaveOccurred())
+	reply, err := http.DefaultClient.Do(r)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(reply.Body.Close)
+	return reply
 }
 
 func (s *shopSUT) SeeSign(query string) *httptest.ResponseRecorder {

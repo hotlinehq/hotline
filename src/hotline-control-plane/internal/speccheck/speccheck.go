@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -64,7 +65,14 @@ func split(err error) []string {
 		}
 		return problems
 	}
-	text := []rune(strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))
+	// A problem may quote the file, and a database does not take every character.
+	plain := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))
+	text := []rune(plain)
 	if len(text) > maxProblemLength {
 		text = append(text[:maxProblemLength-1], '…')
 	}

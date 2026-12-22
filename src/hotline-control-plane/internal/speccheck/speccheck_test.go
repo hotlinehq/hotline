@@ -61,6 +61,10 @@ var _ = Describe("The check of a spec", func() {
 		Expect(problemsOf("openapi: 3.1.0")).To(Equal([]string{"the file says openapi 3.1.0, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0"}))
 	})
 
+	It("leaves out characters of the file that a database does not take", func() {
+		Expect(problemsOf(`openapi: "3.1\0\n"`)).To(ConsistOf(HavePrefix("the file says openapi 3.1  , but")))
+	})
+
 	It("tells at most 100 problems, each in 500 characters", func() {
 		var many strings.Builder
 		many.WriteString("openapi: 3.2.0\npaths:\n")

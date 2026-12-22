@@ -110,10 +110,13 @@ func (s *Store) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.
 	} else {
 		problems = []string{}
 	}
-	_, err := s.pool.Exec(ctx, `
+	ended, err := s.pool.Exec(ctx, `
 		UPDATE spec_versions SET state = $3, problems = $4, check_asked_at = NULL, check_began_at = NULL
 		WHERE id = $1 AND check_began_at = $2`,
 		version, began, state, problems)
+	if err == nil && ended.RowsAffected() == 0 {
+		return specs.ErrNotFound
+	}
 	return err
 }
 

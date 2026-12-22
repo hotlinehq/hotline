@@ -118,6 +118,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 
 		sut.Check(acme, eva, "stripe")
 		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), []string{"no openapi line"})).To(Succeed())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), nil)).To(MatchError(specs.ErrNotFound))
 		sut.Uploaded(acme, eva, "stripe", "two")
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(HaveField("State", specs.Waiting), HaveField("Problems", BeEmpty())))
@@ -131,7 +132,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		sut.TakesNoFile("one", noon())
 		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, ready.ID, noon())
 		Expect(err).To(MatchError(specs.ErrReady))
-		Expect(sut.EndSpecCheck(context.Background(), ready.ID, noon(), []string{"too late"})).To(Succeed())
+		Expect(sut.EndSpecCheck(context.Background(), ready.ID, noon(), []string{"too late"})).To(MatchError(specs.ErrNotFound))
 		Expect(sut.FailSpecChecks(context.Background(), noon().Add(time.Hour), "too late")).To(Succeed())
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, ready.ID)).To(Equal(ready))
@@ -149,7 +150,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(sut.FailSpecChecks(context.Background(), noon().Add(-time.Second), "never ended")).To(Succeed())
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(HaveField("State", specs.Checking))
 		Expect(sut.FailSpecChecks(context.Background(), noon(), "never ended")).To(Succeed())
-		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), nil)).To(Succeed())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), nil)).To(MatchError(specs.ErrNotFound))
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(
 			HaveField("State", specs.Failed), HaveField("Problems", []string{"never ended"})))

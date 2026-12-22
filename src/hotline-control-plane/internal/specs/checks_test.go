@@ -76,7 +76,7 @@ var _ = Describe("The check of a version", func() {
 
 		Eventually(sut.VersionOf("slow")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", ConsistOf(ContainSubstring("did not end within 2 minutes")))))
 		sut.finish <- struct{}{}
-		Eventually(sut.log).Should(gbytes.Say("spec version checked"))
+		Eventually(sut.log).Should(gbytes.Say("ended too late and does not count.*spec.name=slow"))
 		Expect(sut.VersionOf("slow")()).To(HaveField("State", specs.Failed))
 	})
 

@@ -95,8 +95,8 @@ type Store interface {
 	// did not begin, with its file, and says that it begins now. It gives
 	// ErrNotFound when there is none.
 	BeginSpecCheck(ctx context.Context, now time.Time) (Version, []byte, error)
-	// EndSpecCheck makes a version ready, or failed when it has problems. It does
-	// nothing when the check that began then is no longer the version's.
+	// EndSpecCheck makes a version ready, or failed when it has problems. It gives
+	// ErrNotFound when the check that began then is no longer the version's.
 	EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, problems []string) error
 	// FailSpecChecks makes the versions failed whose check began then or before,
 	// with one problem.
@@ -280,7 +280,12 @@ func (s *Specs) beginCheck(ctx context.Context, ended chan<- struct{}, logger *s
 			logger.ErrorContext(ctx, "spec version not checked", append(about, "error", err.Error())...)
 			problems = []string{notChecked}
 		}
-		if err := s.store.EndSpecCheck(ctx, version.ID, began, problems); err != nil {
+		err = s.store.EndSpecCheck(ctx, version.ID, began, problems)
+		if errors.Is(err, ErrNotFound) {
+			logger.WarnContext(ctx, "the check of a spec ended too late and does not count", about...)
+			return
+		}
+		if err != nil {
 			logger.ErrorContext(ctx, "the result of a spec's check is lost", append(about, "error", err.Error())...)
 			return
 		}

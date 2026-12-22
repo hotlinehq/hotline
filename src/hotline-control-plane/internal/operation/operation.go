@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 // Route is one operation: its method and path, as http.ServeMux takes them,
@@ -110,9 +111,14 @@ func WithSession(find func(w http.ResponseWriter, r *http.Request, role string) 
 	}}
 }
 
+// longestFile is how long a file may be on its way. The largest of 10 MiB then
+// needs a line of 300 kbit/s.
+const longestFile = 5 * time.Minute
+
 // WithFileTurn is a route that holds a whole file in memory. take waits for the
 // call's turn before the request is read, and gives what ends the turn, or the
-// error to answer with. The turn ends when the reply is sent.
+// error to answer with. The turn ends when the reply is sent. The file gets more
+// time than the server gives other calls.
 func WithFileTurn(take func(r *http.Request) (done func(), err error), route Route) Route {
 	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
 		done, err := take(r)
@@ -120,6 +126,10 @@ func WithFileTurn(take func(r *http.Request) (done func(), err error), route Rou
 			return err
 		}
 		defer done()
+		// Only a connection that is none, as in tests, has no deadlines to move.
+		connection, end := http.NewResponseController(w), time.Now().Add(longestFile)
+		_ = connection.SetReadDeadline(end)
+		_ = connection.SetWriteDeadline(end.Add(time.Minute))
 		return route.serve(w, r)
 	}}
 }
