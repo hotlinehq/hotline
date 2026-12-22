@@ -1,8 +1,7 @@
-// Package storetest is for tests alone. It has a store kept in memory, for the
-// tests of the domain packages, and the contract every store keeps, which
-// runs on that one and on PostgreSQL, so the two cannot drift apart (Peter,
-// 2026-12-21).
-package storetest
+// Package inmemory keeps what the control plane knows in memory, in place of
+// package postgres, for the tests that need no database. The tests of package
+// storetest run on both, so the two cannot drift apart (Peter, 2026-12-21).
+package inmemory
 
 import (
 	"cmp"
@@ -27,8 +26,8 @@ type member struct {
 	role               accounts.Role
 }
 
-// NewStore makes an empty store.
-func NewStore() *Store {
+// New makes an empty store.
+func New() *Store {
 	return &Store{organizations: map[uuid.UUID]accounts.Organization{}, users: map[uuid.UUID]accounts.User{}}
 }
 

@@ -35,7 +35,7 @@ Both commands take one of the first two flags. The URL is no flag itself, as eve
 
 ## The tests
 
-There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/storetest`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
+There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/inmemory`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
 
 ```
 make test

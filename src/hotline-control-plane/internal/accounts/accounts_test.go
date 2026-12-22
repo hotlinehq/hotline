@@ -12,7 +12,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"hotline-control-plane/internal/accounts"
-	"hotline-control-plane/internal/storetest"
+	"hotline-control-plane/internal/inmemory"
 )
 
 var _ = Describe("Accounts", func() {
@@ -134,7 +134,7 @@ type accountsSUT struct{ accounts *accounts.Accounts }
 
 func forAccounts() accountsSUT {
 	now := time.Date(2026, 12, 22, 14, 30, 0, 123456789, time.FixedZone("Prague", 3600))
-	return accountsSUT{accounts.New(storetest.NewStore(), func() time.Time { return now })}
+	return accountsSUT{accounts.New(inmemory.New(), func() time.Time { return now })}
 }
 
 func (s accountsSUT) CreateOrganization(name string) (accounts.Organization, error) {

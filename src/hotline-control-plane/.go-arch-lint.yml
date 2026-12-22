@@ -27,6 +27,7 @@ components:
   accounts: { in: internal/accounts }
   adminapi: { in: internal/adminapi }
   cmd: { in: cmd }
+  inmemory: { in: internal/inmemory }
   operation: { in: internal/operation }
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
@@ -41,6 +42,9 @@ deps:
     mayDependOn:
       - adminapi
       - postgres
+  inmemory:
+    mayDependOn:
+      - accounts
   postgres:
     mayDependOn:
       - accounts
