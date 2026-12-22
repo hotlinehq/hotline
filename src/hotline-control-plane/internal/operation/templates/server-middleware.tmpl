@@ -1,0 +1,84 @@
+{{/*
+How each operation's request is read and checked, and its route.
+
+"reader" is the reader of a schema: one call of package operation, with the
+rules the schema states. A rule it does not know stops the generator, so no
+rule of the file is left unchecked.
+*/ -}}
+{{define "reader" -}}
+{{- $schema := .Value -}}
+{{- $type := $schema.Type -}}
+{{- if or $schema.OneOf $schema.AnyOf $schema.AllOf $schema.Not $schema.If $schema.UniqueItems $schema.MultipleOf $schema.ExclusiveMin.IsSet $schema.ExclusiveMax.IsSet $schema.MinProps $schema.MaxProps $schema.PatternProperties $schema.PropertyNames $schema.DependentRequired $schema.DependentSchemas $schema.PrefixItems $schema.Contains $schema.UnevaluatedItems.Has $schema.DynamicRef $schema.ContentEncoding $schema.ContentMediaType $schema.ReadOnly $schema.Nullable (ne (printf "%v" $schema.Const) "<nil>") (ne (printf "%v" $schema.Default) "<nil>") -}}
+{{slice "a rule of a request that the readers in package operation do not check" 999}}
+{{- end -}}
+{{- range $name, $value := $schema.Extensions}}{{if ne (printf "%.2s" $name) "x-"}}{{slice "a rule of a request that OpenAPI does not have, or a misspelt one" 999}}{{end}}{{end -}}
+{{- if and (or $schema.Enum $schema.Format) (or $schema.MinLength $schema.MaxLength $schema.Pattern)}}{{slice "an enum or a format in a request has no other rule" 999}}{{end -}}
+{{- if and $schema.Enum (not ($type.Is "string"))}}{{slice "an enum in a request is of texts" 999}}{{end -}}
+{{- if and $schema.Format (not ($type.Is "string"))}}{{slice "the only format in a request is uuid, of a text" 999}}{{end -}}
+{{- if $type.Is "string"}}
+{{- if $schema.Enum}}operation.Enum[{{template "type" .}}]({{range $i, $value := $schema.Enum}}{{if $i}}, {{end}}{{toGoString $value}}{{end}})
+{{- else if $schema.Format}}operation.UUID()
+{{- else}}operation.Text(
+{{- if $schema.MinLength}}operation.MinLength({{$schema.MinLength}}),{{end}}
+{{- with $schema.MaxLength}}operation.MaxLength({{.}}),{{end}}
+{{- with $schema.Pattern}}operation.Pattern({{toGoString .}}),{{end}})
+{{- end}}
+{{- else if $type.Is "integer"}}operation.Integer(
+{{- with $schema.Min}}operation.Min({{.}}),{{end}}
+{{- with $schema.Max}}operation.Max({{.}}),{{end}})
+{{- else if $type.Is "boolean"}}operation.Boolean()
+{{- else if $type.Is "array"}}operation.List({{template "reader" $schema.Items}},
+{{- if $schema.MinItems}}operation.MinItems({{$schema.MinItems}}),{{end}}
+{{- with $schema.MaxItems}}operation.MaxItems({{.}}),{{end}})
+{{- else}}
+{{- if not ($type.Is "object")}}{{slice "a request holds text, integers, booleans, arrays and named objects only" 999}}{{end -}}
+{{- range $schema.Required}}{{if not (index $schema.Properties .)}}{{slice "an object in a request requires a field it does not have" 999}}{{end}}{{end -}}
+{{- if or $schema.AdditionalProperties.Has $schema.AdditionalProperties.Schema}}{{slice "an object in a request says nothing of additionalProperties: other fields are ignored" 999}}{{end -}}
+operation.Object(
+{{- $object := .}}
+{{- range $name, $property := $schema.Properties}}
+{{- $required := false}}
+{{- range $schema.Required}}{{if eq . $name}}{{$required = true}}{{end}}{{end}}
+	{{if $required}}operation.Required{{else}}operation.Optional{{end}}({{toGoString $name}}, {{template "reader" $property}},
+		func(v *{{template "type" $object}}, x {{if not $required}}*{{end}}{{template "type" $property}}) { v.{{schemaNameToTypeName $name}} = x }),
+{{- end}}
+)
+{{- end -}}
+{{- end -}}
+
+{{define "parameter-readers"}}
+{{- $request := .request}}
+{{- $from := .from}}
+{{- range .parameters}}
+	{{if .Required}}operation.Required{{else}}operation.Optional{{end}}{{$from}}({{toGoString .ParamName}}, {{template "reader" .Spec.Schema}},
+		func(v *{{$request}}, x {{if not .Required}}*{{end}}{{template "type" .Spec.Schema}}) { v.{{.GoName}} = x }),
+{{- end}}
+{{- end -}}
+
+// Routes are the routes of the operations, for operation.Handler to serve.
+func Routes(api Operations) []operation.Route {
+	return []operation.Route{
+{{- range $op := .}}
+{{- $request := printf "%sRequest" .OperationId}}
+{{- range .Responses}}{{if ne .StatusCode "default"}}
+		operation.{{if .Contents}}Reply{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}),
+{{- end}}{{end}}
+{{- end}}
+	}
+}
+{{range $op := .}}
+{{- $request := printf "%sRequest" .OperationId}}
+// read{{.OperationId}} reads and checks a call of {{.Method}} {{.Path}}.
+var read{{.OperationId}} = operation.Request[{{$request}}](
+{{- template "parameter-readers" (dict "request" $request "from" "Path" "parameters" .PathParams)}}
+{{- template "parameter-readers" (dict "request" $request "from" "Query" "parameters" .QueryParams)}}
+{{- template "parameter-readers" (dict "request" $request "from" "Header" "parameters" .HeaderParams)}}
+{{- range .Bodies}}
+{{- if not .Required}}{{slice "a request body is required: true" 999}}{{end}}
+{{- if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}
+{{- $body := (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
+	operation.Body({{template "reader" $body}},
+		func(v *{{$request}}, x {{template "type" $body}}) { v.Body = x }),
+{{- end}}
+)
+{{end}}

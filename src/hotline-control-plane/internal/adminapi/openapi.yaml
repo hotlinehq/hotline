@@ -1,0 +1,82 @@
+openapi: 3.1.0
+info:
+  title: Hotline admin API
+  version: '1'
+  description: |-
+    The API of Hotline's control plane, for the people who run Hotline proxies
+    and for their programs.
+
+    An error is a problem as RFC 9457 has it, with the content type
+    `application/problem+json`. A request that breaks a rule of this file gets
+    a `422` that names each place, such as `body.name`. A field or
+    a query parameter this file does not have is ignored.
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+tags:
+  - name: health
+    description: Whether the control plane is well.
+paths:
+  /livez:
+    get:
+      operationId: getLiveness
+      tags: [health]
+      summary: Tells whether the control plane runs.
+      description: |-
+        For a program that starts the control plane again when it hangs, such
+        as Kubernetes. It says nothing of what the control plane depends on.
+      security: []
+      responses:
+        '200':
+          description: It runs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Liveness' }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Problem:
+      description: What went wrong.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Liveness:
+      type: object
+      description: The control plane runs. One that does not gives no answer.
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/LivenessStatus' }
+    LivenessStatus:
+      type: string
+      enum: [ok]
+    Problem:
+      type: object
+      description: An error, as RFC 9457 has it.
+      required: [title, status]
+      properties:
+        title:
+          type: string
+          description: The HTTP status in words.
+        status:
+          type: integer
+          description: The HTTP status.
+        detail:
+          type: string
+          description: What went wrong this time.
+        errors:
+          type: array
+          description: The places of the request that break a rule, at most 100.
+          items: { $ref: '#/components/schemas/BrokenRule' }
+    BrokenRule:
+      type: object
+      required: [place, detail]
+      properties:
+        place:
+          type: string
+          description: Where in the request, such as `body.name` or `query.limit`.
+        detail:
+          type: string
+          description: The rule it breaks, such as `is required`.

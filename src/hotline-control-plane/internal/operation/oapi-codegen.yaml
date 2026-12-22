@@ -1,0 +1,22 @@
+# How oapi-codegen makes Go code from an OpenAPI file here: `make api-code`.
+# Every template that writes code is our own, so the code imports only Go's
+# standard library and package operation (Peter, 2026-12-21).
+generate:
+  models: true
+  std-http-server: true
+output-options:
+  name-normalizer: ToCamelCaseWithInitialisms
+  type-mapping:
+    string:
+      formats:
+        uuid: { type: uuid.UUID, import: uuid }
+        date-time: { type: time.Time, import: time }
+  user-templates:
+    imports.tmpl: internal/operation/templates/imports.tmpl
+    typedef.tmpl: internal/operation/templates/typedef.tmpl
+    constants.tmpl: internal/operation/templates/constants.tmpl
+    param-types.tmpl: internal/operation/templates/param-types.tmpl
+    request-bodies.tmpl: internal/operation/templates/request-bodies.tmpl
+    server-handler.tmpl: internal/operation/templates/server-handler.tmpl
+    server-interface.tmpl: internal/operation/templates/server-interface.tmpl
+    server-middleware.tmpl: internal/operation/templates/server-middleware.tmpl

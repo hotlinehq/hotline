@@ -1,0 +1,441 @@
+package operation_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing/iotest"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"hotline-control-plane/internal/operation"
+	"hotline-control-plane/internal/operation/sampleapi"
+)
+
+var _ = Describe("The operations of an OpenAPI file", func() {
+	Context("a request that keeps the rules", func() {
+		It("reaches the operation in its Go types, and the reply is JSON", func() {
+			sut := forShop()
+
+			reply := sut.CreateOrderWith(`{"customer":"Žofie","items":[{"sku":"tea","quantity":2}],"gift":true,"coupon":"ABC","status":"paid"}`)
+
+			Expect(reply.Code).To(Equal(http.StatusCreated))
+			Expect(reply.Header()).To(And(
+				HaveKeyWithValue("Content-Type", []string{"application/json"}),
+				HaveKeyWithValue("Cache-Control", []string{"no-store"}),
+				HaveKeyWithValue("X-Content-Type-Options", []string{"nosniff"}),
+			))
+			Expect(reply.Body).To(MatchJSON(`{"id":"00000000-0000-0000-0000-000000000000","customer":"Žofie","createdAt":"2026-12-22T10:00:00Z","status":"paid"}`))
+			request := sut.LastOrder()
+			Expect(request.ShopID.String()).To(Equal("0197f3a0-0000-7000-8000-000000000001"))
+			Expect(request.IdempotencyKey).To(Equal("order-0001"))
+			Expect(request.DryRun).To(HaveValue(BeTrue()))
+			Expect(request.Body.Items).To(Equal([]sampleapi.Item{{Sku: "tea", Quantity: 2}}))
+			Expect(request.Body.Gift).To(HaveValue(BeTrue()))
+			Expect(request.Body.Coupon).To(HaveValue(Equal("ABC")))
+		})
+
+		It("may leave out what is not required", func() {
+			sut := forShop()
+
+			reply := sut.CreateOrderWith(`{"customer":"Eva","items":[{"sku":"","quantity":1}]}`)
+
+			Expect(reply.Body).To(MatchJSON(`{"id":"00000000-0000-0000-0000-000000000000","customer":"Eva","createdAt":"2026-12-22T10:00:00Z"}`))
+			Expect(sut.LastOrder().Body.Gift).To(BeNil())
+		})
+
+		DescribeTable("may hold a query parameter the file does not have",
+			func(query string) {
+				Expect(forShop().ListOrders(query).Code).To(Equal(http.StatusOK))
+			},
+			Entry("any name", "?limit=1&colour=red"),
+			Entry("a name in other letters", "?LIMIT=lots"),
+			Entry("no name", "?=1"),
+			Entry("a name that is not UTF-8", "?%ff=1"),
+		)
+
+		It("may hold a field the file does not have, at any depth", func() {
+			sut := forShop()
+
+			reply := sut.CreateOrderWith(`{"note":null,"customer":"Eva","items":[{"sku":"tea","colour":{"a":[1]},"quantity":1}]}`)
+
+			Expect(reply.Code).To(Equal(http.StatusCreated))
+			Expect(sut.LastOrder().Body).To(Equal(sampleapi.NewOrder{Customer: "Eva", Items: []sampleapi.Item{{Sku: "tea", Quantity: 1}}}))
+		})
+
+		It("gets an empty list, not null, when there is nothing", func() {
+			reply := forShop().ListOrders("?limit=100&status=open")
+
+			Expect(reply.Code).To(Equal(http.StatusOK))
+			Expect(reply.Body).To(MatchJSON(`{"orders":[]}`))
+		})
+
+		It("gets no body when the operation has none", func() {
+			sut := forShop()
+
+			reply := sut.DeleteShop()
+
+			Expect(reply.Code).To(Equal(http.StatusNoContent))
+			Expect(reply.Body.Len()).To(BeZero())
+			Expect(sut.LastRemoval().Confirm).To(BeTrue())
+			Expect(sut.LastRemoval().Reason).To(HaveValue(Equal("closed for good")))
+		})
+	})
+
+	Context("a request that breaks a rule", func() {
+		DescribeTable("gets a 422 that names each place in the body",
+			func(body string, broken ...string) {
+				Expect(forShop().CreateOrderWith(body)).To(refuseWith(broken...))
+			},
+			Entry("a field that is missing", `{"items":[{"sku":"tea","quantity":1}]}`, "body.customer is required"),
+			Entry("a text too short", `{"customer":"","items":[{"sku":"tea","quantity":1}]}`, "body.customer must be at least 1 characters long"),
+			Entry("a text too long, counted in characters", `{"customer":"Žofinka","items":[{"sku":"tea","quantity":1}]}`, "body.customer must be at most 5 characters long"),
+			Entry("a text that does not match", `{"customer":"Eva","coupon":"abc","items":[{"sku":"tea","quantity":1}]}`, "body.coupon must match ^[A-Z]{3}$"),
+			Entry("a number too small, and one too large", `{"customer":"Eva","items":[{"sku":"tea","quantity":0},{"sku":"tea","quantity":10}]}`, "body.items[0].quantity must be at least 1", "body.items[1].quantity must be at most 9"),
+			Entry("a number that is not whole", `{"customer":"Eva","items":[{"sku":"tea","quantity":1.5}]}`, "body.items[0].quantity must be a whole number in plain digits"),
+			Entry("a list too short", `{"customer":"Eva","items":[]}`, "body.items must be at least 1 items long"),
+			Entry("a list too long", `{"customer":"Eva","items":[{"sku":"a","quantity":1},{"sku":"b","quantity":1},{"sku":"c","quantity":1}]}`, "body.items must be at most 2 items long"),
+			Entry("a value not in the list", `{"customer":"Eva","status":"lost","items":[{"sku":"tea","quantity":1}]}`, "body.status must be one of open, paid"),
+			Entry("values of the wrong kind", `{"customer":7,"gift":"yes","status":null,"items":{"sku":"tea"}}`,
+				"body.customer must be a text", "body.gift must be true or false", "body.status must be one of open, paid", "body.items must be a list"),
+			Entry("a body that is no object", `[]`, "body must be an object"),
+		)
+
+		It("names each place in the path, the query and the headers", func() {
+			Expect(forShop().Call(http.MethodPost, "/shops/mine/orders?dryRun=maybe", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`)).To(refuseWith(
+				"path.shopId must be a UUID",
+				"query.dryRun must be true or false",
+				"header.Idempotency-Key is required",
+			))
+		})
+
+		It("names a parameter that is missing", func() {
+			Expect(forShop().Call(http.MethodDelete, shopPath, "")).To(refuseWith("query.confirm is required"))
+		})
+
+		DescribeTable("names a value in no form the API takes",
+			func(query, broken string) {
+				Expect(forShop().ListOrders(query)).To(refuseWith(broken))
+			},
+			Entry("a number with a plus", "?limit=%2B5", "query.limit must be a whole number in plain digits"),
+			Entry("a number with zeros in front", "?limit=007", "query.limit must be a whole number in plain digits"),
+			Entry("no number", "?limit=", "query.limit must be a whole number in plain digits"),
+			Entry("a number past 64 bits", "?limit=99999999999999999999", "query.limit is outside the numbers of 64 bits"),
+			Entry("a text that is not UTF-8", "?status=%ff", "query.status must be written in UTF-8"),
+		)
+
+		DescribeTable("takes a UUID in its usual form alone",
+			func(id string) {
+				Expect(forShop().Call(http.MethodGet, "/shops/"+id+"/orders", "")).To(refuseWith("path.shopId must be a UUID"))
+			},
+			Entry("without hyphens", "0197f3a0000070008000000000000001"),
+			Entry("in braces", "%7B0197f3a0-0000-7000-8000-000000000001%7D"),
+			Entry("as a URN", "urn:uuid:0197f3a0-0000-7000-8000-000000000001"),
+			Entry("with a letter that is no digit", "0197f3a0-0000-7000-8000-00000000000g"),
+		)
+
+		It("may give a parameter once only", func() {
+			Expect(forShop().ListOrders("?limit=1&limit=2")).To(refuseWith("query.limit is given more than once"))
+		})
+
+		It("gets the first 100 broken rules", func() {
+			reply := forShop().CreateOrderWith(`{"customer":"Eva","items":[0` + strings.Repeat(",0", 100) + `]}`)
+
+			Expect(brokenRules(reply)).To(HaveLen(100))
+		})
+
+		It("does not reach the operation", func() {
+			sut := forShop()
+			sut.CreateOrderWith(`{}`)
+
+			Expect(sut.Orders()).To(BeEmpty())
+		})
+	})
+
+	Context("a request that cannot be read", func() {
+		DescribeTable("gets a problem in our own words",
+			func(body, detail string) {
+				Expect(forShop().CreateOrderWith(body)).To(beProblem(http.StatusBadRequest, "Bad Request", detail))
+			},
+			Entry("an empty body", ``, "the body is not JSON"),
+			Entry("a body cut short", `{"customer":`, "the body is not JSON, from byte 12"),
+			Entry("a body cut short in a list", `{"items":[{"sku":"tea","quantity":1}`, "the body is not JSON, from byte 36"),
+			Entry("a wrong name", `{customer:1}`, "the body is not JSON, from byte 1"),
+			Entry("a wrong end of an object", `{"customer":"Eva"]`, "the body is not JSON, from byte 17"),
+			Entry("a wrong end of a list", `{"items":[{"sku":"tea","quantity":1}}}`, "the body is not JSON, from byte 36"),
+			Entry("a comma before the end of a list", `{"items":[{"sku":"tea","quantity":1},]}`, "the body is not JSON, from byte 36"),
+			Entry("a comma before the end of an object", `{"customer":"Eva",}`, "the body is not JSON, from byte 17"),
+			Entry("a wrong text", `{"customer":"\x"}`, "the body is not JSON, from byte 13"),
+			Entry("a wrong value of a field that is not known", `{"colour":[}`, "the body is not JSON, from byte 11"),
+			Entry("a name twice", `{"customer":"Eva","customer":"Eva"}`, "the body gives a name twice in one object"),
+			Entry("two values", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]} {}`, "the body holds more than one JSON value"),
+			Entry("words after the value", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]} hello`, "the body is not JSON, from byte 56"),
+		)
+
+		It("gets a 415 when the body is not said to be JSON", func() {
+			Expect(forShop().CreateOrderAs("text/plain", `{}`)).To(beProblem(http.StatusUnsupportedMediaType, "Unsupported Media Type", "the body must be application/json"))
+		})
+
+		It("may say how the JSON is encoded", func() {
+			Expect(forShop().CreateOrderAs("application/json; charset=utf-8", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`).Code).To(Equal(http.StatusCreated))
+		})
+
+		It("gets a 413 when the body is too large", func() {
+			Expect(forShop().CreateOrderWith(strings.Repeat(" ", 1<<20+1))).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the body is larger than 1048576 bytes"))
+		})
+
+		It("gets a 400 when the body breaks off", func() {
+			Expect(forShop().CreateOrderCutOff()).To(beProblem(http.StatusBadRequest, "Bad Request", "the body did not arrive whole"))
+		})
+
+		It("gets a 400 when the query is not one", func() {
+			Expect(forShop().ListOrders("?limit=%zz")).To(beProblem(http.StatusBadRequest, "Bad Request", "the query is not written as a URL has it"))
+		})
+	})
+
+	Context("a call of no operation", func() {
+		It("gets a 404 below a path that ends in a slash", func() {
+			sut := forShopsWithASlash()
+
+			Expect(sut.Call(http.MethodDelete, "/shops/", "").Code).To(Equal(http.StatusNoContent))
+			Expect(sut.Call(http.MethodDelete, "/shops/1", "")).To(beProblem(http.StatusNotFound, "Not Found", ""))
+		})
+
+		It("is sent on to the path without its double slash", func() {
+			reply := forShop().Call(http.MethodGet, "//nowhere", "")
+
+			Expect(reply.Code).To(Equal(http.StatusTemporaryRedirect))
+			Expect(reply.Header().Get("Location")).To(Equal("/nowhere"))
+			Expect(reply.Body.Len()).To(BeZero())
+		})
+
+		It("gets a 404 problem", func() {
+			Expect(forShop().Call(http.MethodGet, "/nowhere", "")).To(beProblem(http.StatusNotFound, "Not Found", ""))
+		})
+
+		It("gets a 405 problem that says which methods there are", func() {
+			reply := forShop().Call(http.MethodPut, "/shops/1/orders", "")
+
+			Expect(reply).To(beProblem(http.StatusMethodNotAllowed, "Method Not Allowed", ""))
+			Expect(reply.Header().Get("Allow")).To(Equal("GET, HEAD, POST"))
+		})
+	})
+
+	Context("an operation that fails", func() {
+		It("answers with the problem it gives", func() {
+			sut := forShop()
+			sut.FailWith(fmt.Errorf("orders: %w", &operation.ProblemError{Status: http.StatusConflict, Detail: "this order was made before"}))
+
+			Expect(sut.CreateOrder()).To(beProblem(http.StatusConflict, "Conflict", "this order was made before"))
+			Expect(sut.ListOrders("")).To(beProblem(http.StatusConflict, "Conflict", "this order was made before"))
+			Expect(sut.DeleteShop()).To(beProblem(http.StatusConflict, "Conflict", "this order was made before"))
+			Expect(sut.Log()).To(BeEmpty())
+		})
+
+		It("tells the caller nothing of another error, and the log all", func() {
+			sut := forShop()
+			sut.FailWith(errDatabase)
+
+			Expect(sut.CreateOrder()).To(beProblem(http.StatusInternalServerError, "Internal Server Error", ""))
+			Expect(sut.Log()).To(And(ContainSubstring(`"operation":"POST /shops/{shopId}/orders"`), ContainSubstring("the database at 10.0.0.7 is gone")))
+		})
+
+		It("tells the caller nothing of a panic, and the log all", func() {
+			sut := forShop()
+			sut.PanicWith("nil order")
+
+			Expect(sut.CreateOrder()).To(beProblem(http.StatusInternalServerError, "Internal Server Error", ""))
+			Expect(sut.Log()).To(And(ContainSubstring("nil order"), ContainSubstring("operation_test.go")))
+		})
+
+		It("tells the caller nothing of a reply that is no JSON", func() {
+			sut := forShop()
+			sut.ReplyWithANumberJSONCannotHold()
+
+			Expect(sut.Measure()).To(beProblem(http.StatusInternalServerError, "Internal Server Error", ""))
+			Expect(sut.Log()).To(ContainSubstring("the reply is not written as JSON"))
+		})
+	})
+
+	It("sends a whole problem when its words are not UTF-8", func() {
+		sut := forShop()
+		sut.FailWith(&operation.ProblemError{Status: http.StatusConflict, Detail: "order \xff was made before"})
+
+		Expect(sut.CreateOrder()).To(beProblem(http.StatusConflict, "Conflict", "order \uFFFD was made before"))
+	})
+
+	It("tells a problem in one line for a log", func() {
+		problem := &operation.ProblemError{Status: http.StatusUnprocessableEntity, Detail: "the request breaks a rule", Errors: []operation.BrokenRule{{Place: "body.name", Detail: "is required"}}}
+
+		Expect(problem).To(MatchError("422 Unprocessable Entity: the request breaks a rule; body.name is required"))
+	})
+})
+
+var errDatabase = errors.New("the database at 10.0.0.7 is gone")
+
+// beProblem matches a reply that is an RFC 9457 problem and holds nothing
+// else.
+func beProblem(status int, title, detail string) OmegaMatcher {
+	fields := fmt.Sprintf(`"title":%q,"status":%d`, title, status)
+	if detail != "" {
+		fields += fmt.Sprintf(`,"detail":%q`, detail)
+	}
+	return And(
+		HaveField("Code", status),
+		WithTransform(func(r *httptest.ResponseRecorder) string { return r.Header().Get("Content-Type") }, Equal("application/problem+json")),
+		HaveField("Body.String()", MatchJSON("{"+fields+"}")),
+	)
+}
+
+// refuseWith matches a 422 whose broken rules are these, each written as the
+// place and the rule.
+func refuseWith(broken ...string) OmegaMatcher {
+	return And(HaveField("Code", http.StatusUnprocessableEntity), WithTransform(brokenRules, Equal(broken)))
+}
+
+func brokenRules(reply *httptest.ResponseRecorder) []string {
+	var problem struct {
+		Errors []struct{ Place, Detail string }
+	}
+	Expect(json.Unmarshal(reply.Body.Bytes(), &problem, json.MatchCaseInsensitiveNames(true))).To(Succeed())
+	var rules []string
+	for _, broken := range problem.Errors {
+		rules = append(rules, broken.Place+" "+broken.Detail)
+	}
+	return rules
+}
+
+// shopSUT is the API of sampleapi/openapi.yaml, served by operation.Handler
+// over a shop that keeps its orders in memory.
+type shopSUT struct {
+	handler http.Handler
+	log     *bytes.Buffer
+	shop    *shop
+}
+
+func forShop() *shopSUT {
+	s := &shopSUT{log: &bytes.Buffer{}, shop: &shop{}}
+	s.serve(sampleapi.Routes(s.shop))
+	return s
+}
+
+func (s *shopSUT) serve(routes []operation.Route) {
+	s.handler = operation.Handler(routes, slog.New(slog.NewJSONHandler(s.log, nil)))
+}
+
+// forShopsWithASlash serves one operation, at a path that ends in a slash. The
+// sample file has none.
+func forShopsWithASlash() *shopSUT {
+	s := &shopSUT{log: &bytes.Buffer{}}
+	s.serve([]operation.Route{operation.NoContent("DELETE /shops/", operation.Request[struct{}](),
+		func(context.Context, struct{}) error { return nil })})
+	return s
+}
+
+func (s *shopSUT) FailWith(err error)     { s.shop.err = err }
+func (s *shopSUT) PanicWith(cause string) { s.shop.panics = cause }
+
+// ReplyWithANumberJSONCannotHold serves one more operation, whose reply no
+// JSON can hold. The OpenAPI file has none that could.
+func (s *shopSUT) ReplyWithANumberJSONCannotHold() {
+	s.serve([]operation.Route{operation.Reply("GET /measure", http.StatusOK, operation.Request[struct{}](),
+		func(context.Context, struct{}) (float64, error) { return math.NaN(), nil })})
+}
+
+func (s *shopSUT) Measure() *httptest.ResponseRecorder {
+	return s.Call(http.MethodGet, "/measure", "")
+}
+
+func (s *shopSUT) CreateOrder() *httptest.ResponseRecorder {
+	return s.CreateOrderWith(`{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`)
+}
+
+func (s *shopSUT) CreateOrderWith(body string) *httptest.ResponseRecorder {
+	return s.CreateOrderAs("application/json", body)
+}
+
+func (s *shopSUT) CreateOrderAs(contentType, body string) *httptest.ResponseRecorder {
+	return s.createOrder(contentType, strings.NewReader(body))
+}
+
+func (s *shopSUT) CreateOrderCutOff() *httptest.ResponseRecorder {
+	return s.createOrder("application/json", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+}
+
+func (s *shopSUT) createOrder(contentType string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/orders?dryRun=true", body)
+	r.Header.Set("Content-Type", contentType)
+	r.Header.Set("Idempotency-Key", "order-0001")
+	return s.send(r)
+}
+
+func (s *shopSUT) ListOrders(query string) *httptest.ResponseRecorder {
+	return s.Call(http.MethodGet, shopPath+"/orders"+query, "")
+}
+
+func (s *shopSUT) DeleteShop() *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodDelete, shopPath+"?confirm=true", nil)
+	r.Header.Set("Reason", "closed for good")
+	return s.send(r)
+}
+
+func (s *shopSUT) Call(method, target, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, target, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	return s.send(r)
+}
+
+func (s *shopSUT) send(r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	s.handler.ServeHTTP(w, r)
+	return w
+}
+
+func (s *shopSUT) Orders() []sampleapi.CreateOrderRequest { return s.shop.orders }
+
+func (s *shopSUT) LastOrder() sampleapi.CreateOrderRequest {
+	Expect(s.shop.orders).WithOffset(1).NotTo(BeEmpty())
+	return s.shop.orders[len(s.shop.orders)-1]
+}
+
+func (s *shopSUT) LastRemoval() sampleapi.DeleteShopRequest { return s.shop.removal }
+
+func (s *shopSUT) Log() string { return s.log.String() }
+
+const shopPath = "/shops/0197f3a0-0000-7000-8000-000000000001"
+
+// shop is an implementation of the sample API that remembers its calls.
+type shop struct {
+	orders  []sampleapi.CreateOrderRequest
+	removal sampleapi.DeleteShopRequest
+	err     error
+	panics  string
+}
+
+func (s *shop) CreateOrder(_ context.Context, request sampleapi.CreateOrderRequest) (sampleapi.Order, error) {
+	if s.panics != "" {
+		panic(s.panics)
+	}
+	s.orders = append(s.orders, request)
+	return sampleapi.Order{ID: uuid.UUID{}, Customer: request.Body.Customer, Status: request.Body.Status, CreatedAt: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)}, s.err
+}
+
+func (s *shop) ListOrders(context.Context, sampleapi.ListOrdersRequest) (sampleapi.OrderList, error) {
+	return sampleapi.OrderList{}, s.err
+}
+
+func (s *shop) DeleteShop(_ context.Context, request sampleapi.DeleteShopRequest) error {
+	s.removal = request
+	return s.err
+}

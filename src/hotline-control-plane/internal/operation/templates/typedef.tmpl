@@ -1,0 +1,17 @@
+{{/*
+The named schemas of the file, without those of a problem, which package
+operation writes.
+*/ -}}
+{{range .Types}}{{if and (ne .TypeName "Problem") (ne .TypeName "BrokenRule")}}
+{{.DocComment}}
+{{- if .Schema.Properties}}
+type {{.TypeName}} struct {
+{{- range .Schema.Properties}}
+{{- if or (eq (printf "%.6s" .GoTypeDef) "struct") (eq (printf "%.8s" .GoTypeDef) "[]struct")}}{{slice "an object inside an object needs a name of its own under components.schemas" 999}}{{end}}
+	{{.GoFieldName}} {{.GoTypeDef}} `json:"{{.JsonFieldName}}{{if not .Required}},omitzero{{end}}"`
+{{- end}}
+}
+{{- else}}
+type {{.TypeName}} {{if .IsAlias}}= {{end}}{{.Schema.TypeDecl}}
+{{- end}}
+{{end}}{{end}}

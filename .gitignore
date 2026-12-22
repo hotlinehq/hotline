@@ -1,6 +1,7 @@
 .idea
 cover.out
 metrics-cover.out
+control-plane-cover.out
 cover.func.txt
 .DS_Store
 e2e-cover/
@@ -8,6 +9,7 @@ e2e-cover.out
 load/out/
 load/results/
 .arch-rules/
+.api-rules/
 .metrics/
 # A "go build ./cmd" run inside src/hotline-proxy writes the program here.
 src/hotline-proxy/cmd/cmd

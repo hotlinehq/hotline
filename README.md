@@ -219,6 +219,7 @@ For a quick loop on the proxy alone: `cd src/hotline-proxy && go test ./...`. Th
 ## Repo layout
 
 - `src/hotline-proxy`: the proxy.
+- `src/hotline-control-plane`: the control plane, which will hand the proxies their configs. It is being built and serves only a health check for now ([README](src/hotline-control-plane/README.md)).
 - `src/hotline-proxy-spec`: the rules for reading and checking vendor OpenAPI specs, and overlays (small files of changes to a spec). The proxy uses it, and the control plane will too.
 - `src/hotline`: latency measurements for service level objectives (t-digest and DDSketch windows).
 - `specs/`: vendor OpenAPI specs, such as AWS ([specs/README.md](specs/README.md)).

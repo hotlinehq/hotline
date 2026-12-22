@@ -13,6 +13,10 @@
 - [The proxy as a program file](proxy-binaries.md), for Linux and macOS without Docker.
 - [TLS from apps to the proxy](proxy-tls-from-apps.md)
 
+## The control plane
+
+- [The hotline-control-plane program](../src/hotline-control-plane/README.md): running it, and adding an operation to its admin API. It is being built and gives no configs yet.
+
 ## Ingresses: how apps reach the proxy
 
 - [Forward proxy, the first ingress](proxy-slice-1.md)
