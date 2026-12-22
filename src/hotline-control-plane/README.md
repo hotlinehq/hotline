@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it serves the admin API with two operations, its health checks, and keeps organizations and people in PostgreSQL, which no operation shows yet. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it serves the admin API with two operations, its health checks, and keeps organizations and users in PostgreSQL, which no operation shows yet. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 

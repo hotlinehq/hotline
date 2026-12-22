@@ -29,9 +29,9 @@ var _ = Describe("The store in PostgreSQL", func() {
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
 
-		Expect(sut.AddPerson(context.Background(), accounts.Person{})).To(MatchError(ContainSubstring(`"people" does not exist`)))
-		_, err := sut.PersonByEmail(context.Background(), "eva@acme.example")
-		Expect(err).To(MatchError(ContainSubstring(`"people" does not exist`)))
+		Expect(sut.AddUser(context.Background(), accounts.User{})).To(MatchError(ContainSubstring(`"users" does not exist`)))
+		_, err := sut.UserByEmail(context.Background(), "eva@acme.example")
+		Expect(err).To(MatchError(ContainSubstring(`"users" does not exist`)))
 		_, err = sut.Members(context.Background(), uuid.NewV7())
 		Expect(err).To(MatchError(ContainSubstring(`"members" does not exist`)))
 		_, err = sut.Memberships(context.Background(), uuid.NewV7())
@@ -40,9 +40,9 @@ var _ = Describe("The store in PostgreSQL", func() {
 
 	It("passes on an error of the database it has no word for", func() {
 		sut := forDatabase(postgrestest.Database())
-		sut.Run("ALTER TABLE people ADD CONSTRAINT nobody CHECK (false)")
+		sut.Run("ALTER TABLE users ADD CONSTRAINT nobody CHECK (false)")
 
-		Expect(sut.AddPerson(context.Background(), accounts.Person{})).To(MatchError(ContainSubstring("nobody")))
+		Expect(sut.AddUser(context.Background(), accounts.User{})).To(MatchError(ContainSubstring("nobody")))
 	})
 
 	DescribeTable("refuses a URL it cannot use, and does not repeat it, as it may hold a password",
@@ -98,13 +98,13 @@ var _ = Describe("The schema", func() {
 
 	It("is not made when the database says no", func() {
 		sut := forEmptyDatabase()
-		sut.Run("CREATE TABLE people (id int)")
+		sut.Run("CREATE TABLE users (id int)")
 
 		_, err := sut.Migrate(context.Background())
 
-		Expect(err).To(MatchError(ContainSubstring(`"people" already exists`)))
+		Expect(err).To(MatchError(ContainSubstring(`"users" already exists`)))
 		Expect(sut.Ready(context.Background())).To(MatchError(postgres.ErrOldSchema))
-		sut.Run("DROP TABLE people")
+		sut.Run("DROP TABLE users")
 		Expect(sut.Migrate(context.Background())).NotTo(BeEmpty())
 	})
 

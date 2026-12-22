@@ -141,15 +141,15 @@ The control plane's HTTP API, for the people who run proxies and for their progr
 _Avoid_: management API, REST API (say what it is for, not its style)
 
 **Organization**:
-A company or a team on the control plane, with its own people, proxies, specs and configs. Nothing of one organization is shown to another.
+A company or a team on the control plane, with its own users, proxies, specs and configs. Nothing of one organization is shown to another.
 _Avoid_: tenant, account, workspace, org
 
-**Person**:
+**User**:
 Someone with an account on the control plane: one email address, and one account for all their organizations.
-_Avoid_: user (also a database or system user), account
+_Avoid_: person, account. A user of a database or of a machine is called that in full.
 
 **Member**:
-A person in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.
+A user in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.
 _Avoid_: collaborator, seat
 
 **Schema**:

@@ -15,18 +15,18 @@ import (
 // KeepsAccounts are the tests of what every accounts.Store does. empty gives a
 // new store with nothing in it.
 func KeepsAccounts(empty func() accounts.Store) {
-	It("gives back a person as they were stored", func() {
+	It("gives back a user as they were stored", func() {
 		sut := forStore(empty())
-		eva := sut.Person("eva@acme.example")
+		eva := sut.User("eva@acme.example")
 
-		Expect(sut.PersonByEmail("eva@acme.example")).To(Equal(eva))
+		Expect(sut.UserByEmail("eva@acme.example")).To(Equal(eva))
 	})
 
 	It("finds nobody by an email nobody has", func() {
 		sut := forStore(empty())
-		sut.Person("eva@acme.example")
+		sut.User("eva@acme.example")
 
-		_, err := sut.PersonByEmail("Eva@acme.example")
+		_, err := sut.UserByEmail("Eva@acme.example")
 
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 	})
@@ -39,17 +39,17 @@ func KeepsAccounts(empty func() accounts.Store) {
 		Expect(sut.AddOrganization("acme")).To(Succeed())
 	})
 
-	It("refuses a second person with the same email", func() {
+	It("refuses a second user with the same email", func() {
 		sut := forStore(empty())
-		sut.Person("eva@acme.example")
+		sut.User("eva@acme.example")
 
-		Expect(sut.AddPerson("eva@acme.example")).To(MatchError(accounts.ErrEmailTaken))
+		Expect(sut.AddUser("eva@acme.example")).To(MatchError(accounts.ErrEmailTaken))
 	})
 
-	It("lets one of two people claiming an email at once have it", func() {
+	It("lets one of two users claiming an email at once have it", func() {
 		sut := forStore(empty())
 
-		results := sut.AddPersonManyTimesAtOnce("eva@acme.example")
+		results := sut.AddUserManyTimesAtOnce("eva@acme.example")
 
 		Expect(results).To(ContainElement(Succeed()))
 		Expect(results).To(HaveLen(10))
@@ -59,9 +59,9 @@ func KeepsAccounts(empty func() accounts.Store) {
 	It("lists the members of one organization alone, in the order of their email", func() {
 		sut := forStore(empty())
 		acme, bolt := sut.Organization("Acme"), sut.Organization("Bolt")
-		zoe, eva, jan := sut.Person("zoe@acme.example"), sut.Person("eva@acme.example"), sut.Person("jan@bolt.example")
+		zoe, eva, jan := sut.User("zoe@acme.example"), sut.User("eva@acme.example"), sut.User("jan@bolt.example")
 		// By the alphabet of a language, a dash may count for nothing.
-		dash := sut.Person("ev-z@acme.example")
+		dash := sut.User("ev-z@acme.example")
 
 		sut.Join(acme, zoe, accounts.Viewer)
 		sut.Join(acme, eva, accounts.Admin)
@@ -69,15 +69,15 @@ func KeepsAccounts(empty func() accounts.Store) {
 		sut.Join(bolt, jan, accounts.Admin)
 
 		Expect(sut.Members(acme.ID)).To(Equal([]accounts.Member{
-			{Person: dash, Role: accounts.Viewer}, {Person: eva, Role: accounts.Admin}, {Person: zoe, Role: accounts.Viewer},
+			{User: dash, Role: accounts.Viewer}, {User: eva, Role: accounts.Admin}, {User: zoe, Role: accounts.Viewer},
 		}))
-		Expect(sut.Members(bolt.ID)).To(Equal([]accounts.Member{{Person: jan, Role: accounts.Admin}}))
+		Expect(sut.Members(bolt.ID)).To(Equal([]accounts.Member{{User: jan, Role: accounts.Admin}}))
 	})
 
-	It("lists the organizations of one person alone, in the order of their name", func() {
+	It("lists the organizations of one user alone, in the order of their name", func() {
 		sut := forStore(empty())
 		bolt, acme, small := sut.Organization("Bolt"), sut.Organization("Acme"), sut.Organization("acme")
-		eva, jan := sut.Person("eva@acme.example"), sut.Person("jan@bolt.example")
+		eva, jan := sut.User("eva@acme.example"), sut.User("jan@bolt.example")
 
 		sut.Join(small, eva, accounts.Viewer)
 		sut.Join(bolt, eva, accounts.Viewer)
@@ -89,7 +89,7 @@ func KeepsAccounts(empty func() accounts.Store) {
 		}))
 	})
 
-	It("lists nothing for an organization or a person it does not have", func() {
+	It("lists nothing for an organization or a user it does not have", func() {
 		sut := forStore(empty())
 
 		Expect(sut.Members(uuid.NewV7())).To(Equal([]accounts.Member{}))
@@ -98,16 +98,16 @@ func KeepsAccounts(empty func() accounts.Store) {
 
 	It("refuses a member twice, and keeps the first role", func() {
 		sut := forStore(empty())
-		acme, eva := sut.Organization("Acme"), sut.Person("eva@acme.example")
+		acme, eva := sut.Organization("Acme"), sut.User("eva@acme.example")
 		sut.Join(acme, eva, accounts.Viewer)
 
 		Expect(sut.AddMember(acme.ID, eva.ID, accounts.Admin)).To(MatchError(accounts.ErrAlreadyMember))
-		Expect(sut.Members(acme.ID)).To(Equal([]accounts.Member{{Person: eva, Role: accounts.Viewer}}))
+		Expect(sut.Members(acme.ID)).To(Equal([]accounts.Member{{User: eva, Role: accounts.Viewer}}))
 	})
 
-	It("refuses a member with no such person or organization", func() {
+	It("refuses a member with no such user or organization", func() {
 		sut := forStore(empty())
-		acme, eva := sut.Organization("Acme"), sut.Person("eva@acme.example")
+		acme, eva := sut.Organization("Acme"), sut.User("eva@acme.example")
 
 		Expect(sut.AddMember(acme.ID, uuid.NewV7(), accounts.Admin)).To(MatchError(accounts.ErrNotFound))
 		Expect(sut.AddMember(uuid.NewV7(), eva.ID, accounts.Admin)).To(MatchError(accounts.ErrNotFound))
@@ -133,43 +133,43 @@ func newOrganization(name string) accounts.Organization {
 	return accounts.Organization{ID: uuid.NewV7(), Name: name, CreatedAt: time.Date(2026, 12, 22, 13, 30, 0, 123456000, time.UTC)}
 }
 
-func newPerson(email string) accounts.Person {
-	return accounts.Person{ID: uuid.NewV7(), Email: email, CreatedAt: time.Date(2026, 12, 22, 13, 30, 0, 123456000, time.UTC)}
+func newUser(email string) accounts.User {
+	return accounts.User{ID: uuid.NewV7(), Email: email, CreatedAt: time.Date(2026, 12, 22, 13, 30, 0, 123456000, time.UTC)}
 }
 
 func (s storeSUT) AddOrganization(name string) error {
 	return s.Store.AddOrganization(context.Background(), newOrganization(name))
 }
 
-func (s storeSUT) AddPerson(email string) error {
-	return s.Store.AddPerson(context.Background(), newPerson(email))
+func (s storeSUT) AddUser(email string) error {
+	return s.Store.AddUser(context.Background(), newUser(email))
 }
 
-// AddPersonManyTimesAtOnce adds ten people with one email side by side.
-func (s storeSUT) AddPersonManyTimesAtOnce(email string) []error {
+// AddUserManyTimesAtOnce adds ten users with one email side by side.
+func (s storeSUT) AddUserManyTimesAtOnce(email string) []error {
 	results := make([]error, 10)
 	var all sync.WaitGroup
 	for i := range results {
-		all.Go(func() { results[i] = s.AddPerson(email) })
+		all.Go(func() { results[i] = s.AddUser(email) })
 	}
 	all.Wait()
 	return results
 }
 
-func (s storeSUT) PersonByEmail(email string) (accounts.Person, error) {
-	return s.Store.PersonByEmail(context.Background(), email)
+func (s storeSUT) UserByEmail(email string) (accounts.User, error) {
+	return s.Store.UserByEmail(context.Background(), email)
 }
 
-func (s storeSUT) AddMember(organization, person uuid.UUID, role accounts.Role) error {
-	return s.Store.AddMember(context.Background(), organization, person, role)
+func (s storeSUT) AddMember(organization, user uuid.UUID, role accounts.Role) error {
+	return s.Store.AddMember(context.Background(), organization, user, role)
 }
 
 func (s storeSUT) Members(organization uuid.UUID) ([]accounts.Member, error) {
 	return s.Store.Members(context.Background(), organization)
 }
 
-func (s storeSUT) Memberships(person uuid.UUID) ([]accounts.Membership, error) {
-	return s.Store.Memberships(context.Background(), person)
+func (s storeSUT) Memberships(user uuid.UUID) ([]accounts.Membership, error) {
+	return s.Store.Memberships(context.Background(), user)
 }
 
 // Organization stores an organization the test only needs to be there.
@@ -179,14 +179,14 @@ func (s storeSUT) Organization(name string) accounts.Organization {
 	return organization
 }
 
-// Person stores a person the test only needs to be there.
-func (s storeSUT) Person(email string) accounts.Person {
-	person := newPerson(email)
-	Expect(s.Store.AddPerson(context.Background(), person)).WithOffset(1).To(Succeed())
-	return person
+// User stores a user the test only needs to be there.
+func (s storeSUT) User(email string) accounts.User {
+	user := newUser(email)
+	Expect(s.Store.AddUser(context.Background(), user)).WithOffset(1).To(Succeed())
+	return user
 }
 
 // Join adds a member the test only needs to be there.
-func (s storeSUT) Join(organization accounts.Organization, person accounts.Person, role accounts.Role) {
-	Expect(s.AddMember(organization.ID, person.ID, role)).WithOffset(1).To(Succeed())
+func (s storeSUT) Join(organization accounts.Organization, user accounts.User, role accounts.Role) {
+	Expect(s.AddMember(organization.ID, user.ID, role)).WithOffset(1).To(Succeed())
 }

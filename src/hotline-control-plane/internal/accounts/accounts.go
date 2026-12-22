@@ -1,4 +1,4 @@
-// Package accounts holds who may use the control plane: people, the
+// Package accounts holds who may use the control plane: users, the
 // organizations they are members of, and the role each has there. It knows
 // nothing of how they are stored: Store says what it needs.
 package accounts
@@ -20,12 +20,12 @@ var (
 	ErrEmail         = errors.New("not an email address")
 	ErrRole          = errors.New("a role is admin or viewer")
 	ErrNameTaken     = errors.New("another organization has this name")
-	ErrEmailTaken    = errors.New("another person has this email address")
-	ErrAlreadyMember = errors.New("the person is a member already")
-	ErrNotFound      = errors.New("no such organization or person")
+	ErrEmailTaken    = errors.New("another user has this email address")
+	ErrAlreadyMember = errors.New("the user is a member already")
+	ErrNotFound      = errors.New("no such organization or user")
 )
 
-// Organization is a company or a team that has its own people, proxies,
+// Organization is a company or a team that has its own users, proxies,
 // specs and configs.
 type Organization struct {
 	ID        uuid.UUID
@@ -33,8 +33,8 @@ type Organization struct {
 	CreatedAt time.Time
 }
 
-// Person is someone with an account, one for all their organizations.
-type Person struct {
+// User is someone with an account, one for all their organizations.
+type User struct {
 	ID        uuid.UUID
 	Email     string
 	CreatedAt time.Time
@@ -49,38 +49,38 @@ const (
 	Viewer Role = "viewer"
 )
 
-// Member is a person in an organization.
+// Member is a user in an organization.
 type Member struct {
-	Person Person
-	Role   Role
+	User User
+	Role Role
 }
 
-// Membership is an organization a person is a member of.
+// Membership is an organization a user is a member of.
 type Membership struct {
 	Organization Organization
 	Role         Role
 }
 
-// Store keeps organizations, people and members. Each method does all of its
+// Store keeps organizations, users and members. Each method does all of its
 // work or none. Texts are compared letter by letter.
 type Store interface {
 	// AddOrganization gives ErrNameTaken when another has its name.
 	AddOrganization(ctx context.Context, organization Organization) error
-	// AddPerson gives ErrEmailTaken when another has their email.
-	AddPerson(ctx context.Context, person Person) error
-	// PersonByEmail gives ErrNotFound when nobody has the email.
-	PersonByEmail(ctx context.Context, email string) (Person, error)
+	// AddUser gives ErrEmailTaken when another has their email.
+	AddUser(ctx context.Context, user User) error
+	// UserByEmail gives ErrNotFound when nobody has the email.
+	UserByEmail(ctx context.Context, email string) (User, error)
 	// AddMember gives ErrNotFound when there is no such organization or
-	// person, and ErrAlreadyMember when the person is a member.
-	AddMember(ctx context.Context, organization, person uuid.UUID, role Role) error
+	// user, and ErrAlreadyMember when the user is a member.
+	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
 	// Members are those of one organization, in the order of their email.
 	Members(ctx context.Context, organization uuid.UUID) ([]Member, error)
-	// Memberships are those of one person, in the order of the
+	// Memberships are those of one user, in the order of the
 	// organizations' names.
-	Memberships(ctx context.Context, person uuid.UUID) ([]Membership, error)
+	Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error)
 }
 
-// Accounts makes organizations and people and puts them together.
+// Accounts makes organizations and users and puts them together.
 type Accounts struct {
 	store Store
 	now   func() time.Time
@@ -104,45 +104,45 @@ func (a *Accounts) CreateOrganization(ctx context.Context, name string) (Organiz
 	return organization, nil
 }
 
-// CreatePerson makes the account of the person with the email address.
-func (a *Accounts) CreatePerson(ctx context.Context, email string) (Person, error) {
+// CreateUser makes the account of the user with the email address.
+func (a *Accounts) CreateUser(ctx context.Context, email string) (User, error) {
 	email, err := address(email)
 	if err != nil {
-		return Person{}, err
+		return User{}, err
 	}
-	person := Person{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}
-	if err := a.store.AddPerson(ctx, person); err != nil {
-		return Person{}, err
+	user := User{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}
+	if err := a.store.AddUser(ctx, user); err != nil {
+		return User{}, err
 	}
-	return person, nil
+	return user, nil
 }
 
-// PersonByEmail finds a person by their email address, in any case of
+// UserByEmail finds a user by their email address, in any case of
 // letters.
-func (a *Accounts) PersonByEmail(ctx context.Context, email string) (Person, error) {
+func (a *Accounts) UserByEmail(ctx context.Context, email string) (User, error) {
 	email, err := address(email)
 	if err != nil {
-		return Person{}, err
+		return User{}, err
 	}
-	return a.store.PersonByEmail(ctx, email)
+	return a.store.UserByEmail(ctx, email)
 }
 
-// AddMember makes a person a member of an organization.
-func (a *Accounts) AddMember(ctx context.Context, organization, person uuid.UUID, role Role) error {
+// AddMember makes a user a member of an organization.
+func (a *Accounts) AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error {
 	if role != Admin && role != Viewer {
 		return ErrRole
 	}
-	return a.store.AddMember(ctx, organization, person, role)
+	return a.store.AddMember(ctx, organization, user, role)
 }
 
-// Members are the people of an organization, in the order of their email.
+// Members are the users of an organization, in the order of their email.
 func (a *Accounts) Members(ctx context.Context, organization uuid.UUID) ([]Member, error) {
 	return a.store.Members(ctx, organization)
 }
 
-// Memberships are the organizations of a person, in the order of their name.
-func (a *Accounts) Memberships(ctx context.Context, person uuid.UUID) ([]Membership, error) {
-	return a.store.Memberships(ctx, person)
+// Memberships are the organizations of a user, in the order of their name.
+func (a *Accounts) Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error) {
+	return a.store.Memberships(ctx, user)
 }
 
 // time is now, no finer than a store keeps it.

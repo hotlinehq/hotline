@@ -263,7 +263,7 @@ model {
     }
     accounts = package 'accounts' {
       #domain
-      description 'Organizations, people and who is a member of what'
+      description 'Organizations, users and who is a member of what'
       metadata {
         module 'hotline-control-plane'
         path 'internal/accounts'

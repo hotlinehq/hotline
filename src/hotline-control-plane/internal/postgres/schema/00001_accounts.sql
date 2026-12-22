@@ -1,5 +1,5 @@
 -- +goose Up
--- Who may use the control plane: organizations, people, and which person is
+-- Who may use the control plane: organizations, users, and which user is
 -- a member of which organization.
 --
 -- Names and emails sort letter by letter (COLLATE "C"), so their order is the
@@ -11,17 +11,17 @@ CREATE TABLE organizations (
     created_at timestamptz NOT NULL
 );
 
-CREATE TABLE people (
-    id uuid CONSTRAINT people_pkey PRIMARY KEY,
-    email text COLLATE "C" NOT NULL CONSTRAINT people_email_key UNIQUE,
+CREATE TABLE users (
+    id uuid CONSTRAINT users_pkey PRIMARY KEY,
+    email text COLLATE "C" NOT NULL CONSTRAINT users_email_key UNIQUE,
     created_at timestamptz NOT NULL
 );
 
 CREATE TABLE members (
     organization_id uuid NOT NULL CONSTRAINT members_organization_id_fkey REFERENCES organizations,
-    person_id uuid NOT NULL CONSTRAINT members_person_id_fkey REFERENCES people,
+    user_id uuid NOT NULL CONSTRAINT members_user_id_fkey REFERENCES users,
     role text NOT NULL,
-    CONSTRAINT members_pkey PRIMARY KEY (organization_id, person_id)
+    CONSTRAINT members_pkey PRIMARY KEY (organization_id, user_id)
 );
 
-CREATE INDEX members_person_id_idx ON members (person_id);
+CREATE INDEX members_user_id_idx ON members (user_id);

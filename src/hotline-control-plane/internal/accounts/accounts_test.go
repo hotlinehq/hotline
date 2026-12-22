@@ -19,7 +19,7 @@ var _ = Describe("Accounts", func() {
 	It("gives ids that sort by when they were made, which are UUIDs of version 7", func() {
 		sut := forAccounts()
 
-		ids := []uuid.UUID{sut.Organization("Acme").ID, sut.Person("eva@acme.example").ID, sut.Organization("Bolt").ID, sut.Person("jan@bolt.example").ID}
+		ids := []uuid.UUID{sut.Organization("Acme").ID, sut.User("eva@acme.example").ID, sut.Organization("Bolt").ID, sut.User("jan@bolt.example").ID}
 
 		Expect(slices.IsSortedFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })).To(BeTrue())
 		for _, id := range ids {
@@ -66,20 +66,20 @@ var _ = Describe("Accounts", func() {
 		})
 	})
 
-	Context("people", func() {
+	Context("users", func() {
 		It("are found by their email address, however it is written", func() {
 			sut := forAccounts()
-			eva := sut.Person("Eva@Acme.example")
+			eva := sut.User("Eva@Acme.example")
 
 			Expect(eva.Email).To(Equal("eva@acme.example"))
-			Expect(sut.PersonByEmail(" EVA@acme.example")).To(Equal(eva))
+			Expect(sut.UserByEmail(" EVA@acme.example")).To(Equal(eva))
 		})
 
 		It("have one account for an email address", func() {
 			sut := forAccounts()
-			sut.Person("eva@acme.example")
+			sut.User("eva@acme.example")
 
-			_, err := sut.CreatePerson("EVA@ACME.EXAMPLE")
+			_, err := sut.CreateUser("EVA@ACME.EXAMPLE")
 
 			Expect(err).To(MatchError(accounts.ErrEmailTaken))
 		})
@@ -87,15 +87,15 @@ var _ = Describe("Accounts", func() {
 		It("are two when their addresses only look alike", func() {
 			sut := forAccounts()
 
-			Expect(sut.Person("eri\u212a@acme.example")).NotTo(Equal(sut.Person("erik@acme.example")))
+			Expect(sut.User("eri\u212a@acme.example")).NotTo(Equal(sut.User("erik@acme.example")))
 		})
 
 		DescribeTable("are refused what is no email address",
 			func(email string) {
 				sut := forAccounts()
-				_, err := sut.CreatePerson(email)
+				_, err := sut.CreateUser(email)
 				Expect(err).To(MatchError(accounts.ErrEmail))
-				_, err = sut.PersonByEmail(email)
+				_, err = sut.UserByEmail(email)
 				Expect(err).To(MatchError(accounts.ErrEmail))
 			},
 			Entry("empty", ""),
@@ -111,19 +111,19 @@ var _ = Describe("Accounts", func() {
 	Context("members", func() {
 		It("belong to each organization with a role of its own", func() {
 			sut := forAccounts()
-			acme, bolt, eva := sut.Organization("Acme"), sut.Organization("Bolt"), sut.Person("eva@acme.example")
+			acme, bolt, eva := sut.Organization("Acme"), sut.Organization("Bolt"), sut.User("eva@acme.example")
 
 			Expect(sut.AddMember(acme, eva, accounts.Admin)).To(Succeed())
 			Expect(sut.AddMember(bolt, eva, accounts.Viewer)).To(Succeed())
 
-			Expect(sut.Members(acme)).To(Equal([]accounts.Member{{Person: eva, Role: accounts.Admin}}))
-			Expect(sut.Members(bolt)).To(Equal([]accounts.Member{{Person: eva, Role: accounts.Viewer}}))
+			Expect(sut.Members(acme)).To(Equal([]accounts.Member{{User: eva, Role: accounts.Admin}}))
+			Expect(sut.Members(bolt)).To(Equal([]accounts.Member{{User: eva, Role: accounts.Viewer}}))
 			Expect(sut.Memberships(eva)).To(Equal([]accounts.Membership{{Organization: acme, Role: accounts.Admin}, {Organization: bolt, Role: accounts.Viewer}}))
 		})
 
 		It("are refused a role there is not", func() {
 			sut := forAccounts()
-			Expect(sut.AddMember(sut.Organization("Acme"), sut.Person("eva@acme.example"), "owner")).To(MatchError(accounts.ErrRole))
+			Expect(sut.AddMember(sut.Organization("Acme"), sut.User("eva@acme.example"), "owner")).To(MatchError(accounts.ErrRole))
 		})
 	})
 })
@@ -141,24 +141,24 @@ func (s accountsSUT) CreateOrganization(name string) (accounts.Organization, err
 	return s.accounts.CreateOrganization(context.Background(), name)
 }
 
-func (s accountsSUT) CreatePerson(email string) (accounts.Person, error) {
-	return s.accounts.CreatePerson(context.Background(), email)
+func (s accountsSUT) CreateUser(email string) (accounts.User, error) {
+	return s.accounts.CreateUser(context.Background(), email)
 }
 
-func (s accountsSUT) PersonByEmail(email string) (accounts.Person, error) {
-	return s.accounts.PersonByEmail(context.Background(), email)
+func (s accountsSUT) UserByEmail(email string) (accounts.User, error) {
+	return s.accounts.UserByEmail(context.Background(), email)
 }
 
-func (s accountsSUT) AddMember(organization accounts.Organization, person accounts.Person, role accounts.Role) error {
-	return s.accounts.AddMember(context.Background(), organization.ID, person.ID, role)
+func (s accountsSUT) AddMember(organization accounts.Organization, user accounts.User, role accounts.Role) error {
+	return s.accounts.AddMember(context.Background(), organization.ID, user.ID, role)
 }
 
 func (s accountsSUT) Members(organization accounts.Organization) ([]accounts.Member, error) {
 	return s.accounts.Members(context.Background(), organization.ID)
 }
 
-func (s accountsSUT) Memberships(person accounts.Person) ([]accounts.Membership, error) {
-	return s.accounts.Memberships(context.Background(), person.ID)
+func (s accountsSUT) Memberships(user accounts.User) ([]accounts.Membership, error) {
+	return s.accounts.Memberships(context.Background(), user.ID)
 }
 
 // Organization makes an organization the test only needs to be there.
@@ -168,9 +168,9 @@ func (s accountsSUT) Organization(name string) accounts.Organization {
 	return organization
 }
 
-// Person makes a person the test only needs to be there.
-func (s accountsSUT) Person(email string) accounts.Person {
-	person, err := s.CreatePerson(email)
+// User makes a user the test only needs to be there.
+func (s accountsSUT) User(email string) accounts.User {
+	user, err := s.CreateUser(email)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return person
+	return user
 }
