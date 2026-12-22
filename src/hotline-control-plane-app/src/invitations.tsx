@@ -4,7 +4,7 @@ import { inviteMember, listInvitations, messageOf, withdrawInvitation } from './
 import { useAction, useAsked } from './asking.ts';
 import { InviteForm, OneTimeLinks } from './invite.tsx';
 import type { OneTimeLink } from './invite.tsx';
-import { Note, Title, focusTitle } from './parts.tsx';
+import { Note, Table, Title, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { Invitation, Role } from './read.ts';
 import { roles } from './users.tsx';
@@ -68,7 +68,7 @@ export function Invitations({ place }: { place: Place }): JSX.Element {
       <h2>Open invitations</h2>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {invitations !== undefined && (
-        <ul className="list">
+        <Table of="invitations" names={{ Email: '', Role: '', 'Works until': 'below' }}>
           {invitations.map((invitation) => (
             <Open
               key={invitation.id}
@@ -82,7 +82,7 @@ export function Invitations({ place }: { place: Place }): JSX.Element {
             />
           ))}
           {invitations.length === 0 && <li className="none">No invitation is open.</li>}
-        </ul>
+        </Table>
       )}
     </>
   );
@@ -100,15 +100,12 @@ function Open({
   const { busy, error, run } = useAction();
   return (
     <li>
-      <div className="row two">
-        <div>
-          <b>{invitation.email}</b>
-          <br />
-          <small className="soft">
-            {roles[invitation.role].name}, until{' '}
-            {new Date(invitation.endsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-          </small>
-        </div>
+      <div className="row">
+        <b>{invitation.email}</b>
+        <span>{roles[invitation.role].name}</span>
+        <span className="below" data-name="Works until">
+          {new Date(invitation.endsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+        </span>
         {place.isAdmin && (
           <button
             type="button"

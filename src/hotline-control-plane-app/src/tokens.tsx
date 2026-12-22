@@ -4,7 +4,7 @@ import { deleteProxyToken, listProxies, listProxyTokens, messageOf } from './api
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
-import { Note, TagList, Title } from './parts.tsx';
+import { Note, Table, TagList, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { ProxyToken } from './read.ts';
 
@@ -35,7 +35,7 @@ export function Tokens({ place }: { place: Place }): JSX.Element {
       <p className="soft">Proxies connect with a token. Many proxies may share one, such as all copies of a service.</p>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {tokens !== undefined && (
-        <ul className="list">
+        <Table of="tokens" names={{ Name: '', 'Tags it asks for': 'below', Made: 'below', Connected: 'below' }}>
           {tokens.map((token) => (
             <Token
               key={token.id}
@@ -46,7 +46,7 @@ export function Tokens({ place }: { place: Place }): JSX.Element {
             />
           ))}
           {tokens.length === 0 && <li className="none">No tokens yet. Adding a proxy makes one.</li>}
-        </ul>
+        </Table>
       )}
     </>
   );
@@ -62,15 +62,17 @@ interface TokenProps {
 function Token({ token, used, place, deleted }: TokenProps): JSX.Element {
   return (
     <li>
-      <div className="row two">
-        <div>
-          <b>{token.name}</b>
-          <br />
-          <small className="soft">
-            Made {new Date(token.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
-            {used !== undefined && `, ${used} connected`}
-          </small>
-        </div>
+      <div className="row">
+        <b>{token.name}</b>
+        <span className="below">
+          <TagList tags={token.tags} none="Any tags" />
+        </span>
+        <span className="below" data-name="Made">
+          {new Date(token.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+        </span>
+        <span className="below" data-name="Connected">
+          {used}
+        </span>
         {place.isAdmin && (
           <Confirm
             label="Delete"
@@ -86,7 +88,6 @@ function Token({ token, used, place, deleted }: TokenProps): JSX.Element {
             connect again with this token.
           </Confirm>
         )}
-        <TagList tags={token.tags} none="Any tags" />
       </div>
     </li>
   );

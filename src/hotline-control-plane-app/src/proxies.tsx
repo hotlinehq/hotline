@@ -4,7 +4,7 @@ import { listProxies, listProxyTokens, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import type { Place } from './place.ts';
-import { Icon, Note, StateOf, TagList, Title, inOrder } from './parts.tsx';
+import { Icon, Note, StateOf, Table, TagList, Title, inOrder } from './parts.tsx';
 import type { Proxy, ProxyToken } from './read.ts';
 
 const views = [
@@ -105,7 +105,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
               }}
             />
           </label>
-          <ul className="list">
+          <Table of="proxies" names={{ Tags: '', ID: 'wide', State: '' }}>
             {found.slice(0, most).map((proxy) => (
               <Row
                 key={proxy.id}
@@ -119,7 +119,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
               />
             ))}
             {found.length === 0 && <li className="none">No proxy fits.</li>}
-          </ul>
+          </Table>
           {found.length > most && (
             <button
               type="button"

@@ -150,6 +150,20 @@ export class Hotline {
     await expect(this.page.getByText(text).first()).toBeVisible();
   }
 
+  // columns are the names above the list that the user sees. Each has to stand
+  // right above what the first row has there.
+  async columns(): Promise<string[]> {
+    await expect(this.rows().first().locator('.row')).toBeVisible();
+    return this.page.locator('.table').evaluate((table) => {
+      const [names, row] = Array.from(table.querySelectorAll('.row'), (each) => Array.from(each.children));
+      return (names ?? []).flatMap((name, at) => {
+        if (name.clientWidth === 0 || name.textContent === '') return [];
+        const off = name.getBoundingClientRect().left - (row?.[at]?.getBoundingClientRect().left ?? 0);
+        return Math.abs(off) < 1 ? [name.textContent] : [`${name.textContent} is not above its column`];
+      });
+    });
+  }
+
   rows(): Locator {
     return this.page.locator('.list > li');
   }

@@ -90,6 +90,31 @@ export function inOrder(tags: Tags): string[] {
     .toSorted();
 }
 
+interface TableProps {
+  // of names the style that says how wide each column is.
+  of: string;
+  // names are those of the columns. Where there is little room, a wide one is
+  // gone, and one that is below stands in a line of its own in each row.
+  names: Record<string, '' | 'wide' | 'below'>;
+  children: ReactNode;
+}
+
+// Table is a list whose columns have names.
+export function Table({ of, names, children }: TableProps): JSX.Element {
+  return (
+    <div className={`table ${of}`}>
+      <div className="row names">
+        {Object.entries(names).map(([name, where]) => (
+          <span key={name} className={where}>
+            {name}
+          </span>
+        ))}
+      </div>
+      <ul className="list">{children}</ul>
+    </div>
+  );
+}
+
 export function TagList({ tags, none }: { tags: Tags; none: string }): JSX.Element {
   const list = inOrder(tags);
   if (list.length === 0) return <span className="soft">{none}</span>;

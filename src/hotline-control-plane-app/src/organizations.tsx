@@ -11,7 +11,7 @@ import {
 import { useAction, useAsked } from './asking.ts';
 import { InviteForm, OneTimeLinks } from './invite.tsx';
 import type { OneTimeLink } from './invite.tsx';
-import { Field, Icon, Note, Title, focusHere } from './parts.tsx';
+import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
 import type { Me, Organization } from './read.ts';
 
 // Organizations is for the server admin, who makes them and invites their
@@ -43,12 +43,12 @@ export function Organizations({ me, joined }: { me: Me; joined: () => void }): J
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {organizations !== undefined && (
-        <ul className="list">
+        <Table of="organizations" names={{ Name: '' }}>
           {organizations.map((organization) => (
             <li key={organization.id}>
               <button
                 type="button"
-                className="row two"
+                className="row"
                 aria-expanded={open === organization.id}
                 onClick={() => {
                   setOpen(open === organization.id ? '' : organization.id);
@@ -90,7 +90,7 @@ export function Organizations({ me, joined }: { me: Me; joined: () => void }): J
             </li>
           ))}
           {organizations.length === 0 && <li className="none">No organizations yet. Create the first one.</li>}
-        </ul>
+        </Table>
       )}
     </>
   );

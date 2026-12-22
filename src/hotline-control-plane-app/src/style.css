@@ -232,12 +232,6 @@ legend {
 }
 
 .pick {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-height: 40px;
-  padding: 6px 12px;
   cursor: pointer;
 }
 
@@ -249,6 +243,7 @@ legend {
 .choice input {
   width: 16px;
   height: 16px;
+  margin: 0;
   flex: none;
   accent-color: var(--main);
 }
@@ -458,7 +453,7 @@ nav a[aria-current] svg {
 
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px 18px;
+  grid-template-columns: var(--columns);
   align-items: center;
   gap: 2px 12px;
   width: 100%;
@@ -470,17 +465,9 @@ nav a[aria-current] svg {
   text-align: start;
 }
 
-.row.two {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
 /* A question about a row, and why it failed, take the whole width. */
 .row > .note {
   grid-column: 1 / -1;
-}
-
-.row.user {
-  grid-template-columns: minmax(0, 1fr) auto 18px;
 }
 
 .row:focus-visible {
@@ -489,6 +476,47 @@ nav a[aria-current] svg {
 
 .row[aria-expanded='true'] > svg {
   transform: rotate(180deg);
+}
+
+/* A list with the names of its columns above it. */
+.proxies {
+  --columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px 18px;
+}
+
+.tokens {
+  --columns: minmax(0, 1fr) minmax(0, 1.4fr) 110px 80px 90px;
+}
+
+.users {
+  --columns: minmax(0, 1fr) 100px 18px;
+}
+
+.invitations {
+  --columns: minmax(0, 1fr) 80px 180px 90px;
+}
+
+.organizations {
+  --columns: minmax(0, 1fr) 18px;
+}
+
+.picks {
+  --columns: 16px minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.table .list {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.row.names {
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: var(--back);
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .none {
@@ -686,8 +714,39 @@ dd {
     margin-inline-start: auto;
   }
 
-  .row:not(.two) {
-    grid-template-columns: minmax(0, 1fr) auto 18px;
+  .proxies {
+    --columns: minmax(0, 1fr) 140px 18px;
+  }
+
+  .users {
+    --columns: minmax(0, 1fr) 60px 18px;
+  }
+
+  .tokens {
+    --columns: minmax(0, 1fr) 90px;
+  }
+
+  .invitations {
+    --columns: minmax(0, 1fr) 60px 90px;
+  }
+
+  .names .below {
+    display: none;
+  }
+
+  .row .below {
+    grid-column: 1 / -1;
+    font-size: 12px;
+  }
+
+  .below[data-name]::before {
+    content: attr(data-name) ' ';
+    color: var(--soft);
+  }
+
+  .row > .bad {
+    grid-row: 1;
+    grid-column: -2;
   }
 
   .wide {

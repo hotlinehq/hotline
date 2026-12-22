@@ -6,7 +6,7 @@ import { Refused, createProxyToken, getOpampServer, listProxies, listProxyTokens
 import { Link } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { keepServerAddress, serverAddress, startCommand } from './command.ts';
-import { Copied, Field, Icon, Note, TagList, Title, focusHere } from './parts.tsx';
+import { Copied, Field, Icon, Note, Table, TagList, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
 import { Explained } from './proxies.tsx';
 import type { ProxyToken } from './read.ts';
@@ -174,10 +174,10 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
       {!isNew && (
         <fieldset>
           <legend>Your tokens</legend>
-          <ul className="list">
+          <Table of="picks" names={{ '': '', Name: '', 'Tags it asks for': '' }}>
             {tokens?.map((token) => (
               <li key={token.id}>
-                <label className="pick">
+                <label className="row pick">
                   <input
                     type="radio"
                     name="token"
@@ -192,7 +192,7 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
                 </label>
               </li>
             ))}
-          </ul>
+          </Table>
         </fieldset>
       )}
       {isNew && (

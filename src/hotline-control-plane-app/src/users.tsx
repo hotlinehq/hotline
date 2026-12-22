@@ -6,7 +6,7 @@ import { useAction, useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
 import { OneTimeLinks } from './invite.tsx';
 import type { OneTimeLink } from './invite.tsx';
-import { Icon, Note, Title } from './parts.tsx';
+import { Icon, Note, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { Me, Member } from './read.ts';
 
@@ -45,7 +45,7 @@ export function Users({ place, me }: { place: Place; me: Me }): JSX.Element {
       />
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {users !== undefined && (
-        <ul className="list">
+        <Table of="users" names={{ Email: '', Role: '' }}>
           {users.map((user) => (
             <User
               key={user.id}
@@ -63,7 +63,7 @@ export function Users({ place, me }: { place: Place; me: Me }): JSX.Element {
               }}
             />
           ))}
-        </ul>
+        </Table>
       )}
     </>
   );
@@ -93,7 +93,7 @@ function User({ user, isMe, place, isOpen, turn, changed, made }: UserProps): JS
   if (!isAdmin) {
     return (
       <li>
-        <div className="row two">{what}</div>
+        <div className="row">{what}</div>
       </li>
     );
   }
@@ -105,7 +105,7 @@ function User({ user, isMe, place, isOpen, turn, changed, made }: UserProps): JS
   };
   return (
     <li>
-      <button type="button" className="row user" aria-expanded={isOpen} onClick={turn}>
+      <button type="button" className="row" aria-expanded={isOpen} onClick={turn}>
         {what}
         <Icon of="down" />
       </button>

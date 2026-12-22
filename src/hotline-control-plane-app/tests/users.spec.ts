@@ -24,7 +24,7 @@ test('the server admin makes an organization, its first admin joins and invites 
   await hotline.page.getByLabel('Email of the user').fill(user.email);
   await hotline.press('Make the invitation');
   await hotline.reads('Copy the link of the invitation now');
-  await expect(hotline.row(user.email)).toContainText('Viewer, until');
+  await expect(hotline.row(user.email)).toContainText('Viewer');
   const toUser = await hotline.link();
   await hotline.leaves();
 
@@ -54,7 +54,7 @@ test('the server admin runs a new organization themselves, and invites a user', 
   await hotline.follow('Invite a user');
   await hotline.page.getByLabel('Email of the user').fill(user.email);
   await hotline.press('Make the invitation');
-  await expect(hotline.row(user.email)).toContainText('Viewer, until');
+  await expect(hotline.row(user.email)).toContainText('Viewer');
 });
 
 test('the server admin gets into a new organization, and keeps a link, when the control plane is away after', async ({
