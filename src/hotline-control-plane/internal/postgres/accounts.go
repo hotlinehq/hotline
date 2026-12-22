@@ -32,10 +32,17 @@ func (s *Store) AddUser(ctx context.Context, user accounts.User) error {
 		user.ID, user.Email, user.CreatedAt)
 }
 
+func (s *Store) User(ctx context.Context, id uuid.UUID) (accounts.User, error) {
+	return userOf(s.pool.QueryRow(ctx, "SELECT id, email, created_at, server_admin FROM users WHERE id = $1", id))
+}
+
 func (s *Store) UserByEmail(ctx context.Context, email string) (accounts.User, error) {
+	return userOf(s.pool.QueryRow(ctx, "SELECT id, email, created_at, server_admin FROM users WHERE email = $1", email))
+}
+
+func userOf(row pgx.Row) (accounts.User, error) {
 	var user accounts.User
-	err := s.pool.QueryRow(ctx, "SELECT id, email, created_at, server_admin FROM users WHERE email = $1", email).
-		Scan(&user.ID, &user.Email, &user.CreatedAt, &user.ServerAdmin)
+	err := row.Scan(&user.ID, &user.Email, &user.CreatedAt, &user.ServerAdmin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return accounts.User{}, accounts.ErrNotFound
 	}

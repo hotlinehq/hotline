@@ -50,7 +50,7 @@ var _ = Describe("Logging in through the admin API", func() {
 	It("gives a cookie that stays with this host, over HTTPS, away from scripts", func() {
 		reply := forBrowserOfEva().LogIn("eva@acme.example", evasPassword)
 
-		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{43}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
+		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{108}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
 	})
 
 	It("changes the cookie while the user goes on", func() {
@@ -124,16 +124,22 @@ var _ = Describe("Logging in through the admin API", func() {
 		acme := sut.JoinEva("Acme", accounts.Admin)
 		sut.store.down = true
 
-		for _, reply := range []*httptest.ResponseRecorder{sut.LogIn("eva@acme.example", evasPassword), sut.Me(), sut.LogOut()} {
+		members := sut.call(http.MethodGet, "/api/v1/organizations/"+acme+"/members", "")
+		for _, reply := range []*httptest.ResponseRecorder{members, sut.LogIn("eva@acme.example", evasPassword), sut.Me(), sut.LogOut()} {
 			Expect(reply.Code).To(Equal(http.StatusInternalServerError))
 			Expect(reply.Body).NotTo(ContainSubstring("down"))
 			Expect(sut.log).To(gbytes.Say("the store is down"))
 		}
-		sut.store.sessionsUp = true
-		members := sut.call(http.MethodGet, "/api/v1/organizations/"+acme+"/members", "")
-		for _, reply := range []*httptest.ResponseRecorder{sut.Me(), members, sut.LogOut()} {
-			Expect(reply.Code).To(Equal(http.StatusInternalServerError))
-		}
+		sut.After(10 * time.Minute)
+		Expect(sut.Me().Code).To(Equal(http.StatusInternalServerError), "when its token has to be renewed")
+	})
+
+	It("refuses a made-up cookie without the store", func() {
+		sut := forBrowserOfEva()
+		sut.store.down = true
+		sut.cookie.Value = strings.Repeat("A", 108)
+
+		Expect(sut.Me().Code).To(Equal(http.StatusUnauthorized))
 	})
 })
 
@@ -148,14 +154,14 @@ type browser struct {
 	proxies *proxies.Proxies
 	store   *frailStore
 	log     *gbytes.Buffer
-	now     time.Time
+	now     *time.Time // shared by the browsers of one test
 	cookie  *http.Cookie
 }
 
 func forBrowser() browserSUT {
-	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
-	b.users = accounts.New(b.store, func() time.Time { return b.now })
-	b.proxies = proxies.New(b.store, func() time.Time { return b.now })
+	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
+	b.users = accounts.New(b.store, func() time.Time { return *b.now })
+	b.proxies = proxies.New(b.store, func() time.Time { return *b.now })
 	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
@@ -168,7 +174,7 @@ func forBrowserOfEva() browserSUT {
 	return sut
 }
 
-func (s browserSUT) After(time time.Duration) { s.now = s.now.Add(time) }
+func (s browserSUT) After(time time.Duration) { *s.now = s.now.Add(time) }
 
 // CreateEva makes Eva, the server admin.
 func (s browserSUT) CreateEva() {
@@ -231,8 +237,6 @@ type frailStore struct {
 	*inmemory.Store
 
 	down bool
-	// sessionsUp lets sessions be looked up all the same.
-	sessionsUp bool
 }
 
 func (s *frailStore) CountLogin(ctx context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {
@@ -242,11 +246,18 @@ func (s *frailStore) CountLogin(ctx context.Context, key accounts.Hash, now, win
 	return s.Store.CountLogin(ctx, key, now, windowStart)
 }
 
-func (s *frailStore) SessionByToken(ctx context.Context, token accounts.Hash) (accounts.Session, error) {
-	if s.down && !s.sessionsUp {
+func (s *frailStore) Session(ctx context.Context, id uuid.UUID) (accounts.Session, error) {
+	if s.down {
 		return accounts.Session{}, errDown
 	}
-	return s.Store.SessionByToken(ctx, token)
+	return s.Store.Session(ctx, id)
+}
+
+func (s *frailStore) User(ctx context.Context, id uuid.UUID) (accounts.User, error) {
+	if s.down {
+		return accounts.User{}, errDown
+	}
+	return s.Store.User(ctx, id)
 }
 
 func (s *frailStore) Memberships(ctx context.Context, user uuid.UUID) ([]accounts.Membership, error) {

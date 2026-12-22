@@ -447,10 +447,10 @@ func (s storeSUT) PasswordLink(user accounts.User, token string) time.Time {
 	return end
 }
 
-// LoggedIn are those of the tokens that have a session.
+// LoggedIn are those of the tokens whose session is there.
 func (s storeSUT) LoggedIn(tokens ...string) []string {
 	return slices.DeleteFunc(tokens, func(token string) bool {
-		_, err := s.SessionByToken(context.Background(), hash(token))
+		_, err := s.Store.Session(context.Background(), idOf(token))
 		return err != nil
 	})
 }

@@ -65,32 +65,31 @@ func (s *Store) DeleteLoginCounts(ctx context.Context, windowStart time.Time) er
 func (s *Store) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
 	// It waits for a new password that is being set, and then sees it.
 	made, err := s.pool.Exec(ctx, `
-		INSERT INTO sessions (id, user_id, created_at, used_at, token_hash, token_at, token_used_at, previous_token_hash, replaced_at)
-		SELECT $1, id, $3, $4, $5, $6, $7, $8, $9 FROM users WHERE id = $2 AND coalesce(password_hash, '') = $10 FOR KEY SHARE`,
-		session.ID, session.User.ID, session.CreatedAt, session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt,
-		passwordHash)
+		INSERT INTO sessions (id, user_id, created_at, used_at, token_hash, previous_token_hash, replaced_at)
+		SELECT $1, id, $3, $4, $5, $6, $7 FROM users WHERE id = $2 AND coalesce(password_hash, '') = $8 FOR KEY SHARE`,
+		session.Caller.Session, session.Caller.User, session.CreatedAt, session.UsedAt, session.Token[:], session.PreviousToken[:], session.ReplacedAt, passwordHash)
 	if err == nil && made.RowsAffected() == 0 {
 		return accounts.ErrLogin
 	}
 	return err
 }
 
-func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accounts.Session, error) {
-	var session accounts.Session
-	var kept, previous []byte
+func (s *Store) Session(ctx context.Context, id uuid.UUID) (accounts.Session, error) {
+	session := accounts.Session{Caller: accounts.Caller{Session: id}}
+	var token, previous []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT sessions.id, users.id, users.email, users.created_at, users.server_admin, sessions.created_at,
-			sessions.used_at, sessions.token_hash, sessions.token_at, sessions.token_used_at, sessions.previous_token_hash, sessions.replaced_at
+		SELECT users.id, users.server_admin, sessions.created_at, sessions.used_at,
+			sessions.token_hash, sessions.previous_token_hash, sessions.replaced_at
 		FROM sessions JOIN users ON users.id = sessions.user_id
-		WHERE sessions.token_hash = $1 OR sessions.previous_token_hash = $1`, token[:]).
-		Scan(&session.ID, &session.User.ID, &session.User.Email, &session.User.CreatedAt, &session.User.ServerAdmin, &session.CreatedAt,
-			&session.UsedAt, &kept, &session.TokenAt, &session.TokenUsedAt, &previous, &session.ReplacedAt)
+		WHERE sessions.id = $1`, id).
+		Scan(&session.Caller.User, &session.Caller.ServerAdmin, &session.CreatedAt, &session.UsedAt,
+			&token, &previous, &session.ReplacedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return accounts.Session{}, accounts.ErrNoSession
 	}
-	copy(session.Token[:], kept)
+	copy(session.Token[:], token)
 	copy(session.PreviousToken[:], previous)
-	for _, at := range []*time.Time{&session.User.CreatedAt, &session.CreatedAt, &session.UsedAt, &session.TokenAt, session.TokenUsedAt, session.ReplacedAt} {
+	for _, at := range []*time.Time{&session.CreatedAt, &session.UsedAt, session.ReplacedAt} {
 		if at != nil {
 			*at = at.UTC()
 		}
@@ -100,9 +99,9 @@ func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accoun
 
 func (s *Store) UpdateSession(ctx context.Context, session accounts.Session, was accounts.Hash) (bool, error) {
 	written, err := s.pool.Exec(ctx, `
-		UPDATE sessions SET used_at = $3, token_hash = $4, token_at = $5, token_used_at = $6, previous_token_hash = $7, replaced_at = $8
+		UPDATE sessions SET used_at = $3, token_hash = $4, previous_token_hash = $5, replaced_at = $6
 		WHERE id = $1 AND token_hash = $2`,
-		session.ID, was[:], session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt)
+		session.Caller.Session, was[:], session.UsedAt, session.Token[:], session.PreviousToken[:], session.ReplacedAt)
 	return written.RowsAffected() == 1, err
 }
 
@@ -113,5 +112,28 @@ func (s *Store) DeleteSession(ctx context.Context, id uuid.UUID) error {
 
 func (s *Store) DeleteEndedSessions(ctx context.Context, madeBy, usedBy time.Time) error {
 	_, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE created_at <= $1 OR used_at <= $2", madeBy, usedBy)
+	return err
+}
+
+func (s *Store) SessionKeys(ctx context.Context) ([]accounts.SessionKey, error) {
+	// A query that fails says so when its rows are read.
+	rows, _ := s.pool.Query(ctx, "SELECT signs_from, key FROM session_keys")
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (accounts.SessionKey, error) {
+		var key accounts.SessionKey
+		var secret []byte
+		err := row.Scan(&key.From, &secret)
+		key.From = key.From.UTC()
+		copy(key.Key[:], secret)
+		return key, err
+	})
+}
+
+func (s *Store) AddSessionKey(ctx context.Context, key accounts.SessionKey) error {
+	_, err := s.pool.Exec(ctx, "INSERT INTO session_keys (signs_from, key) VALUES ($1, $2) ON CONFLICT DO NOTHING", key.From, key.Key[:])
+	return err
+}
+
+func (s *Store) DeleteSessionKeys(ctx context.Context, before time.Time) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM session_keys WHERE signs_from < $1", before)
 	return err
 }

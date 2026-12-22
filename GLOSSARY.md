@@ -153,8 +153,15 @@ The first user, made with `hotline-control-plane create-server-admin`, who creat
 _Avoid_: superuser, root, owner
 
 **Session**:
-The time a user is logged in to the control plane, in one browser. The browser holds its token, a random text, in a cookie; the control plane keeps only the token's hash, and gives the browser a new token every 10 minutes.
+The time a user is logged in to the control plane, in one browser. The browser holds its token in a cookie: a text that says who the user is, signed by the control plane, which gives the browser a new one every 10 minutes.
 _Avoid_: login (that is what starts one)
+
+**Session key**:
+What the control plane signs the tokens of sessions with, for 12 hours. All its copies share it through the database.
+_Avoid_: signing key alone (the proxy's records have one too)
+
+**Caller**:
+Who makes a call to the admin API, as the token of their session says: the user, and whether they are the server admin.
 
 **Member**:
 A user in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.

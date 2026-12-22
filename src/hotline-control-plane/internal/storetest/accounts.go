@@ -204,21 +204,40 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(sut.CountLogin(context.Background(), hash("eva"), noon(), noon().Add(-time.Minute))).To(Equal(1))
 	})
 
-	It("finds a session by its token or the one before", func() {
+	It("keeps a session with its token and the one before", func() {
 		sut := forStore(empty())
 		session := sut.Session(sut.User("eva@acme.example"), "first")
-		Expect(sut.SessionByToken(context.Background(), hash("first"))).To(Equal(session))
+		Expect(sut.Store.Session(context.Background(), session.Caller.Session)).To(Equal(session))
 
-		session.PreviousToken, session.Token, session.TokenUsedAt = session.Token, hash("second"), nil
+		session.PreviousToken, session.Token = session.Token, hash("second")
 		replaced := noon().Add(time.Minute)
-		session.ReplacedAt = &replaced
-		session.UsedAt, session.TokenAt = noon().Add(time.Minute), noon().Add(time.Minute)
+		session.ReplacedAt, session.UsedAt = &replaced, noon().Add(time.Minute)
 		Expect(sut.UpdateSession(context.Background(), session, hash("first"))).To(BeTrue())
 
-		Expect(sut.SessionByToken(context.Background(), hash("first"))).To(Equal(session))
-		Expect(sut.SessionByToken(context.Background(), hash("second"))).To(Equal(session))
-		_, err := sut.SessionByToken(context.Background(), hash("third"))
+		Expect(sut.Store.Session(context.Background(), session.Caller.Session)).To(Equal(session))
+		_, err := sut.Store.Session(context.Background(), uuid.NewV7())
 		Expect(err).To(MatchError(accounts.ErrNoSession))
+	})
+
+	It("keeps one key for sessions for each turn, and deletes the old ones", func() {
+		sut := forStore(empty())
+		night, day, next := accounts.SessionKey{From: noon().Add(-12 * time.Hour), Key: hash("night")}, accounts.SessionKey{From: noon(), Key: hash("day")}, accounts.SessionKey{From: noon().Add(12 * time.Hour), Key: hash("next")}
+		for _, key := range []accounts.SessionKey{night, day, {From: noon(), Key: hash("made at another control plane")}, next} {
+			Expect(sut.AddSessionKey(context.Background(), key)).To(Succeed())
+		}
+
+		Expect(sut.SessionKeys(context.Background())).To(ConsistOf(night, day, next))
+		Expect(sut.DeleteSessionKeys(context.Background(), noon())).To(Succeed())
+		Expect(sut.SessionKeys(context.Background())).To(ConsistOf(day, next))
+	})
+
+	It("finds a user by their ID", func() {
+		sut := forStore(empty())
+		eva := sut.User("eva@acme.example")
+
+		Expect(sut.Store.User(context.Background(), eva.ID)).To(Equal(eva))
+		_, err := sut.Store.User(context.Background(), uuid.NewV7())
+		Expect(err).To(MatchError(accounts.ErrNotFound))
 	})
 
 	It("does not update a session that got another token, or is gone", func() {
@@ -226,12 +245,12 @@ func KeepsLogins(empty func() accounts.Store) {
 		session := sut.Session(sut.User("eva@acme.example"), "first")
 
 		Expect(sut.UpdateSession(context.Background(), session, hash("other"))).To(BeFalse())
-		Expect(sut.DeleteSession(context.Background(), session.ID)).To(Succeed())
+		Expect(sut.DeleteSession(context.Background(), session.Caller.Session)).To(Succeed())
 		Expect(sut.UpdateSession(context.Background(), session, hash("first"))).To(BeFalse())
 
-		_, err := sut.SessionByToken(context.Background(), hash("first"))
+		_, err := sut.Store.Session(context.Background(), session.Caller.Session)
 		Expect(err).To(MatchError(accounts.ErrNoSession))
-		Expect(sut.DeleteSession(context.Background(), session.ID)).To(Succeed())
+		Expect(sut.DeleteSession(context.Background(), session.Caller.Session)).To(Succeed())
 	})
 
 	It("makes a session only for a user it has, with the password hash they have", func() {
@@ -249,7 +268,7 @@ func KeepsLogins(empty func() accounts.Store) {
 		sut.Session(sut.User("eva@acme.example"), "first")
 		before := noon().Add(-time.Second)
 		left := func() error {
-			_, err := sut.SessionByToken(context.Background(), hash("first"))
+			_, err := sut.Store.Session(context.Background(), idOf("first"))
 			return err
 		}
 
@@ -340,8 +359,14 @@ func (s storeSUT) CountLoginManyTimesAtOnce(key string) []int {
 }
 
 func newSession(user accounts.User, token string) accounts.Session {
-	used := noon()
-	return accounts.Session{ID: uuid.NewV7(), User: user, CreatedAt: noon(), UsedAt: noon(), Token: hash(token), TokenAt: noon(), TokenUsedAt: &used}
+	return accounts.Session{Caller: accounts.Caller{Session: idOf(token), User: user.ID, ServerAdmin: user.ServerAdmin}, CreatedAt: noon(), UsedAt: noon(), Token: hash(token)}
+}
+
+// idOf is the ID of the session that starts with a token.
+func idOf(token string) uuid.UUID {
+	id, whole := uuid.UUID{}, hash(token)
+	copy(id[:], whole[:])
+	return id
 }
 
 // Session stores a session, of a user with no password, that the test only
