@@ -14,9 +14,11 @@ jobs:
     runs-on: ubuntu-24.04
     # The tests of the control plane's PostgreSQL adapter need one on this
     # port (Peter, 2026-12-22); "make postgres" starts the same one on a laptop.
+    # The image is our copy of Docker Hub's: run the workflow "image mirror" for
+    # a newer build.
     services:
       postgres:
-        image: postgres:18
+        image: ghcr.io/hotlinehq/mirror/postgres:18
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
