@@ -30,6 +30,8 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - From the first release on, CI also runs the store's tests of this version on the last release's schema, and the last release's tests on this schema.
     - Revisit if a change cannot be split over releases this way.
 14. **The database's URL comes from an environment variable or a file**, named by `--database-url-env` or `--database-url-file`, as the proxy takes its token. It may hold a password, and every user of a machine can read the command lines on it. An error never repeats the URL, nor a word of the command line that may be the URL, given in the wrong place.
+15. **Every id is a UUID of version 7** (Peter, 2026-12-21 and 2026-12-22), made by the domain with Go's own `uuid.NewV7`. It starts with the time, so ids sort by when they were made and new rows go to the end of an index.
+    - Confirmation: a test of `accounts` checks the version and the order.
 
 ## Tripwires
 

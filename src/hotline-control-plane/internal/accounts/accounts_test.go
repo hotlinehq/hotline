@@ -1,7 +1,9 @@
 package accounts_test
 
 import (
+	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -14,6 +16,17 @@ import (
 )
 
 var _ = Describe("Accounts", func() {
+	It("gives ids that sort by when they were made, which are UUIDs of version 7", func() {
+		sut := forAccounts()
+
+		ids := []uuid.UUID{sut.Organization("Acme").ID, sut.Person("eva@acme.example").ID, sut.Organization("Bolt").ID, sut.Person("jan@bolt.example").ID}
+
+		Expect(slices.IsSortedFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })).To(BeTrue())
+		for _, id := range ids {
+			Expect(id[6]>>4).To(Equal(byte(7)), id.String())
+		}
+	})
+
 	Context("organizations", func() {
 		It("get an id, their name without spaces around it, and the time they were made", func() {
 			sut := forAccounts()
