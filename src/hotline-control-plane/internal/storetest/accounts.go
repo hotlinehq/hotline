@@ -366,9 +366,8 @@ func (s storeSUT) AddServerAdminManyTimesAtOnce(code string) []error {
 func (s storeSUT) CountLoginManyTimesAtOnce(key string) []int {
 	return tenAtOnce(func(int) int {
 		count, err := s.CountLogin(context.Background(), hash(key), noon(), noon().Add(-time.Minute))
-		if err != nil {
-			return -1
-		}
+		defer GinkgoRecover()
+		Expect(err).NotTo(HaveOccurred())
 		return count
 	})
 }
