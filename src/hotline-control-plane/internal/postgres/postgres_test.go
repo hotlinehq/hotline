@@ -40,6 +40,19 @@ var _ = Describe("The store in PostgreSQL", func() {
 		Expect(err).To(MatchError(ContainSubstring(`"members" does not exist`)))
 	})
 
+	It("makes no server admin while another is being made at the same moment", func() {
+		sut := forDatabase(postgrestest.Database())
+		finish := sut.SomeoneElseMakesAServerAdmin()
+		result := make(chan error, 1)
+		go func() {
+			result <- sut.AddServerAdmin(context.Background(), accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}, "hash")
+		}()
+
+		finish()
+
+		Eventually(result).Should(Receive(MatchError(accounts.ErrServerAdminExists)))
+	})
+
 	It("tells when the database fails while a user logs in", func() {
 		sut := forEmptyDatabase()
 		ctx, now := context.Background(), time.Now()
@@ -208,6 +221,28 @@ func (s postgresSUT) SomeoneElseMigrates() (finished func()) {
 	_, err = connection.Exec(context.Background(), "SELECT pg_advisory_lock($1)", lock.DefaultLockID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return func() { Expect(connection.Close(context.Background())).To(Succeed()) }
+}
+
+// SomeoneElseMakesAServerAdmin makes one in a transaction that is still open.
+// finish ends it, once the store waits for it.
+func (s postgresSUT) SomeoneElseMakesAServerAdmin() (finish func()) {
+	connection, err := pgx.Connect(context.Background(), s.url)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(connection.Close)
+	transaction, err := connection.Begin(context.Background())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, err = transaction.Exec(context.Background(),
+		"INSERT INTO users (id, email, created_at, server_admin) VALUES (gen_random_uuid(), 'jan@acme.example', now(), true)")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return func() {
+		Eventually(func(g Gomega) {
+			var waiting int
+			g.Expect(transaction.QueryRow(context.Background(),
+				"SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()").Scan(&waiting)).To(Succeed())
+			g.Expect(waiting).To(Equal(1))
+		}).WithOffset(1).Should(Succeed())
+		Expect(transaction.Commit(context.Background())).WithOffset(1).To(Succeed())
+	}
 }
 
 func (s postgresSUT) MigrateManyTimesAtOnce() []error {
