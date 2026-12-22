@@ -6,6 +6,9 @@
 // It does not build specs: whoever loads a config passes in a BuildSpec,
 // which turns an api's spec file and overlays into the spec it uses, and
 // whose problems join the config's.
+//
+// Load reads a config on the machine that runs it. ValidateWithoutMachine
+// checks one anywhere else, and touches nothing there.
 package proxyconfig
 
 import (
@@ -20,7 +23,6 @@ import (
 	"io/fs"
 	"maps"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -512,47 +514,57 @@ type File struct {
 // A refused config comes back with only ConfigFiles and LocalFiles set,
 // next to the problems.
 func Load[S any](files Files, path string, now time.Time, lookupEnv func(string) (string, bool), build BuildSpec[S]) (*Config[S], error) {
+	m := &machine{lookupEnv: lookupEnv, now: now, read: map[string]fs.FileInfo{}}
+	c, err := load(files, path, m, build)
+	c.LocalFiles = m.read
+	return c, err
+}
+
+// load is Load and ValidateWithoutMachine: with a nil machine it leaves
+// what only the proxy's machine can tell to the proxy. It leaves
+// LocalFiles to Load.
+func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Config[S], error) {
 	info, _ := files.Stat(path)
-	tried := &Config[S]{ConfigFiles: map[string]fs.FileInfo{path: info}, LocalFiles: map[string]fs.FileInfo{}}
-	data, err := files.ReadFile(path)
-	if err != nil {
-		return tried, fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return tried, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
-	}
 	l := loader{
 		dir:        filepath.Dir(path),
 		files:      files,
 		read:       map[string][]byte{},
-		lookupEnv:  lookupEnv,
+		machine:    m,
 		configRead: map[string]fs.FileInfo{path: info},
-		localRead:  map[string]fs.FileInfo{},
-		hashed:     map[string][]byte{path: data},
 	}
-	l.resolve(&doc, "")
+	refused := &Config[S]{ConfigFiles: l.configRead}
+	data, err := files.ReadFile(path)
+	if err != nil {
+		return refused, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	l.hashed = map[string][]byte{path: data}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return refused, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
+	}
+	l.resolve(&doc, nil)
+	if len(doc.Content) > 0 {
+		l.unknowns.root = doc.Content[0]
+	}
 	var f file
 	if err := doc.Decode(&f); err != nil {
-		return &Config[S]{ConfigFiles: l.configRead, LocalFiles: l.localRead}, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
+		return refused, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
 	}
 	// The file as written is checked for settings the proxy does not know;
 	// a reference where a section's settings would be is not one of them.
-	var warnings []string
 	strict := yaml.NewDecoder(bytes.NewReader(data))
 	strict.KnownFields(true)
-	var unknown *yaml.TypeError
-	if errors.As(strict.Decode(&file{}), &unknown) {
-		for _, e := range unknown.Errors {
+	var notSettings *yaml.TypeError
+	if errors.As(strict.Decode(&file{}), &notSettings) {
+		for _, e := range notSettings.Errors {
 			if field, _, found := strings.Cut(e, " not found in type "); found {
-				warnings = append(warnings, field+" is not a setting and is ignored")
+				l.warnings = append(l.warnings, field+" is not a setting and is ignored")
 			}
 		}
 	}
 	specs := map[string]S{}
 	c := &Config[S]{
 		Name:         filepath.Base(path),
-		Warnings:     warnings,
 		NotPassed:    Settings{TLSOrigination: true, VendorTimeout: time.Minute},
 		integrations: map[string]*Integration[S]{},
 		probes:       map[string]Probe{},
@@ -569,8 +581,8 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 	if f.Issuers.Kind != 0 {
 		l.warnings = append(l.warnings, "issuers is now called certs and is ignored")
 	}
-	c.Certs = l.certs(f.Certs, now)
-	c.Admin = l.admin(f.Admin, c.Certs)
+	c.Certs = l.certs(f.Certs)
+	l.section(func() { c.Admin = l.admin(f.Admin, c.Certs) }, "admin")
 	c.Listeners = l.listeners(f.Listeners, c.Certs)
 	l.sameAddresses(c.Admin, c.Listeners)
 	if len(c.Listeners) == 0 {
@@ -579,60 +591,74 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 	if len(f.Exporters) == 0 {
 		l.problem("there are no exporters")
 	}
-	for _, e := range f.Exporters {
-		console := e.Console.Kind != 0
-		switch kinds := btoi(e.OTLP != nil) + btoi(e.File != nil) + btoi(console); {
-		case kinds > 1:
-			l.problem("an exporter is only one of otlp, file or console")
-		case e.OTLP != nil:
-			if len(e.OTLP.Resource) > 0 {
-				l.problem("exporter %s: resource is no longer set per exporter: use records.transform labels", e.OTLP.Endpoint)
-			}
-			exporter := l.productExporter(*e.OTLP, now)
-			if (exporter.Logs || exporter.Traces) && e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
-				// Every exporter of the records keeps a disk queue, so a
-				// busy collector costs no record and no batch loses its
-				// proof (Peter, 2026-12-03). Metrics are not queued.
-				l.problem("exporter %s: needs queueFolder and queueDisk, a disk queue, so a busy collector loses no record", e.OTLP.Endpoint)
-			}
-			for _, other := range c.Exporters {
-				if exporter.QueueFolder != "" && other.QueueFolder == exporter.QueueFolder {
-					l.problem("two exporters keep their queue in the folder %s", e.OTLP.QueueFolder)
+	for i, e := range f.Exporters {
+		l.section(func() {
+			console := e.Console.Kind != 0
+			switch kinds := btoi(e.OTLP != nil) + btoi(e.File != nil) + btoi(console); {
+			case kinds > 1:
+				l.problem("an exporter is only one of otlp, file or console")
+			case e.OTLP != nil:
+				if len(e.OTLP.Resource) > 0 {
+					l.problem("exporter %s: resource is no longer set per exporter: use records.transform labels", e.OTLP.Endpoint)
 				}
+				exporter := l.productExporter(*e.OTLP)
+				if (exporter.Logs || exporter.Traces) && e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
+					// Every exporter of the records keeps a disk queue, so a
+					// busy collector costs no record and no batch loses its
+					// proof (Peter, 2026-12-03). Metrics are not queued.
+					l.problem("exporter %s: needs queueFolder and queueDisk, a disk queue, so a busy collector loses no record", e.OTLP.Endpoint)
+				}
+				for _, other := range c.Exporters {
+					if exporter.QueueFolder != "" && other.QueueFolder == exporter.QueueFolder {
+						l.problem("two exporters keep their queue in the folder %s", e.OTLP.QueueFolder)
+					}
+				}
+				c.Exporters = append(c.Exporters, exporter)
+			case e.File != nil:
+				c.FileExporters = append(c.FileExporters, l.fileExporter(*e.File, c.FileExporters))
+			case console:
+				c.Console = l.console(e.Console, c.Console)
+			default:
+				l.problem("an exporter must be otlp, file or console")
 			}
-			c.Exporters = append(c.Exporters, exporter)
-		case e.File != nil:
-			c.FileExporters = append(c.FileExporters, l.fileExporter(*e.File, c.FileExporters))
-		case console:
-			c.Console = l.console(e.Console, c.Console)
-		default:
-			l.problem("an exporter must be otlp, file or console")
-		}
+		}, "exporters", i)
 	}
-	c.Records = l.records(f.Records.Transform)
-	c.Telemetry = l.telemetry(f.Telemetry, now)
-	if f.Telemetry != nil && f.Telemetry.Pprof {
-		c.Pprof = true
-		if f.Admin == nil {
-			l.warnings = append(l.warnings, "telemetry.pprof is on but there is no admin address, so there are no profile pages")
+	l.section(func() { c.Records = l.records(f.Records.Transform) }, "records")
+	l.section(func() {
+		c.Telemetry = l.telemetry(f.Telemetry)
+		if f.Telemetry != nil && f.Telemetry.Pprof {
+			c.Pprof = true
+			if f.Admin == nil {
+				l.warnings = append(l.warnings, "telemetry.pprof is on but there is no admin address, so there are no profile pages")
+			}
 		}
-	}
-	c.CheckQueueMemory = l.size("specChecks.queueMemory", f.SpecChecks.QueueMemory, 64<<20)
-	c.MaxRecordedErrors = l.maxRecordedErrors(f.SpecChecks.MaxRecordedErrors)
+	}, "telemetry")
+	l.section(func() {
+		c.CheckQueueMemory = l.size("specChecks.queueMemory", f.SpecChecks.QueueMemory, 64<<20)
+		c.MaxRecordedErrors = l.maxRecordedErrors(f.SpecChecks.MaxRecordedErrors)
+	}, "specChecks")
 	apis := map[string]*API[S]{}
 	hosts := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(f.APIs)) {
 		a := f.APIs[name]
 		label := "api " + name
-		if a.Spec == "" {
-			l.problem("%s has no spec", label)
+		api := &API[S]{}
+		var probe Probe
+		l.section(func() {
+			api.Checks = l.checks(label, a.Checks)
+			api.Settings = l.settings(label, a.Settings, Settings{TLSOrigination: true, VendorTimeout: time.Minute})
+			probe = l.probe(label, a.Probe)
+		}, "apis", name)
+		// Another setting of the api does not keep its spec from being
+		// checked. A spec with only some of its overlays is not one the
+		// proxy would use, so it is not built.
+		if !l.unknowns.in(place{"apis", name, "spec"}) && !l.unknowns.in(place{"apis", name, "overlays"}) {
+			if a.Spec == "" {
+				l.problem("%s has no spec", label)
+			}
+			api.Spec = buildSpec(&l, specs, build, label, a.Spec, a.Overlays)
 		}
-		apis[name] = &API[S]{
-			Checks:   l.checks(label, a.Checks),
-			Settings: l.settings(label, a.Settings, Settings{TLSOrigination: true, VendorTimeout: time.Minute}),
-			Spec:     buildSpec(&l, specs, build, label, a.Spec, a.Overlays),
-		}
-		probe := l.probe(label, a.Probe)
+		apis[name] = api
 		for _, host := range a.Hosts {
 			host = strings.ToLower(host)
 			hosts[name] = append(hosts[name], host)
@@ -643,68 +669,70 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 			c.probes[host] = probe
 		}
 	}
-	for _, in := range f.Integrations {
-		if in.ID == notPassed && len(in.APIs) > 0 {
-			c.Warnings = append(c.Warnings, "the not-passed entry applies to every host, so its apis list is ignored")
-		}
-		if in.ID == "" {
-			l.problem("an integration has no id")
-			continue
-		}
-		t := Trace{Format: TraceW3C, Forward: in.TraceForward}
-		switch {
-		case in.TraceFormat == nil:
-		case *in.TraceFormat == "":
-			// Written but empty is a mistake, not the default.
-			l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
-		default:
-			t.Format = TraceFormat(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
-		}
-		traces[in.ID] = t
-		if in.URLFull != nil {
-			urlFull[in.ID] = *in.URLFull
-		}
-		if kept, set := l.content("integration "+in.ID, in.Content, in.MaxBodySize); set {
-			if kept.Full && len(c.FileExporters) == 0 {
-				c.Warnings = append(c.Warnings, "integration "+in.ID+" has content: full but there is no file exporter, so its calls are not kept in full")
-				kept.Full = false
+	for i, in := range f.Integrations {
+		l.section(func() {
+			if in.ID == notPassed && len(in.APIs) > 0 {
+				l.warnings = append(l.warnings, "the not-passed entry applies to every host, so its apis list is ignored")
 			}
-			if kept.Full {
-				c.Warnings = append(c.Warnings, "integration "+in.ID+" has content: full, so file exporters get its calls with every header and whole bodies, passwords and personal data included")
+			if in.ID == "" {
+				l.problem("an integration has no id")
+				return
 			}
-			content[in.ID] = kept
-		}
-		if in.ID == notPassed {
-			c.NotPassed = l.settings("integration "+in.ID, in.Settings, c.NotPassed)
-			continue
-		}
-		if _, seen := byID[in.ID]; seen {
-			l.problem("two integrations have the ID %s", in.ID)
-		}
-		byHost := map[string]*API[S]{}
-		for _, ref := range in.APIs {
-			for _, u := range ref.unknown {
-				c.Warnings = append(c.Warnings, u+" is not a setting an integration may change, and is ignored")
+			t := Trace{Format: TraceW3C, Forward: in.TraceForward}
+			switch {
+			case in.TraceFormat == nil:
+			case *in.TraceFormat == "":
+				// Written but empty is a mistake, not the default.
+				l.problem("integration %s: traceFormat is empty; it must be %s", in.ID, joinWords(traceFormatChoice().values, "or"))
+			default:
+				t.Format = TraceFormat(l.choose("integration "+in.ID, traceFormatChoice(), *in.TraceFormat))
 			}
-			api, known := apis[ref.name]
-			if !known {
-				l.problem("integration %s names the api %s, which is not in apis", in.ID, ref.name)
-				continue
+			traces[in.ID] = t
+			if in.URLFull != nil {
+				urlFull[in.ID] = *in.URLFull
 			}
-			// Each integration gets its own copy, with its own settings.
-			changed := *api
-			if ref.vendorTimeout != nil {
-				changed.Settings = l.settings("integration "+in.ID, settingsFile{VendorTimeout: ref.vendorTimeout}, api.Settings)
-			}
-			api = &changed
-			for _, host := range hosts[ref.name] {
-				if _, seen := byHost[host]; seen {
-					l.problem("integration %s names two apis with the host %s", in.ID, host)
+			if kept, set := l.content("integration "+in.ID, in.Content, in.MaxBodySize); set {
+				if kept.Full && len(c.FileExporters) == 0 {
+					l.warnings = append(l.warnings, "integration "+in.ID+" has content: full but there is no file exporter, so its calls are not kept in full")
+					kept.Full = false
 				}
-				byHost[host] = api
+				if kept.Full {
+					l.warnings = append(l.warnings, "integration "+in.ID+" has content: full, so file exporters get its calls with every header and whole bodies, passwords and personal data included")
+				}
+				content[in.ID] = kept
 			}
-		}
-		byID[in.ID] = byHost
+			if in.ID == notPassed {
+				c.NotPassed = l.settings("integration "+in.ID, in.Settings, c.NotPassed)
+				return
+			}
+			if _, seen := byID[in.ID]; seen {
+				l.problem("two integrations have the ID %s", in.ID)
+			}
+			byHost := map[string]*API[S]{}
+			for _, ref := range in.APIs {
+				for _, u := range ref.unknown {
+					l.warnings = append(l.warnings, u+" is not a setting an integration may change, and is ignored")
+				}
+				api, known := apis[ref.name]
+				if !known {
+					l.problem("integration %s names the api %s, which is not in apis", in.ID, ref.name)
+					continue
+				}
+				// Each integration gets its own copy, with its own settings.
+				changed := *api
+				if ref.vendorTimeout != nil {
+					changed.Settings = l.settings("integration "+in.ID, settingsFile{VendorTimeout: ref.vendorTimeout}, api.Settings)
+				}
+				api = &changed
+				for _, host := range hosts[ref.name] {
+					if _, seen := byHost[host]; seen {
+						l.problem("integration %s names two apis with the host %s", in.ID, host)
+					}
+					byHost[host] = api
+				}
+			}
+			byID[in.ID] = byHost
+		}, "integrations", i)
 	}
 	// Each integration takes the not-passed entry's urlFull and content
 	// where it says nothing, wherever the entry is in the file.
@@ -731,11 +759,11 @@ func Load[S any](files Files, path string, now time.Time, lookupEnv func(string)
 		t = Trace{Format: TraceW3C}
 	}
 	c.notPassed = settle(notPassed, false, nil, t)
-	c.Ledger = l.ledger(f, c.Certs)
-	c.ConfigFiles, c.LocalFiles = l.configRead, l.localRead
-	c.Warnings = append(c.Warnings, l.warnings...)
+	l.section(func() { c.Ledger = l.ledger(f, c.Certs) }, "ledger")
+	c.ConfigFiles = l.configRead
+	c.Warnings = l.warnings
 	if len(l.problems) > 0 {
-		return &Config[S]{ConfigFiles: c.ConfigFiles, LocalFiles: c.LocalFiles}, l.hide(errors.Join(l.problems...))
+		return refused, l.refusal()
 	}
 	c.Digest = l.digest()
 	c.Fingerprint = strings.TrimPrefix(c.Digest, "sha256:")[:12]
@@ -846,23 +874,25 @@ type loader struct {
 	dir string
 	// files are where the config, specs and overlays come from, and read
 	// those read so far, so each is read once.
-	files     Files
-	read      map[string][]byte
-	warnings  []string
-	lookupEnv func(string) (string, bool)
-	problems  []error
+	files Files
+	read  map[string][]byte
+	// machine is the machine the config is loaded for; nil without one,
+	// and unknowns are then the values it would tell.
+	machine  *machine
+	unknowns unknowns
+	warnings []string
+	problems []error
 	// referenced are the values read from { env: } and { file: }, each
 	// with the reference it came from, which problems show in its place.
 	referenced map[string]string
 	// configRead are the files the load read or tried to read from files,
-	// and localRead those from this machine's disk, as they were just
-	// before; hashed are those the fingerprint covers, with what they held.
+	// as they were just before; hashed are those the fingerprint covers,
+	// with what they held.
 	configRead map[string]fs.FileInfo
-	localRead  map[string]fs.FileInfo
 	hashed     map[string][]byte
 }
 
-func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
+func (l *loader) exporter(f exporterFile) Exporter {
 	label := "exporter " + f.Endpoint
 	e := Exporter{
 		Endpoint:      f.Endpoint,
@@ -891,17 +921,13 @@ func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
 		if e.URL != nil && e.URL.Scheme != "https" {
 			l.problem("%s: tls needs an https:// endpoint", label)
 		}
-		if t.CA != "" {
+		if t.CA != "" && l.machine != nil {
 			e.CAs = l.authorities(label+": tls.ca", t.CA)
 		}
 		if (t.Cert == "") != (t.Key == "") {
 			l.problem("%s: tls needs both cert and key, or neither", label)
 		} else if t.Cert != "" {
-			cert, err := loadPair(label+": tls", l.path(t.Cert), l.path(t.Key), now)
-			if err != nil {
-				l.problems = append(l.problems, err)
-			}
-			e.Certificate = cert
+			e.Certificate = l.certificate(label+": tls", l.path(t.Cert), l.path(t.Key))
 		}
 	}
 	return e
@@ -909,9 +935,9 @@ func (l *loader) exporter(f exporterFile, now time.Time) Exporter {
 
 // productExporter reads an exporter of the products: what exporter reads,
 // and which signals it gets.
-func (l *loader) productExporter(f exporterFile, now time.Time) Exporter {
+func (l *loader) productExporter(f exporterFile) Exporter {
 	label := "exporter " + f.Endpoint
-	e := l.exporter(f, now)
+	e := l.exporter(f)
 	signals := []string{"logs", "traces", "metrics"}
 	if f.Signals != nil {
 		signals = *f.Signals
@@ -1053,8 +1079,7 @@ func (l *loader) endpoint(label, endpoint string) *url.URL {
 
 // certificate authorities reads a PEM file of certificates.
 func (l *loader) authorities(label, path string) []byte {
-	l.noteRead(l.path(path))
-	data, err := os.ReadFile(l.path(path))
+	data, err := l.machine.readFile(l.path(path))
 	if err != nil {
 		l.problem("%s: %s cannot be read: %v", label, path, err)
 		return nil
@@ -1066,7 +1091,22 @@ func (l *loader) authorities(label, path string) []byte {
 }
 
 func (l *loader) problem(format string, args ...any) {
-	l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+	if len(l.problems) <= mostProblems {
+		l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+	}
+}
+
+// mostProblems is how many problems a refused config lists at most. A
+// small config can repeat one mistake millions of times, such as an api
+// named twice with thousands of hosts.
+const mostProblems = 100
+
+// refusal is the problems, joined, the first mostProblems of them.
+func (l *loader) refusal() error {
+	if len(l.problems) > mostProblems {
+		l.problems = append(l.problems[:mostProblems], fmt.Errorf("%w: there are more problems than these %d", ErrInvalid, mostProblems))
+	}
+	return l.hide(errors.Join(l.problems...))
 }
 
 // interval reads one of an exporter's intervals, or gives the default.
@@ -1137,45 +1177,27 @@ func (l *loader) checks(label string, f *[]string) Parts {
 	return p
 }
 
-func (l *loader) pair(label string, f *pairFile, load func(certFile, keyFile string, now time.Time) (*tls.Certificate, error), now time.Time) *TLS {
+func (l *loader) pair(label string, f *pairFile) *TLS {
 	if f.Cert == "" || f.Key == "" {
 		l.problem("%s needs both cert and key", label)
 		return nil
 	}
 	t := &TLS{CertFile: l.path(f.Cert), KeyFile: l.path(f.Key)}
-	l.noteRead(t.CertFile)
-	l.noteRead(t.KeyFile)
-	cert, err := load(t.CertFile, t.KeyFile, now)
-	if err != nil {
-		l.problems = append(l.problems, err)
-	}
-	t.Certificate = cert
+	t.Certificate = l.certificate(label, t.CertFile, t.KeyFile)
 	return t
 }
 
-func loadPair(label, certFile, keyFile string, now time.Time) (*tls.Certificate, error) {
-	certPEM, certErr := os.ReadFile(certFile) //nolint:gosec // the config names its certificate files
-	keyPEM, keyErr := os.ReadFile(keyFile)    //nolint:gosec // the config names its certificate files
-	if err := errors.Join(certErr, keyErr); err != nil {
-		return nil, fmt.Errorf("%w: %s: the cert or key file cannot be read: %w", ErrInvalid, label, err)
+// certificate reads a certificate and its key; nil without a machine, or
+// when they are refused.
+func (l *loader) certificate(label, certFile, keyFile string) *tls.Certificate {
+	if l.machine == nil {
+		return nil
 	}
-	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	cert, err := l.machine.readPair(label, certFile, keyFile)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %s and %s are not a matching certificate and key: %w", ErrInvalid, label, certFile, keyFile, err)
+		l.problems = append(l.problems, err)
 	}
-	if notAfter := cert.Leaf.NotAfter; now.After(notAfter) {
-		return nil, fmt.Errorf("%w: %s: the certificate in %s expired on %s", ErrInvalid, label, certFile, notAfter.UTC().Format(time.RFC3339))
-	}
-	return &cert, nil
-}
-
-// noteRead notes a file of this machine's disk as it is just before the
-// load reads it, so a change made while the load runs is seen by the next
-// check.
-func (l *loader) noteRead(path string) {
-	if _, noted := l.localRead[path]; !noted {
-		l.localRead[path], _ = os.Stat(path)
-	}
+	return cert
 }
 
 // readConfigFile reads a spec or overlay from the load's files, once, and
@@ -1315,12 +1337,19 @@ func (l *loader) diskQueue(label, folder, size string) (string, int64) {
 		l.problem("%s: queueDisk must be at least 64MiB", label)
 	}
 	path := filepath.Clean(l.path(folder))
-	// A folder that cannot be made shows in the check below.
-	_ = os.MkdirAll(path, 0o700)
-	if err := writable(path); err != nil {
-		l.problem("%s: the queueFolder cannot be written to: %v", label, err)
-	}
+	l.writable(label, "queueFolder", path, 0o700)
 	return path, bytes
+}
+
+// writable makes the folder a setting names, with mode if it is missing,
+// and refuses one that no file can be made in.
+func (l *loader) writable(label, setting, dir string, mode fs.FileMode) {
+	if l.machine == nil {
+		return
+	}
+	if err := l.machine.makeWritable(dir, mode); err != nil {
+		l.problem("%s: the %s cannot be written to: %v", label, setting, err)
+	}
 }
 
 // maxSocketPath is the longest path a socket file may have: macOS keeps

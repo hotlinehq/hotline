@@ -3,11 +3,8 @@ package proxyconfig
 import (
 	"cmp"
 	"errors"
-	"io"
 	"maps"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -21,22 +18,22 @@ import (
 // fingerprint covers names and paths, never the values they hold. A file
 // named this way is watched like a key file. Each reference that cannot be
 // read is a problem naming its setting, never its value.
-func (l *loader) resolve(node *yaml.Node, setting string) {
+func (l *loader) resolve(node *yaml.Node, setting place) {
 	switch node.Kind {
 	case yaml.DocumentNode, yaml.SequenceNode:
 		for i, child := range node.Content {
 			at := setting
 			if node.Kind == yaml.SequenceNode {
-				at += "[" + strconv.Itoa(i) + "]"
+				at = append(at, i)
 			}
 			l.resolve(child, at)
 		}
 	case yaml.MappingNode:
-		if namesAreFree(setting) {
+		if namesAreFree(setting.last()) {
 			// Its keys are names the operator picks, so a label named
 			// env is a label, and only its values may be references.
 			for i := 0; i+1 < len(node.Content); i += 2 {
-				l.resolve(node.Content[i+1], setting+"."+node.Content[i].Value)
+				l.resolve(node.Content[i+1], append(setting, node.Content[i].Value))
 			}
 			return
 		}
@@ -49,16 +46,16 @@ func (l *loader) resolve(node *yaml.Node, setting string) {
 			return
 		}
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			l.resolve(node.Content[i+1], strings.TrimPrefix(setting+"."+node.Content[i].Value, "."))
+			l.resolve(node.Content[i+1], append(setting, node.Content[i].Value))
 		}
 	}
 }
 
-// namesAreFree says whether the keys of setting are names the operator
+// namesAreFree says whether the keys under this key are names the operator
 // picks, each with a value: headers, resource attributes and records
 // labels.
-func namesAreFree(setting string) bool {
-	switch setting[strings.LastIndex(setting, ".")+1:] {
+func namesAreFree(key any) bool {
+	switch key {
 	case "headers", "resource", "labels":
 		return true
 	}
@@ -89,14 +86,16 @@ func referenceShaped(node *yaml.Node) bool {
 
 // replace puts the value a reference names in place of the reference, as
 // a value written out, so the setting reads it as it would read the same
-// value written in the file.
-func (l *loader) replace(node *yaml.Node, setting, from, name string) {
+// value written in the file. Without a machine the value is unknown.
+func (l *loader) replace(node *yaml.Node, setting place, from, name string) {
+	if l.machine == nil {
+		l.unknowns.add(node)
+		return
+	}
 	var value string
 	switch from {
 	case "file":
-		path := l.path(name)
-		l.noteRead(path)
-		data, err := readAtMost(path, maxReferenced)
+		data, err := l.machine.readSecret(l.path(name))
 		switch {
 		case errors.Is(err, errTooLarge):
 			l.problem("%s: the file %s holds more than %d bytes", setting, name, maxReferenced)
@@ -108,7 +107,7 @@ func (l *loader) replace(node *yaml.Node, setting, from, name string) {
 		value = strings.TrimRight(string(data), "\r\n")
 	default:
 		var set bool
-		value, set = l.lookupEnv(name)
+		value, set = l.machine.lookupEnv(name)
 		if !set {
 			l.problem("%s: the environment variable %s is not set", setting, name)
 		}
@@ -171,24 +170,3 @@ type hidden struct {
 
 func (h hidden) Error() string { return h.text }
 func (h hidden) Unwrap() error { return h.err }
-
-// maxReferenced is the most a file named by { file: } may hold. A setting
-// is a token, a name or an address, never more than a few KiB, and a
-// config sent over the network could name any file, such as /dev/zero.
-const maxReferenced = 1 << 20
-
-var errTooLarge = errors.New("too large")
-
-// readAtMost reads the file at path, which must hold at most limit bytes.
-func readAtMost(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // the config names its secret files
-	if err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	_ = f.Close() // only read, so closing loses nothing
-	if err == nil && int64(len(data)) > limit {
-		err = errTooLarge
-	}
-	return data, err
-}

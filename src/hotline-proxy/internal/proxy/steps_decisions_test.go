@@ -64,6 +64,7 @@ func decisionSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^every file in docs/decisions has a scenario in this feature named after it$`, everyDecisionHasAScenario)
 	sc.Step(`^the text "((?:[^"\\]|\\.)*)" is in proxy code only in (.+)$`, textOnlyIn)
 	sc.Step(`^no proxy code imports "([^"]+)"$`, noProxyCodeImports)
+	sc.Step(`^in the folder (\S+) only (\S+) imports "([^"]+)"$`, onlyFileImports)
 	sc.Step(`^no proxy code holds "([^"]+)"$`, noProxyCodeHolds)
 	sc.Step(`^the proxy code in (\S+) matches "([^"]+)"$`, proxyFileMatches)
 	sc.Step(`^the proxy code in (\S+) holds "([^"]+)"$`, proxyFileHolds)
@@ -261,6 +262,31 @@ func textOnlyIn(quoted, files string) error {
 	}
 	if len(found) == 0 {
 		return fmt.Errorf("%w: %q is in no proxy code, so the check checks nothing: update the decision", errNotFollowed, text)
+	}
+	return nil
+}
+
+// onlyFileImports checks the Go files of one folder of the repository.
+func onlyFileImports(folder, file, path string) error {
+	files, err := filepath.Glob(filepath.Join(repoRoot, folder, "*.go"))
+	if err != nil {
+		return err
+	}
+	var importers []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(f.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == strconv.Quote(path) }) {
+			importers = append(importers, filepath.Base(name))
+		}
+	}
+	if !slices.Equal(importers, []string{file}) {
+		return fmt.Errorf("%w: in %s, %q is imported by %s", errNotFollowed, folder, path, strings.Join(importers, ", "))
 	}
 	return nil
 }

@@ -98,6 +98,9 @@ Feature: The code still follows the decision log
       Then the proxy code in cmd/main.go matches "checkEvery\s+= 5 \* time.Second"
       And the proxy code in cmd/main.go holds "syscall.SIGHUP"
 
+    Scenario: config-reload. A config reaches the machine in one place, which a validation leaves out
+      Then in the folder src/hotline-proxy-config only machine.go imports "os"
+
     Scenario: file-export. Lines are written with jsontext
       Then the proxy code in internal/export/line.go holds "jsontext.NewEncoder"
 

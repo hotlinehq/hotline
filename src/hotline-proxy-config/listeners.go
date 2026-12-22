@@ -2,7 +2,6 @@ package proxyconfig
 
 import (
 	"cmp"
-	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"maps"
@@ -11,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -186,17 +184,16 @@ func (l *loader) part(label string, node yaml.Node, f any) bool {
 // certs reads the certs section: named cert and key pairs, each checked
 // to match and not to have expired. Whether a pair may sign is checked
 // where it is used.
-func (l *loader) certs(written map[string]*pairFile, now time.Time) map[string]*TLS {
+func (l *loader) certs(written map[string]*pairFile) map[string]*TLS {
 	certs := map[string]*TLS{}
 	for _, name := range slices.Sorted(maps.Keys(written)) {
-		if written[name] == nil {
-			l.problem("cert %s needs both cert and key", name)
-			continue
-		}
-		label := "cert " + name
-		certs[name] = l.pair(label, written[name], func(cert, key string, now time.Time) (*tls.Certificate, error) {
-			return loadPair(label, cert, key, now)
-		}, now)
+		l.section(func() {
+			if written[name] == nil {
+				l.problem("cert %s needs both cert and key", name)
+				return
+			}
+			certs[name] = l.pair("cert "+name, written[name])
+		}, "certs", name)
 	}
 	return certs
 }
@@ -274,9 +271,12 @@ func (l *loader) address(label, address string) (network, rest string) {
 // and short enough for a socket file.
 func (l *loader) socketPath(label, path string) string {
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		if l.machine == nil {
+			return l.homeSocketPath(label, path)
+		}
 		// Without HOME, or with a relative one, the path is relative and
 		// refused below.
-		home, _ := l.lookupEnv("HOME")
+		home, _ := l.machine.lookupEnv("HOME")
 		path = home + "/" + rest
 	}
 	if !strings.HasPrefix(path, "/") {
@@ -284,6 +284,17 @@ func (l *loader) socketPath(label, path string) string {
 		return ""
 	}
 	if len(path) > maxSocketPath {
+		l.problem("%s: the path is longer than %d bytes", label, maxSocketPath)
+		return ""
+	}
+	return path
+}
+
+// homeSocketPath checks the path of a socket file in a home folder that
+// only the proxy's machine knows, so the path stays as written. With the
+// shortest home folder it is the path without its ~.
+func (l *loader) homeSocketPath(label, path string) string {
+	if len(path)-len("~") > maxSocketPath {
 		l.problem("%s: the path is longer than %d bytes", label, maxSocketPath)
 		return ""
 	}
@@ -309,13 +320,15 @@ func (l *loader) admin(f *adminFile, certs map[string]*TLS) *Admin {
 func (l *loader) listeners(written map[string]*listenerFile, certs map[string]*TLS) []*Listener {
 	var all []*Listener
 	for _, name := range slices.Sorted(maps.Keys(written)) {
-		label := "listener " + name
-		f := written[name]
-		if f == nil {
-			l.problem("%s needs an address, as tcp://host:port or unix://path", label)
-			continue
-		}
-		all = append(all, l.listener(label, name, f, certs))
+		l.section(func() {
+			label := "listener " + name
+			f := written[name]
+			if f == nil {
+				l.problem("%s needs an address, as tcp://host:port or unix://path", label)
+				return
+			}
+			all = append(all, l.listener(label, name, f, certs))
+		}, "listeners", name)
 	}
 	return all
 }
