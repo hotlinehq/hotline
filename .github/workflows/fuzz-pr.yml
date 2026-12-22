@@ -61,7 +61,7 @@ jobs:
         with:
           name: fuzz-pr-${{ matrix.target }}
           path: |
-            src/hotline-proxy*/**/testdata/fuzz/${{ matrix.target }}/
+            src/hotline-*/**/testdata/fuzz/${{ matrix.target }}/
             fuzz-logs/
           if-no-files-found: ignore
           retention-days: 30
