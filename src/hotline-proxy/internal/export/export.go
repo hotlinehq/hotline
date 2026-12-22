@@ -342,18 +342,22 @@ func (d *exporter) openDisk(e proxyconfig.Exporter) (QueueDisk, QueueDisk, error
 // certificate names it.
 func (s *Exporters) ServiceName() string {
 	// The resource always holds service.name.
-	labels := attribute.NewSet(s.resource...)
-	name, _ := labels.Value(semconv.ServiceNameKey)
-	return name.AsString()
+	return s.label(semconv.ServiceNameKey)
 }
 
 // ServiceInstanceID is the resource's service.instance.id: the label the
 // config gives it, or the proxy's own id for this run.
 func (s *Exporters) ServiceInstanceID() string {
 	// The resource always holds service.instance.id.
-	labels := attribute.NewSet(s.resource...)
-	id, _ := labels.Value(semconv.ServiceInstanceIDKey)
-	return id.AsString()
+	return s.label(semconv.ServiceInstanceIDKey)
+}
+
+// label is the value of the resource label key, which the resource holds.
+// It only reads: attribute.NewSet would sort the labels in place, while a
+// batch record that carries them may be being written.
+func (s *Exporters) label(key attribute.Key) string {
+	i := slices.IndexFunc(s.resource, func(kv attribute.KeyValue) bool { return kv.Key == key })
+	return s.resource[i].Value.AsString()
 }
 
 // describe is the resource the proxy's signals go with: its own labels,

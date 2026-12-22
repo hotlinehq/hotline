@@ -29,6 +29,9 @@ type session struct {
 	fromApp    *countedWriter
 	// opened is when the 101 reached the app; zero while it has not.
 	opened time.Time
+	// called closes once the opening call's record is handed on. The
+	// session record waits for it, so a reader gets the call first.
+	called chan struct{}
 	// messageReader reads the messages, when the route lists them; nil
 	// otherwise, and the session is counted in bytes only.
 	messageReader *messageReader
@@ -40,7 +43,7 @@ type session struct {
 // 2026-11-19, WebSocket slice 2).
 func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
 	span := newSpanID()
-	s := &session{span: span}
+	s := &session{span: span, called: make(chan struct{})}
 	vendor := resp.Body
 	if messages := c.route.Messages(); messages != nil {
 		app, fromVendor := tap.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
@@ -70,15 +73,17 @@ func (c *call) Switched() {
 		c.checkRequest(at)
 	}
 	c.mark(func() { c.session.opened = at })
-	c.recordLater(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) })
+	c.recordThen(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.session.called) })
 }
 
-// sessionRecord builds the session's record and span, once it has ended.
+// sessionRecord builds the session's record and span, once it has ended
+// and its opening call is recorded.
 func (c *call) sessionRecord(end time.Time) evidence.Call {
 	c.mu.Lock()
 	s := c.session
 	opened := s.opened
 	c.mu.Unlock()
+	<-s.called
 	fromApp, appHash := s.fromApp.counts()
 	socket := record.Socket{
 		Span: s.span, Opened: opened, End: end,

@@ -61,6 +61,16 @@ Feature: Spec checks wait in a line capped by memory
       | 0      | refuses the config: specChecks.queueMemory must be at least 1 byte      |
       | lots   | refuses the config: specChecks.queueMemory must be a size such as 64MiB |
 
+  Scenario: A WebSocket's session is recorded after its opening call, even when that call's check waits
+    The call's record waits for its check, while a short session can end
+    long before that. Its record then waits too, so a reader gets the call
+    first (Peter, 2026-12-22, docs/flakes.md).
+    When the app sends a large order, then 0 small orders
+    And the shop vendor accepts a WebSocket upgrade, reads 5 bytes, sends "ok" and closes
+    And an app opens a WebSocket to the shop through the forward_proxy ingress
+    And the app sends "hello" and reads "ok"
+    Then the session is recorded after its opening call
+
   Scenario: A smaller cap applies on reload
     Given specChecks.queueMemory is 64MiB
     And the proxy starts
