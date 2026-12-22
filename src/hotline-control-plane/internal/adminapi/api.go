@@ -66,7 +66,7 @@ func refused(err error) error {
 	}
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
-		proxies.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrChecking, specs.ErrReady,
+		proxies.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrNotConverted, specs.ErrChecking, specs.ErrReady,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}

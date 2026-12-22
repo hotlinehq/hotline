@@ -132,11 +132,15 @@ CREATE TABLE spec_versions (
     state text NOT NULL,
     -- What has to change in the file of a version that failed, a list of texts.
     problems jsonb NOT NULL,
+    -- What was changed to make its file OpenAPI 3.2, a list of texts.
+    changes jsonb NOT NULL,
     created_at timestamptz NOT NULL,
     -- The file as it came, and how many bytes it has, so that a list need not
     -- read it.
     file bytea,
     size integer NOT NULL,
+    -- The file as OpenAPI 3.2, when it came as something older.
+    converted_file bytea,
     -- The link to upload the file with, while there is one.
     upload_hash bytea CONSTRAINT spec_versions_upload_hash_key UNIQUE,
     upload_ends_at timestamptz,

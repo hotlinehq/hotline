@@ -58,7 +58,7 @@ An admin gives an API spec to the control plane in four steps. The first and the
 3. Say that the file is complete: `POST .../spec-versions/{specVersionId}/check`. It ends the link and replies at once.
 4. Ask how it went: `GET .../spec-versions/{specVersionId}`. The `state` goes from `checking` to `ready`, or to `failed` with a list of what has to change. A version that failed takes another file: start it again as in step 1.
 
-The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came. There is no page for specs yet.
+The file is YAML or JSON in OpenAPI 3.0, 3.1 or 3.2, of 10 MiB at most. An older one is converted to 3.2: `changes` says what is different, and `GET .../spec-versions/{specVersionId}/converted-file` gives the result. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came. There is no page for specs yet.
 
 The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
 

@@ -42,6 +42,9 @@ From the package map review of the proxy, in the project thread. Picture: `/mnt/
    - Known loss: go-arch-lint's deep scan (1b) reads one module at a time, so it no longer sees a value of the proxy handed to a spec package. The other direction is safe without it: Go lets no other module import the proxy's `internal/` packages, so a spec package can't.
    - Confirmation: `src/hotline-spec/go.mod` requires neither `hotline-proxy` nor `hotline-proxy-config`, and `make lint` and CI check the module with `GOWORK=off`, so an import its `go.mod` does not require fails even though the workspace would allow it.
    - Revisit if: the proxy and the control plane need different rules for the same spec.
+10. **The converters of older specs are a module of their own, `src/hotline-spec-convert`** (Peter, 2026-12-23: "move these converters into module"). The control plane and `tools/stripe-openapi` use it. The proxy does not: it reads OpenAPI 3.2 only, and its module has no such code. Package `openapi` rewrites OpenAPI 3.0 and 3.1; AsyncAPI follows as a package beside it. It needs nothing but a YAML reader. Ruled out: a package in `hotline-spec`, which the proxy's program is built from.
+    - Confirmation: `src/hotline-spec-convert/go.mod` requires no module of Hotline, and `make lint` and CI check it with `GOWORK=off`.
+    - Revisit if: the proxy has to read older files by itself.
 
 ## Tripwires (2026-12-07)
 

@@ -80,7 +80,7 @@ deps:
 components:
   ledger: { in: internal/ledger }
 
-deps:
+deps: {}
 `))
 	})
 
@@ -206,7 +206,7 @@ deps:
 components:
   config: { in: internal/config }
 
-deps:
+deps: {}
 `))
 	})
 

@@ -76,6 +76,9 @@ deps:
   sampleapi:
     mayDependOn:
       - operation
+  speccheck:
+    mayDependOn:
+      - specs
   storetest:
     mayDependOn:
       - accounts

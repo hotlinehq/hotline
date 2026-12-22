@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"uuid"
@@ -15,6 +16,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.yaml.in/yaml/v3"
+
+	"hotline-control-plane/internal/specs"
 )
 
 // These tests are made from openapi.yaml, so a new operation gets them by
@@ -198,7 +201,7 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
-	admin.UploadSpec(id, strings.ToLower(name), "the spec of "+strings.ToLower(name))
+	s.convertedSpec(id, admin, strings.ToLower(name))
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
@@ -209,6 +212,18 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 	}
 	return id, admin, viewer
+}
+
+// convertedSpec adds a spec that has a converted file, and whose check failed, so
+// that another check can be asked for.
+func (s twoOrganizations) convertedSpec(id string, admin browserSUT, name string) {
+	version := idFrom(path.Base(admin.UploadSpec(id, name, "the spec of "+name).version))
+	ctx := context.Background()
+	_, err := s.specs.StartCheck(ctx, idFrom(admin.IDOf("admin@"+name+".example")), idFrom(id), version)
+	Expect(err).NotTo(HaveOccurred())
+	_, _, err = s.store.BeginSpecCheck(ctx, *s.now)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(s.store.EndSpecCheck(ctx, version, *s.now, specs.Result{Problems: []string{"broken"}, Converted: []byte("the 3.2 of " + name)})).To(Succeed())
 }
 
 // ids are the values of the path's parameters in an organization. One that

@@ -14,7 +14,7 @@ import (
 type specVersion struct {
 	specs.Version
 
-	file []byte
+	file, converted []byte
 	// upload has no end when there is none.
 	upload    specs.Hash
 	uploadEnd time.Time
@@ -95,7 +95,7 @@ func (s *Store) PutSpecFile(_ context.Context, upload specs.Hash, file []byte, n
 		return specs.ErrNoUpload
 	}
 	version.file, version.Size = slices.Clone(file), len(file)
-	version.State, version.Problems = specs.Waiting, []string{}
+	version.State, version.Problems, version.Changes, version.converted = specs.Waiting, []string{}, []string{}, nil
 	return nil
 }
 
@@ -116,7 +116,7 @@ func (s *Store) AskSpecCheck(_ context.Context, by, organization, id uuid.UUID, 
 	case version.file == nil:
 		return specs.Version{}, specs.ErrNoFile
 	}
-	version.State, version.Problems = specs.Checking, []string{}
+	version.State, version.Problems, version.Changes, version.converted = specs.Checking, []string{}, []string{}, nil
 	version.uploadEnd, version.asked, version.began = time.Time{}, now, time.Time{}
 	return version.Version, nil
 }
@@ -137,7 +137,7 @@ func (s *Store) BeginSpecCheck(_ context.Context, now time.Time) (specs.Version,
 	return next.Version, slices.Clone(next.file), nil
 }
 
-func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Time, problems []string) error {
+func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	place := slices.IndexFunc(s.specs, func(v *specVersion) bool {
@@ -147,8 +147,9 @@ func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Ti
 		return specs.ErrNotFound
 	}
 	kept := s.specs[place]
-	kept.State, kept.Problems = specs.Ready, slices.Concat([]string{}, problems)
-	if len(problems) > 0 {
+	kept.State, kept.Problems = specs.Ready, slices.Concat([]string{}, result.Problems)
+	kept.Changes, kept.converted = slices.Concat([]string{}, result.Changes), slices.Clone(result.Converted)
+	if len(result.Problems) > 0 {
 		kept.State = specs.Failed
 	}
 	return nil
@@ -217,4 +218,14 @@ func (s *Store) SpecFile(_ context.Context, organization, id uuid.UUID) ([]byte,
 		return nil, specs.ErrNotFound
 	}
 	return slices.Clone(version.file), nil
+}
+
+func (s *Store) ConvertedSpecFile(_ context.Context, organization, id uuid.UUID) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	version := s.specVersion(organization, id)
+	if version == nil {
+		return nil, specs.ErrNotFound
+	}
+	return slices.Clone(version.converted), nil
 }

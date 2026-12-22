@@ -57,6 +57,11 @@ func (a api) GetSpecFile(ctx context.Context, request GetSpecFileRequest) ([]byt
 	return file, refused(err)
 }
 
+func (a api) GetConvertedSpecFile(ctx context.Context, request GetConvertedSpecFileRequest) ([]byte, error) {
+	file, err := a.specs.ConvertedFile(ctx, request.OrganizationID, request.SpecVersionID)
+	return file, refused(err)
+}
+
 func (a api) logSpec(ctx context.Context, change string, version specs.Version) {
 	a.logDone(ctx, change, callerOf(ctx).User,
 		"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)
@@ -67,5 +72,5 @@ func specUploadOf(u specs.Upload) SpecUpload {
 }
 
 func specVersionOf(v specs.Version) SpecVersion {
-	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), Problems: v.Problems, Size: v.Size, CreatedAt: v.CreatedAt}
+	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), Problems: v.Problems, Changes: v.Changes, Size: v.Size, CreatedAt: v.CreatedAt}
 }

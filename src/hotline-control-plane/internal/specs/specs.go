@@ -16,12 +16,13 @@ import (
 
 // What specs refuses, and what a Store answers.
 var (
-	ErrNotFound  = errors.New("no such spec, or no such version of one")
-	ErrNameTaken = errors.New("another spec of the organization has this name")
-	ErrNoUpload  = errors.New("no such upload link, or it has ended: start the version again to get a new one")
-	ErrNoFile    = errors.New("the version has no file yet: upload it first")
-	ErrChecking  = errors.New("the version is being checked: wait for the result")
-	ErrReady     = errors.New("the version is ready, and never changes: start the next one")
+	ErrNotFound     = errors.New("no such spec, or no such version of one")
+	ErrNameTaken    = errors.New("another spec of the organization has this name")
+	ErrNoUpload     = errors.New("no such upload link, or it has ended: start the version again to get a new one")
+	ErrNoFile       = errors.New("the version has no file yet: upload it first")
+	ErrNotConverted = errors.New("the file of the version was not converted: it is OpenAPI 3.2 already, or is not checked yet")
+	ErrChecking     = errors.New("the version is being checked: wait for the result")
+	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
 )
 
 // State says how far a version has come.
@@ -51,6 +52,9 @@ type Version struct {
 	State  State
 	// Problems are what has to change in the file of a version that failed.
 	Problems []string
+	// Changes say what the control plane changed in the file to make it OpenAPI
+	// 3.2. Without one, the proxies use the file as it came.
+	Changes []string
 	// Size is how many bytes the file has, 0 without one.
 	Size      int
 	CreatedAt time.Time
@@ -60,8 +64,19 @@ type Version struct {
 func (v Version) Next(id uuid.UUID, now time.Time) Version {
 	return Version{
 		ID: id, Organization: v.Organization, Spec: v.Spec, SpecName: v.SpecName,
-		Number: v.Number + 1, State: Waiting, Problems: []string{}, CreatedAt: now,
+		Number: v.Number + 1, State: Waiting, Problems: []string{}, Changes: []string{}, CreatedAt: now,
 	}
+}
+
+// Result is what the check of a file found.
+type Result struct {
+	// Problems are why the proxies cannot use the file, none when they can.
+	Problems []string
+	// Converted is the file as OpenAPI 3.2, which was checked in the place of the
+	// one that came. It is nil when nothing had to change.
+	Converted []byte
+	// Changes say what is different in it.
+	Changes []string
 }
 
 // Hash is all that is kept of an upload link's token.
@@ -95,9 +110,10 @@ type Store interface {
 	// did not begin, with its file, and says that it begins now. It gives
 	// ErrNotFound when there is none.
 	BeginSpecCheck(ctx context.Context, now time.Time) (Version, []byte, error)
-	// EndSpecCheck makes a version ready, or failed when it has problems. It gives
-	// ErrNotFound when the check that began then is no longer the version's.
-	EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, problems []string) error
+	// EndSpecCheck makes a version ready, or failed when it has problems, and keeps
+	// its converted file. It gives ErrNotFound when the check that began then is no
+	// longer the version's.
+	EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result Result) error
 	// FailSpecChecks makes the versions failed whose check began then or before,
 	// with one problem.
 	FailSpecChecks(ctx context.Context, began time.Time, problem string) error
@@ -112,21 +128,23 @@ type Store interface {
 	SpecVersion(ctx context.Context, organization, version uuid.UUID) (Version, error)
 	// SpecFile is the file of a version, nil without one, or ErrNotFound.
 	SpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
+	// ConvertedSpecFile is the converted file of a version, nil without one, or
+	// ErrNotFound.
+	ConvertedSpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
 }
 
 // Specs keeps the specs, and checks that the proxies can use them.
 type Specs struct {
 	store Store
 	now   func() time.Time
-	check func(file []byte) ([]string, error)
+	check func(file []byte) (Result, error)
 	// asked has a value when a check was asked for here.
 	asked chan struct{}
 }
 
-// New makes Specs over a store, with now as its clock. check gives the
-// problems for which the proxies cannot use a file, none when they can, or an
-// error when it could not be checked.
-func New(store Store, now func() time.Time, check func(file []byte) ([]string, error)) *Specs {
+// New makes Specs over a store, with now as its clock. check converts a file when
+// it has to and checks it, or gives an error when it could not be checked.
+func New(store Store, now func() time.Time, check func(file []byte) (Result, error)) *Specs {
 	return &Specs{store: store, now: now, check: check, asked: make(chan struct{}, 1)}
 }
 
@@ -224,6 +242,16 @@ func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) ([]by
 	return file, err
 }
 
+// ConvertedFile is the file of a version as OpenAPI 3.2, when it came as
+// something older.
+func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	file, err := s.store.ConvertedSpecFile(ctx, organization, version)
+	if err == nil && file == nil {
+		return nil, ErrNotConverted
+	}
+	return file, err
+}
+
 // longestCheck is how long a check may take. Then we take it that the control
 // plane that began it stopped halfway, or that the file is made to keep it busy.
 const longestCheck = 2 * time.Minute
@@ -282,15 +310,15 @@ func (s *Specs) beginCheck(ctx context.Context, ended chan<- struct{}, logger *s
 	// uncaught: the check that New takes turns its panics into errors.
 	go func() {
 		defer func() { ended <- struct{}{} }()
-		problems, err := s.check(file)
+		result, err := s.check(file)
 		if err != nil {
 			logger.ErrorContext(ctx, "spec version not checked", append(about, "error", err.Error())...)
-			problems = []string{notChecked}
+			result = Result{Problems: []string{notChecked}}
 		}
 		// The control plane may be told to stop, which must not lose the result.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestStore)
 		defer cancel()
-		err = s.store.EndSpecCheck(ctx, version.ID, began, problems)
+		err = s.store.EndSpecCheck(ctx, version.ID, began, result)
 		if errors.Is(err, ErrNotFound) {
 			logger.WarnContext(ctx, "the check of a spec ended too late and does not count", about...)
 			return
@@ -299,7 +327,7 @@ func (s *Specs) beginCheck(ctx context.Context, ended chan<- struct{}, logger *s
 			logger.ErrorContext(ctx, "the result of a spec's check is lost", append(about, "error", err.Error())...)
 			return
 		}
-		logger.InfoContext(ctx, "spec version checked", append(about, "problems", len(problems))...)
+		logger.InfoContext(ctx, "spec version checked", append(about, "problems", len(result.Problems), "converted", result.Converted != nil)...)
 	}()
 	return true
 }

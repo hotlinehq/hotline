@@ -3998,9 +3998,8 @@ components:
           additionalProperties:
             maxLength: 500
             type: string
-          description: >-
+          description: |-
             Set of [key-value pairs](https://docs.stripe.com/api/metadata) defined as subscription metadata when an invoice is created. Becomes an immutable snapshot of the subscription metadata at the time of invoice finalization.
-
              *Note: This attribute is populated only for invoices created on or after June 29, 2023.*
           type: [object, "null"]
         subscription:
@@ -5450,9 +5449,8 @@ components:
           maxLength: 5000
           type: [string, "null"]
         client_secret:
-          description: >-
+          description: |-
             The client secret of your Checkout Session. Applies to Checkout Sessions with `ui_mode: embedded_page` or `ui_mode: elements`. For `ui_mode: embedded_page`, the client secret is to be used when initializing Stripe.js embedded checkout.
-
              For `ui_mode: elements`, use the client secret with [initCheckout](https://docs.stripe.com/js/custom_checkout/init) on your front end.
           maxLength: 5000
           type: [string, "null"]
@@ -17535,9 +17533,8 @@ components:
           maxLength: 5000
           type: [string, "null"]
         preferred_locales:
-          description: >-
+          description: |-
             The cardholder’s preferred locales (languages), ordered by preference. Locales can be `de`, `en`, `es`, `fr`, or `it`.
-
              This changes the language of the [3D Secure flow](https://docs.stripe.com/issuing/3d-secure) and one-time password messages sent to the cardholder.
           items:
             enum:
@@ -39344,9 +39341,8 @@ components:
           format: unix-time
           type: integer
         error:
-          description: >-
+          description: |-
             If something should go wrong during the run, a message about the failure (populated when
-
              `status=failed`).
           maxLength: 5000
           type: [string, "null"]
@@ -39376,14 +39372,12 @@ components:
           anyOf:
             - $ref: '#/components/schemas/file'
             - {type: "null"}
-          description: >-
+          description: |-
             The file object representing the result of the report run (populated when
-
              `status=succeeded`).
         status:
-          description: >-
+          description: |-
             Status of this report run. This will be `pending` when the run is initially created.
-
              When the run finishes, this will be set to `succeeded` and the `result` field will be populated.
              Rarely, we may encounter an error, at which point this will be set to `failed` and the `error` field will be populated.
           maxLength: 5000
@@ -49457,9 +49451,8 @@ components:
       description: ''
       properties:
         amount:
-          description: >-
+          description: |-
             The amount transferred to the destination account. This transfer will occur automatically after the payment succeeds. If no amount is specified, by default the entire payment amount is transferred to the destination account.
-
              The amount must be less than or equal to the [amount](https://docs.stripe.com/api/payment_intents/object#payment_intent_object-amount), and must be a positive integer
              representing how much to transfer in the smallest currency unit (e.g., 100 cents to charge $1.00).
           type: integer
@@ -60676,9 +60669,8 @@ paths:
       summary: Find a Secret
   /v1/balance:
     get:
-      description: >-
+      description: |-
         <p>Retrieves the current account balance, based on the authentication that was used to make the request.
-
          For a sample request, see <a href="/docs/connect/account-balances#accounting-for-negative-balances">Accounting for negative balances</a>.</p>
       operationId: GetBalance
       parameters:
@@ -68667,14 +68659,11 @@ paths:
                     type: object
                   type: array
                 submit_type:
-                  description: >-
+                  description: |-
                     Describes the type of transaction being performed by Checkout in order
-
                     to customize relevant text on the page, such as the submit button.
-
                      `submit_type` can only be specified on Checkout Sessions in
                     `payment` or `subscription` mode. If blank or `auto`, `pay` is used.
-
                     You can't set this parameter if `ui_mode` is `elements`.
                   enum:
                     - auto
@@ -89338,9 +89327,8 @@ paths:
                     The cardholder's phone number. This will be transformed to [E.164](https://en.wikipedia.org/wiki/E.164) if it is not provided in that format already. This is required for all cardholders who will be creating EU cards. See the [3D Secure documentation](https://docs.stripe.com/issuing/3d-secure#when-is-3d-secure-applied) for more details.
                   type: string
                 preferred_locales:
-                  description: >-
+                  description: |-
                     The cardholder’s preferred locales (languages), ordered by preference. Locales can be `de`, `en`, `es`, `fr`, or `it`.
-
                      This changes the language of the [3D Secure flow](https://docs.stripe.com/issuing/3d-secure) and one-time password messages sent to the cardholder.
                   items:
                     enum:
@@ -90577,9 +90565,8 @@ paths:
                     The cardholder's phone number. This is required for all cardholders who will be creating EU cards. See the [3D Secure documentation](https://docs.stripe.com/issuing/3d-secure) for more details.
                   type: string
                 preferred_locales:
-                  description: >-
+                  description: |-
                     The cardholder’s preferred locales (languages), ordered by preference. Locales can be `de`, `en`, `es`, `fr`, or `it`.
-
                      This changes the language of the [3D Secure flow](https://docs.stripe.com/issuing/3d-secure) and one-time password messages sent to the cardholder.
                   items:
                     enum:
@@ -114670,9 +114657,8 @@ paths:
       summary: Retrieve a Payment Record
   '/v1/payment_records/{id}/report_payment_attempt':
     post:
-      description: >-
+      description: |-
         <p>Report a new payment attempt on the specified Payment Record. A new payment
-
          attempt can only be specified if all other payment attempts are canceled or failed.</p>
       operationId: PostPaymentRecordsIdReportPaymentAttempt
       parameters:
@@ -114883,9 +114869,8 @@ paths:
       summary: Report a payment attempt
   '/v1/payment_records/{id}/report_payment_attempt_canceled':
     post:
-      description: >-
+      description: |-
         <p>Report that the most recent payment attempt on the specified Payment Record
-
          was canceled.</p>
       operationId: PostPaymentRecordsIdReportPaymentAttemptCanceled
       parameters:
@@ -114951,9 +114936,8 @@ paths:
       summary: Report payment attempt canceled
   '/v1/payment_records/{id}/report_payment_attempt_failed':
     post:
-      description: >-
+      description: |-
         <p>Report that the most recent payment attempt on the specified Payment Record
-
          failed or errored.</p>
       operationId: PostPaymentRecordsIdReportPaymentAttemptFailed
       parameters:
@@ -115019,9 +115003,8 @@ paths:
       summary: Report payment attempt failed
   '/v1/payment_records/{id}/report_payment_attempt_guaranteed':
     post:
-      description: >-
+      description: |-
         <p>Report that the most recent payment attempt on the specified Payment Record
-
          was guaranteed.</p>
       operationId: PostPaymentRecordsIdReportPaymentAttemptGuaranteed
       parameters:
@@ -115214,9 +115197,8 @@ paths:
       summary: Report payment attempt informational
   '/v1/payment_records/{id}/report_refund':
     post:
-      description: >-
+      description: |-
         <p>Report that the most recent payment attempt on the specified Payment Record
-
          was refunded.</p>
       operationId: PostPaymentRecordsIdReportRefund
       parameters:
@@ -117773,12 +117755,10 @@ paths:
                   description: 'Whether this product is shipped (i.e., physical goods).'
                   type: boolean
                 statement_descriptor:
-                  description: >-
+                  description: |-
                     An arbitrary string to be displayed on your customer's credit card or bank statement. While most banks display this information consistently, some may display it incorrectly or not at all.
 
-
                     This may be up to 22 characters. The statement description may not include `<`, `>`, `\`, `"`, `'` characters, and will appear on your customer's statement in capital letters. Non-ASCII characters are automatically stripped.
-
                      It must contain at least one letter. Only used for subscription payments.
                   maxLength: 22
                   type: string
@@ -118150,12 +118130,10 @@ paths:
                   description: 'Whether this product is shipped (i.e., physical goods).'
                   type: boolean
                 statement_descriptor:
-                  description: >-
+                  description: |-
                     An arbitrary string to be displayed on your customer's credit card or bank statement. While most banks display this information consistently, some may display it incorrectly or not at all.
 
-
                     This may be up to 22 characters. The statement description may not include `<`, `>`, `\`, `"`, `'` characters, and will appear on your customer's statement in capital letters. Non-ASCII characters are automatically stripped.
-
                      It must contain at least one letter. May only be set if `type=service`. Only used for subscription payments.
                   maxLength: 22
                   type: string

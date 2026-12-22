@@ -212,7 +212,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Problems)
+	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check)
 	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)

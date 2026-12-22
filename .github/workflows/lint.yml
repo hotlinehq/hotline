@@ -74,6 +74,9 @@ jobs:
       - name: spec rules build on their own
         working-directory: src/hotline-spec
         run: GOWORK=off go vet ./...
+      - name: spec converter builds on its own
+        working-directory: src/hotline-spec-convert
+        run: GOWORK=off go vet ./...
       # Every arrow between the proxy's packages is on the allowed list in
       # .go-arch-lint.yml; a new one fails here until Peter agrees to it
       # (Peter, 2026-12-07).
@@ -82,6 +85,9 @@ jobs:
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: package arrows of the spec rules
         working-directory: src/hotline-spec
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+      - name: package arrows of the spec converter
+        working-directory: src/hotline-spec-convert
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: package arrows of the control plane
         working-directory: src/hotline-control-plane
@@ -97,7 +103,7 @@ jobs:
       - name: package arrows match the C4 model
         run: |
           make arch-rules
-          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-spec/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
+          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-spec/.go-arch-lint.yml src/hotline-spec-convert/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
             echo "::error::run make arch-rules and commit every .go-arch-lint.yml and code.c4"
             exit 1
           }
@@ -137,6 +143,11 @@ jobs:
         with:
           version: v2.15
           working-directory: ./src/hotline-spec
+      - name: golangci-lint-hotline-spec-convert
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-spec-convert
       - name: golangci-lint-hotline-testkit
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:

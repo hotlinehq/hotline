@@ -27,14 +27,28 @@ var _ = Describe("Specs at the hotline-control-plane program", func() {
 		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
 	})
 
+	It("are converted when a vendor writes them in an older version", func() {
+		sut := forControlPlane()
+		stripe, err := os.ReadFile("../../../tools/stripe-openapi/source/spec3-2026-09-30.endive.yaml")
+		Expect(err).NotTo(HaveOccurred())
+
+		version := sut.UploadSpec("stripe", stripe)
+		sut.Call(http.MethodPost, version+"/check", "")
+
+		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(time.Minute).
+			Should(And(HaveKeyWithValue("state", "ready"), HaveKeyWithValue("changes", ContainElement("the version is 3.2.0, and was 3.0.0"))))
+		Expect(string(sut.FileAt(version + "/converted-file"))).To(HavePrefix("components:"))
+		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
+	})
+
 	It("fail when the proxies cannot use them", func() {
 		sut := forControlPlane()
 
-		version := sut.UploadSpec("stripe", []byte("openapi: 3.1.0"))
+		version := sut.UploadSpec("stripe", []byte("openapi: 4.0.0"))
 		sut.Call(http.MethodPost, version+"/check", "")
 
 		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(20 * time.Second).
-			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("the file says openapi 3.1.0")))))
+			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("the file says openapi 4.0.0")))))
 	})
 })
 

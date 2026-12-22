@@ -2,11 +2,10 @@
 // to the OpenAPI 3.2 the proxy reads (Peter, 2026-11-23, webhooks Q1).
 //
 // The spec is taken as Stripe wrote it. Only what 3.0 and 3.2 say
-// differently is rewritten, and Stripe's own x- fields are dropped, so
-// nothing in them changes what is checked (Q3): "may be null" is written
-// as 3.2 writes it, and every list of allowed values is checked as given.
-// Anything the tool does not know how to rewrite stops it, rather than
-// being guessed.
+// differently is rewritten, by hotline-spec-convert, and Stripe's own x-
+// fields are dropped, so nothing in them changes what is checked (Q3):
+// every list of allowed values is checked as given. An x- field the tool
+// does not know stops it, rather than being dropped unseen.
 package stripe
 
 import (
@@ -17,19 +16,16 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"hotline-spec-convert/openapi"
 )
 
 var (
-	// ErrNotOpenAPI30 is returned for a file that is not an OpenAPI 3.0 spec.
-	ErrNotOpenAPI30 = errors.New("not an OpenAPI 3.0 spec")
-	// ErrNullableShape is returned for a nullable the tool cannot rewrite.
-	ErrNullableShape = errors.New("cannot rewrite this nullable to 3.2")
+	// ErrNotOlder is returned for a file that is not an OpenAPI 3.0 or 3.1 spec.
+	ErrNotOlder = errors.New("not an OpenAPI 3.0 or 3.1 spec")
 	// ErrUnknownExtension is returned for an x- field that is not one of
 	// Stripe's known ones, so a new one is looked at, not dropped unseen.
 	ErrUnknownExtension = errors.New("an x- field the tool does not know")
-	// ErrBooleanBound is returned for 3.0's true or false exclusiveMinimum
-	// or exclusiveMaximum, which 3.2 writes as a number.
-	ErrBooleanBound = errors.New("a true or false exclusive bound")
 	// ErrUnknownPathValue is returned for a safe name no path value has.
 	ErrUnknownPathValue = errors.New("no path value has this name")
 )
@@ -59,28 +55,26 @@ func stripeExtension(key string) bool {
 }
 
 // namesKeys says whether the map under key has names for keys, not
-// keywords: a property, a schema or a form field may be called nullable
-// or x-id.
+// keywords: a property, a schema or a form field may be called x-id.
 func namesKeys(key string) bool {
 	return key == "properties" || key == "schemas" || key == "encoding"
 }
 
 // Convert returns the 3.2 spec for Stripe's 3.0 spec in data.
 func Convert(data []byte, options Options) ([]byte, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("read the spec: %w", err)
+	converted, changes, err := openapi.Convert(data)
+	if err != nil {
+		return nil, err
 	}
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return nil, ErrNotOpenAPI30
+	if len(changes) == 0 {
+		return nil, ErrNotOlder
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(converted, &doc); err != nil {
+		return nil, fmt.Errorf("read the converted spec: %w", err)
 	}
 	root := doc.Content[0]
-	version := valueOf(root, "openapi")
-	if version == nil || !strings.HasPrefix(version.Value, "3.0.") {
-		return nil, ErrNotOpenAPI30
-	}
-	version.Value = "3.2.0"
-	if err := rewrite(root, false); err != nil {
+	if err := dropExtensions(root, false); err != nil {
 		return nil, err
 	}
 	paths := valueOf(root, "paths")
@@ -99,74 +93,33 @@ func Convert(data []byte, options Options) ([]byte, error) {
 	return out.Bytes(), encoder.Close()
 }
 
-// rewrite rewrites one node and everything inside it. keysAreNames is true
-// for a map whose keys are names (see namesKeys), where a key called
-// nullable or x-id is a name and not a keyword.
-func rewrite(node *yaml.Node, keysAreNames bool) error {
+// dropExtensions drops Stripe's x- fields from one node and everything
+// inside it. keysAreNames is true for a map whose keys are names (see
+// namesKeys), where a key called x-id is a name and not a keyword.
+func dropExtensions(node *yaml.Node, keysAreNames bool) error {
 	switch node.Kind {
 	case yaml.SequenceNode:
 		for _, item := range node.Content {
-			if err := rewrite(item, false); err != nil {
+			if err := dropExtensions(item, false); err != nil {
 				return err
 			}
 		}
 	case yaml.MappingNode:
 		kept := node.Content[:0]
-		var nullable *yaml.Node
 		for i := 0; i < len(node.Content); i += 2 {
 			key, value := node.Content[i], node.Content[i+1]
-			if !keysAreNames {
-				switch {
-				case stripeExtension(key.Value):
-					continue
-				case strings.HasPrefix(key.Value, "x-"):
-					return fmt.Errorf("%w: line %d: %s", ErrUnknownExtension, key.Line, key.Value)
-				case key.Value == "nullable":
-					nullable = value
-					continue
-				case (key.Value == "exclusiveMinimum" || key.Value == "exclusiveMaximum") && value.Tag == "!!bool":
-					return fmt.Errorf("%w: line %d: %s", ErrBooleanBound, key.Line, key.Value)
-				}
+			if !keysAreNames && stripeExtension(key.Value) {
+				continue
 			}
-			if err := rewrite(value, !keysAreNames && namesKeys(key.Value)); err != nil {
+			if !keysAreNames && strings.HasPrefix(key.Value, "x-") {
+				return fmt.Errorf("%w: line %d of the converted spec: %s", ErrUnknownExtension, key.Line, key.Value)
+			}
+			if err := dropExtensions(value, !keysAreNames && namesKeys(key.Value)); err != nil {
 				return err
 			}
 			kept = append(kept, key, value)
 		}
 		node.Content = kept
-		if nullable != nil {
-			return mayBeNull(node, nullable)
-		}
-	}
-	return nil
-}
-
-// mayBeNull writes a 3.0 nullable as 3.2 does. Stripe uses three shapes:
-// a type, a type with a list of values, and an anyOf.
-func mayBeNull(schema, nullable *yaml.Node) error {
-	if nullable.Tag != "!!bool" {
-		return fmt.Errorf("%w: line %d: nullable is %q, not true or false", ErrNullableShape, nullable.Line, nullable.Value)
-	}
-	if nullable.Value == "false" {
-		return nil
-	}
-	for _, other := range []string{"$ref", "oneOf", "allOf"} {
-		if valueOf(schema, other) != nil {
-			return fmt.Errorf("%w: line %d: nullable beside %s", ErrNullableShape, nullable.Line, other)
-		}
-	}
-	if choice := valueOf(schema, "anyOf"); choice != nil {
-		choice.Content = append(choice.Content, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{text("type"), text("null")}})
-		return nil
-	}
-	kind := valueOf(schema, "type")
-	if kind == nil || kind.Kind != yaml.ScalarNode {
-		return fmt.Errorf("%w: line %d: nullable needs one type or an anyOf", ErrNullableShape, nullable.Line)
-	}
-	*kind = yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{text(kind.Value), text("null")}}
-	if values := valueOf(schema, "enum"); values != nil {
-		// Without null in the list, a null value would still fail it.
-		values.Content = append(values.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"})
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 	"uuid"
 
@@ -21,9 +22,9 @@ func (s *Store) AddSpec(ctx context.Context, by uuid.UUID, first specs.Version, 
 
 func insertSpecVersion(v specs.Version, upload specs.Hash, end time.Time) statement {
 	return statement{`
-		INSERT INTO spec_versions (id, spec_id, number, state, problems, created_at, size, upload_hash, upload_ends_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		[]any{v.ID, v.Spec, v.Number, v.State, v.Problems, v.CreatedAt, v.Size, upload[:], end}}
+		INSERT INTO spec_versions (id, spec_id, number, state, problems, changes, created_at, size, upload_hash, upload_ends_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		[]any{v.ID, v.Spec, v.Number, v.State, v.Problems, v.Changes, v.CreatedAt, v.Size, upload[:], end}}
 }
 
 func (s *Store) StartSpecVersion(ctx context.Context, by, organization, spec, next uuid.UUID, upload specs.Hash, end, now time.Time) (specs.Version, error) {
@@ -56,7 +57,7 @@ func (s *Store) SpecUploadOrganization(ctx context.Context, upload specs.Hash, n
 
 func (s *Store) PutSpecFile(ctx context.Context, upload specs.Hash, file []byte, now time.Time) error {
 	stored, err := s.pool.Exec(ctx, `
-		UPDATE spec_versions SET file = $3, size = $4, state = $5, problems = '[]' WHERE upload_hash = $1 AND upload_ends_at > $2`,
+		UPDATE spec_versions SET file = $3, size = $4, state = $5, problems = '[]', changes = '[]', converted_file = NULL WHERE upload_hash = $1 AND upload_ends_at > $2`,
 		upload[:], now, file, len(file), specs.Waiting)
 	if err == nil && stored.RowsAffected() == 0 {
 		return specs.ErrNoUpload
@@ -79,9 +80,9 @@ func (s *Store) AskSpecCheck(ctx context.Context, by, organization, version uuid
 			return specs.ErrNoFile
 		}
 		checking = found
-		checking.State, checking.Problems = specs.Checking, []string{}
+		checking.State, checking.Problems, checking.Changes = specs.Checking, []string{}, []string{}
 		return do(ctx, tx, nil, statement{`
-			UPDATE spec_versions SET state = $2, problems = '[]', upload_hash = NULL, upload_ends_at = NULL, check_asked_at = $3, check_began_at = NULL
+			UPDATE spec_versions SET state = $2, problems = '[]', changes = '[]', converted_file = NULL, upload_hash = NULL, upload_ends_at = NULL, check_asked_at = $3, check_began_at = NULL
 			WHERE id = $1`, []any{version, specs.Checking, now}})
 	})
 	return checking, err
@@ -98,22 +99,20 @@ func (s *Store) BeginSpecCheck(ctx context.Context, now time.Time) (specs.Versio
 			SELECT id FROM spec_versions
 			WHERE state = $1 AND check_began_at IS NULL ORDER BY check_asked_at LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING `+specVersionColumns+", file", specs.Checking, now).
-		Scan(&v.ID, &v.Organization, &v.Spec, &v.SpecName, &v.Number, &v.State, &v.Problems, &v.Size, &v.CreatedAt, &file)
+		Scan(&v.ID, &v.Organization, &v.Spec, &v.SpecName, &v.Number, &v.State, &v.Problems, &v.Changes, &v.Size, &v.CreatedAt, &file)
 	v.CreatedAt = v.CreatedAt.UTC()
 	return v, file, orNoSpec(err)
 }
 
-func (s *Store) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, problems []string) error {
+func (s *Store) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
 	state := specs.Ready
-	if len(problems) > 0 {
+	if len(result.Problems) > 0 {
 		state = specs.Failed
-	} else {
-		problems = []string{}
 	}
 	ended, err := s.pool.Exec(ctx, `
-		UPDATE spec_versions SET state = $3, problems = $4, check_asked_at = NULL, check_began_at = NULL
+		UPDATE spec_versions SET state = $3, problems = $4, changes = $5, converted_file = $6, check_asked_at = NULL, check_began_at = NULL
 		WHERE id = $1 AND check_began_at = $2`,
-		version, began, state, problems)
+		version, began, state, slices.Concat([]string{}, result.Problems), slices.Concat([]string{}, result.Changes), result.Converted)
 	if err == nil && ended.RowsAffected() == 0 {
 		return specs.ErrNotFound
 	}
@@ -128,7 +127,7 @@ func (s *Store) FailSpecChecks(ctx context.Context, began time.Time, problem str
 }
 
 const (
-	specVersionColumns = "spec_versions.id, organization_id, spec_id, name, number, state, problems, size, created_at"
+	specVersionColumns = "spec_versions.id, organization_id, spec_id, name, number, state, problems, changes, size, created_at"
 	specVersionTables  = "spec_versions JOIN specs ON specs.id = spec_id"
 	selectSpecVersions = "SELECT " + specVersionColumns + " FROM " + specVersionTables + " "
 )
@@ -148,8 +147,17 @@ func (s *Store) SpecVersion(ctx context.Context, organization, version uuid.UUID
 }
 
 func (s *Store) SpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	return s.specFile(ctx, "file", organization, version)
+}
+
+func (s *Store) ConvertedSpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	return s.specFile(ctx, "converted_file", organization, version)
+}
+
+// specFile is what a column of a version holds, nil for nothing.
+func (s *Store) specFile(ctx context.Context, column string, organization, version uuid.UUID) ([]byte, error) {
 	var file []byte
-	err := s.pool.QueryRow(ctx, "SELECT file FROM "+specVersionTables+" WHERE organization_id = $1 AND spec_versions.id = $2", organization, version).Scan(&file)
+	err := s.pool.QueryRow(ctx, "SELECT "+column+" FROM "+specVersionTables+" WHERE organization_id = $1 AND spec_versions.id = $2", organization, version).Scan(&file)
 	return file, orNoSpec(err)
 }
 
@@ -170,7 +178,7 @@ func orNoSpec(err error) error {
 
 func scanSpecVersion(row pgx.CollectableRow) (specs.Version, error) {
 	var v specs.Version
-	err := row.Scan(&v.ID, &v.Organization, &v.Spec, &v.SpecName, &v.Number, &v.State, &v.Problems, &v.Size, &v.CreatedAt)
+	err := row.Scan(&v.ID, &v.Organization, &v.Spec, &v.SpecName, &v.Number, &v.State, &v.Problems, &v.Changes, &v.Size, &v.CreatedAt)
 	v.CreatedAt = v.CreatedAt.UTC()
 	return v, err
 }

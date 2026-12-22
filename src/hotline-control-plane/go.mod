@@ -18,6 +18,7 @@ require (
 	golang.org/x/crypto v0.62.0
 	google.golang.org/protobuf v1.36.12
 	hotline-spec v0.0.0
+	hotline-spec-convert v0.0.0
 )
 
 require (
@@ -57,5 +58,6 @@ replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonsc
 
 replace (
 	hotline-spec => ../hotline-spec
+	hotline-spec-convert => ../hotline-spec-convert
 	hotline-testkit => ../hotline-testkit
 )
