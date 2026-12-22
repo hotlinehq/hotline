@@ -140,6 +140,11 @@ type NewProxyToken struct {
 	Tags *Tags  `json:"tags,omitzero"`
 }
 
+// OpampServer Where proxies connect. OpAMP is the protocol they speak with the control plane.
+type OpampServer struct {
+	URL string `json:"url"`
+}
+
 // OpenInvitation defines model for OpenInvitation.
 type OpenInvitation struct {
 	Email        string       `json:"email"`
@@ -216,6 +221,8 @@ type Operations interface {
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequest) error
 	// GetMe answers GET /api/v1/me: See who is logged in
 	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
+	// GetOpampServer answers GET /api/v1/opamp-server: See where proxies connect
+	GetOpampServer(ctx context.Context, request GetOpampServerRequest) (OpampServer, error)
 	// ListOrganizations answers GET /api/v1/organizations: List all organizations
 	ListOrganizations(ctx context.Context, request ListOrganizationsRequest) (OrganizationList, error)
 	// CreateOrganization answers POST /api/v1/organizations: Make an organization
@@ -272,6 +279,10 @@ type AcceptInvitationRequest struct {
 
 // GetMeRequest is what a call of GET /api/v1/me holds.
 type GetMeRequest struct {
+}
+
+// GetOpampServerRequest is what a call of GET /api/v1/opamp-server holds.
+type GetOpampServerRequest struct {
 }
 
 // ListOrganizationsRequest is what a call of GET /api/v1/organizations holds.
@@ -380,6 +391,7 @@ func Routes(api Operations) []operation.Route {
 		operation.Reply("POST /api/v1/invitation", 200, readOpenInvitation, api.OpenInvitation),
 		operation.NoContent("POST /api/v1/invitation/accept", readAcceptInvitation, api.AcceptInvitation),
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
+		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/opamp-server", 200, readGetOpampServer, api.GetOpampServer)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
@@ -424,6 +436,9 @@ var readAcceptInvitation = operation.Request[AcceptInvitationRequest](
 
 // readGetMe reads and checks a call of GET /api/v1/me.
 var readGetMe = operation.Request[GetMeRequest]()
+
+// readGetOpampServer reads and checks a call of GET /api/v1/opamp-server.
+var readGetOpampServer = operation.Request[GetOpampServerRequest]()
 
 // readListOrganizations reads and checks a call of GET /api/v1/organizations.
 var readListOrganizations = operation.Request[ListOrganizationsRequest]()

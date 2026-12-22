@@ -11,6 +11,9 @@ load/out/
 load/results/
 .arch-rules/
 .api-rules/
+# make app builds the browser app into the control plane.
+src/hotline-control-plane/internal/browserapp/dist/*
+!src/hotline-control-plane/internal/browserapp/dist/.gitkeep
 .metrics/
 # A "go build ./cmd" run inside src/hotline-proxy writes the program here.
 src/hotline-proxy/cmd/cmd

@@ -22,6 +22,7 @@ allow:
 
 excludeFiles:
   - "^.*_test\\.go$"
+  - "^.*/testdata/.*\\.go$"
 
 components:
   callmetrics: { in: internal/callmetrics }

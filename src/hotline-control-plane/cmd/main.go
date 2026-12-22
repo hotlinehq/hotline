@@ -1,7 +1,8 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
-// admin API and the proxies until SIGTERM or SIGINT, makes the tables in its database, makes
-// its first user, or lets a user set a new password.
+// browser app, the admin API and the proxies until SIGTERM or SIGINT, makes the
+// tables in its database, makes its first user, or lets a user set a new
+// password.
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -21,6 +23,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/browserapp"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
@@ -35,7 +38,7 @@ const (
 
 const usage = `usage: hotline-control-plane <command> [flags]
 
-  run                  serves the admin API, and the proxies that connect
+  run                  serves the browser app, the admin API and the proxies that connect
   migrate              makes the tables in the database, or brings them up to date
   create-server-admin  makes the first user, who creates organizations
   password-link        prints a token with which a user sets a new password
@@ -61,6 +64,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
 	secrets := []*secret{databaseURL}
+	check := func() error { return nil }
 	var command func(store *postgres.Store, logger *slog.Logger) error
 	switch args[0] {
 	case "migrate":
@@ -78,11 +82,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return makePasswordLink(ctx, *email, store, stdout, logger)
 		}
 	case "run":
-		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
+		address := flags.String("address", "127.0.0.1:8090", "where the browser app and the admin API listen")
 		opampAddress := flags.String("opamp-address", "127.0.0.1:4320", "where proxies connect, at the path /v1/opamp")
+		opampURL := flags.String("opamp-url", "", "the public address proxies reach --opamp-address at, such as wss://hotline.acme.example/v1/opamp; the browser app shows it")
+		check = func() error { return checkOpampURL(*opampURL) }
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			return serve(ctx, *address, *opampAddress, *shutdownTimeout, store, logger)
+			return serve(ctx, *address, *opampAddress, *opampURL, *shutdownTimeout, store, logger)
 		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -102,6 +108,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			flags.Usage()
 			return exitUsage
 		}
+	}
+	if err := check(); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		flags.Usage()
+		return exitUsage
 	}
 	logger, flush, err := newLogger(ctx, stderr)
 	if err != nil {
@@ -162,15 +173,30 @@ func makePasswordLink(ctx context.Context, email string, store *postgres.Store, 
 	return err
 }
 
+var errOpampURL = errors.New("--opamp-url has to be a full address with ws, wss, http or https, such as wss://hotline.acme.example/v1/opamp")
+
+// checkOpampURL finds what no proxy could connect to. The error does not
+// repeat it, as it may be a database's URL with its password.
+func checkOpampURL(text string) error {
+	if text == "" {
+		return nil
+	}
+	address, err := url.Parse(text)
+	if err != nil || address.Hostname() == "" || address.User != nil || address.Fragment != "" || !slices.Contains([]string{"ws", "wss", "http", "https"}, address.Scheme) {
+		return errOpampURL
+	}
+	return nil
+}
+
 // deletedTokensEvery is how often we look for proxy tokens that were deleted.
 // Their connections have to be closed within 10 seconds (rule 14).
 const deletedTokensEvery = 5 * time.Second
 
-// serve serves the admin API and the proxies until ctx ends, then lets the
-// calls under way finish, for at most the shutdown timeout. A database that
-// cannot be used yet does not stop it: it is alive and not ready until the
-// database can.
-func serve(ctx context.Context, address, opampAddress string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+// serve serves the admin API, the browser app and the proxies until ctx ends,
+// then lets the calls under way finish, for at most the shutdown timeout. A
+// database that cannot be used yet does not stop it: it is alive and not ready
+// until the database can.
+func serve(ctx context.Context, address, opampAddress, opampURL string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
 	if err != nil {
 		return err
@@ -180,7 +206,8 @@ func serve(ctx context.Context, address, opampAddress string, shutdownTimeout ti
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	admin := newServer(adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, logger), logger)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, opampURL, logger)
+	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
 	opamp.ConnContext = proxyConnections.ConnContext

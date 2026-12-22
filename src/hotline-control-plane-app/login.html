@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Hotline</title>
+    <link rel="icon" href="/src/icon.svg" />
+  </head>
+  <body>
+    <main class="gate">
+      <div class="card">
+        <div class="brand">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4" /></svg>
+          Hotline
+        </div>
+        <h1 id="title"></h1>
+        <p id="about" hidden></p>
+        <div id="failed" class="note failed" role="alert" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM12 8v5M12 16v.01" /></svg>
+          <div id="why"></div>
+        </div>
+        <form id="form" hidden>
+          <div class="field" id="email-field">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="password" id="password-label"></label>
+            <input id="password" type="password" required aria-describedby="password-hint" />
+            <small id="password-hint" class="soft"></small>
+          </div>
+          <button id="send" type="submit" class="go"></button>
+        </form>
+        <a id="next" href="/login" class="button go" hidden>Log in</a>
+      </div>
+    </main>
+    <script type="module" src="/src/login.ts"></script>
+  </body>
+</html>

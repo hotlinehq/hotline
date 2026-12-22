@@ -38,7 +38,7 @@ var _ = Describe("Every operation of the admin API", func() {
 				anyUser = append(anyUser, o.ID)
 			}
 		}
-		Expect(anyUser).To(ConsistOf("logOut", "getMe"))
+		Expect(anyUser).To(ConsistOf("logOut", "getMe", "getOpampServer"))
 	})
 
 	It("states a role we know, and one of an organization if and only if it is about one", func() {

@@ -134,6 +134,13 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Eventually(sut.Err).Should(gbytes.Say(`is not ready.*connect`))
 	})
 
+	It("runs with the public address of its port for proxies", func() {
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--opamp-address", "127.0.0.1:0", "--opamp-url", "wss://hotline.acme.example/v1/opamp")
+
+		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+		sut.StopUntilItEnds()
+	})
+
 	It("fails to migrate a database that does not answer", func() {
 		sut := forProgramWith(nowhere, "migrate")
 
@@ -173,6 +180,13 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("with no flag", "postgres://hotline:s3cret@db.example/hotline"),
 	)
 
+	It("does not repeat a database's URL given as the public address for proxies", func() {
+		sut := forProgram("run", "--database-url-env", "A", "--opamp-url", "postgres://hotline:s3cret@db.example/hotline")
+
+		Eventually(sut.Session).Should(gexec.Exit(2))
+		Expect(string(sut.Err.Contents())).NotTo(ContainSubstring("s3cret"))
+	})
+
 	Context("with a database that takes connections and says nothing", func() {
 		It("is alive at once", func() {
 			sut := forProgramWith(silentDatabase(), "run", "--address", "127.0.0.1:0")
@@ -211,6 +225,9 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("with a flag it does not know", 2, "flag provided but not defined: -adress", "run", "--adress", ":1"),
 		Entry("with a word too many", 2, "a word too many", "run", "now"),
 		Entry("with no database", 2, "give --database-url-env or --database-url-file", "run"),
+		Entry("with a public address for proxies that has no host", 2, "has to be a full address", "run", "--opamp-url", "hotline.acme.example", "--database-url-env", "A"),
+		Entry("with a public address for proxies they do not speak", 2, "has to be a full address", "run", "--opamp-url", "ftp://hotline.acme.example", "--database-url-env", "A"),
+		Entry("with a public address for proxies that is only a port", 2, "has to be a full address", "run", "--opamp-url", "ws://:4320", "--database-url-env", "A"),
 		Entry("with no password for the server admin", 2, "give --password-env or --password-file", "create-server-admin", "--database-url-env", "A"),
 		Entry("with two databases", 2, "give --database-url-env or --database-url-file", "migrate", "--database-url-env", "A", "--database-url-file", "b"),
 	)

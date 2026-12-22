@@ -4,6 +4,8 @@ A Hotline proxy can get its config from Hotline's control plane instead of a fil
 
 ## Three steps
 
+The browser app leads through these under "Add a proxy". By hand:
+
 1. An admin of the organization makes a **proxy token**, the secret that proxies connect with. It is shown once.
 
    ```
@@ -21,7 +23,7 @@ A Hotline proxy can get its config from Hotline's control plane instead of a fil
 
 ## The address
 
-Proxies connect on a port of their own, `127.0.0.1:4320` unless `--opamp-address` says otherwise, at the path `/v1/opamp`. The control plane speaks no TLS (the encryption of `https`) itself. Put something in front that does, such as a load balancer, and give proxies its `wss://` address. A plain `ws://` address shows the token to everybody on the way, so use it on one machine or inside a network you trust. What stands in front must let WebSocket through, a connection that stays open both ways. If it does not, the proxy asks over plain HTTP every 5 seconds.
+Proxies connect on a port of their own, `127.0.0.1:4320` unless `--opamp-address` says otherwise, at the path `/v1/opamp`. The control plane speaks no TLS (the encryption of `https`) itself. Put something in front that does, such as a load balancer, and give proxies its `wss://` address. Tell the control plane too, with `--opamp-url wss://hotline.acme.example/v1/opamp`: the browser app then shows it to everybody who adds a proxy. A plain `ws://` address shows the token to everybody on the way, so use it on one machine or inside a network you trust. What stands in front must let WebSocket through, a connection that stays open both ways. If it does not, the proxy asks over plain HTTP every 5 seconds.
 
 ## What the list says
 

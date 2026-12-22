@@ -15,9 +15,10 @@ import (
 
 // Handler serves the admin API. What an operation cannot do goes to the
 // log, and so does everything that matters for security, with no secret in it.
-// ready says why calls cannot be taken now, if they cannot.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, logger}), logger)
+// ready says why calls cannot be taken now, if they cannot, and opampURL is
+// where proxies connect, empty when nobody set it.
+func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, fleet, opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -38,10 +39,11 @@ func addressOf(ctx context.Context) netip.Addr {
 // into our own domain's types and back: no generated type leaves this
 // package (Peter, 2026-12-21).
 type api struct {
-	ready   func(context.Context) error
-	users   *accounts.Accounts
-	proxies *proxies.Proxies
-	logger  *slog.Logger
+	ready    func(context.Context) error
+	users    *accounts.Accounts
+	proxies  *proxies.Proxies
+	opampURL string
+	logger   *slog.Logger
 }
 
 // refused is the reply to what the domain refuses. Any other error stays as

@@ -136,6 +136,10 @@ _Avoid_: standby, paused, disabled, inactive
 A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
 _Avoid_: management server, config server, fleet manager
 
+**Browser app**:
+The control plane's pages, for people. The control plane's program serves it, and it uses the admin API like any other program. Its login is a small page of its own.
+_Avoid_: UI, frontend, console, dashboard
+
 **Admin API**:
 The control plane's HTTP API, for the people who run proxies and for their programs. Its OpenAPI file is written first and its Go code is made from it.
 _Avoid_: management API, REST API (say what it is for, not its style)

@@ -22,10 +22,12 @@ allow:
 
 excludeFiles:
   - "^.*_test\\.go$"
+  - "^.*/testdata/.*\\.go$"
 
 components:
   accounts: { in: internal/accounts }
   adminapi: { in: internal/adminapi }
+  browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
   inmemory: { in: internal/inmemory }
   opampserver: { in: internal/opampserver }
@@ -46,6 +48,7 @@ deps:
     mayDependOn:
       - accounts
       - adminapi
+      - browserapp
       - opampserver
       - postgres
       - proxies

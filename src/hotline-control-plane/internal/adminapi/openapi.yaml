@@ -414,6 +414,23 @@ paths:
         '204':
           description: No proxy can connect with it any more.
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/opamp-server:
+    get:
+      operationId: getOpampServer
+      tags: [Proxies]
+      summary: See where proxies connect
+      description: |-
+        The public address to start a proxy with, as its `--opamp-server`. Whoever runs the
+        control plane sets it with `--opamp-url`.
+      security: [{ session: [] }]
+      responses:
+        '200':
+          description: The address.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpampServer' }
+              example: { url: 'wss://hotline.acme.example/v1/opamp' }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/invitation:
     post:
       operationId: openInvitation
@@ -664,6 +681,12 @@ components:
         proxies:
           type: array
           items: { $ref: '#/components/schemas/Proxy' }
+    OpampServer:
+      description: Where proxies connect. OpAMP is the protocol they speak with the control plane.
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: Empty when it is not set. }
     CreatedProxyToken:
       type: object
       required: [proxyToken, token]

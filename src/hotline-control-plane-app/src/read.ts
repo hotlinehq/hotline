@@ -1,0 +1,127 @@
+// What the control plane answers is unknown until it is read here, so a page
+// never works with something other than its type says. The types come from the
+// API's OpenAPI file: a field that changes there does not compile here.
+import type { components } from './api.gen.ts';
+
+type Schemas = components['schemas'];
+export type Me = Schemas['Me'];
+export type Membership = Schemas['Membership'];
+export type Organization = Schemas['Organization'];
+export type Proxy = Schemas['Proxy'];
+export type ProxyToken = Schemas['ProxyToken'];
+export type CreatedProxyToken = Schemas['CreatedProxyToken'];
+export type OpenInvitation = Schemas['OpenInvitation'];
+export type OpampServer = Schemas['OpampServer'];
+export type Tags = Schemas['Tags'];
+export type BrokenRule = Schemas['BrokenRule'];
+
+export type Read<T> = (value: unknown) => T;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function wrong(expected: string, value: unknown): TypeError {
+  return new TypeError(`the control plane answered with ${typeof value} in place of ${expected}`);
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw wrong('an object', value);
+  return value;
+}
+
+function text(value: unknown): string {
+  if (typeof value !== 'string') throw wrong('a text', value);
+  return value;
+}
+
+function yesNo(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw wrong('yes or no', value);
+  return value;
+}
+
+function each<T>(value: unknown, read: Read<T>): T[] {
+  if (!Array.isArray(value)) throw wrong('a list', value);
+  return value.map((item: unknown) => read(item));
+}
+
+function oneOf<const T extends string>(value: unknown, words: readonly T[]): T {
+  const found = words.find((word) => word === value);
+  if (found === undefined) throw wrong(words.join(' or '), value);
+  return found;
+}
+
+const role = (value: unknown): Schemas['Role'] => oneOf(value, ['admin', 'viewer']);
+
+function organization(value: unknown): Organization {
+  const o = record(value);
+  return { id: text(o['id']), name: text(o['name']) };
+}
+
+function tags(value: unknown): Tags {
+  return Object.fromEntries(Object.entries(record(value)).map(([name, tag]) => [name, text(tag)]));
+}
+
+export function me(value: unknown): Me {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    email: text(o['email']),
+    serverAdmin: yesNo(o['serverAdmin']),
+    memberships: each(o['memberships'], (item) => {
+      const membership = record(item);
+      return { organization: organization(membership['organization']), role: role(membership['role']) };
+    }),
+  };
+}
+
+function proxy(value: unknown): Proxy {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    proxyTokenId: text(o['proxyTokenId']),
+    tags: tags(o['tags']),
+    version: text(o['version']),
+    connected: yesNo(o['connected']),
+    lastSeenAt: text(o['lastSeenAt']),
+    state: oneOf(o['state'], ['sent', 'idle', 'failed', 'refused']),
+    problem: text(o['problem']),
+  };
+}
+
+export const proxies: Read<Proxy[]> = (value) => each(record(value)['proxies'], proxy);
+
+function proxyToken(value: unknown): ProxyToken {
+  const o = record(value);
+  return { id: text(o['id']), name: text(o['name']), tags: tags(o['tags']), createdAt: text(o['createdAt']) };
+}
+
+export const proxyTokens: Read<ProxyToken[]> = (value) => each(record(value)['proxyTokens'], proxyToken);
+
+export function createdProxyToken(value: unknown): CreatedProxyToken {
+  const o = record(value);
+  return { proxyToken: proxyToken(o['proxyToken']), token: text(o['token']) };
+}
+
+export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });
+
+export function openInvitation(value: unknown): OpenInvitation {
+  const o = record(value);
+  return {
+    organization: organization(o['organization']),
+    email: text(o['email']),
+    role: role(o['role']),
+    hasAccount: yesNo(o['hasAccount']),
+  };
+}
+
+// problem reads an error, as RFC 9457 has it. One that something on the way
+// answered, such as a load balancer, may be anything.
+export function problem(value: unknown): { detail: string; errors: BrokenRule[] } {
+  if (!isRecord(value)) return { detail: '', errors: [] };
+  const errors = Array.isArray(value['errors']) ? value['errors'].filter(isRecord) : [];
+  return {
+    detail: typeof value['detail'] === 'string' ? value['detail'] : '',
+    errors: errors.map((o) => ({ place: String(o['place']), detail: String(o['detail']) })),
+  };
+}

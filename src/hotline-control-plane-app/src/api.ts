@@ -1,0 +1,148 @@
+// The calls of the admin API that the app makes. It has no other way to the
+// control plane, so whatever a page does, a script can do too.
+import * as read from './read.ts';
+import type {
+  BrokenRule,
+  CreatedProxyToken,
+  Me,
+  OpampServer,
+  OpenInvitation,
+  Proxy,
+  ProxyToken,
+  Read,
+  Tags,
+} from './read.ts';
+
+// Refused is an answer that says no. Its message is for the user.
+export class Refused extends Error {
+  readonly status: number;
+  readonly errors: readonly BrokenRule[];
+
+  constructor(status: number, detail: string, errors: readonly BrokenRule[]) {
+    super(detail);
+    this.name = 'Refused';
+    this.status = status;
+    this.errors = errors;
+  }
+
+  // of says what is wrong at a place of the request, such as body.name.
+  of(place: string): string {
+    return this.errors.find((error) => error.place === place || error.place.startsWith(`${place}.`))?.detail ?? '';
+  }
+}
+
+export function isRefused(error: unknown, status: number): boolean {
+  return error instanceof Refused && error.status === status;
+}
+
+// messageOf is what to tell the user about an error.
+export function messageOf(error: unknown): string {
+  if (error instanceof Refused) {
+    if (error.status >= 500 || error.message === '')
+      return `The control plane had a problem (${error.status}). Try again in a moment.`;
+    return sentence(error.errors[0]?.detail ?? error.message);
+  }
+  if (error instanceof TypeError && error.message.startsWith('the control plane')) return sentence(error.message);
+  return 'The control plane does not answer. Check your connection.';
+}
+
+function sentence(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${text.endsWith('.') ? '' : '.'}`;
+}
+
+type Method = 'GET' | 'POST' | 'DELETE';
+
+const sessionPath = '/api/v1/session';
+
+const sessionEnded = 'hotline:session-ended';
+
+// whenLoggedOut tells of a call that needs a session and has none any more.
+// It gives a function that stops it.
+export function whenLoggedOut(tell: () => void): () => void {
+  window.addEventListener(sessionEnded, tell);
+  return () => {
+    window.removeEventListener(sessionEnded, tell);
+  };
+}
+
+// leaving is true while the user logs out: no page may start a call then.
+let leaving = false;
+const underWay = new Set<Promise<unknown>>();
+
+async function send(method: Method, path: string, body?: object): Promise<Response> {
+  if (leaving && path !== sessionPath) throw new Error('the user is logging out');
+  const response = await fetch(path, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+  });
+  if (response.ok) return response;
+  // Something on the way may answer with a page.
+  const answer: unknown = await response.json().catch(() => null);
+  const { detail, errors } = read.problem(answer);
+  if (response.status === 401) window.dispatchEvent(new Event(sessionEnded));
+  throw new Refused(response.status, detail, errors);
+}
+
+async function counted<T>(call: Promise<T>): Promise<T> {
+  underWay.add(call);
+  try {
+    return await call;
+  } finally {
+    underWay.delete(call);
+  }
+}
+
+function get<T>(path: string, reader: Read<T>): Promise<T> {
+  return counted(send('GET', path).then(async (response) => reader(await response.json())));
+}
+
+function ask<T>(path: string, body: object, reader: Read<T>): Promise<T> {
+  return counted(send('POST', path, body).then(async (response) => reader(await response.json())));
+}
+
+async function act(method: Method, path: string, body?: object): Promise<void> {
+  await counted(send(method, path, body));
+}
+
+const organizationPath = (id: string): string => `/api/v1/organizations/${encodeURIComponent(id)}`;
+
+export const getMe = (): Promise<Me> => get('/api/v1/me', read.me);
+
+export const logIn = (email: string, password: string): Promise<void> => act('POST', sessionPath, { email, password });
+
+// logOut waits for the calls under way: a reply that came after it could
+// bring a new cookie.
+export async function logOut(): Promise<void> {
+  leaving = true;
+  try {
+    await Promise.allSettled(underWay);
+    await act('DELETE', sessionPath);
+  } finally {
+    leaving = false;
+  }
+}
+
+export const listProxies = (organization: string): Promise<Proxy[]> =>
+  get(`${organizationPath(organization)}/proxies`, read.proxies);
+
+export const listProxyTokens = (organization: string): Promise<ProxyToken[]> =>
+  get(`${organizationPath(organization)}/proxy-tokens`, read.proxyTokens);
+
+export const createProxyToken = (organization: string, name: string, tags: Tags): Promise<CreatedProxyToken> =>
+  ask(`${organizationPath(organization)}/proxy-tokens`, { name, tags }, read.createdProxyToken);
+
+// getOpampServer is where proxies connect, with an empty url when whoever runs
+// the control plane did not say.
+export const getOpampServer = (): Promise<OpampServer> => get('/api/v1/opamp-server', read.opampServer);
+
+export const deleteProxyToken = (organization: string, id: string): Promise<void> =>
+  act('DELETE', `${organizationPath(organization)}/proxy-tokens/${encodeURIComponent(id)}`);
+
+export const openInvitation = (token: string): Promise<OpenInvitation> =>
+  ask('/api/v1/invitation', { token }, read.openInvitation);
+
+export const acceptInvitation = (token: string, password: string): Promise<void> =>
+  act('POST', '/api/v1/invitation/accept', { token, password });
+
+export const setPassword = (token: string, password: string): Promise<void> =>
+  act('POST', '/api/v1/password', { token, password });
