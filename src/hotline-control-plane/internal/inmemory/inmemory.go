@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/proxies"
 )
 
 // Store keeps everything in memory.
@@ -26,6 +27,7 @@ type Store struct {
 	sessions      map[uuid.UUID]accounts.Session
 	invitations   map[accounts.Hash]accounts.Invitation
 	passwordLinks map[accounts.Hash]passwordLink
+	proxyTokens   map[uuid.UUID]proxies.Token
 }
 
 type passwordLink struct {
@@ -55,6 +57,7 @@ func New() *Store {
 		sessions:      map[uuid.UUID]accounts.Session{},
 		invitations:   map[accounts.Hash]accounts.Invitation{},
 		passwordLinks: map[accounts.Hash]passwordLink{},
+		proxyTokens:   map[uuid.UUID]proxies.Token{},
 	}
 }
 

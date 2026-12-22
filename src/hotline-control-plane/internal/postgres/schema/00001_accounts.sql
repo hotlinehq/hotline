@@ -1,7 +1,7 @@
 -- +goose Up
 -- Who may use the control plane: organizations, users, which user is a member
--- of which organization, and how users log in. Secrets are here as hashes
--- alone.
+-- of which organization, how users log in, and how proxies do. Secrets are
+-- here as hashes alone.
 --
 -- Names and emails sort letter by letter (COLLATE "C"), so their order is the
 -- same on every server, whatever language it was set up for. The names of the
@@ -76,4 +76,16 @@ CREATE TABLE password_links (
     made_by uuid,
     token_hash bytea NOT NULL CONSTRAINT password_links_token_hash_key UNIQUE,
     ends_at timestamptz NOT NULL
+);
+
+-- What the proxies of an organization connect with.
+CREATE TABLE proxy_tokens (
+    id uuid CONSTRAINT proxy_tokens_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT proxy_tokens_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    -- The tags a proxy has to have, as an object of texts.
+    tags jsonb NOT NULL,
+    created_at timestamptz NOT NULL,
+    secret_hash bytea NOT NULL CONSTRAINT proxy_tokens_secret_hash_key UNIQUE,
+    CONSTRAINT proxy_tokens_organization_id_name_key UNIQUE (organization_id, name)
 );

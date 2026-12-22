@@ -111,6 +111,10 @@ Feature: The code still follows the decision log
       And the file src/hotline-control-plane/internal/adminapi/safety_test.go holds "operationsOfFile()"
       And the file src/hotline-control-plane/internal/accounts/invitation.go holds "linkLife = 24 * time.Hour"
 
+    Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
+      Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"
+      And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "secret_hash bytea"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

@@ -22,6 +22,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/postgres"
+	"hotline-control-plane/internal/proxies"
 )
 
 // Exit codes.
@@ -168,7 +169,7 @@ func serve(ctx context.Context, address string, shutdownTimeout time.Duration, s
 		return err
 	}
 	server := &http.Server{
-		Handler: adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), logger),
+		Handler: adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), proxies.New(proxies.Store(store), time.Now), logger),
 		// A caller that is slow on purpose holds a connection this long at
 		// most.
 		ReadHeaderTimeout: 10 * time.Second,

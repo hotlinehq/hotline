@@ -184,6 +184,10 @@ _Avoid_: error response, fault
 The OpenTelemetry project's open protocol for a control plane to manage programs like collectors and proxies: it sends config files and gets status back. The proxy speaks it over WebSocket, and falls back to plain HTTP asked every 5 seconds.
 _Avoid_: agent protocol
 
+**Proxy token**:
+What lets proxies connect to the control plane, as one organization's. An admin makes it and gives it to the proxies with `--opamp-token-env` or `--opamp-token-file`; many proxies may use the same one. It may name tags its proxies must have. It is not an API key, which is for programs that call the admin API.
+_Avoid_: agent token, registration token, enrollment key
+
 **Tags**:
 Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels.
 _Avoid_: labels (those are the `records.transform` labels on records), selectors

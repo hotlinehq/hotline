@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now its admin API manages who uses it, the organizations and their members. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now its admin API manages who uses it, the organizations, their members and the tokens for their proxies. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -39,6 +39,10 @@ A member who forgot their password gets a one-time token from their admin (`POST
 ```
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
 ```
+
+## Proxy tokens
+
+A proxy will connect to the control plane with a proxy token. Proxies cannot connect yet: that comes next. An admin makes a token with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it.
 
 ## Flags
 

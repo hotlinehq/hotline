@@ -20,6 +20,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/proxies"
 )
 
 var _ = Describe("The admin API", func() {
@@ -129,8 +130,9 @@ func forAdminAPINotReady(why string) adminAPISUT {
 
 func forAdminAPIThatIs(ready error) adminAPISUT {
 	log := gbytes.NewBuffer()
-	users := accounts.New(inmemory.New(), time.Now)
-	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, slog.New(slog.NewTextHandler(log, nil))), log}
+	store := inmemory.New()
+	users, fleet := accounts.New(store, time.Now), proxies.New(store, time.Now)
+	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, fleet, slog.New(slog.NewTextHandler(log, nil))), log}
 }
 
 func (s adminAPISUT) Get(target string) *httptest.ResponseRecorder {

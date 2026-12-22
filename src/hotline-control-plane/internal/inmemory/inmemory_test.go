@@ -22,4 +22,5 @@ var _ = Describe("The store in memory", func() {
 	storetest.KeepsLogins(empty)
 	storetest.KeepsMembers(empty)
 	storetest.KeepsLinks(empty)
+	storetest.KeepsProxyTokens(func() storetest.AccountsAndProxies { return inmemory.New() })
 })

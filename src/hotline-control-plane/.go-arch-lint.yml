@@ -31,6 +31,7 @@ components:
   operation: { in: internal/operation }
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
+  proxies: { in: internal/proxies }
   sampleapi: { in: internal/operation/sampleapi }
   storetest: { in: internal/storetest }
 
@@ -39,17 +40,21 @@ deps:
     mayDependOn:
       - accounts
       - operation
+      - proxies
   cmd:
     mayDependOn:
       - accounts
       - adminapi
       - postgres
+      - proxies
   inmemory:
     mayDependOn:
       - accounts
+      - proxies
   postgres:
     mayDependOn:
       - accounts
+      - proxies
   postgrestest:
     mayDependOn:
       - postgres
@@ -59,3 +64,4 @@ deps:
   storetest:
     mayDependOn:
       - accounts
+      - proxies

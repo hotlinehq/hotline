@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/proxies"
 )
 
 func (s *Store) AddOrganization(ctx context.Context, organization accounts.Organization) error {
@@ -102,6 +103,8 @@ func inOurWords(err error) error {
 		return accounts.ErrEmailTaken
 	case "users_server_admin_key":
 		return accounts.ErrServerAdminExists
+	case "proxy_tokens_organization_id_name_key":
+		return proxies.ErrNameTaken
 	case "members_pkey":
 		return accounts.ErrAlreadyMember
 	case "members_organization_id_fkey", "members_user_id_fkey":
