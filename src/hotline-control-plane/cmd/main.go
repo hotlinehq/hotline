@@ -235,7 +235,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		select {
 		case <-checksEnded:
 		case <-within.Done():
-			logger.Warn("the check of a spec did not end before the stop: it has to be asked for again")
+			// The version fails after 2 minutes, and says to ask again.
 		}
 		return nil
 	}
