@@ -15,6 +15,14 @@ export default defineConfig({
       title: 'hotline',
       description:
         'Hotline sits between your services and vendor APIs. It forwards every call unchanged and records how it went.',
+      // Proves to Google Search Console that we own this site, so we can send
+      // it the page list and see how the site shows up in search. Not a secret.
+      head: [
+        {
+          tag: 'meta',
+          attrs: { name: 'google-site-verification', content: 'jWqD1iUVVHIrOkFqUe1UP2PuGMw_jkgaOCByWS6I11c' },
+        },
+      ],
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       editLink: { baseUrl: `${github}/edit/main/site/` },
       components: { PageTitle: './src/components/PageTitle.astro' },
