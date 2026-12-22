@@ -15,7 +15,7 @@ Yes is `200`, no is `503`. `HEAD` works too. Any other path gets `404`, any othe
 
 1. `/readyz` says no only before the first config and all its specs have loaded, while the proxy port is not yet listening, while the proxy is idle because its config has no listeners (Peter, 2026-12-21), and from the first stop signal on. The admin port opens only after the config is loaded and the proxy port listens, so until then Kubernetes can't reach it, which counts as no. A Kubernetes startup probe therefore asks `/livez`: with `/readyz` it would restart an idle proxy over and over.
 2. A failed config reload will never make `/readyz` say no; the proxy keeps the last good config. Every copy usually reads the same file, so one bad edit would otherwise take every copy out of service at once. (Reload itself is a later chapter.)
-3. A bad config at start stops the proxy (exit code 1), so a rollout with a bad config halts while the old copies keep serving.
+3. A bad config at start stops the proxy (exit code 1), so a rollout with a bad config halts while the old copies keep serving. A proxy that gets its config from the control plane waits instead, for the control plane or for a good config, and answers on port 8081 meanwhile: `/livez` yes and `/readyz` no, so such a rollout halts too (Peter, 2026-12-22, [connect-a-proxy.md](connect-a-proxy.md)).
 4. An exporter that is down never makes `/readyz` say no.
 5. On the stop signal `/readyz` says no at once, and calls in progress finish.
 6. `/livez` says no only when the proxy is stuck: if the admin port answers, the proxy is alive.

@@ -243,7 +243,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}, o.Logger)
 	if err != nil {
 		closeSockets(sockets)
-		_ = ownExport.Shutdown(ctx)
+		// A proxy that never ran has no numbers worth waiting for.
+		none, cancel := context.WithCancel(ctx)
+		cancel()
+		_ = ownExport.Shutdown(none)
 		return nil, err
 	}
 	h := &ingress.Handler{Services: &ingress.Services{

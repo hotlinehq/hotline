@@ -10,9 +10,10 @@ Feature: The config from the control plane
   a bearer token. No secret travels in an OpAMP message: a config holds
   only references to them, read on the proxy's machine. The proxy speaks
   WebSocket, and falls back to plain HTTP, asking every 5 seconds, when
-  WebSocket is refused. At start it waits up to --opamp-start-timeout, 30
-  seconds unless set, then exits; a running proxy keeps its config when
-  the control plane goes away.
+  WebSocket is refused. A running proxy keeps its config when the control
+  plane goes away, and one that starts without it waits for as long as it
+  takes, alive but not ready, and saves nothing on disk (Peter,
+  2026-12-22).
 
   Background:
     Given the control plane holds the config of integration test-shop for the test vendor
@@ -65,16 +66,73 @@ Feature: The config from the control plane
       | whose spec is not valid          | test-vendor.yaml            |
       | with no file for the role config | no file has the role config |
 
-  Scenario Outline: A broken first config is refused, and with no other the proxy gives up
+  Scenario: A proxy that starts without the control plane waits for it
+    When hotline-proxy starts while the control plane is away
+    Then standard error says "waiting for a config from the OpAMP server" within 5 seconds
+    And the waiting proxy is alive but not ready on port 8081
+    When the control plane comes back
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+    And the proxy is ready
+    And a new call through the proxy reaches the test vendor
+    And port 8081 is closed
+
+  Scenario: A proxy waits also when it cannot answer health checks meanwhile
+    Given something else listens on port 8081
+    When hotline-proxy starts while the control plane is away
+    Then standard error says "no health checks while waiting" within 5 seconds
+    When port 8081 is free again
+    Then within 10 seconds the waiting proxy is alive but not ready on port 8081
+    When the control plane comes back
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+
+  Scenario Outline: A broken first config is refused, and the proxy waits for a good one
     Given the control plane holds a config <broken>
-    When hotline-proxy is run with the control plane at ws and "--opamp-start-timeout 2s"
-    Then it exits with code 1
-    And the control plane is told the config failed, naming "<problem>"
+    When hotline-proxy starts with the control plane at ws
+    Then the control plane is told the config failed, naming "<problem>"
+    When the control plane sends the config of integration test-shop for the test vendor
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+    And a new call through the proxy reaches the test vendor
 
     Examples:
       | broken                           | problem                     |
       | that is not valid YAML           | not valid YAML              |
       | with no file for the role config | no file has the role config |
+
+  Scenario: A first config that this machine is not ready for is tried again until it is
+    Given the control plane holds the config of integration test-shop for the test vendor with TLS on the proxy port
+    And the proxy's certificate file is not there yet
+    When hotline-proxy starts with the control plane at ws
+    Then the control plane is told the config failed, naming "cert.pem"
+    And for 6 seconds standard error says once "the OpAMP server's config is refused"
+    And the waiting proxy is alive but not ready on port 8081
+    When the proxy's certificate file arrives
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+
+  Scenario: A proxy that waits stops at once also when the control plane takes the connection and says nothing
+    Given something at the control plane's address takes connections and says nothing
+    When hotline-proxy starts there
+    And the waiting proxy is alive but not ready on port 8081
+    And the program gets SIGTERM
+    Then it exits with code 0 within 2 seconds
+
+  Scenario: A first config that cannot start does not wait for the proxy's own numbers to be sent
+    Given the control plane holds a config whose record folder another proxy uses, with a telemetry collector that says nothing
+    When hotline-proxy starts with the control plane at ws
+    Then the control plane is told the config failed, naming "records"
+    And the program gets SIGTERM
+    And it exits with code 0 within 2 seconds
+
+  Scenario Outline: A proxy that waits stops at once when asked
+    Given the control plane holds no config
+    When hotline-proxy starts with the control plane at ws
+    And the waiting proxy is alive but not ready on port 8081
+    And the program gets <signal>
+    Then it exits with code 0 within 2 seconds
+
+    Examples:
+      | signal  |
+      | SIGTERM |
+      | SIGINT  |
 
   Scenario: The proxy reads its token from an environment variable
     Given the environment variable OPAMP_TOKEN holds second-token
@@ -108,12 +166,6 @@ Feature: The config from the control plane
     And the proxy's certificate file is broken
     Then the control plane is told the proxy is unhealthy, naming "cert.pem"
     And the control plane is told the config is applied, with the hotline.config.version the proxy logged
-
-  Scenario: With no config from the control plane, the proxy gives up
-    Given the control plane holds no config
-    When hotline-proxy is run with the control plane at ws and "--opamp-start-timeout 1s"
-    Then it exits with code 1
-    And standard error says "no config from the OpAMP server within 1s"
 
   Scenario Outline: A wrong control plane setting stops the proxy at start
     When hotline-proxy is run with "run <arguments>"

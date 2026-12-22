@@ -717,8 +717,8 @@ func (p *program) idleConfig() string {
 	return fmt.Sprintf("admin:\n  address: %q\nlisteners: {}\n", "tcp://"+p.adminAddr)
 }
 
-// launchUntil is launch, but waits until address listens.
-func (p *program) launchUntil(address string, flags ...string) error {
+// begin starts the program as launch does, and waits for nothing.
+func (p *program) begin(flags ...string) error {
 	block := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.authority.cert.Raw})
 	if err := os.WriteFile(filepath.Join(p.dir, "authority.pem"), block, 0o600); err != nil {
 		return err
@@ -733,7 +733,12 @@ func (p *program) launchUntil(address string, flags ...string) error {
 		// usual wait for Kubernetes.
 		args = append(args, "--drain-delay", "0s")
 	}
-	if err := p.startProcess(args...); err != nil {
+	return p.startProcess(args...)
+}
+
+// launchUntil is launch, but waits until address listens.
+func (p *program) launchUntil(address string, flags ...string) error {
+	if err := p.begin(flags...); err != nil {
 		return err
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); pause(20 * time.Millisecond) {
