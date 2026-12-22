@@ -83,6 +83,9 @@ jobs:
       - name: package arrows of the spec rules
         working-directory: src/hotline-proxy-spec
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+      - name: package arrows of the control plane
+        working-directory: src/hotline-control-plane
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       # The allowed arrows are built from the C4 model of the packages
       # (docs/architecture/packages.c4), and docs/architecture/code.c4 shows
       # where the code's imports differ from it. make arch-rules fails while
@@ -94,8 +97,8 @@ jobs:
       - name: package arrows match the C4 model
         run: |
           make arch-rules
-          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-proxy-spec/.go-arch-lint.yml docs/architecture/code.c4 || {
-            echo "::error::run make arch-rules and commit both .go-arch-lint.yml files and code.c4"
+          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-proxy-spec/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
+            echo "::error::run make arch-rules and commit every .go-arch-lint.yml and code.c4"
             exit 1
           }
       # Where every field the proxy sends comes from is worked out from its

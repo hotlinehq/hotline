@@ -9,6 +9,16 @@ image:
 	done
 	docker buildx build -f src/hotline-proxy/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-proxy .
 
+# postgres starts the PostgreSQL 18 that the control plane's tests need, in
+# Docker, on port 54318 (Peter, 2026-12-22). It keeps nothing:
+# "docker stop hotline-test-postgres" ends it and its data. CI starts the same
+# one as a service of the workflow.
+.PHONY: postgres
+postgres:
+	docker run --detach --rm --name hotline-test-postgres -p 127.0.0.1:54318:5432 \
+		-e POSTGRES_HOST_AUTH_METHOD=trust postgres:18 -c fsync=off
+
+# test needs the PostgreSQL of "make postgres" to run.
 test:
 	rm -f cover.out metrics-cover.out .metrics/received.jsonl
 	mkdir -p .metrics
@@ -204,8 +214,8 @@ deps:
 
 # arch-rules builds its files from the C4 model of the proxy's packages
 # (docs/architecture/packages.c4) and their Go code (Peter, 2026-12-15): the
-# .go-arch-lint.yml of src/hotline-proxy and of src/hotline-proxy-spec from the
-# model, so the picture of who may import whom is the rule, and docs/architecture/code.c4, a LikeC4 model diff
+# .go-arch-lint.yml of src/hotline-proxy, src/hotline-proxy-spec and
+# src/hotline-control-plane from the model, so the picture of who may import whom is the rule, and docs/architecture/code.c4, a LikeC4 model diff
 # of where the code's imports differ from the model. It fails while that diff
 # holds anything; pick the diff "code" in a view to see it. The imports come
 # from go list for Linux and macOS, so one behind a build tag is not missed.
@@ -214,10 +224,10 @@ deps:
 arch-rules:
 	mkdir -p .arch-rules
 	npx --yes likec4@1.61.1 export json --skip-layout -o .arch-rules/model.json docs/architecture >/dev/null
-	cd src/hotline-proxy && GOOS=linux go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... > ../../.arch-rules/packages.json
-	cd src/hotline-proxy && GOOS=darwin go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... >> ../../.arch-rules/packages.json
+	cd src/hotline-proxy && GOOS=linux go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... ../hotline-control-plane/... > ../../.arch-rules/packages.json
+	cd src/hotline-proxy && GOOS=darwin go list -json=ImportPath,Imports ./... ../hotline-proxy-spec/... ../hotline-control-plane/... >> ../../.arch-rules/packages.json
 	go run ./tools/c4-arch-lint -model .arch-rules/model.json -packages .arch-rules/packages.json \
-		-module src/hotline-proxy -module src/hotline-proxy-spec -drift docs/architecture/code.c4
+		-module src/hotline-proxy -module src/hotline-proxy-spec -module src/hotline-control-plane -drift docs/architecture/code.c4
 
 # lineage works out, from the proxy's Go code, where every field the proxy
 # sends comes from, and writes it as OpenLineage (Peter, 2026-12-15):
@@ -274,6 +284,7 @@ lint:
 	cd src/hotline-proxy-spec && GOWORK=off go vet ./...
 	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	cd src/hotline-proxy-spec && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+	cd src/hotline-control-plane && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	golangci-lint run ./src/hotline/...
 	golangci-lint run ./src/hotline-control-plane/...
 	golangci-lint run ./src/hotline-proxy/...

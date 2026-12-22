@@ -1,21 +1,49 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it serves the admin API with one operation, a health check. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it serves the admin API with two operations, its health checks, and keeps organizations and people in PostgreSQL, which no operation shows yet. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
+It needs a PostgreSQL 18 database. `migrate` makes the tables in it, and brings them up to date before a new version starts; running it again changes nothing.
+
 ```
 cd src/hotline-control-plane
-go run ./cmd run
-curl http://127.0.0.1:8090/livez
+export DATABASE_URL=postgres://hotline@127.0.0.1:5432/hotline
+go run ./cmd migrate --database-url-env DATABASE_URL
+go run ./cmd run --database-url-env DATABASE_URL
+curl http://127.0.0.1:8090/readyz
 ```
+
+`/livez` says the program runs. `/readyz` gives a 503 until the database answers and has its tables; each such call logs which is missing.
+
+Both commands take one of the first two flags. The URL is no flag itself, as every user of the machine could read it there.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
+| `--database-url-env` | | the environment variable that holds the database's URL |
+| `--database-url-file` | | the file that holds the database's URL |
 | `--address` | `127.0.0.1:8090` | where the admin API listens |
 | `--shutdown-timeout` | `25s` | how long a stop waits for the calls that are under way |
 
-It stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. Exit codes: 0 stopped as asked, 1 failed, 2 wrong command line.
+`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
+
+## Changing the database's tables
+
+1. Add the next file to [`internal/postgres/schema`](internal/postgres/schema), such as `00002_sessions.sql`, starting with `-- +goose Up`. Never change a file that was released.
+2. The version before must work with the new tables, and this version with the old ones, as both run during an update. Add a column in one release and need it in the next.
+3. A command that runs in no transaction, such as `CREATE INDEX CONCURRENTLY`, gets a file of its own, starting with `-- +goose NO TRANSACTION`. When it fails, PostgreSQL may keep a broken index: drop that by hand before `migrate` runs again.
+
+## The tests and PostgreSQL
+
+The tests need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. This starts one in Docker, which keeps nothing once it stops:
+
+```
+make postgres
+make test
+docker stop hotline-test-postgres
+```
+
+A test suite makes the schema once when it starts, and each test gets a copy of it as a database of its own, which is gone after the test. In CI the workflow starts the same PostgreSQL as a service.
 
 ## Adding an operation to the admin API
 

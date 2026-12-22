@@ -1,12 +1,12 @@
-// The proxy's Go packages and who may import whom. This file is the rule:
+// Hotline's Go packages and who may import whom. This file is the rule:
 // `make arch-rules` builds the .go-arch-lint.yml of each module from it, and
 // CI fails when one is out of date (Peter, 2026-12-15). A package names its
 // module in its metadata when it is not hotline-proxy's own: the spec rules
-// are in hotline-proxy-spec, which the control plane will use too (Peter,
-// 2026-12-21). A new package or a new import arrow needs Peter's agreement,
+// are in hotline-proxy-spec, which the control plane will use too, and the
+// control plane is in hotline-control-plane (Peter, 2026-12-21). A new package or a new import arrow needs Peter's agreement,
 // then a line here.
 //
-// Each package sits inside the part of the proxy it belongs to, carries one
+// Each package sits inside the part of Hotline it belongs to, carries one
 // group tag from the package map review, and #test-only when only tests use it.
 specification {
   color group-ledger #7C3AED
@@ -16,6 +16,7 @@ specification {
   color group-domain #16A34A
   color group-utilities #64748B
   color group-entry #DB2777
+  color group-storage #CA8A04
   color group-test #94A3B8
 
   element package {
@@ -35,6 +36,7 @@ specification {
   tag domain { color #16A34A }
   tag utilities { color #64748B }
   tag entry { color #DB2777 }
+  tag storage { color #CA8A04 }
   tag test-only { color #94A3B8 }
 }
 
@@ -226,6 +228,73 @@ model {
     }
   }
 
+  extend controlPlane {
+    cmd = package 'cmd' {
+      #entry
+      description 'The hotline-control-plane program'
+      metadata {
+        module 'hotline-control-plane'
+        path 'cmd'
+      }
+    }
+    adminapi = package 'adminapi' {
+      #network
+      description 'The admin API: its OpenAPI file and the code made from it'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/adminapi'
+      }
+    }
+    operation = package 'operation' {
+      #network
+      description 'Reads and checks the requests the admin API gets, and writes its replies'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/operation'
+      }
+    }
+    sampleapi = package 'sampleapi' {
+      #network #test-only
+      description 'A sample API that uses every rule package operation knows'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/operation/sampleapi'
+      }
+    }
+    accounts = package 'accounts' {
+      #domain
+      description 'Organizations, people and who is a member of what'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/accounts'
+      }
+    }
+    postgres = package 'postgres' {
+      #storage
+      description 'Keeps everything in PostgreSQL'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/postgres'
+      }
+    }
+    postgrestest = package 'postgrestest' {
+      #storage #test-only
+      description 'Databases for the tests, on a real PostgreSQL 18'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/postgres/postgrestest'
+      }
+    }
+    storetest = package 'storetest' {
+      #storage #test-only
+      description 'The store in memory, and the tests every store passes'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/storetest'
+      }
+    }
+  }
+
   // Who may import whom. Each arrow is one allowed import; make arch-rules
   // turns them into the .go-arch-lint.yml of each module, and checks an arrow
   // from one module to another itself.
@@ -305,11 +374,21 @@ model {
   hotline.verify.verify -[imports]-> hotline.proxy.exporters.export
   hotline.verify.verify -[imports]-> hotline.proxy.ledger.ledger
   hotline.verify.verify -[imports]-> hotline.proxy.ledger.signature
+
+  // The control plane. No domain package imports an adapter, such as adminapi
+  // or postgres: each says what it needs, and an adapter fits it.
+  controlPlane.cmd -[imports]-> controlPlane.adminapi
+  controlPlane.cmd -[imports]-> controlPlane.postgres
+  controlPlane.adminapi -[imports]-> controlPlane.operation
+  controlPlane.sampleapi -[imports]-> controlPlane.operation
+  controlPlane.postgres -[imports]-> controlPlane.accounts
+  controlPlane.postgrestest -[imports]-> controlPlane.postgres
+  controlPlane.storetest -[imports]-> controlPlane.accounts
 }
 
 views {
   view packages {
-    title 'hotline-proxy packages, coloured by group'
+    title 'Hotline packages, coloured by group'
     description 'Every Go package and every import it may make. Built into .go-arch-lint.yml by make arch-rules.'
     include element.kind = package
     style element.tag = #ledger { color group-ledger }
@@ -319,6 +398,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_ledger {
     title 'Packages: Ledger'
@@ -331,6 +411,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_spec_checks {
     title 'Packages: Spec checks'
@@ -343,6 +424,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_export {
     title 'Packages: Export'
@@ -355,6 +437,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_network {
     title 'Packages: Network'
@@ -367,6 +450,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_domain {
     title 'Packages: Domain'
@@ -379,6 +463,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_utilities {
     title 'Packages: Utilities'
@@ -391,6 +476,7 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
   view packages_entry {
     title 'Packages: Entry'
@@ -403,5 +489,14 @@ views {
     style element.tag = #domain { color group-domain }
     style element.tag = #utilities { color group-utilities }
     style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
+  }
+  view packages_control_plane {
+    title 'Packages: Control plane'
+    include controlPlane.**
+    style element.tag = #network { color group-network }
+    style element.tag = #domain { color group-domain }
+    style element.tag = #entry { color group-entry }
+    style element.tag = #storage { color group-storage }
   }
 }

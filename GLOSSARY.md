@@ -140,6 +140,22 @@ _Avoid_: management server, config server, fleet manager
 The control plane's HTTP API, for the people who run proxies and for their programs. Its OpenAPI file is written first and its Go code is made from it.
 _Avoid_: management API, REST API (say what it is for, not its style)
 
+**Organization**:
+A company or a team on the control plane, with its own people, proxies, specs and configs. Nothing of one organization is shown to another.
+_Avoid_: tenant, account, workspace, org
+
+**Person**:
+Someone with an account on the control plane: one email address, and one account for all their organizations.
+_Avoid_: user (also a database or system user), account
+
+**Member**:
+A person in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.
+_Avoid_: collaborator, seat
+
+**Schema**:
+The tables of the control plane's database. It is made, and changed for a new version, by `hotline-control-plane migrate`, one numbered file after another. An API's or a config's JSON schema is always called that in full.
+_Avoid_: migration (say "schema file" for one step)
+
 **Operation**:
 One method on one path of the admin API, such as `GET /livez`, the word OpenAPI uses.
 _Avoid_: endpoint, handler

@@ -1,6 +1,6 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
-// Hotline proxies their configs. It reads its command line, serves the admin
-// API, and stops on SIGTERM or SIGINT.
+// Hotline proxies their configs. It reads its command line, then serves the
+// admin API until SIGTERM or SIGINT, or makes the tables in its database.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/postgres"
 )
 
 // Exit codes.
@@ -27,9 +28,12 @@ const (
 	exitUsage = 2
 )
 
-const usage = `usage: hotline-control-plane run [flags]
+const usage = `usage: hotline-control-plane <command> [flags]
 
-Run "hotline-control-plane run --help" for the flags.
+  run      serves the admin API
+  migrate  makes the tables in the database, or brings them up to date
+
+Run "hotline-control-plane <command> --help" for the flags of a command.
 `
 
 func main() {
@@ -42,42 +46,70 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "run" {
+	if len(args) == 0 || args[0] != "run" && args[0] != "migrate" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	flags := flag.NewFlagSet("hotline-control-plane run", flag.ContinueOnError)
+	flags := flag.NewFlagSet("hotline-control-plane "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
-	shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
+	database := databaseFlags(flags)
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	command := func(store *postgres.Store) error { return migrate(ctx, store, logger) }
+	if args[0] == "run" {
+		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
+		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
+		command = func(store *postgres.Store) error { return serve(ctx, *address, *shutdownTimeout, store, logger) }
+	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		return exitOK
 	} else if err != nil {
 		return exitUsage
 	}
 	if flags.NArg() > 0 {
-		_, _ = fmt.Fprintf(stderr, "unexpected argument %q\n", flags.Arg(0))
+		// It is not repeated, as it may be the database's URL.
+		_, _ = fmt.Fprintln(stderr, "a word too many after the flags")
 		flags.Usage()
 		return exitUsage
 	}
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
-	if err := serve(ctx, *address, *shutdownTimeout, logger); err != nil {
+	if err := database.check(); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		flags.Usage()
+		return exitUsage
+	}
+	store, err := database.open()
+	if err == nil {
+		err = command(store)
+	}
+	if err != nil {
 		logger.Error("hotline control plane failed", "error", err.Error())
 		return exitFail
 	}
-	logger.Info("hotline control plane stopped")
+	// Close waits for the calls that use the store, so it has no place where a
+	// stop ran out of time.
+	store.Close()
 	return exitOK
 }
 
+// migrate brings the database's schema up to date.
+func migrate(ctx context.Context, store *postgres.Store, logger *slog.Logger) error {
+	applied, err := store.Migrate(ctx)
+	if err != nil {
+		return err
+	}
+	logger.Info("the database's schema is up to date", "applied", applied)
+	return nil
+}
+
 // serve serves the admin API until ctx ends, then lets the calls under way
-// finish, for at most the shutdown timeout.
-func serve(ctx context.Context, address string, shutdownTimeout time.Duration, logger *slog.Logger) error {
+// finish, for at most the shutdown timeout. A database that cannot be used
+// yet does not stop it: it is alive and not ready until the database can.
+func serve(ctx context.Context, address string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Handler: adminapi.Handler(logger),
+		Handler: adminapi.Handler(store.Ready, logger),
 		// A caller that is slow on purpose holds a connection this long at
 		// most.
 		ReadHeaderTimeout: 10 * time.Second,
@@ -99,5 +131,9 @@ func serve(ctx context.Context, address string, shutdownTimeout time.Duration, l
 	if errors.Is(err, http.ErrServerClosed) {
 		err = <-stopped
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	logger.Info("hotline control plane stopped")
+	return nil
 }

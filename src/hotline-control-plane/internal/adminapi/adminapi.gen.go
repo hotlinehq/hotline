@@ -9,35 +9,45 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
-// The values of LivenessStatus.
+// The values of HealthStatus.
 const (
-	Ok LivenessStatus = "ok"
+	Ok HealthStatus = "ok"
 )
 
-// Liveness The control plane runs. One that does not gives no answer.
-type Liveness struct {
-	Status LivenessStatus `json:"status"`
+// Health The control plane is well. One that is not gives a problem, or no answer.
+type Health struct {
+	Status HealthStatus `json:"status"`
 }
 
-// LivenessStatus defines model for LivenessStatus.
-type LivenessStatus string
+// HealthStatus defines model for HealthStatus.
+type HealthStatus string
 
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 	// GetLiveness answers GET /livez: Tells whether the control plane runs.
-	GetLiveness(ctx context.Context, request GetLivenessRequest) (Liveness, error)
+	GetLiveness(ctx context.Context, request GetLivenessRequest) (Health, error)
+	// GetReadiness answers GET /readyz: Tells whether the control plane can take calls.
+	GetReadiness(ctx context.Context, request GetReadinessRequest) (Health, error)
 }
 
 // GetLivenessRequest is what a call of GET /livez holds.
 type GetLivenessRequest struct {
 }
 
+// GetReadinessRequest is what a call of GET /readyz holds.
+type GetReadinessRequest struct {
+}
+
 // Routes are the routes of the operations, for operation.Handler to serve.
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 		operation.Reply("GET /livez", 200, readGetLiveness, api.GetLiveness),
+		operation.Reply("GET /readyz", 200, readGetReadiness, api.GetReadiness),
 	}
 }
 
 // readGetLiveness reads and checks a call of GET /livez.
 var readGetLiveness = operation.Request[GetLivenessRequest]()
+
+// readGetReadiness reads and checks a call of GET /readyz.
+var readGetReadiness = operation.Request[GetReadinessRequest]()
