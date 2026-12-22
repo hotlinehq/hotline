@@ -96,7 +96,7 @@ Feature: The code still follows the decision log
       And the file .github/workflows/lint.yml holds ".github/scripts/check-api-rules.sh"
 
     Scenario: control-plane. The schema is changed by a command, and CI checks who imports whom
-      Then the file .github/workflows/test.yml holds "image: postgres:18"
+      Then the file .github/workflows/test.yml holds "make test-postgres"
       And the file src/hotline-control-plane/cmd/main.go holds "return migrate(ctx, store, logger)"
       And the file src/hotline-control-plane/internal/postgres/schema.go holds "goose.NewProvider"
       And the file .github/workflows/lint.yml holds "package arrows of the control plane"

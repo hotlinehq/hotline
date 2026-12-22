@@ -33,17 +33,18 @@ Both commands take one of the first two flags. The URL is no flag itself, as eve
 2. The version before must work with the new tables, and this version with the old ones, as both run during an update. Add a column in one release and need it in the next.
 3. A command that runs in no transaction, such as `CREATE INDEX CONCURRENTLY`, gets a file of its own, starting with `-- +goose NO TRANSACTION`. When it fails, PostgreSQL may keep a broken index: drop that by hand before `migrate` runs again.
 
-## The tests and PostgreSQL
+## The tests
 
-The tests need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. This starts one in Docker, which keeps nothing once it stops:
+There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/storetest`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
 
 ```
-make postgres
 make test
+make postgres
+make test-postgres
 docker stop hotline-test-postgres
 ```
 
-A test suite makes the schema once when it starts, and each test gets a copy of it as a database of its own, which is gone after the test. In CI the workflow starts the same PostgreSQL as a service.
+A run of `make test-postgres` makes a database with a random name and migrates it first, and each test gets a copy of it, so runs side by side do not collide. `make cover` counts both suites. In CI the workflow starts the PostgreSQL as a service.
 
 ## Adding an operation to the admin API
 

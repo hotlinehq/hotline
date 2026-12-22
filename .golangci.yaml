@@ -1,8 +1,9 @@
 version: "2"
 run:
-  # Lint the end-to-end tests too.
+  # Lint the end-to-end tests and those that need a PostgreSQL too.
   build-tags:
     - e2e
+    - postgres
 formatters:
   enable:
     - gofmt

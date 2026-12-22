@@ -12,8 +12,8 @@ jobs:
   test-ci:
     name: test
     runs-on: ubuntu-24.04
-    # The control plane's tests need a PostgreSQL on this port (Peter,
-    # 2026-12-22); "make postgres" starts the same one on a laptop.
+    # The tests of the control plane's PostgreSQL adapter need one on this
+    # port (Peter, 2026-12-22); "make postgres" starts the same one on a laptop.
     services:
       postgres:
         image: postgres:18
@@ -68,6 +68,8 @@ jobs:
         run: |
           make clean-cache
           make test
+      - name: run the tests of the PostgreSQL adapter
+        run: make test-postgres
       # The metrics page shows docs/architecture/data/metrics.yaml, built
       # from the proxy's code and what make test's feature tests received, so
       # the page never drifts from what the proxy sends (Peter, 2026-12-20).

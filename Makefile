@@ -18,7 +18,23 @@ postgres:
 	docker run --detach --rm --name hotline-test-postgres -p 127.0.0.1:54318:5432 \
 		-e POSTGRES_HOST_AUTH_METHOD=trust postgres:18 -c fsync=off
 
-# test needs the PostgreSQL of "make postgres" to run.
+# test-postgres runs the tests of the control plane's PostgreSQL adapter, and
+# of its program with a real database, on the server of "make postgres". They
+# are a suite of their own: no other test needs a database (Peter,
+# 2026-12-22). Their coverage is added to that of "make test", so "make cover"
+# needs both, with "make test" first.
+.PHONY: test-postgres
+test-postgres:
+	rm -rf postgres-cover
+	mkdir -p postgres-cover/data
+	go test -tags postgres -count=1 ./src/hotline-control-plane/internal/postgres -coverprofile=./postgres-cover/adapter.out -covermode=atomic -coverpkg=./src/hotline-control-plane/...
+	cd src/hotline-control-plane && go build -cover -covermode=atomic -coverpkg=./... -o ../../postgres-cover/hotline-control-plane ./cmd
+	HOTLINE_CONTROL_PLANE=$(CURDIR)/postgres-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/postgres-cover/data \
+		go test -tags e2e,postgres -count=1 -run TestEndToEnd ./src/hotline-control-plane/cmd/
+	go tool covdata textfmt -i=postgres-cover/data -o postgres-cover/program.out
+	test ! -f cover.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover.out
+
+# test needs no database; "make test-postgres" has the tests that do.
 test:
 	rm -f cover.out metrics-cover.out .metrics/received.jsonl
 	mkdir -p .metrics
