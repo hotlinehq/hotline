@@ -129,6 +129,15 @@ Feature: The CONNECT ingress, with interception
     Then the record says hotline.ingress connect and ID talon-shop-a
     And the test vendor never saw Proxy-Authorization
 
+  Scenario: A tunnel still open when the proxy goes idle goes on as before
+    The idle config names no integrations, so the tunnel's calls run and
+    are recorded under the config before it (Peter, 2026-12-22).
+    When the app opens a tunnel to api.talon.one:443 as integration talon-shop-a
+    And the proxy goes idle
+    And sends a plain HTTP call inside it
+    Then the record says hotline.ingress connect and ID talon-shop-a
+    And the record has url.template /v2/customer_sessions/{customerSessionId}
+
   Scenario: A call for another host inside a tunnel is refused
     When the app opens a tunnel to api.talon.one:443 as integration talon-shop-a
     And sends a call inside it with the header "Host: api.stripe.com"

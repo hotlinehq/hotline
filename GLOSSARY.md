@@ -129,7 +129,7 @@ Reading the config, specs, overlays, keys and certs again while running, every f
 _Avoid_: hot reload, refresh, restart
 
 **Idle**:
-A proxy whose config has no listeners: it runs and takes no calls until a config with listeners comes. It is alive but not ready in its health checks.
+A proxy whose config has no listeners, written `listeners: {}`: it runs and takes no calls until a config with listeners comes. It is alive but not ready in its health checks.
 _Avoid_: standby, paused, disabled, inactive
 
 **Control plane**:

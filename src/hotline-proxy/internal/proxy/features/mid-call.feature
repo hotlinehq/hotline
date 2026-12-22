@@ -47,7 +47,7 @@ Feature: A stop or a reload in the middle of a call
 
     Given calls to the vendor hold at <step>
     When the app's call reaches the held step
-    And the config loses its listeners and exporters and the proxy reloads it
+    And the proxy goes idle
     And the held step goes on
     Then the app gets the vendor's answer
     And the receiver got 1 call record

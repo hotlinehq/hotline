@@ -187,9 +187,8 @@ Feature: Reloading the config without a restart
 
   Rule: A config with no listeners makes the proxy idle
     The proxy closes its ports and takes no calls, until a config with
-    listeners comes. A call still open ends well and is recorded: unless
-    the idle config names exporters of its own, records and batches are
-    made and sent as before (Peter, 2026-12-22).
+    listeners comes. Calls still open, and those in tunnels still open,
+    run and are recorded under the config before (Peter, 2026-12-22).
 
     Scenario: An idle proxy takes no calls
       When the config file changes so that it has no listeners and no exporters

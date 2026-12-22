@@ -37,10 +37,6 @@ func (sut *midCallSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the app's WebSocket session to the shop reaches the held step$`, func() error { return sut.reachHold(sut.webSocketSession) })
 	sc.Step(`^the held step goes on$`, sut.goOn)
 	sc.Step(`^the config changes and the proxy reloads it$`, sut.reload)
-	sc.Step(`^the config loses its listeners and exporters and the proxy reloads it$`, func() error {
-		sut.proxy.idle = true
-		return sut.proxy.reloadConfig()
-	})
 	sc.Step(`^a replaced listener has (\d+)ms to finish its calls$`, sut.drainWithin)
 	sc.Step(`^the proxy listener moves to another port and the proxy reloads it$`, sut.moveListener)
 	sc.Step(`^the proxy logs a warning that listener proxy did not finish its calls in time$`, sut.listenerOutlasted)

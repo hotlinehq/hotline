@@ -79,6 +79,41 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 		Expect(sut.Problems()).To(ContainSubstring("api a: config: invalid: broken spec"))
 	})
 
+	It("accepts listeners: {}, which makes the proxy idle, and warns", func() {
+		sut := forConfig("listeners: {}\n")
+		Expect(sut.LoadOnProxy()).To(Succeed())
+		Expect(sut.Problems()).To(BeEmpty())
+		Expect(sut.Warnings()).To(ContainElement("there are no listeners, so the proxy takes no calls"))
+	})
+
+	It("never takes a config cut off while it is written for an idle one", func() {
+		config := `apis:
+  a: { hosts: [a.example], spec: specs/a.yaml }
+exporters:
+  - console: {}
+integrations:
+  - id: shop
+    apis: [a]
+listeners:
+  proxy:
+    address: tcp://127.0.0.1:0
+`
+		for end := range len(config) {
+			Expect(forConfig(config[:end]).Warnings()).NotTo(ContainElement(HavePrefix("there are no listeners")), config[:end])
+		}
+	})
+
+	DescribeTable("does not take for idle a config whose listeners are not written out, when",
+		func(config string) {
+			sut := forConfig(config)
+			Expect(sut.LoadOnProxy()).NotTo(Succeed())
+			Expect(sut.Problems()).To(ContainSubstring("there are no listeners"))
+		},
+		Entry("the section is a reference", "listeners: { env: A }\nexporters: [{ console: {} }]\n"),
+		Entry("its only listener is a reference", "listeners: { proxy: { env: A } }\nexporters: [{ console: {} }]\n"),
+		Entry("the whole file is a reference", "{ env: A }\n"),
+	)
+
 	DescribeTable("never refuses a config the proxy takes, when the setting is",
 		func(config string, env map[string]string) {
 			sut := forConfig(config)

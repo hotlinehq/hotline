@@ -328,8 +328,8 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		}
 		return p.waitForExit(10 * time.Second)
 	})
-	sc.Step(`^a config file whose listener has no address and that has no exporters$`, func() error {
-		p.writeConfig(fmt.Sprintf("admin:\n  address: %q\nlisteners:\n  proxy: {}\n", "tcp://"+p.adminAddr))
+	sc.Step(`^a config file with no listeners section and no exporters$`, func() error {
+		p.writeConfig(fmt.Sprintf("admin:\n  address: %q\n", "tcp://"+p.adminAddr))
 		return nil
 	})
 	sc.Step(`^a config file with no listeners$`, func() error {

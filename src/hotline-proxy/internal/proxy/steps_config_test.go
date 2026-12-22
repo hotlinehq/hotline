@@ -269,6 +269,10 @@ func configSteps(sc *godog.ScenarioContext, sut *configFileSUT) {
 		}
 		return failf("no warning names %s; the log is %s", name, sut.proxy.logs.String())
 	})
+	sc.Step(`^a config file with "listeners: {}" and no exporters$`, func() error {
+		sut.proxy.rawConfig = "listeners: {}\n"
+		return nil
+	})
 	sc.Step(`^a config file with three problems$`, func() error {
 		sut.apis.leaveOutDefaultIntegrations()
 		sut.proxy.rawConfig = sut.apis.raw("listeners:\n  apps:\n    address: \"tcp://127.0.0.1:0\"\n",
@@ -358,6 +362,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	bare := "exporters:\n  - otlp:\n      endpoint: " + sut.otlp.first().endpoint + "\n"
 	exporters := bare + "      queueFolder: queue\n      queueDisk: 64MiB\n"
 	start := "listeners:\n  apps:\n    address: \"tcp://127.0.0.1:0\"\n"
+	noListeners := "there are no listeners, so the proxy would take no calls"
 	ownTelemetry := "telemetry:\n  otlp:\n    endpoint: " + sut.otlp.first().endpoint + "\n"
 	one := func(extra string) string {
 		return sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", extra)))
@@ -368,15 +373,13 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "the file does not exist":
 		sut.proxy.configPath, sut.proxy.problem = sut.proxy.dir+"/nowhere.yaml", "nowhere.yaml"
 	case "the file is empty":
-		sut.proxy.configPath, sut.proxy.problem = sut.proxy.writeFile("empty.yaml", ""), "empty.yaml is empty"
-	case "the file holds only comments":
-		sut.proxy.rawConfig, sut.proxy.problem = "# nothing yet\n", "hotline-proxy.yaml is empty"
-	case "the listeners section is empty":
-		sut.proxy.rawConfig = "listeners: {}\n"
+		sut.proxy.configPath, sut.proxy.problem = sut.proxy.writeFile("empty.yaml", ""), noListeners
 	case "the listeners section is missing":
-		sut.proxy.rawConfig = "admin:\n  address: \"tcp://127.0.0.1:0\"\n"
+		sut.proxy.rawConfig, sut.proxy.problem = "admin:\n  address: \"tcp://127.0.0.1:0\"\n"+exporters, noListeners
+	case "the listeners section has nothing after its name":
+		sut.proxy.rawConfig, sut.proxy.problem = "listeners:\n"+exporters, noListeners
 	case "the only listeners are in the old listen section":
-		sut.proxy.rawConfig = "listen:\n  proxy: \"127.0.0.1:0\"\n"
+		sut.proxy.rawConfig, sut.proxy.problem = "listen:\n  proxy: \"127.0.0.1:0\"\n"+exporters, noListeners
 	case "an integration has no id":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, "  - apis:\n"+sut.apis.apiFor("api.x.com", ""))
 		sut.proxy.problem = "an integration has no id"
