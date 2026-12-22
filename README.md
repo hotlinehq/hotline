@@ -199,6 +199,7 @@ From the root of the repo:
 
 ```
 make test    # every module's tests, then the end-to-end tests, with coverage
+make test-postgres  # the few that need a database, after make postgres
 make e2e     # only the end-to-end tests, against the built program
 make lint    # needs golangci-lint
 ```

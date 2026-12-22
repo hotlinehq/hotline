@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-const driftHeader = `// Built by "make arch-rules" from "go list" of src/hotline-proxy and
-// src/hotline-proxy-spec. Do not edit by hand. The diff "code" holds what the Go
-// code imports that packages.c4 does not show (add), and the arrows there that no
+const driftHeader = `// Built by "make arch-rules" from "go list" of each module that
+// packages.c4 names. Do not edit by hand. The diff "code" holds what the Go code
+// imports that packages.c4 does not show (add), and the arrows there that no
 // code uses (remove). Pick it in the panel at the top right of a view to see it.
 // "make arch-rules" fails while the diff holds anything: change the code or the
 // model until it is empty.

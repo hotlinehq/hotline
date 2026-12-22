@@ -1,6 +1,8 @@
 package adminapi_test
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	"go.yaml.in/yaml/v3"
 
 	"hotline-control-plane/internal/adminapi"
@@ -21,6 +24,24 @@ var _ = Describe("The admin API", func() {
 
 		Expect(reply.Code).To(Equal(http.StatusOK))
 		Expect(reply.Body).To(MatchJSON(`{"status":"ok"}`))
+	})
+
+	It("tells that it can take calls", func() {
+		reply := forAdminAPI().Get("/readyz")
+
+		Expect(reply.Code).To(Equal(http.StatusOK))
+		Expect(reply.Body).To(MatchJSON(`{"status":"ok"}`))
+	})
+
+	It("tells that it cannot take calls, and only the log why", func() {
+		sut := forAdminAPINotReady("no route to db.internal")
+
+		reply := sut.Get("/readyz")
+
+		Expect(reply.Code).To(Equal(http.StatusServiceUnavailable))
+		Expect(reply.Body).To(MatchJSON(`{"title":"Service Unavailable","status":503,"detail":"not ready: the log says why"}`))
+		Expect(sut.log).To(gbytes.Say("no route to db.internal"))
+		Expect(sut.Get("/livez").Code).To(Equal(http.StatusOK))
 	})
 
 	It("answers a call it does not know with a problem", func() {
@@ -66,10 +87,20 @@ func (s apiFileSUT) FieldsOf(schema string) []string {
 	return slices.Collect(maps.Keys(s.Components.Schemas[schema].Properties))
 }
 
-type adminAPISUT struct{ handler http.Handler }
+type adminAPISUT struct {
+	handler http.Handler
+	log     *gbytes.Buffer
+}
 
-func forAdminAPI() adminAPISUT {
-	return adminAPISUT{adminapi.Handler(slog.New(slog.DiscardHandler))}
+func forAdminAPI() adminAPISUT { return forAdminAPIThatIs(nil) }
+
+func forAdminAPINotReady(why string) adminAPISUT {
+	return forAdminAPIThatIs(errors.New(why)) //nolint:err113 // any error will do
+}
+
+func forAdminAPIThatIs(ready error) adminAPISUT {
+	log := gbytes.NewBuffer()
+	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, slog.New(slog.NewTextHandler(log, nil))), log}
 }
 
 func (s adminAPISUT) Get(target string) *httptest.ResponseRecorder {

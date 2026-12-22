@@ -12,6 +12,20 @@ jobs:
   test-ci:
     name: test
     runs-on: ubuntu-24.04
+    # The tests of the control plane's PostgreSQL adapter need one on this
+    # port (Peter, 2026-12-22); "make postgres" starts the same one on a laptop.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:54318:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -54,6 +68,8 @@ jobs:
         run: |
           make clean-cache
           make test
+      - name: run the tests of the PostgreSQL adapter
+        run: make test-postgres
       # The metrics page shows docs/architecture/data/metrics.yaml, built
       # from the proxy's code and what make test's feature tests received, so
       # the page never drifts from what the proxy sends (Peter, 2026-12-20).

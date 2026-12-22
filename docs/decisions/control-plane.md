@@ -1,6 +1,6 @@
 # Control plane decisions
 
-The requirements are `control-plane/administration/requirements.md` in the project files; the numbers A1 to A40 there are the answers behind these decisions.
+The requirements are `control-plane/administration/requirements.md` in the project files; the numbers A1 to A43 there are the answers behind these decisions.
 
 1. **A module and program of its own**, `src/hotline-control-plane`, in this repository (Peter, 2026-12-21, A14). It is built in 15 pull requests; the first brings the admin API's file, its code and a health check.
    - Revisit if the control plane needs another licence.
@@ -14,10 +14,26 @@ The requirements are `control-plane/administration/requirements.md` in the proje
 6. **What the file does not name is ignored**: a field of a body or a parameter of a query (Peter, 2026-12-22). So a newer program can talk to an older control plane, and a proxy in front may add parameters. The price is that a misspelt optional name is not pointed out. As the readers ignore other fields, a request in the file may not say `additionalProperties`; the generator stops at it.
    - Revisit if misspelt names that nobody notices turn out to cause real trouble.
 7. **Generated types stay in `internal/adminapi`** (Peter, 2026-12-21, A6). They are turned into the control plane's own types there, which carry no JSON tags.
-8. **`/livez` alone for now.** `/readyz` comes with the database, as ready will mean the database can be reached.
-9. **Which package may import which is checked from the second pull request on**, when the first domain package comes. Now there are two arrows: `cmd` to `adminapi`, and `adminapi` to `operation`.
+8. **Alive is not ready.** `/livez` says the program runs. `/readyz` says it can take calls: the database answers and has a schema this version works with. The control plane starts without either, so it can be started before its database, and gets ready with no restart. A caller of `/readyz` is told only that it is not ready; the log says why.
+9. **Which package may import which is checked** as in the proxy: `packages.c4` holds the arrows, and `make arch-rules` builds this module's `.go-arch-lint.yml` from it. A domain package, `accounts` for now, imports no adapter, such as `adminapi` or `postgres`.
+10. **The domain says what it needs of a store** (Peter, 2026-12-21, A12), as an interface of its own, `accounts.Store`. Two things fit it: the store in memory of package `storetest`, for the tests of the domain, and package `postgres`. The same tests, `storetest.KeepsAccounts`, run on both, so the one in memory cannot come to behave differently.
+    - Names and emails are compared and sorted letter by letter. PostgreSQL would otherwise sort by the language its server was set up for, so the columns say `COLLATE "C"`.
+    - **Two test suites** (Peter, 2026-12-22): `make test-postgres` has the tests of the PostgreSQL adapter and of the program with a real database, under the build tag `postgres`; all others, in `make test`, use the store in memory and need no database. The first uses a PostgreSQL 18 that runs already, on port 54318: a service of the workflow in CI, `make postgres` on a laptop. A suite makes a database with a random name when it starts and migrates it, and each test gets a copy, with a random name too, so runs side by side do not collide. This replaces embedded-postgres, a library that would download and start PostgreSQL from the tests: one library less, but someone has to start a database for that suite.
+    - Revisit if starting it by hand keeps people from running that suite.
+11. **An organization's name is its own, and so is a user's email address.** A name is 1 to 100 characters on one line. An email is kept in small letters, as people write theirs either way and no mail service in use tells them apart; only A to Z change, so two addresses that merely look alike stay two. A user has one account for all their organizations, with a role in each: `admin` or `viewer`. The word is "user", not "person" (Peter, 2026-12-22).
+12. **goose changes the schema** (Peter, 2026-12-22, A42), from numbered SQL files in `internal/postgres/schema` that are built into the program. After a file that runs in a transaction failed, goose runs the corrected file with nothing to repair, where golang-migrate first needs the database marked as clean by hand.
+    - A file runs in a transaction, so a failed one leaves nothing behind. Some commands, such as `CREATE INDEX CONCURRENTLY`, run in none: such a file is marked `NO TRANSACTION` and holds that one command. When that fails, PostgreSQL may keep a broken index, to be dropped by hand before the next try.
+    - There are no files to go back. A mistake is put right by a next file.
+    - Confirmation: a test fails when a file with `NO TRANSACTION` holds two commands.
+13. **The schema is changed by a command of its own, `hotline-control-plane migrate`** (Peter, 2026-12-22, A43), not when the program starts. Whoever runs it needs the right to change tables; the control plane itself does not. Two that run at once wait for each other.
+    - **Each schema works with the version of the program before it and the one after it**, as both run for a while during an update. So a column is added in one release and needed in the next, and one no longer used is dropped a release later. A control plane takes a schema newer than it knows. `oldestSchema` in `schema.go` is the oldest it works with.
+    - From the first release on, CI also runs the store's tests of this version on the last release's schema, and the last release's tests on this schema.
+    - Revisit if a change cannot be split over releases this way.
+14. **The database's URL comes from an environment variable or a file**, named by `--database-url-env` or `--database-url-file`, as the proxy takes its token. It may hold a password, and every user of a machine can read the command lines on it. An error never repeats the URL, nor a word of the command line that may be the URL, given in the wrong place.
+15. **Every id is a UUID of version 7** (Peter, 2026-12-21 and 2026-12-22), made by the domain with Go's own `uuid.NewV7`. It starts with the time, so ids sort by when they were made and new rows go to the end of an index.
+    - Confirmation: a test of `accounts` checks the version and the order.
 
 ## Tripwires
 
-- Confirmation: CI fails when the API code imports anything outside Go's standard library, when the generated code differs from the OpenAPI file, and when the generator takes a rule it does not check.
+- Confirmation: CI fails when the API code imports anything outside Go's standard library, when the generated code differs from the OpenAPI file, and when the generator takes a rule it does not check. The store's tests run on PostgreSQL 18 as on the store in memory.
 - Revisit if oapi-codegen changes what its templates get so often that keeping ours costs more than a generator of our own, or a rule we need cannot be written in a template.

@@ -1,0 +1,182 @@
+// Package accounts holds who may use the control plane: users, the
+// organizations they are members of, and the role each has there. It knows
+// nothing of how they are stored: Store says what it needs.
+package accounts
+
+import (
+	"context"
+	"errors"
+	"net/mail"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+	"uuid"
+)
+
+// What accounts refuses, and what a Store answers.
+var (
+	ErrName          = errors.New("an organization's name is 1 to 100 characters on one line")
+	ErrEmail         = errors.New("not an email address")
+	ErrRole          = errors.New("a role is admin or viewer")
+	ErrNameTaken     = errors.New("another organization has this name")
+	ErrEmailTaken    = errors.New("another user has this email address")
+	ErrAlreadyMember = errors.New("the user is a member already")
+	ErrNotFound      = errors.New("no such organization or user")
+)
+
+// Organization is a company or a team that has its own users, proxies,
+// specs and configs.
+type Organization struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// User is someone with an account, one for all their organizations.
+type User struct {
+	ID        uuid.UUID
+	Email     string
+	CreatedAt time.Time
+}
+
+// Role is what a member may do in an organization.
+type Role string
+
+// The roles: an admin changes everything, a viewer nothing.
+const (
+	Admin  Role = "admin"
+	Viewer Role = "viewer"
+)
+
+// Member is a user in an organization.
+type Member struct {
+	User User
+	Role Role
+}
+
+// Membership is an organization a user is a member of.
+type Membership struct {
+	Organization Organization
+	Role         Role
+}
+
+// Store keeps organizations, users and members. Each method does all of its
+// work or none. Texts are compared letter by letter.
+type Store interface {
+	// AddOrganization gives ErrNameTaken when another has its name.
+	AddOrganization(ctx context.Context, organization Organization) error
+	// AddUser gives ErrEmailTaken when another has their email.
+	AddUser(ctx context.Context, user User) error
+	// UserByEmail gives ErrNotFound when nobody has the email.
+	UserByEmail(ctx context.Context, email string) (User, error)
+	// AddMember gives ErrNotFound when there is no such organization or
+	// user, and ErrAlreadyMember when the user is a member.
+	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
+	// Members are those of one organization, in the order of their email.
+	Members(ctx context.Context, organization uuid.UUID) ([]Member, error)
+	// Memberships are those of one user, in the order of the
+	// organizations' names.
+	Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error)
+}
+
+// Accounts makes organizations and users and puts them together.
+type Accounts struct {
+	store Store
+	now   func() time.Time
+}
+
+// New makes Accounts over a store, with now as its clock.
+func New(store Store, now func() time.Time) *Accounts {
+	return &Accounts{store: store, now: now}
+}
+
+// CreateOrganization makes an organization with no members.
+func (a *Accounts) CreateOrganization(ctx context.Context, name string) (Organization, error) {
+	name = strings.TrimSpace(name)
+	if !oneLine(name) || name == "" || utf8.RuneCountInString(name) > 100 {
+		return Organization{}, ErrName
+	}
+	organization := Organization{ID: uuid.NewV7(), Name: name, CreatedAt: a.time()}
+	if err := a.store.AddOrganization(ctx, organization); err != nil {
+		return Organization{}, err
+	}
+	return organization, nil
+}
+
+// CreateUser makes the account of the user with the email address.
+func (a *Accounts) CreateUser(ctx context.Context, email string) (User, error) {
+	email, err := address(email)
+	if err != nil {
+		return User{}, err
+	}
+	user := User{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}
+	if err := a.store.AddUser(ctx, user); err != nil {
+		return User{}, err
+	}
+	return user, nil
+}
+
+// UserByEmail finds a user by their email address, in any case of
+// letters.
+func (a *Accounts) UserByEmail(ctx context.Context, email string) (User, error) {
+	email, err := address(email)
+	if err != nil {
+		return User{}, err
+	}
+	return a.store.UserByEmail(ctx, email)
+}
+
+// AddMember makes a user a member of an organization.
+func (a *Accounts) AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error {
+	if role != Admin && role != Viewer {
+		return ErrRole
+	}
+	return a.store.AddMember(ctx, organization, user, role)
+}
+
+// Members are the users of an organization, in the order of their email.
+func (a *Accounts) Members(ctx context.Context, organization uuid.UUID) ([]Member, error) {
+	return a.store.Members(ctx, organization)
+}
+
+// Memberships are the organizations of a user, in the order of their name.
+func (a *Accounts) Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error) {
+	return a.store.Memberships(ctx, user)
+}
+
+// time is now, no finer than a store keeps it.
+func (a *Accounts) time() time.Time { return a.now().UTC().Truncate(time.Microsecond) }
+
+// address is the email address in the one form it is stored and looked for:
+// in small letters. Mail servers may tell capital letters apart in the part
+// before the @, but none in use does, and people write them either way.
+func address(email string) (string, error) {
+	// Checked first, as Map turns broken UTF-8 into a sign that is fine.
+	if !utf8.ValidString(email) {
+		return "", ErrEmail
+	}
+	email = strings.Map(small, strings.TrimSpace(email))
+	parsed, err := mail.ParseAddress(email)
+	// ParseAddress also takes a name with an address, such as
+	// "Eva <eva@acme.example>".
+	if err != nil || parsed.Address != email || len(email) > 254 || !oneLine(email) {
+		return "", ErrEmail
+	}
+	return email, nil
+}
+
+// small is the small letter of A to Z. Others stay as they are: the small
+// letter of the Kelvin sign is k, which would make two addresses one.
+func small(r rune) rune {
+	if 'A' <= r && r <= 'Z' {
+		return r + 'a' - 'A'
+	}
+	return r
+}
+
+// oneLine says whether a text holds only characters a person can see, and
+// spaces.
+func oneLine(text string) bool {
+	return utf8.ValidString(text) && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}

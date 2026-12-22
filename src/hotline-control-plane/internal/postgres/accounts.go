@@ -1,0 +1,88 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"hotline-control-plane/internal/accounts"
+)
+
+func (s *Store) AddOrganization(ctx context.Context, organization accounts.Organization) error {
+	return s.add(ctx, "INSERT INTO organizations (id, name, created_at) VALUES ($1, $2, $3)",
+		organization.ID, organization.Name, organization.CreatedAt)
+}
+
+func (s *Store) AddUser(ctx context.Context, user accounts.User) error {
+	return s.add(ctx, "INSERT INTO users (id, email, created_at) VALUES ($1, $2, $3)",
+		user.ID, user.Email, user.CreatedAt)
+}
+
+func (s *Store) UserByEmail(ctx context.Context, email string) (accounts.User, error) {
+	var user accounts.User
+	err := s.pool.QueryRow(ctx, "SELECT id, email, created_at FROM users WHERE email = $1", email).
+		Scan(&user.ID, &user.Email, &user.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return accounts.User{}, accounts.ErrNotFound
+	}
+	user.CreatedAt = user.CreatedAt.UTC()
+	return user, err
+}
+
+func (s *Store) AddMember(ctx context.Context, organization, user uuid.UUID, role accounts.Role) error {
+	return s.add(ctx, "INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)",
+		organization, user, role)
+}
+
+func (s *Store) Members(ctx context.Context, organization uuid.UUID) ([]accounts.Member, error) {
+	// A query that fails says so when its rows are read.
+	rows, _ := s.pool.Query(ctx, `
+		SELECT users.id, users.email, users.created_at, members.role
+		FROM members JOIN users ON users.id = members.user_id
+		WHERE members.organization_id = $1
+		ORDER BY users.email`, organization)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (accounts.Member, error) {
+		var member accounts.Member
+		err := row.Scan(&member.User.ID, &member.User.Email, &member.User.CreatedAt, &member.Role)
+		member.User.CreatedAt = member.User.CreatedAt.UTC()
+		return member, err
+	})
+}
+
+func (s *Store) Memberships(ctx context.Context, user uuid.UUID) ([]accounts.Membership, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT organizations.id, organizations.name, organizations.created_at, members.role
+		FROM members JOIN organizations ON organizations.id = members.organization_id
+		WHERE members.user_id = $1
+		ORDER BY organizations.name`, user)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (accounts.Membership, error) {
+		var membership accounts.Membership
+		err := row.Scan(&membership.Organization.ID, &membership.Organization.Name, &membership.Organization.CreatedAt, &membership.Role)
+		membership.Organization.CreatedAt = membership.Organization.CreatedAt.UTC()
+		return membership, err
+	})
+}
+
+// add runs an INSERT. What a constraint of the schema refuses comes back as
+// the domain's own error.
+func (s *Store) add(ctx context.Context, insert string, values ...any) error {
+	_, err := s.pool.Exec(ctx, insert, values...)
+	var refused *pgconn.PgError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.ConstraintName {
+	case "organizations_name_key":
+		return accounts.ErrNameTaken
+	case "users_email_key":
+		return accounts.ErrEmailTaken
+	case "members_pkey":
+		return accounts.ErrAlreadyMember
+	case "members_organization_id_fkey", "members_user_id_fkey":
+		return accounts.ErrNotFound
+	}
+	return err
+}

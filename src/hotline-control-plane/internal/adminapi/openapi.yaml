@@ -33,7 +33,25 @@ paths:
           description: It runs.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Liveness' }
+              schema: { $ref: '#/components/schemas/Health' }
+        default: { $ref: '#/components/responses/Problem' }
+  /readyz:
+    get:
+      operationId: getReadiness
+      tags: [health]
+      summary: Tells whether the control plane can take calls.
+      description: |-
+        For a program that decides where calls go, such as Kubernetes. It
+        gives a `503` while the control plane cannot use its database, or the
+        database has no schema this version works with. Which of them it is
+        stands in the control plane's log.
+      security: []
+      responses:
+        '200':
+          description: It can.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
         default: { $ref: '#/components/responses/Problem' }
 components:
   responses:
@@ -43,13 +61,13 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
-    Liveness:
+    Health:
       type: object
-      description: The control plane runs. One that does not gives no answer.
+      description: The control plane is well. One that is not gives a problem, or no answer.
       required: [status]
       properties:
-        status: { $ref: '#/components/schemas/LivenessStatus' }
-    LivenessStatus:
+        status: { $ref: '#/components/schemas/HealthStatus' }
+    HealthStatus:
       type: string
       enum: [ok]
     Problem:

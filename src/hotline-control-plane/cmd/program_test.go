@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"syscall"
 	"testing"
@@ -29,7 +30,7 @@ func TestEndToEnd(t *testing.T) {
 
 var _ = Describe("The hotline-control-plane program", func() {
 	It("serves the admin API until it is told to stop", func() {
-		sut := forProgram("run", "--address", "127.0.0.1:0")
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
 
 		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
 		sut.Stop()
@@ -40,7 +41,7 @@ var _ = Describe("The hotline-control-plane program", func() {
 	})
 
 	It("stops on Ctrl+C too", func() {
-		sut := forProgram("run", "--address", "127.0.0.1:0")
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
 		sut.Address()
 
 		sut.PressCtrlC()
@@ -49,7 +50,7 @@ var _ = Describe("The hotline-control-plane program", func() {
 	})
 
 	It("ends at once on a second signal", func() {
-		sut := forProgram("run", "--address", "127.0.0.1:0", "--shutdown-timeout", "1h")
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--shutdown-timeout", "1h")
 		sut.OpenAConnectionAndSayNothing()
 		sut.Stop()
 		Eventually(sut.Err).Should(gbytes.Say("stopping"))
@@ -60,7 +61,7 @@ var _ = Describe("The hotline-control-plane program", func() {
 	})
 
 	It("fails when a new connection outlasts the shutdown timeout", func() {
-		sut := forProgram("run", "--address", "127.0.0.1:0", "--shutdown-timeout", "10ms")
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--shutdown-timeout", "10ms")
 		sut.OpenAConnectionAndSayNothing()
 
 		sut.Stop()
@@ -70,12 +71,77 @@ var _ = Describe("The hotline-control-plane program", func() {
 	})
 
 	It("fails when the address is taken", func() {
-		first := forProgram("run", "--address", "127.0.0.1:0")
+		first := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
 
-		second := forProgram("run", "--address", first.Address())
+		second := forProgramWith(nowhere, "run", "--address", first.Address())
 
 		Eventually(second.Session).Should(gexec.Exit(1))
 		Expect(second.Err).To(gbytes.Say("address already in use"))
+	})
+
+	It("is alive but not ready while its database does not answer", func() {
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0")
+
+		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+		Expect(sut.Get("/readyz")).To(ContainSubstring(`"status":503`))
+		Expect(sut.Err).To(gbytes.Say(`is not ready.*connect`))
+	})
+
+	It("fails to migrate a database that does not answer", func() {
+		sut := forProgramWith(nowhere, "migrate")
+
+		Eventually(sut.Session).Should(gexec.Exit(1))
+		Expect(sut.Err).To(gbytes.Say("connect"))
+	})
+
+	DescribeTable("fails when it has no database's URL",
+		func(says string, args ...string) {
+			sut := forProgram(append([]string{"migrate"}, args...)...)
+
+			Eventually(sut.Session).Should(gexec.Exit(1))
+			Expect(sut.Err).To(gbytes.Say(says))
+		},
+		Entry("in the environment", "variable that --database-url-env names is not set", "--database-url-env", "HOTLINE_NOT_SET"),
+		Entry("in the file", "no such file", "--database-url-file", "/nowhere"),
+		Entry("that is one", "not the URL of a PostgreSQL database", "--database-url-file", os.DevNull),
+	)
+
+	DescribeTable("does not repeat a database's URL given in the wrong place, as it may hold a password",
+		func(args ...string) {
+			sut := forProgram(append([]string{"migrate"}, args...)...)
+
+			Eventually(sut.Session).Should(gexec.Exit())
+			Expect(sut.ExitCode()).NotTo(BeZero())
+			Expect(string(sut.Err.Contents())).NotTo(ContainSubstring("s3cret"))
+		},
+		Entry("as the variable's name", "--database-url-env", "postgres://hotline:s3cret@db.example/hotline"),
+		Entry("as the file's name", "--database-url-file", "postgres://hotline:s3cret@db.example/hotline"),
+		Entry("with no flag", "postgres://hotline:s3cret@db.example/hotline"),
+	)
+
+	Context("with a database that takes connections and says nothing", func() {
+		It("is alive at once", func() {
+			sut := forProgramWith(silentDatabase(), "run", "--address", "127.0.0.1:0")
+			sut.Address()
+
+			alive := make(chan string, 1)
+			go func() {
+				defer GinkgoRecover()
+				alive <- sut.Get("/livez")
+			}()
+
+			Eventually(alive).Should(Receive(MatchJSON(`{"status":"ok"}`)))
+		})
+
+		It("ends when the shutdown timeout is over", func() {
+			database := silentDatabase()
+			sut := forProgramWith(database, "run", "--address", "127.0.0.1:0", "--shutdown-timeout", "10ms")
+			sut.AskAndLeaveOpen("/readyz")
+
+			sut.Stop()
+
+			Eventually(sut.Session).WithTimeout(3 * time.Second).Should(gexec.Exit(1))
+		})
 	})
 
 	DescribeTable("explains its command line",
@@ -85,22 +151,50 @@ var _ = Describe("The hotline-control-plane program", func() {
 			Eventually(sut.Session).Should(gexec.Exit(code))
 			Expect(sut.Err).To(gbytes.Say(says))
 		},
-		Entry("with no command", 2, "usage: hotline-control-plane run"),
-		Entry("with a command it does not know", 2, "usage: hotline-control-plane run", "walk"),
+		Entry("with no command", 2, "usage: hotline-control-plane <command>"),
+		Entry("with a command it does not know", 2, "usage: hotline-control-plane <command>", "walk"),
 		Entry("when asked", 0, "-address", "run", "--help"),
 		Entry("with a flag it does not know", 2, "flag provided but not defined: -adress", "run", "--adress", ":1"),
-		Entry("with a word too many", 2, `unexpected argument "now"`, "run", "now"),
+		Entry("with a word too many", 2, "a word too many", "run", "now"),
+		Entry("with no database", 2, "give --database-url-env or --database-url-file", "run"),
+		Entry("with two databases", 2, "give --database-url-env or --database-url-file", "migrate", "--database-url-env", "A", "--database-url-file", "b"),
 	)
 })
 
 // programSUT is the program, running.
 type programSUT struct{ *gexec.Session }
 
-func forProgram(args ...string) programSUT {
-	session, err := gexec.Start(exec.CommandContext(GinkgoT().Context(), programPath(), args...), GinkgoWriter, GinkgoWriter) //nolint:gosec // the program under test
+// nowhere is a database that does not answer.
+const nowhere = "postgres://hotline@127.0.0.1:1/hotline"
+
+func forProgram(args ...string) programSUT { return forCommand(os.Environ(), args) }
+
+// forProgramWith runs the program with a database.
+func forProgramWith(database string, args ...string) programSUT {
+	return forCommand(append(os.Environ(), "DATABASE="+database), append(args, "--database-url-env", "DATABASE"))
+}
+
+func forCommand(environment, args []string) programSUT {
+	command := exec.CommandContext(GinkgoT().Context(), programPath(), args...) //nolint:gosec // the program under test
+	command.Env = environment
+	session, err := gexec.Start(command, GinkgoWriter, GinkgoWriter)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(func() { session.Kill().Wait() })
 	return programSUT{session}
+}
+
+// silentDatabase takes connections and never answers.
+func silentDatabase() string {
+	listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", "127.0.0.1:0")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(listener.Close)
+	return "postgres://hotline@" + listener.Addr().String() + "/hotline"
+}
+
+func fileWith(text string) string {
+	name := filepath.Join(GinkgoT().TempDir(), "database-url")
+	Expect(os.WriteFile(name, []byte(text), 0o600)).WithOffset(1).To(Succeed())
+	return name
 }
 
 func programPath() string {
@@ -139,6 +233,17 @@ func (s programSUT) OpenAConnectionAndSayNothing() {
 	conn, err := new(net.Dialer).DialContext(GinkgoT().Context(), "tcp", s.Address())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(conn.Close)
+	s.Get("/livez")
+}
+
+// AskAndLeaveOpen makes a call whose answer nobody waits for, and returns
+// once the program has it.
+func (s programSUT) AskAndLeaveOpen(path string) {
+	conn, err := new(net.Dialer).DialContext(GinkgoT().Context(), "tcp", s.Address())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(conn.Close)
+	_, err = io.WriteString(conn, "GET "+path+" HTTP/1.1\r\nHost: hotline\r\n\r\n")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.Get("/livez")
 }
 

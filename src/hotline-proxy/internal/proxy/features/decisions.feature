@@ -95,6 +95,12 @@ Feature: The code still follows the decision log
       And the file .github/workflows/lint.yml holds ".github/scripts/check-api-imports.sh"
       And the file .github/workflows/lint.yml holds ".github/scripts/check-api-rules.sh"
 
+    Scenario: control-plane. The schema is changed by a command, and CI checks who imports whom
+      Then the file .github/workflows/test.yml holds "make test-postgres"
+      And the file src/hotline-control-plane/cmd/main.go holds "return migrate(ctx, store, logger)"
+      And the file src/hotline-control-plane/internal/postgres/schema.go holds "goose.NewProvider"
+      And the file .github/workflows/lint.yml holds "package arrows of the control plane"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

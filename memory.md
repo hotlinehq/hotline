@@ -32,7 +32,7 @@ Decisions already made, so a new session does not have to dig through old thread
 
 - The proxy's packages know each other only through what they need: the user defines the interface (Peter, 2026-12-07). The wiring is `internal/proxy` (the root package until Q22); the rest lives in `internal/` packages, and a finished call is handed to `internal/record` as plain facts: [docs/decisions/packages.md](docs/decisions/packages.md). Earlier steps: `internal/verify`, `notary`, `evidence`, `signature`, `clock` (ledger decisions 68 to 71), `probe` (probe decision 26), `checks` and `tap`, first named `traffic` (spec-checks decision 71). Picture: `/mnt/project-files/package-map/`.
 - The spec rules (`spec`, `santhosh`, `overlay`) are their own module, `src/hotline-proxy-spec`, shared with the control plane (packages decision 9, Peter, 2026-12-21).
-- The control plane is its own module and program, `src/hotline-control-plane`: the OpenAPI file first, Go code made from it by `make api-code` through our own templates, standard library only: [docs/decisions/control-plane.md](docs/decisions/control-plane.md)
+- The control plane is its own module and program, `src/hotline-control-plane`: the OpenAPI file first, Go code made from it by `make api-code` through our own templates, standard library only for the API. It keeps everything in PostgreSQL; `hotline-control-plane migrate` changes the schema, and each schema works with the version before and after it (Peter, 2026-12-22): [docs/decisions/control-plane.md](docs/decisions/control-plane.md)
 - Read the clock once per event, where it happens, and pass the time on; don't read it again further down (packages decision 8, Peter, 2026-12-20).
 
 ## Testing, in one line each
@@ -44,7 +44,7 @@ Decisions already made, so a new session does not have to dig through old thread
 - A flaky test is a bug: log it in [docs/flakes.md](docs/flakes.md) and fix it, never just rerun. Tests wait with `eventually` or `pause` (no `time.Sleep`), and take ports from `reservedPorts`, never a port picked and let go (Peter, 2026-11-24).
 - Never add a lint skip on your own: no new `//nolint`, exclusion rule or turned-off check. Fix the cause instead, and when no clean fix exists, raise it with Peter first. Decisions so far: [docs/decisions/lint.md](docs/decisions/lint.md) (Peter, 2026-11-24).
 - Run `make lint` before every push; CI lint finds what tests miss (Peter, 2026-11-02). It needs golangci-lint v2.15 built with the repo's Go: `GOTOOLCHAIN=go1.27.4 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0` (v2.13 cannot read Go 1.27).
-- Run `make test` and then `make cover` before every push and before opening a pull request (Peter, 2026-11-16). CI fails when any function is below 100% covered, and `make cover` lists the ones that are. Cover a gap with a test through the proxy's ways in and out, never by removing the check.
+- Run `make test`, `make test-postgres` (needs `make postgres`) and then `make cover` before every push and before opening a pull request (Peter, 2026-11-16). CI fails when any function is below 100% covered, and `make cover` lists the ones that are. Cover a gap with a test through the proxy's ways in and out, never by removing the check.
 - GitHub Actions are pinned to exact commits, with the tag in a comment; Dependabot updates them (Aikido finding, 2026-11-02).
 
 ## Slice plan

@@ -6,6 +6,7 @@ cover.func.txt
 .DS_Store
 e2e-cover/
 e2e-cover.out
+postgres-cover/
 load/out/
 load/results/
 .arch-rules/
