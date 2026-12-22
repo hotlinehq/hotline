@@ -3,7 +3,6 @@ package accounts_test
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/netip"
 	"time"
 	"uuid"
@@ -19,7 +18,7 @@ const jansPassword = "correct horse stables"
 var _ = Describe("An invitation", func() {
 	It("lets someone new join with a password they choose, once", func() {
 		sut := forLinks()
-		invitation, token, err := sut.accounts.Invite(context.Background(), sut.acme.ID, " Jan@acme.example", accounts.Viewer)
+		invitation, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, " Jan@acme.example", accounts.Viewer)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(invitation.Email).To(Equal("jan@acme.example"))
 		Expect(invitation.EndsAt).To(Equal(sut.now.Add(24 * time.Hour)))
@@ -42,8 +41,8 @@ var _ = Describe("An invitation", func() {
 	It("lets a user who has an account join only with the password they have", func() {
 		sut := forLinks()
 		jan := sut.Member("jan@acme.example")
-		bolt := sut.Organization("Bolt")
-		_, token, err := sut.accounts.Invite(context.Background(), bolt.ID, "jan@acme.example", accounts.Admin)
+		bolt, bob := sut.Organization("Bolt")
+		_, token, err := sut.accounts.Invite(context.Background(), bob.ID, bolt.ID, "jan@acme.example", accounts.Admin)
 		Expect(err).NotTo(HaveOccurred())
 		_, hasAccount, err := sut.accounts.InvitationOf(context.Background(), token)
 		Expect(err).NotTo(HaveOccurred())
@@ -61,7 +60,8 @@ var _ = Describe("An invitation", func() {
 	It("does not help to guess a password past the limit of a login", func() {
 		sut := forLinks()
 		sut.Member("jan@acme.example")
-		_, token, err := sut.accounts.Invite(context.Background(), sut.Organization("Bolt").ID, "jan@acme.example", accounts.Admin)
+		bolt, bob := sut.Organization("Bolt")
+		_, token, err := sut.accounts.Invite(context.Background(), bob.ID, bolt.ID, "jan@acme.example", accounts.Admin)
 		Expect(err).NotTo(HaveOccurred())
 		for range 10 {
 			_, err = sut.Accept(token, evasPassword)
@@ -75,7 +75,7 @@ var _ = Describe("An invitation", func() {
 
 	It("stays when the password chosen is too short", func() {
 		sut := forLinks()
-		_, token, err := sut.accounts.Invite(context.Background(), sut.acme.ID, "jan@acme.example", accounts.Viewer)
+		_, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, "jan@acme.example", accounts.Viewer)
 		Expect(err).NotTo(HaveOccurred())
 
 		_, err = sut.Accept(token, "short")
@@ -87,7 +87,7 @@ var _ = Describe("An invitation", func() {
 
 	It("ends after a day, and leaves the list", func() {
 		sut := forLinks()
-		invitation, token, err := sut.accounts.Invite(context.Background(), sut.acme.ID, "jan@acme.example", accounts.Viewer)
+		invitation, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, "jan@acme.example", accounts.Viewer)
 		Expect(err).NotTo(HaveOccurred())
 		sut.After(24*time.Hour - time.Second)
 		Expect(sut.accounts.Invitations(context.Background(), sut.acme.ID)).To(ConsistOf(HaveField("ID", invitation.ID)))
@@ -101,10 +101,10 @@ var _ = Describe("An invitation", func() {
 
 	It("stops working when it is withdrawn", func() {
 		sut := forLinks()
-		invitation, token, err := sut.accounts.Invite(context.Background(), sut.acme.ID, "jan@acme.example", accounts.Viewer)
+		invitation, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, "jan@acme.example", accounts.Viewer)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(sut.accounts.WithdrawInvitation(context.Background(), sut.acme.ID, invitation.ID)).To(Succeed())
+		Expect(sut.accounts.WithdrawInvitation(context.Background(), sut.boss.ID, sut.acme.ID, invitation.ID)).To(Succeed())
 
 		_, err = sut.Accept(token, jansPassword)
 		Expect(err).To(MatchError(accounts.ErrLink))
@@ -122,34 +122,54 @@ var _ = Describe("An invitation", func() {
 			{"zoe", accounts.Viewer, accounts.ErrEmail},
 			{"jan@acme.example", accounts.Viewer, accounts.ErrAlreadyMember},
 		} {
-			_, _, err := sut.accounts.Invite(context.Background(), sut.acme.ID, refused.email, refused.role)
+			_, _, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, refused.email, refused.role)
 			Expect(err).To(MatchError(refused.why))
 		}
 	})
 
 	It("comes from the server admin only while the organization has no member", func() {
 		sut := forLinks()
-		first, _, err := sut.accounts.InviteFirstAdmin(context.Background(), sut.acme.ID, "jan@acme.example")
+		eva, err := sut.accounts.UserByEmail(context.Background(), "eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		bolt, err := sut.accounts.CreateOrganization(context.Background(), "Bolt")
+		Expect(err).NotTo(HaveOccurred())
+		_, own, err := sut.accounts.InviteFirstAdmin(context.Background(), eva.ID, bolt.ID, "eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		first, token, err := sut.accounts.InviteFirstAdmin(context.Background(), eva.ID, bolt.ID, "jan@bolt.example")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(first.Role).To(Equal(accounts.Admin))
-		sut.Member("jan@acme.example")
+		_, err = sut.Accept(token, jansPassword)
+		Expect(err).NotTo(HaveOccurred())
 
-		_, _, err = sut.accounts.InviteFirstAdmin(context.Background(), sut.acme.ID, "zoe@acme.example")
+		_, err = sut.Accept(own, evasPassword)
+		Expect(err).To(MatchError(accounts.ErrLink))
+		_, _, err = sut.accounts.InviteFirstAdmin(context.Background(), eva.ID, bolt.ID, "zoe@bolt.example")
 		Expect(err).To(MatchError(accounts.ErrHasAdmin))
-		_, _, err = sut.accounts.InviteFirstAdmin(context.Background(), uuid.NewV7(), "zoe@acme.example")
-		Expect(err).To(MatchError(accounts.ErrNotFound))
+		_, _, err = sut.accounts.InviteFirstAdmin(context.Background(), eva.ID, uuid.NewV7(), "zoe")
+		Expect(err).To(MatchError(accounts.ErrEmail))
+	})
+
+	It("does not let a user in with a password that an admin just replaced", func() {
+		sut := forLinks()
+		jan := sut.Member("jan@acme.example")
+		bolt, bob := sut.Organization("Bolt")
+		_, token, err := sut.accounts.Invite(context.Background(), bob.ID, bolt.ID, "jan@acme.example", accounts.Viewer)
+		Expect(err).NotTo(HaveOccurred())
+		sut.store.beforeWrite = func() { sut.ReplacePassword(jan) }
+
+		_, err = sut.Accept(token, jansPassword)
+
+		Expect(err).To(MatchError(accounts.ErrLogin))
 	})
 
 	It("tells when the store fails", func() {
 		sut := forLinks()
-		_, token, err := sut.accounts.Invite(context.Background(), sut.acme.ID, "jan@acme.example", accounts.Viewer)
+		_, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, "jan@acme.example", accounts.Viewer)
 		Expect(err).NotTo(HaveOccurred())
-
-		sut.store.down = "Members"
-		_, _, err = sut.accounts.InviteFirstAdmin(context.Background(), sut.acme.ID, "jan@acme.example")
-		Expect(err).To(MatchError(errDown))
 		sut.store.down = "UserByEmail"
+
 		_, err = sut.Accept(token, jansPassword)
+
 		Expect(err).To(MatchError(errDown))
 	})
 })
@@ -160,7 +180,7 @@ var _ = Describe("A password link", func() {
 		jan := sut.Member("jan@acme.example")
 		_, session, err := sut.LogIn(home, "jan@acme.example", jansPassword)
 		Expect(err).NotTo(HaveOccurred())
-		token, end, err := sut.accounts.NewPasswordLink(context.Background(), sut.acme.ID, jan.ID)
+		token, end, err := sut.accounts.NewPasswordLink(context.Background(), sut.boss.ID, sut.acme.ID, jan.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(end).To(Equal(sut.now.Add(24 * time.Hour)))
 
@@ -176,10 +196,20 @@ var _ = Describe("A password link", func() {
 		Expect(err).To(MatchError(accounts.ErrLink))
 	})
 
+	It("lets nobody in whose login with the old password is under way", func() {
+		sut := forLinks()
+		jan := sut.Member("jan@acme.example")
+		sut.store.beforeWrite = func() { sut.ReplacePassword(jan) }
+
+		_, _, err := sut.LogIn(home, "jan@acme.example", jansPassword)
+
+		Expect(err).To(MatchError(accounts.ErrLogin))
+	})
+
 	It("ends after a day", func() {
 		sut := forLinks()
 		jan := sut.Member("jan@acme.example")
-		token, _, err := sut.accounts.NewPasswordLink(context.Background(), sut.acme.ID, jan.ID)
+		token, _, err := sut.accounts.NewPasswordLink(context.Background(), sut.boss.ID, sut.acme.ID, jan.ID)
 		Expect(err).NotTo(HaveOccurred())
 
 		sut.After(24 * time.Hour)
@@ -190,7 +220,7 @@ var _ = Describe("A password link", func() {
 
 	It("comes from an organization only for its own member, and from the command line for anyone", func() {
 		sut := forLinks()
-		_, _, err := sut.accounts.NewPasswordLink(context.Background(), sut.acme.ID, uuid.NewV7())
+		_, _, err := sut.accounts.NewPasswordLink(context.Background(), sut.boss.ID, sut.acme.ID, uuid.NewV7())
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 
 		eva, token, err := sut.accounts.NewPasswordLinkOfAnyone(context.Background(), "Eva@acme.example")
@@ -199,51 +229,67 @@ var _ = Describe("A password link", func() {
 		Expect(sut.accounts.SetPassword(context.Background(), token, jansPassword)).To(Equal(eva.ID))
 		_, _, err = sut.accounts.NewPasswordLinkOfAnyone(context.Background(), "nobody@acme.example")
 		Expect(err).To(MatchError(accounts.ErrNotFound))
+		sut.store.down = "KeepPasswordLinkOfAnyone"
+		_, _, err = sut.accounts.NewPasswordLinkOfAnyone(context.Background(), "eva@acme.example")
+		Expect(err).To(MatchError(errDown))
 	})
 })
 
 var _ = Describe("A member", func() {
 	It("gets a role there is, or is removed", func() {
 		sut := forLinks()
-		jan, zoe := sut.Member("jan@acme.example"), sut.Member("zoe@acme.example")
+		jan := sut.Member("jan@acme.example")
 
-		Expect(sut.accounts.ChangeRole(context.Background(), sut.acme.ID, jan.ID, "owner")).To(MatchError(accounts.ErrRole))
-		Expect(sut.accounts.ChangeRole(context.Background(), sut.acme.ID, jan.ID, accounts.Viewer)).To(Succeed())
-		Expect(sut.accounts.RemoveMember(context.Background(), sut.acme.ID, zoe.ID)).To(MatchError(accounts.ErrLastAdmin))
-		Expect(sut.accounts.RemoveMember(context.Background(), sut.acme.ID, jan.ID)).To(Succeed())
+		Expect(sut.accounts.ChangeRole(context.Background(), sut.boss.ID, sut.acme.ID, jan.ID, "owner")).To(MatchError(accounts.ErrRole))
+		Expect(sut.accounts.ChangeRole(context.Background(), sut.boss.ID, sut.acme.ID, jan.ID, accounts.Viewer)).To(Succeed())
+		Expect(sut.accounts.RemoveMember(context.Background(), sut.boss.ID, sut.acme.ID, sut.boss.ID)).To(MatchError(accounts.ErrLastAdmin))
+		Expect(sut.accounts.RemoveMember(context.Background(), sut.boss.ID, sut.acme.ID, jan.ID)).To(Succeed())
 
-		Expect(sut.accounts.Members(context.Background(), sut.acme.ID)).To(Equal([]accounts.Member{{User: zoe, Role: accounts.Admin}}))
+		Expect(sut.accounts.Members(context.Background(), sut.acme.ID)).To(Equal([]accounts.Member{{User: sut.boss, Role: accounts.Admin}}))
 		Expect(sut.accounts.Organizations(context.Background())).To(Equal([]accounts.Organization{sut.acme}))
 	})
 })
 
-// linksSUT is loginsSUT with the server admin Eva and the organization Acme,
-// which has no members yet.
+// linksSUT is loginsSUT with the server admin Eva and the organization Acme
+// with its admin, the boss.
 type linksSUT struct {
 	loginsSUT
 
 	acme accounts.Organization
+	boss accounts.User
 }
 
 func forLinks() linksSUT {
 	sut := linksSUT{loginsSUT: forLoginsOfEva()}
-	sut.acme = sut.Organization("Acme")
+	sut.acme, sut.boss = sut.Organization("Acme")
 	return sut
 }
 
-func (s linksSUT) Organization(name string) accounts.Organization {
+// Organization makes one, with an admin who has no password.
+func (s linksSUT) Organization(name string) (accounts.Organization, accounts.User) {
 	organization, err := s.accounts.CreateOrganization(context.Background(), name)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return organization
+	boss, err := s.accounts.CreateUser(context.Background(), "boss@"+name+".example")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.accounts.AddMember(context.Background(), organization.ID, boss.ID, accounts.Admin)).WithOffset(1).To(Succeed())
+	return organization, boss
 }
 
 // Member joins Acme as an admin, with Jan's password.
 func (s linksSUT) Member(email string) accounts.User {
-	_, token, err := s.accounts.Invite(context.Background(), s.acme.ID, email, accounts.Admin)
+	_, token, err := s.accounts.Invite(context.Background(), s.boss.ID, s.acme.ID, email, accounts.Admin)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	user, err := s.Accept(token, jansPassword)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return user
+}
+
+// ReplacePassword gives a member of Acme Eva's password.
+func (s linksSUT) ReplacePassword(user accounts.User) {
+	token, _, err := s.accounts.NewPasswordLink(context.Background(), s.boss.ID, s.acme.ID, user.ID)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, err = s.accounts.SetPassword(context.Background(), token, evasPassword)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
 func (s linksSUT) Accept(token, password string) (accounts.User, error) {
@@ -251,9 +297,13 @@ func (s linksSUT) Accept(token, password string) (accounts.User, error) {
 	return user, err
 }
 
-func (s *frailStore) Members(ctx context.Context, organization uuid.UUID) ([]accounts.Member, error) {
-	members, err := s.Store.Members(ctx, organization)
-	return members, errors.Join(err, s.fails("Members"))
+func (s *frailStore) AcceptInvitation(ctx context.Context, token accounts.Hash, user accounts.User, passwordHash string, isNew bool, now time.Time) error {
+	s.runBefore()
+	return s.Store.AcceptInvitation(ctx, token, user, passwordHash, isNew, now)
+}
+
+func (s *frailStore) KeepPasswordLinkOfAnyone(ctx context.Context, user uuid.UUID, token accounts.Hash, end time.Time) error {
+	return cmp.Or(s.fails("KeepPasswordLinkOfAnyone"), s.Store.KeepPasswordLinkOfAnyone(ctx, user, token, end))
 }
 
 func (s *frailStore) UserByEmail(ctx context.Context, email string) (accounts.User, error) {

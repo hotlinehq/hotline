@@ -50,10 +50,7 @@ func (s *Store) AddMember(ctx context.Context, organization, user uuid.UUID, rol
 func (s *Store) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
 	var role accounts.Role
 	err := s.pool.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", organization, user).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", accounts.ErrNotFound
-	}
-	return role, err
+	return role, orNotFound(err)
 }
 
 func (s *Store) Members(ctx context.Context, organization uuid.UUID) ([]accounts.Member, error) {
@@ -107,8 +104,7 @@ func inOurWords(err error) error {
 		return accounts.ErrServerAdminExists
 	case "members_pkey":
 		return accounts.ErrAlreadyMember
-	case "members_organization_id_fkey", "members_user_id_fkey", "sessions_user_id_fkey",
-		"invitations_organization_id_fkey", "password_links_user_id_fkey":
+	case "members_organization_id_fkey", "members_user_id_fkey":
 		return accounts.ErrNotFound
 	}
 	return err

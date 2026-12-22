@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -201,7 +202,11 @@ func (s browserSUT) Me() *httptest.ResponseRecorder {
 }
 
 func (s browserSUT) call(method, path, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
+	return s.send(method, path, strings.NewReader(body))
+}
+
+func (s browserSUT) send(method, path string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(context.Background(), method, path, body)
 	r.Header.Set("Content-Type", "application/json")
 	if s.cookie != nil {
 		r.AddCookie(s.cookie)

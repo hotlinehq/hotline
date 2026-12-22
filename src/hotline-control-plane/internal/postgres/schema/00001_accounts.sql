@@ -64,6 +64,7 @@ CREATE TABLE invitations (
     organization_id uuid NOT NULL CONSTRAINT invitations_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
     email text COLLATE "C" NOT NULL,
     role text NOT NULL,
+    made_by uuid NOT NULL,
     token_hash bytea NOT NULL CONSTRAINT invitations_token_hash_key UNIQUE,
     ends_at timestamptz NOT NULL,
     CONSTRAINT invitations_organization_id_email_key UNIQUE (organization_id, email)
@@ -71,6 +72,8 @@ CREATE TABLE invitations (
 
 CREATE TABLE password_links (
     user_id uuid CONSTRAINT password_links_pkey PRIMARY KEY CONSTRAINT password_links_user_id_fkey REFERENCES users ON DELETE CASCADE,
+    -- The admin who made it, none when it was made on the command line.
+    made_by uuid,
     token_hash bytea NOT NULL CONSTRAINT password_links_token_hash_key UNIQUE,
     ends_at timestamptz NOT NULL
 );

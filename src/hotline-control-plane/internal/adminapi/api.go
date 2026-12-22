@@ -52,6 +52,8 @@ func refused(err error) error {
 		return brokenRule("body.email", err)
 	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
+	case errors.Is(err, accounts.ErrNotAdmin):
+		return errNotAllowed
 	}
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,

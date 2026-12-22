@@ -33,6 +33,7 @@ var (
 
 	ErrLink      = errors.New("the link is wrong, used or too old")
 	ErrLastAdmin = errors.New("the organization would have no admin left")
+	ErrNotAdmin  = errors.New("only an admin of the organization may do this")
 	ErrHasAdmin  = errors.New("the organization has an admin, who invites others")
 	ErrNotAlone  = errors.New("the user is the server admin or a member of another organization: only the control plane's command line makes them a new password link")
 )
@@ -97,13 +98,20 @@ type Store interface {
 	// Role is the user's role in the organization. It gives ErrNotFound when
 	// they are no member of it, or there is no such organization.
 	Role(ctx context.Context, organization, user uuid.UUID) (Role, error)
-	// ChangeRole gives a member another role and ends their sessions. It
-	// gives ErrNotFound when they are no member, and ErrLastAdmin when no
-	// admin would be left.
-	ChangeRole(ctx context.Context, organization, user uuid.UUID, role Role) error
-	// RemoveMember ends a membership, the user's sessions and their password
-	// link. It fails as ChangeRole does.
-	RemoveMember(ctx context.Context, organization, user uuid.UUID) error
+	// ChangeRole gives a member another role and ends their sessions. One who
+	// is no admin any more also loses the invitations and password links they
+	// made in the organization. It gives ErrNotFound when they are no member,
+	// and ErrLastAdmin when no admin would be left.
+	//
+	// This and every other change that an admin makes in an organization takes
+	// that admin as by. It gives ErrNotFound when they are no member now, and
+	// ErrNotAdmin when they are a viewer: they may have been removed since
+	// their call began.
+	ChangeRole(ctx context.Context, by, organization, user uuid.UUID, role Role) error
+	// RemoveMember ends a membership, the user's sessions, their password
+	// link, and the invitations and password links they made in the
+	// organization. It fails as ChangeRole does.
+	RemoveMember(ctx context.Context, by, organization, user uuid.UUID) error
 	// Members are those of one organization, in the order of their email.
 	Members(ctx context.Context, organization uuid.UUID) ([]Member, error)
 	// Memberships are those of one user, in the order of the
@@ -211,18 +219,19 @@ func (a *Accounts) RoleOf(ctx context.Context, organization, user uuid.UUID) (Ro
 }
 
 // ChangeRole gives a member another role, and logs them out everywhere. The
-// last admin stays one.
-func (a *Accounts) ChangeRole(ctx context.Context, organization, user uuid.UUID, role Role) error {
+// last admin stays one. by is the admin who does it, here and in every other
+// change of an organization.
+func (a *Accounts) ChangeRole(ctx context.Context, by, organization, user uuid.UUID, role Role) error {
 	if role != Admin && role != Viewer {
 		return ErrRole
 	}
-	return a.store.ChangeRole(ctx, organization, user, role)
+	return a.store.ChangeRole(ctx, by, organization, user, role)
 }
 
 // RemoveMember ends a membership, and logs the user out everywhere. Their
 // account stays. The last admin cannot be removed.
-func (a *Accounts) RemoveMember(ctx context.Context, organization, user uuid.UUID) error {
-	return a.store.RemoveMember(ctx, organization, user)
+func (a *Accounts) RemoveMember(ctx context.Context, by, organization, user uuid.UUID) error {
+	return a.store.RemoveMember(ctx, by, organization, user)
 }
 
 // Members are the users of an organization, in the order of their email.

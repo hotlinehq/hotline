@@ -164,8 +164,9 @@ paths:
       tags: [organizations]
       summary: Invites the first admin of an organization.
       description: |-
-        From then on the organization's own admins invite others: once it has
-        an admin, this gives a `409`.
+        An earlier invitation to the organization stops working. From then on
+        the organization's own admins invite others: once it has an admin,
+        this gives a `409`.
       security: [{ session: [serverAdmin] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -203,8 +204,9 @@ paths:
       tags: [members]
       summary: Gives a member another role.
       description: |-
-        They are logged out everywhere. The last admin stays one: that gives a
-        `409`.
+        They are logged out everywhere. One who is no admin any more also loses
+        the invitations and password links they made here. The last admin stays
+        one: that gives a `409`.
       security: [{ session: [admin] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -224,8 +226,9 @@ paths:
       tags: [members]
       summary: Removes a member.
       description: |-
-        They are logged out everywhere, and their account stays. The last admin
-        cannot be removed: that gives a `409`.
+        They are logged out everywhere, the invitations and password links they
+        made here stop working, and their account stays. The last admin cannot
+        be removed: that gives a `409`.
       security: [{ session: [admin] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }

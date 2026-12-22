@@ -62,11 +62,17 @@ func (s *Store) DeleteLoginCounts(ctx context.Context, windowStart time.Time) er
 	return err
 }
 
-func (s *Store) AddSession(ctx context.Context, session accounts.Session) error {
-	return s.add(ctx, `
+func (s *Store) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
+	// It waits for a new password that is being set, and then sees it.
+	made, err := s.pool.Exec(ctx, `
 		INSERT INTO sessions (id, user_id, created_at, used_at, token_hash, token_at, token_used_at, previous_token_hash, replaced_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		session.ID, session.User.ID, session.CreatedAt, session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt)
+		SELECT $1, id, $3, $4, $5, $6, $7, $8, $9 FROM users WHERE id = $2 AND coalesce(password_hash, '') = $10 FOR KEY SHARE`,
+		session.ID, session.User.ID, session.CreatedAt, session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt,
+		passwordHash)
+	if err == nil && made.RowsAffected() == 0 {
+		return accounts.ErrLogin
+	}
+	return err
 }
 
 func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accounts.Session, error) {

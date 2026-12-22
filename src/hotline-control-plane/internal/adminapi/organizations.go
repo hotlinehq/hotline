@@ -21,12 +21,12 @@ func (a api) CreateOrganization(ctx context.Context, request CreateOrganizationR
 }
 
 func (a api) InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error) {
-	invitation, token, err := a.users.InviteFirstAdmin(ctx, request.OrganizationID, request.Body.Email)
+	invitation, token, err := a.users.InviteFirstAdmin(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.Body.Email)
 	return a.invited(ctx, invitation, token, err)
 }
 
 func (a api) InviteMember(ctx context.Context, request InviteMemberRequest) (NewInvitation, error) {
-	invitation, token, err := a.users.Invite(ctx, request.OrganizationID, request.Body.Email, accounts.Role(request.Body.Role))
+	invitation, token, err := a.users.Invite(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.Body.Email, accounts.Role(request.Body.Role))
 	return a.invited(ctx, invitation, token, err)
 }
 
@@ -46,7 +46,7 @@ func (a api) ListInvitations(ctx context.Context, request ListInvitationsRequest
 }
 
 func (a api) WithdrawInvitation(ctx context.Context, request WithdrawInvitationRequest) error {
-	if err := a.users.WithdrawInvitation(ctx, request.OrganizationID, request.InvitationID); err != nil {
+	if err := a.users.WithdrawInvitation(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.InvitationID); err != nil {
 		return refused(err)
 	}
 	a.logDone(ctx, "invitation withdrawn", sessionOf(ctx).User.ID,
@@ -62,7 +62,7 @@ func (a api) ListMembers(ctx context.Context, request ListMembersRequest) (Membe
 }
 
 func (a api) ChangeRole(ctx context.Context, request ChangeRoleRequest) error {
-	if err := a.users.ChangeRole(ctx, request.OrganizationID, request.UserID, accounts.Role(request.Body.Role)); err != nil {
+	if err := a.users.ChangeRole(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.UserID, accounts.Role(request.Body.Role)); err != nil {
 		return refused(err)
 	}
 	a.logDone(ctx, "role changed", sessionOf(ctx).User.ID,
@@ -71,7 +71,7 @@ func (a api) ChangeRole(ctx context.Context, request ChangeRoleRequest) error {
 }
 
 func (a api) RemoveMember(ctx context.Context, request RemoveMemberRequest) error {
-	if err := a.users.RemoveMember(ctx, request.OrganizationID, request.UserID); err != nil {
+	if err := a.users.RemoveMember(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.UserID); err != nil {
 		return refused(err)
 	}
 	a.logDone(ctx, "member removed", sessionOf(ctx).User.ID,
@@ -80,7 +80,7 @@ func (a api) RemoveMember(ctx context.Context, request RemoveMemberRequest) erro
 }
 
 func (a api) CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error) {
-	token, end, err := a.users.NewPasswordLink(ctx, request.OrganizationID, request.UserID)
+	token, end, err := a.users.NewPasswordLink(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.UserID)
 	if err != nil {
 		return PasswordLink{}, refused(err)
 	}

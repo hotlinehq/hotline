@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"context"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 
@@ -108,6 +109,37 @@ var _ = Describe("Organizations through the admin API", func() {
 		Expect(jan.call(http.MethodPost, link, "")).To(refuse(http.StatusConflict, "another organization"))
 	})
 
+	It("take nothing from an admin who is removed while their call arrives", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		invitations := "/api/v1/organizations/" + acme + "/invitations"
+		mal := sut.Join(tokenIn(jan.call(http.MethodPost, invitations, `{"email":"mal@acme.example","role":"admin"}`)), "mal@acme.example")
+		malID := jan.IDOf("mal@acme.example")
+
+		reply := mal.send(http.MethodPost, invitations, readerFunc(func(into []byte) (int, error) {
+			jan.call(http.MethodDelete, "/api/v1/organizations/"+acme+"/members/"+malID, "")
+			return copy(into, `{"email":"mal@acme.example","role":"admin"}`), io.EOF
+		}))
+
+		Expect(reply).To(refuse(http.StatusNotFound, accounts.ErrNotFound.Error()))
+		Expect(jan.call(http.MethodGet, invitations, "").Body).To(MatchJSON(`{"invitations":[]}`))
+	})
+
+	It("take nothing from an admin who becomes a viewer while their call arrives", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		invitations := "/api/v1/organizations/" + acme + "/invitations"
+		mal := sut.Join(tokenIn(jan.call(http.MethodPost, invitations, `{"email":"mal@acme.example","role":"admin"}`)), "mal@acme.example")
+		member := "/api/v1/organizations/" + acme + "/members/" + jan.IDOf("mal@acme.example")
+
+		reply := mal.send(http.MethodPut, member, readerFunc(func(into []byte) (int, error) {
+			jan.call(http.MethodPut, member, `{"role":"viewer"}`)
+			return copy(into, `{"role":"admin"}`), io.EOF
+		}))
+
+		Expect(reply).To(refuse(http.StatusForbidden, "your role does not allow this"))
+	})
+
 	It("log every change with who made it, and no secret", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -203,6 +235,11 @@ func partOf(reply *httptest.ResponseRecorder, names ...string) string {
 	}
 	return part.(string)
 }
+
+// readerFunc is a body that is made when it is read.
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(into []byte) (int, error) { return f(into) }
 
 func refuse(status int, why string) OmegaMatcher {
 	return SatisfyAll(HaveField("Code", status), HaveField("Body.String()", ContainSubstring(why)))

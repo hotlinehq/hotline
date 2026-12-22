@@ -7,11 +7,13 @@ import (
 )
 
 type passwordLinkStore interface {
-	// KeepPasswordLink keeps a user's link in place of the one before. When
-	// organization is not uuid.Nil, it gives ErrNotFound for a user who is no
-	// member of it, and ErrNotAlone for one who is also a member of another
-	// or the server admin.
-	KeepPasswordLink(ctx context.Context, organization, user uuid.UUID, token Hash, end time.Time) error
+	// KeepPasswordLink keeps a member's link in place of the one before. It
+	// gives ErrNotFound for a user who is no member of the organization, and
+	// ErrNotAlone for one who is also a member of another or the server admin.
+	// by has to be an admin, as ChangeRole says.
+	KeepPasswordLink(ctx context.Context, by, organization, user uuid.UUID, token Hash, end time.Time) error
+	// KeepPasswordLinkOfAnyone does the same for any user, made by nobody.
+	KeepPasswordLinkOfAnyone(ctx context.Context, user uuid.UUID, token Hash, end time.Time) error
 	// CheckPasswordLink gives ErrLink when there is no such link, or it ended
 	// by now.
 	CheckPasswordLink(ctx context.Context, token Hash, now time.Time) error
@@ -24,9 +26,9 @@ type passwordLinkStore interface {
 // once, within a day. The one before stops working. Whoever makes it could
 // use it themselves, so an organization's admin gets one only for a user who
 // is in no other organization: otherwise they could get into that one.
-func (a *Accounts) NewPasswordLink(ctx context.Context, organization, user uuid.UUID) (token string, end time.Time, err error) {
+func (a *Accounts) NewPasswordLink(ctx context.Context, by, organization, user uuid.UUID) (token string, end time.Time, err error) {
 	token, end = newToken(), a.time().Add(linkLife)
-	if err := a.store.KeepPasswordLink(ctx, organization, user, hashOf(token), end); err != nil {
+	if err := a.store.KeepPasswordLink(ctx, by, organization, user, hashOf(token), end); err != nil {
 		return "", time.Time{}, err
 	}
 	return token, end, nil
@@ -39,8 +41,11 @@ func (a *Accounts) NewPasswordLinkOfAnyone(ctx context.Context, email string) (U
 	if err != nil {
 		return User{}, "", err
 	}
-	token, _, err := a.NewPasswordLink(ctx, uuid.Nil(), user.ID)
-	return user, token, err
+	token := newToken()
+	if err := a.store.KeepPasswordLinkOfAnyone(ctx, user.ID, hashOf(token), a.time().Add(linkLife)); err != nil {
+		return User{}, "", err
+	}
+	return user, token, nil
 }
 
 // SetPassword gives the user of a password link a new password, logs them out

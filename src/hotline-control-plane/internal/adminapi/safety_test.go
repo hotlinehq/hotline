@@ -31,6 +31,16 @@ var _ = Describe("Every operation of the admin API", func() {
 		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword"))
 	})
 
+	It("needs a role, but for those about nobody but the caller", func() {
+		var anyUser []string
+		for _, o := range operationsOfFile() {
+			if len(o.Security) > 0 && o.Role() == "" {
+				anyUser = append(anyUser, o.ID)
+			}
+		}
+		Expect(anyUser).To(ConsistOf("logOut", "getMe"))
+	})
+
 	It("states a role we know, and one of an organization if and only if it is about one", func() {
 		for _, o := range operationsOfFile() {
 			Expect(o.Role()).To(BeElementOf("", "viewer", "admin", "serverAdmin"), o.ID)
@@ -238,12 +248,13 @@ func (s twoOrganizations) TooSmall(o fileOperation) []browserSUT {
 	return nil
 }
 
-// Everything is what the store holds of the organizations.
+// Everything is what the store holds of the organizations, and how many
+// password links it has.
 func (s twoOrganizations) Everything() []any {
 	ctx := context.Background()
 	organizations, err := s.users.Organizations(ctx)
 	Expect(err).NotTo(HaveOccurred())
-	everything := []any{organizations}
+	everything := []any{organizations, s.store.PasswordLinks()}
 	for _, organization := range organizations {
 		members, err := s.users.Members(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())

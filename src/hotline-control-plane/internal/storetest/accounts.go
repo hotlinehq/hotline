@@ -234,10 +234,14 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(sut.DeleteSession(context.Background(), session.ID)).To(Succeed())
 	})
 
-	It("makes no session for a user it does not have", func() {
+	It("makes a session only for a user it has, with the password hash they have", func() {
 		sut := forStore(empty())
+		eva, err := sut.AddServerAdmin("eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
 
-		Expect(sut.AddSession(context.Background(), newSession(newUser("eva@acme.example"), "first"))).To(MatchError(accounts.ErrNotFound))
+		Expect(sut.AddSession(context.Background(), newSession(newUser("jan@acme.example"), "first"), "")).To(MatchError(accounts.ErrLogin))
+		Expect(sut.AddSession(context.Background(), newSession(eva, "first"), "old hash")).To(MatchError(accounts.ErrLogin))
+		Expect(sut.AddSession(context.Background(), newSession(eva, "first"), "hash")).To(Succeed())
 	})
 
 	It("deletes the sessions that ended, and no others", func() {
@@ -340,10 +344,11 @@ func newSession(user accounts.User, token string) accounts.Session {
 	return accounts.Session{ID: uuid.NewV7(), User: user, CreatedAt: noon(), UsedAt: noon(), Token: hash(token), TokenAt: noon(), TokenUsedAt: &used}
 }
 
-// Session stores a session the test only needs to be there.
+// Session stores a session, of a user with no password, that the test only
+// needs to be there.
 func (s storeSUT) Session(user accounts.User, token string) accounts.Session {
 	session := newSession(user, token)
-	Expect(s.AddSession(context.Background(), session)).WithOffset(1).To(Succeed())
+	Expect(s.AddSession(context.Background(), session, "")).WithOffset(1).To(Succeed())
 	return session
 }
 
