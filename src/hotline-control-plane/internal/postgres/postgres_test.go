@@ -20,6 +20,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
+	"hotline-control-plane/internal/specs"
 	"hotline-control-plane/internal/storetest"
 )
 
@@ -135,11 +136,18 @@ var _ = Describe("The store in PostgreSQL", func() {
 		sut := forEmptyDatabase()
 		ctx, id := context.Background(), uuid.NewV7()
 
-		_, _, notAdded := sut.AddSpecVersion(ctx, id, id, "stripe", nil, time.Now())
+		_, notStarted := sut.StartSpecVersion(ctx, id, id, id, id, specs.Hash{}, time.Now(), time.Now())
+		_, noUpload := sut.SpecUploadOrganization(ctx, specs.Hash{}, time.Now())
+		_, notAsked := sut.AskSpecCheck(ctx, id, id, id, time.Now())
+		_, _, notBegun := sut.BeginSpecCheck(ctx, time.Now())
 		_, noSpecs := sut.Specs(ctx, id)
-		_, noVersions := sut.SpecVersions(ctx, id, "stripe")
-		_, noDocument := sut.SpecDocument(ctx, id, "stripe", 1)
-		Expect([]error{notAdded, noSpecs, noVersions, noDocument}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+		_, noVersions := sut.SpecVersions(ctx, id, id)
+		_, noVersion := sut.SpecVersion(ctx, id, id)
+		_, noFile := sut.SpecFile(ctx, id, id)
+		Expect([]error{
+			notStarted, noUpload, notAsked, notBegun, noSpecs, noVersions, noVersion, noFile,
+			sut.AddSpec(ctx, id, specs.Version{}, specs.Hash{}, time.Now()), sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), nil), sut.FailSpecChecks(ctx, time.Now(), ""),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 
 	It("passes on an error of the database it has no word for", func() {

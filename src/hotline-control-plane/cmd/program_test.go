@@ -43,22 +43,6 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Expect(sut.Err).To(gbytes.Say("stopped"))
 	})
 
-	It("checks one spec from its input, for the program that serves the admin API", func() {
-		good, older := forCheckOf("openapi: 3.2.0\npaths: {}\n"), forCheckOf("openapi: 3.1.0")
-
-		Eventually(good.Session).Should(gexec.Exit(0))
-		Expect(good.Out.Contents()).To(MatchJSON(`[]`))
-		Eventually(older.Session).Should(gexec.Exit(0))
-		Expect(older.Out).To(gbytes.Say("the file says openapi 3.1.0"))
-	})
-
-	It("does not check a spec it cannot read", func() {
-		sut := forCheckIn(GinkgoT().TempDir())
-
-		Eventually(sut.Session).Should(gexec.Exit(1))
-		Expect(sut.Err).To(gbytes.Say("is a directory"))
-	})
-
 	It("sends its log to an OpenTelemetry collector too, with the last lines before it ends", func() {
 		collector := forCollector()
 		sut := forProgramWithCollector(collector.URL, "run", "--address", "127.0.0.1:0")
@@ -306,21 +290,9 @@ func aCertificate() string {
 	return fileWith(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
 }
 
-func forCheckOf(spec string) programSUT { return forCheckIn(fileWith(spec)) }
-
-// forCheckIn runs the check of a spec with a file as its input.
-func forCheckIn(name string) programSUT {
-	input, err := os.Open(name) //nolint:gosec // a file of the test
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	DeferCleanup(input.Close)
-	return forCommandWith(input, os.Environ(), []string{"check-spec"})
-}
-
-func forCommand(environment, args []string) programSUT { return forCommandWith(nil, environment, args) }
-
-func forCommandWith(input io.Reader, environment, args []string) programSUT {
+func forCommand(environment, args []string) programSUT {
 	command := exec.CommandContext(GinkgoT().Context(), programPath(), args...) //nolint:gosec // the program under test
-	command.Stdin, command.Env = input, environment
+	command.Env = environment
 	session, err := gexec.Start(command, GinkgoWriter, GinkgoWriter)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(func() { session.Kill().Wait() })

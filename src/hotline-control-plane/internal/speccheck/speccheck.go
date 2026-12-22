@@ -1,33 +1,21 @@
-// Package speccheck checks an API spec as the proxy does, in a process of its
-// own. A small file can be written so that it takes minutes and gigabytes to
-// check, and the check cannot be stopped halfway. Such a file ends its own
-// process, and the control plane goes on.
+// Package speccheck checks an API spec as the proxy does. The check runs in
+// this process and cannot be stopped, and a small file can be written so that it
+// takes minutes and gigabytes. So a file is measured first, and one that is far
+// from anything a vendor writes is refused.
 package speccheck
 
 import (
-	"bytes"
-	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
+	"maps"
 	"runtime/debug"
-	"runtime/metrics"
 	"slices"
 	"strings"
-	"time"
+
+	"go.yaml.in/yaml/v3"
 
 	"hotline-proxy-spec/santhosh"
 	"hotline-proxy-spec/spec"
-)
-
-// What one check may take. The largest spec of our catalog, Stripe's with
-// 6 MB, takes 3 seconds and 380 MiB.
-const (
-	MaxTime   = 20 * time.Second
-	MaxMemory = 512 << 20
 )
 
 // A spec with everything wrong would fill a page of problems nobody reads.
@@ -36,79 +24,28 @@ const (
 	maxProblemLength = 500
 )
 
-// InProcess gives a check that starts this program again for each document,
-// with these arguments. It then has to call Answer with its input and output.
-func InProcess(args ...string) func(ctx context.Context, document []byte) ([]string, error) {
-	// Without a name to start, each check fails and says so.
-	program, _ := os.Executable()
-	return func(ctx context.Context, document []byte) ([]string, error) {
-		// The process ends by itself in time. This is for when it does not.
-		ctx, cancel := context.WithTimeout(ctx, MaxTime+2*time.Second)
-		defer cancel()
-		command := exec.CommandContext(ctx, program, args...) //nolint:gosec // it is this program itself, with arguments from its own code
-		command.Stdin = bytes.NewReader(document)
-		// It gets no environment, as that may hold the database's password.
-		command.Env = []string{}
-		answer, err := command.Output()
-		if err != nil {
-			var exit *exec.ExitError
-			var said []byte
-			if errors.As(err, &exit) {
-				said, _, _ = bytes.Cut(exit.Stderr, []byte("\n"))
-			}
-			return nil, fmt.Errorf("the check of a spec failed: %w: %s", errors.Join(err, ctx.Err()), said)
+var errPanic = errors.New("the check of a spec panicked")
+
+// Problems are what the proxies cannot use in a file, none when they can use
+// it. A panic becomes an error, so that a file can fail only its own check.
+func Problems(file []byte) ([]string, error) {
+	return caught(func() []string { return problemsOf(file) })
+}
+
+func caught(check func() []string) (problems []string, err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			problems, err = nil, fmt.Errorf("%w: %v\n%s", errPanic, cause, debug.Stack())
 		}
-		var problems []string
-		if err := json.Unmarshal(answer, &problems); err != nil {
-			return nil, fmt.Errorf("the check of a spec gave no answer: %w", err)
-		}
-		return problems, nil
+	}()
+	return check(), nil
+}
+
+func problemsOf(file []byte) []string {
+	if tooMuch := measure(file); tooMuch != "" {
+		return []string{tooMuch}
 	}
-}
-
-// Answer checks the document it reads and writes its problems, a JSON array of
-// texts. A document that takes more time or memory than it may has that as its
-// problem. The check may still run then, so the program has to end.
-func Answer(document io.Reader, answer io.Writer, maxTime time.Duration, maxMemory uint32) error {
-	data, err := io.ReadAll(document)
-	if err != nil {
-		return err
-	}
-	// Go frees memory more eagerly near this limit, so that what is counted
-	// below is what the check needs and not what it left behind.
-	debug.SetMemoryLimit(int64(maxMemory) / 4 * 3)
-	checked := make(chan []string, 1)
-	// uncaught: a panic ends this process, which only checks this document.
-	go func() { checked <- problemsOf(data) }()
-	return json.MarshalWrite(answer, firstOf(checked, maxTime, maxMemory))
-}
-
-func firstOf(checked <-chan []string, maxTime time.Duration, maxMemory uint32) []string {
-	late, look := time.After(maxTime), time.NewTicker(10*time.Millisecond)
-	defer look.Stop()
-	for {
-		select {
-		case problems := <-checked:
-			return problems
-		case <-late:
-			return []string{fmt.Sprintf("the file takes longer than %s to check: it is too large, or its schemas are nested too deep", maxTime)}
-		case <-look.C:
-			if memory() > uint64(maxMemory) {
-				return []string{fmt.Sprintf("the file takes more than %d MiB of memory to check: it is too large, or its schemas are nested too deep", maxMemory>>20)}
-			}
-		}
-	}
-}
-
-// memory is how much this process has from the system now.
-func memory() uint64 {
-	samples := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
-	metrics.Read(samples)
-	return samples[0].Value.Uint64() - samples[1].Value.Uint64()
-}
-
-func problemsOf(document []byte) []string {
-	_, err := spec.Parse("the file", document, santhosh.NewEngine)
+	_, err := spec.Parse("the file", file, santhosh.NewEngine)
 	problems := split(err)
 	// The proxy's reader goes through maps, so its order changes each time.
 	slices.Sort(problems)
@@ -118,7 +55,7 @@ func problemsOf(document []byte) []string {
 // split gives each problem of a joined error as a text of its own.
 func split(err error) []string {
 	if err == nil {
-		return []string{}
+		return nil
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok && !slices.Contains(joined.Unwrap(), spec.ErrInvalid) {
 		var problems []string
@@ -132,4 +69,141 @@ func split(err error) []string {
 		text = append(text[:maxProblemLength-1], '…')
 	}
 	return []string{string(text)}
+}
+
+// The largest a spec may be, next to the most that a spec of our catalog has: 27
+// levels, 296 properties, 1,538 entries, 612 calls, 231,192 marks times calls.
+const (
+	maxDepth      = 100
+	maxProperties = 1_000
+	maxEntries    = 10_000
+	maxCalls      = 2_000
+	// The check looks at every mark once for each call that reaches it.
+	maxMarksTimesCalls = 1_000_000
+)
+
+// measure says what is too much in a file, empty for nothing. It leaves a file
+// that is no YAML to the check, which says why.
+func measure(file []byte) string {
+	var document any
+	if yaml.Unmarshal(file, &document) != nil {
+		return ""
+	}
+	size := sizes{document: document, properties: map[string]int{}}
+	if tooMuch := size.measure(document, 1); tooMuch != "" {
+		return tooMuch
+	}
+	calls := callsOf(document)
+	if calls > maxCalls {
+		return fmt.Sprintf("the file has %d calls, counted once for each of their servers: Hotline checks %d at most", calls, maxCalls)
+	}
+	if calls*size.marks > maxMarksTimesCalls {
+		return fmt.Sprintf("the file has %d x-hotline- marks and %d calls: Hotline checks %d at most, one times the other", size.marks, calls, maxMarksTimesCalls)
+	}
+	return ""
+}
+
+// sizes are measured in one walk through a document.
+type sizes struct {
+	document any
+	// properties are those of the schemas that references point to.
+	properties map[string]int
+	marks      int
+}
+
+func (s *sizes) measure(value any, depth int) string {
+	if depth > maxDepth {
+		return fmt.Sprintf("the file is nested more than %d levels deep", maxDepth)
+	}
+	var inside []any
+	switch value := value.(type) {
+	case map[string]any:
+		if s.propertiesOf(value) > maxProperties {
+			return fmt.Sprintf("the file has a schema with more than %d properties, those of its allOf, anyOf, oneOf and $ref included: Hotline checks %d at most", maxProperties, maxProperties)
+		}
+		for name, one := range value {
+			if strings.HasPrefix(name, "x-hotline-") {
+				s.marks++
+			}
+			inside = append(inside, one)
+		}
+	case map[any]any:
+		inside = slices.Collect(maps.Values(value))
+	case []any:
+		inside = value
+	}
+	if len(inside) > maxEntries {
+		return fmt.Sprintf("the file has %d entries in one place: Hotline checks %d at most", len(inside), maxEntries)
+	}
+	for _, one := range inside {
+		if tooMuch := s.measure(one, depth+1); tooMuch != "" {
+			return tooMuch
+		}
+	}
+	return ""
+}
+
+// propertiesOf counts the properties of a schema with those of the schemas it is
+// made of. It stops soon after there are too many.
+func (s *sizes) propertiesOf(schema any) int {
+	entries := entriesOf(schema)
+	count := len(entriesOf(entries["properties"]))
+	if to, _ := entries["$ref"].(string); to != "" {
+		if _, known := s.properties[to]; !known {
+			// So a schema that names itself comes to an end.
+			s.properties[to] = 0
+			s.properties[to] = s.propertiesOf(s.at(to))
+		}
+		count += s.properties[to]
+	}
+	for _, keyword := range []string{"allOf", "anyOf", "oneOf"} {
+		parts, _ := entries[keyword].([]any)
+		for _, part := range parts {
+			if count > maxProperties {
+				return count
+			}
+			count += s.propertiesOf(part)
+		}
+	}
+	return count
+}
+
+// at is the place in the document that a reference points to, nil for none.
+func (s *sizes) at(reference string) any {
+	place := s.document
+	path, found := strings.CutPrefix(reference, "#/")
+	if !found {
+		return nil
+	}
+	for name := range strings.SplitSeq(path, "/") {
+		place = entriesOf(place)[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
+	}
+	return place
+}
+
+// callsOf counts the calls of a spec, each once for each server it can go to,
+// as the check does the same work for each. It may count too many.
+func callsOf(document any) int {
+	calls := 0
+	for _, item := range entriesOf(entriesOf(document)["paths"]) {
+		others := entriesOf(entriesOf(item)["additionalOperations"])
+		for _, methods := range []map[string]any{entriesOf(item), others} {
+			for method, call := range methods {
+				if method != "additionalOperations" && entriesOf(call) != nil {
+					calls += max(1, serversOf(call), serversOf(item), serversOf(document))
+				}
+			}
+		}
+	}
+	return calls
+}
+
+func serversOf(value any) int {
+	servers, _ := entriesOf(value)["servers"].([]any)
+	return len(servers)
+}
+
+func entriesOf(value any) map[string]any {
+	entries, _ := value.(map[string]any)
+	return entries
 }

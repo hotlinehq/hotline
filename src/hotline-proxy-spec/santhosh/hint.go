@@ -1,6 +1,7 @@
 package santhosh
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -59,6 +60,9 @@ type hintBuilder struct {
 	nodes map[*jsonschema.Schema]*hintNode
 	// open are the nodes built since closures were last worked out.
 	open []*hintNode
+	// without are nodes from which no hint is reached, so calls that share a
+	// schema look through it once.
+	without map[*hintNode]bool
 }
 
 // hints are the hints of a schema, nil when no place in it has one, so a
@@ -74,10 +78,12 @@ func (b *hintBuilder) hints(s *jsonschema.Schema) hints {
 		open.closure = open.reach(nil, map[*hintNode]bool{})
 	}
 	b.open = nil
-	if !n.reaches(map[*hintNode]bool{}) {
-		return nil
+	seen := map[*hintNode]bool{}
+	if n.reaches(seen, b.without) {
+		return n.closure
 	}
-	return n.closure
+	maps.Copy(b.without, seen)
+	return nil
 }
 
 func (b *hintBuilder) node(s *jsonschema.Schema) *hintNode {
@@ -128,9 +134,10 @@ func (n *hintNode) reach(closure []*hintNode, seen map[*hintNode]bool) []*hintNo
 	return closure
 }
 
-// reaches says some node from n on has a hint.
-func (n *hintNode) reaches(seen map[*hintNode]bool) bool {
-	if n == nil || seen[n] {
+// reaches says some node from n on has a hint. It passes over the nodes seen
+// already, and those known to reach none.
+func (n *hintNode) reaches(seen, without map[*hintNode]bool) bool {
+	if n == nil || seen[n] || without[n] {
 		return false
 	}
 	seen[n] = true
@@ -138,17 +145,17 @@ func (n *hintNode) reaches(seen map[*hintNode]bool) bool {
 		return true
 	}
 	for _, next := range slices.Concat(n.same, n.prefix, []*hintNode{n.additional, n.items}) {
-		if next.reaches(seen) {
+		if next.reaches(seen, without) {
 			return true
 		}
 	}
 	for _, p := range n.properties {
-		if p.reaches(seen) {
+		if p.reaches(seen, without) {
 			return true
 		}
 	}
 	for _, p := range n.patterns {
-		if p.node.reaches(seen) {
+		if p.node.reaches(seen, without) {
 			return true
 		}
 	}

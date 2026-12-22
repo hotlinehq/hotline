@@ -53,7 +53,7 @@ group "Connections" net/http.Request.RemoteAddr net. net/netip. net/http/httptra
 # Bodies of both sides pass through the same code, so the code alone
 # cannot tell the app's from the vendor's.
 group "Request or response body" encoding/json encoding/xml net/textproto. hotline-proxy/internal/tap.
-group "Proxy itself" "constant " hotline-proxy/ hotline-proxy-config. hotline-proxy-spec/ time. runtime/debug. flag. sync hash. math/big. maps. go.opentelemetry.io/
+group "Proxy itself" "constant " hotline-proxy/ hotline-proxy-config. hotline-proxy-spec/ time. runtime/debug. flag. sync hash. math/big. uuid. maps. go.opentelemetry.io/
 # The schema check: what the JSON Schema library says about a body (Peter,
 # 2026-12-15: a group of its own).
 group "Schema check" github.com/santhosh-tekuri/jsonschema

@@ -35,6 +35,17 @@ var _ = Describe("Loading a spec with santhosh", func() {
 		sut.forSpecFile("aws/ssm/2014-11-06.openapi.yaml")
 		Expect(sut.MegabytesToLoad()).To(BeNumerically("<", 400))
 	})
+
+	// How a form or an XML body is read was once worked out again for every
+	// call that names the schema: 139 MB for JSON here, 226 MB for XML.
+	DescribeTable("looks once through a schema that many calls share",
+		func(mediaType string) {
+			sut.forSpecSharingOneSchema(300, 1000, mediaType)
+			Expect(sut.MegabytesToLoad()).To(BeNumerically("<", 60))
+		},
+		Entry("for JSON", "application/json"),
+		Entry("for XML", "application/xml"),
+	)
 })
 
 var _ = Describe("Checking a JSON body with santhosh", func() {
@@ -389,6 +400,22 @@ func (s *memorySUT) forSpecFile(path string) {
 func (s *memorySUT) forSpec(yaml string) {
 	var err error
 	s.spec, err = spec.Parse("test.yaml", []byte(yaml), santhosh.NewEngine)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
+// forSpecSharingOneSchema loads a spec whose calls all send the same object.
+func (s *memorySUT) forSpecSharingOneSchema(calls, properties int, mediaType string) {
+	var b strings.Builder
+	b.WriteString("openapi: 3.2.0\ninfo: { title: test, version: '1' }\ncomponents:\n  schemas:\n    big:\n      type: object\n      properties:\n")
+	for i := range properties {
+		fmt.Fprintf(&b, "        p%d: { type: string }\n", i)
+	}
+	b.WriteString("paths:\n")
+	for i := range calls {
+		fmt.Fprintf(&b, "  /a%d: { post: { requestBody: { content: { %s: { schema: { $ref: '#/components/schemas/big' } } } }, responses: {} } }\n", i, mediaType)
+	}
+	var err error
+	s.allocated = allocatedBy(func() { s.spec, err = spec.Parse("test.yaml", []byte(b.String()), santhosh.NewEngine) })
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 

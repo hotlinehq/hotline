@@ -57,18 +57,7 @@ func main() {
 	os.Exit(code)
 }
 
-// checkSpec is the command that checks one spec from its input. The program
-// starts itself with it, so the usage does not tell of it.
-const checkSpec = "check-spec"
-
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if slices.Equal(args, []string{checkSpec}) {
-		if err := speccheck.Answer(os.Stdin, stdout, speccheck.MaxTime, speccheck.MaxMemory); err != nil {
-			_, _ = fmt.Fprintln(stderr, err)
-			return exitFail
-		}
-		return exitOK
-	}
 	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin", "password-link"}, args[0]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
@@ -205,6 +194,10 @@ func checkOpampURL(text string) error {
 // Their connections have to be closed within 10 seconds (rule 14).
 const deletedTokensEvery = 5 * time.Second
 
+// specChecksEvery is how often we look for checks of specs that were asked of
+// another copy of the control plane, which may have stopped.
+const specChecksEvery = 5 * time.Second
+
 // serve serves the admin API, the browser app and the proxies until ctx ends,
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
@@ -219,8 +212,8 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet,
-		specs.New(specs.Store(store), time.Now, speccheck.InProcess(checkSpec)), opampURL, logger)
+	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Problems)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
@@ -232,6 +225,8 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	// uncaught: it only compares token IDs with the store and closes
 	// connections, and reads nothing a proxy sent.
 	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
+	// uncaught: each check catches its own panic.
+	go apiSpecs.RunChecks(ctx, specChecksEvery, logger)
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
 		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
@@ -271,9 +266,8 @@ func newServer(handler http.Handler, logger *slog.Logger) *http.Server {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		// Reading a spec, waiting for its turn and checking it take 57 seconds
-		// at most, and then it has to be stored.
-		WriteTimeout:   75 * time.Second,
+		// A file may take the whole ReadTimeout, and then it has to be stored.
+		WriteTimeout:   time.Minute,
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10,
 		ErrorLog:       slog.NewLogLogger(logger.Handler(), slog.LevelWarn),

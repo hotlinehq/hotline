@@ -129,7 +129,7 @@ func Body[Q, T any](reader Reader[T], set func(*Q, T)) Part[Q] {
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(nil, in.Body, maxBody))
 		if err != nil {
-			return notWhole(err, "the body did not arrive whole")
+			return notWhole(err)
 		}
 		body := document{Decoder: jsontext.NewDecoder(bytes.NewReader(data)), broken: &in.broken}
 		value, err := reader.read(body, "body")
@@ -145,56 +145,27 @@ func Body[Q, T any](reader Reader[T], set func(*Q, T)) Part[Q] {
 }
 
 // notWhole tells the caller why a body could not be read to its end.
-func notWhole(err error, detail string) *ProblemError {
+func notWhole(err error) *ProblemError {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		return &ProblemError{Status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("the body is larger than %d bytes", tooLarge.Limit)}
 	}
-	return &ProblemError{Status: http.StatusBadRequest, Detail: detail}
+	return &ProblemError{Status: http.StatusBadRequest, Detail: "the body did not arrive whole"}
 }
 
-// maxForm is how much larger than its file a form may be: the lines around the
-// file, and fields the API does not have.
-const maxForm = 64 << 10
-
-// FormFile is the one file of a form, in the field "file", of maxLength bytes at
-// most. Other fields are ignored.
-func FormFile[Q any](maxLength int64, set func(*Q, []byte)) Part[Q] {
+// FileBody is the request's body, a file of maxLength bytes at most. It is taken
+// as it is, whatever type the caller says it has: many programs say none, or a
+// wrong one.
+func FileBody[Q any](maxLength int64, set func(*Q, []byte)) Part[Q] {
 	return func(in *incoming, request *Q) error {
-		in.Body = http.MaxBytesReader(nil, in.Body, maxLength+maxForm)
-		form, err := in.MultipartReader()
+		file, err := io.ReadAll(http.MaxBytesReader(nil, in.Body, maxLength))
 		if err != nil {
-			return &ProblemError{Status: http.StatusUnsupportedMediaType, Detail: "the body must be a form, multipart/form-data"}
+			return notWhole(err)
 		}
-		given := 0
-		for {
-			field, err := form.NextPart()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return notWhole(err, "the form is broken, or did not arrive whole")
-			}
-			if field.FormName() != "file" {
-				continue
-			}
-			given++
-			file, err := io.ReadAll(io.LimitReader(field, maxLength+1))
-			if err != nil {
-				return notWhole(err, "the form is broken, or did not arrive whole")
-			}
-			if int64(len(file)) > maxLength {
-				return &ProblemError{Status: http.StatusRequestEntityTooLarge, Detail: fmt.Sprintf("the file is larger than %d bytes", maxLength)}
-			}
-			set(request, file)
+		if len(file) == 0 {
+			in.add("body", "is empty")
 		}
-		switch given {
-		case 0:
-			in.add("body.file", "is required")
-		case 1:
-		default:
-			in.add("body.file", "is given more than once")
-		}
+		set(request, file)
 		return nil
 	}
 }

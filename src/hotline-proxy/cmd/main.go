@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 
 	"hotline-proxy-spec/overlay"
 	proxy "hotline-proxy/internal/proxy"
@@ -182,7 +182,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		Logger:        logger,
 		ExportTimeout: 10 * time.Second,
 		Version:       version(),
-		InstanceID:    instanceID(),
+		InstanceID:    uuid.NewV7().String(),
 		LookupEnv:     os.LookupEnv,
 
 		OriginalDestination: originalDestination,
@@ -497,14 +497,4 @@ func version() string {
 	}
 	info, _ := debug.ReadBuildInfo()
 	return info.Main.Version
-}
-
-// instanceID is a new random UUID (version 4) for each run, the form
-// OpenTelemetry suggests for service.instance.id.
-func instanceID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

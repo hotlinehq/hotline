@@ -32,8 +32,8 @@ type Store struct {
 	// proxySecrets has the token of each secret, also of a deleted token.
 	proxySecrets map[proxies.Hash]uuid.UUID
 	proxies      map[proxyKey]proxies.Proxy
-	// specs has the versions of each spec, the oldest first.
-	specs map[specKey][]specVersion
+	// specs has the versions of all specs, the oldest first.
+	specs []*specVersion
 }
 
 type passwordLink struct {
@@ -66,7 +66,6 @@ func New() *Store {
 		proxyTokens:   map[uuid.UUID]proxies.Token{},
 		proxySecrets:  map[proxies.Hash]uuid.UUID{},
 		proxies:       map[proxyKey]proxies.Proxy{},
-		specs:         map[specKey][]specVersion{},
 	}
 }
 

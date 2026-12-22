@@ -29,7 +29,7 @@ and its message shows the text.
 {{- end}}
 {{- end -}}
 
-{{$session := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "multipart/form-data"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
+{{$session := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
@@ -91,7 +91,7 @@ whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- template "parameters" .QueryParams}}
 {{- template "parameters" .HeaderParams}}
 {{- range .Bodies}}
-	{{if eq .ContentType "multipart/form-data"}}File []byte
+	{{if eq .ContentType "application/octet-stream"}}File []byte
 	{{- else}}Body {{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}{{end}}
 {{- end}}
 }

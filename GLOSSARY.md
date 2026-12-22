@@ -218,7 +218,7 @@ Our copy of a vendor's OpenAPI description, which the proxy reads to find a call
 _Avoid_: schema (that is one part of a spec), contract, definition
 
 **Spec version**:
-One upload of a spec to the control plane: the file as it came, with a number that counts from 1. It never changes; a changed spec is the next version. Code: `specs.Version`.
+One file of a spec in the control plane, as it came, with an id and a number that counts from 1. Once it is checked and ready it never changes; a changed spec is the next version. Code: `specs.Version`.
 _Avoid_: revision, and the version a vendor writes inside the file
 
 **Base path**:

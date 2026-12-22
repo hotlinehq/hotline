@@ -32,19 +32,9 @@ import (
 const (
 	email    = "eva@acme.example"
 	password = "correct horse battery"
-	// checkSpec is the argument with which the demo starts itself to check a
-	// spec.
-	checkSpec = "check-spec"
 )
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == checkSpec {
-		if err := speccheck.Answer(os.Stdin, os.Stdout, speccheck.MaxTime, speccheck.MaxMemory); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
 	address := flag.String("address", "127.0.0.1:8090", "where the app listens")
 	opampAddress := flag.String("opamp-address", "127.0.0.1:4320", "where proxies connect")
 	flag.Parse()
@@ -66,10 +56,13 @@ func run(address, opampAddress string) error {
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
 	go d.keepConnected(ctx)
 
+	apiSpecs := specs.New(store, time.Now, speccheck.Problems)
+	// uncaught: a panic ends the demo.
+	go apiSpecs.RunChecks(ctx, 5*time.Second, logger)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet,
-		specs.New(store, time.Now, speccheck.InProcess(checkSpec)), "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, apiSpecs, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)

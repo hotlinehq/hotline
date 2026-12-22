@@ -287,7 +287,7 @@ model {
     }
     speccheck = package 'speccheck' {
       #domain
-      description 'Checks a spec as the proxy does, in a process of its own'
+      description 'Checks a spec as the proxy does, after it measured that it is not too large'
       metadata {
         module 'hotline-control-plane'
         path 'internal/speccheck'

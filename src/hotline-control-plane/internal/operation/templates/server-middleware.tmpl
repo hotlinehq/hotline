@@ -13,7 +13,7 @@ rule of the file is left unchecked.
 {{- range $name, $value := $schema.Extensions}}{{if ne (printf "%.2s" $name) "x-"}}{{slice "a rule of a request that OpenAPI does not have, or a misspelt one" 999}}{{end}}{{end -}}
 {{end -}}
 
-{{define "file-rule"}}{{slice "a form holds one file, named file, required, of type string and format binary with a maxLength" 999}}{{end -}}
+{{define "file-rule"}}{{slice "a file is of type string and format binary with a maxLength, and has no other rule" 999}}{{end -}}
 
 {{define "reader" -}}
 {{- $schema := .Value -}}
@@ -75,7 +75,7 @@ func Routes(api Operations) []operation.Route {
 {{- range $op := .}}
 {{- $request := printf "%sRequest" .OperationId}}
 {{- $file := false}}
-{{- range .Bodies}}{{if eq .ContentType "multipart/form-data"}}{{$file = true}}{{end}}{{end}}
+{{- range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}
 {{- range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
 		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{$role := ""}}{{range $op.Spec.Security}}{{range .}}{{range .}}{{$role = .}}{{end}}{{end}}{{end}}{{toGoString $role}}, {{end -}}
@@ -96,14 +96,12 @@ var read{{.OperationId}} = operation.Request[{{$request}}](
 {{- range .Bodies}}
 {{- if not .Required}}{{slice "a request body is required: true" 999}}{{end}}
 {{- $body := (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
-{{- if eq .ContentType "multipart/form-data"}}
+{{- if eq .ContentType "application/octet-stream"}}
+{{- $file := $body.Value}}
 {{- template "known-rules" $body}}
-{{- $file := index $body.Value.Properties "file"}}
-{{- if or (not $file) (not ($body.Value.Type.Is "object")) $body.Value.AdditionalProperties.Has $body.Value.AdditionalProperties.Schema $body.Value.MaxProps $body.Value.Enum (index $op.Spec.RequestBody.Value.Content .ContentType).Encoding (ne (len $body.Value.Properties) 1) (ne (printf "%v" $body.Value.Required) "[file]")}}{{template "file-rule"}}{{end}}
-{{- template "known-rules" $file}}
-{{- if or (not ($file.Value.Type.Is "string")) (ne $file.Value.Format "binary") (not $file.Value.MaxLength) $file.Value.MinLength $file.Value.Min $file.Value.Max $file.Value.WriteOnly $file.Value.Pattern $file.Value.Enum}}{{template "file-rule"}}{{end}}
-	operation.FormFile({{$file.Value.MaxLength}}, func(v *{{$request}}, x []byte) { v.File = x }),
-{{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a form: multipart/form-data" 999}}
+{{- if or (not ($file.Type.Is "string")) (ne $file.Format "binary") (not $file.MaxLength) $file.MinLength $file.Min $file.Max $file.WriteOnly $file.Pattern $file.Enum}}{{template "file-rule"}}{{end}}
+	operation.FileBody({{$file.MaxLength}}, func(v *{{$request}}, x []byte) { v.File = x }),
+{{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a file: application/octet-stream" 999}}
 {{- else}}
 	operation.Body({{template "reader" $body}},
 		func(v *{{$request}}, x {{template "type" $body}}) { v.Body = x }),

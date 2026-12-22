@@ -52,14 +52,6 @@ type api struct {
 // refused is the reply to what the domain refuses. Any other error stays as
 // it is.
 func refused(err error) error {
-	if invalid, ok := errors.AsType[*specs.InvalidError](err); ok {
-		return &operation.ProblemError{
-			Status: http.StatusUnprocessableEntity, Detail: "the proxies cannot use this spec",
-			Errors: each(invalid.Problems, func(problem string) operation.BrokenRule {
-				return operation.BrokenRule{Place: "body.file", Detail: problem}
-			}),
-		}
-	}
 	switch {
 	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName):
 		return brokenRule("body.name", err)
@@ -67,16 +59,14 @@ func refused(err error) error {
 		return brokenRule("body.email", err)
 	case errors.Is(err, proxies.ErrTags):
 		return brokenRule("body.tags", err)
-	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound):
+	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNotAdmin):
 		return errNotAllowed
-	case errors.Is(err, specs.ErrBusy):
-		return &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: err.Error()}
 	}
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
-		proxies.ErrNameTaken,
+		proxies.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrChecking, specs.ErrReady,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}

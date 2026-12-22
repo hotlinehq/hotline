@@ -10,8 +10,7 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
-// A file is in memory as a whole while it is read, checked or sent, up to 10
-// MiB, and a caller may be slow on purpose. So few are under way at once, and
+// A file is in memory as a whole while it is read or sent, up to 10 MiB, and a caller may be slow on purpose. So few are under way at once, and
 // one organization cannot take the turns of the others.
 const (
 	filesAtOnce     = 16
@@ -73,9 +72,16 @@ func (t *fileTurns) take(ctx context.Context, turn fileTurn) (done func(), err e
 	return done, nil
 }
 
-// FileTurn waits for the turn of a call with a file. Its session was checked
-// before, so the path has the ID of an organization of the caller's.
+// FileTurn waits for the turn of a call with a file. The organization is the one
+// of the path, which the session was checked for before, or the one the upload
+// link is for. So nobody without a link gets a turn.
 func (a api) FileTurn(r *http.Request) (done func(), err error) {
 	organization, _ := uuid.Parse(r.PathValue("organizationId"))
+	if token := r.PathValue("uploadToken"); token != "" {
+		organization, err = a.specs.UploadOrganization(r.Context(), token)
+		if err != nil {
+			return nil, refused(err)
+		}
+	}
 	return a.files.take(r.Context(), fileTurn{organization, r.Method})
 }

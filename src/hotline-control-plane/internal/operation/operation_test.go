@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -221,45 +220,31 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
-	Context("a form with a file", func() {
-		It("gives the operation the file as it is, and ignores what else it holds", func() {
-			sut := forShop()
+	Context("a body that is a file", func() {
+		It("reaches the operation as it is, whatever type it is said to have", func() {
+			for _, contentType := range []string{"", "application/octet-stream", "image/png"} {
+				sut := forShop()
 
-			reply := sut.HangSignAs(formField("note", "for the door"), formFile("sign.png", "\x89PNG\r\n\x00"))
+				Expect(sut.HangSignAs(contentType, "\x89PNG\r\n\x00").Code).To(Equal(http.StatusNoContent))
 
-			Expect(reply.Code).To(Equal(http.StatusNoContent))
-			Expect(sut.shop.sign).To(BeEquivalentTo("\x89PNG\r\n\x00"))
+				Expect(sut.shop.sign).To(BeEquivalentTo("\x89PNG\r\n\x00"))
+			}
 		})
 
-		It("may hold an empty file, and one as large as the limit", func() {
-			Expect(forShop().HangSignAs(formFile("sign", "")).Code).To(Equal(http.StatusNoContent))
-			Expect(forShop().HangSignAs(formFile("sign", "0123456789")).Code).To(Equal(http.StatusNoContent))
+		It("may be as large as the limit, not larger", func() {
+			Expect(forShop().HangSign("0123456789").Code).To(Equal(http.StatusNoContent))
+			Expect(forShop().HangSign("01234567890")).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the body is larger than 10 bytes"))
 		})
 
-		It("gets a 422 without the file, or with two", func() {
-			Expect(forShop().HangSignAs(formField("note", "for the door"))).To(refuseWith("body.file is required"))
-			Expect(forShop().HangSignAs(formFile("a", "a"), formFile("b", "b"))).To(refuseWith("body.file is given more than once"))
-		})
-
-		It("gets a 413 when the file is too large, or what is around it", func() {
-			Expect(forShop().HangSignAs(formFile("sign", "01234567890"))).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the file is larger than 10 bytes"))
-			Expect(forShop().HangSignAs(formField("note", strings.Repeat("a", 1<<17)))).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the body is larger than 65546 bytes"))
-		})
-
-		It("gets a 400 when it breaks off", func() {
-			Expect(forShop().HangSign("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\nabc")).To(beProblem(http.StatusBadRequest, "Bad Request", "the form is broken, or did not arrive whole"))
-			Expect(forShop().HangSign("multipart/form-data; boundary=b", "--b\r\nno header")).To(beProblem(http.StatusBadRequest, "Bad Request", "the form is broken, or did not arrive whole"))
-		})
-
-		It("gets a 415 when it is no form", func() {
-			Expect(forShop().HangSign("application/json", "{}")).To(beProblem(http.StatusUnsupportedMediaType, "Unsupported Media Type", "the body must be a form, multipart/form-data"))
+		It("gets a 422 when it is empty", func() {
+			Expect(forShop().HangSign("")).To(refuseWith("body is empty"))
 		})
 	})
 
 	Context("an operation that answers with a file", func() {
 		It("sends it as it is", func() {
 			sut := forShop()
-			sut.HangSignAs(formFile("sign", "\x89PNG"))
+			sut.HangSign("\x89PNG")
 
 			reply := sut.SeeSign("")
 
@@ -281,7 +266,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		It("waits for its turn before it reads the request, and ends it after the reply", func() {
 			sut := forShop()
 
-			Expect(sut.HangSign("application/json", "{}").Code).To(Equal(http.StatusUnsupportedMediaType))
+			Expect(sut.HangSign("").Code).To(Equal(http.StatusUnprocessableEntity))
 			Expect(sut.SeeSign("").Code).To(Equal(http.StatusOK))
 
 			Expect(sut.shop.turns).To(Equal([]string{"took", "done", "took", "done"}))
@@ -291,7 +276,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			sut := forShop()
 			sut.shop.busy = &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: "too many files"}
 
-			Expect(sut.HangSignAs(formFile("sign", "a"))).To(beProblem(http.StatusServiceUnavailable, "Service Unavailable", "too many files"))
+			Expect(sut.HangSign("a")).To(beProblem(http.StatusServiceUnavailable, "Service Unavailable", "too many files"))
 			Expect(sut.shop.sign).To(BeNil())
 		})
 	})
@@ -545,34 +530,12 @@ func (s *shopSUT) createOrder(contentType string, body io.Reader) *httptest.Resp
 	return s.send(r)
 }
 
-// formField and formFile are fields of a form that HangSignAs sends.
-func formField(name, value string) func(*multipart.Writer) error {
-	return func(form *multipart.Writer) error { return form.WriteField(name, value) }
+func (s *shopSUT) HangSign(picture string) *httptest.ResponseRecorder {
+	return s.HangSignAs("image/png", picture)
 }
 
-func formFile(filename, content string) func(*multipart.Writer) error {
-	return func(form *multipart.Writer) error {
-		file, err := form.CreateFormFile("file", filename)
-		if err != nil {
-			return err
-		}
-		_, err = io.WriteString(file, content)
-		return err
-	}
-}
-
-func (s *shopSUT) HangSignAs(fields ...func(*multipart.Writer) error) *httptest.ResponseRecorder {
-	var body strings.Builder
-	form := multipart.NewWriter(&body)
-	for _, write := range fields {
-		Expect(write(form)).WithOffset(1).To(Succeed())
-	}
-	Expect(form.Close()).WithOffset(1).To(Succeed())
-	return s.HangSign(form.FormDataContentType(), body.String())
-}
-
-func (s *shopSUT) HangSign(contentType, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/sign", strings.NewReader(body))
+func (s *shopSUT) HangSignAs(contentType, picture string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/sign", strings.NewReader(picture))
 	r.Header.Set("Content-Type", contentType)
 	return s.send(r)
 }

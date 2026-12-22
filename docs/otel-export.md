@@ -75,7 +75,7 @@ A resource is the set of labels that describe the sender. Every signal carries t
 | `service.namespace` | `hotline`, always |
 | `service.name` | `hotline-proxy` |
 | `service.version` | the program's version |
-| `service.instance.id` | a random ID (a version 4 UUID) made at each start |
+| `service.instance.id` | an ID (a version 7 UUID, which starts with the time) made at each start |
 
 A `labels` step under `records.transform` may add labels, or change these, to say where the proxy runs (Peter, 2026-10-30; moved from each exporter to the records section 2026-11-25). The steps of `records.transform` run on every record, in order, before its hash; `labels` is the only kind of step for now:
 

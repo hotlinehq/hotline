@@ -16,19 +16,19 @@ import (
 func TestAnOrganizationSendsOneFileAtATimeAndGetsAnother(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, sut, acme := NewWithT(t), newFileTurns(), uuid.NewV7()
-		sent, err := sut.take(t.Context(), fileTurn{acme, http.MethodPost})
+		sent, err := sut.take(t.Context(), fileTurn{acme, http.MethodPut})
 		g.Expect(err).NotTo(HaveOccurred())
 		got, err := sut.take(t.Context(), fileTurn{acme, http.MethodGet})
 		g.Expect(err).NotTo(HaveOccurred())
 
 		began := time.Now()
-		_, err = sut.take(t.Context(), fileTurn{acme, http.MethodPost})
+		_, err = sut.take(t.Context(), fileTurn{acme, http.MethodPut})
 		g.Expect(err).To(MatchError(errTooManyFiles))
 		g.Expect(time.Since(began)).To(Equal(longestFileWait))
 
 		time.AfterFunc(time.Second, sent)
 		began = time.Now()
-		again, err := sut.take(t.Context(), fileTurn{acme, http.MethodPost})
+		again, err := sut.take(t.Context(), fileTurn{acme, http.MethodPut})
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(time.Since(began)).To(Equal(time.Second))
 		again()
@@ -42,11 +42,11 @@ func TestAllOrganizationsTogetherHoldSoManyFiles(t *testing.T) {
 		g, sut := NewWithT(t), newFileTurns()
 		var first func()
 		for range filesAtOnce {
-			done, err := sut.take(t.Context(), fileTurn{uuid.NewV7(), http.MethodPost})
+			done, err := sut.take(t.Context(), fileTurn{uuid.NewV7(), http.MethodPut})
 			g.Expect(err).NotTo(HaveOccurred())
 			first = done
 		}
-		acme := fileTurn{uuid.NewV7(), http.MethodPost}
+		acme := fileTurn{uuid.NewV7(), http.MethodPut}
 
 		_, err := sut.take(t.Context(), acme)
 		g.Expect(err).To(MatchError(errTooManyFiles))
@@ -59,7 +59,7 @@ func TestAllOrganizationsTogetherHoldSoManyFiles(t *testing.T) {
 
 func TestACallerWhoLeavesWaitsNoLonger(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		g, sut, turn := NewWithT(t), newFileTurns(), fileTurn{uuid.NewV7(), http.MethodPost}
+		g, sut, turn := NewWithT(t), newFileTurns(), fileTurn{uuid.NewV7(), http.MethodPut}
 		_, err := sut.take(t.Context(), turn)
 		g.Expect(err).NotTo(HaveOccurred())
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)

@@ -62,12 +62,8 @@ paths:
       requestBody:
         required: true
         content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file]
-              properties:
-                file: { type: string, format: binary, maxLength: 10 }
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 10 }
       responses:
         '204': { description: It hangs. }
         default: { $ref: '#/components/responses/Problem' }

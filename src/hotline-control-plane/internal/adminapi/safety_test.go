@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -22,14 +21,14 @@ import (
 // itself (Peter, 2026-12-22). When one stops because it does not know a
 // parameter, add what it stands for to twoOrganizations.ids.
 var _ = Describe("Every operation of the admin API", func() {
-	It("needs a session, but for those that let people in or tell that the control plane is well", func() {
+	It("needs a session, but for those with a one-time link, that let users in or tell that the control plane is well", func() {
 		var public []string
 		for _, o := range operationsOfFile() {
 			if len(o.Security) == 0 {
 				public = append(public, o.ID)
 			}
 		}
-		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword"))
+		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile"))
 	})
 
 	It("needs a role, but for those about nobody but the caller", func() {
@@ -89,7 +88,7 @@ var _ = Describe("Every operation of the admin API", func() {
 						Expect(sut.Call(outsider, o, "no-id").Body.String()).To(Equal(nowhere.Body.String()))
 					}
 				}
-				if o.OfMembers() && strings.Count(o.path, "{") > 1 && !o.NamesWhatItMakes() {
+				if o.OfMembers() && strings.Count(o.path, "{") > 1 {
 					Expect(sut.CallThroughAcme(o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
 				}
 
@@ -146,20 +145,7 @@ func (o fileOperation) InOrganization() bool { return strings.Contains(o.path, "
 // OfMembers says whether only members of the organization may call it.
 func (o fileOperation) OfMembers() bool { return o.Role() == "viewer" || o.Role() == "admin" }
 
-// NamesWhatItMakes says whether the path holds the name of what a call makes.
-// Such a call with the name of what another organization has makes one more, and
-// the operation has a test of its own for that.
-func (o fileOperation) NamesWhatItMakes() bool { return o.ID == "createSpecVersion" }
-
-// Body is an example of the request's body, empty for none, and its type.
-func (o fileOperation) Body() (contentType string, body io.Reader) {
-	if _, isForm := o.RequestBody.Content["multipart/form-data"]; isForm {
-		return formWith("example")
-	}
-	return "application/json", strings.NewReader(o.Example())
-}
-
-// Example is the example of a body in JSON, empty for none.
+// Example is the example of the request's body, empty for none.
 func (o fileOperation) Example() string {
 	content, found := o.RequestBody.Content["application/json"]
 	if !found {
@@ -212,13 +198,15 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
-	admin.Upload("/api/v1/organizations/"+id+"/specs/"+strings.ToLower(name)+"/versions", "the spec of "+strings.ToLower(name))
+	admin.UploadSpec(id, strings.ToLower(name), "the spec of "+strings.ToLower(name))
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
+	Expect(err).NotTo(HaveOccurred())
+	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	s.within[id] = map[string]string{
 		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
-		"specName":     strings.ToLower(name), "number": "1",
+		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 	}
 	return id, admin, viewer
 }
@@ -233,8 +221,7 @@ func (s twoOrganizations) ids(organization string) map[string]string {
 }
 
 func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization string) *httptest.ResponseRecorder {
-	contentType, body := o.Body()
-	return caller.sendAs(contentType, o.method, o.PathWith(s.ids(organization)), body)
+	return caller.call(o.method, o.PathWith(s.ids(organization)), o.Example())
 }
 
 // CallThroughAcme calls as Acme's admin, for Acme, with the ids of what Bolt
@@ -242,8 +229,7 @@ func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization 
 func (s twoOrganizations) CallThroughAcme(o fileOperation) *httptest.ResponseRecorder {
 	ids := s.ids(s.bolt)
 	ids["organizationId"] = s.acme
-	contentType, body := o.Body()
-	return s.acmesAdmin.sendAs(contentType, o.method, o.PathWith(ids), body)
+	return s.acmesAdmin.call(o.method, o.PathWith(ids), o.Example())
 }
 
 // Rightful is who may call the operation with no more than its role, and an

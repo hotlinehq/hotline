@@ -5,36 +5,36 @@ package main_test
 import (
 	"bytes"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("Specs at the hotline-control-plane program", func() {
-	It("are checked and kept, the largest of our catalog too", func() {
+	It("are uploaded, checked and kept, the largest of our catalog too", func() {
 		sut := forControlPlane()
 		stripe := largestSpec()
-		versions := sut.inAcme("/specs/stripe/versions")
 
-		uploaded := sut.Upload(versions, stripe)
+		version := sut.UploadSpec("stripe", stripe)
 
-		Expect(textOf(uploaded)).To(ContainSubstring(`"isNew":true`))
-		Expect(uploaded).To(HaveHTTPStatus(http.StatusOK))
-		Expect(textOf(sut.Get(versions + "/1/file"))).To(Equal(string(stripe)))
+		Expect(sut.Call(http.MethodPost, version+"/check", "")).To(HaveKeyWithValue("state", "checking"))
+		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(time.Minute).
+			Should(And(HaveKeyWithValue("state", "ready"), HaveKeyWithValue("size", BeEquivalentTo(len(stripe)))))
+		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
 	})
 
-	It("are refused when the proxies cannot use them, and the control plane goes on", func() {
+	It("fail when the proxies cannot use them", func() {
 		sut := forControlPlane()
 
-		refused := sut.Upload(sut.inAcme("/spec-check"), []byte("openapi: 3.1.0"))
+		version := sut.UploadSpec("stripe", []byte("openapi: 3.1.0"))
+		sut.Call(http.MethodPost, version+"/check", "")
 
-		Expect(refused).To(HaveHTTPStatus(http.StatusUnprocessableEntity))
-		Expect(textOf(refused)).To(ContainSubstring("the file says openapi 3.1.0"))
-		Expect(textOf(sut.Get("/livez"))).To(MatchJSON(`{"status":"ok"}`))
+		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(20 * time.Second).
+			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("the file says openapi 3.1.0")))))
 	})
 })
 
@@ -48,35 +48,29 @@ func largestSpec() []byte {
 	return spec
 }
 
-func textOf(reply *http.Response) string {
-	text, err := io.ReadAll(reply.Body)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return string(text)
+// UploadSpec makes a spec of Acme, uploads its file with no login, and gives the
+// address of the version.
+func (s *controlPlaneSUT) UploadSpec(name string, file []byte) string {
+	created := s.Call(http.MethodPost, s.inAcme("/specs"), `{"name":"`+name+`"}`)
+	status, _ := s.send(http.MethodPut, created["uploadUrl"].(string), "", file)
+	Expect(status).WithOffset(1).To(Equal(http.StatusNoContent))
+	return s.inAcme("/spec-versions/" + created["version"].(map[string]any)["id"].(string))
 }
 
-// Upload sends a spec as the file of a form.
-func (s *controlPlaneSUT) Upload(path string, spec []byte) *http.Response {
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	file, err := form.CreateFormFile("file", "openapi.yaml")
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	_, err = file.Write(spec)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	Expect(form.Close()).WithOffset(1).To(Succeed())
-	return s.send(http.MethodPost, path, form.FormDataContentType(), &body)
+func (s *controlPlaneSUT) FileAt(path string) []byte {
+	status, file := s.send(http.MethodGet, path, s.session, nil)
+	Expect(status).WithOffset(1).To(Equal(http.StatusOK))
+	return file
 }
 
-func (s *controlPlaneSUT) Get(path string) *http.Response {
-	return s.send(http.MethodGet, path, "", http.NoBody)
-}
-
-func (s *controlPlaneSUT) send(method, path, contentType string, body io.Reader) *http.Response {
-	request, err := http.NewRequestWithContext(GinkgoT().Context(), method, "http://"+s.Address()+path, body)
+func (s *controlPlaneSUT) send(method, path, session string, body []byte) (status int, answer []byte) {
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), method, "http://"+s.Address()+path, bytes.NewReader(body))
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
-	request.Header.Set("Cookie", s.session)
-	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("Cookie", session)
 	reply, err := http.DefaultClient.Do(request)
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
-	DeferCleanup(reply.Body.Close)
-	return reply
+	defer func() { _ = reply.Body.Close() }()
+	answer, err = io.ReadAll(reply.Body)
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
+	return reply.StatusCode, answer
 }

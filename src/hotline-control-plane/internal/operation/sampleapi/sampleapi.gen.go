@@ -193,7 +193,7 @@ var readSeeSign = operation.Request[SeeSignRequest](
 var readHangSign = operation.Request[HangSignRequest](
 	operation.RequiredPath("shopId", operation.UUID(),
 		func(v *HangSignRequest, x uuid.UUID) { v.ShopID = x }),
-	operation.FormFile(10, func(v *HangSignRequest, x []byte) { v.File = x }),
+	operation.FileBody(10, func(v *HangSignRequest, x []byte) { v.File = x }),
 )
 
 // readEndVisit reads and checks a call of DELETE /visit.

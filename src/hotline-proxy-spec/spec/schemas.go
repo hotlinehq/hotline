@@ -103,7 +103,7 @@ func (b *builder) paramSpecs(params []param, segments []string, where string) []
 			out[i].In = "query"
 		}
 		if out[i].Schema != nil && (p.deepObject || p.whole == splitter.ReadsForm || p.contentReads == splitter.ReadsForm) {
-			out[i].Form = formShape(b.engine.SchemaSummary(out[i].Schema), map[*SchemaSummary]*splitter.FormShape{})
+			out[i].Form = formShape(b.engine.SchemaSummary(out[i].Schema), b.forms)
 		}
 		if p.in == "path" {
 			for at, segment := range segments {

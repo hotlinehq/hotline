@@ -1,47 +1,17 @@
 package speccheck_test
 
 import (
-	"bytes"
-	"context"
-	"encoding/json/v2"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/iotest"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"hotline-control-plane/internal/speccheck"
 )
-
-// TestMain is also the program that speccheck.InProcess starts: this one, with
-// the name of what it has to do.
-func TestMain(m *testing.M) {
-	switch strings.Join(os.Args[1:], " ") {
-	case "check":
-		if err := speccheck.Answer(os.Stdin, os.Stdout, speccheck.MaxTime, speccheck.MaxMemory); err != nil {
-			panic(err)
-		}
-	case "crash":
-		_, _ = fmt.Fprint(os.Stderr, "panic: too deep\ngoroutine 1")
-		os.Exit(2)
-	case "hang":
-		// It says that it runs by making the file it was given the name of.
-		name, _ := io.ReadAll(os.Stdin)
-		_ = os.WriteFile(string(name), nil, 0o600)
-		<-time.After(time.Minute)
-	case "say nothing":
-	case "tell the environment":
-		_ = json.MarshalWrite(os.Stdout, os.Environ())
-	default:
-		os.Exit(m.Run())
-	}
-}
 
 func TestSpecCheck(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -50,15 +20,19 @@ func TestSpecCheck(t *testing.T) {
 
 var _ = Describe("The check of a spec", func() {
 	It("finds nothing in one the proxies can use, YAML or JSON", func() {
-		Expect(forCheck().ProblemsOf(small)).To(BeEmpty())
-		Expect(forCheck().ProblemsOf(`{"openapi":"3.2.0","paths":{}}`)).To(BeEmpty())
+		Expect(problemsOf(small)).To(BeEmpty())
+		Expect(problemsOf(`{"openapi":"3.2.0","paths":{}}`)).To(BeEmpty())
+	})
+
+	It("finds nothing in the largest of our catalog", func() {
+		Expect(problemsOf(stripe())).To(BeEmpty())
 	})
 
 	It("tells every problem, each time in the same order", func() {
 		broken := strings.Replace(small, "type: string", "$ref: '#/components/schemas/Gone'", 1) +
 			"    post:\n      x-hotline-colour: red\n      responses: {}\n  /b/{c+}/d:\n    get: { responses: {} }\n"
 
-		problems := forCheck().ProblemsOf(broken)
+		problems := problemsOf(broken)
 
 		Expect(problems).To(HaveExactElements(
 			ContainSubstring("the $ref #/components/schemas/Gone points nowhere"),
@@ -67,13 +41,24 @@ var _ = Describe("The check of a spec", func() {
 		))
 		Expect(problems).NotTo(ContainElement(ContainSubstring("invalid")))
 		for range 5 {
-			Expect(forCheck().ProblemsOf(broken)).To(Equal(problems))
+			Expect(problemsOf(broken)).To(Equal(problems))
 		}
 	})
 
+	It("comes to an end when schemas are made of each other", func() {
+		circle := withSchema("{ $ref: '#/components/schemas/a' }") +
+			"components: { schemas: { a: { allOf: [ { $ref: '#/components/schemas/b' } ] }, b: { anyOf: [ { $ref: '#/components/schemas/a' }, { type: string } ] } } }\n"
+
+		Expect(problemsOf(circle)).To(BeEmpty())
+	})
+
+	It("tells of a schema in another file, which it does not have", func() {
+		Expect(problemsOf(withSchema("{ $ref: 'other.yaml#/a' }"))).To(ConsistOf(ContainSubstring("other.yaml")))
+	})
+
 	It("tells what a file is that is no spec, or an older one", func() {
-		Expect(forCheck().ProblemsOf("a: [")).To(ConsistOf(HavePrefix("the file is not YAML or JSON: ")))
-		Expect(forCheck().ProblemsOf("openapi: 3.1.0")).To(Equal([]string{"the file says openapi 3.1.0, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0"}))
+		Expect(problemsOf("a: [")).To(ConsistOf(HavePrefix("the file is not YAML or JSON: ")))
+		Expect(problemsOf("openapi: 3.1.0")).To(Equal([]string{"the file says openapi 3.1.0, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0"}))
 	})
 
 	It("tells at most 100 problems, each in 500 characters", func() {
@@ -83,58 +68,27 @@ var _ = Describe("The check of a spec", func() {
 			fmt.Fprintf(&many, "  /a%d:\n    get: { responses: { '200': { $ref: '#/%s' } } }\n", i, strings.Repeat("ž", 600))
 		}
 
-		problems := forCheck().ProblemsOf(many.String())
+		problems := problemsOf(many.String())
 
 		Expect(problems).To(HaveLen(100))
 		Expect([]rune(problems[0])).To(HaveLen(500))
 		Expect(problems[0]).To(HaveSuffix("…"))
 	})
 
-	It("ends when it takes too long, or too much memory", func() {
-		slow := deep(500)
-
-		Expect(forCheckWithin(time.Millisecond, speccheck.MaxMemory).ProblemsOf(slow)).To(ConsistOf(HavePrefix("the file takes longer than 1ms to check")))
-		Expect(forCheckWithin(speccheck.MaxTime, 1<<20).ProblemsOf(slow)).To(ConsistOf(HavePrefix("the file takes more than 1 MiB of memory to check")))
-	})
-
-	It("fails when the file does not arrive", func() {
-		Expect(speccheck.Answer(iotest.ErrReader(io.ErrUnexpectedEOF), io.Discard, time.Minute, speccheck.MaxMemory)).To(MatchError(io.ErrUnexpectedEOF))
-	})
-})
-
-var _ = Describe("The check of a spec in a process of its own", func() {
-	It("gives the problems", func() {
-		Expect(speccheck.InProcess("check")(context.Background(), []byte(small))).To(BeEmpty())
-		Expect(speccheck.InProcess("check")(context.Background(), []byte("openapi: 3.1.0"))).To(ConsistOf(HavePrefix("the file says openapi 3.1.0")))
-	})
-
-	It("fails when the process does, and says how", func() {
-		_, err := speccheck.InProcess("crash")(context.Background(), nil)
-		Expect(err).To(MatchError(And(ContainSubstring("exit status 2"), HaveSuffix("panic: too deep"))))
-
-		_, err = speccheck.InProcess("say", "nothing")(context.Background(), nil)
-		Expect(err).To(MatchError(ContainSubstring("gave no answer")))
-	})
-
-	It("is stopped halfway when the call it is for ends", func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		running := filepath.Join(GinkgoT().TempDir(), "running")
-		result := make(chan error, 1)
-		go func() {
-			_, err := speccheck.InProcess("hang")(ctx, []byte(running))
-			result <- err
-		}()
-		Eventually(running).WithTimeout(10 * time.Second).Should(BeAnExistingFile())
-
-		cancel()
-
-		Eventually(result).WithTimeout(10 * time.Second).Should(Receive(MatchError(context.Canceled)))
-	})
-
-	It("sees nothing of the environment, where the database's password may be", func() {
-		Expect(speccheck.InProcess("tell", "the", "environment")(context.Background(), nil)).To(BeEmpty())
-	})
+	DescribeTable("refuses a file that would take too much time or memory, before it begins",
+		func(file, problem string) { Expect(problemsOf(file)).To(ConsistOf(HavePrefix(problem))) },
+		Entry("nested deep", withSchema(strings.Repeat("{ items: ", 100)+"{}"+strings.Repeat(" }", 100)), "the file is nested more than 100 levels deep"),
+		Entry("nested deep by names that stand for each other", aliases(100), "the file is nested more than 100 levels deep"),
+		Entry("many properties", withSchema("{ properties: { "+many(1001, "p%d: {}")+" } }"), "the file has a schema with more than 1000 properties"),
+		Entry("many properties together", withSchema("{ allOf: [ { $ref: '#/components/schemas/a~1b' }, { properties: { "+many(501, "q%d: {}")+" } }, {} ] }")+
+			"components: { schemas: { a/b: { anyOf: [ { properties: { "+many(500, "p%d: {}")+" } } ] } } }\n", "the file has a schema with more than 1000 properties, those of its allOf, anyOf, oneOf and $ref included"),
+		Entry("many marks and many calls", "openapi: 3.2.0\npaths: { "+many(1001, "/a%d: { get: { x-hotline-colour: red } }")+" }", "the file has 1001 x-hotline- marks and 1001 calls"),
+		Entry("many schemas", small+"components: { schemas: { "+many(10_001, "s%d: {}")+" } }\n", "the file has 10001 entries in one place"),
+		Entry("many entries in a list", withSchema("{ enum: [ "+many(10_001, "e%d")+" ] }"), "the file has 10001 entries in one place"),
+		Entry("many keys that are numbers", withSchema("{ x-codes: { "+many(10_001, "%d: a")+" } }"), "the file has 10001 entries in one place"),
+		Entry("many calls", "openapi: 3.2.0\npaths: { "+many(1001, "/a%d: { get: {}, additionalOperations: { COPY: {} } }")+" }", "the file has 2002 calls"),
+		Entry("few calls to many servers", small+"servers: [ "+many(2001, "{ url: 'https://%d.example/' }")+" ]\n", "the file has 2001 calls, counted once for each of their servers"),
+	)
 })
 
 const small = `openapi: 3.2.0
@@ -145,27 +99,40 @@ paths:
       responses: { '200': { description: Fine., content: { application/json: { schema: { type: string } } } } }
 `
 
-// deep is a spec with schemas nested so deep, which take long to check.
-func deep(levels int) string {
-	return strings.Replace(small, "{ type: string }", strings.Repeat("{ items: ", levels)+"{ type: string }"+strings.Repeat(" }", levels), 1)
-}
-
-// checkSUT is a check in this process.
-type checkSUT struct {
-	maxTime   time.Duration
-	maxMemory uint32
-}
-
-func forCheck() checkSUT { return checkSUT{speccheck.MaxTime, speccheck.MaxMemory} }
-
-func forCheckWithin(maxTime time.Duration, maxMemory uint32) checkSUT {
-	return checkSUT{maxTime, maxMemory}
-}
-
-func (s checkSUT) ProblemsOf(document string) []string {
-	var answer bytes.Buffer
-	Expect(speccheck.Answer(strings.NewReader(document), &answer, s.maxTime, s.maxMemory)).WithOffset(1).To(Succeed())
-	var problems []string
-	Expect(json.Unmarshal(answer.Bytes(), &problems)).WithOffset(1).To(Succeed())
+func problemsOf(file string) []string {
+	problems, err := speccheck.Problems([]byte(file))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return problems
+}
+
+func withSchema(schema string) string {
+	return strings.Replace(small, "{ type: string }", schema, 1)
+}
+
+// many writes a text so many times, each with its number.
+func many(times int, text string) string {
+	all := make([]string, times)
+	for i := range all {
+		all[i] = fmt.Sprintf(text, i)
+	}
+	return strings.Join(all, ", ")
+}
+
+// aliases is a short file whose schemas hold each other by YAML's names.
+func aliases(levels int) string {
+	var text strings.Builder
+	text.WriteString(small + "x-0: &n0 {}\n")
+	for i := range levels {
+		fmt.Fprintf(&text, "x-%d: &n%d { items: *n%d }\n", i+1, i+1, i)
+	}
+	return text.String()
+}
+
+func stripe() string {
+	files, err := filepath.Glob("../../../../specs/stripe/api/*.yaml")
+	Expect(err).NotTo(HaveOccurred())
+	Expect(files).NotTo(BeEmpty())
+	spec, err := os.ReadFile(files[len(files)-1])
+	Expect(err).NotTo(HaveOccurred())
+	return string(spec)
 }

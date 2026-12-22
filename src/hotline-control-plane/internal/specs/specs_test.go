@@ -2,7 +2,6 @@ package specs_test
 
 import (
 	"context"
-	"errors"
 	"time"
 	"uuid"
 
@@ -14,61 +13,65 @@ import (
 	"hotline-control-plane/internal/specs"
 )
 
-var _ = Describe("A spec", func() {
-	It("gets a new version with each new document", func() {
+var _ = Describe("A version of a spec", func() {
+	It("waits for a file, which its link takes for 15 minutes", func() {
 		sut := forAcme()
 
-		first, isNew, err := sut.Save("stripe", "one")
+		first, err := sut.Create(context.Background(), sut.eva, sut.acme, "stripe")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(isNew).To(BeTrue())
-		second, _, err := sut.Save("stripe", "two")
-		Expect(err).NotTo(HaveOccurred())
+		Expect(first.Version).To(And(HaveField("Number", 1), HaveField("State", specs.Waiting), HaveField("CreatedAt", sut.now)))
+		Expect(first.Version.ID.String()[14]).To(BeEquivalentTo('7'), "a UUID of version 7")
+		Expect(first.Version.Spec.String()[14]).To(BeEquivalentTo('7'), "a UUID of version 7")
+		Expect(first.Token).To(MatchRegexp(`^[\w-]{43}$`))
+		Expect(first.EndsAt).To(Equal(sut.now.Add(15 * time.Minute)))
+		_, err = sut.File(context.Background(), sut.acme, first.Version.ID)
+		Expect(err).To(MatchError(specs.ErrNoFile))
 
-		Expect(first).To(Equal(specs.Version{Organization: sut.acme, Spec: "stripe", Number: 1, Size: 3, CreatedAt: sut.now}))
-		Expect(sut.List(context.Background(), sut.acme)).To(Equal([]specs.Version{second}))
-		Expect(sut.Versions(context.Background(), sut.acme, "stripe")).To(Equal([]specs.Version{second, first}))
-		Expect(sut.Document(context.Background(), sut.acme, "stripe", 1)).To(BeEquivalentTo("one"))
+		Expect(sut.UploadOrganization(context.Background(), first.Token)).To(Equal(sut.acme))
+		Expect(sut.StoreFile(context.Background(), first.Token, []byte("one"))).To(Succeed())
+		sut.now = first.EndsAt
+		Expect(sut.StoreFile(context.Background(), first.Token, []byte("two"))).To(MatchError(specs.ErrNoUpload))
+
+		Expect(sut.File(context.Background(), sut.acme, first.Version.ID)).To(BeEquivalentTo("one"))
 	})
 
-	It("is not found when nobody saved it", func() {
+	It("has a link of its own each time it is started", func() {
 		sut := forAcme()
+		first := sut.Spec("stripe")
 
-		_, err := sut.Versions(context.Background(), sut.acme, "stripe")
+		second, err := sut.Start(context.Background(), sut.eva, sut.acme, first.Version.Spec)
 
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second.Version).To(Equal(first.Version))
+		Expect(sut.StoreFile(context.Background(), first.Token, []byte("one"))).To(MatchError(specs.ErrNoUpload))
+		Expect(sut.StoreFile(context.Background(), second.Token, []byte("two"))).To(Succeed())
+	})
+
+	It("is not started or checked by who is no admin", func() {
+		sut := forAcme()
+		version := sut.Spec("stripe").Version
+
+		upload, err := sut.Create(context.Background(), uuid.NewV7(), sut.acme, "s3")
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+		Expect(upload).To(BeZero())
+		upload, err = sut.Start(context.Background(), uuid.NewV7(), sut.acme, version.Spec)
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+		Expect(upload).To(BeZero())
+		_, err = sut.StartCheck(context.Background(), uuid.NewV7(), sut.acme, version.ID)
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+	})
+
+	It("is listed, and not found when nobody started it", func() {
+		sut := forAcme()
+		version := sut.Spec("stripe").Version
+
+		Expect(sut.Version(context.Background(), sut.acme, version.ID)).To(Equal(version))
+		Expect(sut.List(context.Background(), sut.acme)).To(Equal([]specs.Version{version}))
+		Expect(sut.Versions(context.Background(), sut.acme, version.Spec)).To(Equal([]specs.Version{version}))
+		_, err := sut.Versions(context.Background(), sut.acme, uuid.NewV7())
 		Expect(err).To(MatchError(specs.ErrNotFound))
 	})
-
-	It("is not saved when the proxies cannot use it, and tells every problem", func() {
-		sut := forAcme()
-		sut.FindProblems("no openapi line", "a $ref points nowhere")
-
-		_, _, err := sut.Save("stripe", "one")
-
-		Expect(err).To(And(BeAssignableToTypeOf(&specs.InvalidError{}), HaveField("Problems", []string{"no openapi line", "a $ref points nowhere"}),
-			MatchError("the spec cannot be used: no openapi line; a $ref points nowhere")))
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
-	})
-
-	It("is not saved when it could not be checked", func() {
-		sut := forAcme()
-		sut.checked = errNoProcess
-
-		_, _, err := sut.Save("stripe", "one")
-
-		Expect(err).To(MatchError(errNoProcess))
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
-	})
-
-	It("can be checked without saving it", func() {
-		sut := forAcme()
-
-		Expect(sut.Check(context.Background(), []byte("one"))).To(Succeed())
-
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
-	})
 })
-
-var errNoProcess = errors.New("no process")
 
 // specsSUT are the specs of Acme, whose admin is Eva.
 type specsSUT struct {
@@ -76,12 +79,19 @@ type specsSUT struct {
 
 	acme, eva uuid.UUID
 	now       time.Time
-	problems  []string
-	checked   error
 }
 
 func forAcme() *specsSUT {
-	store := inmemory.New()
+	return forAcmeWith(inmemory.New(), func([]byte) ([]string, error) { return nil, nil })
+}
+
+// store is one store of accounts and specs.
+type store interface {
+	accounts.Store
+	specs.Store
+}
+
+func forAcmeWith(store store, check func([]byte) ([]string, error)) *specsSUT {
 	s := &specsSUT{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return s.now }
 	users := accounts.New(store, clock)
@@ -91,12 +101,13 @@ func forAcme() *specsSUT {
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
 	s.acme, s.eva = acme.ID, eva.ID
-	s.Specs = specs.New(store, clock, func(context.Context, []byte) ([]string, error) { return s.problems, s.checked })
+	s.Specs = specs.New(store, clock, check)
 	return s
 }
 
-func (s *specsSUT) FindProblems(problems ...string) { s.problems = problems }
-
-func (s *specsSUT) Save(spec, document string) (specs.Version, bool, error) {
-	return s.Specs.Save(context.Background(), s.eva, s.acme, spec, []byte(document))
+// Spec makes a spec.
+func (s *specsSUT) Spec(name string) specs.Upload {
+	upload, err := s.Create(context.Background(), s.eva, s.acme, name)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return upload
 }

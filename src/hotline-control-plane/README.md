@@ -51,15 +51,16 @@ A proxy connects to the control plane with a proxy token, on port 4320. [Connect
 
 ## Specs
 
-An admin uploads an API spec as a form, and it becomes the next version of the spec with that name, or version 1 of a new one:
+An admin gives an API spec to the control plane in four steps. The first and the last two need the cookie of a session, as every other call.
 
-```
-curl -F file=@openapi.yaml https://HOST/api/v1/organizations/{organizationId}/specs/stripe/versions
-```
+1. Create the spec, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe"}`. The reply has version 1 and an `uploadUrl`. `POST .../specs/{specId}/versions` gives the same for the next version.
+2. Upload the file: `curl -T openapi.yaml URL`, or a `PUT` from a browser. The link needs no login, as an upload link of S3, so keep it to yourself. It works for 15 minutes, as often as you like. Use it exactly as it is given: one that starts with `/` belongs to this server, and later it may be a full address.
+3. Say that the file is complete: `POST .../spec-versions/{specVersionId}/check`. It ends the link and replies at once.
+4. Ask how it went: `GET .../spec-versions/{specVersionId}`. The `state` goes from `checking` to `ready`, or to `failed` with a list of what has to change. A version that failed takes another file: start it again as in step 1.
 
-The call needs the cookie of a session, as every other. The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. It is checked first by the rules the proxies use, and a `422` lists what has to change. `POST .../spec-check` does only the check. The same file as the latest version makes no new one, so a script may upload it at every run. A version never changes, and `GET .../versions/{number}/file` gives it back as it came. There is no page for specs yet.
+The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came. There is no page for specs yet.
 
-Each check runs in a process of its own, for at most 20 seconds and with at most 512 MiB of memory, two at a time. An organization sends one file and gets one at a time, and all together 16; a call waits 5 seconds for its turn, then gets a `503`. So give the control plane about 1.5 GiB more than it needs otherwise.
+The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. Give the program 2 GB when others than you upload specs: a file at the limits needs most of it.
 
 ## Flags
 
