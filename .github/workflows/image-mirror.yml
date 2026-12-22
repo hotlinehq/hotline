@@ -1,21 +1,20 @@
 # Copies images from Docker Hub to our own registry, so a workflow that needs
 # one does not run into Docker Hub's limit on pulls (Peter, 2026-12-22):
 # postgres:18 becomes ghcr.io/hotlinehq/mirror/postgres:18, with every
-# platform and the same digest. Each Monday the images of IMAGES are copied
-# again, for their security fixes; a run by hand copies the ones it is given.
+# platform and the same digest. It runs only by hand (Peter, 2026-12-22): run it
+# again for a newer build of the same tag.
 #
 # A new package in our registry is private. Make it public once, under
 # "Package settings" on its page, so that laptops and pull requests from forks
 # can pull it too.
 name: image mirror
 on:
-  schedule:
-    - cron: '0 4 * * 1'   # Mondays 04:00 UTC
   workflow_dispatch:
     inputs:
       images:
         description: images on Docker Hub, with a space between them, such as postgres:18 grafana/k6:1.4.0
         default: postgres:18
+        required: true
 
 permissions:
   contents: read
@@ -39,7 +38,7 @@ jobs:
       # change the image.
       - name: copy the images
         env:
-          IMAGES: ${{ inputs.images || 'postgres:18' }}
+          IMAGES: ${{ inputs.images }}
           MIRROR: ghcr.io/${{ github.repository_owner }}/mirror
         run: |
           set -euf
