@@ -225,19 +225,31 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	// uncaught: it only compares token IDs with the store and closes
 	// connections, and reads nothing a proxy sent.
 	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
+	checksEnded := make(chan struct{})
 	// uncaught: each check catches its own panic.
-	go apiSpecs.RunChecks(ctx, specChecksEvery, logger)
+	go func() {
+		defer close(checksEnded)
+		apiSpecs.RunChecks(ctx, specChecksEvery, logger)
+	}()
+	endChecks := func(within context.Context) error {
+		select {
+		case <-checksEnded:
+		case <-within.Done():
+			logger.Warn("the check of a spec did not end before the stop: it has to be asked for again")
+		}
+		return nil
+	}
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
 		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
 		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		failures := make(chan error)
-		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop} {
+		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop, endChecks} {
 			// uncaught: it only waits for one server to stop.
 			go func() { failures <- stop(within) }()
 		}
-		stopped <- errors.Join(<-failures, <-failures, <-failures)
+		stopped <- errors.Join(<-failures, <-failures, <-failures, <-failures)
 	})
 	logger.Info("hotline control plane started", "address", listener.Addr().String(), "opamp_address", opampListener.Addr().String())
 	ended := make(chan error)

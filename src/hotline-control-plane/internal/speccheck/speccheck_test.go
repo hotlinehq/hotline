@@ -90,6 +90,8 @@ var _ = Describe("The check of a spec", func() {
 		Entry("many schemas", small+"components: { schemas: { "+many(10_001, "s%d: {}")+" } }\n", "the file has 10001 entries in one place"),
 		Entry("many entries in a list", withSchema("{ enum: [ "+many(10_001, "e%d")+" ] }"), "the file has 10001 entries in one place"),
 		Entry("many keys that are numbers", withSchema("{ x-codes: { "+many(10_001, "%d: a")+" } }"), "the file has 10001 entries in one place"),
+		Entry("many properties, one of them a number", withSchema("{ properties: { 1: {}, "+many(1000, "p%d: {}")+" } }"), "the file has a schema with more than 1000 properties"),
+		Entry("many calls, one path a number", "openapi: 3.2.0\npaths: { 1: {}, "+many(2001, "/a%d: { get: {} }")+" }", "the file has 2001 calls"),
 		Entry("many calls", "openapi: 3.2.0\npaths: { "+many(1001, "/a%d: { get: {}, additionalOperations: { COPY: {} } }")+" }", "the file has 2002 calls"),
 		Entry("few calls to many servers", small+"servers: [ "+many(2001, "{ url: 'https://%d.example/' }")+" ]\n", "the file has 2001 calls, counted once for each of their servers"),
 	)

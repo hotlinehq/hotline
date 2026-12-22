@@ -80,6 +80,19 @@ var _ = Describe("The check of a version", func() {
 		Expect(sut.VersionOf("slow")()).To(HaveField("State", specs.Failed))
 	})
 
+	It("keeps its result when the control plane is told to stop", func() {
+		sut := forChecks()
+		sut.Check("slow", "slow")
+		Eventually(sut.slow).Should(Receive())
+
+		sut.stop()
+		Consistently(sut.ended).WithTimeout(50 * time.Millisecond).ShouldNot(BeClosed())
+		sut.finish <- struct{}{}
+
+		Eventually(sut.ended).Should(BeClosed())
+		Expect(sut.VersionOf("slow")()).To(HaveField("State", specs.Ready))
+	})
+
 	It("goes on when the store fails, and says so", func() {
 		sut := forChecks()
 		sut.store.down.Store(true)
@@ -111,6 +124,9 @@ type checksSUT struct {
 	log          *gbytes.Buffer
 	passed       *atomic.Int64
 	slow, finish chan struct{}
+	// stop ends the checks, and ended is closed once they have.
+	stop  func()
+	ended chan struct{}
 }
 
 func forChecks() checksSUT {
@@ -123,14 +139,14 @@ func forChecks() checksSUT {
 	clock := func() time.Time { return start.Add(time.Duration(s.passed.Load())) }
 	s.Specs, s.other = specs.New(s.store, clock, s.check), specs.New(s.store, clock, s.check)
 	ctx, cancel := context.WithCancel(context.Background())
-	ended := make(chan struct{})
+	s.stop, s.ended = cancel, make(chan struct{})
 	go func() {
-		defer close(ended)
+		defer close(s.ended)
 		s.RunChecks(ctx, 5*time.Millisecond, slog.New(slog.NewTextHandler(s.log, nil)))
 	}()
 	DeferCleanup(func() {
 		cancel()
-		Eventually(ended).Should(BeClosed())
+		Eventually(s.ended).Should(BeClosed())
 	})
 	return s
 }

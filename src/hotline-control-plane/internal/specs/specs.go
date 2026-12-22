@@ -228,12 +228,16 @@ func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) ([]by
 // plane that began it stopped halfway, or that the file is made to keep it busy.
 const longestCheck = 2 * time.Minute
 
+// longestStore is how long storing the result of a check may take.
+const longestStore = 10 * time.Second
+
 const (
 	neverEnded = "the check did not end within 2 minutes: when the file is not very large, ask for the check again"
 	notChecked = "the file could not be checked: the log of the control plane says why"
 )
 
-// RunChecks checks what is asked for, one after another, until ctx ends. It
+// RunChecks checks what is asked for, one after another, until ctx ends and the
+// check that runs then has ended too. It
 // also looks in the store from time to time, for what was asked of another copy
 // of the control plane. A check runs in this process and nothing can stop it, so
 // one that takes too long only keeps this copy from the next.
@@ -251,6 +255,9 @@ func (s *Specs) RunChecks(ctx context.Context, every time.Duration, logger *slog
 		}
 		select {
 		case <-ctx.Done():
+			if busy {
+				<-ended
+			}
 			return
 		case <-look.C:
 		case <-s.asked:
@@ -280,6 +287,9 @@ func (s *Specs) beginCheck(ctx context.Context, ended chan<- struct{}, logger *s
 			logger.ErrorContext(ctx, "spec version not checked", append(about, "error", err.Error())...)
 			problems = []string{notChecked}
 		}
+		// The control plane may be told to stop, which must not lose the result.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestStore)
+		defer cancel()
 		err = s.store.EndSpecCheck(ctx, version.ID, began, problems)
 		if errors.Is(err, ErrNotFound) {
 			logger.WarnContext(ctx, "the check of a spec ended too late and does not count", about...)

@@ -7,7 +7,6 @@ package speccheck
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -97,6 +96,7 @@ func measure(file []byte) string {
 	if yaml.Unmarshal(file, &document) != nil {
 		return ""
 	}
+	document = withTextKeys(document)
 	size := sizes{document: document, properties: map[string]int{}}
 	if tooMuch := size.measure(document, 1); tooMuch != "" {
 		return tooMuch
@@ -135,8 +135,6 @@ func (s *sizes) measure(value any, depth int) string {
 			}
 			inside = append(inside, one)
 		}
-	case map[any]any:
-		inside = slices.Collect(maps.Values(value))
 	case []any:
 		inside = value
 	}
@@ -187,6 +185,27 @@ func (s *sizes) at(reference string) any {
 		place = entriesOf(place)[strings.NewReplacer("~1", "/", "~0", "~").Replace(name)]
 	}
 	return place
+}
+
+// withTextKeys has the keys that are numbers as texts, as the check reads them.
+func withTextKeys(value any) any {
+	switch value := value.(type) {
+	case map[string]any:
+		for key, one := range value {
+			value[key] = withTextKeys(one)
+		}
+	case map[any]any:
+		texts := make(map[string]any, len(value))
+		for key, one := range value {
+			texts[fmt.Sprint(key)] = withTextKeys(one)
+		}
+		return texts
+	case []any:
+		for i, one := range value {
+			value[i] = withTextKeys(one)
+		}
+	}
+	return value
 }
 
 // callsOf counts the calls of a spec, each once for each server it can go to,

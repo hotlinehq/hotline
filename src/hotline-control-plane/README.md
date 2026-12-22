@@ -60,7 +60,7 @@ An admin gives an API spec to the control plane in four steps. The first and the
 
 The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came. There is no page for specs yet.
 
-The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. Give the program 2 GB when others than you upload specs: a file at the limits needs most of it.
+The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
 
 ## Flags
 
