@@ -66,7 +66,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 		finish := sut.SomeoneElseRuns("SELECT FROM users FOR UPDATE", "UPDATE users SET password_hash = 'new'")
 		result := make(chan error, 1)
 		go func() {
-			result <- sut.AddSession(context.Background(), accounts.Session{ID: uuid.NewV7(), User: eva}, "old")
+			result <- sut.AddSession(context.Background(), accounts.Session{Caller: accounts.Caller{Session: uuid.NewV7(), User: eva.ID}}, "old")
 		}()
 
 		finish()
@@ -97,10 +97,13 @@ var _ = Describe("The store in PostgreSQL", func() {
 
 		_, _, notFound := sut.PasswordHash(ctx, "eva@acme.example")
 		_, notCounted := sut.CountLogin(ctx, accounts.Hash{}, now, now)
-		_, noSession := sut.SessionByToken(ctx, accounts.Hash{})
+		_, noSession := sut.Session(ctx, uuid.NewV7())
+		_, noUser := sut.User(ctx, uuid.NewV7())
+		_, noKeys := sut.SessionKeys(ctx)
 		_, notUpdated := sut.UpdateSession(ctx, accounts.Session{}, accounts.Hash{})
 		Expect([]error{
-			notFound, notCounted, noSession, notUpdated,
+			notFound, notCounted, noSession, noUser, noKeys, notUpdated,
+			sut.AddSessionKey(ctx, accounts.SessionKey{}), sut.DeleteSessionKeys(ctx, now),
 			sut.AddServerAdmin(ctx, accounts.User{}, ""),
 			sut.UncountLogin(ctx, accounts.Hash{}), sut.DeleteLoginCounts(ctx, now),
 			sut.AddSession(ctx, accounts.Session{}, ""), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),

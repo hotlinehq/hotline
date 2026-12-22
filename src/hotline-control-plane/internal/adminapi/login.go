@@ -20,31 +20,34 @@ func (a api) LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, err
 }
 
 func (a api) LogOut(ctx context.Context, _ LogOutRequest) (*http.Cookie, error) {
-	session := sessionOf(ctx)
-	if err := a.users.LogOut(ctx, session); err != nil {
+	caller := callerOf(ctx)
+	if err := a.users.LogOut(ctx, caller); err != nil {
 		return nil, err
 	}
-	a.logDone(ctx, "user logged out", session.User.ID)
+	a.logDone(ctx, "user logged out", caller.User)
 	return noSessionCookie(), nil
 }
 
 func (a api) GetMe(ctx context.Context, _ GetMeRequest) (Me, error) {
-	user := sessionOf(ctx).User
+	user, err := a.users.User(ctx, callerOf(ctx).User)
+	if err != nil {
+		return Me{}, err
+	}
 	memberships, err := a.users.Memberships(ctx, user.ID)
 	return Me{ID: user.ID, Email: user.Email, ServerAdmin: user.ServerAdmin, Memberships: each(memberships, func(m accounts.Membership) Membership {
 		return Membership{Organization: organizationOf(m.Organization), Role: Role(m.Role)}
 	})}, err
 }
 
-// sessionKey is where the context of a call that needs a session has it.
-type sessionKey struct{}
+// callerKey is where the context of a call that needs a session has its caller.
+type callerKey struct{}
 
-func sessionOf(ctx context.Context) accounts.Session {
-	session, _ := ctx.Value(sessionKey{}).(accounts.Session)
-	return session
+func callerOf(ctx context.Context) accounts.Caller {
+	caller, _ := ctx.Value(callerKey{}).(accounts.Caller)
+	return caller
 }
 
-// Session finds the session of the call's cookie, and checks the role the
+// Session tells who calls from the call's cookie, and checks the role the
 // operation needs. A new token goes out with the reply, whatever the
 // operation answers.
 func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
@@ -52,7 +55,7 @@ func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (conte
 	if err != nil {
 		return nil, errNotLoggedIn
 	}
-	session, newer, err := a.users.Session(r.Context(), cookie.Value)
+	caller, newer, err := a.users.Caller(r.Context(), cookie.Value)
 	if errors.Is(err, accounts.ErrNoSession) {
 		http.SetCookie(w, noSessionCookie())
 		return nil, errNotLoggedIn
@@ -63,22 +66,22 @@ func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (conte
 	if newer != "" {
 		http.SetCookie(w, sessionCookie(newer))
 	}
-	if err := a.checkRole(r, session.User, role); err != nil {
+	if err := a.checkRole(r, caller, role); err != nil {
 		return nil, err
 	}
-	return context.WithValue(r.Context(), sessionKey{}, session), nil
+	return context.WithValue(r.Context(), callerKey{}, caller), nil
 }
 
-// checkRole says whether the user may make a call that needs the role: any
+// checkRole says whether the caller may make a call that needs the role: any
 // user when it is empty, the server admin, or a member with at least the role
 // in the organization of the path. An organization the user is no member of
 // gets the same answer as one that does not exist.
-func (a api) checkRole(r *http.Request, user accounts.User, role string) error {
+func (a api) checkRole(r *http.Request, caller accounts.Caller, role string) error {
 	switch role {
 	case "":
 		return nil
 	case "serverAdmin":
-		if !user.ServerAdmin {
+		if !caller.ServerAdmin {
 			return errNotAllowed
 		}
 		return nil
@@ -87,7 +90,7 @@ func (a api) checkRole(r *http.Request, user accounts.User, role string) error {
 	if err != nil {
 		return refused(accounts.ErrNotFound)
 	}
-	has, err := a.users.RoleOf(r.Context(), organization, user.ID)
+	has, err := a.users.RoleOf(r.Context(), organization, caller.User)
 	if err != nil {
 		return refused(err)
 	}

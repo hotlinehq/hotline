@@ -90,6 +90,8 @@ type Store interface {
 	// gives ErrServerAdminExists when there is one, or else ErrEmailTaken when
 	// another user has their email.
 	AddServerAdmin(ctx context.Context, admin User, passwordHash string) error
+	// User gives ErrNotFound when there is none with the ID.
+	User(ctx context.Context, id uuid.UUID) (User, error)
 	// UserByEmail gives ErrNotFound when nobody has the email.
 	UserByEmail(ctx context.Context, email string) (User, error)
 	// AddMember gives ErrNotFound when there is no such organization or
@@ -120,6 +122,7 @@ type Store interface {
 
 	loginStore
 	sessionStore
+	sessionKeyStore
 	invitationStore
 	passwordLinkStore
 }
@@ -129,6 +132,7 @@ type Store interface {
 type Accounts struct {
 	store Store
 	now   func() time.Time
+	keys  *sessionKeys
 	// hashing holds one place for each password that is hashed now. Hashing
 	// takes much memory on purpose, so only so many run at once.
 	hashing chan struct{}
@@ -136,7 +140,7 @@ type Accounts struct {
 
 // New makes Accounts over a store, with now as its clock.
 func New(store Store, now func() time.Time) *Accounts {
-	return &Accounts{store: store, now: now, hashing: make(chan struct{}, runtime.GOMAXPROCS(0))}
+	return &Accounts{store: store, now: now, keys: newSessionKeys(store), hashing: make(chan struct{}, runtime.GOMAXPROCS(0))}
 }
 
 // CreateOrganization makes an organization with no members.
@@ -192,6 +196,11 @@ func (a *Accounts) newUser(email string) (User, error) {
 		return User{}, err
 	}
 	return User{ID: uuid.NewV7(), Email: email, CreatedAt: a.time()}, nil
+}
+
+// User finds a user by their ID.
+func (a *Accounts) User(ctx context.Context, id uuid.UUID) (User, error) {
+	return a.store.User(ctx, id)
 }
 
 // UserByEmail finds a user by their email address, in any case of

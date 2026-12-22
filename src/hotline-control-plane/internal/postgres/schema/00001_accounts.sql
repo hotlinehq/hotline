@@ -1,7 +1,7 @@
 -- +goose Up
 -- Who may use the control plane: organizations, users, which user is a member
 -- of which organization, how users log in, how proxies do, and which there are. Secrets are
--- here as hashes alone.
+-- here as hashes alone, but for session_keys.
 --
 -- Names and emails sort letter by letter (COLLATE "C"), so their order is the
 -- same on every server, whatever language it was set up for. The names of the
@@ -37,15 +37,19 @@ CREATE TABLE sessions (
     user_id uuid NOT NULL CONSTRAINT sessions_user_id_fkey REFERENCES users ON DELETE CASCADE,
     created_at timestamptz NOT NULL,
     used_at timestamptz NOT NULL,
-    token_hash bytea NOT NULL CONSTRAINT sessions_token_hash_key UNIQUE,
-    token_at timestamptz NOT NULL,
-    token_used_at timestamptz,
+    token_hash bytea NOT NULL,
     previous_token_hash bytea NOT NULL,
     replaced_at timestamptz
 );
 
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
-CREATE INDEX sessions_previous_token_hash_idx ON sessions (previous_token_hash);
+
+-- What signs the tokens of sessions, one key for each half day. Unlike every
+-- other secret here it is kept as it is: who reads it can make a token.
+CREATE TABLE session_keys (
+    signs_from timestamptz CONSTRAINT session_keys_pkey PRIMARY KEY,
+    key bytea NOT NULL
+);
 
 -- What a count is of, an email or a network address, is a hash too: people
 -- type passwords in the wrong field.

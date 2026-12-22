@@ -188,6 +188,7 @@ var _ = Describe("A password link", func() {
 		Expect(err).To(MatchError(accounts.ErrPassword))
 		Expect(sut.accounts.SetPassword(context.Background(), token, evasPassword)).To(Equal(jan.ID))
 
+		sut.After(10 * time.Minute)
 		_, _, err = sut.Session(session)
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 		_, _, err = sut.LogIn(home, "jan@acme.example", evasPassword)

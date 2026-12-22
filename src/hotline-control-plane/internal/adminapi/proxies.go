@@ -17,20 +17,20 @@ func (a api) CreateProxyToken(ctx context.Context, request CreateProxyTokenReque
 	if request.Body.Tags != nil {
 		tags = *request.Body.Tags
 	}
-	token, secret, err := a.proxies.CreateToken(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.Body.Name, tags)
+	token, secret, err := a.proxies.CreateToken(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, tags)
 	if err != nil {
 		return CreatedProxyToken{}, refused(err)
 	}
-	a.logDone(ctx, "proxy token made", sessionOf(ctx).User.ID,
+	a.logDone(ctx, "proxy token made", callerOf(ctx).User,
 		"organization.id", request.OrganizationID.String(), "proxy_token.id", token.ID.String())
 	return CreatedProxyToken{ProxyToken: proxyTokenOf(token), Token: secret}, nil
 }
 
 func (a api) DeleteProxyToken(ctx context.Context, request DeleteProxyTokenRequest) error {
-	if err := a.proxies.DeleteToken(ctx, sessionOf(ctx).User.ID, request.OrganizationID, request.ProxyTokenID); err != nil {
+	if err := a.proxies.DeleteToken(ctx, callerOf(ctx).User, request.OrganizationID, request.ProxyTokenID); err != nil {
 		return refused(err)
 	}
-	a.logDone(ctx, "proxy token deleted", sessionOf(ctx).User.ID,
+	a.logDone(ctx, "proxy token deleted", callerOf(ctx).User,
 		"organization.id", request.OrganizationID.String(), "proxy_token.id", request.ProxyTokenID.String())
 	return nil
 }

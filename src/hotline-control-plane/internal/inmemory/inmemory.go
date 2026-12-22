@@ -25,6 +25,7 @@ type Store struct {
 	passwords     map[uuid.UUID]string
 	logins        map[accounts.Hash]loginCount
 	sessions      map[uuid.UUID]accounts.Session
+	sessionKeys   []accounts.SessionKey
 	invitations   map[accounts.Hash]accounts.Invitation
 	passwordLinks map[accounts.Hash]passwordLink
 	proxyTokens   map[uuid.UUID]proxies.Token
@@ -94,6 +95,16 @@ func (s *Store) AddUser(_ context.Context, user accounts.User) error {
 	}
 	s.users[user.ID] = user
 	return nil
+}
+
+func (s *Store) User(_ context.Context, id uuid.UUID) (accounts.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, found := s.users[id]
+	if !found {
+		return accounts.User{}, accounts.ErrNotFound
+	}
+	return user, nil
 }
 
 func (s *Store) UserByEmail(_ context.Context, email string) (accounts.User, error) {
@@ -221,7 +232,7 @@ func (s *Store) changeable(by, organization, user uuid.UUID, role accounts.Role)
 }
 
 func (s *Store) endSessions(user uuid.UUID) {
-	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool { return session.User.ID == user })
+	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool { return session.Caller.User == user })
 }
 
 func (s *Store) deletePasswordLink(user uuid.UUID) {
@@ -313,31 +324,30 @@ func (s *Store) DeleteLoginCounts(_ context.Context, windowStart time.Time) erro
 func (s *Store) AddSession(_ context.Context, session accounts.Session, passwordHash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, found := s.users[session.User.ID]; !found || s.passwords[session.User.ID] != passwordHash {
+	if _, found := s.users[session.Caller.User]; !found || s.passwords[session.Caller.User] != passwordHash {
 		return accounts.ErrLogin
 	}
-	s.sessions[session.ID] = session
+	s.sessions[session.Caller.Session] = session
 	return nil
 }
 
-func (s *Store) SessionByToken(_ context.Context, token accounts.Hash) (accounts.Session, error) {
+func (s *Store) Session(_ context.Context, id uuid.UUID) (accounts.Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, session := range s.sessions {
-		if session.Token == token || session.PreviousToken == token {
-			return session, nil
-		}
+	session, found := s.sessions[id]
+	if !found {
+		return accounts.Session{}, accounts.ErrNoSession
 	}
-	return accounts.Session{}, accounts.ErrNoSession
+	return session, nil
 }
 
 func (s *Store) UpdateSession(_ context.Context, session accounts.Session, was accounts.Hash) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if kept, found := s.sessions[session.ID]; !found || kept.Token != was {
+	if kept, found := s.sessions[session.Caller.Session]; !found || kept.Token != was {
 		return false, nil
 	}
-	s.sessions[session.ID] = session
+	s.sessions[session.Caller.Session] = session
 	return true, nil
 }
 
@@ -345,6 +355,28 @@ func (s *Store) DeleteSession(_ context.Context, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions, id)
+	return nil
+}
+
+func (s *Store) SessionKeys(context.Context) ([]accounts.SessionKey, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.sessionKeys), nil
+}
+
+func (s *Store) AddSessionKey(_ context.Context, key accounts.SessionKey) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.ContainsFunc(s.sessionKeys, func(kept accounts.SessionKey) bool { return kept.From.Equal(key.From) }) {
+		s.sessionKeys = append(s.sessionKeys, key)
+	}
+	return nil
+}
+
+func (s *Store) DeleteSessionKeys(_ context.Context, before time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sessionKeys = slices.DeleteFunc(s.sessionKeys, func(key accounts.SessionKey) bool { return key.From.Before(before) })
 	return nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -51,9 +52,13 @@ var _ = Describe("Organizations through the admin API", func() {
 			`{"id":"` + jan.IDOf("zoe@acme.example") + `","email":"zoe@acme.example","role":"viewer"}]}`))
 
 		Expect(jan.call(http.MethodPut, members+"/"+jan.IDOf("zoe@acme.example"), `{"role":"admin"}`).Code).To(Equal(http.StatusNoContent))
+		Expect(zoe.call(http.MethodGet, invitations, "").Code).To(Equal(http.StatusOK), "with the new role, at once")
+		sut.After(10 * time.Minute)
 		Expect(zoe.Me().Code).To(Equal(http.StatusUnauthorized))
 		Expect(zoe.LogIn("zoe@acme.example", jansPassword).Code).To(Equal(http.StatusNoContent))
 		Expect(jan.call(http.MethodDelete, members+"/"+jan.IDOf("zoe@acme.example"), "").Code).To(Equal(http.StatusNoContent))
+		Expect(zoe.call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound), "at once")
+		sut.After(10 * time.Minute)
 		Expect(zoe.Me().Code).To(Equal(http.StatusUnauthorized))
 		Expect(jan.call(http.MethodDelete, members+"/"+jan.IDOf("jan@acme.example"), "")).To(refuse(http.StatusConflict, accounts.ErrLastAdmin.Error()))
 	})
@@ -101,6 +106,7 @@ var _ = Describe("Organizations through the admin API", func() {
 		Expect(set("too short")).To(refuse(http.StatusUnprocessableEntity, `"place":"body.password"`))
 		Expect(set("a password quite new").Code).To(Equal(http.StatusNoContent))
 		Expect(set("a password quite new")).To(refuse(http.StatusNotFound, accounts.ErrLink.Error()))
+		sut.After(10 * time.Minute)
 		Expect(zoe.Me().Code).To(Equal(http.StatusUnauthorized))
 		Expect(zoe.LogIn("zoe@acme.example", "a password quite new").Code).To(Equal(http.StatusNoContent))
 

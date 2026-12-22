@@ -11,32 +11,27 @@ const (
 	SessionLife = 7 * 24 * time.Hour
 	// sessionIdle is how long it lasts when nobody uses it.
 	sessionIdle = 8 * time.Hour
-	// tokenLife is how long a session keeps one token while it is used.
+	// tokenLife is how long a token lets its user in without a look at the
+	// session. A copy of it works as long after a logout.
 	tokenLife = 10 * time.Minute
 	// tokenOverlap is how long the token before still works, for the calls a
-	// browser sent side by side, and how long we wait for the new one to be
-	// used before we take it for lost.
+	// browser sent side by side. One that comes later did not get the new
+	// token.
 	tokenOverlap = time.Minute
 	// replacedLife is how long the token before works at most, also when the
-	// new one was never used.
+	// new one was lost.
 	replacedLife = 5 * time.Minute
-	// usedStep is how often a session's last use is written down.
-	usedStep = time.Minute
 )
 
 // Session is the time a user is logged in, in one browser.
 type Session struct {
-	ID        uuid.UUID
-	User      User
+	// Caller is whom its token lets in.
+	Caller    Caller
 	CreatedAt time.Time
-	// UsedAt is when it was last used, to within usedStep.
+	// UsedAt is when it got its token, the last time we saw it used.
 	UsedAt time.Time
-	// Token is the hash of its token, and TokenAt when it got that one.
-	Token   Hash
-	TokenAt time.Time
-	// TokenUsedAt is when the token was first used. While it is nil, the
-	// browser may never have got the token.
-	TokenUsedAt *time.Time
+	// Token is the hash of its token.
+	Token Hash
 	// PreviousToken is the hash of the token before, all zeros for none.
 	PreviousToken Hash
 	// ReplacedAt is when that one was first replaced, nil for none.
@@ -47,9 +42,8 @@ type sessionStore interface {
 	// AddSession gives ErrLogin when the user is gone, or their password hash
 	// is not passwordHash any more: a login must not outrun a new password.
 	AddSession(ctx context.Context, session Session, passwordHash string) error
-	// SessionByToken finds a session by its token or the one before. It gives
-	// ErrNoSession when there is none.
-	SessionByToken(ctx context.Context, token Hash) (Session, error)
+	// Session gives ErrNoSession when there is none with the ID.
+	Session(ctx context.Context, id uuid.UUID) (Session, error)
 	// UpdateSession writes a session's use and tokens, and says whether it
 	// did: not when the session is gone, or has another token than was by
 	// now.
@@ -61,66 +55,81 @@ type sessionStore interface {
 	DeleteEndedSessions(ctx context.Context, madeBy, usedBy time.Time) error
 }
 
-// Session finds the session of a token, or gives ErrNoSession. When it is
-// time for the session to get another token, that comes too, and the browser
-// has to use it from then on. Otherwise the second value is empty.
-func (a *Accounts) Session(ctx context.Context, token string) (Session, string, error) {
-	hash, now := hashOf(token), a.time()
-	session, err := a.store.SessionByToken(ctx, hash)
+// Caller tells who calls with a token, or gives ErrNoSession. For the 10
+// minutes that a token lives, and for a token that is not ours, the store is
+// not asked. After that the session gets another token, which comes too, and
+// the browser has to use it from then on. Otherwise the second value is empty.
+func (a *Accounts) Caller(ctx context.Context, token string) (Caller, string, error) {
+	now := a.time()
+	keys, err := a.keys.at(ctx, now)
 	if err != nil {
-		return Session{}, "", err
+		return Caller{}, "", err
+	}
+	read, hash, ours := keys.read(token)
+	if !ours {
+		return Caller{}, "", ErrNoSession
+	}
+	if read.letsIn(now) {
+		return read.Caller, "", nil
+	}
+	return a.renew(ctx, keys, read.Caller.Session, hash, now)
+}
+
+// renew gives a session another token in place of the one with the hash.
+func (a *Accounts) renew(ctx context.Context, keys keysByTurn, id uuid.UUID, hash Hash, now time.Time) (Caller, string, error) {
+	session, err := a.store.Session(ctx, id)
+	if err != nil {
+		return Caller{}, "", err
 	}
 	if !now.Before(session.CreatedAt.Add(SessionLife)) || !now.Before(session.UsedAt.Add(sessionIdle)) {
-		return Session{}, "", ErrNoSession
+		return Caller{}, "", ErrNoSession
 	}
 	current := session.Token == hash
-	if !current && session.replacedTokenEnded(now) {
+	if !current && (session.PreviousToken != hash || now.After(session.ReplacedAt.Add(replacedLife))) {
 		// Two hold a token of this session, and we cannot tell which of them
 		// stole it. Both have to log in again.
-		if err := a.store.DeleteSession(ctx, session.ID); err != nil {
-			return Session{}, "", err
+		if err := a.store.DeleteSession(ctx, id); err != nil {
+			return Caller{}, "", err
 		}
-		return Session{}, "", ErrNoSession
+		return Caller{}, "", ErrNoSession
+	}
+	if !current && !now.After(session.UsedAt.Add(tokenOverlap)) {
+		return session.Caller, "", nil
 	}
 	next := session
-	firstUse := current && session.TokenUsedAt == nil
-	if firstUse {
-		next.TokenUsedAt = &now
-	}
-	old := current && !now.Before(session.TokenAt.Add(tokenLife))
-	lost := !current && session.TokenUsedAt == nil && now.After(session.TokenAt.Add(tokenOverlap))
-	newer := ""
-	if old || lost {
-		newer = newToken()
-		next.Token, next.TokenAt, next.TokenUsedAt, next.PreviousToken = hashOf(newer), now, nil, hash
-	}
-	if old {
+	var newer string
+	newer, next.Token = keys.sign(session.Caller, now, session.tokenEnd(now))
+	next.UsedAt, next.PreviousToken = now, hash
+	if current {
 		// A token that was lost does not give the one before more time.
 		next.ReplacedAt = &now
 	}
-	if newer == "" && !firstUse && now.Before(session.UsedAt.Add(usedStep)) {
-		return session, "", nil
-	}
-	next.UsedAt = now
 	written, err := a.store.UpdateSession(ctx, next, session.Token)
 	if err != nil {
-		return Session{}, "", err
+		return Caller{}, "", err
 	}
-	if !written {
-		// A call at the same time gave the session another token, and this
-		// call's still works. Or the session was just deleted.
-		again, err := a.store.SessionByToken(ctx, hash)
-		return again, "", err
+	if written {
+		return next.Caller, newer, nil
 	}
-	return next, newer, nil
+	// A call at the same time gave the session another token, and this call's
+	// is the one before now. Or the session was just deleted.
+	again, err := a.store.Session(ctx, id)
+	if err != nil {
+		return Caller{}, "", err
+	}
+	return again.Caller, "", nil
 }
 
-// replacedTokenEnded says whether the token before no longer works.
-func (s Session) replacedTokenEnded(now time.Time) bool {
-	return now.After(s.ReplacedAt.Add(replacedLife)) || s.TokenUsedAt != nil && now.After(s.TokenUsedAt.Add(tokenOverlap))
+// tokenEnd is when a token given now ends, with the session at the latest.
+func (s Session) tokenEnd(now time.Time) time.Time {
+	if end := s.CreatedAt.Add(SessionLife); end.Before(now.Add(tokenLife)) {
+		return end
+	}
+	return now.Add(tokenLife)
 }
 
-// LogOut ends a session.
-func (a *Accounts) LogOut(ctx context.Context, session Session) error {
-	return a.store.DeleteSession(ctx, session.ID)
+// LogOut ends the session of a caller. A copy of its token works until it
+// ends, for 10 minutes at most.
+func (a *Accounts) LogOut(ctx context.Context, caller Caller) error {
+	return a.store.DeleteSession(ctx, caller.Session)
 }

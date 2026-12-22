@@ -3,10 +3,16 @@ package accounts_test
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -69,7 +75,7 @@ var _ = Describe("Logging in", func() {
 
 		first, second := sut.Token(), sut.Token()
 
-		Expect(first).To(HaveLen(43))
+		Expect(first).To(HaveLen(108))
 		Expect(second).NotTo(Equal(first))
 		_, _, err := sut.LogIn(home, " EVA@acme.example", evasPassword)
 		Expect(err).NotTo(HaveOccurred())
@@ -211,21 +217,47 @@ var _ = Describe("Logging in", func() {
 })
 
 var _ = Describe("A session", func() {
-	It("knows its user, and keeps its token for 10 minutes", func() {
+	It("knows its user for 10 minutes without the store", func() {
 		sut := forLoginsOfEva()
-		token := sut.Token()
-
-		session, newer, err := sut.Session(token)
+		eva, token, err := sut.LogIn(home, "eva@acme.example", evasPassword)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(session.User.Email).To(Equal("eva@acme.example"))
-		Expect(newer).To(BeEmpty())
+		sut.store.down = everything
+
 		sut.After(10*time.Minute - time.Second)
-		Expect(sut.Newer(token)).To(BeEmpty())
+		caller, newer, err := sut.Session(token)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(caller).To(And(HaveField("User", eva.ID), HaveField("ServerAdmin", true)))
+		Expect(newer).To(BeEmpty())
+		sut.After(time.Second)
+		_, _, err = sut.Session(token)
+		Expect(err).To(MatchError(errDown))
 	})
 
-	It("is refused with a token nobody has", func() {
-		_, _, err := forLoginsOfEva().Session("")
-		Expect(err).To(MatchError(accounts.ErrNoSession))
+	It("does not make a server admin of another user", func() {
+		sut := forLoginsOfEva()
+		sut.CreateMember("jan@acme.example")
+
+		caller, _, err := sut.Session(sut.TokenOf("jan@acme.example"))
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(caller.ServerAdmin).To(BeFalse())
+	})
+
+	It("refuses a token that is not ours, without the store", func() {
+		sut := forLoginsOfEva()
+		token := sut.Token()
+		elsewhere := forLoginsOfEva().Token()
+		sut.store.down = everything
+
+		for _, other := range []string{"", "%", token[:100], token + "AAAA", elsewhere} {
+			_, _, err := sut.Session(other)
+			Expect(err).To(MatchError(accounts.ErrNoSession), other)
+		}
+		for i := range token {
+			_, _, err := sut.Session(token[:i] + otherThan(token[i]) + token[i+1:])
+			Expect(err).To(MatchError(accounts.ErrNoSession), "with another character at %d", i)
+		}
 	})
 
 	It("gets another token after 10 minutes, and the old one works a minute longer", func() {
@@ -236,26 +268,24 @@ var _ = Describe("A session", func() {
 		second := sut.Newer(first)
 
 		Expect(second).NotTo(BeEmpty())
-		Expect(sut.Newer(first)).To(BeEmpty())
 		Expect(sut.Newer(second)).To(BeEmpty())
 		sut.After(time.Minute)
 		Expect(sut.Newer(first)).To(BeEmpty())
-		sut.After(time.Second)
-		_, _, err := sut.Session(first)
-		Expect(err).To(MatchError(accounts.ErrNoSession))
+		Expect(sut.Newer(second)).To(BeEmpty())
 	})
 
-	It("ends for everybody when a replaced token comes back", func() {
+	It("goes on when the browser never got the new token", func() {
 		sut := forLoginsOfEva()
-		stolen := sut.Token()
+		first := sut.Token()
 		sut.After(10 * time.Minute)
-		second := sut.Newer(stolen)
-		sut.After(5*time.Minute + time.Second)
+		sut.Newer(first)
+		sut.After(time.Minute + time.Second)
 
-		for _, token := range []string{stolen, second} {
-			_, _, err := sut.Session(token)
-			Expect(err).To(MatchError(accounts.ErrNoSession))
-		}
+		third := sut.Newer(first)
+
+		Expect(third).NotTo(BeEmpty())
+		sut.After(10 * time.Minute)
+		Expect(sut.Newer(third)).NotTo(BeEmpty())
 	})
 
 	It("does not go on with one token by never taking the new one", func() {
@@ -274,20 +304,26 @@ var _ = Describe("A session", func() {
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
-	It("goes on when the browser never got the new token", func() {
-		sut := forLoginsOfEva()
-		first := sut.Token()
-		sut.After(10 * time.Minute)
-		lost := sut.Newer(first)
-		sut.After(time.Minute + time.Second)
+	DescribeTable("ends for everybody when two hold a token of it",
+		func(thiefComes time.Duration) {
+			sut := forLoginsOfEva()
+			stolen := sut.Token()
+			sut.After(10 * time.Minute)
+			evas := sut.Newer(stolen)
+			sut.After(thiefComes)
+			// Within 5 minutes the thief gets a token too, and Eva's next one
+			// tells.
+			_, thiefs, _ := sut.Session(stolen)
+			sut.After(10 * time.Minute)
 
-		third := sut.Newer(first)
-
-		Expect(third).NotTo(BeEmpty())
-		Expect(sut.Newer(third)).To(BeEmpty())
-		_, _, err := sut.Session(lost)
-		Expect(err).To(MatchError(accounts.ErrNoSession))
-	})
+			for _, token := range []string{evas, thiefs, stolen} {
+				_, _, err := sut.Session(token)
+				Expect(err).To(MatchError(accounts.ErrNoSession))
+			}
+		},
+		Entry("the thief comes soon", 2*time.Minute),
+		Entry("the thief comes late", 5*time.Minute+time.Second),
+	)
 
 	It("gives one new token to calls at the same time", func() {
 		sut := forLoginsOfEva()
@@ -298,29 +334,33 @@ var _ = Describe("A session", func() {
 
 		Expect(sut.Newer(first)).To(BeEmpty())
 
-		Expect(sut.Newer(second)).To(BeEmpty())
+		sut.After(10 * time.Minute)
+		Expect(sut.Newer(second)).NotTo(BeEmpty())
 	})
 
 	It("ends for a call during which it is logged out", func() {
 		sut := forLoginsOfEva()
 		token := sut.Token()
-		session, _, err := sut.Session(token)
-		Expect(err).NotTo(HaveOccurred())
-		sut.After(5 * time.Minute)
+		caller := sut.CallerOf(token)
+		sut.After(10 * time.Minute)
 		sut.store.beforeWrite = func() {
-			Expect(sut.accounts.LogOut(context.Background(), session)).To(Succeed())
+			Expect(sut.accounts.LogOut(context.Background(), caller)).To(Succeed())
 		}
 
-		_, _, err = sut.Session(token)
+		_, _, err := sut.Session(token)
 
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
-	It("ends after 8 hours without use", func() {
+	It("ends after 8 hours without use, also when the key changed twice since", func() {
 		sut := forLoginsOfEva()
+		sut.After(11*time.Hour + 55*time.Minute)
 		token := sut.Token()
-		sut.After(8*time.Hour - time.Second)
+		sut.After(10*time.Minute - time.Second)
+		sut.CallerOf(token)
+		sut.After(7*time.Hour + 50*time.Minute)
 		token = sut.Newer(token)
+		Expect(token).NotTo(BeEmpty())
 
 		sut.After(8 * time.Hour)
 
@@ -328,57 +368,197 @@ var _ = Describe("A session", func() {
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
-	It("ends after 7 days of use", func() {
+	It("ends 7 days after the login, to the second", func() {
 		sut := forLoginsOfEva()
 		token := sut.Token()
 		for range 7*24 - 1 {
 			sut.After(time.Hour)
 			token = sut.Newer(token)
 		}
+		sut.After(55 * time.Minute)
+		token = sut.Newer(token)
+		sut.After(5*time.Minute - time.Second)
+		sut.CallerOf(token)
 
-		sut.After(time.Hour)
+		sut.After(time.Second)
 
 		_, _, err := sut.Session(token)
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
-	It("ends with a logout, and no other does", func() {
+	It("ends with a logout within 10 minutes, and no other does", func() {
 		sut := forLoginsOfEva()
 		laptop, phone := sut.Token(), sut.Token()
-		session, _, err := sut.Session(laptop)
-		Expect(err).NotTo(HaveOccurred())
 
-		Expect(sut.accounts.LogOut(context.Background(), session)).To(Succeed())
+		Expect(sut.accounts.LogOut(context.Background(), sut.CallerOf(laptop))).To(Succeed())
 
-		_, _, err = sut.Session(laptop)
-		Expect(err).To(MatchError(accounts.ErrNoSession))
-		Expect(sut.Newer(phone)).To(BeEmpty())
-	})
-
-	It("tells when the store fails to end it", func() {
-		sut := forLoginsOfEva()
-		token := sut.Token()
 		sut.After(10 * time.Minute)
-		sut.Newer(token)
-		sut.After(6 * time.Minute)
-		sut.store.down = "DeleteSession"
-
-		_, _, err := sut.Session(token)
-
-		Expect(err).To(MatchError(errDown))
+		_, _, err := sut.Session(laptop)
+		Expect(err).To(MatchError(accounts.ErrNoSession))
+		Expect(sut.Newer(phone)).NotTo(BeEmpty())
 	})
 
-	It("tells when the store fails", func() {
+	DescribeTable("tells when the store fails",
+		func(call string, later time.Duration) {
+			sut := forLoginsOfEva()
+			token := sut.Token()
+			sut.After(10 * time.Minute)
+			if later > 0 {
+				sut.Newer(token)
+				sut.After(later)
+			}
+			sut.store.down = call
+
+			_, _, err := sut.Session(token)
+
+			Expect(err).To(MatchError(errDown))
+		},
+		Entry("to find it", "Session", time.Duration(0)),
+		Entry("to renew it", "UpdateSession", time.Duration(0)),
+		Entry("to end it", "DeleteSession", 6*time.Minute),
+	)
+})
+
+var _ = Describe("The keys that sign sessions", func() {
+	It("change at noon and at midnight, are known 10 minutes before, and let nobody in 30 minutes after", func() {
 		sut := forLoginsOfEva()
+		sut.Token()
+		Expect(sut.KeyTurns()).To(HaveExactElements(noon()))
+
+		sut.After(12*time.Hour - 10*time.Minute)
+		sut.Token()
+
+		Expect(sut.KeyTurns()).To(HaveExactElements(noon(), noon().Add(12*time.Hour)))
+		old := sut.Token()
+		sut.After(10*time.Minute - time.Second)
+		sut.CallerOf(old)
+		sut.After(time.Second)
+		sut.Token()
+		_, _, err := sut.Session(sut.MadeWithKeyOf(noon()))
+		Expect(err).NotTo(HaveOccurred())
+		sut.After(30 * time.Minute)
+		_, _, err = sut.Session(sut.MadeWithKeyOf(noon()))
+		Expect(err).To(MatchError(accounts.ErrNoSession))
+	})
+
+	It("are deleted 9 hours after their turn", func() {
+		sut := forLoginsOfEva()
+		sut.Token()
+		sut.After(24 * time.Hour)
+		sut.Token()
+
+		Expect(sut.KeyTurns()).To(HaveExactElements(noon().Add(24 * time.Hour)))
+	})
+
+	It("are the same at another control plane, also one whose clock is behind", func() {
+		sut := forLoginsOfEva()
+		other := sut.AnotherControlPlane()
+		sut.After(11*time.Hour + 55*time.Minute)
+		other.After(11*time.Hour + 55*time.Minute)
+		sut.CallerOf(other.Token())
+		other.CallerOf(sut.Token())
+
+		sut.After(5 * time.Minute)
+
+		other.store.down = everything
+		other.CallerOf(sut.Token())
+	})
+
+	DescribeTable("let nobody in while they cannot be read, and are asked for every 10 seconds",
+		func(call string) {
+			sut := forLoginsOfEva()
+			token := sut.AnotherControlPlane().Token()
+			sut.store.down = call
+			_, _, err := sut.Session(token)
+			Expect(err).To(MatchError(errDown))
+			sut.store.down = ""
+
+			sut.After(10*time.Second - time.Microsecond)
+			_, _, err = sut.Session(token)
+			Expect(err).To(MatchError(errDown))
+			_, _, err = sut.LogIn(home, "eva@acme.example", evasPassword)
+			Expect(err).To(MatchError(errDown))
+			sut.After(time.Microsecond)
+			sut.CallerOf(token)
+		},
+		Entry(nil, "SessionKeys"), Entry(nil, "AddSessionKey"),
+	)
+
+	It("let users in when the old ones cannot be deleted", func() {
+		sut := forLoginsOfEva()
+		sut.store.down = "DeleteSessionKeys"
+
+		sut.CallerOf(sut.Token())
+	})
+
+	It("let users in while another call looks for the next one", func() {
+		sut := forLoginsOfEva()
+		sut.After(11*time.Hour + 45*time.Minute)
 		token := sut.Token()
 		sut.After(5 * time.Minute)
-		sut.store.down = "UpdateSession"
+		letIn := false
+		sut.store.beforeKey = func() {
+			sut.CallerOf(token)
+			letIn = true
+		}
 
-		_, _, err := sut.Session(token)
+		sut.CallerOf(token)
 
-		Expect(err).To(MatchError(errDown))
+		Expect(letIn).To(BeTrue())
+	})
+
+	It("are read once for calls at the same time", func() {
+		sut := forLoginsOfEva()
+		token := sut.AnotherControlPlane().Token()
+		reads := 0
+		sut.store.beforeKeys = func() { reads++ }
+
+		var calls sync.WaitGroup
+		for range 20 {
+			calls.Go(func() {
+				defer GinkgoRecover()
+				sut.CallerOf(token)
+			})
+		}
+		calls.Wait()
+
+		Expect(reads).To(Equal(1))
+	})
+
+	It("go on when the next one cannot be stored yet", func() {
+		sut := forLoginsOfEva()
+		sut.Token()
+		sut.After(11*time.Hour + 50*time.Minute)
+		sut.store.down = "AddSessionKey"
+
+		sut.CallerOf(sut.Token())
+	})
+
+	It("are read for everybody, also when the first who needs them leaves", func() {
+		sut := forLoginsOfEva()
+		token := sut.AnotherControlPlane().Token()
+		gone, leave := context.WithCancel(context.Background())
+		leave()
+
+		_, _, err := sut.accounts.Caller(gone, token)
+
+		Expect(err).NotTo(HaveOccurred())
 	})
 })
+
+// everything is what is down when the whole store is.
+const everything = "everything"
+
+func noon() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
+
+// otherThan is a character of a token other than this one, whose bits all
+// count.
+func otherThan(character byte) string {
+	if character == 'A' {
+		return "Q"
+	}
+	return "A"
+}
 
 // loginsSUT is Accounts with a clock the test moves, over a store in memory
 // that can fail.
@@ -389,7 +569,7 @@ type loginsSUT struct {
 }
 
 func forLogins() loginsSUT {
-	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	now := noon()
 	store := &frailStore{Store: inmemory.New()}
 	return loginsSUT{accounts.New(store, func() time.Time { return now }), store, &now}
 }
@@ -412,15 +592,69 @@ func (s loginsSUT) LogIn(from, email, password string) (accounts.User, string, e
 	return s.accounts.LogIn(context.Background(), netip.MustParseAddr(from), email, password)
 }
 
-func (s loginsSUT) Session(token string) (accounts.Session, string, error) {
-	return s.accounts.Session(context.Background(), token)
+// AnotherControlPlane is one with the same users and a clock of its own.
+func (s loginsSUT) AnotherControlPlane() loginsSUT {
+	now := *s.now
+	store := &frailStore{Store: s.store.Store}
+	return loginsSUT{accounts.New(store, func() time.Time { return now }), store, &now}
+}
+
+// CreateMember makes a user of the first admin of a new organization.
+func (s loginsSUT) CreateMember(email string) {
+	acme, err := s.accounts.CreateOrganization(context.Background(), "Acme")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	eva, err := s.accounts.UserByEmail(context.Background(), "eva@acme.example")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, token, err := s.accounts.InviteFirstAdmin(context.Background(), eva.ID, acme.ID, email)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, _, err = s.accounts.AcceptInvitation(context.Background(), netip.MustParseAddr(home), token, evasPassword)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
+// KeyTurns are when the turns of the stored keys begin, the first one first.
+func (s loginsSUT) KeyTurns() []time.Time {
+	keys, err := s.store.SessionKeys(context.Background())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	var turns []time.Time
+	for _, key := range keys {
+		turns = append(turns, key.From)
+	}
+	slices.SortFunc(turns, time.Time.Compare)
+	return turns
+}
+
+// MadeWithKeyOf is a token that whoever stole the key of a turn makes, for a
+// session that does not exist, to last 10 minutes from now.
+func (s loginsSUT) MadeWithKeyOf(turn time.Time) string {
+	keys, err := s.store.SessionKeys(context.Background())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	key := keys[slices.IndexFunc(keys, func(key accounts.SessionKey) bool { return key.From.Equal(turn) })]
+	token, err := binary.Append(nil, binary.BigEndian, []int64{turn.Unix(), s.now.Add(10 * time.Minute).UnixMicro(), 0, 0, 0, 0})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	token = append(token, 0)
+	mac := hmac.New(sha256.New, key.Key[:])
+	mac.Write(token)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(token))
+}
+
+func (s loginsSUT) Session(token string) (accounts.Caller, string, error) {
+	return s.accounts.Caller(context.Background(), token)
 }
 
 // Token logs Eva in and gives the session's token.
-func (s loginsSUT) Token() string {
-	_, token, err := s.LogIn(home, "eva@acme.example", evasPassword)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+func (s loginsSUT) Token() string { return s.TokenOf("eva@acme.example") }
+
+func (s loginsSUT) TokenOf(email string) string {
+	_, token, err := s.LogIn(home, email, evasPassword)
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return token
+}
+
+// CallerOf uses a token that lets in.
+func (s loginsSUT) CallerOf(token string) accounts.Caller {
+	caller, _, err := s.Session(token)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return caller
 }
 
 // Newer uses a token that works, and gives the one that takes its place, if
@@ -431,7 +665,7 @@ func (s loginsSUT) Newer(token string) string {
 	return newer
 }
 
-// frailStore fails the one method named in down.
+// frailStore fails the one method named in down, or everything.
 type frailStore struct {
 	*inmemory.Store
 
@@ -441,10 +675,13 @@ type frailStore struct {
 	// beforeWrite runs once, just before a session is added or updated, or an
 	// invitation is accepted.
 	beforeWrite func()
+	// beforeKey runs once, just before a key is added, and beforeKeys each
+	// time before they are read.
+	beforeKey, beforeKeys func()
 }
 
 func (s *frailStore) fails(method string) error {
-	if s.down == method {
+	if s.down == method || s.down == everything {
 		return errDown
 	}
 	return nil
@@ -481,6 +718,31 @@ func (s *frailStore) runBefore() {
 func (s *frailStore) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
 	s.runBefore()
 	return errors.Join(s.Store.AddSession(ctx, session, passwordHash), s.fails("AddSession"))
+}
+
+func (s *frailStore) Session(ctx context.Context, id uuid.UUID) (accounts.Session, error) {
+	session, err := s.Store.Session(ctx, id)
+	return session, errors.Join(s.fails("Session"), err)
+}
+
+func (s *frailStore) SessionKeys(ctx context.Context) ([]accounts.SessionKey, error) {
+	if s.beforeKeys != nil {
+		s.beforeKeys()
+	}
+	keys, err := s.Store.SessionKeys(ctx)
+	return keys, errors.Join(err, ctx.Err(), s.fails("SessionKeys"))
+}
+
+func (s *frailStore) AddSessionKey(ctx context.Context, key accounts.SessionKey) error {
+	if before := s.beforeKey; before != nil {
+		s.beforeKey = nil
+		before()
+	}
+	return cmp.Or(s.fails("AddSessionKey"), s.Store.AddSessionKey(ctx, key))
+}
+
+func (s *frailStore) DeleteSessionKeys(ctx context.Context, before time.Time) error {
+	return cmp.Or(s.fails("DeleteSessionKeys"), s.Store.DeleteSessionKeys(ctx, before))
 }
 
 func (s *frailStore) UpdateSession(ctx context.Context, session accounts.Session, was accounts.Hash) (bool, error) {

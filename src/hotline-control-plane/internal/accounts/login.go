@@ -117,8 +117,13 @@ func (a *Accounts) startSession(ctx context.Context, user User, passwordHash str
 	if err := a.store.DeleteEndedSessions(ctx, now.Add(-SessionLife), now.Add(-sessionIdle)); err != nil {
 		return "", err
 	}
-	token := newToken()
-	session := Session{ID: uuid.NewV7(), User: user, CreatedAt: now, UsedAt: now, Token: hashOf(token), TokenAt: now, TokenUsedAt: &now}
+	keys, err := a.keys.at(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	session := Session{Caller: Caller{Session: uuid.NewV7(), User: user.ID, ServerAdmin: user.ServerAdmin}, CreatedAt: now, UsedAt: now}
+	var token string
+	token, session.Token = keys.sign(session.Caller, now, session.tokenEnd(now))
 	if err := a.store.AddSession(ctx, session, passwordHash); err != nil {
 		return "", err
 	}

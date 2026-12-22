@@ -16,7 +16,10 @@ info:
 
     A user logs in with `POST /api/v1/session` and gets a cookie. The control
     plane gives the cookie a new value every 10 minutes, with the reply to a call
-    that needs a session. A call that needs a session and has none gets a `401`. A call that
+    that needs a session. Until then it trusts the cookie without looking the session up,
+    so where this file says that a user is logged out, a cookie they still have works for up to
+    10 minutes more. What they may do in an organization is looked up for each call, and
+    changes at once. A call that needs a session and has none gets a `401`. A call that
     changes something and that a page of another website made gets a `403`.
 
     The session of a call may need a role, which its `security` names: `viewer` and
@@ -109,6 +112,10 @@ paths:
       operationId: logOut
       tags: [Login]
       summary: Log out of this browser
+      description: |-
+        The browser forgets the cookie. A copy of it, if somebody has one,
+        works for up to 10 minutes more. Wait for the replies of other calls
+        first: one that comes later can bring a new cookie.
       security: [{ session: [] }]
       responses:
         '204':
