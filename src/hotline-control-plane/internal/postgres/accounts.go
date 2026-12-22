@@ -16,6 +16,16 @@ func (s *Store) AddOrganization(ctx context.Context, organization accounts.Organ
 		organization.ID, organization.Name, organization.CreatedAt)
 }
 
+func (s *Store) Organizations(ctx context.Context) ([]accounts.Organization, error) {
+	rows, _ := s.pool.Query(ctx, "SELECT id, name, created_at FROM organizations ORDER BY name")
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (accounts.Organization, error) {
+		var organization accounts.Organization
+		err := row.Scan(&organization.ID, &organization.Name, &organization.CreatedAt)
+		organization.CreatedAt = organization.CreatedAt.UTC()
+		return organization, err
+	})
+}
+
 func (s *Store) AddUser(ctx context.Context, user accounts.User) error {
 	return s.add(ctx, "INSERT INTO users (id, email, created_at) VALUES ($1, $2, $3)",
 		user.ID, user.Email, user.CreatedAt)
@@ -35,6 +45,12 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (accounts.User, e
 func (s *Store) AddMember(ctx context.Context, organization, user uuid.UUID, role accounts.Role) error {
 	return s.add(ctx, "INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)",
 		organization, user, role)
+}
+
+func (s *Store) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+	var role accounts.Role
+	err := s.pool.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", organization, user).Scan(&role)
+	return role, orNotFound(err)
 }
 
 func (s *Store) Members(ctx context.Context, organization uuid.UUID) ([]accounts.Member, error) {
@@ -88,7 +104,7 @@ func inOurWords(err error) error {
 		return accounts.ErrServerAdminExists
 	case "members_pkey":
 		return accounts.ErrAlreadyMember
-	case "members_organization_id_fkey", "members_user_id_fkey", "sessions_user_id_fkey":
+	case "members_organization_id_fkey", "members_user_id_fkey":
 		return accounts.ErrNotFound
 	}
 	return err

@@ -61,7 +61,7 @@ func Routes(api Operations) []operation.Route {
 {{- range $op := .}}
 {{- $request := printf "%sRequest" .OperationId}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
-		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{end -}}
+		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{$role := ""}}{{range $op.Spec.Security}}{{range .}}{{range .}}{{$role = .}}{{end}}{{end}}{{end}}{{toGoString $role}}, {{end -}}
 		operation.{{if .Contents}}Reply{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if len $op.Spec.Security}}){{end}},
 {{- end}}{{end}}
 {{- end}}

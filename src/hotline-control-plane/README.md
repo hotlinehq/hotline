@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now users can log in through its admin API. It keeps organizations and users in PostgreSQL, but no operation makes or changes them yet, apart from the first user. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now its admin API manages who uses it, the organizations and their members. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -28,6 +28,18 @@ unset PASSWORD
 
 They then log in with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
 
+## Organizations and members
+
+The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs.
+
+The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
+
+A member who forgot their password gets a one-time token from their admin (`POST .../members/{userId}/password-link`), and sets a new one with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
+
+```
+go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
+```
+
 ## Flags
 
 Every command takes one of the first two flags. The URL and the password are no flags themselves, as every user of the machine could read them there.
@@ -36,7 +48,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 | --- | --- | --- |
 | `--database-url-env` | | the environment variable that holds the database's URL |
 | `--database-url-file` | | the file that holds the database's URL |
-| `--email` | | `create-server-admin`: the server admin's email address |
+| `--email` | | `create-server-admin`, `password-link`: the user's email address |
 | `--password-env` | | `create-server-admin`: the environment variable that holds their password |
 | `--password-file` | | `create-server-admin`: the file that holds their password |
 | `--address` | `127.0.0.1:8090` | `run`: where the admin API listens |
@@ -65,8 +77,9 @@ A run of `make test-postgres` makes a database with a random name and migrates i
 
 ## Adding an operation to the admin API
 
-1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in), one reply and `default: { $ref: '#/components/responses/Problem' }`.
+1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in, or with a role: `[{ session: [viewer] }]` or `[admin]` in the organization of the path, or `[serverAdmin]`), one reply and `default: { $ref: '#/components/responses/Problem' }`.
 2. Run `make api-code` at the top of the repository. When the file holds a rule the templates do not know, it stops and the message says which.
+   The tests in `internal/adminapi/safety_test.go` are made from the file, so the new operation is tried at once with no session, with too small a role and from another organization. For that a request body needs an `example`.
 3. Write a failing test in `internal/adminapi`, then the method the generated `Operations` interface asks for. To answer with an error the caller should read, return an `*operation.ProblemError`. Any other error becomes a 500 that tells the caller nothing, and goes to the log.
 
 The templates are in `internal/operation/templates`, and `internal/operation/sampleapi` is a sample file that uses every rule they know, for the tests.

@@ -27,6 +27,8 @@ var _ = Describe("The store in PostgreSQL", func() {
 	empty := func() accounts.Store { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsAccounts(empty)
 	storetest.KeepsLogins(empty)
+	storetest.KeepsMembers(empty)
+	storetest.KeepsLinks(empty)
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -42,7 +44,8 @@ var _ = Describe("The store in PostgreSQL", func() {
 
 	It("makes no server admin while another is being made at the same moment", func() {
 		sut := forDatabase(postgrestest.Database())
-		finish := sut.SomeoneElseMakesAServerAdmin()
+		finish := sut.SomeoneElseRuns(
+			"INSERT INTO users (id, email, created_at, server_admin) VALUES (gen_random_uuid(), 'jan@acme.example', now(), true)")
 		result := make(chan error, 1)
 		go func() {
 			result <- sut.AddServerAdmin(context.Background(), accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}, "hash")
@@ -51,6 +54,38 @@ var _ = Describe("The store in PostgreSQL", func() {
 		finish()
 
 		Eventually(result).Should(Receive(MatchError(accounts.ErrServerAdminExists)))
+	})
+
+	It("makes no session with a password that is being replaced at the same moment", func() {
+		sut := forDatabase(postgrestest.Database())
+		eva := accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}
+		Expect(sut.AddServerAdmin(context.Background(), eva, "old")).To(Succeed())
+		finish := sut.SomeoneElseRuns("SELECT FROM users FOR UPDATE", "UPDATE users SET password_hash = 'new'")
+		result := make(chan error, 1)
+		go func() {
+			result <- sut.AddSession(context.Background(), accounts.Session{ID: uuid.NewV7(), User: eva}, "old")
+		}()
+
+		finish()
+
+		Eventually(result).Should(Receive(MatchError(accounts.ErrLogin)))
+	})
+
+	It("takes no change of an organization from an admin who is being removed at the same moment", func() {
+		sut := forDatabase(postgrestest.Database())
+		ctx, acme, mal := context.Background(), accounts.Organization{ID: uuid.NewV7(), Name: "Acme"}, accounts.User{ID: uuid.NewV7(), Email: "mal@acme.example"}
+		Expect(sut.AddOrganization(ctx, acme)).To(Succeed())
+		Expect(sut.AddUser(ctx, mal)).To(Succeed())
+		Expect(sut.AddMember(ctx, acme.ID, mal.ID, accounts.Admin)).To(Succeed())
+		finish := sut.SomeoneElseRuns("SELECT FROM organizations FOR UPDATE", "DELETE FROM members")
+		result := make(chan error, 1)
+		go func() {
+			result <- sut.AddInvitation(ctx, accounts.Invitation{ID: uuid.NewV7(), Organization: acme, MadeBy: mal.ID}, accounts.Hash{}, time.Now())
+		}()
+
+		finish()
+
+		Eventually(result).Should(Receive(MatchError(accounts.ErrNotFound)))
 	})
 
 	It("tells when the database fails while a user logs in", func() {
@@ -65,7 +100,27 @@ var _ = Describe("The store in PostgreSQL", func() {
 			notFound, notCounted, noSession, notUpdated,
 			sut.AddServerAdmin(ctx, accounts.User{}, ""),
 			sut.UncountLogin(ctx, accounts.Hash{}), sut.DeleteLoginCounts(ctx, now),
-			sut.AddSession(ctx, accounts.Session{}), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),
+			sut.AddSession(ctx, accounts.Session{}, ""), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its members", func() {
+		sut := forEmptyDatabase()
+		ctx, now, id := context.Background(), time.Now(), uuid.NewV7()
+
+		_, noOrganizations := sut.Organizations(ctx)
+		_, noRole := sut.Role(ctx, id, id)
+		_, noInvitations := sut.Invitations(ctx, id, now)
+		_, noInvitation := sut.InvitationByToken(ctx, accounts.Hash{}, now)
+		_, notSet := sut.SetPassword(ctx, accounts.Hash{}, "", now)
+		Expect([]error{
+			noOrganizations, noRole, noInvitations, noInvitation, notSet,
+			sut.ChangeRole(ctx, id, id, id, accounts.Viewer), sut.RemoveMember(ctx, id, id, id),
+			sut.AddInvitation(ctx, accounts.Invitation{}, accounts.Hash{}, now), sut.AddFirstInvitation(ctx, accounts.Invitation{}, accounts.Hash{}),
+			sut.DeleteInvitation(ctx, id, id, id),
+			sut.AcceptInvitation(ctx, accounts.Hash{}, accounts.User{}, "", false, now),
+			sut.KeepPasswordLink(ctx, id, id, id, accounts.Hash{}, now), sut.KeepPasswordLinkOfAnyone(ctx, id, accounts.Hash{}, now),
+			sut.CheckPasswordLink(ctx, accounts.Hash{}, now),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 
@@ -223,17 +278,18 @@ func (s postgresSUT) SomeoneElseMigrates() (finished func()) {
 	return func() { Expect(connection.Close(context.Background())).To(Succeed()) }
 }
 
-// SomeoneElseMakesAServerAdmin makes one in a transaction that is still open.
-// finish ends it, once the store waits for it.
-func (s postgresSUT) SomeoneElseMakesAServerAdmin() (finish func()) {
+// SomeoneElseRuns runs commands in a transaction that is still open. finish
+// ends it, once the store waits for it.
+func (s postgresSUT) SomeoneElseRuns(commands ...string) (finish func()) {
 	connection, err := pgx.Connect(context.Background(), s.url)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(connection.Close)
 	transaction, err := connection.Begin(context.Background())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	_, err = transaction.Exec(context.Background(),
-		"INSERT INTO users (id, email, created_at, server_admin) VALUES (gen_random_uuid(), 'jan@acme.example', now(), true)")
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	for _, command := range commands {
+		_, err = transaction.Exec(context.Background(), command)
+		Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	}
 	return func() {
 		Eventually(func(g Gomega) {
 			var waiting int

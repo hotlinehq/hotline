@@ -41,6 +41,17 @@ type loginStore interface {
 // when only the password was wrong, for the log alone.
 func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password string) (User, string, error) {
 	now := a.time()
+	user, hash, err := a.checkLogin(ctx, from, email, password, now)
+	if err != nil {
+		return user, "", err
+	}
+	token, err := a.startSession(ctx, user, hash, now)
+	return user, token, err
+}
+
+// checkLogin finds the user with the email and the password, as LogIn says, and
+// gives the hash the password was checked with.
+func (a *Accounts) checkLogin(ctx context.Context, from netip.Addr, email, password string, now time.Time) (User, string, error) {
 	windowStart := now.Add(-loginWindow)
 	// What was typed as an email is kept as a hash, as it may be a password.
 	email, notAnEmail := address(email)
@@ -73,8 +84,7 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 	if err := a.store.UncountLogin(ctx, byEmail, byAddress); err != nil {
 		return User{}, "", err
 	}
-	token, err := a.startSession(ctx, user, now)
-	return user, token, err
+	return user, hash, nil
 }
 
 // countLogin gives ErrTooManyLogins when there were more than most. A count
@@ -103,13 +113,13 @@ func network(address netip.Addr) string {
 }
 
 // startSession also deletes the sessions of everybody that have ended.
-func (a *Accounts) startSession(ctx context.Context, user User, now time.Time) (string, error) {
+func (a *Accounts) startSession(ctx context.Context, user User, passwordHash string, now time.Time) (string, error) {
 	if err := a.store.DeleteEndedSessions(ctx, now.Add(-SessionLife), now.Add(-sessionIdle)); err != nil {
 		return "", err
 	}
 	token := newToken()
 	session := Session{ID: uuid.NewV7(), User: user, CreatedAt: now, UsedAt: now, Token: hashOf(token), TokenAt: now, TokenUsedAt: &now}
-	if err := a.store.AddSession(ctx, session); err != nil {
+	if err := a.store.AddSession(ctx, session, passwordHash); err != nil {
 		return "", err
 	}
 	return token, nil

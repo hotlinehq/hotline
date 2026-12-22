@@ -94,9 +94,10 @@ refuses "a body is application/json" $'required: true\n        content:\n       
   $'required: true\n        content:\n          text/plain:'
 refuses "a body is application/json" $'description: The order.\n          content:\n            application/json:' \
   $'description: The order.\n          content:\n            application/vnd.order+json:'
-for more in "{ token: [] }" "{ session: [admin] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
+for more in "{ token: [] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
   refuses "security is [] or the session alone" "security: [{ session: [] }]" "security: [$more]"
 done
+refuses "a session needs one role at most" "session: [owner]" "session: [owner, clerk]"
 refuses "every operation has a security of its own" "      security: []" ""
 refuses "a parameter is in the path, the query or a header" "name: dryRun, in: query" "name: dryRun, in: querystring"
 refuses "allowEmptyValue is not generated" "name: dryRun, in: query" "name: dryRun, in: query, allowEmptyValue: true"

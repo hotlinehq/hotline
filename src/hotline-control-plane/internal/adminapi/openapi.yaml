@@ -15,6 +15,13 @@ info:
     plane gives the cookie a new value every 10 minutes, with the reply to a call
     that needs a session. A call that needs a session and has none gets a `401`. A call that
     changes something and that a page of another website made gets a `403`.
+
+    The session of a call may need a role, which its `security` names: `viewer` and
+    `admin` are roles in the organization of the path, and an admin may do all a
+    viewer may. `serverAdmin` is the one user who makes organizations, and
+    sees inside none they are not a member of. An organization the user is
+    no member of gets the same `404` as one that does not exist, and a role
+    that is not enough gets a `403`.
   license:
     name: Apache 2.0
     identifier: Apache-2.0
@@ -25,6 +32,12 @@ tags:
     description: Whether the control plane is well.
   - name: login
     description: Who uses the control plane.
+  - name: organizations
+    description: The organizations, for the server admin.
+  - name: members
+    description: Who is in an organization, and what they may do there.
+  - name: links
+    description: One-time links, for those who cannot log in yet.
 paths:
   /livez:
     get:
@@ -111,6 +124,256 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations:
+    get:
+      operationId: listOrganizations
+      tags: [organizations]
+      summary: Lists all organizations.
+      security: [{ session: [serverAdmin] }]
+      responses:
+        '200':
+          description: The organizations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createOrganization
+      tags: [organizations]
+      summary: Makes an organization.
+      description: |-
+        It has no members yet: `inviteFirstAdmin` gets it an admin. A name that
+        another organization has gets a `409`.
+      security: [{ session: [serverAdmin] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewOrganization' }
+            example: { name: Crane works }
+      responses:
+        '201':
+          description: The organization.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Organization' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/first-admin:
+    post:
+      operationId: inviteFirstAdmin
+      tags: [organizations]
+      summary: Invites the first admin of an organization.
+      description: |-
+        An earlier invitation to the organization stops working. From then on
+        the organization's own admins invite others: once it has an admin,
+        this gives a `409`.
+      security: [{ session: [serverAdmin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FirstAdmin' }
+            example: { email: jan@acme.example }
+      responses:
+        '201':
+          description: The invitation, with its token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewInvitation' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/members:
+    get:
+      operationId: listMembers
+      tags: [members]
+      summary: Lists the members of an organization.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The members.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemberList' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/members/{userId}:
+    put:
+      operationId: changeRole
+      tags: [members]
+      summary: Gives a member another role.
+      description: |-
+        They are logged out everywhere. One who is no admin any more also loses
+        the invitations and password links they made here. The last admin stays
+        one: that gives a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberRole' }
+            example: { role: viewer }
+      responses:
+        '204':
+          description: They have the role.
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: removeMember
+      tags: [members]
+      summary: Removes a member.
+      description: |-
+        They are logged out everywhere, the invitations and password links they
+        made here stop working, and their account stays. The last admin cannot
+        be removed: that gives a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: They are no member any more.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/members/{userId}/password-link:
+    post:
+      operationId: createPasswordLink
+      tags: [members]
+      summary: Makes a one-time link for a member who forgot their password.
+      description: |-
+        The admin passes it on by hand: the control plane sends no email. The
+        member uses it with `setPassword` within 24 hours. The one before stops
+        working. A member who is also in another organization, or is the server
+        admin, gets a `409`, as the link would open that too: whoever runs the
+        control plane makes their link with `hotline-control-plane
+        password-link`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '201':
+          description: The link's token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PasswordLink' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/invitations:
+    get:
+      operationId: listInvitations
+      tags: [members]
+      summary: Lists the invitations that can still be used.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The invitations, without their tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: inviteMember
+      tags: [members]
+      summary: Invites someone to an organization.
+      description: |-
+        The admin passes the token on by hand: the control plane sends no
+        email. It can be used once, within 24 hours, and is shown only now. An
+        earlier invitation of the same email stops working. A member gets a
+        `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewMember' }
+            example: { email: jan@acme.example, role: viewer }
+      responses:
+        '201':
+          description: The invitation, with its token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NewInvitation' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/invitations/{invitationId}:
+    delete:
+      operationId: withdrawInvitation
+      tags: [members]
+      summary: Makes an invitation stop working.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: It no longer works.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/invitation:
+    post:
+      operationId: openInvitation
+      tags: [links]
+      summary: Shows an invitation to whoever has its token.
+      description: |-
+        It changes nothing. It is a `POST` so that the token is in no URL, which
+        servers on the way write down. A token that is wrong, used or older than
+        24 hours gets a `404`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LinkToken' }
+            example: { token: the-token }
+      responses:
+        '200':
+          description: The invitation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenInvitation' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/invitation/accept:
+    post:
+      operationId: acceptInvitation
+      tags: [links]
+      summary: Makes the invited person a member.
+      description: |-
+        Someone new chooses their password. A user who has an account gives the
+        one they have, and a wrong one counts as a failed login: `logIn` says how
+        many there can be.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Acceptance' }
+            example: { token: the-token, password: correct horse battery }
+      responses:
+        '204':
+          description: They are a member, and can log in.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/password:
+    post:
+      operationId: setPassword
+      tags: [links]
+      summary: Sets a new password with a one-time link.
+      description: |-
+        The user is logged out everywhere, and logs in with the new password.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewPassword' }
+            example: { token: the-token, password: correct horse battery }
+      responses:
+        '204':
+          description: The user has the password.
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     session:
@@ -175,6 +438,104 @@ components:
       type: string
       enum: [admin, viewer]
       description: A viewer sees all of the organization, and an admin also changes it.
+    NewOrganization:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: On one line. Spaces around it are dropped. }
+    OrganizationList:
+      type: object
+      required: [organizations]
+      properties:
+        organizations:
+          type: array
+          description: In the order of their names.
+          items: { $ref: '#/components/schemas/Organization' }
+    FirstAdmin:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, maxLength: 254, description: In any case of letters. }
+    Member:
+      type: object
+      description: A user in an organization.
+      required: [id, email, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+    MemberList:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          description: In the order of their emails.
+          items: { $ref: '#/components/schemas/Member' }
+    MemberRole:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: '#/components/schemas/Role' }
+    NewMember:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, maxLength: 254, description: In any case of letters. }
+        role: { $ref: '#/components/schemas/Role' }
+    Invitation:
+      type: object
+      required: [id, email, role, endsAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        endsAt: { type: string, format: date-time }
+    InvitationList:
+      type: object
+      required: [invitations]
+      properties:
+        invitations:
+          type: array
+          description: In the order of their emails.
+          items: { $ref: '#/components/schemas/Invitation' }
+    NewInvitation:
+      type: object
+      required: [invitation, token]
+      properties:
+        invitation: { $ref: '#/components/schemas/Invitation' }
+        token: { type: string, description: What the invited person joins with. }
+    PasswordLink:
+      type: object
+      required: [token, endsAt]
+      properties:
+        token: { type: string, description: What the member sets a new password with. }
+        endsAt: { type: string, format: date-time }
+    LinkToken:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 100 }
+    OpenInvitation:
+      type: object
+      required: [organization, email, role, hasAccount]
+      properties:
+        organization: { $ref: '#/components/schemas/Organization' }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        hasAccount: { type: boolean, description: Whether they join with the password they have. Otherwise they choose one. }
+    Acceptance:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, maxLength: 100 }
+        password: { type: string, minLength: 15, maxLength: 200 }
+    NewPassword:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, maxLength: 100 }
+        password: { type: string, minLength: 15, maxLength: 200 }
     Problem:
       type: object
       description: An error, as RFC 9457 has it.

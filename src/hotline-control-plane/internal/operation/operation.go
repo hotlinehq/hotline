@@ -80,12 +80,13 @@ func Cookie[Q any](pattern string, read func(*http.Request) (Q, error), run func
 	}}
 }
 
-// WithSession is a route for callers with a session alone. find looks for the
-// session before the request is read, may set its cookie, and gives the
-// context the operation runs in, or the error to answer with.
-func WithSession(find func(http.ResponseWriter, *http.Request) (context.Context, error), route Route) Route {
+// WithSession is a route for callers with a session alone, whose user has the
+// role, or any user when it is empty. find looks for the session and checks
+// the role before the request is read, may set the session's cookie, and gives
+// the context the operation runs in, or the error to answer with.
+func WithSession(find func(w http.ResponseWriter, r *http.Request, role string) (context.Context, error), role string, route Route) Route {
 	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
-		ctx, err := find(w, r)
+		ctx, err := find(w, r, role)
 		if err != nil {
 			return err
 		}

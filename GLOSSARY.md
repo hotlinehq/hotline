@@ -160,6 +160,14 @@ _Avoid_: login (that is what starts one)
 A user in an organization, with a role there: an admin changes everything in it, a viewer changes nothing.
 _Avoid_: collaborator, seat
 
+**Invitation**:
+What lets one person join an organization, with a role, once and within 24 hours. The admin who makes it gets a token to pass on by hand, as the control plane sends no email.
+_Avoid_: invite (as a noun), signup link
+
+**Password link**:
+A one-time token with which a user sets a new password within 24 hours. An organization's admin makes it, or whoever runs the control plane does, with `hotline-control-plane password-link`.
+_Avoid_: reset token, recovery code
+
 **Schema**:
 The tables of the control plane's database. It is made, and changed for a new version, by `hotline-control-plane migrate`, one numbered file after another. An API's or a config's JSON schema is always called that in full.
 _Avoid_: migration (say "schema file" for one step)

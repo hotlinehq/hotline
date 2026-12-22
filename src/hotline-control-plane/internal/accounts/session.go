@@ -44,7 +44,9 @@ type Session struct {
 }
 
 type sessionStore interface {
-	AddSession(ctx context.Context, session Session) error
+	// AddSession gives ErrLogin when the user is gone, or their password hash
+	// is not passwordHash any more: a login must not outrun a new password.
+	AddSession(ctx context.Context, session Session, passwordHash string) error
 	// SessionByToken finds a session by its token or the one before. It gives
 	// ErrNoSession when there is none.
 	SessionByToken(ctx context.Context, token Hash) (Session, error)

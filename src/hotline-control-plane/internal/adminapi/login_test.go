@@ -3,6 +3,7 @@ package adminapi_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -119,6 +120,7 @@ var _ = Describe("Logging in through the admin API", func() {
 
 	It("answers 500 when the store fails, and tells only the log why", func() {
 		sut := forBrowserOfEva()
+		acme := sut.JoinEva("Acme", accounts.Admin)
 		sut.store.down = true
 
 		for _, reply := range []*httptest.ResponseRecorder{sut.LogIn("eva@acme.example", evasPassword), sut.Me(), sut.LogOut()} {
@@ -127,7 +129,8 @@ var _ = Describe("Logging in through the admin API", func() {
 			Expect(sut.log).To(gbytes.Say("the store is down"))
 		}
 		sut.store.sessionsUp = true
-		for _, reply := range []*httptest.ResponseRecorder{sut.Me(), sut.LogOut()} {
+		members := sut.call(http.MethodGet, "/api/v1/organizations/"+acme+"/members", "")
+		for _, reply := range []*httptest.ResponseRecorder{sut.Me(), members, sut.LogOut()} {
 			Expect(reply.Code).To(Equal(http.StatusInternalServerError))
 		}
 	})
@@ -199,7 +202,11 @@ func (s browserSUT) Me() *httptest.ResponseRecorder {
 }
 
 func (s browserSUT) call(method, path, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
+	return s.send(method, path, strings.NewReader(body))
+}
+
+func (s browserSUT) send(method, path string, body io.Reader) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(context.Background(), method, path, body)
 	r.Header.Set("Content-Type", "application/json")
 	if s.cookie != nil {
 		r.AddCookie(s.cookie)
@@ -215,8 +222,8 @@ func (s browserSUT) call(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-// frailStore fails the calls that logging in, looking a session up, listing
-// memberships and logging out make, once it is down.
+// frailStore fails the calls that logging in, looking a session and a role
+// up, listing memberships and logging out make, once it is down.
 type frailStore struct {
 	*inmemory.Store
 
@@ -244,6 +251,13 @@ func (s *frailStore) Memberships(ctx context.Context, user uuid.UUID) ([]account
 		return nil, errDown
 	}
 	return s.Store.Memberships(ctx, user)
+}
+
+func (s *frailStore) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+	if s.down {
+		return "", errDown
+	}
+	return s.Store.Role(ctx, organization, user)
 }
 
 func (s *frailStore) DeleteSession(ctx context.Context, id uuid.UUID) error {

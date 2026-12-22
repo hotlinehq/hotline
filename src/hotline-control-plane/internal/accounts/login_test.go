@@ -294,7 +294,7 @@ var _ = Describe("A session", func() {
 		first := sut.Token()
 		sut.After(10 * time.Minute)
 		var second string
-		sut.store.beforeUpdate = func() { second = sut.Newer(first) }
+		sut.store.beforeWrite = func() { second = sut.Newer(first) }
 
 		Expect(sut.Newer(first)).To(BeEmpty())
 
@@ -307,7 +307,7 @@ var _ = Describe("A session", func() {
 		session, _, err := sut.Session(token)
 		Expect(err).NotTo(HaveOccurred())
 		sut.After(5 * time.Minute)
-		sut.store.beforeUpdate = func() {
+		sut.store.beforeWrite = func() {
 			Expect(sut.accounts.LogOut(context.Background(), session)).To(Succeed())
 		}
 
@@ -438,8 +438,9 @@ type frailStore struct {
 	down string
 	// hash is the password hash everybody has, when it is not empty.
 	hash string
-	// beforeUpdate runs once, just before a session is updated.
-	beforeUpdate func()
+	// beforeWrite runs once, just before a session is added or updated, or an
+	// invitation is accepted.
+	beforeWrite func()
 }
 
 func (s *frailStore) fails(method string) error {
@@ -470,15 +471,20 @@ func (s *frailStore) DeleteLoginCounts(ctx context.Context, windowStart time.Tim
 	return errors.Join(s.Store.DeleteLoginCounts(ctx, windowStart), s.fails("DeleteLoginCounts"))
 }
 
-func (s *frailStore) AddSession(ctx context.Context, session accounts.Session) error {
-	return errors.Join(s.Store.AddSession(ctx, session), s.fails("AddSession"))
+func (s *frailStore) runBefore() {
+	if before := s.beforeWrite; before != nil {
+		s.beforeWrite = nil
+		before()
+	}
+}
+
+func (s *frailStore) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
+	s.runBefore()
+	return errors.Join(s.Store.AddSession(ctx, session, passwordHash), s.fails("AddSession"))
 }
 
 func (s *frailStore) UpdateSession(ctx context.Context, session accounts.Session, was accounts.Hash) (bool, error) {
-	if before := s.beforeUpdate; before != nil {
-		s.beforeUpdate = nil
-		before()
-	}
+	s.runBefore()
 	written, err := s.Store.UpdateSession(ctx, session, was)
 	return written, errors.Join(err, s.fails("UpdateSession"))
 }

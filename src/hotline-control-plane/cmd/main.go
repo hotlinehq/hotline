@@ -1,7 +1,7 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
-// admin API until SIGTERM or SIGINT, makes the tables in its database, or
-// makes its first user.
+// admin API until SIGTERM or SIGINT, makes the tables in its database, makes
+// its first user, or lets a user set a new password.
 package main
 
 import (
@@ -36,6 +36,7 @@ const usage = `usage: hotline-control-plane <command> [flags]
   run                  serves the admin API
   migrate              makes the tables in the database, or brings them up to date
   create-server-admin  makes the first user, who creates organizations
+  password-link        prints a token with which a user sets a new password
 
 Run "hotline-control-plane <command> --help" for the flags of a command.
 `
@@ -45,12 +46,12 @@ func main() {
 	// Once a stop is under way signals work as usual again, so a second one
 	// ends the program at once.
 	context.AfterFunc(ctx, stop)
-	code := run(ctx, os.Args[1:], os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin"}, args[0]) {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin", "password-link"}, args[0]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
@@ -68,6 +69,11 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		secrets = append(secrets, password)
 		command = func(store *postgres.Store, logger *slog.Logger) error {
 			return createServerAdmin(ctx, *email, password, store, logger)
+		}
+	case "password-link":
+		email := flags.String("email", "", "the email address of the user")
+		command = func(store *postgres.Store, logger *slog.Logger) error {
+			return makePasswordLink(ctx, *email, store, stdout, logger)
 		}
 	case "run":
 		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
@@ -138,6 +144,19 @@ func createServerAdmin(ctx context.Context, email string, password *secret, stor
 	}
 	logger.Info("server admin made", "user.id", admin.ID.String())
 	return nil
+}
+
+// makePasswordLink prints the token of a password link for any user. An
+// organization's admin can make one only for a user who is in no other
+// organization, so everybody else needs whoever runs the control plane.
+func makePasswordLink(ctx context.Context, email string, store *postgres.Store, stdout io.Writer, logger *slog.Logger) error {
+	user, token, err := accounts.New(accounts.Store(store), time.Now).NewPasswordLinkOfAnyone(ctx, email)
+	if err != nil {
+		return err
+	}
+	logger.Info("password link made", "member.id", user.ID.String())
+	_, err = fmt.Fprintln(stdout, token)
+	return err
 }
 
 // serve serves the admin API until ctx ends, then lets the calls under way
