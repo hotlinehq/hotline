@@ -410,8 +410,8 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 }
 
 // serveAdmin answers the health checks: /livez says the proxy is alive
-// while it answers at all, /readyz says it takes calls until it starts to
-// stop. Nothing else is served there, and nothing there is recorded, except
+// while it answers at all, /readyz says it takes calls: not while the
+// config has no listeners, nor once the proxy starts to stop. Nothing else is served there, and nothing there is recorded, except
 // Go's profile pages when telemetry.pprof is on.
 
 func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool) {
@@ -422,6 +422,10 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if p.stopping.Load() {
 			http.Error(w, "not ready: stopping", http.StatusServiceUnavailable)
+			return
+		}
+		if p.handler.Config.Load().Idle() {
+			http.Error(w, "not ready: the config has no listeners", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = w.Write([]byte("ok\n"))

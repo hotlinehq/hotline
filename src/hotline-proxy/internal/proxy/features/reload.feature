@@ -185,6 +185,26 @@ Feature: Reloading the config without a restart
       Then the proxy logs a warning that the reload failed, naming capture.sock
       And an app calls Talon.One as talon-shop-a
 
+  Rule: A config with no listeners makes the proxy idle
+    The proxy closes its ports and takes no calls, until a config with
+    listeners comes. A call still open ends well and is recorded: unless
+    the idle config names exporters of its own, records and batches are
+    made and sent as before (Peter, 2026-12-22).
+
+    Scenario: An idle proxy takes no calls
+      When the config file changes so that it has no listeners and no exporters
+      And the proxy checks its files
+      Then the old port of listener proxy takes no more connections
+      And the proxy logs a warning that there are no listeners, so the proxy takes no calls
+
+    Scenario: An idle proxy takes calls once its config has listeners
+      When the config file changes so that it has no listeners and no exporters
+      And the proxy checks its files
+      And the config file changes so that its listeners and exporters come back
+      And the proxy checks its files
+      And an app calls Talon.One as talon-shop-a
+      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
+
   Rule: Exporters change at once
     The exporters of the new config start at once. The ones they replace
     let go of their files and queue folders first: what waits in memory

@@ -332,6 +332,10 @@ func signingSteps(sc *godog.ScenarioContext, sut *ledgerSUT, result *verified) {
 		}
 		return certificate.CheckSignatureFrom(signer.certs[0])
 	})
+	sc.Step(`^the proxy goes idle$`, func() error {
+		sut.proxy.idle = true
+		return sut.proxy.reloadConfig()
+	})
 	sc.Step(`^the signing config is set to the cert batches and reloaded$`, func() error {
 		sut.signing += "    cert: batches\n"
 		return sut.proxy.reloadConfig()

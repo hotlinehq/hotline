@@ -46,7 +46,8 @@ var ErrInvalid = errors.New("config: invalid")
 type Config[S any] struct {
 	// Admin is the admin port; nil means none.
 	Admin *Admin `reload:"live"`
-	// Listeners are the ports and socket files the proxy opens, by name.
+	// Listeners are the ports and socket files the proxy opens, by name;
+	// none makes the proxy idle.
 	Listeners []*Listener `reload:"live"`
 	// Certs are the named cert and key pairs of the certs section, each
 	// checked to match, used or not.
@@ -104,6 +105,10 @@ type Config[S any] struct {
 	// probes are the probe settings of each host an api names.
 	probes map[string]Probe `reload:"live"`
 }
+
+// Idle says the config has no listeners, so a proxy with it runs but takes
+// no calls (Peter, 2026-12-22).
+func (c *Config[S]) Idle() bool { return len(c.Listeners) == 0 }
 
 // Integration is one integration's settings, with its trace, url and
 // content settings taken from the not-passed entry where it leaves them
@@ -542,10 +547,13 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return refused, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
 	}
-	l.resolve(&doc, nil)
-	if len(doc.Content) > 0 {
-		l.unknowns.root = doc.Content[0]
+	// A config with no listeners is idle, but an empty file is more likely
+	// one being written, which must not stop a proxy that takes calls.
+	if len(doc.Content) == 0 || doc.Content[0].ShortTag() == "!!null" {
+		return refused, fmt.Errorf("%w: %s is empty", ErrInvalid, path)
 	}
+	l.resolve(&doc, nil)
+	l.unknowns.root = doc.Content[0]
 	var f file
 	if err := doc.Decode(&f); err != nil {
 		return refused, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
@@ -585,10 +593,10 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	l.section(func() { c.Admin = l.admin(f.Admin, c.Certs) }, "admin")
 	c.Listeners = l.listeners(f.Listeners, c.Certs)
 	l.sameAddresses(c.Admin, c.Listeners)
-	if len(c.Listeners) == 0 {
-		l.problem("there are no listeners, so the proxy would take no calls")
-	}
-	if len(f.Exporters) == 0 {
+	switch {
+	case c.Idle():
+		l.warnings = append(l.warnings, "there are no listeners, so the proxy takes no calls")
+	case len(f.Exporters) == 0:
 		l.problem("there are no exporters")
 	}
 	for i, e := range f.Exporters {

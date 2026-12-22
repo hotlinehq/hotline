@@ -571,6 +571,15 @@ Feature: Records a third party can trust
       And 10 seconds pass
       Then the next batch's certificate is new and signed by the new authority
 
+    Scenario: A proxy that goes idle signs its last batch under the authority
+      The idle config has no ledger section, but the batch holds calls made
+      before it (Peter, 2026-12-22).
+      Given an Ed25519 certificate authority named batches in certs
+      And the config signs the hourly keys with the cert batches
+      When the app sends GET /orders
+      And the proxy goes idle
+      Then the batch record's certificate is signed by the batches authority
+
     Scenario: A reload with a cert that is not an authority keeps the old one
       Given an Ed25519 certificate authority named batches in certs
       And the config signs the hourly keys with the cert batches

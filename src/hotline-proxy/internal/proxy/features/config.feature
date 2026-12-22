@@ -90,6 +90,21 @@ Feature: Loading the config file
     When the proxy loads it
     Then it is accepted and every call uses the not-passed settings
 
+  Scenario Outline: A config with no listeners makes the proxy idle
+    The proxy runs and takes no calls, until a config with listeners
+    comes. It has nothing to send, so it needs no exporters either
+    (Peter, 2026-12-22).
+
+    Given a config file where <listeners>
+    When the proxy loads it
+    Then the proxy starts and logs a warning naming there are no listeners, so the proxy takes no calls
+
+    Examples:
+      | listeners                                        |
+      | the listeners section is empty                   |
+      | the listeners section is missing                 |
+      | the only listeners are in the old listen section |
+
   Scenario Outline: Broken configs are refused
     Given a config file where <problem>
     When the proxy loads it
@@ -99,7 +114,8 @@ Feature: Loading the config file
       | problem                                              |
       | the file does not exist                              |
       | the file is not valid YAML                           |
-      | there are no listeners                               |
+      | the file is empty                                    |
+      | the file holds only comments                         |
       | an integration has no id                             |
       | there are no exporters                               |
       | an exporter's endpoint is not a valid address        |

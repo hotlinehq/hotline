@@ -32,6 +32,16 @@ Feature: The config from the control plane
     And the control plane sends a config with integration other-shop too
     Then the control plane is told the new config is applied, with another hotline.config.version
 
+  Scenario: A proxy waits idle until the control plane has a config with listeners for it
+    Given the control plane holds a config with no listeners
+    When hotline-proxy runs idle with the control plane at ws
+    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+    And GET /readyz on the admin port answers 503
+    When the control plane sends the config of integration test-shop for the test vendor
+    Then the control plane is told the new config is applied, with another hotline.config.version
+    And GET /readyz on the admin port answers 200
+    And a new call through the proxy reaches the test vendor
+
   Scenario Outline: A broken config from the control plane is refused, and the old one stays
     When hotline-proxy runs with the control plane at ws and ""
     And the control plane sends a config <broken>

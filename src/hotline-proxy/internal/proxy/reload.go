@@ -112,6 +112,9 @@ func (p *Proxy) load() error {
 	for _, w := range cfg.Warnings {
 		r.logger.Warn("config warning", "reason", w)
 	}
+	if cfg.Idle() && !hasExporters(cfg) {
+		keepExporting(cfg, old)
+	}
 	sockets, err := openSockets(context.Background(), p.ports, p.sockets, cfg)
 	if err != nil {
 		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
@@ -155,6 +158,20 @@ func (p *Proxy) load() error {
 	r.own.Reloaded(true)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 	return nil
+}
+
+// hasExporters says whether a config names an exporter of any kind.
+func hasExporters(cfg *config.Config) bool {
+	return len(cfg.Exporters) > 0 || len(cfg.FileExporters) > 0 || cfg.Console != nil
+}
+
+// keepExporting gives cfg, which is not in use yet, old's settings of how
+// records and batches are made and sent. An idle config names none, but
+// calls may still be open when the proxy goes idle, and their records and
+// last batches go where the ones before them went (Peter, 2026-12-22).
+func keepExporting(cfg, old *config.Config) {
+	cfg.Exporters, cfg.FileExporters, cfg.Console = old.Exporters, old.FileExporters, old.Console
+	cfg.Records, cfg.Ledger = old.Records, old.Ledger
 }
 
 // relisten moves the proxy to the listeners and admin port of cfg, which

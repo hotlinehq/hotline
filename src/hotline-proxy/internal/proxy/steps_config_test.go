@@ -367,9 +367,16 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig, sut.proxy.problem = "listen: [proxy\n", "is not valid YAML"
 	case "the file does not exist":
 		sut.proxy.configPath, sut.proxy.problem = sut.proxy.dir+"/nowhere.yaml", "nowhere.yaml"
-	case "there are no listeners":
-		sut.proxy.rawConfig = "admin:\n  address: \"tcp://127.0.0.1:0\"\n" + exporters
-		sut.proxy.problem = "there are no listeners"
+	case "the file is empty":
+		sut.proxy.configPath, sut.proxy.problem = sut.proxy.writeFile("empty.yaml", ""), "empty.yaml is empty"
+	case "the file holds only comments":
+		sut.proxy.rawConfig, sut.proxy.problem = "# nothing yet\n", "hotline-proxy.yaml is empty"
+	case "the listeners section is empty":
+		sut.proxy.rawConfig = "listeners: {}\n"
+	case "the listeners section is missing":
+		sut.proxy.rawConfig = "admin:\n  address: \"tcp://127.0.0.1:0\"\n"
+	case "the only listeners are in the old listen section":
+		sut.proxy.rawConfig = "listen:\n  proxy: \"127.0.0.1:0\"\n"
 	case "an integration has no id":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, "  - apis:\n"+sut.apis.apiFor("api.x.com", ""))
 		sut.proxy.problem = "an integration has no id"

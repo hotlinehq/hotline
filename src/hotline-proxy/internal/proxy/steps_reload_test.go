@@ -74,6 +74,9 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 	sc.Step(`^the proxy logs a warning that the replaced exporters lost what they held$`, func() error {
 		return sut.proxy.warned("the exporters a reload replaced could not hand over all they held")
 	})
+	sc.Step(`^the proxy logs a warning that (there are no listeners, so the proxy takes no calls)$`, func(warning string) error {
+		return sut.proxy.warned(warning)
+	})
 	sc.Step(`^the exporter sends call metrics only$`, func() error {
 		sut.otlp.setFirstExporterLines("      signals: [metrics]\n")
 		return nil
@@ -204,6 +207,11 @@ func (sut *reloadSUT) changeConfig(change string) error {
 	case "the proxy listener moves to another port":
 		sut.oldAddr = sut.proxy.addr
 		sut.proxy.addr = sut.proxy.ports.take()
+	case "it has no listeners and no exporters":
+		sut.oldAddr = sut.proxy.addr
+		sut.proxy.idle = true
+	case "its listeners and exporters come back":
+		sut.proxy.idle = false
 	case "the admin section is removed":
 		sut.listeners.leaveOutAdmin()
 	case "the admin port moves to another port":

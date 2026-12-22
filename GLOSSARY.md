@@ -128,6 +128,10 @@ _Avoid_: issuer, in both its meanings: our signing pair (the old `issuers` secti
 Reading the config, specs, overlays, keys and certs again while running, every few seconds, at once on a `HUP` signal, or when the control plane sends a new config, without dropping calls. Only the parts that changed are started again: a listener whose port and kind stay keeps its port.
 _Avoid_: hot reload, refresh, restart
 
+**Idle**:
+A proxy whose config has no listeners: it runs and takes no calls until a config with listeners comes. It is alive but not ready in its health checks.
+_Avoid_: standby, paused, disabled, inactive
+
 **Control plane**:
 A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
 _Avoid_: management server, config server, fleet manager
