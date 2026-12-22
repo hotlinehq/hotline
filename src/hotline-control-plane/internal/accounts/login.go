@@ -41,6 +41,16 @@ type loginStore interface {
 // when only the password was wrong, for the log alone.
 func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password string) (User, string, error) {
 	now := a.time()
+	user, err := a.checkLogin(ctx, from, email, password, now)
+	if err != nil {
+		return user, "", err
+	}
+	token, err := a.startSession(ctx, user, now)
+	return user, token, err
+}
+
+// checkLogin finds the user with the email and the password, as LogIn says.
+func (a *Accounts) checkLogin(ctx context.Context, from netip.Addr, email, password string, now time.Time) (User, error) {
 	windowStart := now.Add(-loginWindow)
 	// What was typed as an email is kept as a hash, as it may be a password.
 	email, notAnEmail := address(email)
@@ -48,10 +58,10 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 	// A login counts before its password is checked, so many at once cannot
 	// get past the limit. A right one is taken off again.
 	if err := a.countLogin(ctx, byAddress, loginsFailingAddress, now, windowStart); err != nil {
-		return User{}, "", err
+		return User{}, err
 	}
 	if notAnEmail != nil {
-		return User{}, "", ErrLogin
+		return User{}, ErrLogin
 	}
 	if err := a.countLogin(ctx, byEmail, loginsFailingEmail, now, windowStart); err != nil {
 		if errors.Is(err, ErrTooManyLogins) {
@@ -59,22 +69,21 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 			// locked must not lock the user's whole office too.
 			err = cmp.Or(a.store.UncountLogin(ctx, byAddress), err)
 		}
-		return User{}, "", err
+		return User{}, err
 	}
 	user, hash, err := a.store.PasswordHash(ctx, email)
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return User{}, "", err
+		return User{}, err
 	}
 	if right, err := a.isPassword(ctx, password, cmp.Or(hash, nobodysHash)); err != nil {
-		return User{}, "", err
+		return User{}, err
 	} else if !right {
-		return user, "", ErrLogin
+		return user, ErrLogin
 	}
 	if err := a.store.UncountLogin(ctx, byEmail, byAddress); err != nil {
-		return User{}, "", err
+		return User{}, err
 	}
-	token, err := a.startSession(ctx, user, now)
-	return user, token, err
+	return user, nil
 }
 
 // countLogin gives ErrTooManyLogins when there were more than most. A count

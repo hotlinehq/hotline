@@ -27,6 +27,8 @@ var _ = Describe("The store in PostgreSQL", func() {
 	empty := func() accounts.Store { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsAccounts(empty)
 	storetest.KeepsLogins(empty)
+	storetest.KeepsMembers(empty)
+	storetest.KeepsLinks(empty)
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -66,6 +68,24 @@ var _ = Describe("The store in PostgreSQL", func() {
 			sut.AddServerAdmin(ctx, accounts.User{}, ""),
 			sut.UncountLogin(ctx, accounts.Hash{}), sut.DeleteLoginCounts(ctx, now),
 			sut.AddSession(ctx, accounts.Session{}), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its members", func() {
+		sut := forEmptyDatabase()
+		ctx, now, id := context.Background(), time.Now(), uuid.NewV7()
+
+		_, noOrganizations := sut.Organizations(ctx)
+		_, noRole := sut.Role(ctx, id, id)
+		_, noInvitations := sut.Invitations(ctx, id, now)
+		_, noInvitation := sut.InvitationByToken(ctx, accounts.Hash{}, now)
+		_, notSet := sut.SetPassword(ctx, accounts.Hash{}, "", now)
+		Expect([]error{
+			noOrganizations, noRole, noInvitations, noInvitation, notSet,
+			sut.ChangeRole(ctx, id, id, accounts.Viewer), sut.RemoveMember(ctx, id, id),
+			sut.AddInvitation(ctx, accounts.Invitation{}, accounts.Hash{}, now), sut.DeleteInvitation(ctx, id, id),
+			sut.AcceptInvitation(ctx, accounts.Hash{}, accounts.User{}, "", now),
+			sut.KeepPasswordLink(ctx, id, id, accounts.Hash{}, now), sut.CheckPasswordLink(ctx, accounts.Hash{}, now),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 

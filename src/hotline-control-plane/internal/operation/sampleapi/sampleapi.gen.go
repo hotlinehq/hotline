@@ -61,9 +61,10 @@ type Operations interface {
 	EndVisit(ctx context.Context, request EndVisitRequest) error
 	// StartVisit answers POST /visit: Starts a visit.
 	StartVisit(ctx context.Context, request StartVisitRequest) (*http.Cookie, error)
-	// Session finds the session of a call that needs one, and gives the
-	// context its operation runs in, or the problem to answer with.
-	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
+	// Session finds the session of a call that needs one, and checks that its
+	// user has the role the file states, empty for any user. It gives the
+	// context the operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
 }
 
 // DeleteShopRequest is what a call of DELETE /shops/{shopId} holds.
@@ -99,10 +100,10 @@ type StartVisitRequest struct {
 // Routes are the routes of the operations, for operation.Handler to serve.
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
-		operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop),
+		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
-		operation.WithSession(api.Session, operation.NoContent("DELETE /visit", readEndVisit, api.EndVisit)),
+		operation.WithSession(api.Session, "", operation.NoContent("DELETE /visit", readEndVisit, api.EndVisit)),
 		operation.Cookie("POST /visit", readStartVisit, api.StartVisit),
 	}
 }

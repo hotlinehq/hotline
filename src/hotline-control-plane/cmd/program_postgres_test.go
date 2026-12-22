@@ -55,6 +55,27 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 		Expect(second.Err).To(gbytes.Say("there is a server admin already"))
 	})
 
+	It("prints a token with which a user sets a new password", func() {
+		database := postgrestest.EmptyDatabase()
+		Eventually(forProgramWith(database, "migrate").Session).Should(gexec.Exit(0))
+		Eventually(forProgramWith(database, "create-server-admin", "--email", "eva@acme.example", "--password-file", fileWith("correct horse battery")).Session).
+			Should(gexec.Exit(0))
+		sut := forProgramWith(database, "run", "--address", "127.0.0.1:0")
+
+		link := forProgramWith(database, "password-link", "--email", "eva@acme.example")
+		Eventually(link.Session).Should(gexec.Exit(0))
+		token := strings.TrimSuffix(string(link.Out.Contents()), "\n")
+		Expect(token).To(MatchRegexp(`^[\w-]{43}$`))
+		Expect(string(link.Err.Contents())).NotTo(Or(ContainSubstring(token), ContainSubstring("@")))
+
+		Expect(sut.Post("/api/v1/password", `{"token":"`+token+`","password":"a password quite new"}`)).To(HaveHTTPStatus(http.StatusNoContent))
+		Expect(sut.Post("/api/v1/session", `{"email":"eva@acme.example","password":"a password quite new"}`)).To(HaveHTTPStatus(http.StatusNoContent))
+
+		nobody := forProgramWith(database, "password-link", "--email", "nobody@acme.example")
+		Eventually(nobody.Session).Should(gexec.Exit(1))
+		Expect(nobody.Err).To(gbytes.Say("no such"))
+	})
+
 	It("reads the database's URL from a file", func() {
 		sut := forProgram("migrate", "--database-url-file", fileWith(postgrestest.EmptyDatabase()+"\n"))
 

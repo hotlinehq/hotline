@@ -24,6 +24,13 @@ type Store struct {
 	passwords     map[uuid.UUID]string
 	logins        map[accounts.Hash]loginCount
 	sessions      map[uuid.UUID]accounts.Session
+	invitations   map[accounts.Hash]accounts.Invitation
+	passwordLinks map[accounts.Hash]passwordLink
+}
+
+type passwordLink struct {
+	user uuid.UUID
+	end  time.Time
 }
 
 type loginCount struct {
@@ -44,6 +51,8 @@ func New() *Store {
 		passwords:     map[uuid.UUID]string{},
 		logins:        map[accounts.Hash]loginCount{},
 		sessions:      map[uuid.UUID]accounts.Session{},
+		invitations:   map[accounts.Hash]accounts.Invitation{},
+		passwordLinks: map[accounts.Hash]passwordLink{},
 	}
 }
 
@@ -57,6 +66,14 @@ func (s *Store) AddOrganization(_ context.Context, organization accounts.Organiz
 	}
 	s.organizations[organization.ID] = organization
 	return nil
+}
+
+func (s *Store) Organizations(context.Context) ([]accounts.Organization, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	organizations := slices.AppendSeq([]accounts.Organization{}, maps.Values(s.organizations))
+	slices.SortFunc(organizations, func(a, b accounts.Organization) int { return cmp.Compare(a.Name, b.Name) })
+	return organizations, nil
 }
 
 func (s *Store) AddUser(_ context.Context, user accounts.User) error {
@@ -91,16 +108,84 @@ func (s *Store) userByEmail(email string) (accounts.User, bool) {
 func (s *Store) AddMember(_ context.Context, organization, user uuid.UUID, role accounts.Role) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.addMember(organization, user, role)
+}
+
+func (s *Store) addMember(organization, user uuid.UUID, role accounts.Role) error {
 	_, organizationFound := s.organizations[organization]
 	_, userFound := s.users[user]
 	if !organizationFound || !userFound {
 		return accounts.ErrNotFound
 	}
-	if slices.ContainsFunc(s.members, func(m member) bool { return m.organization == organization && m.user == user }) {
+	if s.member(organization, user) >= 0 {
 		return accounts.ErrAlreadyMember
 	}
 	s.members = append(s.members, member{organization, user, role})
 	return nil
+}
+
+// member is the place of a member in the list, -1 for none.
+func (s *Store) member(organization, user uuid.UUID) int {
+	return slices.IndexFunc(s.members, func(m member) bool { return m.organization == organization && m.user == user })
+}
+
+func (s *Store) Role(_ context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	place := s.member(organization, user)
+	if place < 0 {
+		return "", accounts.ErrNotFound
+	}
+	return s.members[place].role, nil
+}
+
+func (s *Store) ChangeRole(_ context.Context, organization, user uuid.UUID, role accounts.Role) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	place, err := s.changeable(organization, user, role)
+	if err != nil {
+		return err
+	}
+	s.members[place].role = role
+	s.endSessions(user)
+	return nil
+}
+
+func (s *Store) RemoveMember(_ context.Context, organization, user uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	place, err := s.changeable(organization, user, "")
+	if err != nil {
+		return err
+	}
+	s.members = slices.Delete(s.members, place, place+1)
+	s.endSessions(user)
+	s.deletePasswordLink(user)
+	return nil
+}
+
+// changeable is the place of a member who can get the role, or none, without
+// the organization losing its last admin.
+func (s *Store) changeable(organization, user uuid.UUID, role accounts.Role) (int, error) {
+	place := s.member(organization, user)
+	if place < 0 {
+		return 0, accounts.ErrNotFound
+	}
+	otherAdmin := func(m member) bool {
+		return m.organization == organization && m.user != user && m.role == accounts.Admin
+	}
+	if s.members[place].role == accounts.Admin && role != accounts.Admin && !slices.ContainsFunc(s.members, otherAdmin) {
+		return 0, accounts.ErrLastAdmin
+	}
+	return place, nil
+}
+
+func (s *Store) endSessions(user uuid.UUID) {
+	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool { return session.User.ID == user })
+}
+
+func (s *Store) deletePasswordLink(user uuid.UUID) {
+	maps.DeleteFunc(s.passwordLinks, func(_ accounts.Hash, link passwordLink) bool { return link.user == user })
 }
 
 func (s *Store) Members(_ context.Context, organization uuid.UUID) ([]accounts.Member, error) {
@@ -230,6 +315,128 @@ func (s *Store) DeleteEndedSessions(_ context.Context, madeBy, usedBy time.Time)
 		return !session.CreatedAt.After(madeBy) || !session.UsedAt.After(usedBy)
 	})
 	return nil
+}
+
+func (s *Store) AddInvitation(_ context.Context, invitation accounts.Invitation, token accounts.Hash, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	organization, found := s.organizations[invitation.Organization.ID]
+	if !found {
+		return accounts.ErrNotFound
+	}
+	if user, found := s.userByEmail(invitation.Email); found && s.member(organization.ID, user.ID) >= 0 {
+		return accounts.ErrAlreadyMember
+	}
+	maps.DeleteFunc(s.invitations, func(_ accounts.Hash, other accounts.Invitation) bool {
+		return !now.Before(other.EndsAt) || other.Organization.ID == organization.ID && other.Email == invitation.Email
+	})
+	invitation.Organization = organization
+	s.invitations[token] = invitation
+	return nil
+}
+
+func (s *Store) Invitations(_ context.Context, organization uuid.UUID, now time.Time) ([]accounts.Invitation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	invitations := []accounts.Invitation{}
+	for _, invitation := range s.invitations {
+		if invitation.Organization.ID == organization && now.Before(invitation.EndsAt) {
+			invitations = append(invitations, invitation)
+		}
+	}
+	slices.SortFunc(invitations, func(a, b accounts.Invitation) int { return cmp.Compare(a.Email, b.Email) })
+	return invitations, nil
+}
+
+func (s *Store) InvitationByToken(_ context.Context, token accounts.Hash, now time.Time) (accounts.Invitation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.invitationByToken(token, now)
+}
+
+func (s *Store) invitationByToken(token accounts.Hash, now time.Time) (accounts.Invitation, error) {
+	invitation, found := s.invitations[token]
+	if !found || !now.Before(invitation.EndsAt) {
+		return accounts.Invitation{}, accounts.ErrLink
+	}
+	return invitation, nil
+}
+
+func (s *Store) DeleteInvitation(_ context.Context, organization, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before := len(s.invitations)
+	maps.DeleteFunc(s.invitations, func(_ accounts.Hash, invitation accounts.Invitation) bool {
+		return invitation.Organization.ID == organization && invitation.ID == id
+	})
+	if len(s.invitations) == before {
+		return accounts.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) AcceptInvitation(_ context.Context, token accounts.Hash, user accounts.User, passwordHash string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	invitation, err := s.invitationByToken(token, now)
+	if err != nil {
+		return err
+	}
+	if passwordHash != "" {
+		if _, taken := s.userByEmail(user.Email); taken {
+			return accounts.ErrEmailTaken
+		}
+		s.users[user.ID], s.passwords[user.ID] = user, passwordHash
+	}
+	if err := s.addMember(invitation.Organization.ID, user.ID, invitation.Role); err != nil {
+		return err
+	}
+	s.deletePasswordLink(user.ID)
+	delete(s.invitations, token)
+	return nil
+}
+
+func (s *Store) KeepPasswordLink(_ context.Context, organization, user uuid.UUID, token accounts.Hash, end time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if organization != uuid.Nil() {
+		if s.member(organization, user) < 0 {
+			return accounts.ErrNotFound
+		}
+		elsewhere := func(m member) bool { return m.user == user && m.organization != organization }
+		if s.users[user].ServerAdmin || slices.ContainsFunc(s.members, elsewhere) {
+			return accounts.ErrNotAlone
+		}
+	}
+	s.deletePasswordLink(user)
+	s.passwordLinks[token] = passwordLink{user, end}
+	return nil
+}
+
+func (s *Store) CheckPasswordLink(_ context.Context, token accounts.Hash, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkPasswordLink(token, now)
+}
+
+func (s *Store) checkPasswordLink(token accounts.Hash, now time.Time) error {
+	if link, found := s.passwordLinks[token]; !found || !now.Before(link.end) {
+		return accounts.ErrLink
+	}
+	return nil
+}
+
+func (s *Store) SetPassword(_ context.Context, token accounts.Hash, passwordHash string, now time.Time) (uuid.UUID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkPasswordLink(token, now); err != nil {
+		return uuid.Nil(), err
+	}
+	user := s.passwordLinks[token].user
+	s.passwords[user] = passwordHash
+	s.endSessions(user)
+	s.deletePasswordLink(user)
+	return user, nil
 }
 
 // LoginCounts is how many counts it keeps, for a test that they do not pile

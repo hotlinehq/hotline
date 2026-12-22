@@ -43,7 +43,7 @@ paths:
   /shops/{shopId}:
     delete:
       operationId: deleteShop
-      security: []
+      security: [{ session: [owner] }]
       summary: Removes a shop.
       parameters:
         - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }

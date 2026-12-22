@@ -56,3 +56,21 @@ CREATE TABLE login_counts (
 );
 
 CREATE INDEX login_counts_began_at_idx ON login_counts (began_at);
+
+-- An email has one invitation to an organization at most: a new one takes the
+-- place of the one before.
+CREATE TABLE invitations (
+    id uuid CONSTRAINT invitations_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT invitations_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    email text COLLATE "C" NOT NULL,
+    role text NOT NULL,
+    token_hash bytea NOT NULL CONSTRAINT invitations_token_hash_key UNIQUE,
+    ends_at timestamptz NOT NULL,
+    CONSTRAINT invitations_organization_id_email_key UNIQUE (organization_id, email)
+);
+
+CREATE TABLE password_links (
+    user_id uuid CONSTRAINT password_links_pkey PRIMARY KEY CONSTRAINT password_links_user_id_fkey REFERENCES users ON DELETE CASCADE,
+    token_hash bytea NOT NULL CONSTRAINT password_links_token_hash_key UNIQUE,
+    ends_at timestamptz NOT NULL
+);

@@ -23,13 +23,18 @@ var (
 	ErrNameTaken     = errors.New("another organization has this name")
 	ErrEmailTaken    = errors.New("another user has this email address")
 	ErrAlreadyMember = errors.New("the user is a member already")
-	ErrNotFound      = errors.New("no such organization or user")
+	ErrNotFound      = errors.New("no such organization, user or invitation")
 
 	ErrPassword          = errors.New("a password is 15 to 200 characters")
 	ErrLogin             = errors.New("the email or the password is wrong")
 	ErrTooManyLogins     = errors.New("too many failed logins: wait 10 minutes")
 	ErrNoSession         = errors.New("no such session, or it has ended")
 	ErrServerAdminExists = errors.New("there is a server admin already")
+
+	ErrLink      = errors.New("the link is wrong, used or too old")
+	ErrLastAdmin = errors.New("the organization would have no admin left")
+	ErrHasAdmin  = errors.New("the organization has an admin, who invites others")
+	ErrNotAlone  = errors.New("the user is the server admin or a member of another organization: only the control plane's command line makes them a new password link")
 )
 
 // Organization is a company or a team that has its own users, proxies,
@@ -76,6 +81,8 @@ type Membership struct {
 type Store interface {
 	// AddOrganization gives ErrNameTaken when another has its name.
 	AddOrganization(ctx context.Context, organization Organization) error
+	// Organizations are all there are, in the order of their names.
+	Organizations(ctx context.Context) ([]Organization, error)
 	// AddUser gives ErrEmailTaken when another has their email.
 	AddUser(ctx context.Context, user User) error
 	// AddServerAdmin adds the server admin with the hash of their password. It
@@ -87,6 +94,16 @@ type Store interface {
 	// AddMember gives ErrNotFound when there is no such organization or
 	// user, and ErrAlreadyMember when the user is a member.
 	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
+	// Role is the user's role in the organization. It gives ErrNotFound when
+	// they are no member of it, or there is no such organization.
+	Role(ctx context.Context, organization, user uuid.UUID) (Role, error)
+	// ChangeRole gives a member another role and ends their sessions. It
+	// gives ErrNotFound when they are no member, and ErrLastAdmin when no
+	// admin would be left.
+	ChangeRole(ctx context.Context, organization, user uuid.UUID, role Role) error
+	// RemoveMember ends a membership, the user's sessions and their password
+	// link. It fails as ChangeRole does.
+	RemoveMember(ctx context.Context, organization, user uuid.UUID) error
 	// Members are those of one organization, in the order of their email.
 	Members(ctx context.Context, organization uuid.UUID) ([]Member, error)
 	// Memberships are those of one user, in the order of the
@@ -95,6 +112,8 @@ type Store interface {
 
 	loginStore
 	sessionStore
+	invitationStore
+	passwordLinkStore
 }
 
 // Accounts makes organizations and users, puts them together, and lets users
@@ -123,6 +142,11 @@ func (a *Accounts) CreateOrganization(ctx context.Context, name string) (Organiz
 		return Organization{}, err
 	}
 	return organization, nil
+}
+
+// Organizations are all there are, in the order of their names.
+func (a *Accounts) Organizations(ctx context.Context) ([]Organization, error) {
+	return a.store.Organizations(ctx)
 }
 
 // CreateUser makes the account of the user with the email address.
@@ -178,6 +202,27 @@ func (a *Accounts) AddMember(ctx context.Context, organization, user uuid.UUID, 
 		return ErrRole
 	}
 	return a.store.AddMember(ctx, organization, user, role)
+}
+
+// RoleOf is a user's role in an organization. It gives ErrNotFound when they are
+// no member of it, or there is no such organization.
+func (a *Accounts) RoleOf(ctx context.Context, organization, user uuid.UUID) (Role, error) {
+	return a.store.Role(ctx, organization, user)
+}
+
+// ChangeRole gives a member another role, and logs them out everywhere. The
+// last admin stays one.
+func (a *Accounts) ChangeRole(ctx context.Context, organization, user uuid.UUID, role Role) error {
+	if role != Admin && role != Viewer {
+		return ErrRole
+	}
+	return a.store.ChangeRole(ctx, organization, user, role)
+}
+
+// RemoveMember ends a membership, and logs the user out everywhere. Their
+// account stays. The last admin cannot be removed.
+func (a *Accounts) RemoveMember(ctx context.Context, organization, user uuid.UUID) error {
+	return a.store.RemoveMember(ctx, organization, user)
 }
 
 // Members are the users of an organization, in the order of their email.

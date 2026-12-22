@@ -283,6 +283,15 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.shop.visitor).To(Equal("eva"))
 		})
 
+		It("is asked for with the role the operation states", func() {
+			sut := forShop()
+
+			sut.EndVisit("eva")
+			Expect(sut.shop.role).To(BeEmpty())
+			sut.DeleteShop()
+			Expect(sut.shop.role).To(Equal("owner"))
+		})
+
 		It("starts with a cookie", func() {
 			reply := forShop().Call(http.MethodPost, "/visit", "")
 
@@ -431,6 +440,7 @@ func (s *shopSUT) ListOrders(query string) *httptest.ResponseRecorder {
 
 func (s *shopSUT) DeleteShop() *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodDelete, shopPath+"?confirm=true", nil)
+	r.Header.Set("Cookie", "visit=eva")
 	r.Header.Set("Reason", "closed for good")
 	return s.send(r)
 }
@@ -451,9 +461,11 @@ func (s *shopSUT) CallFrom(site, method string) *httptest.ResponseRecorder {
 	return s.send(r)
 }
 
+// Call calls with the cookie of a visitor.
 func (s *shopSUT) Call(method, target, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, target, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Cookie", "visit=eva")
 	return s.send(r)
 }
 
@@ -482,13 +494,16 @@ type shop struct {
 	removal sampleapi.DeleteShopRequest
 	// visitor is who ended their visit.
 	visitor string
-	err     error
-	panics  string
+	// role is what the last operation with a session asked for.
+	role   string
+	err    error
+	panics string
 }
 
 type visitorKey struct{}
 
-func (s *shop) Session(_ http.ResponseWriter, r *http.Request) (context.Context, error) {
+func (s *shop) Session(_ http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
+	s.role = role
 	cookie, err := r.Cookie("visit")
 	if err != nil {
 		return nil, &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "no visit"}

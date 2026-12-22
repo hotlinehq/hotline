@@ -6,6 +6,7 @@ package adminapi
 import (
 	"context"
 	"net/http"
+	"time"
 	"uuid"
 
 	"hotline-control-plane/internal/operation"
@@ -22,6 +23,17 @@ const (
 	Viewer Role = "viewer"
 )
 
+// Acceptance defines model for Acceptance.
+type Acceptance struct {
+	Password string `json:"password"`
+	Token    string `json:"token"`
+}
+
+// FirstAdmin defines model for FirstAdmin.
+type FirstAdmin struct {
+	Email string `json:"email"`
+}
+
 // Health The control plane is well. One that is not gives a problem, or no answer.
 type Health struct {
 	Status HealthStatus `json:"status"`
@@ -29,6 +41,24 @@ type Health struct {
 
 // HealthStatus defines model for HealthStatus.
 type HealthStatus string
+
+// Invitation defines model for Invitation.
+type Invitation struct {
+	Email  string    `json:"email"`
+	EndsAt time.Time `json:"endsAt"`
+	ID     uuid.UUID `json:"id"`
+	Role   Role      `json:"role"`
+}
+
+// InvitationList defines model for InvitationList.
+type InvitationList struct {
+	Invitations []Invitation `json:"invitations"`
+}
+
+// LinkToken defines model for LinkToken.
+type LinkToken struct {
+	Token string `json:"token"`
+}
 
 // Login defines model for Login.
 type Login struct {
@@ -44,8 +74,56 @@ type Me struct {
 	ServerAdmin bool         `json:"serverAdmin"`
 }
 
+// Member A user in an organization.
+type Member struct {
+	Email string    `json:"email"`
+	ID    uuid.UUID `json:"id"`
+	Role  Role      `json:"role"`
+}
+
+// MemberList defines model for MemberList.
+type MemberList struct {
+	Members []Member `json:"members"`
+}
+
+// MemberRole defines model for MemberRole.
+type MemberRole struct {
+	Role Role `json:"role"`
+}
+
 // Membership defines model for Membership.
 type Membership struct {
+	Organization Organization `json:"organization"`
+	Role         Role         `json:"role"`
+}
+
+// NewInvitation defines model for NewInvitation.
+type NewInvitation struct {
+	Invitation Invitation `json:"invitation"`
+	Token      string     `json:"token"`
+}
+
+// NewMember defines model for NewMember.
+type NewMember struct {
+	Email string `json:"email"`
+	Role  Role   `json:"role"`
+}
+
+// NewOrganization defines model for NewOrganization.
+type NewOrganization struct {
+	Name string `json:"name"`
+}
+
+// NewPassword defines model for NewPassword.
+type NewPassword struct {
+	Password string `json:"password"`
+	Token    string `json:"token"`
+}
+
+// OpenInvitation defines model for OpenInvitation.
+type OpenInvitation struct {
+	Email        string       `json:"email"`
+	HasAccount   bool         `json:"hasAccount"`
 	Organization Organization `json:"organization"`
 	Role         Role         `json:"role"`
 }
@@ -56,13 +134,50 @@ type Organization struct {
 	Name string    `json:"name"`
 }
 
+// OrganizationList defines model for OrganizationList.
+type OrganizationList struct {
+	Organizations []Organization `json:"organizations"`
+}
+
+// PasswordLink defines model for PasswordLink.
+type PasswordLink struct {
+	EndsAt time.Time `json:"endsAt"`
+	Token  string    `json:"token"`
+}
+
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
+	// OpenInvitation answers POST /api/v1/invitation: Shows an invitation to whoever has its token.
+	OpenInvitation(ctx context.Context, request OpenInvitationRequest) (OpenInvitation, error)
+	// AcceptInvitation answers POST /api/v1/invitation/accept: Makes the invited person a member.
+	AcceptInvitation(ctx context.Context, request AcceptInvitationRequest) error
 	// GetMe answers GET /api/v1/me: Tells who is logged in, and what they are a member of.
 	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
+	// ListOrganizations answers GET /api/v1/organizations: Lists all organizations.
+	ListOrganizations(ctx context.Context, request ListOrganizationsRequest) (OrganizationList, error)
+	// CreateOrganization answers POST /api/v1/organizations: Makes an organization.
+	CreateOrganization(ctx context.Context, request CreateOrganizationRequest) (Organization, error)
+	// InviteFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin: Invites the first admin of an organization.
+	InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error)
+	// ListInvitations answers GET /api/v1/organizations/{organizationId}/invitations: Lists the invitations that can still be used.
+	ListInvitations(ctx context.Context, request ListInvitationsRequest) (InvitationList, error)
+	// InviteMember answers POST /api/v1/organizations/{organizationId}/invitations: Invites someone to an organization.
+	InviteMember(ctx context.Context, request InviteMemberRequest) (NewInvitation, error)
+	// WithdrawInvitation answers DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}: Makes an invitation stop working.
+	WithdrawInvitation(ctx context.Context, request WithdrawInvitationRequest) error
+	// ListMembers answers GET /api/v1/organizations/{organizationId}/members: Lists the members of an organization.
+	ListMembers(ctx context.Context, request ListMembersRequest) (MemberList, error)
+	// RemoveMember answers DELETE /api/v1/organizations/{organizationId}/members/{userId}: Removes a member.
+	RemoveMember(ctx context.Context, request RemoveMemberRequest) error
+	// ChangeRole answers PUT /api/v1/organizations/{organizationId}/members/{userId}: Gives a member another role.
+	ChangeRole(ctx context.Context, request ChangeRoleRequest) error
+	// CreatePasswordLink answers POST /api/v1/organizations/{organizationId}/members/{userId}/password-link: Makes a one-time link for a member who forgot their password.
+	CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error)
+	// SetPassword answers POST /api/v1/password: Sets a new password with a one-time link.
+	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// LogOut answers DELETE /api/v1/session: Logs the user out, in this browser alone.
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
 	// LogIn answers POST /api/v1/session: Logs a user in.
@@ -71,13 +186,85 @@ type Operations interface {
 	GetLiveness(ctx context.Context, request GetLivenessRequest) (Health, error)
 	// GetReadiness answers GET /readyz: Tells whether the control plane can take calls.
 	GetReadiness(ctx context.Context, request GetReadinessRequest) (Health, error)
-	// Session finds the session of a call that needs one, and gives the
-	// context its operation runs in, or the problem to answer with.
-	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
+	// Session finds the session of a call that needs one, and checks that its
+	// user has the role the file states, empty for any user. It gives the
+	// context the operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+}
+
+// OpenInvitationRequest is what a call of POST /api/v1/invitation holds.
+type OpenInvitationRequest struct {
+	Body LinkToken
+}
+
+// AcceptInvitationRequest is what a call of POST /api/v1/invitation/accept holds.
+type AcceptInvitationRequest struct {
+	Body Acceptance
 }
 
 // GetMeRequest is what a call of GET /api/v1/me holds.
 type GetMeRequest struct {
+}
+
+// ListOrganizationsRequest is what a call of GET /api/v1/organizations holds.
+type ListOrganizationsRequest struct {
+}
+
+// CreateOrganizationRequest is what a call of POST /api/v1/organizations holds.
+type CreateOrganizationRequest struct {
+	Body NewOrganization
+}
+
+// InviteFirstAdminRequest is what a call of POST /api/v1/organizations/{organizationId}/first-admin holds.
+type InviteFirstAdminRequest struct {
+	OrganizationID uuid.UUID
+	Body           FirstAdmin
+}
+
+// ListInvitationsRequest is what a call of GET /api/v1/organizations/{organizationId}/invitations holds.
+type ListInvitationsRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// InviteMemberRequest is what a call of POST /api/v1/organizations/{organizationId}/invitations holds.
+type InviteMemberRequest struct {
+	OrganizationID uuid.UUID
+	Body           NewMember
+}
+
+// WithdrawInvitationRequest is what a call of DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId} holds.
+type WithdrawInvitationRequest struct {
+	OrganizationID uuid.UUID
+	InvitationID   uuid.UUID
+}
+
+// ListMembersRequest is what a call of GET /api/v1/organizations/{organizationId}/members holds.
+type ListMembersRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// RemoveMemberRequest is what a call of DELETE /api/v1/organizations/{organizationId}/members/{userId} holds.
+type RemoveMemberRequest struct {
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+}
+
+// ChangeRoleRequest is what a call of PUT /api/v1/organizations/{organizationId}/members/{userId} holds.
+type ChangeRoleRequest struct {
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+	Body           MemberRole
+}
+
+// CreatePasswordLinkRequest is what a call of POST /api/v1/organizations/{organizationId}/members/{userId}/password-link holds.
+type CreatePasswordLinkRequest struct {
+	OrganizationID uuid.UUID
+	UserID         uuid.UUID
+}
+
+// SetPasswordRequest is what a call of POST /api/v1/password holds.
+type SetPasswordRequest struct {
+	Body NewPassword
 }
 
 // LogOutRequest is what a call of DELETE /api/v1/session holds.
@@ -100,16 +287,145 @@ type GetReadinessRequest struct {
 // Routes are the routes of the operations, for operation.Handler to serve.
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
-		operation.WithSession(api.Session, operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
-		operation.WithSession(api.Session, operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
+		operation.Reply("POST /api/v1/invitation", 200, readOpenInvitation, api.OpenInvitation),
+		operation.NoContent("POST /api/v1/invitation/accept", readAcceptInvitation, api.AcceptInvitation),
+		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
+		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
+		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
+		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/invitations", 200, readListInvitations, api.ListInvitations)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/invitations", 201, readInviteMember, api.InviteMember)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/members", 200, readListMembers, api.ListMembers)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/members/{userId}", readRemoveMember, api.RemoveMember)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("PUT /api/v1/organizations/{organizationId}/members/{userId}", readChangeRole, api.ChangeRole)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
+		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
+		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
 		operation.Reply("GET /livez", 200, readGetLiveness, api.GetLiveness),
 		operation.Reply("GET /readyz", 200, readGetReadiness, api.GetReadiness),
 	}
 }
 
+// readOpenInvitation reads and checks a call of POST /api/v1/invitation.
+var readOpenInvitation = operation.Request[OpenInvitationRequest](
+	operation.Body(operation.Object(
+		operation.Required("token", operation.Text(operation.MaxLength(100)),
+			func(v *LinkToken, x string) { v.Token = x }),
+	),
+		func(v *OpenInvitationRequest, x LinkToken) { v.Body = x }),
+)
+
+// readAcceptInvitation reads and checks a call of POST /api/v1/invitation/accept.
+var readAcceptInvitation = operation.Request[AcceptInvitationRequest](
+	operation.Body(operation.Object(
+		operation.Required("password", operation.Text(operation.MinLength(15), operation.MaxLength(200)),
+			func(v *Acceptance, x string) { v.Password = x }),
+		operation.Required("token", operation.Text(operation.MaxLength(100)),
+			func(v *Acceptance, x string) { v.Token = x }),
+	),
+		func(v *AcceptInvitationRequest, x Acceptance) { v.Body = x }),
+)
+
 // readGetMe reads and checks a call of GET /api/v1/me.
 var readGetMe = operation.Request[GetMeRequest]()
+
+// readListOrganizations reads and checks a call of GET /api/v1/organizations.
+var readListOrganizations = operation.Request[ListOrganizationsRequest]()
+
+// readCreateOrganization reads and checks a call of POST /api/v1/organizations.
+var readCreateOrganization = operation.Request[CreateOrganizationRequest](
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewOrganization, x string) { v.Name = x }),
+	),
+		func(v *CreateOrganizationRequest, x NewOrganization) { v.Body = x }),
+)
+
+// readInviteFirstAdmin reads and checks a call of POST /api/v1/organizations/{organizationId}/first-admin.
+var readInviteFirstAdmin = operation.Request[InviteFirstAdminRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *InviteFirstAdminRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("email", operation.Text(operation.MaxLength(254)),
+			func(v *FirstAdmin, x string) { v.Email = x }),
+	),
+		func(v *InviteFirstAdminRequest, x FirstAdmin) { v.Body = x }),
+)
+
+// readListInvitations reads and checks a call of GET /api/v1/organizations/{organizationId}/invitations.
+var readListInvitations = operation.Request[ListInvitationsRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListInvitationsRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readInviteMember reads and checks a call of POST /api/v1/organizations/{organizationId}/invitations.
+var readInviteMember = operation.Request[InviteMemberRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *InviteMemberRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("email", operation.Text(operation.MaxLength(254)),
+			func(v *NewMember, x string) { v.Email = x }),
+		operation.Required("role", operation.Enum[Role]("admin", "viewer"),
+			func(v *NewMember, x Role) { v.Role = x }),
+	),
+		func(v *InviteMemberRequest, x NewMember) { v.Body = x }),
+)
+
+// readWithdrawInvitation reads and checks a call of DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}.
+var readWithdrawInvitation = operation.Request[WithdrawInvitationRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *WithdrawInvitationRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("invitationId", operation.UUID(),
+		func(v *WithdrawInvitationRequest, x uuid.UUID) { v.InvitationID = x }),
+)
+
+// readListMembers reads and checks a call of GET /api/v1/organizations/{organizationId}/members.
+var readListMembers = operation.Request[ListMembersRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListMembersRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readRemoveMember reads and checks a call of DELETE /api/v1/organizations/{organizationId}/members/{userId}.
+var readRemoveMember = operation.Request[RemoveMemberRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *RemoveMemberRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("userId", operation.UUID(),
+		func(v *RemoveMemberRequest, x uuid.UUID) { v.UserID = x }),
+)
+
+// readChangeRole reads and checks a call of PUT /api/v1/organizations/{organizationId}/members/{userId}.
+var readChangeRole = operation.Request[ChangeRoleRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ChangeRoleRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("userId", operation.UUID(),
+		func(v *ChangeRoleRequest, x uuid.UUID) { v.UserID = x }),
+	operation.Body(operation.Object(
+		operation.Required("role", operation.Enum[Role]("admin", "viewer"),
+			func(v *MemberRole, x Role) { v.Role = x }),
+	),
+		func(v *ChangeRoleRequest, x MemberRole) { v.Body = x }),
+)
+
+// readCreatePasswordLink reads and checks a call of POST /api/v1/organizations/{organizationId}/members/{userId}/password-link.
+var readCreatePasswordLink = operation.Request[CreatePasswordLinkRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("userId", operation.UUID(),
+		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.UserID = x }),
+)
+
+// readSetPassword reads and checks a call of POST /api/v1/password.
+var readSetPassword = operation.Request[SetPasswordRequest](
+	operation.Body(operation.Object(
+		operation.Required("password", operation.Text(operation.MinLength(15), operation.MaxLength(200)),
+			func(v *NewPassword, x string) { v.Password = x }),
+		operation.Required("token", operation.Text(operation.MaxLength(100)),
+			func(v *NewPassword, x string) { v.Token = x }),
+	),
+		func(v *SetPasswordRequest, x NewPassword) { v.Body = x }),
+)
 
 // readLogOut reads and checks a call of DELETE /api/v1/session.
 var readLogOut = operation.Request[LogOutRequest]()

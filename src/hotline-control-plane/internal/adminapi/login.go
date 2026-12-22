@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"uuid"
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/operation"
@@ -14,7 +15,7 @@ func (a api) LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, err
 	if err != nil {
 		return nil, a.loginRefused(ctx, user, err)
 	}
-	a.logger.InfoContext(ctx, "user logged in", "user.id", user.ID.String(), "client.address", addressOf(ctx).String())
+	a.logDone(ctx, "user logged in", user.ID)
 	return sessionCookie(token), nil
 }
 
@@ -23,21 +24,16 @@ func (a api) LogOut(ctx context.Context, _ LogOutRequest) (*http.Cookie, error) 
 	if err := a.users.LogOut(ctx, session); err != nil {
 		return nil, err
 	}
-	a.logger.InfoContext(ctx, "user logged out", "user.id", session.User.ID.String(), "client.address", addressOf(ctx).String())
+	a.logDone(ctx, "user logged out", session.User.ID)
 	return noSessionCookie(), nil
 }
 
 func (a api) GetMe(ctx context.Context, _ GetMeRequest) (Me, error) {
 	user := sessionOf(ctx).User
 	memberships, err := a.users.Memberships(ctx, user.ID)
-	if err != nil {
-		return Me{}, err
-	}
-	me := Me{ID: user.ID, Email: user.Email, ServerAdmin: user.ServerAdmin, Memberships: make([]Membership, len(memberships))}
-	for i, m := range memberships {
-		me.Memberships[i] = Membership{Organization: Organization{ID: m.Organization.ID, Name: m.Organization.Name}, Role: Role(m.Role)}
-	}
-	return me, nil
+	return Me{ID: user.ID, Email: user.Email, ServerAdmin: user.ServerAdmin, Memberships: each(memberships, func(m accounts.Membership) Membership {
+		return Membership{Organization: organizationOf(m.Organization), Role: Role(m.Role)}
+	})}, err
 }
 
 // sessionKey is where the context of a call that needs a session has it.
@@ -48,9 +44,10 @@ func sessionOf(ctx context.Context) accounts.Session {
 	return session
 }
 
-// Session finds the session of the call's cookie. A new token goes out with
-// the reply, whatever the operation answers.
-func (a api) Session(w http.ResponseWriter, r *http.Request) (context.Context, error) {
+// Session finds the session of the call's cookie, and checks the role the
+// operation needs. A new token goes out with the reply, whatever the
+// operation answers.
+func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
 	cookie, err := r.Cookie(cookieName)
 	if err != nil {
 		return nil, errNotLoggedIn
@@ -66,8 +63,41 @@ func (a api) Session(w http.ResponseWriter, r *http.Request) (context.Context, e
 	if newer != "" {
 		http.SetCookie(w, sessionCookie(newer))
 	}
+	if err := a.checkRole(r, session.User, role); err != nil {
+		return nil, err
+	}
 	return context.WithValue(r.Context(), sessionKey{}, session), nil
 }
+
+// checkRole says whether the user may make a call that needs the role: any
+// user when it is empty, the server admin, or a member with at least the role
+// in the organization of the path. An organization the user is no member of
+// gets the same answer as one that does not exist.
+func (a api) checkRole(r *http.Request, user accounts.User, role string) error {
+	switch role {
+	case "":
+		return nil
+	case "serverAdmin":
+		if !user.ServerAdmin {
+			return errNotAllowed
+		}
+		return nil
+	}
+	organization, err := uuid.Parse(r.PathValue("organizationId"))
+	if err != nil {
+		return refused(accounts.ErrNotFound)
+	}
+	has, err := a.users.RoleOf(r.Context(), organization, user.ID)
+	if err != nil {
+		return refused(err)
+	}
+	if has != accounts.Admin && string(has) != role {
+		return errNotAllowed
+	}
+	return nil
+}
+
+var errNotAllowed = &operation.ProblemError{Status: http.StatusForbidden, Detail: "your role does not allow this"}
 
 var errNotLoggedIn = &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "log in first"}
 

@@ -2,9 +2,11 @@ package adminapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"uuid"
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/operation"
@@ -38,6 +40,39 @@ type api struct {
 	ready  func(context.Context) error
 	users  *accounts.Accounts
 	logger *slog.Logger
+}
+
+// refused is the reply to what the accounts refuse. Any other error stays as
+// it is.
+func refused(err error) error {
+	switch {
+	case errors.Is(err, accounts.ErrName):
+		return brokenRule("body.name", err)
+	case errors.Is(err, accounts.ErrEmail):
+		return brokenRule("body.email", err)
+	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink):
+		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
+	}
+	for _, conflict := range []error{
+		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
+	} {
+		if errors.Is(err, conflict) {
+			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
+		}
+	}
+	return err
+}
+
+func brokenRule(place string, err error) error {
+	return &operation.ProblemError{
+		Status: http.StatusUnprocessableEntity, Detail: "the request breaks a rule of the API",
+		Errors: []operation.BrokenRule{{Place: place, Detail: err.Error()}},
+	}
+}
+
+// logDone logs what a user did, and from where.
+func (a api) logDone(ctx context.Context, change string, user uuid.UUID, more ...any) {
+	a.logger.InfoContext(ctx, change, append([]any{"user.id", user.String(), "client.address", addressOf(ctx).String()}, more...)...)
 }
 
 func (api) GetLiveness(context.Context, GetLivenessRequest) (Health, error) {

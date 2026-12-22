@@ -20,4 +20,6 @@ var _ = Describe("The store in memory", func() {
 	empty := func() accounts.Store { return inmemory.New() }
 	storetest.KeepsAccounts(empty)
 	storetest.KeepsLogins(empty)
+	storetest.KeepsMembers(empty)
+	storetest.KeepsLinks(empty)
 })

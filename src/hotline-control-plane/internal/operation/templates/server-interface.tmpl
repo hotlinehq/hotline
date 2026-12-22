@@ -36,9 +36,10 @@ type Operations interface {
 	{{.OperationId}}(ctx context.Context, request {{.OperationId}}Request) {{template "result" .}}
 {{- end}}
 {{- if $session}}
-	// Session finds the session of a call that needs one, and gives the
-	// context its operation runs in, or the problem to answer with.
-	Session(w http.ResponseWriter, r *http.Request) (context.Context, error)
+	// Session finds the session of a call that needs one, and checks that its
+	// user has the role the file states, empty for any user. It gives the
+	// context the operation runs in, or the problem to answer with.
+	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
 {{- end}}
 }
 
@@ -70,7 +71,7 @@ whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- if not .Spec.Security}}{{slice "every operation has a security of its own, [] for none" 999}}{{end}}
 {{- range $way := .Spec.Security}}
 {{- if or (ne (len $op.Spec.Security) 1) (ne (len $way) 1)}}{{slice "security is [] or the session alone" 999}}{{end}}
-{{- range $scheme, $scopes := $way}}{{if or (ne $scheme "session") (len $scopes)}}{{slice "security is [] or the session alone" 999}}{{end}}{{end}}
+{{- range $scheme, $scopes := $way}}{{if ne $scheme "session"}}{{slice "security is [] or the session alone" 999}}{{end}}{{if gt (len $scopes) 1}}{{slice "a session needs one role at most" 999}}{{end}}{{end}}
 {{- end}}
 {{- range .Spec.Parameters}}
 {{- if not (eq .Value.In "path" "query" "header" "cookie")}}{{slice "a parameter is in the path, the query or a header" 999}}{{end}}

@@ -106,6 +106,11 @@ Feature: The code still follows the decision log
       And the file src/hotline-control-plane/internal/adminapi/login.go holds "__Host-hotline-session"
       And the file src/hotline-control-plane/cmd/logs.go holds "slog.NewMultiHandler"
 
+    Scenario: control-plane. The API file states who may call what, and people join with one-time tokens
+      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "security: [{ session: [admin] }]"
+      And the file src/hotline-control-plane/internal/adminapi/safety_test.go holds "operationsOfFile()"
+      And the file src/hotline-control-plane/internal/accounts/invitation.go holds "linkLife = 24 * time.Hour"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

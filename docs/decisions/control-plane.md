@@ -45,8 +45,17 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The price: someone who knows an email can keep its user from logging in, 10 minutes at a time. Sessions that are open go on.
     - Behind a reverse proxy every login comes from the reverse proxy's address, so all share one limit of 100. Revisit when a control plane runs behind one: it then needs a setting that says whose word on the caller's address to trust.
 20. **Logs go through `slog`, to standard error as JSON and to an OpenTelemetry collector** (Peter, 2026-12-22). The collector gets them over HTTP when OpenTelemetry's own variables name one, such as `OTEL_EXPORTER_OTLP_ENDPOINT`. They carry `service.namespace` `hotline`, as the proxy's do. The program waits up to 5 seconds at its end for the last lines to go.
-    - What matters for security is logged: the server admin made, a login, a logout, and a login refused, with the user's id and the caller's address. No line holds a password, a code, a token or what was typed as an email.
+    - What matters for security is logged: the server admin made, a login, a logout, a login refused, and every change of an organization, its members, its invitations and a password, with the user's id and the caller's address. No line holds a password, a code, a token or what was typed as an email.
     - Revisit when the control plane measures numbers or traces of its own: they then go to the same collector.
+21. **Each operation states in the OpenAPI file which role it needs**, as a role name of OpenAPI 3.1: `security: [{ session: [admin] }]`. `viewer` and `admin` are roles in the organization of the path, `serverAdmin` is the server admin, and `[]` is any user. The generated route passes the name on, and one function, `checkRole`, checks it before the request is read, so no operation can forget to.
+    - An organization the user is no member of gets the same `404` as one that does not exist, for the server admin too. A role that is not enough gets a `403`.
+    - Confirmation: the tests in `safety_test.go` are made from the file, so a new operation gets them by itself. Each is called with no session, with too small a role, from another organization, and with the ids of another organization's members and invitations.
+    - Revisit when an operation needs something finer than one role.
+22. **People join and reset passwords with one-time tokens that an admin passes on by hand** (Peter, A23), as no email is sent. Each works once, within 24 hours, and is kept as a hash. A new one takes the place of the one before. The tokens travel in request bodies, never in a URL, which servers on the way write down.
+    - **A user who has an account accepts an invitation with the password they have.** No email proves whose an address is, so an admin of one organization could make an account with somebody else's email and wait for another organization to invite it. A wrong password here counts as a failed login.
+    - **An organization's admin makes a password link only for a member who is in no other organization and is not the server admin**, as whoever holds the link gets into everything of that user. For everybody else, the server admin included, there is `hotline-control-plane password-link`. Joining another organization ends a link that is still out.
+    - Revisit when organizations grow past a handful of members (A23), or many users are in several: then email comes first.
+23. **An organization keeps at least one admin.** The last cannot be removed or made a viewer. The server admin invites the first, and only while the organization has no member. Removing a member or changing their role logs them out everywhere, and removing keeps their account.
 
 ## Tripwires
 
