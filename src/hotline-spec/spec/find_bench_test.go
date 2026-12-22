@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"hotline-proxy-spec/spec"
+	"hotline-spec/spec"
 )
 
 // These measure one search for a call's route in our two largest AWS

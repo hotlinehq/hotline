@@ -25,7 +25,7 @@ require (
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 	hotline-proxy-config v0.0.0
-	hotline-proxy-spec v0.0.0
+	hotline-spec v0.0.0
 	hotline-testkit v0.0.0
 )
 
@@ -66,6 +66,6 @@ replace github.com/jpgomesr/netchaos => github.com/petercipov/netchaos v0.0.0-20
 
 replace (
 	hotline-proxy-config => ../hotline-proxy-config
-	hotline-proxy-spec => ../hotline-proxy-spec
+	hotline-spec => ../hotline-spec
 	hotline-testkit => ../hotline-testkit
 )

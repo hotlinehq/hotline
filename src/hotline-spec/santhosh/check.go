@@ -12,8 +12,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"hotline-proxy-spec/internal/splitter"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/internal/splitter"
+	"hotline-spec/spec"
 )
 
 // validate checks a value against a schema and turns what is wrong into

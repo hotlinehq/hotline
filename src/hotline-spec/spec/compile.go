@@ -12,7 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"hotline-proxy-spec/internal/splitter"
+	"hotline-spec/internal/splitter"
 )
 
 // builder turns the spec, read as plain data, into the checks of each

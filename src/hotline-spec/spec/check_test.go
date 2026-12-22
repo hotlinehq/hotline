@@ -9,8 +9,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy-spec/internal/spectest"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/internal/spectest"
+	"hotline-spec/spec"
 )
 
 func TestSpec(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/ledger"
+	"hotline-spec/spec"
 )
 
 // Item is one stream item of a streamed response, once its check ended.

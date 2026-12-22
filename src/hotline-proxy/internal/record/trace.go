@@ -7,8 +7,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/evidence"
+	"hotline-spec/spec"
 )
 
 // The names of a call's steps, as its spans show them. The call names the

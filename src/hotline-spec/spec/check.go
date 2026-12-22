@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"hotline-proxy-spec/internal/splitter"
+	"hotline-spec/internal/splitter"
 )
 
 // Finding is one thing a check found: the part of the call, the place in it,

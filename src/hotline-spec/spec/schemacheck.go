@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"slices"
 
-	"hotline-proxy-spec/internal/splitter"
+	"hotline-spec/internal/splitter"
 )
 
 // The contract between spec and a JSON Schema engine (Peter, 2026-11-06).

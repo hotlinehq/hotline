@@ -30,9 +30,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/panics"
+	"hotline-spec/spec"
 )
 
 // Services are what every call shares: the config in use, the clock, the

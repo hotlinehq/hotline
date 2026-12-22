@@ -7,8 +7,8 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/evidence"
+	"hotline-spec/spec"
 )
 
 // Socket is a WebSocket session once it ended: the bytes each side sent,

@@ -14,8 +14,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"hotline-proxy-spec/santhosh"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/santhosh"
+	"hotline-spec/spec"
 )
 
 // A spec with everything wrong would fill a page of problems nobody reads.

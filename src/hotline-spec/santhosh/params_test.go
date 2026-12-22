@@ -7,8 +7,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy-spec/santhosh"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/santhosh"
+	"hotline-spec/spec"
 )
 
 var _ = Describe("Checking the whole query string with santhosh", func() {

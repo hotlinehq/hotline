@@ -1,4 +1,4 @@
-module hotline-proxy-spec
+module hotline-spec
 
 go 1.27.4
 

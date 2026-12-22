@@ -47,7 +47,7 @@ jobs:
       - name: goroutines run through the panic catcher
         run: |
           bash .github/scripts/check-goroutines.sh
-          bash .github/scripts/check-goroutines.sh src/hotline-proxy-spec
+          bash .github/scripts/check-goroutines.sh src/hotline-spec
           bash .github/scripts/check-goroutines.sh src/hotline-control-plane
       - name: the control plane's API uses only the standard library
         run: bash .github/scripts/check-api-imports.sh
@@ -68,11 +68,11 @@ jobs:
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
       - name: fuzz tests build
         working-directory: src/hotline-proxy
-        run: go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-proxy-spec/... ../hotline-testkit/...
+        run: go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
       # The workspace lets a module import another one its go.mod does not
       # require. The spec rules are shared, so they must build without it.
       - name: spec rules build on their own
-        working-directory: src/hotline-proxy-spec
+        working-directory: src/hotline-spec
         run: GOWORK=off go vet ./...
       # Every arrow between the proxy's packages is on the allowed list in
       # .go-arch-lint.yml; a new one fails here until Peter agrees to it
@@ -81,7 +81,7 @@ jobs:
         working-directory: src/hotline-proxy
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: package arrows of the spec rules
-        working-directory: src/hotline-proxy-spec
+        working-directory: src/hotline-spec
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: package arrows of the control plane
         working-directory: src/hotline-control-plane
@@ -97,7 +97,7 @@ jobs:
       - name: package arrows match the C4 model
         run: |
           make arch-rules
-          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-proxy-spec/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
+          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-spec/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
             echo "::error::run make arch-rules and commit every .go-arch-lint.yml and code.c4"
             exit 1
           }
@@ -132,11 +132,11 @@ jobs:
         with:
           version: v2.15
           working-directory: ./src/hotline-proxy-config
-      - name: golangci-lint-hotline-proxy-spec
+      - name: golangci-lint-hotline-spec
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.15
-          working-directory: ./src/hotline-proxy-spec
+          working-directory: ./src/hotline-spec
       - name: golangci-lint-hotline-testkit
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
@@ -191,7 +191,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
-            src/hotline-proxy-spec/go.sum
+            src/hotline-spec/go.sum
             src/hotline-proxy-config/go.sum
             src/hotline-testkit/go.sum
             load/go.sum

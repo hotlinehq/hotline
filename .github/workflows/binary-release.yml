@@ -16,7 +16,7 @@ on:
     # release tags always build.
     paths:
       - 'src/hotline-proxy/**'
-      - 'src/hotline-proxy-spec/**'
+      - 'src/hotline-spec/**'
     tags:
       - 'v*'
   # By hand, from the Actions page: pick main to publish edge again, or a

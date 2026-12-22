@@ -11,8 +11,8 @@ import (
 
 	proxyconfig "hotline-proxy-config"
 
-	"hotline-proxy-spec/overlay"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/overlay"
+	"hotline-spec/spec"
 )
 
 // Config, Integration and API are the config module's types, with specs
