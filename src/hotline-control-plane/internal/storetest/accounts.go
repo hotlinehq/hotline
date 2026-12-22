@@ -133,6 +133,7 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(sut.UserByEmail("eva@acme.example")).To(Equal(eva))
 		_, err = sut.AddServerAdmin("jan@acme.example", "code")
 		Expect(err).To(MatchError(accounts.ErrServerAdminExists))
+		Expect(sut.CheckSetupCode(context.Background(), hash("code"), noon())).To(MatchError(accounts.ErrServerAdminExists))
 		Expect(sut.KeepSetupCode("next", noon().Add(time.Hour))).To(MatchError(accounts.ErrServerAdminExists))
 	})
 
@@ -148,15 +149,19 @@ func KeepsLogins(empty func() accounts.Store) {
 
 	It("refuses a setup code that is wrong, was replaced or has ended", func() {
 		sut := forStore(empty())
-		_, err := sut.AddServerAdmin("eva@acme.example", "code")
-		Expect(err).To(MatchError(accounts.ErrSetupCode))
+		refused := func(code string) {
+			GinkgoHelper()
+			_, err := sut.AddServerAdmin("eva@acme.example", code)
+			Expect(err).To(MatchError(accounts.ErrSetupCode))
+			Expect(sut.CheckSetupCode(context.Background(), hash(code), noon())).To(MatchError(accounts.ErrSetupCode))
+		}
+		refused("code")
 
 		sut.SetupCode("old", noon().Add(time.Hour))
 		sut.SetupCode("late", noon())
-		for _, code := range []string{"old", "late"} {
-			_, err := sut.AddServerAdmin("eva@acme.example", code)
-			Expect(err).To(MatchError(accounts.ErrSetupCode), code)
-		}
+		refused("old")
+		refused("late")
+		Expect(sut.CheckSetupCode(context.Background(), hash("late"), noon().Add(-time.Second))).To(Succeed())
 	})
 
 	It("keeps the setup code when the server admin cannot be made", func() {
@@ -233,6 +238,8 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(sut.SessionByToken(context.Background(), hash("first"))).To(Equal(session))
 
 		session.PreviousToken, session.Token, session.TokenUsedAt = session.Token, hash("second"), nil
+		replaced := noon().Add(time.Minute)
+		session.ReplacedAt = &replaced
 		session.UsedAt, session.TokenAt = noon().Add(time.Minute), noon().Add(time.Minute)
 		Expect(sut.UpdateSession(context.Background(), session, hash("first"))).To(BeTrue())
 

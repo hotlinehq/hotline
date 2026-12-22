@@ -145,14 +145,27 @@ func (s *Store) KeepSetupCode(_ context.Context, code accounts.Hash, end time.Ti
 	return nil
 }
 
-func (s *Store) AddServerAdmin(_ context.Context, user accounts.User, passwordHash string, code accounts.Hash) error {
+func (s *Store) CheckSetupCode(_ context.Context, code accounts.Hash, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.checkSetupCode(code, now)
+}
+
+func (s *Store) checkSetupCode(code accounts.Hash, now time.Time) error {
 	if s.hasServerAdmin() {
 		return accounts.ErrServerAdminExists
 	}
-	if s.setupCode.hash != code || !user.CreatedAt.Before(s.setupCode.end) {
+	if s.setupCode.hash != code || !now.Before(s.setupCode.end) {
 		return accounts.ErrSetupCode
+	}
+	return nil
+}
+
+func (s *Store) AddServerAdmin(_ context.Context, user accounts.User, passwordHash string, code accounts.Hash) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkSetupCode(code, user.CreatedAt); err != nil {
+		return err
 	}
 	if _, taken := s.userByEmail(user.Email); taken {
 		return accounts.ErrEmailTaken
@@ -256,4 +269,12 @@ func (s *Store) DeleteEndedSessions(_ context.Context, madeBy, usedBy time.Time)
 		return !session.CreatedAt.After(madeBy) || !session.UsedAt.After(usedBy)
 	})
 	return nil
+}
+
+// LoginCounts is how many counts it keeps, for a test that they do not pile
+// up.
+func (s *Store) LoginCounts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.logins)
 }

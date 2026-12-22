@@ -22,27 +22,34 @@ func (s *Store) KeepSetupCode(ctx context.Context, code accounts.Hash, end time.
 	return err
 }
 
+func (s *Store) CheckSetupCode(ctx context.Context, code accounts.Hash, now time.Time) error {
+	var exists, right bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM users WHERE server_admin),
+			EXISTS (SELECT FROM setup_code WHERE code_hash = $1 AND ends_at > $2)`, code[:], now).Scan(&exists, &right)
+	switch {
+	case err != nil:
+		return err
+	case exists:
+		return accounts.ErrServerAdminExists
+	case !right:
+		return accounts.ErrSetupCode
+	}
+	return nil
+}
+
 func (s *Store) AddServerAdmin(ctx context.Context, user accounts.User, passwordHash string, code accounts.Hash) error {
+	if err := s.CheckSetupCode(ctx, code, user.CreatedAt); err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Of two calls with the code, the second waits here for the first to
-		// be done, then finds no code.
-		used, err := tx.Exec(ctx, "DELETE FROM setup_code WHERE code_hash = $1 AND ends_at > $2", code[:], user.CreatedAt)
-		if err != nil {
-			return err
-		}
-		if used.RowsAffected() == 0 {
-			var exists bool
-			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM users WHERE server_admin)").Scan(&exists)
-			switch {
-			case err != nil:
-				return err
-			case exists:
-				return accounts.ErrServerAdminExists
-			}
-			return accounts.ErrSetupCode
-		}
-		_, err = tx.Exec(ctx, "INSERT INTO users (id, email, created_at, password_hash, server_admin) VALUES ($1, $2, $3, $4, true)",
+		// The index that allows one server admin settles which of two calls
+		// with the code at the same moment comes first.
+		_, err := tx.Exec(ctx, "INSERT INTO users (id, email, created_at, password_hash, server_admin) VALUES ($1, $2, $3, $4, true)",
 			user.ID, user.Email, user.CreatedAt, passwordHash)
+		if err == nil {
+			_, err = tx.Exec(ctx, "DELETE FROM setup_code")
+		}
 		return inOurWords(err)
 	})
 }
@@ -87,9 +94,9 @@ func (s *Store) DeleteLoginCounts(ctx context.Context, windowStart time.Time) er
 
 func (s *Store) AddSession(ctx context.Context, session accounts.Session) error {
 	return s.add(ctx, `
-		INSERT INTO sessions (id, user_id, created_at, used_at, token_hash, token_at, token_used_at, previous_token_hash)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		session.ID, session.User.ID, session.CreatedAt, session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:])
+		INSERT INTO sessions (id, user_id, created_at, used_at, token_hash, token_at, token_used_at, previous_token_hash, replaced_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		session.ID, session.User.ID, session.CreatedAt, session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt)
 }
 
 func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accounts.Session, error) {
@@ -97,17 +104,17 @@ func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accoun
 	var kept, previous []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT sessions.id, users.id, users.email, users.created_at, users.server_admin, sessions.created_at,
-			sessions.used_at, sessions.token_hash, sessions.token_at, sessions.token_used_at, sessions.previous_token_hash
+			sessions.used_at, sessions.token_hash, sessions.token_at, sessions.token_used_at, sessions.previous_token_hash, sessions.replaced_at
 		FROM sessions JOIN users ON users.id = sessions.user_id
 		WHERE sessions.token_hash = $1 OR sessions.previous_token_hash = $1`, token[:]).
 		Scan(&session.ID, &session.User.ID, &session.User.Email, &session.User.CreatedAt, &session.User.ServerAdmin, &session.CreatedAt,
-			&session.UsedAt, &kept, &session.TokenAt, &session.TokenUsedAt, &previous)
+			&session.UsedAt, &kept, &session.TokenAt, &session.TokenUsedAt, &previous, &session.ReplacedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return accounts.Session{}, accounts.ErrNoSession
 	}
 	copy(session.Token[:], kept)
 	copy(session.PreviousToken[:], previous)
-	for _, at := range []*time.Time{&session.User.CreatedAt, &session.CreatedAt, &session.UsedAt, &session.TokenAt, session.TokenUsedAt} {
+	for _, at := range []*time.Time{&session.User.CreatedAt, &session.CreatedAt, &session.UsedAt, &session.TokenAt, session.TokenUsedAt, session.ReplacedAt} {
 		if at != nil {
 			*at = at.UTC()
 		}
@@ -117,9 +124,9 @@ func (s *Store) SessionByToken(ctx context.Context, token accounts.Hash) (accoun
 
 func (s *Store) UpdateSession(ctx context.Context, session accounts.Session, was accounts.Hash) (bool, error) {
 	written, err := s.pool.Exec(ctx, `
-		UPDATE sessions SET used_at = $3, token_hash = $4, token_at = $5, token_used_at = $6, previous_token_hash = $7
+		UPDATE sessions SET used_at = $3, token_hash = $4, token_at = $5, token_used_at = $6, previous_token_hash = $7, replaced_at = $8
 		WHERE id = $1 AND token_hash = $2`,
-		session.ID, was[:], session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:])
+		session.ID, was[:], session.UsedAt, session.Token[:], session.TokenAt, session.TokenUsedAt, session.PreviousToken[:], session.ReplacedAt)
 	return written.RowsAffected() == 1, err
 }
 

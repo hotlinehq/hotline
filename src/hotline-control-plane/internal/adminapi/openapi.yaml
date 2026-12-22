@@ -12,8 +12,8 @@ info:
     a query parameter this file does not have is ignored.
 
     A user logs in with `POST /api/v1/session` and gets a cookie. The control
-    plane gives the cookie a new value every 10 minutes, with the reply to any
-    call. A call that needs a session and has none gets a `401`. A call that
+    plane gives the cookie a new value every 10 minutes, with the reply to a call
+    that needs a session. A call that needs a session and has none gets a `401`. A call that
     changes something and that a page of another website made gets a `403`.
   license:
     name: Apache 2.0

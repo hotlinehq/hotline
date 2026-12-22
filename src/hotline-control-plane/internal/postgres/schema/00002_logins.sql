@@ -25,7 +25,8 @@ CREATE TABLE sessions (
     token_hash bytea NOT NULL CONSTRAINT sessions_token_hash_key UNIQUE,
     token_at timestamptz NOT NULL,
     token_used_at timestamptz,
-    previous_token_hash bytea NOT NULL
+    previous_token_hash bytea NOT NULL,
+    replaced_at timestamptz
 );
 
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
@@ -38,3 +39,5 @@ CREATE TABLE login_counts (
     count integer NOT NULL,
     began_at timestamptz NOT NULL
 );
+
+CREATE INDEX login_counts_began_at_idx ON login_counts (began_at);

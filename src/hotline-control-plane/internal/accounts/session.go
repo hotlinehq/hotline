@@ -11,13 +11,15 @@ const (
 	SessionLife = 7 * 24 * time.Hour
 	// sessionIdle is how long it lasts when nobody uses it.
 	sessionIdle = 8 * time.Hour
-	// tokenLife is how long a session keeps one token while it is used. A
-	// token somebody stole soon stops working.
+	// tokenLife is how long a session keeps one token while it is used.
 	tokenLife = 10 * time.Minute
 	// tokenOverlap is how long the token before still works, for the calls a
 	// browser sent side by side, and how long we wait for the new one to be
 	// used before we take it for lost.
 	tokenOverlap = time.Minute
+	// replacedLife is how long the token before works at most, also when the
+	// new one was never used.
+	replacedLife = 5 * time.Minute
 	// usedStep is how often a session's last use is written down.
 	usedStep = time.Minute
 )
@@ -37,6 +39,8 @@ type Session struct {
 	TokenUsedAt *time.Time
 	// PreviousToken is the hash of the token before, all zeros for none.
 	PreviousToken Hash
+	// ReplacedAt is when that one was first replaced, nil for none.
+	ReplacedAt *time.Time
 }
 
 type sessionStore interface {
@@ -64,9 +68,16 @@ func (a *Accounts) Session(ctx context.Context, token string) (Session, string, 
 	if err != nil {
 		return Session{}, "", err
 	}
+	if !now.Before(session.CreatedAt.Add(SessionLife)) || !now.Before(session.UsedAt.Add(sessionIdle)) {
+		return Session{}, "", ErrNoSession
+	}
 	current := session.Token == hash
-	if !now.Before(session.CreatedAt.Add(SessionLife)) || !now.Before(session.UsedAt.Add(sessionIdle)) ||
-		!current && session.TokenUsedAt != nil && now.After(session.TokenUsedAt.Add(tokenOverlap)) {
+	if !current && session.replacedTokenEnded(now) {
+		// Two hold a token of this session, and we cannot tell which of them
+		// stole it. Both have to log in again.
+		if err := a.store.DeleteSession(ctx, session.ID); err != nil {
+			return Session{}, "", err
+		}
 		return Session{}, "", ErrNoSession
 	}
 	next := session
@@ -80,6 +91,10 @@ func (a *Accounts) Session(ctx context.Context, token string) (Session, string, 
 	if old || lost {
 		newer = newToken()
 		next.Token, next.TokenAt, next.TokenUsedAt, next.PreviousToken = hashOf(newer), now, nil, hash
+	}
+	if old {
+		// A token that was lost does not give the one before more time.
+		next.ReplacedAt = &now
 	}
 	if newer == "" && !firstUse && now.Before(session.UsedAt.Add(usedStep)) {
 		return session, "", nil
@@ -96,6 +111,11 @@ func (a *Accounts) Session(ctx context.Context, token string) (Session, string, 
 		return again, "", err
 	}
 	return next, newer, nil
+}
+
+// replacedTokenEnded says whether the token before no longer works.
+func (s Session) replacedTokenEnded(now time.Time) bool {
+	return now.After(s.ReplacedAt.Add(replacedLife)) || s.TokenUsedAt != nil && now.After(s.TokenUsedAt.Add(tokenOverlap))
 }
 
 // LogOut ends a session.

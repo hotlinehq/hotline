@@ -1,12 +1,14 @@
 package accounts_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -55,6 +57,17 @@ var _ = Describe("The setup code", func() {
 
 		_, err := sut.SetUp(code, "eva@acme.example", evasPassword)
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("is checked before a password is hashed, and hashing is kept for those who have it", func() {
+		sut := forLogins()
+		gone, leave := context.WithCancel(context.Background())
+		leave()
+
+		for range 20 {
+			_, err := sut.accounts.SetUp(gone, "wrong", "eva@acme.example", evasPassword)
+			Expect(err).To(MatchError(accounts.ErrSetupCode))
+		}
 	})
 
 	It("is not made once there is a server admin", func() {
@@ -172,6 +185,37 @@ var _ = Describe("Logging in", func() {
 		Entry("IPv6, where one computer has many", "2001:db8:0:1::7", "2001:db8:0:1:ffff::8", "2001:db8:0:2::7"),
 	)
 
+	It("does not lock an address out for an email that is locked", func() {
+		sut := forLoginsOfEva()
+		for range 10 {
+			_, _, err := sut.LogIn("192.0.2.66", "eva@acme.example", "wrong horse battery")
+			Expect(err).To(MatchError(accounts.ErrLogin))
+		}
+
+		for range 101 {
+			_, _, err := sut.LogIn(home, "eva@acme.example", evasPassword)
+			Expect(err).To(MatchError(accounts.ErrTooManyLogins))
+		}
+
+		_, _, err := sut.LogIn(home, "jan@acme.example", evasPassword)
+		Expect(err).To(MatchError(accounts.ErrLogin))
+		sut.store.down = "UncountLogin"
+		_, _, err = sut.LogIn(home, "eva@acme.example", evasPassword)
+		Expect(err).To(Equal(errDown))
+	})
+
+	It("forgets the failed logins of 10 minutes ago, though nobody logs in", func() {
+		sut := forLoginsOfEva()
+		_, _, err := sut.LogIn(home, "jan@acme.example", evasPassword)
+		Expect(err).To(MatchError(accounts.ErrLogin))
+		sut.After(10 * time.Minute)
+
+		_, _, err = sut.LogIn("192.0.2.66", "eva", evasPassword)
+		Expect(err).To(MatchError(accounts.ErrLogin))
+
+		Expect(sut.store.LoginCounts()).To(Equal(1))
+	})
+
 	It("ends when the caller does not wait for its turn", func() {
 		sut := forLoginsOfEva()
 		gone, leave := context.WithCancel(context.Background())
@@ -181,8 +225,10 @@ var _ = Describe("Logging in", func() {
 			_, _, err := sut.accounts.LogIn(gone, netip.MustParseAddr(home), "eva@acme.example", evasPassword)
 			return err
 		}).Should(MatchError(context.Canceled))
+		setup := forLogins()
+		code := setup.SetupCode()
 		Eventually(func() error {
-			_, err := sut.accounts.SetUp(gone, "code", "jan@acme.example", evasPassword)
+			_, err := setup.accounts.SetUp(gone, code, "jan@acme.example", evasPassword)
 			return err
 		}).Should(MatchError(context.Canceled))
 	})
@@ -243,7 +289,35 @@ var _ = Describe("A session", func() {
 		sut.After(time.Second)
 		_, _, err := sut.Session(first)
 		Expect(err).To(MatchError(accounts.ErrNoSession))
-		Expect(sut.Newer(second)).To(BeEmpty())
+	})
+
+	It("ends for everybody when a replaced token comes back", func() {
+		sut := forLoginsOfEva()
+		stolen := sut.Token()
+		sut.After(10 * time.Minute)
+		second := sut.Newer(stolen)
+		sut.After(5*time.Minute + time.Second)
+
+		for _, token := range []string{stolen, second} {
+			_, _, err := sut.Session(token)
+			Expect(err).To(MatchError(accounts.ErrNoSession))
+		}
+	})
+
+	It("does not go on with one token by never taking the new one", func() {
+		sut := forLoginsOfEva()
+		first := sut.Token()
+		sut.After(10 * time.Minute)
+		sut.Newer(first)
+		for range 5 {
+			sut.After(time.Minute)
+			sut.Newer(first)
+		}
+
+		sut.After(time.Second)
+
+		_, _, err := sut.Session(first)
+		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
 	It("goes on when the browser never got the new token", func() {
@@ -325,6 +399,19 @@ var _ = Describe("A session", func() {
 		_, _, err = sut.Session(laptop)
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 		Expect(sut.Newer(phone)).To(BeEmpty())
+	})
+
+	It("tells when the store fails to end it", func() {
+		sut := forLoginsOfEva()
+		token := sut.Token()
+		sut.After(10 * time.Minute)
+		sut.Newer(token)
+		sut.After(6 * time.Minute)
+		sut.store.down = "DeleteSession"
+
+		_, _, err := sut.Session(token)
+
+		Expect(err).To(MatchError(errDown))
 	})
 
 	It("tells when the store fails", func() {
@@ -428,7 +515,7 @@ func (s *frailStore) CountLogin(ctx context.Context, key accounts.Hash, now, win
 }
 
 func (s *frailStore) UncountLogin(ctx context.Context, keys ...accounts.Hash) error {
-	return errors.Join(s.Store.UncountLogin(ctx, keys...), s.fails("UncountLogin"))
+	return cmp.Or(s.fails("UncountLogin"), s.Store.UncountLogin(ctx, keys...))
 }
 
 func (s *frailStore) DeleteLoginCounts(ctx context.Context, windowStart time.Time) error {
@@ -446,6 +533,10 @@ func (s *frailStore) UpdateSession(ctx context.Context, session accounts.Session
 	}
 	written, err := s.Store.UpdateSession(ctx, session, was)
 	return written, errors.Join(err, s.fails("UpdateSession"))
+}
+
+func (s *frailStore) DeleteSession(ctx context.Context, id uuid.UUID) error {
+	return errors.Join(s.Store.DeleteSession(ctx, id), s.fails("DeleteSession"))
 }
 
 func (s *frailStore) DeleteEndedSessions(ctx context.Context, madeBy, usedBy time.Time) error {

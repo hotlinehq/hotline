@@ -54,6 +54,11 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 		return User{}, "", ErrLogin
 	}
 	if err := a.countLogin(ctx, byEmail, loginsFailingEmail, now, windowStart); err != nil {
+		if errors.Is(err, ErrTooManyLogins) {
+			// Its password was not looked at. An email that somebody else
+			// locked must not lock the user's whole office too.
+			err = cmp.Or(a.store.UncountLogin(ctx, byAddress), err)
+		}
 		return User{}, "", err
 	}
 	user, hash, err := a.store.PasswordHash(ctx, email)
@@ -68,18 +73,19 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 	if err := a.store.UncountLogin(ctx, byEmail, byAddress); err != nil {
 		return User{}, "", err
 	}
-	if err := a.store.DeleteLoginCounts(ctx, windowStart); err != nil {
-		return User{}, "", err
-	}
 	token, err := a.startSession(ctx, user, now)
 	return user, token, err
 }
 
-// countLogin gives ErrTooManyLogins when there were more than most.
+// countLogin gives ErrTooManyLogins when there were more than most. A count
+// that begins also deletes those that are over, so they do not pile up.
 func (a *Accounts) countLogin(ctx context.Context, key Hash, most int, now, windowStart time.Time) error {
 	count, err := a.store.CountLogin(ctx, key, now, windowStart)
 	if err == nil && count > most {
 		return ErrTooManyLogins
+	}
+	if err == nil && count == 1 {
+		err = a.store.DeleteLoginCounts(ctx, windowStart)
 	}
 	return err
 }

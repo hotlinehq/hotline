@@ -44,7 +44,7 @@ Every command takes one of the first two flags. The URL is no flag itself, as ev
 | `--address` | `127.0.0.1:8090` | where the admin API listens |
 | `--shutdown-timeout` | `25s` | how long a stop waits for the calls that are under way |
 
-`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
+`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
 
 ## Changing the database's tables
 
