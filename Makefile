@@ -16,7 +16,7 @@ image:
 .PHONY: postgres
 postgres:
 	docker run --detach --rm --name hotline-test-postgres -p 127.0.0.1:54318:5432 \
-		-e POSTGRES_HOST_AUTH_METHOD=trust postgres:18 -c fsync=off
+		-e POSTGRES_HOST_AUTH_METHOD=trust ghcr.io/hotlinehq/mirror/postgres:18 -c fsync=off
 
 # test-postgres runs the tests of the control plane's PostgreSQL adapter, and
 # of its program with a real database, on the server of "make postgres". They
