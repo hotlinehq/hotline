@@ -5,12 +5,14 @@ package proxy_test
 import (
 	"context"
 	"crypto/sha256"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -29,12 +31,14 @@ type controlPlaneSUT struct {
 	noWebSocket bool
 	server      opampserver.OpAMPServer
 	address     string
+	// held are what else a scenario has open, closed when it ends.
+	held []io.Closer
 
 	mu sync.Mutex
 	// files are the config the server holds, each by name, with its role.
 	files map[string]*protobufs.AgentConfigObject
-	// testConfig is the program's usual config, while the server holds
-	// one with no listeners in its place.
+	// testConfig is the program's usual config, also while the server
+	// holds another in its place.
 	testConfig []byte
 	// sockets are the WebSocket connections, to push a new config on.
 	sockets []types.Connection
@@ -51,6 +55,9 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 	sut := &controlPlaneSUT{program: p}
 	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
 		sut.stop()
+		for _, h := range sut.held {
+			_ = h.Close()
+		}
 		return ctx, err
 	})
 	sc.Step(`^the control plane holds the config of integration test-shop for the test vendor( with TLS on the proxy port)?$`, func(withTLS string) error {
@@ -77,22 +84,77 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		p.fromServer = append([]string{"--opamp-server", scheme + "://" + sut.address + "/v1/opamp"}, strings.Fields(flags)...)
 		return p.launch()
 	})
-	sc.Step(`^hotline-proxy is run with the control plane at ws and "([^"]*)"$`, func(flags string) error {
+	sc.Step(`^hotline-proxy starts with the control plane at ws$`, func() error {
 		if err := sut.start(); err != nil {
 			return err
 		}
-		args := append([]string{"run", "--opamp-server", "ws://" + sut.address + "/v1/opamp", "--drain-delay", "0s"}, strings.Fields(flags)...)
-		if err := p.startProcess(args...); err != nil {
+		return sut.startProgram()
+	})
+	sc.Step(`^hotline-proxy starts while the control plane is away$`, func() error {
+		sut.address = p.ports.take()
+		return sut.startProgram()
+	})
+	sc.Step(`^the control plane comes back$`, sut.listen)
+	sc.Step(`^(?:within 10 seconds )?the waiting proxy is alive but not ready on port 8081$`, func() error {
+		var alive, ready int
+		if !eventually(10*time.Second, func() bool {
+			alive, ready = askWaiting("/livez"), askWaiting("/readyz")
+			return alive == http.StatusOK && ready == http.StatusServiceUnavailable
+		}) {
+			return failf("/livez answered %d and /readyz %d, want 200 and 503; standard error:\n%s", alive, ready, p.stderr.String())
+		}
+		return nil
+	})
+	sc.Step(`^port 8081 is closed$`, func() error {
+		if status := askWaiting("/livez"); status != 0 {
+			return failf("/livez on port 8081 still answers %d", status)
+		}
+		return nil
+	})
+	sc.Step(`^something else listens on port 8081$`, func() (err error) {
+		p.taken, err = (&net.ListenConfig{}).Listen(context.Background(), "tcp", ":8081")
+		return err
+	})
+	sc.Step(`^port 8081 is free again$`, func() error { return p.taken.Close() })
+	sc.Step(`^something at the control plane's address takes connections and says nothing$`, func() (err error) {
+		sut.address, err = sut.silent()
+		return err
+	})
+	sc.Step(`^hotline-proxy starts there$`, sut.startProgram)
+	sc.Step(`^the control plane holds a config whose record folder another proxy uses, with a telemetry collector that says nothing$`, func() error {
+		collector, err := sut.silent()
+		if err != nil {
 			return err
 		}
-		return p.waitForExit(10 * time.Second)
+		if err := sut.holdTestConfig(); err != nil {
+			return err
+		}
+		config := sut.files["hotline-proxy.yaml"]
+		config.Body = []byte(strings.Replace(string(config.Body), "apis:\n",
+			"  - file:\n      path: records\ntelemetry:\n  otlp:\n    endpoint: http://"+collector+"\napis:\n", 1))
+		return sut.lockAsAnotherProxy(filepath.Join(p.dir, "records"))
+	})
+	certificate := filepath.Join("tls", "cert.pem")
+	sc.Step(`^the proxy's certificate file is not there yet$`, func() error {
+		return os.Rename(filepath.Join(p.dir, certificate), filepath.Join(p.dir, "later.pem"))
+	})
+	sc.Step(`^the proxy's certificate file arrives$`, func() error {
+		return os.Rename(filepath.Join(p.dir, "later.pem"), filepath.Join(p.dir, certificate))
+	})
+	sc.Step(`^for 6 seconds standard error says once "(.*)"$`, func(text string) error {
+		// The proxy tries a refused config again every 5 seconds, and must
+		// not say the same again.
+		pause(6 * time.Second)
+		if times := strings.Count(p.stderr.String(), text); times != 1 {
+			return failf("standard error says %q %d times, want once:\n%s", text, times, p.stderr.String())
+		}
+		return nil
 	})
 	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config)$`, sut.sendChanged)
 	sc.Step(`^the control plane holds a config with no listeners$`, func() error {
 		sut.mu.Lock()
 		defer sut.mu.Unlock()
-		config := sut.files["hotline-proxy.yaml"]
-		sut.testConfig, config.Body = config.Body, []byte(p.idleConfig())
+		sut.files["hotline-proxy.yaml"].Body = []byte(p.idleConfig())
 		return nil
 	})
 	sc.Step(`^hotline-proxy runs idle with the control plane at ws$`, func() error {
@@ -189,6 +251,7 @@ func (sut *controlPlaneSUT) holdTestConfig() error {
 	_ = os.RemoveAll(filepath.Join(p.dir, "specs"))
 	sut.mu.Lock()
 	defer sut.mu.Unlock()
+	sut.testConfig = config
 	sut.files = map[string]*protobufs.AgentConfigObject{
 		"hotline-proxy.yaml":     {Body: config, Role: "config", ContentType: "text/yaml"},
 		"specs/test-vendor.yaml": {Body: spec, Role: "spec", ContentType: "text/yaml"},
@@ -209,7 +272,7 @@ func (sut *controlPlaneSUT) change(change string) {
 	case "with no file for the role config":
 		config.Role = "spec"
 	case "the config of integration test-shop for the test vendor":
-		config.Body = sut.testConfig
+		config.Body, config.Role = sut.testConfig, "config"
 	default:
 		config.Body = append(config.Body, []byte("  - id: other-shop\n    apis: [test-vendor]\n")...)
 	}
@@ -239,6 +302,58 @@ func (sut *controlPlaneSUT) remoteConfig() *protobufs.AgentRemoteConfig {
 		hash.Write(sut.files[name].Body)
 	}
 	return &protobufs.AgentRemoteConfig{Config: &protobufs.AgentConfigMap{ConfigMap: sut.files}, ConfigHash: hash.Sum(nil)}
+}
+
+// startProgram starts the program with the server's address, and does not
+// wait for its ports: it may have no config yet.
+func (sut *controlPlaneSUT) startProgram() error {
+	sut.program.fromServer = []string{"--opamp-server", "ws://" + sut.address + "/v1/opamp"}
+	return sut.program.begin()
+}
+
+// silent is the address of something that takes connections and never says
+// anything, until the scenario ends.
+func (sut *controlPlaneSUT) silent() (string, error) {
+	// The system takes the connections. Nobody reads them.
+	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	sut.held = append(sut.held, l)
+	return l.Addr().String(), nil
+}
+
+// lockAsAnotherProxy holds a file exporter's folder until the scenario ends.
+func (sut *controlPlaneSUT) lockAsAnotherProxy(folder string) error {
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	lock, err := root.Create(".lock")
+	if err != nil {
+		return err
+	}
+	sut.held = append(sut.held, lock)
+	return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+}
+
+// askWaiting asks the health checks of a proxy that waits for its first
+// config, and gives the status, 0 when nothing answers.
+func askWaiting(path string) int {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8081"+path, nil)
+	if err != nil {
+		return 0
+	}
+	resp, err := (&http.Client{Timeout: time.Second}).Do(req)
+	if err != nil {
+		return 0
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 // start starts the server on a free port of this computer.

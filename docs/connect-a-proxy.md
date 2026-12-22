@@ -36,9 +36,14 @@ A proxy that starts again is a new line. The old one shows `connected: false`, a
 
 An idle proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no. So two proxies on one machine cannot both be idle: the second shows `failed`, as the port is taken.
 
+## When the control plane is away
+
+- A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back.
+- A proxy that starts waits for as long as it takes, and takes no calls meanwhile. After a second it answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no.
+
 ## When it does not connect
 
-- **The proxy says it got no config within 30 seconds.** The log line before it says why, such as a tag the token asks for. With a wrong or deleted token the control plane answers `401` and logs `proxy token refused`.
+- **The proxy says it waits for a config, and nothing follows.** The warnings after that line say why, such as an address it cannot reach or a tag the token asks for. With a wrong or deleted token the control plane answers `401` and logs `proxy token refused`.
 - **`429`.** There were 100 wrong tokens from this network address within 10 minutes. The log has those 100 and none after them. Proxies with a right token still connect. Behind a load balancer all proxies have its address.
 - **A token was deleted.** Its connections close within 10 seconds. The proxies keep running on the config they have, and cannot connect again.
 
