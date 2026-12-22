@@ -35,9 +35,16 @@ var _ = Describe("The check of a spec", func() {
 		result := check(older)
 
 		Expect(string(result.Converted)).To(And(HavePrefix("openapi: 3.2.0"), ContainSubstring("type: [string, \"null\"]")))
-		Expect(result.Changes).To(HaveExactElements("the version is 3.2.0, and was 3.0.3", HavePrefix("nullable: true beside a type")))
+		Expect(result.Changes).To(HaveExactElements("the version is 3.2.0, and was 3.0.3", HavePrefix("nullable: true: null is one of the types")))
 		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour")))
 		Expect(check(small)).To(Equal(specs.Result{}))
+	})
+
+	It("keeps a mark of ours usable beside a schema that takes null", func() {
+		older := strings.Replace(withSchema("{ type: object, properties: { b: { $ref: '#/components/schemas/s', nullable: true, x-hotline-record: my.b } } }"), "3.2.0", "3.0.3", 1) +
+			"components: { schemas: { s: { type: string } } }\n"
+
+		Expect(check(older).Problems).To(BeEmpty())
 	})
 
 	It("tells what it cannot convert, and gives no half of it", func() {

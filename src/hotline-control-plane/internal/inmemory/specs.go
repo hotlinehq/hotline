@@ -147,8 +147,8 @@ func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Ti
 		return specs.ErrNotFound
 	}
 	kept := s.specs[place]
-	kept.State, kept.Problems = specs.Ready, slices.Concat([]string{}, result.Problems)
-	kept.Changes, kept.converted = slices.Concat([]string{}, result.Changes), slices.Clone(result.Converted)
+	kept.State, kept.Problems = specs.Ready, append([]string{}, result.Problems...)
+	kept.Changes, kept.converted = append([]string{}, result.Changes...), slices.Clone(result.Converted)
 	if len(result.Problems) > 0 {
 		kept.State = specs.Failed
 	}

@@ -53,17 +53,22 @@ var _ = Describe("Converting an older OpenAPI file to 3.2", func() {
 			Expect(sut.Schema()).To(MatchYAML(now))
 			Expect(sut.Changes()).To(ContainElement(HavePrefix(told)))
 		},
-		Entry("beside a type", "{type: string, maxLength: 3, nullable: true}", "{type: [string, 'null'], maxLength: 3}", "nullable: true beside a type"),
-		Entry("with a list of values, which gets null too", "{type: string, enum: [a], nullable: true}", "{type: [string, 'null'], enum: [a, null]}", "nullable: true beside a type"),
-		Entry("with null in the list already", "{type: string, enum: [a, null], nullable: true}", "{type: [string, 'null'], enum: [a, null]}", "nullable: true beside a type"),
-		Entry("with a choice, which gets one more", "{description: d, anyOf: [{type: string}], nullable: true}", "{description: d, anyOf: [{type: string}, {type: 'null'}]}", "nullable: true without"),
-		Entry("with a choice that something else limits", "{anyOf: [{minLength: 1}], enum: [a], nullable: true}", "{anyOf: [{anyOf: [{minLength: 1}], enum: [a]}, {type: 'null'}]}", "nullable: true without"),
-		Entry("with one of several, as null may fit one already", "{oneOf: [{type: string}], nullable: true}", "{anyOf: [{oneOf: [{type: string}]}, {type: 'null'}]}", "nullable: true without"),
-		Entry("with a type and parts", "{type: object, allOf: [{required: [a]}], nullable: true}", "{anyOf: [{type: object, allOf: [{required: [a]}]}, {type: 'null'}]}", "nullable: true without"),
-		Entry("beside a reference", "{$ref: '#/components/schemas/other', nullable: true}", "{anyOf: [{$ref: '#/components/schemas/other'}, {type: 'null'}]}", "nullable: true without"),
-		Entry("with a list of types", "{type: [string], nullable: true}", "{anyOf: [{type: [string]}, {type: 'null'}]}", "nullable: true without"),
+		Entry("beside a type", "{type: string, maxLength: 3, nullable: true}", "{type: [string, 'null'], maxLength: 3}", "nullable: true: null"),
+		Entry("written as YAML also takes it", "{type: string, nullable: True}", "{type: [string, 'null']}", "nullable: true: null"),
+		Entry("beside types", "{type: [string], nullable: true}", "{type: [string, 'null']}", "nullable: true: null"),
+		Entry("beside the type null", "{type: 'null', nullable: true}", "{type: ['null']}", "nullable: true: null"),
+		Entry("with a list of values, which gets null too", "{type: string, enum: [a], nullable: true}", "{type: [string, 'null'], enum: [a, null]}", "nullable: true: null"),
+		Entry("with null in the list already", "{enum: [a, null], nullable: true}", "{enum: [a, null]}", "nullable: true: null"),
+		Entry("with a choice, which gets one more", "{description: d, anyOf: [{type: string}], nullable: true}", "{description: d, anyOf: [{type: string}, {type: 'null'}]}", "nullable: true beside"),
+		Entry("with a choice and a list of values", "{anyOf: [{minLength: 1}], enum: [a], nullable: true}", "{anyOf: [{minLength: 1}, {type: 'null'}], enum: [a, null]}", "nullable: true beside"),
+		Entry("with one of several, as null may fit one already", "{oneOf: [{type: string}], discriminator: {propertyName: a}, nullable: true}", "{anyOf: [{oneOf: [{type: string}], discriminator: {propertyName: a}}, {type: 'null'}]}", "nullable: true beside"),
+		Entry("with a type and parts, and what others may refer to stays", "{type: object, properties: {a: {}}, allOf: [{required: [a]}], nullable: true}",
+			"{type: [object, 'null'], properties: {a: {}}, anyOf: [{allOf: [{required: [a]}]}, {type: 'null'}]}", "nullable: true beside"),
+		Entry("beside a reference", "{$ref: '#/components/schemas/other', nullable: true}", "{anyOf: [{$ref: '#/components/schemas/other'}, {type: 'null'}]}", "nullable: true beside"),
 		Entry("with what describes it left outside, marks too", "{allOf: [{type: string}], nullable: true, readOnly: true, x-hotline-redact: true, default: a}",
-			"{readOnly: true, x-hotline-redact: true, default: a, anyOf: [{allOf: [{type: string}]}, {type: 'null'}]}", "nullable: true without"),
+			"{readOnly: true, x-hotline-redact: true, default: a, anyOf: [{allOf: [{type: string}]}, {type: 'null'}]}", "nullable: true beside"),
+		Entry("with a mark that needs the type beside it", "{$ref: '#/components/schemas/other', nullable: true, x-hotline-record: a}",
+			"{anyOf: [{$ref: '#/components/schemas/other', x-hotline-record: a}, {type: 'null'}]}", "nullable: true beside"),
 		Entry("when it takes everything already", "{description: anything, nullable: true}", "{description: anything}", "nullable that changes nothing"),
 		Entry("not, when it says false", "{type: string, nullable: false}", "{type: string}", "nullable that changes nothing"),
 	)
@@ -83,6 +88,7 @@ var _ = Describe("Converting an older OpenAPI file to 3.2", func() {
 		},
 		Entry(nil, "{minimum: 0, exclusiveMinimum: true}", "{exclusiveMinimum: 0}"),
 		Entry(nil, "{maximum: 9, exclusiveMaximum: true}", "{exclusiveMaximum: 9}"),
+		Entry("written as YAML also takes it", "{maximum: 9, exclusiveMaximum: TRUE}", "{exclusiveMaximum: 9}"),
 		Entry("when the limit itself is allowed", "{minimum: 0, exclusiveMinimum: false}", "{minimum: 0}"),
 		Entry("when there is no limit", "{type: integer, exclusiveMaximum: true}", "{type: integer}"),
 	)
@@ -124,7 +130,6 @@ var _ = Describe("Converting an older OpenAPI file to 3.2", func() {
 		onePlace("the shared parts", "components: {parameters: {p: {schema: OLD}}, headers: {h: {schema: OLD}}, responses: {r: {content: {a/b: {schema: OLD}}}}, requestBodies: {b: {content: {a/b: {schema: OLD}}}}, callbacks: {c: {u: {get: {parameters: [{schema: OLD}]}}}}}"),
 		onePlace("a schema in a schema", "components: {schemas: {a: {properties: {b: OLD}, items: OLD, additionalProperties: OLD, allOf: [OLD], not: OLD}}}"),
 		onePlace("where only a reference leads", "paths: {/a: {get: {parameters: [{$ref: '#/x-ours/a~1b'}]}}}\nx-ours: {a/b: {schema: OLD}}"),
-		onePlace("through another name of the shared parts", "x-ours: &ours {schemas: {a: {$ref: '#/components/x-more'}}, x-more: OLD}\ncomponents: *ours"),
 		onePlace("a schema that names itself", "components: {schemas: {a: {properties: {next: {$ref: '#/components/schemas/a'}, b: OLD}}}}"),
 	)
 
@@ -143,17 +148,48 @@ paths: {/a: {x-more: {schema: {type: string, nullable: true}}}}
 		Expect(sut.Changes()).To(HaveLen(1))
 	})
 
-	It("rewrites once what YAML names once and uses often", func() {
-		sut.forFile("openapi: 3.0.0\ncomponents:\n  schemas:\n    a: &a {type: string, nullable: true}\n    b: *a\n    c: {<<: *a, minLength: 1}\n    d: {<<: *a, nullable: true}\n")
+	DescribeTable("writes out what YAML names once and uses often, so that one use changes alone",
+		func(old, now string) {
+			sut.forFile("openapi: 3.0.0\n" + old)
 
-		Expect(sut.Converted()).To(MatchYAML("openapi: 3.2.0\ncomponents:\n  schemas:\n    a: {type: [string, 'null']}\n    b: {type: [string, 'null']}\n    c: {type: [string, 'null'], minLength: 1}\n    d: {anyOf: [{type: [string, 'null']}, {type: 'null'}]}\n"))
-		Expect(sut.Changes()).To(ContainElement(HaveSuffix("one of the types now (1 place)")))
+			Expect(sut.Converted()).To(MatchYAML("openapi: 3.2.0\n" + now))
+			Expect(sut.Changes()).To(ContainElement(HavePrefix("what YAML names")))
+		},
+		Entry("a schema", "components: {schemas: {a: &a {type: string, nullable: true}, b: *a }}", "components: {schemas: {a: {type: [string, 'null']}, b: {type: [string, 'null']}}}"),
+		Entry("a list of values that takes null in one schema only", "components: {schemas: {a: {enum: &e [x], nullable: true}, b: {enum: *e }}}", "components: {schemas: {a: {enum: [x, null]}, b: {enum: [x]}}}"),
+		Entry("a schema that takes in another, and says more", "components: {schemas: {a: &a {type: string, nullable: true}, b: {<<: *a, type: integer}, c: {<<: *a, nullable: false}}}",
+			"components: {schemas: {a: {type: [string, 'null']}, b: {type: [integer, 'null']}, c: {type: string}}}"),
+		Entry("schemas that take in two, the first before the second", "x-a: &a {type: string}\nx-b: &b {type: integer, nullable: true}\ncomponents: {schemas: {c: {<<: [*a, *b]}}}",
+			"x-a: {type: string}\nx-b: {type: integer, nullable: true}\ncomponents: {schemas: {c: {type: [string, 'null']}}}"),
+		Entry("names of schemas", "x-c: &c {nullable: {type: string, nullable: true}}\ncomponents: {schemas: {a: {properties: {<<: *c}}}}",
+			"x-c: {nullable: {type: string, nullable: true}}\ncomponents: {schemas: {a: {properties: {nullable: {type: [string, 'null']}}}}}"),
+		Entry("a call", "x-o: &o {parameters: [{schema: {type: string, nullable: true}}]}\npaths: {/a: {get: {<<: *o}}}",
+			"x-o: {parameters: [{schema: {type: string, nullable: true}}]}\npaths: {/a: {get: {parameters: [{schema: {type: [string, 'null']}}]}}}"),
+		Entry("a part that is replaced", "components: {schemas: {a: {type: &s string, nullable: &y true}, b: {type: *s, nullable: *y }}}", "components: {schemas: {a: {type: [string, 'null']}, b: {type: [string, 'null']}}}"),
+	)
+
+	It("keeps a key that only looks like YAML's <<, and leaves a wrong << to the check", func() {
+		sut.forFile("openapi: 3.0.0\ninfo: {'<<': {a: b}}\n")
+		Expect(sut.Converted()).To(ContainSubstring("'<<': {a: b}"))
+
+		sut.forFile("openapi: 3.0.0\ninfo: {<<: text}\n")
+		Expect(sut.Converted()).To(ContainSubstring("<<: text"))
 	})
+
+	DescribeTable("refuses a file that would be endless when written out",
+		func(file, why string) {
+			sut.forFile("openapi: 3.0.0\n" + file)
+
+			Expect(sut.Refused()).To(And(MatchError(openapi.ErrUnclear), MatchError(ContainSubstring(why))))
+		},
+		Entry("as a part stands in itself", "components: &c {schemas: *c }", "line 2: *c stands for something that it is in"),
+		Entry("as each part holds the one before twice", doubling(30), "too long when written out"),
+	)
 
 	It("counts the places of a change", func() {
 		sut.forFile("openapi: 3.0.0\ncomponents: {schemas: {a: {type: string, nullable: true}, b: {type: string, nullable: true}}}\n")
 
-		Expect(sut.Changes()).To(Equal([]string{"the version is 3.2.0, and was 3.0.0", "nullable: true beside a type: null is one of the types now (2 places)"}))
+		Expect(sut.Changes()).To(Equal([]string{"the version is 3.2.0, and was 3.0.0", "nullable: true: null is one of the types and values now (2 places)"}))
 	})
 
 	DescribeTable("keeps every text as it is, however it is written",
@@ -168,12 +204,22 @@ paths: {/a: {x-more: {schema: {type: string, nullable: true}}}}
 	It("writes JSON over lines, and characters in two codes as they are", func() {
 		sut.forFile(`{"openapi":"3.1.0","info":{"title":"\ud83d\ude00","tags":["a"]}}`)
 		Expect(sut.Converted()).To(Equal("\"openapi\": \"3.2.0\"\n\"info\":\n  \"title\": \"\\U0001F600\"\n  \"tags\":\n    - \"a\"\n"))
-		Expect(sut.Changes()).To(Equal([]string{"the version is 3.2.0, and was 3.1.0", `characters that JSON writes as two \u codes, such as emoji: written so that Hotline can read them`}))
+		Expect(sut.Changes()).To(Equal([]string{"the version is 3.2.0, and was 3.1.0", `JSON that a YAML reader does not take, such as an emoji in two \u codes: written as YAML`}))
 
 		sut.forFile(`{"openapi":"3.2.0","info":{"title":"\ud83d\ude00"}}`)
 		Expect(sut.Changes()).To(HaveLen(1))
 	})
 })
+
+// doubling is a short file whose every part holds the one before twice.
+func doubling(times int) string {
+	var file strings.Builder
+	file.WriteString("x-0: &n0 [a]\n")
+	for i := range times {
+		fmt.Fprintf(&file, "x-%d: &n%d [*n%d , *n%d ]\n", i+1, i+1, i, i)
+	}
+	return file.String()
+}
 
 // onePlace is a file with OLD schemas, which are NOW ones after.
 func onePlace(name, file string) TableEntry {

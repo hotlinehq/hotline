@@ -40,9 +40,14 @@ func Convert(file []byte) (converted []byte, changes []string, err error) {
 	is30, is31 := isVersion(version.Value, "3.0"), isVersion(version.Value, "3.1")
 	c := converter{root: root, parts: partsOf(), refAlone: is30, seen: map[*yaml.Node]bool{}, counts: map[change]int{}}
 	if escaped {
-		c.counts[characters] = 1
+		c.counts[jsonForYAML] = 1
 	}
 	if is30 || is31 {
+		names := writtenOut{open: map[*yaml.Node]bool{}}
+		if err := names.write(document); err != nil {
+			return nil, nil, err
+		}
+		c.counts[yamlNames] = names.places
 		changes = append(changes, fmt.Sprintf("the version is %s, and was %s", newVersion, version.Value))
 		*version = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: newVersion, Style: version.Style}
 		c.rewrite(root, inDocument)
@@ -67,7 +72,8 @@ func isVersion(version, minor string) bool {
 }
 
 // read reads YAML or JSON, and says whether it is JSON that a YAML reader does
-// not take: JSON may write a character such as an emoji as two \u codes.
+// not take. JSON may write a character such as an emoji as two \u codes, and a
+// slash as \/.
 func read(file []byte) (document *yaml.Node, escaped bool) {
 	document = &yaml.Node{}
 	if yaml.Unmarshal(file, document) == nil {
@@ -116,23 +122,25 @@ const (
 	nullNothing
 	numberBound
 	besideRef
-	characters
+	yamlNames
+	jsonForYAML
 )
 
 // changes says what was changed, and in how many places.
 func (c *converter) changes() []string {
 	var told []string
 	for kind, text := range []string{
-		nullType:    "nullable: true beside a type: null is one of the types now",
-		nullChoice:  "nullable: true without a single type beside it: null is a choice now",
+		nullType:    "nullable: true: null is one of the types and values now",
+		nullChoice:  "nullable: true beside a $ref, allOf, anyOf, oneOf or the like: null is a choice now",
 		nullNothing: "nullable that changes nothing: left out",
 		numberBound: "exclusiveMinimum or exclusiveMaximum that is true or false: the number itself now, or left out",
 		besideRef:   "keywords beside a $ref, which OpenAPI 3.0 ignores: left out",
-		characters:  `characters that JSON writes as two \u codes, such as emoji: written so that Hotline can read them`,
+		yamlNames:   "what YAML names with & and uses with * or <<: written out",
+		jsonForYAML: `JSON that a YAML reader does not take, such as an emoji in two \u codes: written as YAML`,
 	} {
 		switch count := c.counts[change(kind)]; {
 		case count == 0:
-		case change(kind) == characters:
+		case change(kind) == jsonForYAML:
 			told = append(told, text)
 		case count == 1:
 			told = append(told, text+" (1 place)")
@@ -185,13 +193,9 @@ func partsOf() map[place]map[string]place {
 			"items": inSchema, "prefixItems": inSchema, "contains": inSchema, "additionalProperties": inSchema, "propertyNames": inSchema,
 			"unevaluatedItems": inSchema, "unevaluatedProperties": inSchema, "contentSchema": inSchema,
 			"allOf": inSchema, "anyOf": inSchema, "oneOf": inSchema, "not": inSchema, "if": inSchema, "then": inSchema, "else": inSchema,
-			mergeKey: inSchema,
 		},
 	}
 }
-
-// mergeKey is YAML's own way to take in the keys of another map.
-const mergeKey = "<<"
 
 type converter struct {
 	root  *yaml.Node
@@ -206,9 +210,6 @@ type converter struct {
 // rewrite rewrites a part of the file, all that is in it, and what it refers to:
 // that may be where no other part leads.
 func (c *converter) rewrite(node *yaml.Node, here place) {
-	if node.Kind == yaml.AliasNode {
-		node = node.Alias
-	}
 	if c.seen[node] {
 		return
 	}
@@ -272,7 +273,7 @@ func (c *converter) schema(schema *yaml.Node) {
 	case nullable == nil:
 	case nullable.Tag != "!!bool":
 		c.problems = append(c.problems, fmt.Errorf("%w: line %d: nullable is %q, not true or false", ErrUnclear, nullable.Line, nullable.Value))
-	case nullable.Value != "true":
+	case !isTrue(nullable):
 		c.counts[nullNothing]++
 	default:
 		c.counts[allowNull(schema)]++
@@ -288,7 +289,7 @@ func (c *converter) bound(schema *yaml.Node, exclusive, limit string) {
 	}
 	c.counts[numberBound]++
 	number := valueOf(schema, limit)
-	if excludes.Value != "true" || number == nil {
+	if !isTrue(excludes) || number == nil {
 		take(schema, exclusive)
 		return
 	}
@@ -296,40 +297,59 @@ func (c *converter) bound(schema *yaml.Node, exclusive, limit string) {
 	take(schema, limit)
 }
 
-// allowNull has a schema take null too, and says how.
+// allowNull has a schema take null too, and says how. The keywords that say
+// nothing of null, such as properties, stay where they are, so that a reference to
+// what is in them still finds it.
 func allowNull(schema *yaml.Node) change {
-	rules := rulesOf(schema)
-	kind, values, choices := valueOf(schema, "type"), valueOf(schema, "enum"), valueOf(schema, "anyOf")
-	switch {
-	case len(rules) == 0:
-		// It takes everything already.
-		return nullNothing
-	case kind != nil && kind.Kind == yaml.ScalarNode && !slices.ContainsFunc(rules, holdsForNull):
-		*kind = yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{text(kind.Value), text("null")}}
-		if values != nil && !slices.ContainsFunc(values.Content, isNull) {
-			// Without null in the list, a null value would still fail it.
+	did := nullNothing
+	if kinds := valueOf(schema, "type"); kinds != nil {
+		did = nullType
+		if kinds.Kind == yaml.ScalarNode {
+			*kinds = yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{text(kinds.Value)}}
+		}
+		if !slices.ContainsFunc(kinds.Content, func(kind *yaml.Node) bool { return kind.Value == "null" }) {
+			kinds.Content = append(kinds.Content, text("null"))
+		}
+	}
+	if values := valueOf(schema, "enum"); values != nil {
+		did = nullType
+		if !slices.ContainsFunc(values.Content, func(value *yaml.Node) bool { return value.Tag == "!!null" }) {
 			values.Content = append(values.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"})
 		}
-		return nullType
-	case choices != nil && len(rules) == 1:
+	}
+	var refuse []string
+	for i := 0; i < len(schema.Content); i += 2 {
+		if key := schema.Content[i].Value; mayRefuseNull(key) {
+			refuse = append(refuse, key)
+		}
+	}
+	switch {
+	case len(refuse) == 0:
+		return did
+	case len(refuse) == 1 && refuse[0] == "anyOf":
+		choices := valueOf(schema, "anyOf")
 		choices.Content = append(choices.Content, nullSchema())
 		return nullChoice
 	}
-	inner := &yaml.Node{Kind: yaml.MappingNode}
-	for _, rule := range rules {
-		// The key too, as one that is << means something only as it was read.
-		i := indexOf(schema, rule)
-		inner.Content = append(inner.Content, schema.Content[i:i+2]...)
-		schema.Content = slices.Delete(schema.Content, i, i+2)
+	if did == nullNothing {
+		// The mark needs the type of its field beside it, which one of these gives.
+		refuse = append(refuse, "x-hotline-record")
 	}
-	schema.Content = append(schema.Content, text("anyOf"), &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{inner, nullSchema()}})
+	choice := &yaml.Node{Kind: yaml.MappingNode}
+	for _, keyword := range refuse {
+		if value := take(schema, keyword); value != nil {
+			choice.Content = append(choice.Content, text(keyword), value)
+		}
+	}
+	schema.Content = append(schema.Content, text("anyOf"), &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{choice, nullSchema()}})
 	return nullChoice
 }
 
-// holdsForNull says whether a keyword can refuse null whatever the type says.
-func holdsForNull(keyword string) bool {
+// mayRefuseNull says whether a keyword, other than a list of types or values, can
+// refuse null, or belongs to one that can.
+func mayRefuseNull(keyword string) bool {
 	switch keyword {
-	case "$ref", "allOf", "anyOf", "oneOf", "not", "const", "if", mergeKey:
+	case "$ref", "$dynamicRef", "allOf", "anyOf", "oneOf", "discriminator", "not", "const", "if", "then", "else":
 		return true
 	}
 	return false
@@ -355,15 +375,13 @@ func nullSchema() *yaml.Node {
 	return &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{text("type"), text("null")}}
 }
 
-func isNull(node *yaml.Node) bool { return node.Tag == "!!null" }
+// isTrue takes True and TRUE too, as YAML does.
+func isTrue(node *yaml.Node) bool { return strings.EqualFold(node.Value, "true") }
 
 // valueOf is the value of a key in a map, or nil.
 func valueOf(node *yaml.Node, key string) *yaml.Node {
 	if node == nil {
 		return nil
-	}
-	if node.Kind == yaml.AliasNode {
-		node = node.Alias
 	}
 	if i := indexOf(node, key); i >= 0 {
 		return node.Content[i+1]

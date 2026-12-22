@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 	"uuid"
 
@@ -112,7 +111,7 @@ func (s *Store) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.
 	ended, err := s.pool.Exec(ctx, `
 		UPDATE spec_versions SET state = $3, problems = $4, changes = $5, converted_file = $6, check_asked_at = NULL, check_began_at = NULL
 		WHERE id = $1 AND check_began_at = $2`,
-		version, began, state, slices.Concat([]string{}, result.Problems), slices.Concat([]string{}, result.Changes), result.Converted)
+		version, began, state, append([]string{}, result.Problems...), append([]string{}, result.Changes...), result.Converted)
 	if err == nil && ended.RowsAffected() == 0 {
 		return specs.ErrNotFound
 	}
