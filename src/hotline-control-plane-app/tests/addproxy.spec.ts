@@ -29,6 +29,7 @@ test('an admin adds one more proxy with a token they have, and sees that its tag
   await hotline.as('admin');
   await hotline.follow('Add a proxy');
 
+  await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^prod/ }).check();
   await hotline.press('Next');
   await expect(hotline.page.getByLabel('the token', { exact: true })).toHaveCount(0);
@@ -43,6 +44,7 @@ test('a proxy that connected and stopped at once is not told as connected', asyn
   const token = await hotline.token('prod');
   await hotline.as('admin');
   await hotline.follow('Add a proxy');
+  await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^prod/ }).check();
   await hotline.press('Next');
   await hotline.press('I started it');
@@ -76,6 +78,7 @@ test('a control plane that was not told where proxies connect asks, once', async
   await hotline.token('prod');
   await hotline.as('admin');
   await hotline.follow('Add a proxy');
+  await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^prod/ }).check();
   await hotline.press('Next');
 
@@ -88,6 +91,23 @@ test('a control plane that was not told where proxies connect asks, once', async
   await hotline.press('Back');
 
   await expect(hotline.page.getByLabel('Where proxies connect')).toHaveValue('wss://hotline.acme.example/v1/opamp');
+});
+
+test('existing tokens are listed only for an admin who wants to use one', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Add a proxy');
+  await hotline.page.getByLabel('Name of the token').waitFor();
+  await expect(hotline.page.getByRole('radio')).toHaveCount(0);
+  await hotline.token('prod', { env: 'prod' });
+
+  await hotline.page.reload();
+  await expect(hotline.page.getByRole('radio')).toHaveCount(2);
+  await hotline.page.getByLabel('Use a token you have').check();
+  await expect(hotline.page.getByRole('group', { name: 'Your tokens' })).toContainText('prodenv=prod');
+  await expect(hotline.page.getByLabel('Name of the token')).toHaveCount(0);
+  await hotline.press('Next');
+
+  await expect(hotline.page.getByRole('button', { name: 'Next' })).toBeVisible();
 });
 
 test('a name that is taken is told beside the name', async ({ hotline }) => {
@@ -106,6 +126,7 @@ test('a tag that another admin wrote runs nothing in the shell', async ({ hotlin
   await hotline.as('admin');
   await hotline.follow('Add a proxy');
 
+  await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^odd/ }).check();
   await hotline.press('Next');
 

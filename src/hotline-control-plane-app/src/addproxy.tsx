@@ -95,6 +95,7 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
     useCallback(() => listProxyTokens(organization.id), [organization.id]),
     30,
   );
+  const [isNew, setIsNew] = useState(true);
   const [use, setUse] = useState<ProxyToken>();
   const [name, setName] = useState('');
   const [tags, setTags] = useState<Tag[]>([{ key: 0, name: '', value: '' }]);
@@ -103,7 +104,9 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
   const next = async (): Promise<void> => {
     const [{ url: server }, there] = await Promise.all([getOpampServer(), listProxies(organization.id)]);
     const before = new Set(there.map((proxy) => proxy.id));
-    if (use !== undefined) {
+    if (!isNew) {
+      // The form asks for one.
+      if (use === undefined) return;
       chose({ token: use, secret: undefined, server, before });
       return;
     }
@@ -130,38 +133,69 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
       }}
     >
       {noTokens !== undefined && <Note kind="failed">{messageOf(noTokens)}</Note>}
-      <fieldset>
-        <legend>Which token does it connect with?</legend>
-        <label className="choice">
-          <input
-            type="radio"
-            name="use"
-            checked={use === undefined}
-            onChange={() => {
-              setUse(undefined);
-            }}
-          />
-          A new token
-        </label>
-        {tokens?.map((token) => (
-          <label key={token.id} className="choice">
+      {/* Without a token there is nothing to choose: the first proxy gets a new one. */}
+      {tokens !== undefined && tokens.length > 0 && (
+        <fieldset>
+          <legend>Which token does it connect with?</legend>
+          <label className="choice">
             <input
               type="radio"
-              name="use"
-              checked={use?.id === token.id}
+              name="kind"
+              checked={isNew}
               onChange={() => {
-                setUse(token);
+                setIsNew(true);
               }}
             />
             <span>
-              {token.name}
+              Make a new token
               <br />
-              <small className="soft">You need the text you saved when it was made</small>
+              <small className="soft">For another service or team</small>
             </span>
           </label>
-        ))}
-      </fieldset>
-      {use === undefined && (
+          <label className="choice">
+            <input
+              type="radio"
+              name="kind"
+              checked={!isNew}
+              onChange={() => {
+                setIsNew(false);
+              }}
+            />
+            <span>
+              Use a token you have
+              <br />
+              <small className="soft">
+                For one more proxy of the same kind. You need the text you saved when it was made.
+              </small>
+            </span>
+          </label>
+        </fieldset>
+      )}
+      {!isNew && (
+        <fieldset>
+          <legend>Your tokens</legend>
+          <ul className="list">
+            {tokens?.map((token) => (
+              <li key={token.id}>
+                <label className="pick">
+                  <input
+                    type="radio"
+                    name="token"
+                    required
+                    checked={use?.id === token.id}
+                    onChange={() => {
+                      setUse(token);
+                    }}
+                  />
+                  <b>{token.name}</b>
+                  <TagList tags={token.tags} none="Any tags" />
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
+      {isNew && (
         <>
           <Field
             label="Name of the token"
@@ -224,8 +258,8 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
       )}
       {error !== undefined && wrongName === '' && wrongTags === '' && <Note kind="failed">{messageOf(error)}</Note>}
       <div className="acts end">
-        <button type="submit" className="go" disabled={busy || (use === undefined && twice !== undefined)}>
-          {use === undefined ? 'Make the token' : 'Next'}
+        <button type="submit" className="go" disabled={busy || (isNew && twice !== undefined)}>
+          {isNew ? 'Make the token' : 'Next'}
         </button>
       </div>
     </form>
