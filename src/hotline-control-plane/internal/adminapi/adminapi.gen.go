@@ -29,6 +29,12 @@ type Acceptance struct {
 	Token    string `json:"token"`
 }
 
+// CreatedProxyToken defines model for CreatedProxyToken.
+type CreatedProxyToken struct {
+	ProxyToken ProxyToken `json:"proxyToken"`
+	Token      string     `json:"token"`
+}
+
 // FirstAdmin defines model for FirstAdmin.
 type FirstAdmin struct {
 	Email string `json:"email"`
@@ -120,6 +126,12 @@ type NewPassword struct {
 	Token    string `json:"token"`
 }
 
+// NewProxyToken defines model for NewProxyToken.
+type NewProxyToken struct {
+	Name string `json:"name"`
+	Tags *Tags  `json:"tags,omitzero"`
+}
+
 // OpenInvitation defines model for OpenInvitation.
 type OpenInvitation struct {
 	Email        string       `json:"email"`
@@ -145,8 +157,24 @@ type PasswordLink struct {
 	Token  string    `json:"token"`
 }
 
+// ProxyToken defines model for ProxyToken.
+type ProxyToken struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	Tags      Tags      `json:"tags"`
+}
+
+// ProxyTokenList defines model for ProxyTokenList.
+type ProxyTokenList struct {
+	ProxyTokens []ProxyToken `json:"proxyTokens"`
+}
+
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
+
+// Tags Names and values that tell proxies apart, such as `env` and `prod`.
+type Tags map[string]string
 
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
@@ -176,6 +204,12 @@ type Operations interface {
 	ChangeRole(ctx context.Context, request ChangeRoleRequest) error
 	// CreatePasswordLink answers POST /api/v1/organizations/{organizationId}/members/{userId}/password-link: Make a password link
 	CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error)
+	// ListProxyTokens answers GET /api/v1/organizations/{organizationId}/proxy-tokens: List the proxy tokens
+	ListProxyTokens(ctx context.Context, request ListProxyTokensRequest) (ProxyTokenList, error)
+	// CreateProxyToken answers POST /api/v1/organizations/{organizationId}/proxy-tokens: Make a proxy token
+	CreateProxyToken(ctx context.Context, request CreateProxyTokenRequest) (CreatedProxyToken, error)
+	// DeleteProxyToken answers DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}: Delete a proxy token
+	DeleteProxyToken(ctx context.Context, request DeleteProxyTokenRequest) error
 	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
@@ -262,6 +296,23 @@ type CreatePasswordLinkRequest struct {
 	UserID         uuid.UUID
 }
 
+// ListProxyTokensRequest is what a call of GET /api/v1/organizations/{organizationId}/proxy-tokens holds.
+type ListProxyTokensRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// CreateProxyTokenRequest is what a call of POST /api/v1/organizations/{organizationId}/proxy-tokens holds.
+type CreateProxyTokenRequest struct {
+	OrganizationID uuid.UUID
+	Body           NewProxyToken
+}
+
+// DeleteProxyTokenRequest is what a call of DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId} holds.
+type DeleteProxyTokenRequest struct {
+	OrganizationID uuid.UUID
+	ProxyTokenID   uuid.UUID
+}
+
 // SetPasswordRequest is what a call of POST /api/v1/password holds.
 type SetPasswordRequest struct {
 	Body NewPassword
@@ -300,6 +351,9 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/members/{userId}", readRemoveMember, api.RemoveMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("PUT /api/v1/organizations/{organizationId}/members/{userId}", readChangeRole, api.ChangeRole)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
@@ -414,6 +468,33 @@ var readCreatePasswordLink = operation.Request[CreatePasswordLinkRequest](
 		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("userId", operation.UUID(),
 		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.UserID = x }),
+)
+
+// readListProxyTokens reads and checks a call of GET /api/v1/organizations/{organizationId}/proxy-tokens.
+var readListProxyTokens = operation.Request[ListProxyTokensRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListProxyTokensRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readCreateProxyToken reads and checks a call of POST /api/v1/organizations/{organizationId}/proxy-tokens.
+var readCreateProxyToken = operation.Request[CreateProxyTokenRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreateProxyTokenRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewProxyToken, x string) { v.Name = x }),
+		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
+			func(v *NewProxyToken, x *Tags) { v.Tags = x }),
+	),
+		func(v *CreateProxyTokenRequest, x NewProxyToken) { v.Body = x }),
+)
+
+// readDeleteProxyToken reads and checks a call of DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}.
+var readDeleteProxyToken = operation.Request[DeleteProxyTokenRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("proxyTokenId", operation.UUID(),
+		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.ProxyTokenID = x }),
 )
 
 // readSetPassword reads and checks a call of POST /api/v1/password.

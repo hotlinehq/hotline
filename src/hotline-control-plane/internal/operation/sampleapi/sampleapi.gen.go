@@ -24,12 +24,16 @@ type Item struct {
 	Sku      string `json:"sku"`
 }
 
+// Labels defines model for Labels.
+type Labels map[string]string
+
 // NewOrder defines model for NewOrder.
 type NewOrder struct {
 	Coupon   *string      `json:"coupon,omitzero"`
 	Customer string       `json:"customer"`
 	Gift     *bool        `json:"gift,omitzero"`
 	Items    []Item       `json:"items"`
+	Labels   *Labels      `json:"labels,omitzero"`
 	Status   *OrderStatus `json:"status,omitzero"`
 }
 
@@ -38,6 +42,7 @@ type Order struct {
 	CreatedAt time.Time    `json:"createdAt"`
 	Customer  string       `json:"customer"`
 	ID        uuid.UUID    `json:"id"`
+	Labels    *Labels      `json:"labels,omitzero"`
 	Status    *OrderStatus `json:"status,omitzero"`
 }
 
@@ -150,6 +155,8 @@ var readCreateOrder = operation.Request[CreateOrderRequest](
 				func(v *Item, x string) { v.Sku = x }),
 		), operation.MinItems(1), operation.MaxItems(2)),
 			func(v *NewOrder, x []Item) { v.Items = x }),
+		operation.Optional("labels", operation.TextMap[Labels](operation.Text(operation.MaxLength(5)), operation.MaxProperties(2)),
+			func(v *NewOrder, x *Labels) { v.Labels = x }),
 		operation.Optional("status", operation.Enum[OrderStatus]("open", "paid"),
 			func(v *NewOrder, x *OrderStatus) { v.Status = x }),
 	),

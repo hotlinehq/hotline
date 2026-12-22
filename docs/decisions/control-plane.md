@@ -1,6 +1,6 @@
 # Control plane decisions
 
-The requirements are `control-plane/administration/requirements.md` in the project files; the numbers A1 to A48 there are the answers behind these decisions.
+The requirements are `control-plane/administration/requirements.md` in the project files; the numbers A1 to A49 there are the answers behind these decisions.
 
 1. **A module and program of its own**, `src/hotline-control-plane`, in this repository (Peter, 2026-12-21, A14). It is built in 15 pull requests; the first brings the admin API's file, its code and a health check.
    - Revisit if the control plane needs another licence.
@@ -11,12 +11,12 @@ The requirements are `control-plane/administration/requirements.md` in the proje
    - Confirmation: `check-api-rules.sh` changes the sample file one rule at a time and expects the generator to stop each time.
 5. **Every error is an RFC 9457 problem** (Peter, 2026-12-21, A8), also a 404, a 405 and a panic. A request that breaks rules gets a `422` that lists each place, such as `body.items[0].sku`, at most 100. A request that cannot be read gets a `400`, `413` or `415`. A 500 tells the caller nothing; the log has the rest.
    - A text that is not UTF-8 is refused, and a problem that must repeat one shows replacement characters.
-6. **What the file does not name is ignored**: a field of a body or a parameter of a query (Peter, 2026-12-22). So a newer program can talk to an older control plane, and a proxy in front may add parameters. The price is that a misspelt optional name is not pointed out. As the readers ignore other fields, a request in the file may not say `additionalProperties`; the generator stops at it.
+6. **What the file does not name is ignored**: a field of a body or a parameter of a query (Peter, 2026-12-22). So a newer program can talk to an older control plane, and a proxy in front may add parameters. The price is that a misspelt optional name is not pointed out. As the readers ignore other fields, an object with fields of its own may not say `additionalProperties` in a request; the generator stops at it. An object of any names, such as `tags`, says it with the texts it holds.
    - Revisit if misspelt names that nobody notices turn out to cause real trouble.
 7. **Generated types stay in `internal/adminapi`** (Peter, 2026-12-21, A6). They are turned into the control plane's own types there, which carry no JSON tags.
 8. **Alive is not ready.** `/livez` says the program runs. `/readyz` says it can take calls: the database answers and has a schema this version works with. The control plane starts without either, so it can be started before its database, and gets ready with no restart. A caller of `/readyz` is told only that it is not ready; the log says why.
-9. **Which package may import which is checked** as in the proxy: `packages.c4` holds the arrows, and `make arch-rules` builds this module's `.go-arch-lint.yml` from it. A domain package, `accounts` for now, imports no adapter, such as `adminapi` or `postgres`.
-10. **The domain says what it needs of a store** (Peter, 2026-12-21, A12), as an interface of its own, `accounts.Store`. Two things fit it: package `inmemory`, for the tests that need no database, and package `postgres`. The same tests, `storetest.KeepsAccounts`, run on both, so the one in memory cannot come to behave differently.
+9. **Which package may import which is checked** as in the proxy: `packages.c4` holds the arrows, and `make arch-rules` builds this module's `.go-arch-lint.yml` from it. A domain package, `accounts` or `proxies`, imports no adapter, such as `adminapi` or `postgres`.
+10. **The domain says what it needs of a store** (Peter, 2026-12-21, A12), as an interface of its own, `accounts.Store` and `proxies.Store`. Two things fit both: package `inmemory`, for the tests that need no database, and package `postgres`. The same tests, in package `storetest`, run on both, so the one in memory cannot come to behave differently.
     - Names and emails are compared and sorted letter by letter. PostgreSQL would otherwise sort by the language its server was set up for, so the columns say `COLLATE "C"`.
     - **Two test suites** (Peter, 2026-12-22): `make test-postgres` has the tests of the PostgreSQL adapter and of the program with a real database, under the build tag `postgres`; all others, in `make test`, use the store in memory and need no database. The first uses a PostgreSQL 19 (in place of 18: Peter, 2026-12-22) that runs already, on port 54318: a service of the workflow in CI, `make postgres` on a laptop. A suite makes a database with a random name when it starts and migrates it, and each test gets a copy, with a random name too, so runs side by side do not collide. This replaces embedded-postgres, a library that would download and start PostgreSQL from the tests: one library less, but someone has to start a database for that suite.
     - Revisit if starting it by hand keeps people from running that suite.
@@ -60,6 +60,12 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The price: whoever holds an invitation's token, the admin who made it included, learns whether its email has an account.
     - Revisit when organizations grow past a handful of members (A23), or many users are in several: then email comes first.
 23. **An organization keeps at least one admin.** The last cannot be removed or made a viewer. The server admin invites the first, only while the organization has no member, and one at a time: a new first invitation ends the one before. Removing a member or changing their role logs them out everywhere, and removing keeps their account.
+24. **Proxies connect with a proxy token** (Peter, 2026-12-21, A16, A20, A24). An admin makes it, it is shown once, and its SHA-256 hash is stored. Many proxies may use one, such as the copies an autoscaler starts.
+    - It may name tags. A proxy of the token must have each of them, with the same value, and may have more: a token for `env=prod` never gives a proxy the config of `staging`.
+    - It starts with `hotline_proxy_`, so who finds one in a file, or a program that looks for leaked secrets, can tell what it is.
+    - It has no end, and stays when the admin who made it leaves, unlike what decision 22 says of invitations: the proxies of a company must not stop because somebody left it. The log says who made it.
+    - Package `proxies` keeps its own errors and does not import `accounts`. Who may change an organization is checked by the store, in the same transaction, whose error passes through it as it is.
+    - Revisit when a leaked token becomes a real risk: then a token may get an end, or a limit on how many proxies use it.
 
 ## Tripwires
 

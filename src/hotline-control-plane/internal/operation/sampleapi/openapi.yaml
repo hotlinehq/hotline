@@ -98,11 +98,16 @@ components:
         coupon: { type: string, pattern: '^[A-Z]{3}$' }
         gift: { type: boolean }
         status: { $ref: '#/components/schemas/OrderStatus' }
+        labels: { $ref: '#/components/schemas/Labels' }
         items:
           type: array
           minItems: 1
           maxItems: 2
           items: { $ref: '#/components/schemas/Item' }
+    Labels:
+      type: object
+      maxProperties: 2
+      additionalProperties: { type: string, maxLength: 5 }
     Item:
       type: object
       required: [sku, quantity]
@@ -116,6 +121,7 @@ components:
         id: { type: string, format: uuid }
         customer: { type: string }
         createdAt: { type: string, format: date-time }
+        labels: { $ref: '#/components/schemas/Labels' }
         status: { $ref: '#/components/schemas/OrderStatus' }
     OrderList:
       type: object

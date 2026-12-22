@@ -64,11 +64,18 @@ refuses "$rule" "gift: { type: boolean }" "gift: { type: boolean, default: false
 for more in "uniqueItems: true" "prefixItems: [{ type: string }]" "contains: { type: string }" "unevaluatedItems: false"; do
   refuses "$rule" "maxItems: 2" "$more"
 done
-for more in "minProperties: 1" "maxProperties: 1" "patternProperties: { a: { type: string } }" \
+for more in "minProperties: 1" "patternProperties: { a: { type: string } }" \
   "propertyNames: { maxLength: 9 }" "dependentRequired: { sku: [quantity] }" \
   "dependentSchemas: { sku: { required: [quantity] } }"; do
   refuses "$rule" "required: [sku, quantity]" "$more"
 done
+refuses "$rule" "maxProperties: 2" "minProperties: 1"
+refuses "maxProperties in a request is for an object of any names" "required: [sku, quantity]" "maxProperties: 1"
+refuses "maxProperties in a request is for an object of any names" "maxItems: 2" "maxProperties: 2"
+for more in "{ type: integer }" "{ type: string, format: uuid }" "{ type: string, enum: [a] }" "{ \$ref: '#/components/schemas/OrderStatus' }"; do
+  refuses "an object of any names in a request holds texts" "additionalProperties: { type: string, maxLength: 5 }" "additionalProperties: $more"
+done
+refuses "$rule" "{ type: string, maxLength: 5 }" "{ type: string, default: a }"
 refuses "or a misspelt one" "$text" "sku: { type: string, maxlength: 3 }"
 refuses "an enum or a format in a request has no other rule" "shopId, in: path, required: true, schema: { type: string, format: uuid" \
   "shopId, in: path, required: true, schema: { type: string, format: uuid, maxLength: 9"

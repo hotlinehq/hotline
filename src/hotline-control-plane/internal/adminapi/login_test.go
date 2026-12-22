@@ -18,6 +18,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/proxies"
 )
 
 const evasPassword = "correct horse battery"
@@ -144,6 +145,7 @@ type browserSUT struct {
 type browser struct {
 	handler http.Handler
 	users   *accounts.Accounts
+	proxies *proxies.Proxies
 	store   *frailStore
 	log     *gbytes.Buffer
 	now     time.Time
@@ -153,7 +155,8 @@ type browser struct {
 func forBrowser() browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	b.users = accounts.New(b.store, func() time.Time { return b.now })
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, slog.New(slog.NewTextHandler(b.log, nil)))
+	b.proxies = proxies.New(b.store, func() time.Time { return b.now })
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
 

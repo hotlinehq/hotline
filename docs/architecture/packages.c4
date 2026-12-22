@@ -269,6 +269,14 @@ model {
         path 'internal/accounts'
       }
     }
+    proxies = package 'proxies' {
+      #domain
+      description 'The proxies of each organization, and the tokens they connect with'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/proxies'
+      }
+    }
     postgres = package 'postgres' {
       #storage
       description 'Keeps everything in PostgreSQL'
@@ -388,13 +396,18 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.adminapi
   controlPlane.cmd -[imports]-> controlPlane.postgres
   controlPlane.cmd -[imports]-> controlPlane.accounts
+  controlPlane.cmd -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
   controlPlane.adminapi -[imports]-> controlPlane.accounts
+  controlPlane.adminapi -[imports]-> controlPlane.proxies
   controlPlane.sampleapi -[imports]-> controlPlane.operation
   controlPlane.postgres -[imports]-> controlPlane.accounts
+  controlPlane.postgres -[imports]-> controlPlane.proxies
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
   controlPlane.inmemory -[imports]-> controlPlane.accounts
+  controlPlane.inmemory -[imports]-> controlPlane.proxies
   controlPlane.storetest -[imports]-> controlPlane.accounts
+  controlPlane.storetest -[imports]-> controlPlane.proxies
 }
 
 views {

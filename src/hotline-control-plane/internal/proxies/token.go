@@ -1,0 +1,118 @@
+// Package proxies holds the proxies of each organization, and the tokens they
+// connect with. It knows nothing of how they are stored: Store says what it
+// needs.
+package proxies
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+	"uuid"
+)
+
+// What proxies refuses, and what a Store answers.
+var (
+	ErrName      = errors.New("a proxy token's name is 1 to 100 characters on one line")
+	ErrTags      = errors.New("a proxy token has at most 20 tags: each name is 1 to 100 characters without a =, each value at most 200, all on one line")
+	ErrNameTaken = errors.New("another proxy token of the organization has this name")
+	ErrNotFound  = errors.New("no such proxy token")
+)
+
+// Token lets proxies connect to the control plane, as many as are started
+// with it, and says which organization they belong to.
+type Token struct {
+	ID           uuid.UUID
+	Organization uuid.UUID
+	Name         string
+	// Tags are those every proxy of the token has to have, with these values.
+	// It may have more.
+	Tags      map[string]string
+	CreatedAt time.Time
+}
+
+// Hash is all that is kept of a token's secret.
+type Hash [sha256.Size]byte
+
+// Store keeps proxy tokens. Each method does all of its work or none. A
+// change takes the admin who makes it as by, and fails with the store's own
+// error when they are no admin of the organization now: they may have been
+// removed since their call began.
+type Store interface {
+	// AddProxyToken gives ErrNameTaken when another token of the organization
+	// has its name.
+	AddProxyToken(ctx context.Context, by uuid.UUID, token Token, secret Hash) error
+	// ProxyTokens are those of one organization, in the order of their names.
+	ProxyTokens(ctx context.Context, organization uuid.UUID) ([]Token, error)
+	// DeleteProxyToken gives ErrNotFound when the organization has no such
+	// token.
+	DeleteProxyToken(ctx context.Context, by, organization, id uuid.UUID) error
+}
+
+// Proxies makes and ends the tokens of proxies.
+type Proxies struct {
+	store Store
+	now   func() time.Time
+}
+
+// New makes Proxies over a store, with now as its clock.
+func New(store Store, now func() time.Time) *Proxies {
+	return &Proxies{store: store, now: now}
+}
+
+// secretStart begins every secret, so that who finds one in a file, or a
+// program that looks for leaked secrets, can tell what it is.
+const secretStart = "hotline_proxy_"
+
+// CreateToken makes a token, and gives the secret that proxies connect with.
+// It is given only now, as the store keeps its hash alone. The token has no
+// end, and stays when the admin who made it leaves.
+func (p *Proxies) CreateToken(ctx context.Context, by, organization uuid.UUID, name string, tags map[string]string) (Token, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !fits(name, 100) {
+		return Token{}, "", ErrName
+	}
+	if len(tags) > 20 {
+		return Token{}, "", ErrTags
+	}
+	for tag, value := range tags {
+		if tag == "" || strings.Contains(tag, "=") || !fits(tag, 100) || !fits(value, 200) {
+			return Token{}, "", ErrTags
+		}
+	}
+	if tags == nil {
+		tags = map[string]string{}
+	}
+	random := make([]byte, 32)
+	// It never fails: Go ends the program when the system has no randomness.
+	_, _ = rand.Read(random)
+	secret := secretStart + base64.RawURLEncoding.EncodeToString(random)
+	// No finer than a store keeps it.
+	token := Token{ID: uuid.NewV7(), Organization: organization, Name: name, Tags: tags, CreatedAt: p.now().UTC().Truncate(time.Microsecond)}
+	if err := p.store.AddProxyToken(ctx, by, token, sha256.Sum256([]byte(secret))); err != nil {
+		return Token{}, "", err
+	}
+	return token, secret, nil
+}
+
+// Tokens are those of an organization, in the order of their names.
+func (p *Proxies) Tokens(ctx context.Context, organization uuid.UUID) ([]Token, error) {
+	return p.store.ProxyTokens(ctx, organization)
+}
+
+// DeleteToken ends a token of the organization.
+func (p *Proxies) DeleteToken(ctx context.Context, by, organization, id uuid.UUID) error {
+	return p.store.DeleteProxyToken(ctx, by, organization, id)
+}
+
+// fits says whether a text has at most so many characters, all of which a
+// person can see, or spaces.
+func fits(text string, most int) bool {
+	return utf8.ValidString(text) && utf8.RuneCountInString(text) <= most &&
+		strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}

@@ -8,13 +8,14 @@ rule of the file is left unchecked.
 {{define "reader" -}}
 {{- $schema := .Value -}}
 {{- $type := $schema.Type -}}
-{{- if or $schema.OneOf $schema.AnyOf $schema.AllOf $schema.Not $schema.If $schema.UniqueItems $schema.MultipleOf $schema.ExclusiveMin.IsSet $schema.ExclusiveMax.IsSet $schema.MinProps $schema.MaxProps $schema.PatternProperties $schema.PropertyNames $schema.DependentRequired $schema.DependentSchemas $schema.PrefixItems $schema.Contains $schema.UnevaluatedItems.Has $schema.DynamicRef $schema.ContentEncoding $schema.ContentMediaType $schema.ReadOnly $schema.Nullable (ne (printf "%v" $schema.Const) "<nil>") (ne (printf "%v" $schema.Default) "<nil>") -}}
+{{- if or $schema.OneOf $schema.AnyOf $schema.AllOf $schema.Not $schema.If $schema.UniqueItems $schema.MultipleOf $schema.ExclusiveMin.IsSet $schema.ExclusiveMax.IsSet $schema.MinProps $schema.PatternProperties $schema.PropertyNames $schema.DependentRequired $schema.DependentSchemas $schema.PrefixItems $schema.Contains $schema.UnevaluatedItems.Has $schema.DynamicRef $schema.ContentEncoding $schema.ContentMediaType $schema.ReadOnly $schema.Nullable (ne (printf "%v" $schema.Const) "<nil>") (ne (printf "%v" $schema.Default) "<nil>") -}}
 {{slice "a rule of a request that the readers in package operation do not check" 999}}
 {{- end -}}
 {{- range $name, $value := $schema.Extensions}}{{if ne (printf "%.2s" $name) "x-"}}{{slice "a rule of a request that OpenAPI does not have, or a misspelt one" 999}}{{end}}{{end -}}
 {{- if and (or $schema.Enum $schema.Format) (or $schema.MinLength $schema.MaxLength $schema.Pattern)}}{{slice "an enum or a format in a request has no other rule" 999}}{{end -}}
 {{- if and $schema.Enum (not ($type.Is "string"))}}{{slice "an enum in a request is of texts" 999}}{{end -}}
 {{- if and $schema.Format (not ($type.Is "string"))}}{{slice "the only format in a request is uuid, of a text" 999}}{{end -}}
+{{- if and $schema.MaxProps (not ($type.Is "object"))}}{{slice "maxProperties in a request is for an object of any names" 999}}{{end -}}
 {{- if $type.Is "string"}}
 {{- if $schema.Enum}}operation.Enum[{{template "type" .}}]({{range $i, $value := $schema.Enum}}{{if $i}}, {{end}}{{toGoString $value}}{{end}})
 {{- else if $schema.Format}}operation.UUID()
@@ -30,7 +31,13 @@ rule of the file is left unchecked.
 {{- else if $type.Is "array"}}operation.List({{template "reader" $schema.Items}},
 {{- if $schema.MinItems}}operation.MinItems({{$schema.MinItems}}),{{end}}
 {{- with $schema.MaxItems}}operation.MaxItems({{.}}),{{end}})
+{{- else if and ($type.Is "object") $schema.AdditionalProperties.Schema (not $schema.Properties) (not $schema.Required)}}
+{{- $texts := $schema.AdditionalProperties.Schema}}
+{{- if or $texts.Ref (not ($texts.Value.Type.Is "string")) $texts.Value.Format $texts.Value.Enum}}{{slice "an object of any names in a request holds texts" 999}}{{end -}}
+operation.TextMap[{{template "type" .}}]({{template "reader" $texts}},
+{{- with $schema.MaxProps}}operation.MaxProperties({{.}}),{{end}})
 {{- else}}
+{{- if $schema.MaxProps}}{{slice "maxProperties in a request is for an object of any names" 999}}{{end -}}
 {{- if not ($type.Is "object")}}{{slice "a request holds text, integers, booleans, arrays and named objects only" 999}}{{end -}}
 {{- range $schema.Required}}{{if not (index $schema.Properties .)}}{{slice "an object in a request requires a field it does not have" 999}}{{end}}{{end -}}
 {{- if or $schema.AdditionalProperties.Has $schema.AdditionalProperties.Schema}}{{slice "an object in a request says nothing of additionalProperties: other fields are ignored" 999}}{{end -}}

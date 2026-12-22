@@ -197,6 +197,52 @@ func (l list[T]) read(d document, place string) ([]T, error) {
 	return values, nil
 }
 
+// TextMap reads an object whose fields have any names and hold texts, each
+// read with the reader. Its rules are of the number of fields.
+func TextMap[M ~map[string]string](texts Scalar[string], rules ...Rule[int]) Reader[M] {
+	return textMap[M]{texts, rules}
+}
+
+type textMap[M ~map[string]string] struct {
+	texts Scalar[string]
+	rules []Rule[int]
+}
+
+func (m textMap[M]) read(d document, place string) (M, error) {
+	values := M{}
+	is, err := d.eachField(place, func(place, name string) error {
+		text, err := m.texts.read(d, place)
+		values[name] = text
+		return err
+	})
+	if is && err == nil {
+		check(m.rules, len(values), place, d.broken)
+	}
+	return values, err
+}
+
+// eachField calls read for each field of the next value, to read what the
+// field holds. It says whether the value is an object, and refuses another.
+func (d document) eachField(place string, read func(place, name string) error) (bool, error) {
+	if d.PeekKind() != '{' {
+		return false, d.refuse(place, "must be an object")
+	}
+	_, _ = d.ReadToken() // the { just seen
+	for d.PeekKind() != '}' {
+		name, err := d.ReadToken()
+		if err != nil {
+			return true, err
+		}
+		// Kept, as the token does not last past the next one.
+		text := name.String()
+		if err := read(place+"."+text, text); err != nil {
+			return true, err
+		}
+	}
+	_, _ = d.ReadToken() // the } just seen
+	return true, nil
+}
+
 // Object reads an object with the fields and ignores any others.
 func Object[V any](fields ...Field[V]) Reader[V] {
 	return object[V](fields)
@@ -229,22 +275,14 @@ type object[V any] []Field[V]
 
 func (o object[V]) read(d document, place string) (V, error) {
 	var value V
-	if d.PeekKind() != '{' {
-		return value, d.refuse(place, "must be an object")
-	}
-	_, _ = d.ReadToken() // the { just seen
 	given := map[string]bool{}
-	for d.PeekKind() != '}' {
-		name, err := d.ReadToken()
-		if err != nil {
-			return value, err
-		}
-		given[name.String()] = true
-		if err := o.readField(d, place+"."+name.String(), name.String(), &value); err != nil {
-			return value, err
-		}
+	is, err := d.eachField(place, func(place, name string) error {
+		given[name] = true
+		return o.readField(d, place, name, &value)
+	})
+	if !is || err != nil {
+		return value, err
 	}
-	_, _ = d.ReadToken() // the } just seen
 	for _, field := range o {
 		if field.required && !given[field.name] {
 			d.broken.add(place+"."+field.name, "is required")
@@ -299,6 +337,11 @@ func MinItems(least int) Rule[int] {
 // MaxItems is the most items a list holds.
 func MaxItems(most int) Rule[int] {
 	return func(n int) string { return atMost(n, most, " items long") }
+}
+
+// MaxProperties is the most fields an object of any names holds.
+func MaxProperties(most int) Rule[int] {
+	return func(n int) string { return atMost(n, most, " fields long") }
 }
 
 func atLeast(n, least int, unit string) string {

@@ -167,8 +167,8 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 	return path
 }
 
-// twoOrganizations are Acme and Bolt, each with an admin, a viewer and an
-// invitation, a third one with no members, and the server admin, who is in
+// twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
+// invitation and a proxy token, a third one with no members, and the server admin, who is in
 // none.
 type twoOrganizations struct {
 	companySUT
@@ -176,12 +176,12 @@ type twoOrganizations struct {
 	acme, bolt, empty                   string
 	nobody, serverAdmin                 browserSUT
 	acmesAdmin, acmesViewer, boltsAdmin browserSUT
-	membersAndInvitations               map[string]map[string]string
+	within                              map[string]map[string]string
 }
 
 func forTwoOrganizations() twoOrganizations {
 	company := forCompany()
-	sut := twoOrganizations{companySUT: company, nobody: company.Browser(), serverAdmin: company.eva, membersAndInvitations: map[string]map[string]string{}}
+	sut := twoOrganizations{companySUT: company, nobody: company.Browser(), serverAdmin: company.eva, within: map[string]map[string]string{}}
 	sut.acme, sut.acmesAdmin, sut.acmesViewer = sut.fill("Acme")
 	sut.bolt, sut.boltsAdmin, _ = sut.fill("Bolt")
 	sut.empty = company.CreateOrganization("Empty")
@@ -196,10 +196,12 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	}
 	viewer = s.Join(tokenIn(invite("viewer"+domain)), "viewer"+domain)
 	invite("invited" + domain)
+	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
-	s.membersAndInvitations[id] = map[string]string{
+	s.within[id] = map[string]string{
 		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
+		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 	}
 	return id, admin, viewer
 }
@@ -207,8 +209,8 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 // ids are the values of the path's parameters in an organization. One that
 // is not Acme or Bolt gets Acme's, so that only the organization differs.
 func (s twoOrganizations) ids(organization string) map[string]string {
-	ids := maps.Clone(s.membersAndInvitations[s.acme])
-	maps.Copy(ids, s.membersAndInvitations[organization])
+	ids := maps.Clone(s.within[s.acme])
+	maps.Copy(ids, s.within[organization])
 	ids["organizationId"] = organization
 	return ids
 }
@@ -260,7 +262,7 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		invitations, err := s.users.Invitations(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, members, invitations)
+		everything = append(everything, members, invitations, s.ProxyTokens(organization.ID.String()))
 	}
 	return everything
 }

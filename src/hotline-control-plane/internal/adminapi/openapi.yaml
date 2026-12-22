@@ -39,6 +39,8 @@ tags:
     description: The organizations, for the server admin.
   - name: Members
     description: Who is in an organization, and what they may do there.
+  - name: Proxies
+    description: What lets proxies connect to the control plane.
   - name: One-time links
     description: One-time links, for those who cannot log in yet.
 paths:
@@ -329,6 +331,61 @@ paths:
         '204':
           description: It no longer works.
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/proxy-tokens:
+    get:
+      operationId: listProxyTokens
+      tags: [Proxies]
+      summary: List the proxy tokens
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The proxy tokens, without what proxies connect with.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyTokenList' }
+              example: { proxyTokens: [{ id: 0197f3a0-0000-7000-8000-000000000004, name: prod sidecars, tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }] }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createProxyToken
+      tags: [Proxies]
+      summary: Make a proxy token
+      description: |-
+        A proxy started with the token is one of the organization's, and many
+        may be started with the same. The token is shown only now. It has no
+        end, and goes on when the admin who made it leaves. Another proxy token
+        of the organization with the same name gives a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewProxyToken' }
+            example: { name: prod sidecars, tags: { env: prod } }
+      responses:
+        '201':
+          description: The proxy token, with what proxies connect with.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedProxyToken' }
+              example: { proxyToken: { id: 0197f3a0-0000-7000-8000-000000000004, name: prod sidecars, tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }, token: hotline_proxy_the-token }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}:
+    delete:
+      operationId: deleteProxyToken
+      tags: [Proxies]
+      summary: Delete a proxy token
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: proxyTokenId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: No proxy can connect with it any more.
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/invitation:
     post:
       operationId: openInvitation
@@ -522,6 +579,41 @@ components:
       properties:
         invitation: { $ref: '#/components/schemas/Invitation' }
         token: { type: string, description: What the invited person joins with. }
+    Tags:
+      type: object
+      description: Names and values that tell proxies apart, such as `env` and `prod`.
+      maxProperties: 20
+      additionalProperties: { type: string, maxLength: 200 }
+    NewProxyToken:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: On one line. Spaces around it are dropped. }
+        tags:
+          $ref: '#/components/schemas/Tags'
+          description: A proxy needs each of these, with this value, and may have more. Without them any proxy may use the token. A name is 1 to 100 characters without a `=`. Names and values are on one line.
+    ProxyToken:
+      type: object
+      required: [id, name, tags, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        tags: { $ref: '#/components/schemas/Tags' }
+        createdAt: { type: string, format: date-time }
+    ProxyTokenList:
+      type: object
+      required: [proxyTokens]
+      properties:
+        proxyTokens:
+          type: array
+          description: In the order of their names.
+          items: { $ref: '#/components/schemas/ProxyToken' }
+    CreatedProxyToken:
+      type: object
+      required: [proxyToken, token]
+      properties:
+        proxyToken: { $ref: '#/components/schemas/ProxyToken' }
+        token: { type: string, description: What a proxy connects with. }
     PasswordLink:
       type: object
       required: [token, endsAt]
