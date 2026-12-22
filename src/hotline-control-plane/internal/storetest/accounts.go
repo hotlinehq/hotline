@@ -1,3 +1,5 @@
+// Package storetest has the tests every store passes: package inmemory's and
+// package postgres's.
 package storetest
 
 import (

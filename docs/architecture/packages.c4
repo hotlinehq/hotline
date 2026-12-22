@@ -285,9 +285,17 @@ model {
         path 'internal/postgres/postgrestest'
       }
     }
+    inmemory = package 'inmemory' {
+      #storage #test-only
+      description 'Keeps everything in memory, for the tests'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/inmemory'
+      }
+    }
     storetest = package 'storetest' {
       #storage #test-only
-      description 'The store in memory, and the tests every store passes'
+      description 'The tests every store passes'
       metadata {
         module 'hotline-control-plane'
         path 'internal/storetest'
@@ -383,6 +391,7 @@ model {
   controlPlane.sampleapi -[imports]-> controlPlane.operation
   controlPlane.postgres -[imports]-> controlPlane.accounts
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
+  controlPlane.inmemory -[imports]-> controlPlane.accounts
   controlPlane.storetest -[imports]-> controlPlane.accounts
 }
 

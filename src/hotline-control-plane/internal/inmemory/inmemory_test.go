@@ -1,4 +1,4 @@
-package storetest_test
+package inmemory_test
 
 import (
 	"testing"
@@ -7,14 +7,15 @@ import (
 	. "github.com/onsi/gomega"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/storetest"
 )
 
-func TestStoreTest(t *testing.T) {
+func TestInMemory(t *testing.T) {
 	RegisterFailHandler(Fail)
-	RunSpecs(t, "Store In Memory Suite")
+	RunSpecs(t, "In Memory Suite")
 }
 
 var _ = Describe("The store in memory", func() {
-	storetest.KeepsAccounts(func() accounts.Store { return storetest.NewStore() })
+	storetest.KeepsAccounts(func() accounts.Store { return inmemory.New() })
 })
