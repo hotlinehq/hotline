@@ -74,9 +74,13 @@ func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 {{- range $op := .}}
 {{- $request := printf "%sRequest" .OperationId}}
+{{- $file := false}}
+{{- range .Bodies}}{{if eq .ContentType "multipart/form-data"}}{{$file = true}}{{end}}{{end}}
+{{- range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
 		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{$role := ""}}{{range $op.Spec.Security}}{{range .}}{{range .}}{{$role = .}}{{end}}{{end}}{{end}}{{toGoString $role}}, {{end -}}
-		operation.{{if .Contents}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}File{{else}}Reply{{end}}{{end}}{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if len $op.Spec.Security}}){{end}},
+		{{if $file}}operation.WithFileTurn(api.FileTurn, {{end -}}
+		operation.{{if .Contents}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}File{{else}}Reply{{end}}{{end}}{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if $file}}){{end}}{{if len $op.Spec.Security}}){{end}},
 {{- end}}{{end}}
 {{- end}}
 	}
@@ -88,15 +92,16 @@ var read{{.OperationId}} = operation.Request[{{$request}}](
 {{- template "parameter-readers" (dict "request" $request "from" "Path" "parameters" .PathParams)}}
 {{- template "parameter-readers" (dict "request" $request "from" "Query" "parameters" .QueryParams)}}
 {{- template "parameter-readers" (dict "request" $request "from" "Header" "parameters" .HeaderParams)}}
+{{- if gt (len .Bodies) 1}}{{slice "a request has one kind of body" 999}}{{end}}
 {{- range .Bodies}}
 {{- if not .Required}}{{slice "a request body is required: true" 999}}{{end}}
 {{- $body := (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
 {{- if eq .ContentType "multipart/form-data"}}
 {{- template "known-rules" $body}}
 {{- $file := index $body.Value.Properties "file"}}
-{{- if or (not $file) (ne (len $body.Value.Properties) 1) (ne (printf "%v" $body.Value.Required) "[file]")}}{{template "file-rule"}}{{end}}
+{{- if or (not $file) (not ($body.Value.Type.Is "object")) $body.Value.AdditionalProperties.Has $body.Value.AdditionalProperties.Schema $body.Value.MaxProps $body.Value.Enum (index $op.Spec.RequestBody.Value.Content .ContentType).Encoding (ne (len $body.Value.Properties) 1) (ne (printf "%v" $body.Value.Required) "[file]")}}{{template "file-rule"}}{{end}}
 {{- template "known-rules" $file}}
-{{- if or (not ($file.Value.Type.Is "string")) (ne $file.Value.Format "binary") (not $file.Value.MaxLength) $file.Value.MinLength $file.Value.Pattern $file.Value.Enum}}{{template "file-rule"}}{{end}}
+{{- if or (not ($file.Value.Type.Is "string")) (ne $file.Value.Format "binary") (not $file.Value.MaxLength) $file.Value.MinLength $file.Value.Min $file.Value.Max $file.Value.WriteOnly $file.Value.Pattern $file.Value.Enum}}{{template "file-rule"}}{{end}}
 	operation.FormFile({{$file.Value.MaxLength}}, func(v *{{$request}}, x []byte) { v.File = x }),
 {{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a form: multipart/form-data" 999}}
 {{- else}}

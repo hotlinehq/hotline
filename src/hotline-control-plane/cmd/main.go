@@ -272,8 +272,8 @@ func newServer(handler http.Handler, logger *slog.Logger) *http.Server {
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		// Reading a spec, waiting for its turn and checking it take 57 seconds
-		// at most.
-		WriteTimeout:   time.Minute,
+		// at most, and then it has to be stored.
+		WriteTimeout:   75 * time.Second,
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10,
 		ErrorLog:       slog.NewLogLogger(logger.Handler(), slog.LevelWarn),

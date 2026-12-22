@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -67,6 +68,24 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(jan.Upload("/api/v1/organizations/"+acme+"/spec-check", "one too many")).To(refuse(http.StatusServiceUnavailable, specs.ErrBusy.Error()))
 	})
 
+	It("wait for the file that their organization is sending, and those of another do not", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		finish := jan.UploadSlowly("/api/v1/organizations/" + acme + "/spec-check")
+
+		Expect(bob.Upload("/api/v1/organizations/"+bolt+"/spec-check", "one").Code).To(Equal(http.StatusNoContent))
+		waiting := make(chan int, 1)
+		go func() {
+			defer GinkgoRecover()
+			waiting <- jan.Upload("/api/v1/organizations/"+acme+"/spec-check", "one").Code
+		}()
+		Consistently(waiting).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		finish()
+
+		Eventually(waiting).Should(Receive(Equal(http.StatusNoContent)))
+	})
+
 	It("are not found under a name or a number nobody made", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -119,6 +138,36 @@ func checkBySample(_ context.Context, document []byte) ([]string, error) {
 func (s browserSUT) Upload(path, document string) *httptest.ResponseRecorder {
 	contentType, body := formWith(document)
 	return s.sendAs(contentType, http.MethodPost, path, body)
+}
+
+// UploadSlowly sends the start of a file, and the rest with finish.
+func (s browserSUT) UploadSlowly(path string) (finish func()) {
+	contentType, body := formWith("one")
+	begun, rest := make(chan struct{}), make(chan struct{})
+	ended := make(chan int, 1)
+	slow := readerFunc(func(into []byte) (int, error) {
+		if begun != nil {
+			close(begun)
+			begun = nil
+			<-rest
+		}
+		return body.Read(into)
+	})
+	started := begun
+	go func() {
+		defer GinkgoRecover()
+		ended <- s.Browser().withCookieOf(s).sendAs(contentType, http.MethodPost, path, slow).Code
+	}()
+	Eventually(started).WithOffset(1).Should(BeClosed())
+	return func() {
+		close(rest)
+		Eventually(ended).WithOffset(1).Should(Receive(Equal(http.StatusNoContent)))
+	}
+}
+
+func (s browserSUT) withCookieOf(other browserSUT) browserSUT {
+	s.cookie = other.cookie
+	return s
 }
 
 func formWith(document string) (contentType string, body *bytes.Buffer) {

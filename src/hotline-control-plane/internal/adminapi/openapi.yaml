@@ -491,7 +491,8 @@ paths:
         spec. A version never changes. When the file is the same as the latest
         version, no version is made, so a script may upload it at every run. The
         file is checked first, as `checkSpec` does, and one with a problem is
-        not saved. With curl: `curl -F file=@openapi.yaml`.
+        not saved. An organization sends one file at a time: another waits, and
+        gets a `503` after 5 seconds. With curl: `curl -F file=@openapi.yaml`.
       security: [{ session: [admin] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }

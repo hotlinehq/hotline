@@ -301,6 +301,9 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// FileTurn waits until a call may hold a whole file in memory, one it sends
+	// or one it gets. It gives what ends the turn, or the problem to answer with.
+	FileTurn(r *http.Request) (done func(), err error)
 }
 
 // OpenInvitationRequest is what a call of POST /api/v1/invitation holds.
@@ -479,11 +482,11 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
-		operation.WithSession(api.Session, "admin", operation.NoContent("POST /api/v1/organizations/{organizationId}/spec-check", readCheckSpec, api.CheckSpec)),
+		operation.WithSession(api.Session, "admin", operation.WithFileTurn(api.FileTurn, operation.NoContent("POST /api/v1/organizations/{organizationId}/spec-check", readCheckSpec, api.CheckSpec))),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs/{specName}/versions", 200, readListSpecVersions, api.ListSpecVersions)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs/{specName}/versions", 200, readCreateSpecVersion, api.CreateSpecVersion)),
-		operation.WithSession(api.Session, "viewer", operation.File("GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file", 200, readGetSpecFile, api.GetSpecFile)),
+		operation.WithSession(api.Session, "admin", operation.WithFileTurn(api.FileTurn, operation.Reply("POST /api/v1/organizations/{organizationId}/specs/{specName}/versions", 200, readCreateSpecVersion, api.CreateSpecVersion))),
+		operation.WithSession(api.Session, "viewer", operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file", 200, readGetSpecFile, api.GetSpecFile))),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),

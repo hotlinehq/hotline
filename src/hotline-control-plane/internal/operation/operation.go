@@ -110,6 +110,20 @@ func WithSession(find func(w http.ResponseWriter, r *http.Request, role string) 
 	}}
 }
 
+// WithFileTurn is a route that holds a whole file in memory. take waits for the
+// call's turn before the request is read, and gives what ends the turn, or the
+// error to answer with. The turn ends when the reply is sent.
+func WithFileTurn(take func(r *http.Request) (done func(), err error), route Route) Route {
+	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
+		done, err := take(r)
+		if err != nil {
+			return err
+		}
+		defer done()
+		return route.serve(w, r)
+	}}
+}
+
 // Handler serves the routes. A call that another website had a browser make,
 // and that may change something, gets a 403. Every error is an RFC 9457 problem: a *ProblemError
 // an operation gives as it is, anything else, a panic too, as a 500 that
@@ -131,6 +145,10 @@ func Handler(routes []Route, logger *slog.Logger) http.Handler {
 			}()
 			err := route.serve(w, r)
 			if err == nil {
+				return
+			}
+			if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+				// The caller left, so nothing failed and nobody reads a reply.
 				return
 			}
 			var problem *ProblemError

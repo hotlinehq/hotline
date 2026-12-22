@@ -95,7 +95,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **The same file as the latest version makes no new version**, so a script may upload at every run. The reply says which it was.
     - **It is checked before it is saved, with the proxy's own code**, module `hotline-proxy-spec`, so what is saved is what proxies can use. The list of problems is the proxy's.
     - **Each check runs in a process of its own**: the program starts itself with the hidden command `check-spec`, with no environment, 20 seconds and 512 MiB. A file of 14 KB can be written so that its check takes gigabytes, and Go cannot stop a function halfway. Stripe's spec, the largest of our catalog, takes 3 seconds and 380 MiB.
-    - Two are checked at once in each copy of the control plane. Another waits 5 seconds, then gets a `503`. They are not counted for each organization. Revisit when one organization keeps others from their turn.
+    - Two are checked at once in each copy of the control plane. Another waits 5 seconds, then gets a `503`. An organization sends one file at a time and gets one at a time, and all together 16, as each is in memory as a whole. So one organization can neither fill the memory nor keep both checks to itself. Revisit when two organizations together keep others from their turn.
     - A version is never deleted, and an organization may have any number. Revisit when specs fill the database, or when somebody uploads one with a secret in it.
     - Confirmation: tests with files made to take too long and too much memory, and Stripe's spec through the real program.
 

@@ -74,6 +74,9 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// FileTurn waits until a call may hold a whole file in memory, one it sends
+	// or one it gets. It gives what ends the turn, or the problem to answer with.
+	FileTurn(r *http.Request) (done func(), err error)
 }
 
 // DeleteShopRequest is what a call of DELETE /shops/{shopId} holds.
@@ -123,8 +126,8 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
-		operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign),
-		operation.NoContent("POST /shops/{shopId}/sign", readHangSign, api.HangSign),
+		operation.WithFileTurn(api.FileTurn, operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign)),
+		operation.WithFileTurn(api.FileTurn, operation.NoContent("POST /shops/{shopId}/sign", readHangSign, api.HangSign)),
 		operation.WithSession(api.Session, "", operation.NoContent("DELETE /visit", readEndVisit, api.EndVisit)),
 		operation.Cookie("POST /visit", readStartVisit, api.StartVisit),
 	}

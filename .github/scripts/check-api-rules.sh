@@ -104,10 +104,14 @@ refuses "a body is application/json" $'description: The order.\n          conten
 file="file: { type: string, format: binary, maxLength: 10 }"
 for other in "file: { type: string, format: binary }" "file: { type: string, maxLength: 10 }" \
   "file: { type: integer, format: binary, maxLength: 10 }" "file: { type: string, format: binary, maxLength: 10, minLength: 1 }" \
-  "picture: { type: string, format: binary, maxLength: 10 }" "$file"$'\n                note: { type: string }'; do
+  "picture: { type: string, format: binary, maxLength: 10 }" "$file"$'\n                note: { type: string }' \
+  "file: { type: string, format: binary, maxLength: 10, minimum: 1 }" "file: { type: string, format: binary, maxLength: 10, writeOnly: true }" \
+  "$file"$'\n              additionalProperties: false' "$file"$'\n              maxProperties: 1' "$file"$'\n              enum: [a]' \
+  "$file"$'\n            encoding: { file: { contentType: text/html } }'; do
   refuses "a form holds one file" "$file" "$other"
 done
 refuses "a form holds one file" "              required: [file]" ""
+refuses "a request has one kind of body" "$file" "$file"$'\n          application/json:\n            schema: { $ref: \'#/components/schemas/NewOrder\' }'
 refuses "$rule" "$file" "file: { type: string, format: binary, maxLength: 10, contentMediaType: text/html }"
 refuses "or a misspelt one" "$file" "file: { type: string, format: binary, maxLength: 10, minlength: 1 }"
 for more in "{ token: [] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do

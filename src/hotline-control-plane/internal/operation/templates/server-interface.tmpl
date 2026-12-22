@@ -29,7 +29,7 @@ and its message shows the text.
 {{- end}}
 {{- end -}}
 
-{{$session := false}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
+{{$session := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "multipart/form-data"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
@@ -41,6 +41,11 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+{{- end}}
+{{- if $file}}
+	// FileTurn waits until a call may hold a whole file in memory, one it sends
+	// or one it gets. It gives what ends the turn, or the problem to answer with.
+	FileTurn(r *http.Request) (done func(), err error)
 {{- end}}
 }
 

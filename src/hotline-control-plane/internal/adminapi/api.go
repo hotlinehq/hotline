@@ -19,7 +19,7 @@ import (
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it.
 func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, opampURL, logger}), logger)
+	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -44,6 +44,7 @@ type api struct {
 	users    *accounts.Accounts
 	proxies  *proxies.Proxies
 	specs    *specs.Specs
+	files    *fileTurns
 	opampURL string
 	logger   *slog.Logger
 }

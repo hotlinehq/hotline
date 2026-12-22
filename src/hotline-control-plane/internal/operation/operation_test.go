@@ -277,6 +277,34 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
+	Context("an operation with a file", func() {
+		It("waits for its turn before it reads the request, and ends it after the reply", func() {
+			sut := forShop()
+
+			Expect(sut.HangSign("application/json", "{}").Code).To(Equal(http.StatusUnsupportedMediaType))
+			Expect(sut.SeeSign("").Code).To(Equal(http.StatusOK))
+
+			Expect(sut.shop.turns).To(Equal([]string{"took", "done", "took", "done"}))
+		})
+
+		It("is not done when its turn does not come", func() {
+			sut := forShop()
+			sut.shop.busy = &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: "too many files"}
+
+			Expect(sut.HangSignAs(formFile("sign", "a"))).To(beProblem(http.StatusServiceUnavailable, "Service Unavailable", "too many files"))
+			Expect(sut.shop.sign).To(BeNil())
+		})
+	})
+
+	It("logs nothing of an operation whose caller left", func() {
+		sut := forShop()
+		sut.FailWith(fmt.Errorf("orders: %w", context.Canceled))
+
+		sut.CreateOrderAndLeave()
+
+		Expect(sut.Log()).To(BeEmpty())
+	})
+
 	Context("a call of no operation", func() {
 		It("gets a 404 below a path that ends in a slash", func() {
 			sut := forShopsWithASlash()
@@ -500,6 +528,16 @@ func (s *shopSUT) CreateOrderCutOff() *httptest.ResponseRecorder {
 	return s.createOrder("application/json", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(io.ErrUnexpectedEOF)))
 }
 
+func (s *shopSUT) CreateOrderAndLeave() {
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, shopPath+"/orders", strings.NewReader(`{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "order-0001")
+	s.send(r)
+	Expect(s.shop.orders).WithOffset(1).To(HaveLen(1))
+}
+
 func (s *shopSUT) createOrder(contentType string, body io.Reader) *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/orders?dryRun=true", body)
 	r.Header.Set("Content-Type", contentType)
@@ -602,6 +640,9 @@ type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
 	sign    []byte
+	// turns are what became of the turns of calls with a file.
+	turns []string
+	busy  error
 	// visitor is who ended their visit.
 	visitor string
 	// role is what the last operation with a session asked for.
@@ -640,6 +681,14 @@ func (s *shop) CreateOrder(_ context.Context, request sampleapi.CreateOrderReque
 
 func (s *shop) ListOrders(context.Context, sampleapi.ListOrdersRequest) (sampleapi.OrderList, error) {
 	return sampleapi.OrderList{}, s.err
+}
+
+func (s *shop) FileTurn(*http.Request) (func(), error) {
+	if s.busy != nil {
+		return nil, s.busy
+	}
+	s.turns = append(s.turns, "took")
+	return func() { s.turns = append(s.turns, "done") }, nil
 }
 
 func (s *shop) HangSign(_ context.Context, request sampleapi.HangSignRequest) error {

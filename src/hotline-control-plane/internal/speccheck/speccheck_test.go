@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -29,6 +30,11 @@ func TestMain(m *testing.M) {
 	case "crash":
 		_, _ = fmt.Fprint(os.Stderr, "panic: too deep\ngoroutine 1")
 		os.Exit(2)
+	case "hang":
+		// It says that it runs by making the file it was given the name of.
+		name, _ := io.ReadAll(os.Stdin)
+		_ = os.WriteFile(string(name), nil, 0o600)
+		<-time.After(time.Minute)
 	case "say nothing":
 	case "tell the environment":
 		_ = json.MarshalWrite(os.Stdout, os.Environ())
@@ -110,13 +116,20 @@ var _ = Describe("The check of a spec in a process of its own", func() {
 		Expect(err).To(MatchError(ContainSubstring("gave no answer")))
 	})
 
-	It("ends with the call it is for", func() {
+	It("is stopped halfway when the call it is for ends", func() {
 		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		running := filepath.Join(GinkgoT().TempDir(), "running")
+		result := make(chan error, 1)
+		go func() {
+			_, err := speccheck.InProcess("hang")(ctx, []byte(running))
+			result <- err
+		}()
+		Eventually(running).WithTimeout(10 * time.Second).Should(BeAnExistingFile())
+
 		cancel()
 
-		_, err := speccheck.InProcess("check")(ctx, []byte(small))
-
-		Expect(err).To(MatchError(context.Canceled))
+		Eventually(result).WithTimeout(10 * time.Second).Should(Receive(MatchError(context.Canceled)))
 	})
 
 	It("sees nothing of the environment, where the database's password may be", func() {

@@ -59,7 +59,7 @@ curl -F file=@openapi.yaml https://HOST/api/v1/organizations/{organizationId}/sp
 
 The call needs the cookie of a session, as every other. The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. It is checked first by the rules the proxies use, and a `422` lists what has to change. `POST .../spec-check` does only the check. The same file as the latest version makes no new one, so a script may upload it at every run. A version never changes, and `GET .../versions/{number}/file` gives it back as it came. There is no page for specs yet.
 
-Each check runs in a process of its own, for at most 20 seconds and with at most 512 MiB of memory, two at a time. So give the control plane 1 GiB more than it needs otherwise.
+Each check runs in a process of its own, for at most 20 seconds and with at most 512 MiB of memory, two at a time. An organization sends one file and gets one at a time, and all together 16; a call waits 5 seconds for its turn, then gets a `503`. So give the control plane about 1.5 GiB more than it needs otherwise.
 
 ## Flags
 
