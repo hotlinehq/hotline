@@ -1,6 +1,6 @@
 -- +goose Up
 -- Who may use the control plane: organizations, users, which user is a member
--- of which organization, how users log in, and how proxies do. Secrets are
+-- of which organization, how users log in, how proxies do, and which there are. Secrets are
 -- here as hashes alone.
 --
 -- Names and emails sort letter by letter (COLLATE "C"), so their order is the
@@ -89,3 +89,24 @@ CREATE TABLE proxy_tokens (
     secret_hash bytea NOT NULL CONSTRAINT proxy_tokens_secret_hash_key UNIQUE,
     CONSTRAINT proxy_tokens_organization_id_name_key UNIQUE (organization_id, name)
 );
+
+-- What the proxies said last. Each start of a proxy is a row, deleted when it
+-- was not seen for 7 days.
+CREATE TABLE proxies (
+    organization_id uuid NOT NULL CONSTRAINT proxies_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    -- A proxy picks it itself, so two organizations may have the same.
+    id uuid NOT NULL,
+    -- It may be deleted, and the proxy still runs.
+    proxy_token_id uuid NOT NULL,
+    tags jsonb NOT NULL,
+    version text NOT NULL,
+    -- All zeros for none.
+    connection_id uuid NOT NULL,
+    last_seen_at timestamptz NOT NULL,
+    state text NOT NULL,
+    problem text NOT NULL,
+    config_hash bytea NOT NULL,
+    CONSTRAINT proxies_pkey PRIMARY KEY (organization_id, id)
+);
+
+CREATE INDEX proxies_last_seen_at_idx ON proxies (last_seen_at);

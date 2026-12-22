@@ -40,7 +40,7 @@ tags:
   - name: Members
     description: Who is in an organization, and what they may do there.
   - name: Proxies
-    description: What lets proxies connect to the control plane.
+    description: The Hotline proxies that connect to the control plane, and what lets them.
   - name: One-time links
     description: One-time links, for those who cannot log in yet.
 paths:
@@ -331,6 +331,26 @@ paths:
         '204':
           description: It no longer works.
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/proxies:
+    get:
+      operationId: listProxies
+      tags: [Proxies]
+      summary: List the proxies
+      description: |-
+        The proxies that were connected in the last 7 days, in the order of
+        their IDs. A proxy that starts again is a new one, and the one before
+        stays in the list, not connected, until its 7 days are over.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The proxies.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyList' }
+              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: idle, problem: '' }] }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/organizations/{organizationId}/proxy-tokens:
     get:
       operationId: listProxyTokens
@@ -608,6 +628,34 @@ components:
           type: array
           description: In the order of their names.
           items: { $ref: '#/components/schemas/ProxyToken' }
+    ProxyState:
+      type: string
+      description: |-
+        What became of the config the proxy was sent.
+        `sent`: the proxy has not answered yet.
+        `idle`: it runs a config with no listeners, as no config matches its tags.
+        `failed`: it did not take the config, and `problem` has its words.
+        `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
+      enum: [sent, idle, failed, refused]
+    Proxy:
+      type: object
+      required: [id, proxyTokenId, tags, version, connected, lastSeenAt, state, problem]
+      properties:
+        id: { type: string, format: uuid, description: The proxy chooses it when it starts. }
+        proxyTokenId: { type: string, format: uuid, description: The proxy token it connected with. That may be deleted by now. }
+        tags: { $ref: '#/components/schemas/Tags' }
+        version: { type: string, description: The version of the proxy program. }
+        connected: { type: boolean }
+        lastSeenAt: { type: string, format: date-time, description: To within half a minute. }
+        state: { $ref: '#/components/schemas/ProxyState' }
+        problem: { type: string, description: Empty when there is none. }
+    ProxyList:
+      type: object
+      required: [proxies]
+      properties:
+        proxies:
+          type: array
+          items: { $ref: '#/components/schemas/Proxy' }
     CreatedProxyToken:
       type: object
       required: [proxyToken, token]

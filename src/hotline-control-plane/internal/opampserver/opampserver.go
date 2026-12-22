@@ -1,0 +1,291 @@
+// Package opampserver is where proxies connect. It speaks OpAMP,
+// OpenTelemetry's protocol between a central server and the programs it
+// manages, over WebSocket or plain HTTP. No type of the OpAMP library leaves
+// this package.
+package opampserver
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"uuid"
+
+	"github.com/open-telemetry/opamp-go/protobufs"
+	"github.com/open-telemetry/opamp-go/server"
+	"github.com/open-telemetry/opamp-go/server/types"
+
+	"hotline-control-plane/internal/proxies"
+)
+
+const (
+	// maxMessage is the largest message a proxy may send. It says who it is
+	// and what was wrong with its config, and never sends a config.
+	maxMessage = 1 << 20
+	// storeTimeout is how long a message waits for the store.
+	storeTimeout = 10 * time.Second
+	// retryAfter is when a proxy tries again after we could not answer it.
+	retryAfter = 30 * time.Second
+	// pingEvery finds connections that broke with no word: one that does not
+	// answer two pings is closed.
+	pingEvery = 30 * time.Second
+	// configName is the name the proxy knows its config by.
+	configName = "hotline-proxy.yaml"
+	// configVersion is what the proxy says of its config among its tags.
+	configVersion = "hotline.config.version"
+)
+
+// Server takes the connections of proxies.
+type Server struct {
+	// Handler answers the calls that proxies make. The http.Server it runs in
+	// needs ConnContext too.
+	Handler     http.Handler
+	ConnContext func(context.Context, net.Conn) context.Context
+
+	fleet  *proxies.Proxies
+	logger *slog.Logger
+	opamp  server.OpAMPServer
+
+	// mu guards open, the WebSocket connections, each with its token's ID.
+	mu   sync.Mutex
+	open map[types.Connection]uuid.UUID
+}
+
+// New makes a Server. What matters for security goes to the log, with no
+// secret in it.
+func New(fleet *proxies.Proxies, logger *slog.Logger) *Server {
+	s := &Server{fleet: fleet, logger: logger, opamp: server.New(libraryLogger{logger}), open: map[types.Connection]uuid.UUID{}}
+	// It fails only for settings we do not use.
+	handle, connContext, _ := s.opamp.Attach(server.Settings{
+		Callbacks:             types.Callbacks{OnConnecting: s.connecting},
+		MaxMessageSize:        maxMessage,
+		WebSocketPingInterval: pingEvery,
+	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/opamp", handle)
+	s.Handler, s.ConnContext = mux, connContext
+	return s
+}
+
+// Stop closes every WebSocket connection. The http.Server does not do it.
+func (s *Server) Stop(ctx context.Context) error { return s.opamp.Stop(ctx) }
+
+// CloseDeletedEvery closes the connections of tokens that were deleted, here
+// or at another control plane, until ctx ends.
+func (s *Server) CloseDeletedEvery(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.closeDeleted(ctx)
+		}
+	}
+}
+
+func (s *Server) closeDeleted(ctx context.Context) {
+	s.mu.Lock()
+	ofToken := map[uuid.UUID][]types.Connection{}
+	for conn, token := range s.open {
+		ofToken[token] = append(ofToken[token], conn)
+	}
+	s.mu.Unlock()
+	if len(ofToken) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	deleted, err := s.fleet.DeletedTokens(ctx, slices.Collect(maps.Keys(ofToken)))
+	if err != nil {
+		s.logger.WarnContext(ctx, "cannot tell which proxy tokens were deleted", "error", err.Error())
+		return
+	}
+	for _, token := range deleted {
+		for _, conn := range ofToken[token] {
+			// It may have closed by itself.
+			_ = conn.Disconnect()
+		}
+	}
+}
+
+// connecting lets in who has a proxy token. For a proxy without WebSocket
+// each message is a connection of its own.
+func (s *Server) connecting(r *http.Request) types.ConnectionResponse {
+	from, _ := netip.ParseAddrPort(r.RemoteAddr)
+	address := from.Addr().Unmap()
+	_, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	token, err := s.fleet.TokenOf(r.Context(), secret, address)
+	switch {
+	case errors.Is(err, proxies.ErrSecret):
+		return s.refuse(r, http.StatusUnauthorized, err, address)
+	case errors.Is(err, proxies.ErrTooManyTries):
+		return s.refuse(r, http.StatusTooManyRequests, err, address)
+	case err != nil:
+		s.logger.ErrorContext(r.Context(), "a proxy cannot connect", "error", err.Error())
+		return types.ConnectionResponse{HTTPStatusCode: http.StatusServiceUnavailable, HTTPResponseHeader: map[string]string{
+			"Retry-After": fmt.Sprint(retryAfter.Seconds()),
+		}}
+	}
+	c := &connection{server: s, token: token, from: address}
+	callbacks := types.ConnectionCallbacks{OnMessage: c.message}
+	if r.Header.Get("Content-Type") != "application/x-protobuf" {
+		c.id = uuid.NewV7()
+		callbacks.OnConnected, callbacks.OnConnectionClose = c.opened, c.closed
+		// Who sends something else than OpAMP is no proxy.
+		callbacks.OnReadMessageError = func(conn types.Connection, _ int, _ []byte, _ error) { _ = conn.Disconnect() }
+	}
+	return types.ConnectionResponse{Accept: true, ConnectionCallbacks: callbacks}
+}
+
+func (s *Server) refuse(r *http.Request, status int, why error, from netip.Addr) types.ConnectionResponse {
+	s.logger.WarnContext(r.Context(), "proxy token refused", "reason", why.Error(), "client.address", from.String())
+	return types.ConnectionResponse{HTTPStatusCode: status}
+}
+
+// connection is the connection of one proxy.
+type connection struct {
+	server *Server
+	token  proxies.Token
+	from   netip.Addr
+	// id is uuid.Nil() over plain HTTP.
+	id uuid.UUID
+	// proxy is uuid.Nil() until the first message that says it.
+	proxy uuid.UUID
+}
+
+func (c *connection) opened(_ context.Context, conn types.Connection) {
+	c.server.mu.Lock()
+	defer c.server.mu.Unlock()
+	c.server.open[conn] = c.token.ID
+}
+
+func (c *connection) closed(conn types.Connection) {
+	c.server.mu.Lock()
+	delete(c.server.open, conn)
+	c.server.mu.Unlock()
+	if c.proxy == uuid.Nil() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
+	defer cancel()
+	if err := c.server.fleet.Closed(ctx, c.token.Organization, c.proxy, c.id); err != nil {
+		c.server.logger.WarnContext(ctx, "a proxy that is gone may show as connected for a while", "proxy.id", c.proxy.String(), "error", err.Error())
+	}
+}
+
+// message answers what a proxy says. The proxy tells it again when we could
+// not store it.
+func (c *connection) message(ctx context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+	reply := &protobufs.ServerToAgent{Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig)}
+	id := uuid.Nil()
+	if copy(id[:], message.GetInstanceUid()) != len(message.GetInstanceUid()) || id == uuid.Nil() || c.proxy != uuid.Nil() && c.proxy != id {
+		reply.ErrorResponse = badRequest("a connection is of one proxy, whose instance_uid has 16 bytes")
+		return reply
+	}
+	report := reportOf(message)
+	// Over plain HTTP all that a proxy says is one connection.
+	report.Proxy, report.Connection = id, c.id
+	if c.id == uuid.Nil() {
+		report.Connection = id
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	proxy, before, err := c.server.fleet.Report(ctx, c.token, report)
+	if errors.Is(err, proxies.ErrNotDescribed) {
+		reply.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+		return reply
+	}
+	if err != nil {
+		c.server.logger.ErrorContext(ctx, "what a proxy said cannot be stored", "proxy.id", id.String(), "error", err.Error())
+		reply.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+		reply.ErrorResponse = &protobufs.ServerErrorResponse{
+			Type:         protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
+			ErrorMessage: "the control plane cannot answer now",
+			Details:      &protobufs.ServerErrorResponse_RetryInfo{RetryInfo: &protobufs.RetryInfo{RetryAfterNanoseconds: uint64(retryAfter)}},
+		}
+		return reply
+	}
+	c.proxy = id
+	if before == "" {
+		c.log(ctx, slog.LevelInfo, "proxy connected for the first time")
+	}
+	switch proxy.State {
+	case proxies.Refused:
+		if before != proxies.Refused {
+			c.log(ctx, slog.LevelWarn, "proxy refused for its tags", "reason", proxy.Problem)
+		}
+		reply.ErrorResponse = badRequest(proxy.Problem)
+	case proxies.Sent:
+		reply.RemoteConfig = &protobufs.AgentRemoteConfig{
+			Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
+				configName: {Body: []byte(proxies.IdleConfig), ContentType: "text/yaml", Role: "config"},
+			}},
+			ConfigHash: proxy.Config[:],
+		}
+	case proxies.Idle, proxies.Failed:
+	}
+	return reply
+}
+
+func (c *connection) log(ctx context.Context, level slog.Level, what string, more ...any) {
+	c.server.logger.Log(ctx, level, what, append([]any{
+		"organization.id", c.token.Organization.String(), "proxy_token.id", c.token.ID.String(),
+		"proxy.id", c.proxy.String(), "client.address", c.from.String(),
+	}, more...)...)
+}
+
+func badRequest(why string) *protobufs.ServerErrorResponse {
+	return &protobufs.ServerErrorResponse{Type: protobufs.ServerErrorResponseType_ServerErrorResponseType_BadRequest, ErrorMessage: why}
+}
+
+// reportOf reads what a proxy says of itself and of its config.
+func reportOf(message *protobufs.AgentToServer) proxies.Report {
+	var report proxies.Report
+	if about := message.GetAgentDescription(); about != nil {
+		report.Tags = map[string]string{}
+		for _, tag := range about.GetNonIdentifyingAttributes() {
+			if tag.GetKey() != configVersion {
+				report.Tags[tag.GetKey()] = tag.GetValue().GetStringValue()
+			}
+		}
+		for _, attribute := range about.GetIdentifyingAttributes() {
+			if attribute.GetKey() == "service.version" {
+				report.Version = attribute.GetValue().GetStringValue()
+			}
+		}
+	}
+	status := message.GetRemoteConfigStatus()
+	switch status.GetStatus() {
+	case protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED:
+		report.Problem = cmp.Or(status.GetErrorMessage(), "the proxy did not say why")
+		copy(report.Config[:], status.GetLastRemoteConfigHash())
+	case protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED:
+		copy(report.Config[:], status.GetLastRemoteConfigHash())
+	case protobufs.RemoteConfigStatuses_RemoteConfigStatuses_UNSET, protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING:
+	}
+	return report
+}
+
+// libraryLogger writes the OpAMP library's own lines to our log. Its errors
+// are warnings, as proxies come back by themselves.
+type libraryLogger struct{ logger *slog.Logger }
+
+func (l libraryLogger) Debugf(ctx context.Context, format string, v ...any) {
+	l.logger.DebugContext(ctx, "opamp server", "detail", fmt.Sprintf(format, v...))
+}
+
+func (l libraryLogger) Errorf(ctx context.Context, format string, v ...any) {
+	l.logger.WarnContext(ctx, "opamp server", "detail", fmt.Sprintf(format, v...))
+}

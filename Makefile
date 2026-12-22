@@ -29,7 +29,9 @@ test-postgres:
 	mkdir -p postgres-cover/data
 	go test -tags postgres -count=1 ./src/hotline-control-plane/internal/postgres -coverprofile=./postgres-cover/adapter.out -covermode=atomic -coverpkg=./src/hotline-control-plane/...
 	cd src/hotline-control-plane && go build -cover -covermode=atomic -coverpkg=./... -o ../../postgres-cover/hotline-control-plane ./cmd
-	HOTLINE_CONTROL_PLANE=$(CURDIR)/postgres-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/postgres-cover/data \
+	# The tests connect a real proxy, whose own code they do not measure.
+	cd src/hotline-proxy && go build -o ../../postgres-cover/hotline-proxy ./cmd
+	HOTLINE_PROXY=$(CURDIR)/postgres-cover/hotline-proxy HOTLINE_CONTROL_PLANE=$(CURDIR)/postgres-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/postgres-cover/data \
 		go test -tags e2e,postgres -count=1 -run TestEndToEnd ./src/hotline-control-plane/cmd/
 	go tool covdata textfmt -i=postgres-cover/data -o postgres-cover/program.out
 	test ! -f cover.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover.out

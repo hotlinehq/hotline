@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"context"
+	"uuid"
 
 	"hotline-control-plane/internal/proxies"
 )
@@ -32,6 +33,16 @@ func (a api) DeleteProxyToken(ctx context.Context, request DeleteProxyTokenReque
 	a.logDone(ctx, "proxy token deleted", sessionOf(ctx).User.ID,
 		"organization.id", request.OrganizationID.String(), "proxy_token.id", request.ProxyTokenID.String())
 	return nil
+}
+
+func (a api) ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyList, error) {
+	list, err := a.proxies.List(ctx, request.OrganizationID)
+	return ProxyList{Proxies: each(list, func(p proxies.Proxy) Proxy {
+		return Proxy{
+			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, Connected: p.Connection != uuid.Nil(),
+			LastSeenAt: p.LastSeenAt, State: ProxyState(p.State), Problem: p.Problem,
+		}
+	})}, err
 }
 
 func proxyTokenOf(t proxies.Token) ProxyToken {

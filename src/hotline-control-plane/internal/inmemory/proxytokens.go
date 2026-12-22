@@ -9,8 +9,7 @@ import (
 	"hotline-control-plane/internal/proxies"
 )
 
-// AddProxyToken keeps no hash of the secret, as no call asks for one yet.
-func (s *Store) AddProxyToken(_ context.Context, by uuid.UUID, token proxies.Token, _ proxies.Hash) error {
+func (s *Store) AddProxyToken(_ context.Context, by uuid.UUID, token proxies.Token, secret proxies.Hash) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkAdmin(by, token.Organization); err != nil {
@@ -20,7 +19,27 @@ func (s *Store) AddProxyToken(_ context.Context, by uuid.UUID, token proxies.Tok
 		return proxies.ErrNameTaken
 	}
 	s.proxyTokens[token.ID] = token
+	s.proxySecrets[secret] = token.ID
 	return nil
+}
+
+func (s *Store) ProxyTokenBySecret(_ context.Context, secret proxies.Hash) (proxies.Token, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token, found := s.proxyTokens[s.proxySecrets[secret]]
+	if !found {
+		return proxies.Token{}, proxies.ErrNotFound
+	}
+	return token, nil
+}
+
+func (s *Store) ExistingProxyTokens(_ context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool {
+		_, found := s.proxyTokens[id]
+		return !found
+	}), nil
 }
 
 func (s *Store) ProxyTokens(_ context.Context, organization uuid.UUID) ([]proxies.Token, error) {

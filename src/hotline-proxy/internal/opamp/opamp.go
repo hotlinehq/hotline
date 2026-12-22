@@ -28,6 +28,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -117,6 +118,10 @@ type Agent struct {
 	description *protobufs.AgentDescription
 	// stopped is set by Stop, after which nothing falls back.
 	stopped bool
+
+	// serverError is the error the server answered with last, nil once it
+	// sent a config after it.
+	serverError atomic.Pointer[string]
 }
 
 // Connect starts talking to the server. It returns at once: the
@@ -164,6 +169,7 @@ func (a *Agent) start() {
 	this := a.started
 	settings.Callbacks = types.Callbacks{
 		OnMessage:       a.onMessage,
+		OnError:         a.onError,
 		OnConnectFailed: func(ctx context.Context, err error) { a.onConnectFailed(ctx, this, err) },
 	}
 	if a.overHTTP {
@@ -215,6 +221,7 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 	if msg.RemoteConfig == nil {
 		return
 	}
+	a.serverError.Store(nil)
 	for {
 		select {
 		case a.configs <- msg.RemoteConfig:
@@ -226,6 +233,17 @@ func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
 			default:
 			}
 		}
+	}
+}
+
+// onError logs why the server does not take what the proxy said, such as
+// tags its token does not allow (Peter, 2026-12-22). The server says it
+// again for each message, so the same error is logged once until a config
+// comes.
+func (a *Agent) onError(_ context.Context, answer *protobufs.ServerErrorResponse) {
+	why := answer.GetErrorMessage()
+	if before := a.serverError.Swap(&why); before == nil || *before != why {
+		a.settings.Logger.Warn("the OpAMP server answered with an error", "error", why)
 	}
 }
 

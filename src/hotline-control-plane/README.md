@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now its admin API manages who uses it, the organizations, their members and the tokens for their proxies. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -40,9 +40,9 @@ A member who forgot their password gets a one-time token from their admin (`POST
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
 ```
 
-## Proxy tokens
+## Proxies
 
-A proxy will connect to the control plane with a proxy token. Proxies cannot connect yet: that comes next. An admin makes a token with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it.
+A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. An admin makes a token with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/organizations/{organizationId}/proxies` lists the proxies.
 
 ## Flags
 
@@ -56,6 +56,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--password-env` | | `create-server-admin`: the environment variable that holds their password |
 | `--password-file` | | `create-server-admin`: the file that holds their password |
 | `--address` | `127.0.0.1:8090` | `run`: where the admin API listens |
+| `--opamp-address` | `127.0.0.1:4320` | `run`: where proxies connect, at the path `/v1/opamp` |
 | `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
 `run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.

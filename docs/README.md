@@ -8,6 +8,7 @@
 
 - [The hotline-proxy program](proxy-program.md): commands, flags, stopping, exit codes.
 - [Config reload without a restart](proxy-config-reload.md)
+- [Connecting a proxy to the control plane](connect-a-proxy.md)
 - [Health checks on the admin port](proxy-health-checks.md)
 - [The Docker image](proxy-docker-image.md), with a Kubernetes sidecar example.
 - [The proxy as a program file](proxy-binaries.md), for Linux and macOS without Docker.

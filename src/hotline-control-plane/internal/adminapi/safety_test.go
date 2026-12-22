@@ -168,8 +168,8 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation and a proxy token, a third one with no members, and the server admin, who is in
-// none.
+// invitation, a proxy token and a proxy, a third one with no members, and the
+// server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
 
@@ -197,6 +197,7 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	viewer = s.Join(tokenIn(invite("viewer"+domain)), "viewer"+domain)
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
+	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	s.within[id] = map[string]string{
@@ -262,7 +263,7 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		invitations, err := s.users.Invitations(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, members, invitations, s.ProxyTokens(organization.ID.String()))
+		everything = append(everything, members, invitations, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }
