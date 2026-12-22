@@ -46,7 +46,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 
 ## Changing the database's tables
 
-1. Add the next file to [`internal/postgres/schema`](internal/postgres/schema), such as `00003_links.sql`, starting with `-- +goose Up`. Never change a file that was released.
+1. Add the next file to [`internal/postgres/schema`](internal/postgres/schema), such as `00002_links.sql`, starting with `-- +goose Up`. Never change a file that was released. Until the first release there is one file, `00001_accounts.sql`: change that, and make your own database anew.
 2. The version before must work with the new tables, and this version with the old ones, as both run during an update. Add a column in one release and need it in the next.
 3. A command that runs in no transaction, such as `CREATE INDEX CONCURRENTLY`, gets a file of its own, starting with `-- +goose NO TRANSACTION`. When it fails, PostgreSQL may keep a broken index: drop that by hand before `migrate` runs again.
 

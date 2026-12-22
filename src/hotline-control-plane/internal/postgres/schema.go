@@ -22,7 +22,7 @@ var ErrOldSchema = errors.New("the database needs a newer schema")
 // oldestSchema is the number of the oldest schema file this code works with.
 // It is lower than the newest file while a new one is only being prepared
 // for, so that a control plane and the next one can share a database.
-const oldestSchema = 2
+const oldestSchema = 1
 
 // undefinedTable is PostgreSQL's code for a table that is not there.
 const undefinedTable = "42P01"
