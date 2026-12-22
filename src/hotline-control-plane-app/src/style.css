@@ -456,6 +456,15 @@ nav a[aria-current] svg {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* A question about a row, and why it failed, take the whole width. */
+.row > .note {
+  grid-column: 1 / -1;
+}
+
+.row.user {
+  grid-template-columns: minmax(0, 1fr) auto 24px;
+}
+
 .row:focus-visible {
   outline-offset: -3px;
 }
@@ -642,7 +651,13 @@ dd {
   }
 
   nav a {
-    gap: 8px;
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 8px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .top .who {
@@ -653,7 +668,7 @@ dd {
     margin-inline-start: auto;
   }
 
-  .row {
+  .row:not(.two) {
     grid-template-columns: minmax(0, 1fr) auto 24px;
   }
 

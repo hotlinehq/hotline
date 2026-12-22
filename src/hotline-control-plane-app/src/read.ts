@@ -11,6 +11,11 @@ export type Proxy = Schemas['Proxy'];
 export type ProxyToken = Schemas['ProxyToken'];
 export type CreatedProxyToken = Schemas['CreatedProxyToken'];
 export type OpenInvitation = Schemas['OpenInvitation'];
+export type Role = Schemas['Role'];
+export type Member = Schemas['Member'];
+export type Invitation = Schemas['Invitation'];
+export type NewInvitation = Schemas['NewInvitation'];
+export type PasswordLink = Schemas['PasswordLink'];
 export type OpampServer = Schemas['OpampServer'];
 export type Tags = Schemas['Tags'];
 export type BrokenRule = Schemas['BrokenRule'];
@@ -51,11 +56,37 @@ function oneOf<const T extends string>(value: unknown, words: readonly T[]): T {
   return found;
 }
 
-const role = (value: unknown): Schemas['Role'] => oneOf(value, ['admin', 'viewer']);
+const role = (value: unknown): Role => oneOf(value, ['admin', 'viewer']);
 
-function organization(value: unknown): Organization {
+export function organization(value: unknown): Organization {
   const o = record(value);
   return { id: text(o['id']), name: text(o['name']) };
+}
+
+export const organizations: Read<Organization[]> = (value) => each(record(value)['organizations'], organization);
+
+function member(value: unknown): Member {
+  const o = record(value);
+  return { id: text(o['id']), email: text(o['email']), role: role(o['role']) };
+}
+
+export const members: Read<Member[]> = (value) => each(record(value)['members'], member);
+
+function invitation(value: unknown): Invitation {
+  const o = record(value);
+  return { ...member(value), endsAt: text(o['endsAt']) };
+}
+
+export const invitations: Read<Invitation[]> = (value) => each(record(value)['invitations'], invitation);
+
+export function newInvitation(value: unknown): NewInvitation {
+  const o = record(value);
+  return { invitation: invitation(o['invitation']), token: text(o['token']) };
+}
+
+export function passwordLink(value: unknown): PasswordLink {
+  const o = record(value);
+  return { token: text(o['token']), endsAt: text(o['endsAt']) };
 }
 
 function tags(value: unknown): Tags {

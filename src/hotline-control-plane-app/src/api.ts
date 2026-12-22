@@ -4,12 +4,18 @@ import * as read from './read.ts';
 import type {
   BrokenRule,
   CreatedProxyToken,
+  Invitation,
   Me,
+  Member,
+  NewInvitation,
   OpampServer,
   OpenInvitation,
+  Organization,
+  PasswordLink,
   Proxy,
   ProxyToken,
   Read,
+  Role,
   Tags,
 } from './read.ts';
 
@@ -50,7 +56,7 @@ function sentence(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}${text.endsWith('.') ? '' : '.'}`;
 }
 
-type Method = 'GET' | 'POST' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 const sessionPath = '/api/v1/session';
 
@@ -67,12 +73,14 @@ export function whenLoggedOut(tell: () => void): () => void {
 
 // leaving is true while the user logs out: no page may start a call then.
 let leaving = false;
+let open = new AbortController();
 const underWay = new Set<Promise<unknown>>();
 
 async function send(method: Method, path: string, body?: object): Promise<Response> {
   if (leaving && path !== sessionPath) throw new Error('the user is logging out');
   const response = await fetch(path, {
     method,
+    signal: path === sessionPath ? null : open.signal,
     ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
   });
   if (response.ok) return response;
@@ -111,14 +119,19 @@ export const getMe = (): Promise<Me> => get('/api/v1/me', read.me);
 export const logIn = (email: string, password: string): Promise<void> => act('POST', sessionPath, { email, password });
 
 // logOut waits for the calls under way: a reply that came after it could
-// bring a new cookie.
+// bring a new cookie. One that takes too long is given up.
 export async function logOut(): Promise<void> {
   leaving = true;
   try {
+    const late = window.setTimeout(() => {
+      open.abort();
+    }, 2000);
     await Promise.allSettled(underWay);
+    window.clearTimeout(late);
     await act('DELETE', sessionPath);
   } finally {
     leaving = false;
+    open = new AbortController();
   }
 }
 
@@ -137,6 +150,38 @@ export const getOpampServer = (): Promise<OpampServer> => get('/api/v1/opamp-ser
 
 export const deleteProxyToken = (organization: string, id: string): Promise<void> =>
   act('DELETE', `${organizationPath(organization)}/proxy-tokens/${encodeURIComponent(id)}`);
+
+export const listOrganizations = (): Promise<Organization[]> => get('/api/v1/organizations', read.organizations);
+
+export const createOrganization = (name: string): Promise<Organization> =>
+  ask('/api/v1/organizations', { name }, read.organization);
+
+export const inviteFirstAdmin = (organization: string, email: string): Promise<NewInvitation> =>
+  ask(`${organizationPath(organization)}/first-admin`, { email }, read.newInvitation);
+
+export const listMembers = (organization: string): Promise<Member[]> =>
+  get(`${organizationPath(organization)}/members`, read.members);
+
+const memberPath = (organization: string, user: string): string =>
+  `${organizationPath(organization)}/members/${encodeURIComponent(user)}`;
+
+export const changeRole = (organization: string, user: string, role: Role): Promise<void> =>
+  act('PUT', memberPath(organization, user), { role });
+
+export const removeMember = (organization: string, user: string): Promise<void> =>
+  act('DELETE', memberPath(organization, user));
+
+export const createPasswordLink = (organization: string, user: string): Promise<PasswordLink> =>
+  ask(`${memberPath(organization, user)}/password-link`, {}, read.passwordLink);
+
+export const listInvitations = (organization: string): Promise<Invitation[]> =>
+  get(`${organizationPath(organization)}/invitations`, read.invitations);
+
+export const inviteMember = (organization: string, email: string, role: Role): Promise<NewInvitation> =>
+  ask(`${organizationPath(organization)}/invitations`, { email, role }, read.newInvitation);
+
+export const withdrawInvitation = (organization: string, id: string): Promise<void> =>
+  act('DELETE', `${organizationPath(organization)}/invitations/${encodeURIComponent(id)}`);
 
 export const openInvitation = (token: string): Promise<OpenInvitation> =>
   ask('/api/v1/invitation', { token }, read.openInvitation);

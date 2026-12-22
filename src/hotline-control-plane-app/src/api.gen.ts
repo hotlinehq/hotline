@@ -488,7 +488,7 @@ export interface components {
         };
         NewInvitation: {
             invitation: components["schemas"]["Invitation"];
-            /** @description What the invited person joins with. */
+            /** @description What the invited user joins with. */
             token: string;
         };
         /** @description Names and values that tell proxies apart, such as `env` and `prod`. */

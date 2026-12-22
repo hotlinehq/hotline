@@ -127,7 +127,7 @@ test('an admin deletes a token after a second thought, and a viewer cannot', asy
   await hotline.follow('Tokens');
 
   await hotline.press('Delete old');
-  await hotline.press('Keep it');
+  await hotline.press('Cancel');
   await expect(hotline.rows()).toHaveCount(2);
   await hotline.press('Delete old');
   await hotline.press('Delete the token');

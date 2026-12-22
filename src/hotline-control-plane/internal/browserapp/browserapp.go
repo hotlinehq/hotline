@@ -1,4 +1,4 @@
-// Package browserapp serves the pages people use the control plane with. Its
+// Package browserapp serves the pages users use the control plane with. Its
 // source is in src/hotline-control-plane-app; "make app" builds it into the
 // folder dist here, which goes into the program.
 package browserapp

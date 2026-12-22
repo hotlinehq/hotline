@@ -137,7 +137,7 @@ A server that hands each proxy its config, in place of a config file, and hears 
 _Avoid_: management server, config server, fleet manager
 
 **Browser app**:
-The control plane's pages, for people. The control plane's program serves it, and it uses the admin API like any other program. Its login is a small page of its own.
+The control plane's pages, for its users. The control plane's program serves it, and it uses the admin API like any other program. Its login is a small page of its own.
 _Avoid_: UI, frontend, console, dashboard
 
 **Admin API**:

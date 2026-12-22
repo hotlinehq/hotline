@@ -15,12 +15,12 @@ test('a user logs in, stays logged in, and logs out', async ({ hotline }) => {
 });
 
 test('a wrong password is told, and the user can try again', async ({ hotline }) => {
-  const person = await hotline.member('viewer');
+  const user = await hotline.member('viewer');
   await hotline.open();
 
-  await hotline.logIn({ ...person, password: 'wrong horse battery' });
+  await hotline.logIn({ ...user, password: 'wrong horse battery' });
   await hotline.reads('The email or the password is wrong.');
-  await hotline.logIn(person);
+  await hotline.logIn(user);
 
   await hotline.sees('Proxies');
 });
@@ -30,33 +30,74 @@ test('a page asked for before the login is shown after it', async ({ hotline }) 
   await hotline.follow('Tokens');
   await hotline.sees('Proxy tokens');
   const address = hotline.page.url();
-  const person = await hotline.member('viewer');
+  const user = await hotline.member('viewer');
   await hotline.page.context().clearCookies();
 
   await hotline.open(address);
-  await hotline.logIn(person);
+  await hotline.logIn(user);
 
   await hotline.sees('Proxy tokens');
 });
 
 test('a session that ends sends the user to the login, which leads back', async ({ hotline }) => {
-  const person = await hotline.as('viewer');
+  const user = await hotline.as('viewer');
 
   await hotline.page.context().clearCookies();
   await hotline.follow('Tokens');
   await hotline.reads('Your session has ended. Log in again.');
-  await hotline.logIn(person);
+  await hotline.logIn(user);
 
   await hotline.sees('Proxy tokens');
 });
 
-test('the login never leads to another site', async ({ hotline }) => {
-  const person = await hotline.member('viewer');
+for (const address of [
+  '/login?ended#//elsewhere.example/x',
+  '/login#/.//elsewhere.example/x',
+  '/login#http://127.0.0.1:8091//elsewhere.example/x',
+  '/login#https://elsewhere.example/x',
+]) {
+  test(`the login never leads to another site: ${address}`, async ({ hotline }) => {
+    const user = await hotline.member('viewer');
 
-  await hotline.open('/login?ended#//elsewhere.example/proxies');
-  await hotline.logIn(person);
+    await hotline.open(address);
+    await hotline.logIn(user);
+    await hotline.page.getByRole('button', { name: 'Log out' }).waitFor();
+
+    expect(new URL(hotline.page.url()).host).toBe('127.0.0.1:8091');
+  });
+}
+
+test('the login never leads to another site: from an address with two slashes', async ({ hotline }) => {
+  const user = await hotline.member('viewer');
+  // The page is given out as the control plane does it, which the demo's own addresses do not allow.
+  await hotline.page.route('**//elsewhere.example/x', async (route) => {
+    await route.fulfill({ response: await route.fetch({ url: 'http://127.0.0.1:8091/login' }) });
+  });
+
+  await hotline.open('http://127.0.0.1:8091//elsewhere.example/x');
+  await hotline.logIn(user);
+  await hotline.page.waitForLoadState();
+
+  expect(new URL(hotline.page.url()).host).toBe('127.0.0.1:8091');
+});
+
+test('the login does not lead to itself', async ({ hotline }) => {
+  const user = await hotline.member('viewer');
+
+  await hotline.open('/login#/login');
+  await hotline.logIn(user);
 
   await hotline.sees('Proxies');
+});
+
+test('a call that hangs does not keep a user from logging out', async ({ hotline }) => {
+  await hotline.as('viewer');
+  await hotline.page.route('**/members', () => undefined);
+  await hotline.follow('Users');
+
+  await hotline.press('Log out');
+
+  await hotline.reads('You are logged out.');
 });
 
 test('the login loads without the rest of the app', async ({ hotline }) => {
@@ -135,15 +176,15 @@ test('a user joins another organization with the password they have', async ({ h
 });
 
 test('a member sets a new password with a link', async ({ hotline }) => {
-  const person = await hotline.member('viewer');
-  const token = await hotline.passwordLinkFor(person);
+  const user = await hotline.member('viewer');
+  const token = await hotline.passwordLinkFor(user);
 
   await hotline.open(`/password#${token}`);
   await hotline.page.getByLabel('New password').fill('a password quite new');
   await hotline.press('Set the password');
   await hotline.reads(/You have a new password/);
   await hotline.follow('Log in');
-  await hotline.logIn({ ...person, password: 'a password quite new' });
+  await hotline.logIn({ ...user, password: 'a password quite new' });
 
   await hotline.sees('Proxies');
 });
@@ -175,7 +216,7 @@ for (const path of ['/nowhere', '/organizations/0197f3a0-0000-7000-8000-00000000
 
     await hotline.open(path);
     await hotline.sees('No such page');
-    await hotline.follow('Go to your proxies');
+    await hotline.follow('Go to the first page');
 
     await hotline.sees('Proxies');
   });

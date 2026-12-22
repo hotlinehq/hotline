@@ -3,12 +3,15 @@ import type { JSX } from 'react';
 import { getMe, isRefused, logOut, messageOf, whenLoggedOut } from './api.ts';
 import { Link, go, goInstead, usePath } from './address.tsx';
 import { AddProxy } from './addproxy.tsx';
+import { Invitations } from './invitations.tsx';
+import { Organizations } from './organizations.tsx';
 import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
 import type { Place } from './place.ts';
 import { Proxies } from './proxies.tsx';
 import type { Me } from './read.ts';
 import { Tokens } from './tokens.tsx';
+import { Users } from './users.tsx';
 
 type User = { is: 'unknown' } | { is: 'in'; me: Me } | { is: 'leaving' } | { is: 'broken'; error: unknown };
 
@@ -56,8 +59,13 @@ export function App(): JSX.Element | null {
 
   switch (user.is) {
     case 'unknown':
-    case 'leaving':
       return null;
+    case 'leaving':
+      return (
+        <main className="gate">
+          <output>Logging out…</output>
+        </main>
+      );
     case 'broken':
       return (
         <main className="gate">
@@ -94,16 +102,30 @@ export function App(): JSX.Element | null {
 const pages = [
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
+  { path: 'users', title: 'Users', icon: 'user' },
+  { path: 'invitations', title: 'Invitations', icon: 'invitation' },
 ] as const;
+
+// organizationsPath is the server admin's page. It is about no one organization.
+const organizationsPath = '/organizations';
 
 function Inside({ me, path, leave }: { me: Me; path: string; leave: () => void }): JSX.Element {
   const places = me.memberships.map(placeOf);
+  // last is the organization the user looked at, to go back to.
+  const [last, setLast] = useState('');
   const [, id, page = ''] = /^\/organizations\/([^/]+)\/(.+)$/.exec(path) ?? [];
-  const place = path === '/' ? places[0] : places.find((each) => each.organization.id === id);
+  const atOrganizations = me.serverAdmin && path === organizationsPath;
+  const place =
+    path === '/' || atOrganizations
+      ? (places.find((each) => each.organization.id === last) ?? places[0])
+      : places.find((each) => each.organization.id === id);
+  if (place !== undefined && place.organization.id !== last) setLast(place.organization.id);
 
   useEffect(() => {
-    if (path === '/' && place !== undefined) goInstead(place.of('proxies'));
-  }, [path, place]);
+    if (path !== '/') return;
+    if (place !== undefined) goInstead(place.of('proxies'));
+    else if (me.serverAdmin) goInstead(organizationsPath);
+  }, [path, place, me.serverAdmin]);
 
   return (
     <div className="app">
@@ -132,22 +154,33 @@ function Inside({ me, path, leave }: { me: Me; path: string; leave: () => void }
           Log out
         </button>
       </header>
-      {place !== undefined && (
+      {(place !== undefined || me.serverAdmin) && (
         <nav aria-label="Pages">
-          {pages.map((each) => (
-            <Link key={each.path} to={place.of(each.path)} current={page.split('/')[0] === each.path}>
-              <Icon of={each.icon} />
-              {each.title}
+          {place !== undefined &&
+            pages.map((each) => (
+              <Link key={each.path} to={place.of(each.path)} current={page.split('/')[0] === each.path}>
+                <Icon of={each.icon} />
+                {each.title}
+              </Link>
+            ))}
+          {me.serverAdmin && (
+            <Link to={organizationsPath} current={atOrganizations}>
+              <Icon of="organization" />
+              Organizations
             </Link>
-          ))}
+          )}
         </nav>
       )}
-      <main>{place === undefined ? <Nowhere me={me} path={path} /> : <Page place={place} page={page} />}</main>
+      <main>
+        {atOrganizations && <Organizations />}
+        {!atOrganizations && place !== undefined && <Page me={me} place={place} page={page} />}
+        {!atOrganizations && place === undefined && <Nowhere me={me} path={path} />}
+      </main>
     </div>
   );
 }
 
-function Page({ place, page }: { place: Place; page: string }): JSX.Element | null {
+function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.Element | null {
   switch (page) {
     case '':
       return null;
@@ -158,21 +191,23 @@ function Page({ place, page }: { place: Place; page: string }): JSX.Element | nu
       return <NoPage />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
+    case 'users':
+      return <Users key={place.organization.id} place={place} me={me} />;
+    case 'invitations':
+      return <Invitations key={place.organization.id} place={place} />;
     default:
       return <NoPage />;
   }
 }
 
-function Nowhere({ me, path }: { me: Me; path: string }): JSX.Element {
-  if (path !== '/' || me.memberships.length > 0) return <NoPage />;
+function Nowhere({ me, path }: { me: Me; path: string }): JSX.Element | null {
+  if (path !== '/') return <NoPage />;
+  // The server admin goes on to the organizations.
+  if (me.serverAdmin) return null;
   return (
     <>
       <Title>No organization yet</Title>
-      <p>
-        {me.serverAdmin
-          ? 'You are the server admin, who makes organizations and invites their first admin. This app has no page for that yet: the admin API does it.'
-          : 'You are in no organization any more. An admin can invite you again.'}
-      </p>
+      <p>You are in no organization any more. An admin can invite you again.</p>
     </>
   );
 }
@@ -182,7 +217,7 @@ function NoPage(): JSX.Element {
     <>
       <Title>No such page</Title>
       <p>
-        It is not here, or not for you. <Link to="/">Go to your proxies</Link>
+        It is not here, or not for you. <Link to="/">Go to the first page</Link>
       </p>
     </>
   );

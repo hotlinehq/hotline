@@ -11,7 +11,7 @@ export default defineConfig({
   use: { baseURL: `http://${address}` },
   projects: [
     { name: 'computer', use: { ...devices['Desktop Chrome'] } },
-    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: 'proxies.spec.ts' },
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: ['proxies.spec.ts', 'users.spec.ts'] },
   ],
   webServer: {
     command: `go run ../hotline-control-plane/testdata/demo --address ${address} --opamp-address 127.0.0.1:4321`,

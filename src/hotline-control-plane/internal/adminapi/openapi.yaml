@@ -623,7 +623,7 @@ components:
       required: [invitation, token]
       properties:
         invitation: { $ref: '#/components/schemas/Invitation' }
-        token: { type: string, description: What the invited person joins with. }
+        token: { type: string, description: What the invited user joins with. }
     Tags:
       type: object
       description: Names and values that tell proxies apart, such as `env` and `prod`.
