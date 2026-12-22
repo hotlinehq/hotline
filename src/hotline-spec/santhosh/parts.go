@@ -8,8 +8,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"hotline-proxy-spec/internal/splitter"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/internal/splitter"
+	"hotline-spec/spec"
 )
 
 // FormBody checks a multipart/form-data body as one object, with one

@@ -172,7 +172,7 @@ func everyDecisionHasAScenario() error {
 // walkModules walks this module and the spec rules' module, whose code is
 // the proxy's own too.
 func walkModules(visit fs.WalkDirFunc) error {
-	for _, module := range []string{moduleRoot, inModule("../hotline-proxy-spec")} {
+	for _, module := range []string{moduleRoot, inModule("../hotline-spec")} {
 		if err := filepath.WalkDir(module, visit); err != nil {
 			return err
 		}

@@ -11,7 +11,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
-	"hotline-proxy-spec/spec"
+	"hotline-spec/spec"
 )
 
 // branchNote is what spec.BranchNote says on one schema with oneOf or

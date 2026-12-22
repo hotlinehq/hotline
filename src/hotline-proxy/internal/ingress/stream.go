@@ -11,11 +11,11 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
+	"hotline-spec/spec"
 )
 
 // responseStream is a streamed response whose spec gives an itemSchema: its stream items,

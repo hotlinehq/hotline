@@ -288,7 +288,7 @@ diff code 'Where the Go code differs from the model' {
 	})
 
 	It("shows an import of another module's package that the model does not have", func() {
-		sut := forModel().Package("tap").SharedPackage("spec").CodeImportsPath("tap", "hotline-proxy-spec/spec")
+		sut := forModel().Package("tap").SharedPackage("spec").CodeImportsPath("tap", "hotline-spec/spec")
 
 		_, differences, err := sut.Drift()
 
@@ -297,7 +297,7 @@ diff code 'Where the Go code differs from the model' {
 	})
 
 	It("holds only its header when an arrow to another module is in the code too", func() {
-		sut := forModel().Package("tap").SharedPackage("spec").Imports("tap", "spec").CodeImportsPath("tap", "hotline-proxy-spec/spec")
+		sut := forModel().Package("tap").SharedPackage("spec").Imports("tap", "spec").CodeImportsPath("tap", "hotline-spec/spec")
 
 		file, _, err := sut.Drift()
 
@@ -310,7 +310,7 @@ diff code 'Where the Go code differs from the model' {
 
 		_, _, err := sut.Drift()
 
-		Expect(err).To(MatchError(ContainSubstring("package spec: module hotline-proxy-spek is not one of hotline-proxy, hotline-proxy-spec")))
+		Expect(err).To(MatchError(ContainSubstring("package spec: module hotline-proxy-spek is not one of hotline-proxy, hotline-spec")))
 	})
 
 	It("counts an import once when the list for each system repeats it", func() {
@@ -361,22 +361,22 @@ type modelSUT struct {
 }
 
 func forModel() *modelSUT {
-	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: goModule("hotline-proxy"), shared: goModule("hotline-proxy-spec")}
+	return &modelSUT{elements: map[string]any{}, relations: map[string]any{}, module: goModule("hotline-proxy"), shared: goModule("hotline-spec")}
 }
 
 func goModule(path string) fstest.MapFS {
 	return fstest.MapFS{"go.mod": {Data: []byte("module " + path + "\n\ngo 1.27.4\n")}}
 }
 
-// SharedPackage adds a package of a second module, hotline-proxy-spec,
+// SharedPackage adds a package of a second module, hotline-spec,
 // with Go code in <name>.
 func (s *modelSUT) SharedPackage(name string) *modelSUT {
 	s.shared[name+"/code.go"] = &fstest.MapFile{Data: []byte("package x\n")}
-	return s.PackageOf("hotline-proxy-spec", name, "spec-checks")
+	return s.PackageOf("hotline-spec", name, "spec-checks")
 }
 
 func (s *modelSUT) SharedTestOnlyPackage(name string) *modelSUT {
-	return s.PackageOf("hotline-proxy-spec", name, "spec-checks", "test-only")
+	return s.PackageOf("hotline-spec", name, "spec-checks", "test-only")
 }
 
 // PackageOf adds a package to the model only, in the module named.

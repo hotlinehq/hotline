@@ -8,11 +8,11 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"hotline-proxy-spec/spec"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/tap"
+	"hotline-spec/spec"
 )
 
 // messageReader is how a session whose route lists its messages reads them: one

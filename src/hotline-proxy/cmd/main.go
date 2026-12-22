@@ -22,9 +22,9 @@ import (
 	"time"
 	"uuid"
 
-	"hotline-proxy-spec/overlay"
 	proxy "hotline-proxy/internal/proxy"
 	"hotline-proxy/internal/verify"
+	"hotline-spec/overlay"
 )
 
 // Exit codes.

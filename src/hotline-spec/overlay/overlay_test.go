@@ -7,7 +7,7 @@ import (
 	. "github.com/onsi/gomega"
 	"go.yaml.in/yaml/v3"
 
-	"hotline-proxy-spec/overlay"
+	"hotline-spec/overlay"
 )
 
 var _ = Describe("Reading an overlay file", func() {

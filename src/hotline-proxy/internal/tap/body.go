@@ -13,7 +13,7 @@ import (
 	"slices"
 	"sync"
 
-	"hotline-proxy-spec/spec"
+	"hotline-spec/spec"
 )
 
 // KeptBody is how much of each body the proxy keeps for the checks.

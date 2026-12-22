@@ -3,7 +3,7 @@
 // runs it:
 //
 //	go run ./tools/c4-arch-lint -model model.json -packages packages.json \
-//	  -module src/hotline-proxy -module src/hotline-proxy-spec -drift docs/architecture/code.c4
+//	  -module src/hotline-proxy -module src/hotline-spec -drift docs/architecture/code.c4
 //
 // -model is "likec4 export json" of the model, -packages is "go list -json"
 // of every module (for each system, one after another), and -module is the

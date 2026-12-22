@@ -16,8 +16,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"hotline-proxy-spec/internal/splitter"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/internal/splitter"
+	"hotline-spec/spec"
 )
 
 // base is where the schemas live inside the JSON Schema compiler. Nothing

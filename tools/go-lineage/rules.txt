@@ -8,11 +8,11 @@ helper go.opentelemetry.io/otel/semconv
 
 # Other modules whose code is read with the proxy's own: the spec rules,
 # which the proxy hides values and names routes with.
-module hotline-proxy-spec
+module hotline-spec
 
 # Packages that are not part of the running proxy: test helpers, and
 # verify, which only reads back what the proxy sent.
-skip hotline-proxy-spec/internal/spectest hotline-testkit/
+skip hotline-spec/internal/spectest hotline-testkit/
 skip hotline-proxy/internal/simulation hotline-proxy/internal/verify
 
 # The struct types that hold a message, and what their fields mean. A
@@ -53,7 +53,7 @@ group "Connections" net/http.Request.RemoteAddr net. net/netip. net/http/httptra
 # Bodies of both sides pass through the same code, so the code alone
 # cannot tell the app's from the vendor's.
 group "Request or response body" encoding/json encoding/xml net/textproto. hotline-proxy/internal/tap.
-group "Proxy itself" "constant " hotline-proxy/ hotline-proxy-config. hotline-proxy-spec/ time. runtime/debug. flag. sync hash. math/big. uuid. maps. go.opentelemetry.io/
+group "Proxy itself" "constant " hotline-proxy/ hotline-proxy-config. hotline-spec/ time. runtime/debug. flag. sync hash. math/big. uuid. maps. go.opentelemetry.io/
 # The schema check: what the JSON Schema library says about a body (Peter,
 # 2026-12-15: a group of its own).
 group "Schema check" github.com/santhosh-tekuri/jsonschema

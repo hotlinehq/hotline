@@ -69,7 +69,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
-            src/hotline-proxy-spec/go.sum
+            src/hotline-spec/go.sum
       - name: build the program
         env:
           VERSION: ${{ needs.version.outputs.version }}

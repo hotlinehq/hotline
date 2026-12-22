@@ -12,9 +12,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"hotline-proxy-spec/internal/spectest"
-	"hotline-proxy-spec/santhosh"
-	"hotline-proxy-spec/spec"
+	"hotline-spec/internal/spectest"
+	"hotline-spec/santhosh"
+	"hotline-spec/spec"
 )
 
 func TestSanthosh(t *testing.T) {

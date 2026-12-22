@@ -87,7 +87,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
-            src/hotline-proxy-spec/go.sum
+            src/hotline-spec/go.sum
             load/go.sum
             load/k6ws/go.sum
             go.work.sum
@@ -137,13 +137,13 @@ jobs:
           path: base
 
       # Both sides the same proxy code would measure only noise, as run 97
-      # did. The tree ids of src/hotline-proxy and src/hotline-proxy-spec
+      # did. The tree ids of src/hotline-proxy and src/hotline-spec
       # say so whatever else differs. The other build may be from before the
       # spec rules had their own module (2026-12-21); it then differs.
       - name: refuse to compare a build with itself
         if: ${{ inputs.compare_with != '' }}
         run: |
-          code() { git -C "$1" ls-tree -d HEAD src/hotline-proxy src/hotline-proxy-spec; }
+          code() { git -C "$1" ls-tree -d HEAD src/hotline-proxy src/hotline-spec; }
           measured=$(code .)
           compared=$(code base)
           if [ "$measured" = "$compared" ]; then
