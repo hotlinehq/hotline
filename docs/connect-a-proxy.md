@@ -32,14 +32,14 @@ Proxies connect on a port of their own, `127.0.0.1:4320` unless `--opamp-address
 | `failed` | it did not take its config; `problem` has its words |
 | `refused` | its tags are not those its token asks for; `problem` names the tag |
 
-A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days.
+A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days, or sooner once the organization has more than 10,000 proxies. A proxy may have up to 20 tags.
 
 An idle proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no. So two proxies on one machine cannot both be idle: the second shows `failed`, as the port is taken.
 
 ## When it does not connect
 
 - **The proxy says it got no config within 30 seconds.** The log line before it says why, such as a tag the token asks for. With a wrong or deleted token the control plane answers `401` and logs `proxy token refused`.
-- **`429`.** There were 100 wrong tokens from this network address in the last 10 minutes. Proxies with a right token still connect. Behind a load balancer all proxies have its address.
+- **`429`.** There were 100 wrong tokens from this network address within 10 minutes. The log has those 100 and none after them. Proxies with a right token still connect. Behind a load balancer all proxies have its address.
 - **A token was deleted.** Its connections close within 10 seconds. The proxies keep running on the config they have, and cannot connect again.
 
 ## What we use of OpAMP

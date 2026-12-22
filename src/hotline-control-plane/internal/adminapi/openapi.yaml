@@ -339,7 +339,8 @@ paths:
       description: |-
         The proxies that were connected in the last 7 days, in the order of
         their IDs. A proxy that starts again is a new one, and the one before
-        stays in the list, not connected, until its 7 days are over.
+        stays in the list, not connected, until its 7 days are over. An organization
+        keeps its latest 10,000.
       security: [{ session: [viewer] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }

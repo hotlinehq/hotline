@@ -125,14 +125,18 @@ func (s *Server) connecting(r *http.Request) types.ConnectionResponse {
 	from, _ := netip.ParseAddrPort(r.RemoteAddr)
 	address := from.Addr().Unmap()
 	_, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	token, err := s.fleet.TokenOf(r.Context(), secret, address)
+	ctx, cancel := context.WithTimeout(r.Context(), storeTimeout)
+	defer cancel()
+	token, err := s.fleet.TokenOf(ctx, secret, address)
 	switch {
 	case errors.Is(err, proxies.ErrSecret):
-		return s.refuse(r, http.StatusUnauthorized, err, address)
+		s.logger.WarnContext(ctx, "proxy token refused", "reason", err.Error(), "client.address", address.String())
+		return types.ConnectionResponse{HTTPStatusCode: http.StatusUnauthorized}
 	case errors.Is(err, proxies.ErrTooManyTries):
-		return s.refuse(r, http.StatusTooManyRequests, err, address)
+		// The log has the tries before, and must not grow with each more.
+		return types.ConnectionResponse{HTTPStatusCode: http.StatusTooManyRequests}
 	case err != nil:
-		s.logger.ErrorContext(r.Context(), "a proxy cannot connect", "error", err.Error())
+		s.logger.ErrorContext(ctx, "a proxy cannot connect", "error", err.Error())
 		return types.ConnectionResponse{HTTPStatusCode: http.StatusServiceUnavailable, HTTPResponseHeader: map[string]string{
 			"Retry-After": fmt.Sprint(retryAfter.Seconds()),
 		}}
@@ -146,11 +150,6 @@ func (s *Server) connecting(r *http.Request) types.ConnectionResponse {
 		callbacks.OnReadMessageError = func(conn types.Connection, _ int, _ []byte, _ error) { _ = conn.Disconnect() }
 	}
 	return types.ConnectionResponse{Accept: true, ConnectionCallbacks: callbacks}
-}
-
-func (s *Server) refuse(r *http.Request, status int, why error, from netip.Addr) types.ConnectionResponse {
-	s.logger.WarnContext(r.Context(), "proxy token refused", "reason", why.Error(), "client.address", from.String())
-	return types.ConnectionResponse{HTTPStatusCode: status}
 }
 
 // connection is the connection of one proxy.
@@ -184,8 +183,8 @@ func (c *connection) closed(conn types.Connection) {
 	}
 }
 
-// message answers what a proxy says. The proxy tells it again when we could
-// not store it.
+// message answers what a proxy says. What we could not store the proxy tells
+// again once it is asked who it is, or is sent its config again.
 func (c *connection) message(ctx context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 	reply := &protobufs.ServerToAgent{Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
 		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig)}
@@ -209,7 +208,8 @@ func (c *connection) message(ctx context.Context, _ types.Connection, message *p
 	}
 	if err != nil {
 		c.server.logger.ErrorContext(ctx, "what a proxy said cannot be stored", "proxy.id", id.String(), "error", err.Error())
-		reply.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+		// Over plain HTTP the proxy would answer a flag at once, again and
+		// again.
 		reply.ErrorResponse = &protobufs.ServerErrorResponse{
 			Type:         protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
 			ErrorMessage: "the control plane cannot answer now",
@@ -220,6 +220,9 @@ func (c *connection) message(ctx context.Context, _ types.Connection, message *p
 	c.proxy = id
 	if before == "" {
 		c.log(ctx, slog.LevelInfo, "proxy connected for the first time")
+		if err := c.server.fleet.Forget(ctx, c.token.Organization); err != nil {
+			c.server.logger.WarnContext(ctx, "proxies that are gone cannot be deleted", "error", err.Error())
+		}
 	}
 	switch proxy.State {
 	case proxies.Refused:
@@ -228,6 +231,10 @@ func (c *connection) message(ctx context.Context, _ types.Connection, message *p
 		}
 		reply.ErrorResponse = badRequest(proxy.Problem)
 	case proxies.Sent:
+		if message.GetRemoteConfigStatus().GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING {
+			// It has the config, and is about to say more.
+			break
+		}
 		reply.RemoteConfig = &protobufs.AgentRemoteConfig{
 			Config: &protobufs.AgentConfigMap{ConfigMap: map[string]*protobufs.AgentConfigObject{
 				configName: {Body: []byte(proxies.IdleConfig), ContentType: "text/yaml", Role: "config"},

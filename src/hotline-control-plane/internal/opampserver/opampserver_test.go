@@ -68,6 +68,26 @@ var _ = Describe("A proxy that connects", func() {
 		})
 	}
 
+	It("is idle in the end when what it said was lost, and is not flooded with configs", func() {
+		sut := forAcme()
+		sut.store.LoseIdle(3)
+
+		proxy := sut.Connect("http", map[string]string{"env": "prod"})
+
+		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Idle}))
+		Expect(len(proxy.Configs())).To(BeNumerically("<=", 5))
+	})
+
+	It("does not try again at once when nothing it says can be stored", func() {
+		sut := forAcme()
+		sut.store.LoseAll()
+
+		proxy := sut.Connect("http", map[string]string{"env": "prod"})
+
+		Eventually(proxy.Errors).Should(HaveLen(3))
+		Consistently(func() int { return len(proxy.Errors()) }).WithTimeout(500 * time.Millisecond).Should(BeNumerically("<", 15))
+	})
+
 	It("is not connected once its connection closes", func() {
 		sut := forAcme()
 		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
@@ -201,6 +221,30 @@ var _ = Describe("The place where proxies connect", func() {
 		Expect(sut.States()).To(BeEmpty())
 	})
 
+	It("takes a new proxy also when those that are gone cannot be deleted", func() {
+		sut := forAcme()
+		sut.store.BreakCleanUp()
+		message := someProxy()
+		message.AgentDescription = &protobufs.AgentDescription{}
+
+		Expect(sut.Ask(message).GetErrorResponse().GetErrorMessage()).To(ContainSubstring("no tag env"))
+
+		Expect(sut.log).To(gbytes.Say("proxies that are gone cannot be deleted.*broken"))
+		Expect(sut.log).To(gbytes.Say("proxy refused for its tags"))
+	})
+
+	It("does not send a config again to a proxy that is about to run it", func() {
+		sut := forAcme()
+		message := someProxy()
+		message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
+		hash := sut.Ask(message).GetRemoteConfig().GetConfigHash()
+		Expect(sut.Ask(message).GetRemoteConfig()).NotTo(BeNil(), "it may not have come")
+
+		message.RemoteConfigStatus = &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING}
+
+		Expect(sut.Ask(message).GetRemoteConfig()).To(BeNil())
+	})
+
 	It("takes one proxy on a connection", func() {
 		sut := forAcme()
 		conn := sut.Dial()
@@ -231,7 +275,7 @@ var _ = Describe("The place where proxies connect", func() {
 		Expect(reply.GetErrorResponse().GetType()).To(Equal(protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable))
 		Expect(reply.GetErrorResponse().GetRetryInfo().GetRetryAfterNanoseconds()).To(Equal(uint64(30 * time.Second)))
 		Expect(reply.GetErrorResponse().GetErrorMessage()).NotTo(ContainSubstring("broken"))
-		Expect(reply.GetFlags()).To(Equal(uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)))
+		Expect(reply.GetFlags()).To(BeZero())
 		Eventually(sut.log).Should(gbytes.Say(`what a proxy said cannot be stored.*broken`))
 
 		Expect(conn.Close()).To(Succeed())
@@ -250,6 +294,38 @@ type store struct {
 
 	mu     sync.Mutex
 	broken error
+	// cleanUp is why proxies cannot be deleted, if they cannot.
+	cleanUp error
+	// lost says which proxies cannot be stored, none when it is nil.
+	lost func(proxies.Proxy) bool
+}
+
+// LoseIdle fails to store an idle proxy so many times.
+func (s *store) LoseIdle(times int) {
+	s.lost = func(proxy proxies.Proxy) bool {
+		if proxy.State == proxies.Idle {
+			times--
+		}
+		return proxy.State == proxies.Idle && times >= 0
+	}
+}
+
+func (s *store) LoseAll() { s.lost = func(proxies.Proxy) bool { return true } }
+
+func (s *store) PutProxy(ctx context.Context, proxy proxies.Proxy) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost != nil && s.lost(proxy) {
+		return errBroken
+	}
+	return s.Store.PutProxy(ctx, proxy)
+}
+
+func (s *store) DeleteProxies(ctx context.Context, seenBy time.Time) error {
+	if err := s.stateOfCleanUp(); err != nil {
+		return err
+	}
+	return s.Store.DeleteProxies(ctx, seenBy)
 }
 
 func (s *store) Break()  { s.set(errBroken) }
@@ -259,6 +335,19 @@ func (s *store) set(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.broken = err
+}
+
+// BreakCleanUp has it fail to delete proxies alone.
+func (s *store) BreakCleanUp() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanUp = errBroken
+}
+
+func (s *store) stateOfCleanUp() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cleanUp
 }
 
 func (s *store) state() error {
@@ -462,6 +551,7 @@ type proxySUT struct {
 	id     uuid.UUID
 	reason string
 	stop   sync.Once
+	about  *protobufs.AgentDescription
 
 	mu       sync.Mutex
 	configs  []string
@@ -491,8 +581,9 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 		about.NonIdentifyingAttributes = append(about.NonIdentifyingAttributes, text(name, value))
 	}
 	capabilities := protobufs.AgentCapabilities_AgentCapabilities_ReportsStatus | protobufs.AgentCapabilities_AgentCapabilities_AcceptsRemoteConfig |
-		protobufs.AgentCapabilities_AgentCapabilities_ReportsRemoteConfig
+		protobufs.AgentCapabilities_AgentCapabilities_ReportsRemoteConfig | protobufs.AgentCapabilities_AgentCapabilities_ReportsHeartbeat
 	Expect(p.SetCapabilities(&capabilities)).To(Succeed())
+	p.about = about
 	Expect(p.SetAgentDescription(about)).To(Succeed())
 	Expect(p.Start(context.Background(), types.StartSettings{
 		OpAMPServerURL:    strings.Replace(s.URL, "http", scheme, 1) + "/v1/opamp",
@@ -512,11 +603,15 @@ func (p *proxySUT) message(_ context.Context, message *types.MessageData) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.configs = append(p.configs, string(message.RemoteConfig.GetConfig().GetConfigMap()["hotline-proxy.yaml"].GetBody()))
-	status := &protobufs.RemoteConfigStatus{LastRemoteConfigHash: message.RemoteConfig.GetConfigHash(), Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
+	// As the proxy does it, so that the library sends the status again.
+	hash := message.RemoteConfig.GetConfigHash()
+	_ = p.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING})
+	status := &protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED}
 	if p.reason != "" {
 		status.Status, status.ErrorMessage = protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED, p.reason
 	}
 	_ = p.SetRemoteConfigStatus(status)
+	_ = p.SetAgentDescription(p.about)
 }
 
 func (p *proxySUT) failed(_ context.Context, err *protobufs.ServerErrorResponse) {

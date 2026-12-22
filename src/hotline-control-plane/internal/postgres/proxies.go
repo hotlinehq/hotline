@@ -73,3 +73,10 @@ func (s *Store) DeleteProxies(ctx context.Context, seenBy time.Time) error {
 	_, err := s.pool.Exec(ctx, "DELETE FROM proxies WHERE last_seen_at <= $1", seenBy)
 	return err
 }
+
+func (s *Store) KeepLatestProxies(ctx context.Context, organization uuid.UUID, most int) error {
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM proxies WHERE organization_id = $1 AND last_seen_at <=
+			(SELECT last_seen_at FROM proxies WHERE organization_id = $1 ORDER BY last_seen_at DESC OFFSET $2 LIMIT 1)`, organization, most)
+	return err
+}

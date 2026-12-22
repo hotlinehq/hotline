@@ -74,6 +74,9 @@ type Store interface {
 	// DeleteProxies deletes the proxies of all organizations last seen at a
 	// time or before.
 	DeleteProxies(ctx context.Context, seenBy time.Time) error
+	// KeepLatestProxies deletes the proxies of an organization but for so
+	// many that were seen last.
+	KeepLatestProxies(ctx context.Context, organization uuid.UUID, most int) error
 }
 
 // Proxies keeps the proxies, and makes and ends their tokens.
@@ -96,6 +99,9 @@ func New(store Store, now func() time.Time) *Proxies {
 // program that looks for leaked secrets, can tell what it is.
 const secretStart = "hotline_proxy_"
 
+// mostTags is how many tags a token, or a proxy, may have.
+const mostTags = 20
+
 // CreateToken makes a token, and gives the secret that proxies connect with.
 // It is given only now, as the store keeps its hash alone. The token has no
 // end, and stays when the admin who made it leaves.
@@ -104,7 +110,7 @@ func (p *Proxies) CreateToken(ctx context.Context, by, organization uuid.UUID, n
 	if name == "" || !fits(name, 100) {
 		return Token{}, "", ErrName
 	}
-	if len(tags) > 20 {
+	if len(tags) > mostTags {
 		return Token{}, "", ErrTags
 	}
 	for tag, value := range tags {

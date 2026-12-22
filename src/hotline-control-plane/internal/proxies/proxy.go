@@ -46,8 +46,15 @@ const (
 	// keptEvery is how often a proxy with nothing new to say is stored.
 	keptEvery = 20 * time.Second
 
-	mostTries   = 100
-	triesWindow = 10 * time.Minute
+	// mostKept is how many proxies of one organization are kept, connected or
+	// not, so that nobody with a token fills the store.
+	mostKept = 10_000
+
+	mostTries = 100
+	// mostNetworks is how many networks are counted apart. Those above it are
+	// counted together, so that nobody without a token fills the memory.
+	mostNetworks = 100_000
+	triesWindow  = 10 * time.Minute
 )
 
 // State is what became of the config a proxy was sent.
@@ -128,6 +135,9 @@ func (p *Proxies) countTry(from netip.Addr) int {
 		bits = 64
 	}
 	network, _ := from.Prefix(bits)
+	if _, counted := p.tries[network]; !counted && len(p.tries) >= mostNetworks {
+		network = netip.Prefix{}
+	}
 	p.tries[network]++
 	return p.tries[network]
 }
@@ -186,14 +196,18 @@ func (p *Proxies) Report(ctx context.Context, token Token, report Report) (Proxy
 		return before, before.State, nil
 	}
 	after.LastSeenAt = now
-	if err := p.store.PutProxy(ctx, after); err != nil {
-		return Proxy{}, "", err
+	return after, before.State, p.store.PutProxy(ctx, after)
+}
+
+// Forget deletes the proxies that were not seen for 7 days, and those of an
+// organization seen longest ago when it has more than 10,000. Call it for each
+// new proxy, so that they do not pile up. A connected one that it deletes
+// comes back with its next message.
+func (p *Proxies) Forget(ctx context.Context, organization uuid.UUID) error {
+	if err := p.store.DeleteProxies(ctx, p.now().Add(-forgottenAfter)); err != nil {
+		return err
 	}
-	if !known {
-		// This keeps those that are gone from piling up.
-		err = p.store.DeleteProxies(ctx, now.Add(-forgottenAfter))
-	}
-	return after, before.State, err
+	return p.store.KeepLatestProxies(ctx, organization, mostKept)
 }
 
 // takeConfig finds the state of the proxy after a report.
@@ -219,8 +233,8 @@ func (p *Proxy) takeConfig(token Token, report Report) {
 
 // unfitTags says why tags cannot be a proxy's, empty when they can.
 func unfitTags(tags map[string]string) string {
-	if len(tags) > 100 {
-		return "the proxy has more than 100 tags"
+	if len(tags) > mostTags {
+		return "the proxy has more than 20 tags"
 	}
 	for _, name := range slices.Sorted(maps.Keys(tags)) {
 		if name == "" || !fits(name, 100) || !fits(tags[name], 200) {

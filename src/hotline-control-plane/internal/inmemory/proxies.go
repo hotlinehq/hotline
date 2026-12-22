@@ -59,3 +59,14 @@ func (s *Store) DeleteProxies(_ context.Context, seenBy time.Time) error {
 	maps.DeleteFunc(s.proxies, func(_ proxyKey, proxy proxies.Proxy) bool { return !proxy.LastSeenAt.After(seenBy) })
 	return nil
 }
+
+func (s *Store) KeepLatestProxies(ctx context.Context, organization uuid.UUID, most int) error {
+	list, _ := s.Proxies(ctx, organization, time.Time{})
+	slices.SortFunc(list, func(a, b proxies.Proxy) int { return b.LastSeenAt.Compare(a.LastSeenAt) })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, proxy := range list[min(most, len(list)):] {
+		delete(s.proxies, proxyKey{organization, proxy.ID})
+	}
+	return nil
+}

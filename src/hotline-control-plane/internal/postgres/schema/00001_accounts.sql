@@ -110,3 +110,4 @@ CREATE TABLE proxies (
 );
 
 CREATE INDEX proxies_last_seen_at_idx ON proxies (last_seen_at);
+CREATE INDEX proxies_organization_id_last_seen_at_idx ON proxies (organization_id, last_seen_at);

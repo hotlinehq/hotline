@@ -145,6 +145,23 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		Expect(sut.Proxies(context.Background(), uuid.NewV7(), noon())).To(Equal([]proxies.Proxy{}))
 	})
 
+	It("keeps so many proxies of an organization that were seen last", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		other := sut.Proxy(bolt, noon())
+		last := sut.Proxy(acme, noon().Add(2*time.Minute))
+		sut.Proxy(acme, noon())
+		middle := sut.Proxy(acme, noon().Add(time.Minute))
+
+		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 3)).To(Succeed())
+		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(HaveLen(3))
+		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 2)).To(Succeed())
+
+		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(Equal([]proxies.Proxy{last, middle}))
+		Expect(sut.Proxies(context.Background(), bolt.ID, time.Time{})).To(Equal([]proxies.Proxy{other}))
+	})
+
 	It("closes the connection a proxy has, not the one it had before", func() {
 		sut := forProxies(empty())
 		acme, _ := sut.Company("Acme")

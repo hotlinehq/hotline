@@ -205,16 +205,14 @@ func serve(ctx context.Context, address, opampAddress string, shutdownTimeout ti
 	for server, listener := range map[*http.Server]net.Listener{admin: listener, opamp: opampListener} {
 		go func() {
 			err := server.Serve(listener)
+			if errors.Is(err, http.ErrServerClosed) {
+				err = nil
+			}
 			end()
 			ended <- err
 		}()
 	}
-	for range 2 {
-		if e := <-ended; !errors.Is(e, http.ErrServerClosed) {
-			err = errors.Join(err, e)
-		}
-	}
-	if err := errors.Join(err, <-stopped); err != nil {
+	if err := errors.Join(<-ended, <-ended, <-stopped); err != nil {
 		return err
 	}
 	logger.Info("hotline control plane stopped")

@@ -28,6 +28,22 @@ var _ = Describe("Who connects with a proxy token", func() {
 		Expect(sut.DeletedTokens(context.Background(), []uuid.UUID{token.ID})).To(Equal([]uuid.UUID{token.ID}))
 	})
 
+	It("is counted together with others when they come from more than 100,000 networks", func() {
+		sut := forAcme()
+		address := netip.MustParseAddr("10.0.0.0")
+		for range 100_000 {
+			_ = sut.Try("wrong", address)
+			address = address.Next()
+		}
+		for range 100 {
+			Expect(sut.Try("wrong", address)).To(MatchError(proxies.ErrSecret))
+			address = address.Next()
+		}
+
+		Expect(sut.Try("wrong", address)).To(MatchError(proxies.ErrTooManyTries))
+		Expect(sut.Try("wrong", netip.MustParseAddr("10.0.0.0"))).To(MatchError(proxies.ErrSecret))
+	})
+
 	DescribeTable("has 100 tries with a wrong one in 10 minutes from one network",
 		func(first, same, other string) {
 			sut := forAcme()
@@ -109,7 +125,7 @@ var _ = Describe("A proxy", func() {
 		},
 		Entry("another value", map[string]string{"env": "staging"}, "the proxy token asks for the tag env=prod, and the proxy has env=staging"),
 		Entry("none", map[string]string{}, "the proxy token asks for the tag env=prod, and the proxy has no tag env"),
-		Entry("too many", tagsOf(100, "env", "prod"), "the proxy has more than 100 tags"),
+		Entry("too many", tagsOf(20, "env", "prod"), "the proxy has more than 20 tags"),
 		Entry("one with no name", map[string]string{"env": "prod", "": "eu"}, `the proxy's tag "" is not a name of 1 to 100 characters with a value of at most 200, on one line`),
 		Entry("one nobody can read", map[string]string{"env": "prod", "a\x00": "eu"}, `the proxy's tag "a " is not a name of 1 to 100 characters with a value of at most 200, on one line`),
 		Entry("a value too long", map[string]string{"env": strings.Repeat("a", 201)}, `the proxy's tag "env" is not a name of 1 to 100 characters with a value of at most 200, on one line`),
@@ -163,8 +179,24 @@ var _ = Describe("A proxy", func() {
 		gone := sut.id
 		sut.id = uuid.NewV7()
 		sut.Says(proxies.Report{Tags: map[string]string{}})
+		Expect(sut.Forget(context.Background(), sut.acme)).To(Succeed())
 		_, err := sut.store.Proxy(context.Background(), sut.acme, gone)
 		Expect(err).To(MatchError(proxies.ErrNoProxy))
+	})
+
+	It("is kept while its organization has no more than 10,000", func() {
+		sut := forConnected(nil)
+		first := sut.id
+		sut.Says(proxies.Report{Tags: map[string]string{}})
+		for range 10_000 {
+			sut.id = uuid.NewV7()
+			sut.Pass(time.Second)
+			sut.Says(proxies.Report{Tags: map[string]string{}})
+		}
+
+		Expect(sut.Forget(context.Background(), sut.acme)).To(Succeed())
+
+		Expect(sut.List(context.Background(), sut.acme)).To(And(HaveLen(10_000), Not(ContainElement(HaveField("ID", first)))))
 	})
 
 	It("with nothing new to say is stored every 20 seconds alone", func() {
