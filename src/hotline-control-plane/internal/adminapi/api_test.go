@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -68,9 +69,34 @@ var _ = Describe("The admin API's file", func() {
 		Expect(sut.FieldsOf("Problem")).To(ConsistOf("title", "status", "detail", "errors"))
 		Expect(sut.FieldsOf("BrokenRule")).To(ConsistOf("place", "detail"))
 	})
+
+	It("shows an example of each reply, with all its fields", func() {
+		sut := forAPIFile()
+		for path, operations := range sut.Paths {
+			for method, operation := range operations {
+				for status, reply := range operation.Responses {
+					content, has := reply.Content["application/json"]
+					if !has {
+						continue
+					}
+					Expect(slices.Collect(maps.Keys(content.Example))).To(ConsistOf(sut.FieldsOf(filepath.Base(content.Schema.Ref))), method+" "+path+" "+status)
+				}
+			}
+		}
+	})
 })
 
 type apiFileSUT struct {
+	Paths map[string]map[string]struct {
+		Responses map[string]struct {
+			Content map[string]struct {
+				Schema struct {
+					Ref string `yaml:"$ref"`
+				}
+				Example map[string]any
+			}
+		}
+	}
 	Components struct {
 		Schemas map[string]struct {
 			Properties map[string]any

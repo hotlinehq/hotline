@@ -191,6 +191,8 @@ Feature: The code still follows the decision log
 
     Scenario: docs-site. The docs site is built at GitHub's free address, on main, by hand, or on pull requests that change it
       Then the file site/astro.config.mjs holds "base: '/hotline'"
+      And the file site/astro.config.mjs holds "src/hotline-control-plane/internal/adminapi/openapi.yaml"
+      And the file .github/workflows/docs-site.yml holds "src/hotline-control-plane/internal/adminapi/openapi.yaml"
       And the workflow docs-site.yml starts only on a push to main, by hand, or on a pull request that changes certain files
 
     Scenario: security. A goroutine runs its work through the panic catcher, or says why not

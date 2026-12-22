@@ -3,7 +3,10 @@
 // page lives under /hotline/.
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import { codeDark, codeLight } from './src/code-theme.mjs';
+import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi';
+
+// The pages of the control plane's API, made from its OpenAPI file.
+const controlPlaneAPI = createOpenAPISidebarGroup();
 
 const github = 'https://github.com/hotlinehq/hotline';
 
@@ -26,8 +29,15 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       editLink: { baseUrl: `${github}/edit/main/site/` },
       components: { PageTitle: './src/components/PageTitle.astro' },
-      // Code examples use the same colours as the call output on the home page.
-      expressiveCode: { themes: [codeDark, codeLight], styleOverrides: { borderColor: ({ theme }) => theme.colors['editorGroup.border'] } },
+      plugins: [
+        starlightOpenAPI([
+          {
+            base: 'reference/control-plane-api',
+            schema: '../src/hotline-control-plane/internal/adminapi/openapi.yaml',
+            sidebar: { label: 'Control plane API', group: controlPlaneAPI, operations: { badges: true } },
+          },
+        ]),
+      ],
       customCss: ['@fontsource-variable/inter', './src/styles/hotline.css'],
       sidebar: [
         {
@@ -39,6 +49,7 @@ export default defineConfig({
           items: [
             { label: 'Where each field comes from', slug: 'reference/lineage' },
             { label: 'Metrics Hotline sends', slug: 'reference/metrics' },
+            controlPlaneAPI,
           ],
         },
         {
