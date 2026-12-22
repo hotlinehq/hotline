@@ -4,7 +4,7 @@ The control plane hands Hotline proxies their configs. It is being built: for no
 
 ## Running it
 
-It needs a PostgreSQL 18 database. `migrate` makes the tables in it, and brings them up to date before a new version starts; running it again changes nothing.
+It needs a PostgreSQL 19 database. `migrate` makes the tables in it, and brings them up to date before a new version starts; running it again changes nothing.
 
 ```
 cd src/hotline-control-plane
@@ -64,7 +64,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 
 ## The tests
 
-There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/inmemory`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 18 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
+There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/inmemory`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 19 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
 
 ```
 make test
