@@ -51,7 +51,7 @@ func callerOf(ctx context.Context) accounts.Caller {
 // operation needs. A new token goes out with the reply, whatever the
 // operation answers.
 func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
-	cookie, err := r.Cookie(cookieName)
+	cookie, err := r.Cookie(SessionCookie)
 	if err != nil {
 		return nil, errNotLoggedIn
 	}
@@ -104,10 +104,11 @@ var errNotAllowed = &operation.ProblemError{Status: http.StatusForbidden, Detail
 
 var errNotLoggedIn = &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "log in first"}
 
-// cookieName starts with __Host-, so a browser takes the cookie only over
+// SessionCookie is the name of the cookie that holds a session. It starts
+// with __Host-, so a browser takes the cookie only over
 // HTTPS, or from localhost, and gives it to this host alone. openapi.yaml has
 // the name too.
-const cookieName = "__Host-hotline-session"
+const SessionCookie = "__Host-hotline-session"
 
 // sessionCookie is a cookie that no script of a page can read, and that a
 // browser sends along from another website only when the user follows a link.
@@ -121,7 +122,7 @@ func noSessionCookie() *http.Cookie { return cookie("", -1) }
 
 func cookie(token string, maxAge int) *http.Cookie {
 	return &http.Cookie{
-		Name: cookieName, Value: token, Path: "/", MaxAge: maxAge,
+		Name: SessionCookie, Value: token, Path: "/", MaxAge: maxAge,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	}
 }

@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. People use it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -9,10 +9,13 @@ It needs a PostgreSQL 19 database. `migrate` makes the tables in it, and brings 
 ```
 cd src/hotline-control-plane
 export DATABASE_URL=postgres://hotline@127.0.0.1:5432/hotline
+make -C ../.. app     # builds the browser app into the program, needs Node.js 22
 go run ./cmd migrate --database-url-env DATABASE_URL
 go run ./cmd run --database-url-env DATABASE_URL
 curl http://127.0.0.1:8090/readyz
 ```
+
+Then open http://127.0.0.1:8090. Without `make app` the program has the API and no pages. To look at the app with no database, run `make app-demo`; its source is in [`src/hotline-control-plane-app`](../hotline-control-plane-app/README.md).
 
 `/livez` says the program runs. `/readyz` gives a 503 until the database answers and has its tables; each such call logs which is missing.
 
@@ -26,15 +29,15 @@ go run ./cmd create-server-admin --email eva@acme.example --password-env PASSWOR
 unset PASSWORD
 ```
 
-They then log in with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
+They then log in on the page, or with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
 
 ## Organizations and members
 
 The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
 
-The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
+The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. As a link it is `https://HOST/invitation#TOKEN`, where `HOST` is the control plane's own. What follows the `#` stays in the browser, so no server on the way writes it down. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 
-A member who forgot their password gets a one-time token from their admin (`POST .../members/{userId}/password-link`), and sets a new one with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
+A member who forgot their password gets a one-time token from their admin (`POST .../members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
 
 ```
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
@@ -42,7 +45,7 @@ go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_
 
 ## Proxies
 
-A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. An admin makes a token with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/organizations/{organizationId}/proxies` lists the proxies.
+A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. The page "Add a proxy" leads through them. An admin makes a token there, or with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/organizations/{organizationId}/proxies` lists the proxies.
 
 ## Flags
 
@@ -55,8 +58,9 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--email` | | `create-server-admin`, `password-link`: the user's email address |
 | `--password-env` | | `create-server-admin`: the environment variable that holds their password |
 | `--password-file` | | `create-server-admin`: the file that holds their password |
-| `--address` | `127.0.0.1:8090` | `run`: where the admin API listens |
+| `--address` | `127.0.0.1:8090` | `run`: where the browser app and the admin API listen |
 | `--opamp-address` | `127.0.0.1:4320` | `run`: where proxies connect, at the path `/v1/opamp` |
+| `--opamp-url` | | `run`: the public address proxies reach `--opamp-address` at, such as `wss://hotline.acme.example/v1/opamp`. The browser app puts it in the command that starts a proxy; without it, the app guesses and asks |
 | `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
 `run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.

@@ -1,0 +1,21 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const address = '127.0.0.1:8091';
+
+// The tests use the built app in a real browser, over the control plane with
+// everything in memory. "npm run build" goes first.
+export default defineConfig({
+  testDir: 'tests',
+  fullyParallel: true,
+  forbidOnly: true,
+  use: { baseURL: `http://${address}` },
+  projects: [
+    { name: 'computer', use: { ...devices['Desktop Chrome'] } },
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: 'proxies.spec.ts' },
+  ],
+  webServer: {
+    command: `go run ../hotline-control-plane/testdata/demo --address ${address} --opamp-address 127.0.0.1:4321`,
+    url: `http://${address}/livez`,
+    timeout: 180_000,
+  },
+});

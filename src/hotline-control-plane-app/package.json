@@ -1,0 +1,32 @@
+{
+  "name": "hotline-control-plane-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc && oxlint --deny-warnings && prettier --check .",
+    "format": "prettier --write .",
+    "test": "playwright test",
+    "types": "npx --yes -p openapi-typescript@7.13.0 -p typescript@5.9.3 openapi-typescript ../hotline-control-plane/internal/adminapi/openapi.yaml -o src/api.gen.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans": "5.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.5"
+  }
+}

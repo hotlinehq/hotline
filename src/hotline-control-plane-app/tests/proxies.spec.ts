@@ -1,0 +1,64 @@
+import { expect, test } from './sut.ts';
+
+test('those that need somebody come first, and say what is wrong', async ({ hotline }) => {
+  const token = await hotline.token('prod', { env: 'prod' });
+  await hotline.proxyConnects(token, { env: 'prod', app: 'checkout' });
+  await hotline.proxyConnects(token, { env: 'dev' });
+  await hotline.proxyConnects(
+    token,
+    { env: 'prod', app: 'billing' },
+    'admin: listen tcp :8081: bind: address already in use',
+  );
+  await hotline.as('viewer');
+
+  await expect(hotline.rows()).toHaveCount(3);
+  await expect(hotline.rows().last()).toContainText('Idle');
+  await hotline.page.getByRole('button', { name: /Need attention/ }).click();
+  await expect(hotline.rows()).toHaveCount(2);
+
+  await hotline.page.getByRole('button', { name: /app=billing/ }).click();
+  await hotline.reads(/address already in use/);
+  await hotline.reads(/two of them cannot run on one machine/);
+  await hotline.page.getByRole('button', { name: /Refused/ }).click();
+  await hotline.reads(/Its tags are not those its token asks for/);
+});
+
+test('load in a tab nobody looks at yet, and again once somebody does', async ({ hotline }) => {
+  const token = await hotline.token('prod');
+  await hotline.as('viewer');
+  await hotline.page.addInitScript('Object.defineProperty(document, "hidden", { value: true, writable: true })');
+
+  await hotline.page.reload();
+  await hotline.reads('No proxies yet');
+  await hotline.proxyConnects(token);
+  await hotline.page.waitForTimeout(6000);
+  await expect(hotline.rows()).toHaveCount(0);
+  await hotline.page.evaluate('document.hidden = false; document.dispatchEvent(new Event("visibilitychange"))');
+
+  await expect(hotline.rows()).toHaveCount(1);
+});
+
+test('are found by tag, and a new one shows up by itself', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { env: 'prod', app: 'checkout' });
+  await hotline.proxyConnects(token, { env: 'dev', app: 'checkout' });
+  await hotline.as('viewer');
+
+  await hotline.page.getByRole('searchbox').fill('checkout env=dev');
+  await expect(hotline.rows()).toHaveCount(1);
+  await hotline.page.getByRole('searchbox').fill('billing');
+  await hotline.reads('No proxy fits.');
+  await hotline.proxyConnects(token, { env: 'dev', app: 'billing' });
+
+  await expect(hotline.rows()).toContainText(['app=billing'], { timeout: 10_000 });
+});
+
+test('fit the screen', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { [`a${'long'.repeat(20)}name`]: 'value'.repeat(30) });
+  await hotline.as('admin');
+  await hotline.rows().getByRole('button').click();
+
+  const tooWide = await hotline.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+  expect(tooWide).toBeLessThanOrEqual(0);
+});

@@ -45,6 +45,10 @@ func (a api) ListProxies(ctx context.Context, request ListProxiesRequest) (Proxy
 	})}, err
 }
 
+func (a api) GetOpampServer(context.Context, GetOpampServerRequest) (OpampServer, error) {
+	return OpampServer{URL: a.opampURL}, nil
+}
+
 func proxyTokenOf(t proxies.Token) ProxyToken {
 	return ProxyToken{ID: t.ID, Name: t.Name, Tags: t.Tags, CreatedAt: t.CreatedAt}
 }

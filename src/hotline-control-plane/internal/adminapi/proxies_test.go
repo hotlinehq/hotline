@@ -28,6 +28,13 @@ var _ = Describe("Proxy tokens through the admin API", func() {
 		Expect(jan.call(http.MethodGet, tokens, "").Body).To(MatchJSON(`{"proxyTokens":[` + token + `]}`))
 	})
 
+	It("go with the address proxies connect to", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+
+		Expect(jan.call(http.MethodGet, "/api/v1/opamp-server", "").Body).To(MatchJSON(`{"url":"wss://hotline.acme.example/v1/opamp"}`))
+	})
+
 	It("may leave out the tags", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")

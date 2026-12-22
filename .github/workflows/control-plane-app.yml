@@ -1,0 +1,50 @@
+name: control plane app
+# Checks the control plane's browser app and uses it in a real browser, over
+# the control plane with everything in memory. It runs when the app changes, or
+# what it talks to.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - src/hotline-control-plane-app/**
+      - src/hotline-control-plane/**
+      - Makefile
+      - .github/workflows/control-plane-app.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: src/hotline-control-plane-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: src/hotline-control-plane/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/hotline-control-plane-app/package-lock.json
+      - run: npm ci
+      # The types of the API's answers are made from its OpenAPI file, so the
+      # app and the API never drift apart.
+      - name: types match the OpenAPI file
+        run: |
+          npm run types
+          git diff --exit-code src/api.gen.ts || {
+            echo "::error::run npm run types and commit src/api.gen.ts"
+            exit 1
+          }
+      - run: npm run check
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

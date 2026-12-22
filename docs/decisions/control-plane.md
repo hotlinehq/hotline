@@ -80,6 +80,15 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - An organization keeps its latest 10,000 proxies, and a proxy has at most 20 tags, so nobody with a token fills the store. Revisit when an organization runs that many at once, or when the list gets pages.
     - The idle config opens port 8081 for health checks (A34), so one machine runs one idle proxy. Revisit if people run several there.
     - Revisit the own port if most people run it where only one port or address can be opened.
+26. **The browser app is written in React and TypeScript, and built into the program** (Peter, 2026-12-21: "ok react then", A36). It uses the admin API and nothing else.
+    - **TypeScript has every strict check on** (Peter, 2026-12-22: "maximum strict mode to prevent classic issues"), and the linter refuses `any` and claimed types. The types of the API's answers are made from its OpenAPI file, and each answer is read before a page uses it.
+    - **Its small components are our own**, with the look of OpenBridge (A39) and none of its code, so React is its only library. Revisit when it needs a component that is hard to get right, such as an editor or a long table: then take a library for that one.
+    - **The login, an invitation and a new password are a small app of their own, without React** (Peter, 2026-12-22: "login should be minimal without react"): plain HTML and one script, 4 KB compressed where the whole app is 77 KB. A browser without the cookie of a session gets that page at every address, and is led back to the page it asked for. The program only looks whether the cookie is there; what it lets in is checked by the API. Keycloak's login is a plain page too; Auth0 advises a login apart from the app. Revisit if these pages grow, such as with a second step at login: then a small library may be worth it.
+    - **What is built is not committed.** `make app` puts it into package `browserapp`, which embeds it. A program built without it has the API and says so on every page, so nobody needs Node.js to work on the Go code.
+    - **A page may load only what the program serves**, and no other site may show it inside itself. A one-time token stands after the `#` of its link, which browsers do not send, and is taken out of the address bar at once, so a reload needs the link again.
+    - **It is tested in a real browser** over the control plane with everything in memory, `testdata/demo`, which Go leaves out of the program.
+    - The pages ask again every few seconds, only while somebody looks at them. Revisit when many open pages load the database.
+27. **Whoever runs the control plane says where proxies connect, with `--opamp-url`** (Peter, 2026-12-22: "setting at start", "it should be public url"). The app shows it in the command that starts a proxy, and gets it from `GET /api/v1/opamp-server`. The control plane cannot know the address a load balancer has. Without the setting the app guesses from its own address and lets the admin change it. Revisit if nearly everybody runs it with no load balancer: then the guess is enough.
 
 ## Tripwires
 

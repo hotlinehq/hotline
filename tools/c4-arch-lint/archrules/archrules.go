@@ -48,6 +48,7 @@ allow:
 
 excludeFiles:
   - "^.*_test\\.go$"
+  - "^.*/testdata/.*\\.go$"
 `
 
 var (

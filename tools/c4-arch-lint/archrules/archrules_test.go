@@ -34,6 +34,7 @@ allow:
 
 excludeFiles:
   - "^.*_test\\.go$"
+  - "^.*/testdata/.*\\.go$"
 `
 
 var _ = Describe("Building the arch lint rules from the C4 model", func() {

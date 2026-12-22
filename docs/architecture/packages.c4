@@ -285,6 +285,14 @@ model {
         path 'internal/opampserver'
       }
     }
+    browserapp = package 'browserapp' {
+      #network
+      description 'Serves the browser app, which is built into the program'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/browserapp'
+      }
+    }
     postgres = package 'postgres' {
       #storage
       description 'Keeps everything in PostgreSQL'
@@ -402,6 +410,7 @@ model {
   // The control plane. No domain package imports an adapter, such as adminapi
   // or postgres: each says what it needs, and an adapter fits it.
   controlPlane.cmd -[imports]-> controlPlane.adminapi
+  controlPlane.cmd -[imports]-> controlPlane.browserapp
   controlPlane.cmd -[imports]-> controlPlane.postgres
   controlPlane.cmd -[imports]-> controlPlane.accounts
   controlPlane.cmd -[imports]-> controlPlane.proxies

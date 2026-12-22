@@ -36,6 +36,22 @@ test-postgres:
 	go tool covdata textfmt -i=postgres-cover/data -o postgres-cover/program.out
 	test ! -f cover.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover.out
 
+# app builds the control plane's browser app, which "go build" then puts in
+# its program. A program built without it has the API and no app.
+.PHONY: app app-demo app-test
+app:
+	cd src/hotline-control-plane-app && npm ci --no-fund --no-audit && npm run build
+
+# app-demo runs the control plane with everything in memory and sample
+# proxies, on http://127.0.0.1:8090.
+app-demo: app
+	go run ./src/hotline-control-plane/testdata/demo
+
+# app-test checks the app's code and uses it in a real browser. It needs
+# Chromium: "npx playwright install chromium" in the app's folder.
+app-test: app
+	cd src/hotline-control-plane-app && npm run check && npm test
+
 # test needs no database; "make test-postgres" has the tests that do.
 test:
 	rm -f cover.out metrics-cover.out .metrics/received.jsonl
