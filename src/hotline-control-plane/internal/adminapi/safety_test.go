@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -88,7 +89,7 @@ var _ = Describe("Every operation of the admin API", func() {
 						Expect(sut.Call(outsider, o, "no-id").Body.String()).To(Equal(nowhere.Body.String()))
 					}
 				}
-				if o.OfMembers() && strings.Count(o.path, "{") > 1 {
+				if o.OfMembers() && strings.Count(o.path, "{") > 1 && !o.NamesWhatItMakes() {
 					Expect(sut.CallThroughAcme(o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
 				}
 
@@ -145,7 +146,20 @@ func (o fileOperation) InOrganization() bool { return strings.Contains(o.path, "
 // OfMembers says whether only members of the organization may call it.
 func (o fileOperation) OfMembers() bool { return o.Role() == "viewer" || o.Role() == "admin" }
 
-// Example is the example of the request's body, empty for none.
+// NamesWhatItMakes says whether the path holds the name of what a call makes.
+// Such a call with the name of what another organization has makes one more, and
+// the operation has a test of its own for that.
+func (o fileOperation) NamesWhatItMakes() bool { return o.ID == "createSpecVersion" }
+
+// Body is an example of the request's body, empty for none, and its type.
+func (o fileOperation) Body() (contentType string, body io.Reader) {
+	if _, isForm := o.RequestBody.Content["multipart/form-data"]; isForm {
+		return formWith("example")
+	}
+	return "application/json", strings.NewReader(o.Example())
+}
+
+// Example is the example of a body in JSON, empty for none.
 func (o fileOperation) Example() string {
 	content, found := o.RequestBody.Content["application/json"]
 	if !found {
@@ -168,7 +182,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token and a proxy, a third one with no members, and the
+// invitation, a proxy token, a proxy and a spec, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -198,11 +212,13 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
+	admin.Upload("/api/v1/organizations/"+id+"/specs/"+strings.ToLower(name)+"/versions", "the spec of "+strings.ToLower(name))
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	s.within[id] = map[string]string{
 		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
+		"specName":     strings.ToLower(name), "number": "1",
 	}
 	return id, admin, viewer
 }
@@ -217,7 +233,8 @@ func (s twoOrganizations) ids(organization string) map[string]string {
 }
 
 func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization string) *httptest.ResponseRecorder {
-	return caller.call(o.method, o.PathWith(s.ids(organization)), o.Example())
+	contentType, body := o.Body()
+	return caller.sendAs(contentType, o.method, o.PathWith(s.ids(organization)), body)
 }
 
 // CallThroughAcme calls as Acme's admin, for Acme, with the ids of what Bolt
@@ -225,7 +242,8 @@ func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization 
 func (s twoOrganizations) CallThroughAcme(o fileOperation) *httptest.ResponseRecorder {
 	ids := s.ids(s.bolt)
 	ids["organizationId"] = s.acme
-	return s.acmesAdmin.call(o.method, o.PathWith(ids), o.Example())
+	contentType, body := o.Body()
+	return s.acmesAdmin.sendAs(contentType, o.method, o.PathWith(ids), body)
 }
 
 // Rightful is who may call the operation with no more than its role, and an
@@ -263,7 +281,9 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		invitations, err := s.users.Invitations(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, members, invitations, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		latest, err := s.specs.List(ctx, organization.ID)
+		Expect(err).NotTo(HaveOccurred())
+		everything = append(everything, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }

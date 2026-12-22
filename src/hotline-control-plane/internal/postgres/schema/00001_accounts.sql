@@ -115,3 +115,16 @@ CREATE TABLE proxies (
 
 CREATE INDEX proxies_last_seen_at_idx ON proxies (last_seen_at);
 CREATE INDEX proxies_organization_id_last_seen_at_idx ON proxies (organization_id, last_seen_at);
+
+-- Every version of every API spec. A row never changes.
+CREATE TABLE spec_versions (
+    organization_id uuid NOT NULL CONSTRAINT spec_versions_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    number integer NOT NULL,
+    -- How many bytes the document has, so that a list need not read it.
+    size integer NOT NULL,
+    created_at timestamptz NOT NULL,
+    -- The file as it came.
+    document bytea NOT NULL,
+    CONSTRAINT spec_versions_pkey PRIMARY KEY (organization_id, name, number)
+);

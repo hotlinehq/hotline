@@ -210,6 +210,30 @@ type ProxyTokenList struct {
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
+// SavedSpecVersion defines model for SavedSpecVersion.
+type SavedSpecVersion struct {
+	IsNew   bool        `json:"isNew"`
+	Version SpecVersion `json:"version"`
+}
+
+// SpecList defines model for SpecList.
+type SpecList struct {
+	Specs []SpecVersion `json:"specs"`
+}
+
+// SpecVersion One version of a spec.
+type SpecVersion struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Number    int       `json:"number"`
+	Size      int       `json:"size"`
+	Spec      string    `json:"spec"`
+}
+
+// SpecVersionList defines model for SpecVersionList.
+type SpecVersionList struct {
+	Versions []SpecVersion `json:"versions"`
+}
+
 // Tags Names and values that tell proxies apart, such as `env` and `prod`.
 type Tags map[string]string
 
@@ -253,6 +277,16 @@ type Operations interface {
 	CreateProxyToken(ctx context.Context, request CreateProxyTokenRequest) (CreatedProxyToken, error)
 	// DeleteProxyToken answers DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}: Delete a proxy token
 	DeleteProxyToken(ctx context.Context, request DeleteProxyTokenRequest) error
+	// CheckSpec answers POST /api/v1/organizations/{organizationId}/spec-check: Check a spec without saving it
+	CheckSpec(ctx context.Context, request CheckSpecRequest) error
+	// ListSpecs answers GET /api/v1/organizations/{organizationId}/specs: List the specs
+	ListSpecs(ctx context.Context, request ListSpecsRequest) (SpecList, error)
+	// ListSpecVersions answers GET /api/v1/organizations/{organizationId}/specs/{specName}/versions: List the versions of a spec
+	ListSpecVersions(ctx context.Context, request ListSpecVersionsRequest) (SpecVersionList, error)
+	// CreateSpecVersion answers POST /api/v1/organizations/{organizationId}/specs/{specName}/versions: Upload a spec
+	CreateSpecVersion(ctx context.Context, request CreateSpecVersionRequest) (SavedSpecVersion, error)
+	// GetSpecFile answers GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file: Get the file of a version
+	GetSpecFile(ctx context.Context, request GetSpecFileRequest) ([]byte, error)
 	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
@@ -370,6 +404,37 @@ type DeleteProxyTokenRequest struct {
 	ProxyTokenID   uuid.UUID
 }
 
+// CheckSpecRequest is what a call of POST /api/v1/organizations/{organizationId}/spec-check holds.
+type CheckSpecRequest struct {
+	OrganizationID uuid.UUID
+	File           []byte
+}
+
+// ListSpecsRequest is what a call of GET /api/v1/organizations/{organizationId}/specs holds.
+type ListSpecsRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// ListSpecVersionsRequest is what a call of GET /api/v1/organizations/{organizationId}/specs/{specName}/versions holds.
+type ListSpecVersionsRequest struct {
+	OrganizationID uuid.UUID
+	SpecName       string
+}
+
+// CreateSpecVersionRequest is what a call of POST /api/v1/organizations/{organizationId}/specs/{specName}/versions holds.
+type CreateSpecVersionRequest struct {
+	OrganizationID uuid.UUID
+	SpecName       string
+	File           []byte
+}
+
+// GetSpecFileRequest is what a call of GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file holds.
+type GetSpecFileRequest struct {
+	OrganizationID uuid.UUID
+	SpecName       string
+	Number         int
+}
+
 // SetPasswordRequest is what a call of POST /api/v1/password holds.
 type SetPasswordRequest struct {
 	Body NewPassword
@@ -414,6 +479,11 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("POST /api/v1/organizations/{organizationId}/spec-check", readCheckSpec, api.CheckSpec)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs/{specName}/versions", 200, readListSpecVersions, api.ListSpecVersions)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs/{specName}/versions", 200, readCreateSpecVersion, api.CreateSpecVersion)),
+		operation.WithSession(api.Session, "viewer", operation.File("GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file", 200, readGetSpecFile, api.GetSpecFile)),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
@@ -570,6 +640,46 @@ var readDeleteProxyToken = operation.Request[DeleteProxyTokenRequest](
 		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("proxyTokenId", operation.UUID(),
 		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.ProxyTokenID = x }),
+)
+
+// readCheckSpec reads and checks a call of POST /api/v1/organizations/{organizationId}/spec-check.
+var readCheckSpec = operation.Request[CheckSpecRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CheckSpecRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.FormFile(10485760, func(v *CheckSpecRequest, x []byte) { v.File = x }),
+)
+
+// readListSpecs reads and checks a call of GET /api/v1/organizations/{organizationId}/specs.
+var readListSpecs = operation.Request[ListSpecsRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListSpecsRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readListSpecVersions reads and checks a call of GET /api/v1/organizations/{organizationId}/specs/{specName}/versions.
+var readListSpecVersions = operation.Request[ListSpecVersionsRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListSpecVersionsRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("specName", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
+		func(v *ListSpecVersionsRequest, x string) { v.SpecName = x }),
+)
+
+// readCreateSpecVersion reads and checks a call of POST /api/v1/organizations/{organizationId}/specs/{specName}/versions.
+var readCreateSpecVersion = operation.Request[CreateSpecVersionRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreateSpecVersionRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("specName", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
+		func(v *CreateSpecVersionRequest, x string) { v.SpecName = x }),
+	operation.FormFile(10485760, func(v *CreateSpecVersionRequest, x []byte) { v.File = x }),
+)
+
+// readGetSpecFile reads and checks a call of GET /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file.
+var readGetSpecFile = operation.Request[GetSpecFileRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *GetSpecFileRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("specName", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
+		func(v *GetSpecFileRequest, x string) { v.SpecName = x }),
+	operation.RequiredPath("number", operation.Integer(operation.Min(1), operation.Max(2.147483647e+09)),
+		func(v *GetSpecFileRequest, x int) { v.Number = x }),
 )
 
 // readSetPassword reads and checks a call of POST /api/v1/password.

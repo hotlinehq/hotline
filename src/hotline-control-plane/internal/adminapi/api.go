@@ -11,14 +11,15 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/specs"
 )
 
 // Handler serves the admin API. What an operation cannot do goes to the
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, opampURL, logger}), logger)
+func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -42,6 +43,7 @@ type api struct {
 	ready    func(context.Context) error
 	users    *accounts.Accounts
 	proxies  *proxies.Proxies
+	specs    *specs.Specs
 	opampURL string
 	logger   *slog.Logger
 }
@@ -49,6 +51,14 @@ type api struct {
 // refused is the reply to what the domain refuses. Any other error stays as
 // it is.
 func refused(err error) error {
+	if invalid, ok := errors.AsType[*specs.InvalidError](err); ok {
+		return &operation.ProblemError{
+			Status: http.StatusUnprocessableEntity, Detail: "the proxies cannot use this spec",
+			Errors: each(invalid.Problems, func(problem string) operation.BrokenRule {
+				return operation.BrokenRule{Place: "body.file", Detail: problem}
+			}),
+		}
+	}
 	switch {
 	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName):
 		return brokenRule("body.name", err)
@@ -56,10 +66,12 @@ func refused(err error) error {
 		return brokenRule("body.email", err)
 	case errors.Is(err, proxies.ErrTags):
 		return brokenRule("body.tags", err)
-	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound):
+	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNotAdmin):
 		return errNotAllowed
+	case errors.Is(err, specs.ErrBusy):
+		return &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: err.Error()}
 	}
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,

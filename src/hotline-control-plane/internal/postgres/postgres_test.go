@@ -32,6 +32,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)
+	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -128,6 +129,17 @@ var _ = Describe("The store in PostgreSQL", func() {
 			sut.KeepPasswordLink(ctx, id, id, id, accounts.Hash{}, now), sut.KeepPasswordLinkOfAnyone(ctx, id, accounts.Hash{}, now),
 			sut.CheckPasswordLink(ctx, accounts.Hash{}, now),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its specs", func() {
+		sut := forEmptyDatabase()
+		ctx, id := context.Background(), uuid.NewV7()
+
+		_, _, notAdded := sut.AddSpecVersion(ctx, id, id, "stripe", nil, time.Now())
+		_, noSpecs := sut.Specs(ctx, id)
+		_, noVersions := sut.SpecVersions(ctx, id, "stripe")
+		_, noDocument := sut.SpecDocument(ctx, id, "stripe", 1)
+		Expect([]error{notAdded, noSpecs, noVersions, noDocument}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 
 	It("passes on an error of the database it has no word for", func() {

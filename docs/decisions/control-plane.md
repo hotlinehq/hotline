@@ -91,6 +91,13 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **It is tested in a real browser** over the control plane with everything in memory, `testdata/demo`, which Go leaves out of the program.
     - The pages ask again every few seconds, only while somebody looks at them. Revisit when many open pages load the database.
 27. **Whoever runs the control plane says where proxies connect, with `--opamp-url`** (Peter, 2026-12-22: "setting at start", "it should be public url"). The app shows it in the command that starts a proxy, and gets it from `GET /api/v1/opamp-server`. The control plane cannot know the address a load balancer has. Without the setting the app guesses from its own address and lets the admin change it. Revisit if nearly everybody runs it with no load balancer: then the guess is enough.
+28. **Every upload of a spec is a new version that never changes** (Peter, A28), kept in PostgreSQL as the file came, and uploaded as a form (Peter, 2026-12-22, A62). A spec has a name of small letters, digits, dots and dashes, so it is easy to write in an address and in a config.
+    - **The same file as the latest version makes no new version**, so a script may upload at every run. The reply says which it was.
+    - **It is checked before it is saved, with the proxy's own code**, module `hotline-proxy-spec`, so what is saved is what proxies can use. The list of problems is the proxy's.
+    - **Each check runs in a process of its own**: the program starts itself with the hidden command `check-spec`, with no environment, 20 seconds and 512 MiB. A file of 14 KB can be written so that its check takes gigabytes, and Go cannot stop a function halfway. Stripe's spec, the largest of our catalog, takes 3 seconds and 380 MiB.
+    - Two are checked at once in each copy of the control plane. Another waits 5 seconds, then gets a `503`. They are not counted for each organization. Revisit when one organization keeps others from their turn.
+    - A version is never deleted, and an organization may have any number. Revisit when specs fill the database, or when somebody uploads one with a secret in it.
+    - Confirmation: tests with files made to take too long and too much memory, and Stripe's spec through the real program.
 
 ## Tripwires
 

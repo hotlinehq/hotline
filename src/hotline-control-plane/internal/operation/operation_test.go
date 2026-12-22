@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -217,6 +218,62 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 
 		It("gets a 400 when the query is not one", func() {
 			Expect(forShop().ListOrders("?limit=%zz")).To(beProblem(http.StatusBadRequest, "Bad Request", "the query is not written as a URL has it"))
+		})
+	})
+
+	Context("a form with a file", func() {
+		It("gives the operation the file as it is, and ignores what else it holds", func() {
+			sut := forShop()
+
+			reply := sut.HangSignAs(formField("note", "for the door"), formFile("sign.png", "\x89PNG\r\n\x00"))
+
+			Expect(reply.Code).To(Equal(http.StatusNoContent))
+			Expect(sut.shop.sign).To(BeEquivalentTo("\x89PNG\r\n\x00"))
+		})
+
+		It("may hold an empty file, and one as large as the limit", func() {
+			Expect(forShop().HangSignAs(formFile("sign", "")).Code).To(Equal(http.StatusNoContent))
+			Expect(forShop().HangSignAs(formFile("sign", "0123456789")).Code).To(Equal(http.StatusNoContent))
+		})
+
+		It("gets a 422 without the file, or with two", func() {
+			Expect(forShop().HangSignAs(formField("note", "for the door"))).To(refuseWith("body.file is required"))
+			Expect(forShop().HangSignAs(formFile("a", "a"), formFile("b", "b"))).To(refuseWith("body.file is given more than once"))
+		})
+
+		It("gets a 413 when the file is too large, or what is around it", func() {
+			Expect(forShop().HangSignAs(formFile("sign", "01234567890"))).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the file is larger than 10 bytes"))
+			Expect(forShop().HangSignAs(formField("note", strings.Repeat("a", 1<<17)))).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the body is larger than 65546 bytes"))
+		})
+
+		It("gets a 400 when it breaks off", func() {
+			Expect(forShop().HangSign("multipart/form-data; boundary=b", "--b\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\nabc")).To(beProblem(http.StatusBadRequest, "Bad Request", "the form is broken, or did not arrive whole"))
+			Expect(forShop().HangSign("multipart/form-data; boundary=b", "--b\r\nno header")).To(beProblem(http.StatusBadRequest, "Bad Request", "the form is broken, or did not arrive whole"))
+		})
+
+		It("gets a 415 when it is no form", func() {
+			Expect(forShop().HangSign("application/json", "{}")).To(beProblem(http.StatusUnsupportedMediaType, "Unsupported Media Type", "the body must be a form, multipart/form-data"))
+		})
+	})
+
+	Context("an operation that answers with a file", func() {
+		It("sends it as it is", func() {
+			sut := forShop()
+			sut.HangSignAs(formFile("sign", "\x89PNG"))
+
+			reply := sut.SeeSign("")
+
+			Expect(reply.Code).To(Equal(http.StatusOK))
+			Expect(reply.Header().Get("Content-Type")).To(Equal("application/octet-stream"))
+			Expect(reply.Body.String()).To(Equal("\x89PNG"))
+		})
+
+		It("sends a problem when it fails, or cannot read the request", func() {
+			sut := forShop()
+			sut.FailWith(&operation.ProblemError{Status: http.StatusConflict})
+
+			Expect(sut.SeeSign("")).To(beProblem(http.StatusConflict, "Conflict", ""))
+			Expect(sut.SeeSign("?limit=%zz").Code).To(Equal(http.StatusBadRequest))
 		})
 	})
 
@@ -450,6 +507,42 @@ func (s *shopSUT) createOrder(contentType string, body io.Reader) *httptest.Resp
 	return s.send(r)
 }
 
+// formField and formFile are fields of a form that HangSignAs sends.
+func formField(name, value string) func(*multipart.Writer) error {
+	return func(form *multipart.Writer) error { return form.WriteField(name, value) }
+}
+
+func formFile(filename, content string) func(*multipart.Writer) error {
+	return func(form *multipart.Writer) error {
+		file, err := form.CreateFormFile("file", filename)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(file, content)
+		return err
+	}
+}
+
+func (s *shopSUT) HangSignAs(fields ...func(*multipart.Writer) error) *httptest.ResponseRecorder {
+	var body strings.Builder
+	form := multipart.NewWriter(&body)
+	for _, write := range fields {
+		Expect(write(form)).WithOffset(1).To(Succeed())
+	}
+	Expect(form.Close()).WithOffset(1).To(Succeed())
+	return s.HangSign(form.FormDataContentType(), body.String())
+}
+
+func (s *shopSUT) HangSign(contentType, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/sign", strings.NewReader(body))
+	r.Header.Set("Content-Type", contentType)
+	return s.send(r)
+}
+
+func (s *shopSUT) SeeSign(query string) *httptest.ResponseRecorder {
+	return s.Call(http.MethodGet, shopPath+"/sign"+query, "")
+}
+
 func (s *shopSUT) ListOrders(query string) *httptest.ResponseRecorder {
 	return s.Call(http.MethodGet, shopPath+"/orders"+query, "")
 }
@@ -508,6 +601,7 @@ const shopPath = "/shops/0197f3a0-0000-7000-8000-000000000001"
 type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
+	sign    []byte
 	// visitor is who ended their visit.
 	visitor string
 	// role is what the last operation with a session asked for.
@@ -546,6 +640,15 @@ func (s *shop) CreateOrder(_ context.Context, request sampleapi.CreateOrderReque
 
 func (s *shop) ListOrders(context.Context, sampleapi.ListOrdersRequest) (sampleapi.OrderList, error) {
 	return sampleapi.OrderList{}, s.err
+}
+
+func (s *shop) HangSign(_ context.Context, request sampleapi.HangSignRequest) error {
+	s.sign = request.File
+	return s.err
+}
+
+func (s *shop) SeeSign(context.Context, sampleapi.SeeSignRequest) ([]byte, error) {
+	return s.sign, s.err
 }
 
 func (s *shop) DeleteShop(_ context.Context, request sampleapi.DeleteShopRequest) error {

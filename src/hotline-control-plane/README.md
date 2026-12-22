@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -49,6 +49,18 @@ go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_
 
 A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. The page "Add a proxy" leads through them. An admin makes a token there, or with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/organizations/{organizationId}/proxies` lists the proxies.
 
+## Specs
+
+An admin uploads an API spec as a form, and it becomes the next version of the spec with that name, or version 1 of a new one:
+
+```
+curl -F file=@openapi.yaml https://HOST/api/v1/organizations/{organizationId}/specs/stripe/versions
+```
+
+The call needs the cookie of a session, as every other. The file is YAML or JSON in OpenAPI 3.2, of 10 MiB at most. It is checked first by the rules the proxies use, and a `422` lists what has to change. `POST .../spec-check` does only the check. The same file as the latest version makes no new one, so a script may upload it at every run. A version never changes, and `GET .../versions/{number}/file` gives it back as it came. There is no page for specs yet.
+
+Each check runs in a process of its own, for at most 20 seconds and with at most 512 MiB of memory, two at a time. So give the control plane 1 GiB more than it needs otherwise.
+
 ## Flags
 
 Every command takes one of the first two flags. The URL and the password are no flags themselves, as every user of the machine could read them there.
@@ -90,7 +102,7 @@ A run of `make test-postgres` makes a database with a random name and migrates i
 
 1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in, or with a role: `[{ session: [viewer] }]` or `[admin]` in the organization of the path, or `[serverAdmin]`), one reply and `default: { $ref: '#/components/responses/Problem' }`.
 2. Run `make api-code` at the top of the repository. When the file holds a rule the templates do not know, it stops and the message says which.
-   The tests in `internal/adminapi/safety_test.go` are made from the file, so the new operation is tried at once with no session, with too small a role and from another organization. For that a request body needs an `example`.
+   The tests in `internal/adminapi/safety_test.go` are made from the file, so the new operation is tried at once with no session, with too small a role and from another organization. For that a request body needs an `example`, but for a file.
 3. Write a failing test in `internal/adminapi`, then the method the generated `Operations` interface asks for. To answer with an error the caller should read, return an `*operation.ProblemError`. Any other error becomes a 500 that tells the caller nothing, and goes to the log.
 
 The templates are in `internal/operation/templates`, and `internal/operation/sampleapi` is a sample file that uses every rule they know, for the tests.

@@ -44,6 +44,8 @@ tags:
     description: Who is in an organization, and what they may do there.
   - name: Proxies
     description: The Hotline proxies that connect to the control plane, and what lets them.
+  - name: Specs
+    description: The API specs of an organization, written in OpenAPI 3.2.
   - name: One-time links
     description: One-time links, for those who cannot log in yet.
 paths:
@@ -447,6 +449,117 @@ paths:
               schema: { $ref: '#/components/schemas/OpampServer' }
               example: { url: 'wss://hotline.acme.example/v1/opamp' }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/specs:
+    get:
+      operationId: listSpecs
+      tags: [Specs]
+      summary: List the specs
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The latest version of each spec, in the order of their names.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SpecList' }
+              example: { specs: [{ spec: stripe, number: 2, size: 6215543, createdAt: '2027-01-01T12:00:00Z' }] }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/specs/{specName}/versions:
+    get:
+      operationId: listSpecVersions
+      tags: [Specs]
+      summary: List the versions of a spec
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: specName, in: path, required: true, schema: { type: string, maxLength: 100, pattern: '^[a-z0-9][a-z0-9._-]*$' } }
+      responses:
+        '200':
+          description: The versions, the newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SpecVersionList' }
+              example: { versions: [{ spec: stripe, number: 2, size: 6215543, createdAt: '2027-01-01T12:00:00Z' }] }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createSpecVersion
+      tags: [Specs]
+      summary: Upload a spec
+      description: |-
+        The file becomes the next version of the spec, or version 1 of a new
+        spec. A version never changes. When the file is the same as the latest
+        version, no version is made, so a script may upload it at every run. The
+        file is checked first, as `checkSpec` does, and one with a problem is
+        not saved. With curl: `curl -F file=@openapi.yaml`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: specName, in: path, required: true, schema: { type: string, maxLength: 100, pattern: '^[a-z0-9][a-z0-9._-]*$' } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, maxLength: 10485760, description: 'The spec, YAML or JSON.' }
+      responses:
+        '200':
+          description: The version that has the file.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedSpecVersion' }
+              example: { version: { spec: stripe, number: 2, size: 6215543, createdAt: '2027-01-01T12:00:00Z' }, isNew: true }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file:
+    get:
+      operationId: getSpecFile
+      tags: [Specs]
+      summary: Get the file of a version
+      description: The file exactly as it was uploaded.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: specName, in: path, required: true, schema: { type: string, maxLength: 100, pattern: '^[a-z0-9][a-z0-9._-]*$' } }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/spec-check:
+    post:
+      operationId: checkSpec
+      tags: [Specs]
+      summary: Check a spec without saving it
+      description: |-
+        Checks the file by the rules the Hotline proxies use: it is OpenAPI
+        3.2, every `$ref` points to a place in the same file, every schema can
+        be used, and every `x-hotline-` mark is one the proxy knows. A file with
+        problems gets a `422` that lists at most 100 of them. So does a file
+        that takes more than 20 seconds or 512 MiB of memory to check. When
+        other files are being checked and it is not this one's turn within
+        5 seconds, the reply is a `503`: try again.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, maxLength: 10485760, description: 'The spec, YAML or JSON.' }
+      responses:
+        '204':
+          description: The proxies can use it.
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/invitation:
     post:
       operationId: openInvitation
@@ -709,6 +822,31 @@ components:
       properties:
         proxyToken: { $ref: '#/components/schemas/ProxyToken' }
         token: { type: string, description: What a proxy connects with. }
+    SpecVersion:
+      type: object
+      description: One version of a spec.
+      required: [spec, number, size, createdAt]
+      properties:
+        spec: { type: string, description: The name of the spec. }
+        number: { type: integer, description: Counts the versions of the spec from 1. }
+        size: { type: integer, description: How many bytes the file has. }
+        createdAt: { type: string, format: date-time }
+    SpecList:
+      type: object
+      required: [specs]
+      properties:
+        specs: { type: array, items: { $ref: '#/components/schemas/SpecVersion' } }
+    SpecVersionList:
+      type: object
+      required: [versions]
+      properties:
+        versions: { type: array, items: { $ref: '#/components/schemas/SpecVersion' } }
+    SavedSpecVersion:
+      type: object
+      required: [version, isNew]
+      properties:
+        version: { $ref: '#/components/schemas/SpecVersion' }
+        isNew: { type: boolean, description: Whether this upload made the version. It did not when the latest version has the same file. }
     PasswordLink:
       type: object
       required: [token, endsAt]

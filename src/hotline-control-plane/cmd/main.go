@@ -27,6 +27,8 @@ import (
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specs"
 )
 
 // Exit codes.
@@ -55,7 +57,18 @@ func main() {
 	os.Exit(code)
 }
 
+// checkSpec is the command that checks one spec from its input. The program
+// starts itself with it, so the usage does not tell of it.
+const checkSpec = "check-spec"
+
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if slices.Equal(args, []string{checkSpec}) {
+		if err := speccheck.Answer(os.Stdin, stdout, speccheck.MaxTime, speccheck.MaxMemory); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return exitFail
+		}
+		return exitOK
+	}
 	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin", "password-link"}, args[0]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
@@ -206,7 +219,8 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, opampURL, logger)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet,
+		specs.New(specs.Store(store), time.Now, speccheck.InProcess(checkSpec)), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
@@ -257,9 +271,11 @@ func newServer(handler http.Handler, logger *slog.Logger) *http.Server {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+		// Reading a spec, waiting for its turn and checking it take 57 seconds
+		// at most.
+		WriteTimeout:   time.Minute,
+		IdleTimeout:    2 * time.Minute,
+		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 }

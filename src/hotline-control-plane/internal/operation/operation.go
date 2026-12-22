@@ -47,6 +47,22 @@ func Reply[Q, R any](pattern string, status int, read func(*http.Request) (Q, er
 	}}
 }
 
+// File is the route of an operation that answers with a file, as it is.
+func File[Q any](pattern string, status int, read func(*http.Request) (Q, error), run func(context.Context, Q) ([]byte, error)) Route {
+	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
+		request, err := read(r)
+		if err != nil {
+			return err
+		}
+		file, err := run(r.Context(), request)
+		if err != nil {
+			return err
+		}
+		write(w, status, "application/octet-stream", file)
+		return nil
+	}}
+}
+
 // NoContent is the route of an operation that answers with a 204 and no body.
 func NoContent[Q any](pattern string, read func(*http.Request) (Q, error), run func(context.Context, Q) error) Route {
 	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {

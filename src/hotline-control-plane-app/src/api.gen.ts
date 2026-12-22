@@ -362,6 +362,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/specs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the specs */
+        get: operations["listSpecs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/specs/{specName}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the versions of a spec */
+        get: operations["listSpecVersions"];
+        put?: never;
+        /**
+         * Upload a spec
+         * @description The file becomes the next version of the spec, or version 1 of a new
+         *     spec. A version never changes. When the file is the same as the latest
+         *     version, no version is made, so a script may upload it at every run. The
+         *     file is checked first, as `checkSpec` does, and one with a problem is
+         *     not saved. With curl: `curl -F file=@openapi.yaml`.
+         */
+        post: operations["createSpecVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/specs/{specName}/versions/{number}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the file of a version
+         * @description The file exactly as it was uploaded.
+         */
+        get: operations["getSpecFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/spec-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a spec without saving it
+         * @description Checks the file by the rules the Hotline proxies use: it is OpenAPI
+         *     3.2, every `$ref` points to a place in the same file, every schema can
+         *     be used, and every `x-hotline-` mark is one the proxy knows. A file with
+         *     problems gets a `422` that lists at most 100 of them. So does a file
+         *     that takes more than 20 seconds or 512 MiB of memory to check. When
+         *     other files are being checked and it is not this one's turn within
+         *     5 seconds, the reply is a `503`: try again.
+         */
+        post: operations["checkSpec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitation": {
         parameters: {
             query?: never;
@@ -580,6 +668,28 @@ export interface components {
             proxyToken: components["schemas"]["ProxyToken"];
             /** @description What a proxy connects with. */
             token: string;
+        };
+        /** @description One version of a spec. */
+        SpecVersion: {
+            /** @description The name of the spec. */
+            spec: string;
+            /** @description Counts the versions of the spec from 1. */
+            number: number;
+            /** @description How many bytes the file has. */
+            size: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpecList: {
+            specs: components["schemas"]["SpecVersion"][];
+        };
+        SpecVersionList: {
+            versions: components["schemas"]["SpecVersion"][];
+        };
+        SavedSpecVersion: {
+            version: components["schemas"]["SpecVersion"];
+            /** @description Whether this upload made the version. It did not when the latest version has the same file. */
+            isNew: boolean;
         };
         PasswordLink: {
             /** @description What the member sets a new password with. */
@@ -1295,6 +1405,178 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["OpampServer"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSpecs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest version of each spec, in the order of their names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "specs": [
+                     *         {
+                     *           "spec": "stripe",
+                     *           "number": 2,
+                     *           "size": 6215543,
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSpecVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specName: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions, the newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "versions": [
+                     *         {
+                     *           "spec": "stripe",
+                     *           "number": 2,
+                     *           "size": 6215543,
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecVersionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSpecVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The spec, YAML or JSON.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The version that has the file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": {
+                     *         "spec": "stripe",
+                     *         "number": 2,
+                     *         "size": 6215543,
+                     *         "createdAt": "2027-01-01T12:00:00Z"
+                     *       },
+                     *       "isNew": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SavedSpecVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSpecFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specName: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkSpec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The spec, YAML or JSON.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The proxies can use it. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

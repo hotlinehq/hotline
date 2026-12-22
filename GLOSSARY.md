@@ -217,6 +217,10 @@ _Avoid_: proxy metrics, internal metrics, self-monitoring, "the `telemetry` dest
 Our copy of a vendor's OpenAPI description, which the proxy reads to find a call's route, check it and know what to hide.
 _Avoid_: schema (that is one part of a spec), contract, definition
 
+**Spec version**:
+One upload of a spec to the control plane: the file as it came, with a number that counts from 1. It never changes; a changed spec is the next version. Code: `specs.Version`.
+_Avoid_: revision, and the version a vendor writes inside the file
+
 **Base path**:
 The path part of a spec's server address, such as `/v1` in `https://api.x.com/v1`, put in front of every route. The host part is never used, as the config names the hosts.
 _Avoid_: server path, prefix, root

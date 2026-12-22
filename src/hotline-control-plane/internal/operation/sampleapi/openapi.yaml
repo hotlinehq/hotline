@@ -52,6 +52,38 @@ paths:
       responses:
         '204': { description: It is gone. }
         default: { $ref: '#/components/responses/Problem' }
+  /shops/{shopId}/sign:
+    post:
+      operationId: hangSign
+      security: []
+      summary: Puts a picture above the door.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, maxLength: 10 }
+      responses:
+        '204': { description: It hangs. }
+        default: { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: seeSign
+      security: []
+      summary: Gives the picture.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The picture.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Problem' }
   /visit:
     post:
       operationId: startVisit
