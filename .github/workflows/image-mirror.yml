@@ -1,6 +1,6 @@
 # Copies images from Docker Hub to our own registry, so a workflow that needs
 # one does not run into Docker Hub's limit on pulls (Peter, 2026-12-22):
-# postgres:18 becomes ghcr.io/hotlinehq/mirror/postgres:18, with every
+# postgres:19 becomes ghcr.io/hotlinehq/mirror/postgres:19, with every
 # platform and the same digest. It runs only by hand (Peter, 2026-12-22): run it
 # again for a newer build of the same tag.
 #
@@ -12,8 +12,8 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: images on Docker Hub, with a space between them, such as postgres:18 grafana/k6:1.4.0
-        default: postgres:18
+        description: images on Docker Hub, with a space between them, such as postgres:19 grafana/k6:1.4.0
+        default: postgres:19
         required: true
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           set -euf
           for image in $IMAGES; do
             if ! [[ "$image" =~ ^[a-z0-9]+([._/-]+[a-z0-9]+)*:[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
-              echo "::error::$image is not a Docker Hub image with a tag, such as postgres:18"
+              echo "::error::$image is not a Docker Hub image with a tag, such as postgres:19"
               exit 1
             fi
             skopeo copy --all --preserve-digests --retry-times 3 \

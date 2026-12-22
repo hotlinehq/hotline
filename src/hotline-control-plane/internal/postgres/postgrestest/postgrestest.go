@@ -1,4 +1,4 @@
-// Package postgrestest gives tests databases of their own on the PostgreSQL 18
+// Package postgrestest gives tests databases of their own on the PostgreSQL 19
 // that runs beside them (Peter, 2026-12-22): "make postgres" starts it on a
 // laptop, the workflow's service in CI.
 package postgrestest
@@ -47,7 +47,7 @@ func EmptyDatabase() string { return newDatabase(newName(), "template1") }
 // Run runs one SQL command in a database.
 func Run(url, sql string) {
 	connection, err := pgx.Connect(context.Background(), url)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred(), `the tests need PostgreSQL 18 on port 54318: run "make postgres"`)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred(), `the tests need PostgreSQL 19 on port 54318: run "make postgres"`)
 	defer func() { _ = connection.Close(context.Background()) }()
 	_, err = connection.Exec(context.Background(), sql)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

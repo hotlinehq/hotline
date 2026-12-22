@@ -279,7 +279,7 @@ model {
     }
     postgrestest = package 'postgrestest' {
       #storage #test-only
-      description 'Databases for the tests, on a real PostgreSQL 18'
+      description 'Databases for the tests, on a real PostgreSQL 19'
       metadata {
         module 'hotline-control-plane'
         path 'internal/postgres/postgrestest'

@@ -9,14 +9,14 @@ image:
 	done
 	docker buildx build -f src/hotline-proxy/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-proxy .
 
-# postgres starts the PostgreSQL 18 that the control plane's tests need, in
+# postgres starts the PostgreSQL 19 that the control plane's tests need, in
 # Docker, on port 54318 (Peter, 2026-12-22). It keeps nothing:
 # "docker stop hotline-test-postgres" ends it and its data. CI starts the same
 # one as a service of the workflow.
 .PHONY: postgres
 postgres:
 	docker run --detach --rm --name hotline-test-postgres -p 127.0.0.1:54318:5432 \
-		-e POSTGRES_HOST_AUTH_METHOD=trust ghcr.io/hotlinehq/mirror/postgres:18 -c fsync=off
+		-e POSTGRES_HOST_AUTH_METHOD=trust ghcr.io/hotlinehq/mirror/postgres:19 -c fsync=off
 
 # test-postgres runs the tests of the control plane's PostgreSQL adapter, and
 # of its program with a real database, on the server of "make postgres". They

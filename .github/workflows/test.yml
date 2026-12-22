@@ -18,7 +18,7 @@ jobs:
     # a newer build.
     services:
       postgres:
-        image: ghcr.io/hotlinehq/mirror/postgres:18
+        image: ghcr.io/hotlinehq/mirror/postgres:19
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
