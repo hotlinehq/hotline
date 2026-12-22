@@ -13,6 +13,10 @@
     "@fontsource-variable/inter": "5.3.2",
     "astro": "7.5.2",
     "sharp": "0.35.6",
+    "starlight-openapi": "0.27.2",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "form-data": "4.0.7"
   }
 }

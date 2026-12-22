@@ -81,6 +81,25 @@ h1#_top {
   font-weight: 600;
 }
 
+/* A group inside a group, such as "Members" under the control plane's API,
+   looks like the links around it. Only the top groups are bold. */
+.sidebar-content ul ul summary {
+  padding-block: 0.3em;
+}
+.sidebar-content ul ul summary .large {
+  color: var(--sl-color-gray-2);
+  font-size: inherit;
+  font-weight: inherit;
+}
+.sidebar-content ul ul summary:hover .large {
+  color: var(--sl-color-white);
+}
+@media (min-width: 50rem) {
+  .sidebar-content ul ul summary {
+    font-size: var(--sl-text-sm);
+  }
+}
+
 /* Links that leave the site get an arrow, so nobody is surprised. */
 .sidebar-content a[target='_blank']::after {
   content: ' ↗';

@@ -150,41 +150,41 @@ type Role string
 
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
-	// OpenInvitation answers POST /api/v1/invitation: Shows an invitation to whoever has its token.
+	// OpenInvitation answers POST /api/v1/invitation: Look at an invitation
 	OpenInvitation(ctx context.Context, request OpenInvitationRequest) (OpenInvitation, error)
-	// AcceptInvitation answers POST /api/v1/invitation/accept: Makes the invited person a member.
+	// AcceptInvitation answers POST /api/v1/invitation/accept: Accept an invitation
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequest) error
-	// GetMe answers GET /api/v1/me: Tells who is logged in, and what they are a member of.
+	// GetMe answers GET /api/v1/me: See who is logged in
 	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
-	// ListOrganizations answers GET /api/v1/organizations: Lists all organizations.
+	// ListOrganizations answers GET /api/v1/organizations: List all organizations
 	ListOrganizations(ctx context.Context, request ListOrganizationsRequest) (OrganizationList, error)
-	// CreateOrganization answers POST /api/v1/organizations: Makes an organization.
+	// CreateOrganization answers POST /api/v1/organizations: Make an organization
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequest) (Organization, error)
-	// InviteFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin: Invites the first admin of an organization.
+	// InviteFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin: Invite the first admin
 	InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error)
-	// ListInvitations answers GET /api/v1/organizations/{organizationId}/invitations: Lists the invitations that can still be used.
+	// ListInvitations answers GET /api/v1/organizations/{organizationId}/invitations: List the open invitations
 	ListInvitations(ctx context.Context, request ListInvitationsRequest) (InvitationList, error)
-	// InviteMember answers POST /api/v1/organizations/{organizationId}/invitations: Invites someone to an organization.
+	// InviteMember answers POST /api/v1/organizations/{organizationId}/invitations: Invite someone
 	InviteMember(ctx context.Context, request InviteMemberRequest) (NewInvitation, error)
-	// WithdrawInvitation answers DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}: Makes an invitation stop working.
+	// WithdrawInvitation answers DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}: Withdraw an invitation
 	WithdrawInvitation(ctx context.Context, request WithdrawInvitationRequest) error
-	// ListMembers answers GET /api/v1/organizations/{organizationId}/members: Lists the members of an organization.
+	// ListMembers answers GET /api/v1/organizations/{organizationId}/members: List the members
 	ListMembers(ctx context.Context, request ListMembersRequest) (MemberList, error)
-	// RemoveMember answers DELETE /api/v1/organizations/{organizationId}/members/{userId}: Removes a member.
+	// RemoveMember answers DELETE /api/v1/organizations/{organizationId}/members/{userId}: Remove a member
 	RemoveMember(ctx context.Context, request RemoveMemberRequest) error
-	// ChangeRole answers PUT /api/v1/organizations/{organizationId}/members/{userId}: Gives a member another role.
+	// ChangeRole answers PUT /api/v1/organizations/{organizationId}/members/{userId}: Change a member's role
 	ChangeRole(ctx context.Context, request ChangeRoleRequest) error
-	// CreatePasswordLink answers POST /api/v1/organizations/{organizationId}/members/{userId}/password-link: Makes a one-time link for a member who forgot their password.
+	// CreatePasswordLink answers POST /api/v1/organizations/{organizationId}/members/{userId}/password-link: Make a password link
 	CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error)
-	// SetPassword answers POST /api/v1/password: Sets a new password with a one-time link.
+	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
-	// LogOut answers DELETE /api/v1/session: Logs the user out, in this browser alone.
+	// LogOut answers DELETE /api/v1/session: Log out of this browser
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
-	// LogIn answers POST /api/v1/session: Logs a user in.
+	// LogIn answers POST /api/v1/session: Log in
 	LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, error)
-	// GetLiveness answers GET /livez: Tells whether the control plane runs.
+	// GetLiveness answers GET /livez: Check that it runs
 	GetLiveness(ctx context.Context, request GetLivenessRequest) (Health, error)
-	// GetReadiness answers GET /readyz: Tells whether the control plane can take calls.
+	// GetReadiness answers GET /readyz: Check that it can take calls
 	GetReadiness(ctx context.Context, request GetReadinessRequest) (Health, error)
 	// Session finds the session of a call that needs one, and checks that its
 	// user has the role the file states, empty for any user. It gives the

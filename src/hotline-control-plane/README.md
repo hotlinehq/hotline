@@ -30,7 +30,7 @@ They then log in with `POST /api/v1/session`, which takes `{"email":"...","passw
 
 ## Organizations and members
 
-The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs.
+The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
 
 The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 

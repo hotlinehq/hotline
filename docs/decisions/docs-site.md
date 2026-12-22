@@ -14,6 +14,9 @@ The plan and the look of other docs it was compared with: `github-pages/spike.md
 7. **The lineage lives on the site** (Peter, 2026-12-19, Q5): the page "Where each field comes from" shows the canvas inside the site's look, at the full width beside the sidebar, with a full screen button, and reads `docs/architecture/data/openlineage.json`, copied at build time like the picture. The old `lineage.html` is gone, so there is one page to keep. A message is picked from a list, not from a row of buttons, as there are about twenty.
    - Revisit if the canvas feels cramped beside the sidebar; then give the page the whole window.
 8. **The favicon is the Hotline logo**, the same drawing as the Capture app's icon (Peter, 2026-12-19).
+9. **The control plane's API is on the site** (Peter, 2026-12-21 and 2026-12-22), under Reference: a page for each operation, with its fields, the role it needs and an example call. `starlight-openapi` makes them at each build from `openapi.yaml`, the file the program's own code is made from, so they cannot fall behind it. A change of that file builds and publishes the site too. The first page says that the control plane has no release yet.
+   - The price: 75 more packages in the site's build, none in the control plane. The code colours moved to `site/ec.config.mjs`, the only place the plugin reads them. `form-data`, which it brings in, is held at a version without a known hole by `overrides` in `package.json`.
+   - Revisit if several versions of the control plane are in use at once: then the site needs a reference for each.
 
 ## Tripwires
 
