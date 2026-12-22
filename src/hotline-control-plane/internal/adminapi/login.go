@@ -117,7 +117,7 @@ func problemOf(err error) *operation.ProblemError {
 	case errors.Is(err, accounts.ErrLogin):
 		return &operation.ProblemError{Status: http.StatusUnauthorized, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrTooManyLogins):
-		return &operation.ProblemError{Status: http.StatusTooManyRequests, Detail: "too many failed logins: wait 10 minutes"}
+		return &operation.ProblemError{Status: http.StatusTooManyRequests, Detail: err.Error()}
 	}
 	return nil
 }

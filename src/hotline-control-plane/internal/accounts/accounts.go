@@ -27,7 +27,7 @@ var (
 
 	ErrPassword          = errors.New("a password is 15 to 200 characters")
 	ErrLogin             = errors.New("the email or the password is wrong")
-	ErrTooManyLogins     = errors.New("too many wrong passwords for this email")
+	ErrTooManyLogins     = errors.New("too many failed logins: wait 10 minutes")
 	ErrNoSession         = errors.New("no such session, or it has ended")
 	ErrSetupCode         = errors.New("the setup code is wrong, used or too old")
 	ErrServerAdminExists = errors.New("there is a server admin already")

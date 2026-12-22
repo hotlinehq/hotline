@@ -121,7 +121,7 @@ func migrate(ctx context.Context, store *postgres.Store, logger *slog.Logger) er
 // printSetupCode makes a new setup code and prints it, and nothing else, on
 // stdout.
 func printSetupCode(ctx context.Context, stdout io.Writer, store *postgres.Store, logger *slog.Logger) error {
-	code, err := accounts.New(store, time.Now).NewSetupCode(ctx)
+	code, err := accounts.New(accounts.Store(store), time.Now).NewSetupCode(ctx)
 	if err == nil {
 		_, err = fmt.Fprintln(stdout, code)
 	}
@@ -140,7 +140,7 @@ func serve(ctx context.Context, address string, shutdownTimeout time.Duration, s
 		return err
 	}
 	server := &http.Server{
-		Handler: adminapi.Handler(store.Ready, accounts.New(store, time.Now), logger),
+		Handler: adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), logger),
 		// A caller that is slow on purpose holds a connection this long at
 		// most.
 		ReadHeaderTimeout: 10 * time.Second,
