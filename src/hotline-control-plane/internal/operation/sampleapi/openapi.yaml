@@ -1,0 +1,108 @@
+openapi: 3.1.0
+info:
+  title: Sample
+  version: '1'
+  description: Not a real API. It uses every rule the generator knows, for the tests of package operation.
+paths:
+  /shops/{shopId}/orders:
+    post:
+      operationId: createOrder
+      security: []
+      summary: Makes an order in a shop.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: dryRun, in: query, schema: { type: boolean } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewOrder' }
+      responses:
+        '201':
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        default: { $ref: '#/components/responses/Problem' }
+    get:
+      operationId: listOrders
+      security: []
+      summary: Lists a shop's orders.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/OrderStatus' } }
+      responses:
+        '200':
+          description: The orders.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderList' }
+        default: { $ref: '#/components/responses/Problem' }
+  /shops/{shopId}:
+    delete:
+      operationId: deleteShop
+      security: []
+      summary: Removes a shop.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: confirm, in: query, required: true, schema: { type: boolean } }
+        - { name: Reason, in: header, schema: { type: string, maxLength: 20 } }
+      responses:
+        '204': { description: It is gone. }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  responses:
+    Problem:
+      description: What went wrong, as RFC 9457 has it.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+    OrderStatus:
+      type: string
+      enum: [open, paid]
+    NewOrder:
+      type: object
+      additionalProperties: false
+      required: [customer, items]
+      properties:
+        customer: { type: string, minLength: 1, maxLength: 5 }
+        coupon: { type: string, pattern: '^[A-Z]{3}$' }
+        gift: { type: boolean }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items: { $ref: '#/components/schemas/Item' }
+    Item:
+      type: object
+      additionalProperties: false
+      required: [sku, quantity]
+      properties:
+        sku: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 9 }
+    Order:
+      type: object
+      required: [id, customer, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        customer: { type: string }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+    OrderList:
+      type: object
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items: { $ref: '#/components/schemas/Order' }

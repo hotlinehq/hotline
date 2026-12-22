@@ -1,0 +1,133 @@
+// Package operation serves the operations of an OpenAPI file. The code that
+// oapi-codegen makes from the file, through the templates in this folder,
+// states each operation in this package's words: its route, what its request
+// holds and the rules the request keeps. This package reads and checks the
+// requests, writes the replies, and turns every error into an RFC 9457
+// problem. It uses Go's standard library alone (Peter, 2026-12-21).
+package operation
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"strings"
+)
+
+// Route is one operation: its method and path, as http.ServeMux takes them,
+// and what serves a call of it. An error serve gives is the reply, as long as
+// serve has not written one.
+type Route struct {
+	pattern string
+	serve   func(w http.ResponseWriter, r *http.Request) error
+}
+
+// Reply is the route of an operation that answers with a body: read makes
+// the request, run does the work, and its reply is written as JSON with the
+// status.
+func Reply[Q, R any](pattern string, status int, read func(*http.Request) (Q, error), run func(context.Context, Q) (R, error)) Route {
+	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
+		request, err := read(r)
+		if err != nil {
+			return err
+		}
+		reply, err := run(r.Context(), request)
+		if err != nil {
+			return err
+		}
+		body, err := json.Marshal(reply)
+		if err != nil {
+			return fmt.Errorf("the reply is not written as JSON: %w", err)
+		}
+		write(w, status, "application/json", body)
+		return nil
+	}}
+}
+
+// NoContent is the route of an operation that answers with a 204 and no body.
+func NoContent[Q any](pattern string, read func(*http.Request) (Q, error), run func(context.Context, Q) error) Route {
+	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
+		request, err := read(r)
+		if err != nil {
+			return err
+		}
+		if err := run(r.Context(), request); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}}
+}
+
+// Handler serves the routes. Every error is an RFC 9457 problem: a *ProblemError
+// an operation gives as it is, anything else, a panic too, as a 500 that
+// tells the caller nothing and the log everything.
+func Handler(routes []Route, logger *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	for _, route := range routes {
+		if strings.HasSuffix(route.pattern, "/") {
+			// To the mux a last slash means every path below it too. In an
+			// OpenAPI file it is a path like any other.
+			route.pattern += "{$}"
+		}
+		mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if cause := recover(); cause != nil {
+					logger.ErrorContext(r.Context(), "operation panicked", "operation", route.pattern, "cause", fmt.Sprint(cause), "stack", string(debug.Stack()))
+					writeProblem(w, &ProblemError{Status: http.StatusInternalServerError})
+				}
+			}()
+			err := route.serve(w, r)
+			if err == nil {
+				return
+			}
+			var problem *ProblemError
+			if !errors.As(err, &problem) {
+				logger.ErrorContext(r.Context(), "operation failed", "operation", route.pattern, "error", err.Error())
+				problem = &ProblemError{Status: http.StatusInternalServerError}
+			}
+			writeProblem(w, problem)
+		})
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// What is told to one caller is not kept for another, and a browser
+		// takes a reply for nothing but what its content type says.
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if own, pattern := mux.Handler(r); pattern == "" {
+			// The mux's own answer, 404 or 405, is plain text. Its status and
+			// headers, such as Allow, stay. It may also send the caller on to
+			// the same path without a double slash.
+			answer := statusOnly{ResponseWriter: w}
+			own.ServeHTTP(&answer, r)
+			if answer.status < http.StatusBadRequest {
+				w.WriteHeader(answer.status)
+				return
+			}
+			writeProblem(w, &ProblemError{Status: answer.status})
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// statusOnly keeps the status a handler answers with and drops its body.
+type statusOnly struct {
+	http.ResponseWriter
+
+	status int
+}
+
+func (s *statusOnly) WriteHeader(status int) { s.status = status }
+
+func (s *statusOnly) Write(body []byte) (int, error) { return len(body), nil }
+
+// write answers with a body. A caller that went away is no error to act on.
+func write(w http.ResponseWriter, status int, contentType string, body []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}

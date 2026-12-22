@@ -23,6 +23,8 @@ test:
 		-coverpkg=./src/hotline-proxy/...,./src/hotline-proxy-config/...,./src/hotline-proxy-spec/...,./src/hotline-testkit/...
 	go test ./src/hotline/... -coverprofile=./metrics-cover.out -covermode=atomic -coverpkg=./src/hotline/...
 	tail -n +2 metrics-cover.out >> cover.out
+	go test ./src/hotline-control-plane/... -coverprofile=./control-plane-cover.out -covermode=atomic -coverpkg=./src/hotline-control-plane/...
+	tail -n +2 control-plane-cover.out >> cover.out
 	go test ./examples/aws-shop/...
 	go test ./tools/aws-openapi/...
 	go test ./tools/stripe-openapi/...
@@ -33,14 +35,18 @@ test:
 	$(MAKE) e2e
 	tail -n +2 e2e-cover.out >> cover.out
 
-# e2e runs the @e2e scenarios against the built hotline-proxy program. The
-# program is built to record coverage, which lands in e2e-cover.out.
+# e2e runs the @e2e scenarios against the built hotline-proxy program, and
+# the tests of the built hotline-control-plane program. The programs are built
+# to record coverage, which lands in e2e-cover.out.
 e2e:
 	rm -rf e2e-cover e2e-cover.out
 	mkdir -p e2e-cover/data
 	cd src/hotline-proxy && go build -cover -covermode=atomic -coverpkg=./...,hotline-proxy-config/...,hotline-proxy-spec/... -o ../../e2e-cover/hotline-proxy ./cmd
 	HOTLINE_PROXY=$(CURDIR)/e2e-cover/hotline-proxy GOCOVERDIR=$(CURDIR)/e2e-cover/data \
 		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-proxy/internal/proxy/
+	cd src/hotline-control-plane && go build -cover -covermode=atomic -coverpkg=./... -o ../../e2e-cover/hotline-control-plane ./cmd
+	HOTLINE_CONTROL_PLANE=$(CURDIR)/e2e-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/e2e-cover/data \
+		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-control-plane/cmd/
 	go tool covdata textfmt -i=e2e-cover/data -o e2e-cover.out
 
 # load builds the proxy and k6 (make k6) and runs the load test: the fakes,
@@ -243,16 +249,33 @@ metrics-file:
 	go run ./tools/metrics-registry -module src/hotline-proxy -received .metrics/received.jsonl \
 		-untested tools/metrics-registry/untested.txt -out docs/architecture/data
 
+# api-code writes the Go code of the control plane's OpenAPI files, with
+# oapi-codegen through our own templates
+# (src/hotline-control-plane/internal/operation/templates; Peter,
+# 2026-12-21). CI runs it and fails when a committed file differs.
+OAPI_CODEGEN ?= go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
+API_CODE = $(OAPI_CODEGEN) -config internal/operation/oapi-codegen.yaml
+.PHONY: api-code
+api-code:
+	cd src/hotline-control-plane && $(API_CODE) -package adminapi \
+		-o internal/adminapi/adminapi.gen.go internal/adminapi/openapi.yaml
+	cd src/hotline-control-plane && $(API_CODE) -package sampleapi \
+		-o internal/operation/sampleapi/sampleapi.gen.go internal/operation/sampleapi/openapi.yaml
+
 lint:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
 	bash .github/scripts/check-goroutines.sh src/hotline-proxy-spec
+	bash .github/scripts/check-goroutines.sh src/hotline-control-plane
+	bash .github/scripts/check-api-imports.sh
+	bash .github/scripts/check-api-rules.sh
 	cd src/hotline-proxy && go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-proxy-spec/... ../hotline-testkit/...
 	# Outside the workspace, so an import its go.mod does not require fails.
 	cd src/hotline-proxy-spec && GOWORK=off go vet ./...
 	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	cd src/hotline-proxy-spec && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	golangci-lint run ./src/hotline/...
+	golangci-lint run ./src/hotline-control-plane/...
 	golangci-lint run ./src/hotline-proxy/...
 	golangci-lint run ./src/hotline-proxy-config/...
 	golangci-lint run ./src/hotline-proxy-spec/...

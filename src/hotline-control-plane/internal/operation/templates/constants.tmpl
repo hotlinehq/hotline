@@ -1,0 +1,6 @@
+{{range $enum := .EnumDefinitions}}
+// The values of {{$enum.TypeName}}.
+const (
+{{range $name, $value := $enum.GetValues}}	{{$name}} {{$enum.TypeName}} = {{$value | toGoString}}
+{{end}})
+{{end}}

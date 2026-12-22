@@ -48,6 +48,21 @@ jobs:
         run: |
           bash .github/scripts/check-goroutines.sh
           bash .github/scripts/check-goroutines.sh src/hotline-proxy-spec
+          bash .github/scripts/check-goroutines.sh src/hotline-control-plane
+      - name: the control plane's API uses only the standard library
+        run: bash .github/scripts/check-api-imports.sh
+      # The Go code of the control plane's OpenAPI files is written by
+      # make api-code, and the committed code must match, so the published
+      # API and the code never drift apart (Peter, 2026-12-21).
+      - name: API code matches the OpenAPI files
+        run: |
+          make api-code
+          git diff --exit-code src/hotline-control-plane || {
+            echo "::error::run make api-code and commit the .gen.go files"
+            exit 1
+          }
+      - name: the API code generator stops at a rule it does not know
+        run: bash .github/scripts/check-api-rules.sh
       # The fuzz targets build only with the fuzz tag, which the nightly
       # fuzz workflow alone used, so a pull request could break them
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
@@ -99,6 +114,11 @@ jobs:
         with:
           version: v2.15
           working-directory: ./src/hotline
+      - name: golangci-lint-hotline-control-plane
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-control-plane
       - name: golangci-lint-hotline-proxy
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:

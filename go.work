@@ -4,6 +4,7 @@ use (
 	./examples/aws-shop
 	./load
 	./src/hotline
+	./src/hotline-control-plane
 	./src/hotline-proxy
 	./src/hotline-proxy-config
 	./src/hotline-proxy-spec

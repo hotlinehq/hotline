@@ -136,6 +136,18 @@ _Avoid_: standby, paused, disabled, inactive
 A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
 _Avoid_: management server, config server, fleet manager
 
+**Admin API**:
+The control plane's HTTP API, for the people who run proxies and for their programs. Its OpenAPI file is written first and its Go code is made from it.
+_Avoid_: management API, REST API (say what it is for, not its style)
+
+**Operation**:
+One method on one path of the admin API, such as `GET /livez`, the word OpenAPI uses.
+_Avoid_: endpoint, handler
+
+**Problem**:
+An error reply of the admin API, written as RFC 9457 says: a title, a status, a sentence, and the places of the request that break a rule.
+_Avoid_: error response, fault
+
 **OpAMP**:
 The OpenTelemetry project's open protocol for a control plane to manage programs like collectors and proxies: it sends config files and gets status back. The proxy speaks it over WebSocket, and falls back to plain HTTP asked every 5 seconds.
 _Avoid_: agent protocol

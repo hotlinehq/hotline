@@ -90,6 +90,11 @@ Feature: The code still follows the decision log
       Then the file src/hotline-proxy-spec/go.mod does not hold "hotline-proxy v"
       And the file src/hotline-proxy-spec/go.mod does not hold "hotline-proxy-config"
 
+    Scenario: control-plane. The API code is made from its file and uses the standard library alone
+      Then the file .github/workflows/lint.yml holds "make api-code"
+      And the file .github/workflows/lint.yml holds ".github/scripts/check-api-imports.sh"
+      And the file .github/workflows/lint.yml holds ".github/scripts/check-api-rules.sh"
+
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"
       And the proxy code in internal/ingress/interceptor.go does not import "os"

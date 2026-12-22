@@ -20,6 +20,7 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline/go.sum
+            src/hotline-control-plane/go.sum
             src/hotline-proxy/go.sum
             src/hotline-proxy-spec/go.sum
             src/hotline-proxy-config/go.sum

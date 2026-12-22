@@ -1,0 +1,78 @@
+{{/*
+The interface our own code implements, one method per operation, and the
+request each takes. An error a method gives becomes the reply: a
+*operation.ProblemError as it is, anything else a 500 that says nothing.
+
+"type" is the Go type of a schema a request holds. What a request may not
+hold stops the generator: "slice" of a text shorter than the number fails,
+and its message shows the text.
+*/ -}}
+{{define "type" -}}
+{{- $schema := .Value -}}
+{{- if .Ref}}{{slice .Ref 21 | schemaNameToTypeName}}
+{{- else if $schema.Type.Is "string"}}
+{{- if $schema.Enum}}{{slice "an enum in a request needs a name of its own under components.schemas" 999}}
+{{- else if eq $schema.Format "uuid"}}uuid.UUID
+{{- else if $schema.Format}}{{slice "the only format in a request is uuid" 999}}
+{{- else}}string{{end}}
+{{- else if $schema.Type.Is "integer"}}int
+{{- else if $schema.Type.Is "boolean"}}bool
+{{- else if $schema.Type.Is "array"}}[]{{template "type" $schema.Items}}
+{{- else}}{{slice "a request holds text, integers, booleans, arrays and named objects only" 999}}
+{{- end -}}
+{{- end -}}
+
+{{define "parameters"}}
+{{- range .}}
+	{{.GoName}} {{if not .Required}}*{{end}}{{template "type" .Spec.Schema}}
+{{- end}}
+{{- end -}}
+
+// Operations are the operations of the OpenAPI file.
+type Operations interface {
+{{- range .}}
+	// {{.OperationId}} answers {{.Method}} {{.Path}}: {{.Summary}}
+	{{.OperationId}}(ctx context.Context, request {{.OperationId}}Request) {{template "result" .}}
+{{- end}}
+}
+
+{{define "result"}}
+{{- $found := false -}}
+{{- $problems := false -}}
+{{- range .Responses -}}
+{{- if eq .StatusCode "default"}}{{$problems = true}}
+{{- if .Headers}}{{slice "headers of a reply are not generated yet" 999}}{{end}}
+{{- range .Contents}}{{if ne .ContentType "application/problem+json"}}{{slice "the default reply is application/problem+json" 999}}{{end}}
+{{- else}}{{slice "the default reply is application/problem+json" 999}}{{end}}
+{{- else if $found}}{{slice "an operation has one reply besides its default" 999}}
+{{- else}}{{$found = true}}
+{{- if .Headers}}{{slice "headers of a reply are not generated yet" 999}}{{end}}
+{{- if .Contents}}{{if not (eq .StatusCode "200" "201" "202")}}{{slice "a reply with a body is a 200, 201 or 202" 999}}{{end}}
+{{- else if ne .StatusCode "204"}}{{slice "a reply without a body is a 204" 999}}{{end}}
+{{- range .Contents}}{{if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}({{.Schema.TypeDecl}}, error){{else}}error{{end}}
+{{- end -}}
+{{- end -}}
+{{- if not $problems}}{{slice "every operation needs a default reply, the problem" 999}}{{end}}
+{{- end}}
+
+{{range $op := .}}
+// {{.OperationId}}Request is what a call of {{.Method}} {{.Path}} holds.
+type {{.OperationId}}Request struct {
+{{- /* Each operation says it itself: the generator drops a security of the
+whole file that names no scheme the file has, and tells nobody. */ -}}
+{{- if not .Spec.Security}}{{slice "every operation has a security of its own, [] for none" 999}}{{end}}
+{{- if len .Spec.Security}}{{slice "security is not generated yet" 999}}{{end}}
+{{- range .Spec.Parameters}}
+{{- if not (eq .Value.In "path" "query" "header" "cookie")}}{{slice "a parameter is in the path, the query or a header" 999}}{{end}}
+{{- if .Value.AllowEmptyValue}}{{slice "allowEmptyValue is not generated" 999}}{{end}}
+{{- if and (eq .Value.In "header") (eq .Value.Name "Host" "host")}}{{slice "Go does not keep the Host header with the others" 999}}{{end}}
+{{- end}}
+{{- if .CookieParams}}{{slice "cookies are not generated yet" 999}}{{end}}
+{{- template "parameters" .PathParams}}
+{{- template "parameters" .QueryParams}}
+{{- template "parameters" .HeaderParams}}
+{{- range .Bodies}}
+	Body {{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
+{{- end}}
+}
+{{end}}
