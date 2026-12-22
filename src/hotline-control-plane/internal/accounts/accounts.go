@@ -29,7 +29,6 @@ var (
 	ErrLogin             = errors.New("the email or the password is wrong")
 	ErrTooManyLogins     = errors.New("too many failed logins: wait 10 minutes")
 	ErrNoSession         = errors.New("no such session, or it has ended")
-	ErrSetupCode         = errors.New("the setup code is wrong, used or too old")
 	ErrServerAdminExists = errors.New("there is a server admin already")
 )
 
@@ -79,6 +78,10 @@ type Store interface {
 	AddOrganization(ctx context.Context, organization Organization) error
 	// AddUser gives ErrEmailTaken when another has their email.
 	AddUser(ctx context.Context, user User) error
+	// AddServerAdmin adds the server admin with the hash of their password. It
+	// gives ErrServerAdminExists when there is one, or else ErrEmailTaken when
+	// another user has their email.
+	AddServerAdmin(ctx context.Context, admin User, passwordHash string) error
 	// UserByEmail gives ErrNotFound when nobody has the email.
 	UserByEmail(ctx context.Context, email string) (User, error)
 	// AddMember gives ErrNotFound when there is no such organization or
@@ -90,7 +93,6 @@ type Store interface {
 	// organizations' names.
 	Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error)
 
-	setupStore
 	loginStore
 	sessionStore
 }
@@ -133,6 +135,23 @@ func (a *Accounts) CreateUser(ctx context.Context, email string) (User, error) {
 		return User{}, err
 	}
 	return user, nil
+}
+
+// CreateServerAdmin makes the one user who creates organizations.
+func (a *Accounts) CreateServerAdmin(ctx context.Context, email, password string) (User, error) {
+	admin, err := a.newUser(email)
+	if err != nil {
+		return User{}, err
+	}
+	hash, err := a.hashPassword(ctx, password)
+	if err != nil {
+		return User{}, err
+	}
+	admin.ServerAdmin = true
+	if err := a.store.AddServerAdmin(ctx, admin, hash); err != nil {
+		return User{}, err
+	}
+	return admin, nil
 }
 
 func (a *Accounts) newUser(email string) (User, error) {

@@ -122,65 +122,37 @@ func KeepsAccounts(empty func() accounts.Store) {
 // KeepsLogins are the tests of what every accounts.Store does so that users
 // can log in.
 func KeepsLogins(empty func() accounts.Store) {
-	It("makes the server admin with the setup code, once", func() {
+	It("has one server admin", func() {
 		sut := forStore(empty())
-		sut.SetupCode("code", noon().Add(time.Hour))
+		jan := sut.User("jan@acme.example")
+		_, err := sut.AddServerAdmin("jan@acme.example")
+		Expect(err).To(MatchError(accounts.ErrEmailTaken))
 
-		eva, err := sut.AddServerAdmin("eva@acme.example", "code")
-
+		eva, err := sut.AddServerAdmin("eva@acme.example")
 		Expect(err).NotTo(HaveOccurred())
+
 		Expect(eva.ServerAdmin).To(BeTrue())
 		Expect(sut.UserByEmail("eva@acme.example")).To(Equal(eva))
-		_, err = sut.AddServerAdmin("jan@acme.example", "code")
-		Expect(err).To(MatchError(accounts.ErrServerAdminExists))
-		Expect(sut.CheckSetupCode(context.Background(), hash("code"), noon())).To(MatchError(accounts.ErrServerAdminExists))
-		Expect(sut.KeepSetupCode("next", noon().Add(time.Hour))).To(MatchError(accounts.ErrServerAdminExists))
+		Expect(sut.UserByEmail("jan@acme.example")).To(Equal(jan))
+		for _, email := range []string{"zoe@acme.example", "eva@acme.example"} {
+			_, err = sut.AddServerAdmin(email)
+			Expect(err).To(MatchError(accounts.ErrServerAdminExists), email)
+		}
 	})
 
-	It("makes one server admin when many use the code at once", func() {
+	It("has one server admin when many are made at once", func() {
 		sut := forStore(empty())
-		sut.SetupCode("code", noon().Add(time.Hour))
 
-		results := sut.AddServerAdminManyTimesAtOnce("code")
+		results := sut.AddServerAdminManyTimesAtOnce()
 
 		Expect(results).To(ContainElement(Succeed()))
 		Expect(results).To(ContainElements(slices.Repeat([]any{MatchError(accounts.ErrServerAdminExists)}, 9)))
 	})
 
-	It("refuses a setup code that is wrong, was replaced or has ended", func() {
-		sut := forStore(empty())
-		refused := func(code string) {
-			GinkgoHelper()
-			_, err := sut.AddServerAdmin("eva@acme.example", code)
-			Expect(err).To(MatchError(accounts.ErrSetupCode))
-			Expect(sut.CheckSetupCode(context.Background(), hash(code), noon())).To(MatchError(accounts.ErrSetupCode))
-		}
-		refused("code")
-
-		sut.SetupCode("old", noon().Add(time.Hour))
-		sut.SetupCode("late", noon())
-		refused("old")
-		refused("late")
-		Expect(sut.CheckSetupCode(context.Background(), hash("late"), noon().Add(-time.Second))).To(Succeed())
-	})
-
-	It("keeps the setup code when the server admin cannot be made", func() {
-		sut := forStore(empty())
-		sut.User("jan@acme.example")
-		sut.SetupCode("code", noon().Add(time.Hour))
-
-		_, err := sut.AddServerAdmin("jan@acme.example", "code")
-		Expect(err).To(MatchError(accounts.ErrEmailTaken))
-
-		_, err = sut.AddServerAdmin("eva@acme.example", "code")
-		Expect(err).NotTo(HaveOccurred())
-	})
-
 	It("gives a user with the hash of their password", func() {
 		sut := forStore(empty())
 		jan := sut.User("jan@acme.example")
-		sut.SetupCode("code", noon().Add(time.Hour))
-		eva, err := sut.AddServerAdmin("eva@acme.example", "code")
+		eva, err := sut.AddServerAdmin("eva@acme.example")
 		Expect(err).NotTo(HaveOccurred())
 
 		user, hash, err := sut.PasswordHash(context.Background(), "eva@acme.example")
@@ -338,26 +310,17 @@ func tenAtOnce[T any](do func(i int) T) []T {
 	return results
 }
 
-func (s storeSUT) KeepSetupCode(code string, end time.Time) error {
-	return s.Store.KeepSetupCode(context.Background(), hash(code), end)
-}
-
-// SetupCode keeps a code the test only needs to be there.
-func (s storeSUT) SetupCode(code string, end time.Time) {
-	Expect(s.KeepSetupCode(code, end)).WithOffset(1).To(Succeed())
-}
-
 // AddServerAdmin gives the user as they were given to the store.
-func (s storeSUT) AddServerAdmin(email, code string) (accounts.User, error) {
-	user := newUser(email)
-	user.ServerAdmin = true
-	return user, s.Store.AddServerAdmin(context.Background(), user, "hash", hash(code))
+func (s storeSUT) AddServerAdmin(email string) (accounts.User, error) {
+	admin := newUser(email)
+	admin.ServerAdmin = true
+	return admin, s.Store.AddServerAdmin(context.Background(), admin, "hash")
 }
 
-// AddServerAdminManyTimesAtOnce lets ten people use one code side by side.
-func (s storeSUT) AddServerAdminManyTimesAtOnce(code string) []error {
+// AddServerAdminManyTimesAtOnce makes ten server admins side by side.
+func (s storeSUT) AddServerAdminManyTimesAtOnce() []error {
 	return tenAtOnce(func(i int) error {
-		_, err := s.AddServerAdmin(fmt.Sprintf("eva%d@acme.example", i), code)
+		_, err := s.AddServerAdmin(fmt.Sprintf("eva%d@acme.example", i))
 		return err
 	})
 }

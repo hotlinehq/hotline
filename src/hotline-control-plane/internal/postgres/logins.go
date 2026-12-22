@@ -11,47 +11,17 @@ import (
 	"hotline-control-plane/internal/accounts"
 )
 
-func (s *Store) KeepSetupCode(ctx context.Context, code accounts.Hash, end time.Time) error {
-	kept, err := s.pool.Exec(ctx, `
-		INSERT INTO setup_code (code_hash, ends_at)
-		SELECT $1, $2 WHERE NOT EXISTS (SELECT FROM users WHERE server_admin)
-		ON CONFLICT (one_row) DO UPDATE SET code_hash = excluded.code_hash, ends_at = excluded.ends_at`, code[:], end)
-	if err == nil && kept.RowsAffected() == 0 {
+func (s *Store) AddServerAdmin(ctx context.Context, admin accounts.User, passwordHash string) error {
+	// Of two made at the same moment, the index that allows one server admin
+	// refuses the second.
+	made, err := s.pool.Exec(ctx, `
+		INSERT INTO users (id, email, created_at, password_hash, server_admin)
+		SELECT $1, $2, $3, $4, true WHERE NOT EXISTS (SELECT FROM users WHERE server_admin)`,
+		admin.ID, admin.Email, admin.CreatedAt, passwordHash)
+	if err == nil && made.RowsAffected() == 0 {
 		return accounts.ErrServerAdminExists
 	}
-	return err
-}
-
-func (s *Store) CheckSetupCode(ctx context.Context, code accounts.Hash, now time.Time) error {
-	var exists, right bool
-	err := s.pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM users WHERE server_admin),
-			EXISTS (SELECT FROM setup_code WHERE code_hash = $1 AND ends_at > $2)`, code[:], now).Scan(&exists, &right)
-	switch {
-	case err != nil:
-		return err
-	case exists:
-		return accounts.ErrServerAdminExists
-	case !right:
-		return accounts.ErrSetupCode
-	}
-	return nil
-}
-
-func (s *Store) AddServerAdmin(ctx context.Context, user accounts.User, passwordHash string, code accounts.Hash) error {
-	if err := s.CheckSetupCode(ctx, code, user.CreatedAt); err != nil {
-		return err
-	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The index that allows one server admin settles which of two calls
-		// with the code at the same moment comes first.
-		_, err := tx.Exec(ctx, "INSERT INTO users (id, email, created_at, password_hash, server_admin) VALUES ($1, $2, $3, $4, true)",
-			user.ID, user.Email, user.CreatedAt, passwordHash)
-		if err == nil {
-			_, err = tx.Exec(ctx, "DELETE FROM setup_code")
-		}
-		return inOurWords(err)
-	})
+	return inOurWords(err)
 }
 
 func (s *Store) PasswordHash(ctx context.Context, email string) (accounts.User, string, error) {

@@ -1,7 +1,7 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
 // admin API until SIGTERM or SIGINT, makes the tables in its database, or
-// prints the code that makes the first user.
+// makes its first user.
 package main
 
 import (
@@ -33,9 +33,9 @@ const (
 
 const usage = `usage: hotline-control-plane <command> [flags]
 
-  run         serves the admin API
-  migrate     makes the tables in the database, or brings them up to date
-  setup-code  prints the code that makes the server admin, once, within 24 hours
+  run                  serves the admin API
+  migrate              makes the tables in the database, or brings them up to date
+  create-server-admin  makes the first user, who creates organizations
 
 Run "hotline-control-plane <command> --help" for the flags of a command.
 `
@@ -45,25 +45,29 @@ func main() {
 	// Once a stop is under way signals work as usual again, so a second one
 	// ends the program at once.
 	context.AfterFunc(ctx, stop)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Stderr)
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "setup-code"}, args[0]) {
+func run(ctx context.Context, args []string, stderr io.Writer) int {
+	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin"}, args[0]) {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
 	flags := flag.NewFlagSet("hotline-control-plane "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	database := databaseFlags(flags)
+	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
+	secrets := []*secret{databaseURL}
 	var command func(store *postgres.Store, logger *slog.Logger) error
 	switch args[0] {
 	case "migrate":
 		command = func(store *postgres.Store, logger *slog.Logger) error { return migrate(ctx, store, logger) }
-	case "setup-code":
+	case "create-server-admin":
+		email := flags.String("email", "", "the server admin's email address, to log in with")
+		password := secretFlags(flags, "password", "their password, of 15 to 200 characters")
+		secrets = append(secrets, password)
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			return printSetupCode(ctx, stdout, store, logger)
+			return createServerAdmin(ctx, *email, password, store, logger)
 		}
 	case "run":
 		address := flags.String("address", "127.0.0.1:8090", "where the admin API listens")
@@ -78,15 +82,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	if flags.NArg() > 0 {
-		// It is not repeated, as it may be the database's URL.
+		// It is not repeated, as it may be a secret.
 		_, _ = fmt.Fprintln(stderr, "a word too many after the flags")
 		flags.Usage()
 		return exitUsage
 	}
-	if err := database.check(); err != nil {
-		_, _ = fmt.Fprintln(stderr, err)
-		flags.Usage()
-		return exitUsage
+	for _, secret := range secrets {
+		if err := secret.check(); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			flags.Usage()
+			return exitUsage
+		}
 	}
 	logger, flush, err := newLogger(ctx, stderr)
 	if err != nil {
@@ -94,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	defer flush()
-	store, err := database.open()
+	store, err := openDatabase(databaseURL)
 	if err == nil {
 		err = command(store, logger)
 	}
@@ -118,17 +124,20 @@ func migrate(ctx context.Context, store *postgres.Store, logger *slog.Logger) er
 	return nil
 }
 
-// printSetupCode makes a new setup code and prints it, and nothing else, on
-// stdout.
-func printSetupCode(ctx context.Context, stdout io.Writer, store *postgres.Store, logger *slog.Logger) error {
-	code, err := accounts.New(accounts.Store(store), time.Now).NewSetupCode(ctx)
-	if err == nil {
-		_, err = fmt.Fprintln(stdout, code)
+// createServerAdmin makes the one user who creates organizations. No
+// operation of the admin API does it (Peter, 2026-12-22): whoever may run this
+// command already has the database.
+func createServerAdmin(ctx context.Context, email string, password *secret, store *postgres.Store, logger *slog.Logger) error {
+	text, err := password.read()
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		logger.Info("setup code made")
+	admin, err := accounts.New(accounts.Store(store), time.Now).CreateServerAdmin(ctx, email, text)
+	if err != nil {
+		return err
 	}
-	return err
+	logger.Info("server admin made", "user.id", admin.ID.String())
+	return nil
 }
 
 // serve serves the admin API until ctx ends, then lets the calls under way

@@ -60,26 +60,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Health' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/setup:
-    post:
-      operationId: setUp
-      tags: [login]
-      summary: Makes the server admin, with the setup code.
-      description: |-
-        The first step after an installation. The command
-        `hotline-control-plane setup-code` prints the code, which works once,
-        within 24 hours. The server admin then logs in as every user does. A
-        code that is wrong, used or too old gets a `403`, and a control plane
-        that has a server admin a `409`.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/Setup' }
-      responses:
-        '204': { description: The server admin can log in. }
-        default: { $ref: '#/components/responses/Problem' }
   /api/v1/session:
     post:
       operationId: logIn
@@ -154,24 +134,6 @@ components:
     HealthStatus:
       type: string
       enum: [ok]
-    Setup:
-      type: object
-      required: [code, email, password]
-      properties:
-        code:
-          type: string
-          maxLength: 100
-          description: The setup code.
-        email:
-          type: string
-          maxLength: 254
-          description: The server admin's email address, to log in with.
-        password: { $ref: '#/components/schemas/NewPassword' }
-    NewPassword:
-      type: string
-      minLength: 15
-      maxLength: 200
-      description: A password, of any characters. A few words make a good one.
     Login:
       type: object
       required: [email, password]

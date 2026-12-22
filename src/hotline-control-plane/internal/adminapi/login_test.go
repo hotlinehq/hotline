@@ -22,10 +22,11 @@ import (
 const evasPassword = "correct horse battery"
 
 var _ = Describe("Logging in through the admin API", func() {
-	It("makes the server admin, who logs in, sees who they are and logs out", func() {
+	It("lets a user log in, see who they are and log out", func() {
 		sut := forBrowser()
 
-		Expect(sut.SetUp(sut.SetupCode(), "eva@acme.example", evasPassword).Code).To(Equal(http.StatusNoContent))
+		sut.CreateEva()
+
 		Expect(sut.LogIn("eva@acme.example", evasPassword).Code).To(Equal(http.StatusNoContent))
 
 		me := sut.Me()
@@ -97,38 +98,10 @@ var _ = Describe("Logging in through the admin API", func() {
 		Expect(sut.LogIn("eva@acme.example", evasPassword).Code).To(Equal(http.StatusTooManyRequests))
 	})
 
-	DescribeTable("refuses a setup",
-		func(change func(browserSUT) (code, email string), status int, detail string) {
-			sut := forBrowser()
-			code, email := change(sut)
-
-			reply := sut.SetUp(code, email, evasPassword)
-
-			Expect(reply.Code).To(Equal(status))
-			Expect(reply.Body).To(ContainSubstring(detail))
-		},
-		Entry("with a wrong code", func(browserSUT) (string, string) { return "wrong", "eva@acme.example" },
-			http.StatusForbidden, "the setup code is wrong"),
-		Entry("with an email that is none", func(sut browserSUT) (string, string) { return sut.SetupCode(), "eva" },
-			http.StatusUnprocessableEntity, `[{"place":"body.email","detail":"must be an email address"}]`),
-		Entry("with an email that is taken", func(sut browserSUT) (string, string) {
-			sut.User("eva@acme.example")
-			return sut.SetupCode(), "eva@acme.example"
-		}, http.StatusConflict, "another user has this email address"),
-		Entry("once it is done", func(sut browserSUT) (string, string) {
-			sut.SetUp(sut.SetupCode(), "jan@acme.example", evasPassword)
-			return "any", "eva@acme.example"
-		}, http.StatusConflict, "there is a server admin already"),
-	)
-
 	It("logs who came and who was refused, and no secret", func() {
 		sut := forBrowser()
-		code := sut.SetupCode()
-		sut.SetUp("wrong-code", "eva@acme.example", evasPassword)
-		Expect(sut.log).To(gbytes.Say(`msg="setup refused" reason="the setup code is wrong.*" client.address=192.0.2.1\n`))
-		sut.SetUp(code, "eva@acme.example", evasPassword)
+		sut.CreateEva()
 		eva := sut.IDOf("eva@acme.example")
-		Expect(sut.log).To(gbytes.Say(`msg="server admin made" user.id=` + eva + ` client.address=192.0.2.1\n`))
 		sut.LogIn("eva@acme.example", "wrong horse battery")
 		Expect(sut.log).To(gbytes.Say(`msg="login refused" reason="the email or the password is wrong" client.address=192.0.2.1 user.id=` + eva + `\n`))
 		sut.LogIn("typed the password here", evasPassword)
@@ -139,7 +112,7 @@ var _ = Describe("Logging in through the admin API", func() {
 		sut.LogOut()
 		Expect(sut.log).To(gbytes.Say(`msg="user logged out" user.id=` + eva + ` client.address=192.0.2.1\n`))
 
-		for _, secret := range []string{code, "wrong-code", "horse", "typed", "@", token} {
+		for _, secret := range []string{"horse", "typed", "@", token} {
 			Expect(string(sut.log.Contents())).NotTo(ContainSubstring(secret))
 		}
 	})
@@ -184,23 +157,17 @@ func forBrowser() browserSUT {
 // forBrowserOfEva is where Eva, the server admin, is logged in.
 func forBrowserOfEva() browserSUT {
 	sut := forBrowser()
-	sut.SetUp(sut.SetupCode(), "eva@acme.example", evasPassword)
+	sut.CreateEva()
 	Expect(sut.LogIn("eva@acme.example", evasPassword).Code).WithOffset(1).To(Equal(http.StatusNoContent))
 	return sut
 }
 
 func (s browserSUT) After(time time.Duration) { s.now = s.now.Add(time) }
 
-func (s browserSUT) SetupCode() string {
-	code, err := s.users.NewSetupCode(context.Background())
+// CreateEva makes Eva, the server admin.
+func (s browserSUT) CreateEva() {
+	_, err := s.users.CreateServerAdmin(context.Background(), "eva@acme.example", evasPassword)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return code
-}
-
-func (s browserSUT) User(email string) uuid.UUID {
-	user, err := s.users.CreateUser(context.Background(), email)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return user.ID
 }
 
 func (s browserSUT) IDOf(email string) string {
@@ -217,10 +184,6 @@ func (s browserSUT) JoinEva(organization string, role accounts.Role) string {
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(s.users.AddMember(context.Background(), made.ID, eva.ID, role)).WithOffset(1).To(Succeed())
 	return made.ID.String()
-}
-
-func (s browserSUT) SetUp(code, email, password string) *httptest.ResponseRecorder {
-	return s.call(http.MethodPost, "/api/v1/setup", `{"code":"`+code+`","email":"`+email+`","password":"`+password+`"}`)
 }
 
 func (s browserSUT) LogIn(email, password string) *httptest.ResponseRecorder {

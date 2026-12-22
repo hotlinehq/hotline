@@ -9,19 +9,10 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
-func (a api) SetUp(ctx context.Context, request SetUpRequest) error {
-	admin, err := a.users.SetUp(ctx, request.Body.Code, request.Body.Email, request.Body.Password)
-	if err != nil {
-		return a.refused(ctx, "setup refused", accounts.User{}, err)
-	}
-	a.logger.InfoContext(ctx, "server admin made", "user.id", admin.ID.String(), "client.address", addressOf(ctx).String())
-	return nil
-}
-
 func (a api) LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, error) {
 	user, token, err := a.users.LogIn(ctx, addressOf(ctx), request.Body.Email, request.Body.Password)
 	if err != nil {
-		return nil, a.refused(ctx, "login refused", user, err)
+		return nil, a.loginRefused(ctx, user, err)
 	}
 	a.logger.InfoContext(ctx, "user logged in", "user.id", user.ID.String(), "client.address", addressOf(ctx).String())
 	return sessionCookie(token), nil
@@ -102,38 +93,23 @@ func cookie(token string, maxAge int) *http.Cookie {
 	}
 }
 
-// problemOf is the reply to what the domain refuses, nil for any other error.
-func problemOf(err error) *operation.ProblemError {
+// loginRefused logs why a login was refused, and gives the reply to it. What
+// was typed is not logged, as it may be a password in the wrong field. The
+// user is logged when they are known. Any other error stays as it is.
+func (a api) loginRefused(ctx context.Context, user accounts.User, err error) error {
+	var status int
 	switch {
-	case errors.Is(err, accounts.ErrEmail):
-		return &operation.ProblemError{
-			Status: http.StatusUnprocessableEntity, Detail: "the request breaks a rule of the API",
-			Errors: []operation.BrokenRule{{Place: "body.email", Detail: "must be an email address"}},
-		}
-	case errors.Is(err, accounts.ErrEmailTaken), errors.Is(err, accounts.ErrServerAdminExists):
-		return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
-	case errors.Is(err, accounts.ErrSetupCode):
-		return &operation.ProblemError{Status: http.StatusForbidden, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrLogin):
-		return &operation.ProblemError{Status: http.StatusUnauthorized, Detail: err.Error()}
+		status = http.StatusUnauthorized
 	case errors.Is(err, accounts.ErrTooManyLogins):
-		return &operation.ProblemError{Status: http.StatusTooManyRequests, Detail: err.Error()}
-	}
-	return nil
-}
-
-// refused logs what the domain refused and gives the reply to it. Any other
-// error stays as it is. What a caller typed is not logged, as it may be a
-// password in the wrong field. The user is logged when they are known.
-func (a api) refused(ctx context.Context, what string, user accounts.User, err error) error {
-	problem := problemOf(err)
-	if problem == nil {
+		status = http.StatusTooManyRequests
+	default:
 		return err
 	}
 	attributes := []any{"reason", err.Error(), "client.address", addressOf(ctx).String()}
 	if user != (accounts.User{}) {
 		attributes = append(attributes, "user.id", user.ID.String())
 	}
-	a.logger.WarnContext(ctx, what, attributes...)
-	return problem
+	a.logger.WarnContext(ctx, "login refused", attributes...)
+	return &operation.ProblemError{Status: status, Detail: err.Error()}
 }

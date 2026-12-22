@@ -22,14 +22,8 @@ type Store struct {
 	users         map[uuid.UUID]accounts.User
 	members       []member
 	passwords     map[uuid.UUID]string
-	setupCode     setupCode
 	logins        map[accounts.Hash]loginCount
 	sessions      map[uuid.UUID]accounts.Session
-}
-
-type setupCode struct {
-	hash accounts.Hash
-	end  time.Time
 }
 
 type loginCount struct {
@@ -135,52 +129,19 @@ func (s *Store) Memberships(_ context.Context, user uuid.UUID) ([]accounts.Membe
 	return memberships, nil
 }
 
-func (s *Store) KeepSetupCode(_ context.Context, code accounts.Hash, end time.Time) error {
+func (s *Store) AddServerAdmin(_ context.Context, admin accounts.User, passwordHash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.hasServerAdmin() {
-		return accounts.ErrServerAdminExists
-	}
-	s.setupCode = setupCode{code, end}
-	return nil
-}
-
-func (s *Store) CheckSetupCode(_ context.Context, code accounts.Hash, now time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.checkSetupCode(code, now)
-}
-
-func (s *Store) checkSetupCode(code accounts.Hash, now time.Time) error {
-	if s.hasServerAdmin() {
-		return accounts.ErrServerAdminExists
-	}
-	if s.setupCode.hash != code || !now.Before(s.setupCode.end) {
-		return accounts.ErrSetupCode
-	}
-	return nil
-}
-
-func (s *Store) AddServerAdmin(_ context.Context, user accounts.User, passwordHash string, code accounts.Hash) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkSetupCode(code, user.CreatedAt); err != nil {
-		return err
-	}
-	if _, taken := s.userByEmail(user.Email); taken {
-		return accounts.ErrEmailTaken
-	}
-	s.users[user.ID], s.passwords[user.ID], s.setupCode = user, passwordHash, setupCode{}
-	return nil
-}
-
-func (s *Store) hasServerAdmin() bool {
 	for _, user := range s.users {
 		if user.ServerAdmin {
-			return true
+			return accounts.ErrServerAdminExists
 		}
 	}
-	return false
+	if _, taken := s.userByEmail(admin.Email); taken {
+		return accounts.ErrEmailTaken
+	}
+	s.users[admin.ID], s.passwords[admin.ID] = admin, passwordHash
+	return nil
 }
 
 func (s *Store) PasswordHash(_ context.Context, email string) (accounts.User, string, error) {

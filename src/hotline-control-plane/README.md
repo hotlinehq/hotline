@@ -18,31 +18,29 @@ curl http://127.0.0.1:8090/readyz
 
 ## The first user
 
-`setup-code` prints a code that makes the server admin, the user who creates organizations. It works once, within 24 hours; a new one replaces it.
+`create-server-admin` makes the first user, the server admin, who creates organizations. It works while there is none. The admin API cannot do it: only someone who can reach the database makes the server admin.
 
 ```
-go run ./cmd setup-code --database-url-env DATABASE_URL
+read -rs PASSWORD && export PASSWORD     # 15 to 200 characters, not shown while you type
+go run ./cmd create-server-admin --email eva@acme.example --password-env PASSWORD --database-url-env DATABASE_URL
+unset PASSWORD
 ```
 
-There is no page for it yet. Give the code to the admin API, in a file so that it stays off the command line, then log in:
-
-```
-curl http://127.0.0.1:8090/api/v1/setup -H 'Content-Type: application/json' -d @setup.json      # {"code":"...","email":"...","password":"..."}
-curl -i http://127.0.0.1:8090/api/v1/session -H 'Content-Type: application/json' -d @login.json  # {"email":"...","password":"..."}
-```
-
-The login's reply sets a cookie, which `GET /api/v1/me` asks for. A browser sends it only over HTTPS, or to localhost.
+They then log in with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
 
 ## Flags
 
-Every command takes one of the first two flags. The URL is no flag itself, as every user of the machine could read it there.
+Every command takes one of the first two flags. The URL and the password are no flags themselves, as every user of the machine could read them there.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--database-url-env` | | the environment variable that holds the database's URL |
 | `--database-url-file` | | the file that holds the database's URL |
-| `--address` | `127.0.0.1:8090` | where the admin API listens |
-| `--shutdown-timeout` | `25s` | how long a stop waits for the calls that are under way |
+| `--email` | | `create-server-admin`: the server admin's email address |
+| `--password-env` | | `create-server-admin`: the environment variable that holds their password |
+| `--password-file` | | `create-server-admin`: the file that holds their password |
+| `--address` | `127.0.0.1:8090` | `run`: where the admin API listens |
+| `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
 `run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
 

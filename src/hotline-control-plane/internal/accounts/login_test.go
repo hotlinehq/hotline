@@ -24,11 +24,11 @@ const (
 
 var errDown = errors.New("the store is down")
 
-var _ = Describe("The setup code", func() {
-	It("makes a server admin who can log in", func() {
+var _ = Describe("The server admin", func() {
+	It("can log in once they are made, and is the only one", func() {
 		sut := forLogins()
 
-		eva, err := sut.SetUp(sut.SetupCode(), "Eva@acme.example", evasPassword)
+		eva, err := sut.CreateServerAdmin("Eva@acme.example", evasPassword)
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(eva.ServerAdmin).To(BeTrue())
@@ -36,63 +36,19 @@ var _ = Describe("The setup code", func() {
 		user, _, err := sut.LogIn(home, "eva@acme.example", evasPassword)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(user).To(Equal(eva))
-	})
-
-	It("is refused when it is wrong, or a day old", func() {
-		sut := forLogins()
-		code := sut.SetupCode()
-
-		_, err := sut.SetUp("wrong", "eva@acme.example", evasPassword)
-		Expect(err).To(MatchError(accounts.ErrSetupCode))
-		sut.After(24 * time.Hour)
-		_, err = sut.SetUp(code, "eva@acme.example", evasPassword)
-		Expect(err).To(MatchError(accounts.ErrSetupCode))
-	})
-
-	It("works until just before a day is over", func() {
-		sut := forLogins()
-		code := sut.SetupCode()
-
-		sut.After(24*time.Hour - time.Second)
-
-		_, err := sut.SetUp(code, "eva@acme.example", evasPassword)
-		Expect(err).NotTo(HaveOccurred())
-	})
-
-	It("is checked before a password is hashed, and hashing is kept for those who have it", func() {
-		sut := forLogins()
-		gone, leave := context.WithCancel(context.Background())
-		leave()
-
-		for range 20 {
-			_, err := sut.accounts.SetUp(gone, "wrong", "eva@acme.example", evasPassword)
-			Expect(err).To(MatchError(accounts.ErrSetupCode))
-		}
-	})
-
-	It("is not made once there is a server admin", func() {
-		sut := forLoginsOfEva()
-
-		_, err := sut.accounts.NewSetupCode(context.Background())
-
+		_, err = sut.CreateServerAdmin("jan@acme.example", evasPassword)
 		Expect(err).To(MatchError(accounts.ErrServerAdminExists))
 	})
 
-	It("is left as it was by an email that is none", func() {
-		sut := forLogins()
-		code := sut.SetupCode()
-
-		_, err := sut.SetUp(code, "eva", evasPassword)
+	It("is not made of an email that is none", func() {
+		_, err := forLogins().CreateServerAdmin("eva", evasPassword)
 		Expect(err).To(MatchError(accounts.ErrEmail))
-
-		_, err = sut.SetUp(code, "eva@acme.example", evasPassword)
-		Expect(err).NotTo(HaveOccurred())
 	})
 
 	DescribeTable("takes a password of 15 to 200 characters",
 		func(password string, refusal error) {
 			sut := forLogins()
-			_, err := sut.SetUp(sut.SetupCode(), "eva@acme.example", password)
+			_, err := sut.CreateServerAdmin("eva@acme.example", password)
 			if refusal == nil {
 				Expect(err).NotTo(HaveOccurred())
 			} else {
@@ -225,10 +181,8 @@ var _ = Describe("Logging in", func() {
 			_, _, err := sut.accounts.LogIn(gone, netip.MustParseAddr(home), "eva@acme.example", evasPassword)
 			return err
 		}).Should(MatchError(context.Canceled))
-		setup := forLogins()
-		code := setup.SetupCode()
 		Eventually(func() error {
-			_, err := setup.accounts.SetUp(gone, code, "jan@acme.example", evasPassword)
+			_, err := forLogins().accounts.CreateServerAdmin(gone, "eva@acme.example", evasPassword)
 			return err
 		}).Should(MatchError(context.Canceled))
 	})
@@ -443,21 +397,15 @@ func forLogins() loginsSUT {
 // forLoginsOfEva has one user, the server admin Eva.
 func forLoginsOfEva() loginsSUT {
 	sut := forLogins()
-	_, err := sut.SetUp(sut.SetupCode(), "eva@acme.example", evasPassword)
+	_, err := sut.CreateServerAdmin("eva@acme.example", evasPassword)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return sut
 }
 
 func (s loginsSUT) After(time time.Duration) { *s.now = s.now.Add(time) }
 
-func (s loginsSUT) SetupCode() string {
-	code, err := s.accounts.NewSetupCode(context.Background())
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return code
-}
-
-func (s loginsSUT) SetUp(code, email, password string) (accounts.User, error) {
-	return s.accounts.SetUp(context.Background(), code, email, password)
+func (s loginsSUT) CreateServerAdmin(email, password string) (accounts.User, error) {
+	return s.accounts.CreateServerAdmin(context.Background(), email, password)
 }
 
 func (s loginsSUT) LogIn(from, email, password string) (accounts.User, string, error) {

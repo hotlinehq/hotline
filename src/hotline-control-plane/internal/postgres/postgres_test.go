@@ -50,7 +50,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 		_, notUpdated := sut.UpdateSession(ctx, accounts.Session{}, accounts.Hash{})
 		Expect([]error{
 			notFound, notCounted, noSession, notUpdated,
-			sut.KeepSetupCode(ctx, accounts.Hash{}, now), sut.CheckSetupCode(ctx, accounts.Hash{}, now), sut.AddServerAdmin(ctx, accounts.User{}, "", accounts.Hash{}),
+			sut.AddServerAdmin(ctx, accounts.User{}, ""),
 			sut.UncountLogin(ctx, accounts.Hash{}), sut.DeleteLoginCounts(ctx, now),
 			sut.AddSession(ctx, accounts.Session{}), sut.DeleteSession(ctx, uuid.NewV7()), sut.DeleteEndedSessions(ctx, now, now),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))

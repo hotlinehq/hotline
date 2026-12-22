@@ -1,6 +1,5 @@
 -- +goose Up
--- How users log in: passwords, the setup code that makes the server admin,
--- sessions, and the counts that limit logins that fail.
+-- How users log in: passwords, the server admin, sessions, and the counts that limit logins that fail.
 --
 -- Secrets are here as hashes alone.
 ALTER TABLE users
@@ -9,13 +8,6 @@ ALTER TABLE users
 
 -- There is one server admin at most.
 CREATE UNIQUE INDEX users_server_admin_key ON users (server_admin) WHERE server_admin;
-
--- It has one row at most: a new code takes the place of the one before.
-CREATE TABLE setup_code (
-    one_row boolean CONSTRAINT setup_code_pkey PRIMARY KEY DEFAULT true CHECK (one_row),
-    code_hash bytea NOT NULL,
-    ends_at timestamptz NOT NULL
-);
 
 CREATE TABLE sessions (
     id uuid CONSTRAINT sessions_pkey PRIMARY KEY,

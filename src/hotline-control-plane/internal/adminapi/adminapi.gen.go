@@ -50,9 +50,6 @@ type Membership struct {
 	Role         Role         `json:"role"`
 }
 
-// NewPassword A password, of any characters. A few words make a good one.
-type NewPassword = string
-
 // Organization defines model for Organization.
 type Organization struct {
 	ID   uuid.UUID `json:"id"`
@@ -62,13 +59,6 @@ type Organization struct {
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
-// Setup defines model for Setup.
-type Setup struct {
-	Code     string      `json:"code"`
-	Email    string      `json:"email"`
-	Password NewPassword `json:"password"`
-}
-
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 	// GetMe answers GET /api/v1/me: Tells who is logged in, and what they are a member of.
@@ -77,8 +67,6 @@ type Operations interface {
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
 	// LogIn answers POST /api/v1/session: Logs a user in.
 	LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, error)
-	// SetUp answers POST /api/v1/setup: Makes the server admin, with the setup code.
-	SetUp(ctx context.Context, request SetUpRequest) error
 	// GetLiveness answers GET /livez: Tells whether the control plane runs.
 	GetLiveness(ctx context.Context, request GetLivenessRequest) (Health, error)
 	// GetReadiness answers GET /readyz: Tells whether the control plane can take calls.
@@ -101,11 +89,6 @@ type LogInRequest struct {
 	Body Login
 }
 
-// SetUpRequest is what a call of POST /api/v1/setup holds.
-type SetUpRequest struct {
-	Body Setup
-}
-
 // GetLivenessRequest is what a call of GET /livez holds.
 type GetLivenessRequest struct {
 }
@@ -120,7 +103,6 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
 		operation.WithSession(api.Session, operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
-		operation.NoContent("POST /api/v1/setup", readSetUp, api.SetUp),
 		operation.Reply("GET /livez", 200, readGetLiveness, api.GetLiveness),
 		operation.Reply("GET /readyz", 200, readGetReadiness, api.GetReadiness),
 	}
@@ -141,19 +123,6 @@ var readLogIn = operation.Request[LogInRequest](
 			func(v *Login, x string) { v.Password = x }),
 	),
 		func(v *LogInRequest, x Login) { v.Body = x }),
-)
-
-// readSetUp reads and checks a call of POST /api/v1/setup.
-var readSetUp = operation.Request[SetUpRequest](
-	operation.Body(operation.Object(
-		operation.Required("code", operation.Text(operation.MaxLength(100)),
-			func(v *Setup, x string) { v.Code = x }),
-		operation.Required("email", operation.Text(operation.MaxLength(254)),
-			func(v *Setup, x string) { v.Email = x }),
-		operation.Required("password", operation.Text(operation.MinLength(15), operation.MaxLength(200)),
-			func(v *Setup, x NewPassword) { v.Password = x }),
-	),
-		func(v *SetUpRequest, x Setup) { v.Body = x }),
 )
 
 // readGetLiveness reads and checks a call of GET /livez.

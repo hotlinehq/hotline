@@ -22,7 +22,7 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 
 		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
 		Expect(sut.Get("/readyz")).To(ContainSubstring(`"status":503`))
-		Expect(sut.Err).To(gbytes.Say(`is not ready.*hotline-control-plane migrate`))
+		Eventually(sut.Err).Should(gbytes.Say(`is not ready.*hotline-control-plane migrate`))
 
 		first := forProgramWith(database, "migrate")
 		Eventually(first.Session).Should(gexec.Exit(0))
@@ -34,27 +34,25 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 		Expect(second.Err).To(gbytes.Say(`"applied":\[\]`))
 	})
 
-	It("makes a server admin with the setup code it prints, who can log in", func() {
+	It("makes the server admin, once, who can log in", func() {
 		database := postgrestest.EmptyDatabase()
 		Eventually(forProgramWith(database, "migrate").Session).Should(gexec.Exit(0))
 		sut := forProgramWith(database, "run", "--address", "127.0.0.1:0")
+		create := func() programSUT {
+			// The new line at the end is not the password's.
+			return forProgramWith(database, "create-server-admin", "--email", "eva@acme.example", "--password-file", fileWith("correct horse battery\n"))
+		}
 
-		first := forProgramWith(database, "setup-code")
+		first := create()
 		Eventually(first.Session).Should(gexec.Exit(0))
-		code := strings.TrimSpace(string(first.Out.Contents()))
-		Expect(code).To(HaveLen(43))
-		Expect(string(first.Err.Contents())).To(And(ContainSubstring("setup code made"), Not(ContainSubstring(code))))
+		Expect(string(first.Err.Contents())).To(And(ContainSubstring("server admin made"), Not(ContainSubstring("horse"))))
 
-		Expect(sut.Post("/api/v1/setup", `{"code":"`+code+`","email":"eva@acme.example","password":"correct horse battery"}`)).
-			To(HaveHTTPStatus(http.StatusNoContent))
 		Expect(sut.Post("/api/v1/session", `{"email":"eva@acme.example","password":"correct horse battery"}`)).
 			To(And(HaveHTTPStatus(http.StatusNoContent), HaveHTTPHeaderWithValue("Set-Cookie", ContainSubstring("Secure"))))
-		Expect(string(sut.Err.Contents())).NotTo(Or(ContainSubstring(code), ContainSubstring("horse")))
 
-		second := forProgramWith(database, "setup-code")
+		second := create()
 		Eventually(second.Session).Should(gexec.Exit(1))
 		Expect(second.Err).To(gbytes.Say("there is a server admin already"))
-		Expect(second.Out.Contents()).To(BeEmpty())
 	})
 
 	It("reads the database's URL from a file", func() {

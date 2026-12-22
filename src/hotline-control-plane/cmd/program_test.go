@@ -121,7 +121,7 @@ var _ = Describe("The hotline-control-plane program", func() {
 
 		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
 		Expect(sut.Get("/readyz")).To(ContainSubstring(`"status":503`))
-		Expect(sut.Err).To(gbytes.Say(`is not ready.*connect`))
+		Eventually(sut.Err).Should(gbytes.Say(`is not ready.*connect`))
 	})
 
 	It("fails to migrate a database that does not answer", func() {
@@ -142,6 +142,13 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("in the file", "no such file", "--database-url-file", "/nowhere"),
 		Entry("that is one", "not the URL of a PostgreSQL database", "--database-url-file", os.DevNull),
 	)
+
+	It("makes no server admin without a password", func() {
+		sut := forProgramWith(nowhere, "create-server-admin", "--email", "eva@acme.example", "--password-env", "HOTLINE_NOT_SET")
+
+		Eventually(sut.Session).Should(gexec.Exit(1))
+		Expect(sut.Err).To(gbytes.Say("variable that --password-env names is not set"))
+	})
 
 	DescribeTable("does not repeat a database's URL given in the wrong place, as it may hold a password",
 		func(args ...string) {
@@ -194,6 +201,7 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("with a flag it does not know", 2, "flag provided but not defined: -adress", "run", "--adress", ":1"),
 		Entry("with a word too many", 2, "a word too many", "run", "now"),
 		Entry("with no database", 2, "give --database-url-env or --database-url-file", "run"),
+		Entry("with no password for the server admin", 2, "give --password-env or --password-file", "create-server-admin", "--database-url-env", "A"),
 		Entry("with two databases", 2, "give --database-url-env or --database-url-file", "migrate", "--database-url-env", "A", "--database-url-file", "b"),
 	)
 })
