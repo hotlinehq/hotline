@@ -36,6 +36,8 @@ components:
   postgrestest: { in: internal/postgres/postgrestest }
   proxies: { in: internal/proxies }
   sampleapi: { in: internal/operation/sampleapi }
+  speccheck: { in: internal/speccheck }
+  specs: { in: internal/specs }
   storetest: { in: internal/storetest }
 
 deps:
@@ -44,6 +46,7 @@ deps:
       - accounts
       - operation
       - proxies
+      - specs
   cmd:
     mayDependOn:
       - accounts
@@ -52,10 +55,13 @@ deps:
       - opampserver
       - postgres
       - proxies
+      - speccheck
+      - specs
   inmemory:
     mayDependOn:
       - accounts
       - proxies
+      - specs
   opampserver:
     mayDependOn:
       - proxies
@@ -63,6 +69,7 @@ deps:
     mayDependOn:
       - accounts
       - proxies
+      - specs
   postgrestest:
     mayDependOn:
       - postgres
@@ -73,3 +80,4 @@ deps:
     mayDependOn:
       - accounts
       - proxies
+      - specs

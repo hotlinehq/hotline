@@ -27,6 +27,8 @@ import (
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specs"
 )
 
 // Exit codes.
@@ -192,6 +194,10 @@ func checkOpampURL(text string) error {
 // Their connections have to be closed within 10 seconds (rule 14).
 const deletedTokensEvery = 5 * time.Second
 
+// specChecksEvery is how often we look for checks of specs that were asked of
+// another copy of the control plane, which may have stopped.
+const specChecksEvery = 5 * time.Second
+
 // serve serves the admin API, the browser app and the proxies until ctx ends,
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
@@ -206,7 +212,8 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, opampURL, logger)
+	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Problems)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
@@ -218,17 +225,31 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	// uncaught: it only compares token IDs with the store and closes
 	// connections, and reads nothing a proxy sent.
 	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
+	checksEnded := make(chan struct{})
+	// uncaught: each check catches its own panic.
+	go func() {
+		defer close(checksEnded)
+		apiSpecs.RunChecks(ctx, specChecksEvery, logger)
+	}()
+	endChecks := func(within context.Context) error {
+		select {
+		case <-checksEnded:
+		case <-within.Done():
+			// The version fails after 2 minutes, and says to ask again.
+		}
+		return nil
+	}
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
 		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
 		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		failures := make(chan error)
-		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop} {
+		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop, endChecks} {
 			// uncaught: it only waits for one server to stop.
 			go func() { failures <- stop(within) }()
 		}
-		stopped <- errors.Join(<-failures, <-failures, <-failures)
+		stopped <- errors.Join(<-failures, <-failures, <-failures, <-failures)
 	})
 	logger.Info("hotline control plane started", "address", listener.Addr().String(), "opamp_address", opampListener.Addr().String())
 	ended := make(chan error)

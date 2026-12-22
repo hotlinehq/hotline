@@ -29,7 +29,7 @@ and its message shows the text.
 {{- end}}
 {{- end -}}
 
-{{$session := false}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
+{{$session := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
@@ -41,6 +41,11 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+{{- end}}
+{{- if $file}}
+	// FileTurn waits until a call may hold a whole file in memory, one it sends
+	// or one it gets. It gives what ends the turn, or the problem to answer with.
+	FileTurn(r *http.Request) (done func(), err error)
 {{- end}}
 }
 
@@ -58,7 +63,9 @@ type Operations interface {
 {{- if and .Headers .Contents}}{{slice "a reply with a cookie is a 204" 999}}{{end}}
 {{- if .Contents}}{{if not (eq .StatusCode "200" "201" "202")}}{{slice "a reply with a body is a 200, 201 or 202" 999}}{{end}}
 {{- else if ne .StatusCode "204"}}{{slice "a reply without a body is a 204" 999}}{{end}}
-{{- range .Contents}}{{if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}({{.Schema.TypeDecl}}, error){{else}}{{if .Headers}}(*http.Cookie, error){{else}}error{{end}}{{end}}
+{{- range .Contents}}{{if eq .ContentType "application/octet-stream"}}([]byte, error)
+{{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a file: application/octet-stream" 999}}
+{{- else}}({{.Schema.TypeDecl}}, error){{end}}{{else}}{{if .Headers}}(*http.Cookie, error){{else}}error{{end}}{{end}}
 {{- end -}}
 {{- end -}}
 {{- if not $problems}}{{slice "every operation needs a default reply, the problem" 999}}{{end}}
@@ -84,7 +91,8 @@ whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- template "parameters" .QueryParams}}
 {{- template "parameters" .HeaderParams}}
 {{- range .Bodies}}
-	Body {{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
+	{{if eq .ContentType "application/octet-stream"}}File []byte
+	{{- else}}Body {{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}{{end}}
 {{- end}}
 }
 {{end}}

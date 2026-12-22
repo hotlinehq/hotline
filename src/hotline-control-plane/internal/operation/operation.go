@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 // Route is one operation: its method and path, as http.ServeMux takes them,
@@ -43,6 +44,22 @@ func Reply[Q, R any](pattern string, status int, read func(*http.Request) (Q, er
 			return fmt.Errorf("the reply is not written as JSON: %w", err)
 		}
 		write(w, status, "application/json", body)
+		return nil
+	}}
+}
+
+// File is the route of an operation that answers with a file, as it is.
+func File[Q any](pattern string, status int, read func(*http.Request) (Q, error), run func(context.Context, Q) ([]byte, error)) Route {
+	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
+		request, err := read(r)
+		if err != nil {
+			return err
+		}
+		file, err := run(r.Context(), request)
+		if err != nil {
+			return err
+		}
+		write(w, status, "application/octet-stream", file)
 		return nil
 	}}
 }
@@ -94,6 +111,29 @@ func WithSession(find func(w http.ResponseWriter, r *http.Request, role string) 
 	}}
 }
 
+// longestFile is how long a file may be on its way. The largest of 10 MiB then
+// needs a line of 300 kbit/s.
+const longestFile = 5 * time.Minute
+
+// WithFileTurn is a route that holds a whole file in memory. take waits for the
+// call's turn before the request is read, and gives what ends the turn, or the
+// error to answer with. The turn ends when the reply is sent. The file gets more
+// time than the server gives other calls.
+func WithFileTurn(take func(r *http.Request) (done func(), err error), route Route) Route {
+	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
+		done, err := take(r)
+		if err != nil {
+			return err
+		}
+		defer done()
+		// Only a connection that is none, as in tests, has no deadlines to move.
+		connection, end := http.NewResponseController(w), time.Now().Add(longestFile)
+		_ = connection.SetReadDeadline(end)
+		_ = connection.SetWriteDeadline(end.Add(time.Minute))
+		return route.serve(w, r)
+	}}
+}
+
 // Handler serves the routes. A call that another website had a browser make,
 // and that may change something, gets a 403. Every error is an RFC 9457 problem: a *ProblemError
 // an operation gives as it is, anything else, a panic too, as a 500 that
@@ -115,6 +155,10 @@ func Handler(routes []Route, logger *slog.Logger) http.Handler {
 			}()
 			err := route.serve(w, r)
 			if err == nil {
+				return
+			}
+			if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+				// The caller left, so nothing failed and nobody reads a reply.
 				return
 			}
 			var problem *ProblemError

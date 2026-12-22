@@ -115,3 +115,35 @@ CREATE TABLE proxies (
 
 CREATE INDEX proxies_last_seen_at_idx ON proxies (last_seen_at);
 CREATE INDEX proxies_organization_id_last_seen_at_idx ON proxies (organization_id, last_seen_at);
+
+-- The API specs of an organization. What is in them is in their versions.
+CREATE TABLE specs (
+    id uuid CONSTRAINT specs_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT specs_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    CONSTRAINT specs_organization_id_name_key UNIQUE (organization_id, name)
+);
+
+-- Every version of every spec. One that is ready never changes.
+CREATE TABLE spec_versions (
+    id uuid CONSTRAINT spec_versions_pkey PRIMARY KEY,
+    spec_id uuid NOT NULL CONSTRAINT spec_versions_spec_id_fkey REFERENCES specs ON DELETE CASCADE,
+    number integer NOT NULL,
+    state text NOT NULL,
+    -- What has to change in the file of a version that failed, a list of texts.
+    problems jsonb NOT NULL,
+    created_at timestamptz NOT NULL,
+    -- The file as it came, and how many bytes it has, so that a list need not
+    -- read it.
+    file bytea,
+    size integer NOT NULL,
+    -- The link to upload the file with, while there is one.
+    upload_hash bytea CONSTRAINT spec_versions_upload_hash_key UNIQUE,
+    upload_ends_at timestamptz,
+    -- Set while its state is checking. It has not begun while the second is null.
+    check_asked_at timestamptz,
+    check_began_at timestamptz,
+    CONSTRAINT spec_versions_spec_id_number_key UNIQUE (spec_id, number)
+);
+
+CREATE INDEX spec_versions_check_asked_at_idx ON spec_versions (check_asked_at) WHERE state = 'checking';

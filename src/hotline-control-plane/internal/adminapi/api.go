@@ -11,14 +11,15 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/specs"
 )
 
 // Handler serves the admin API. What an operation cannot do goes to the
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, opampURL, logger}), logger)
+func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -42,6 +43,8 @@ type api struct {
 	ready    func(context.Context) error
 	users    *accounts.Accounts
 	proxies  *proxies.Proxies
+	specs    *specs.Specs
+	files    *fileTurns
 	opampURL string
 	logger   *slog.Logger
 }
@@ -56,14 +59,14 @@ func refused(err error) error {
 		return brokenRule("body.email", err)
 	case errors.Is(err, proxies.ErrTags):
 		return brokenRule("body.tags", err)
-	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound):
+	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNotAdmin):
 		return errNotAllowed
 	}
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
-		proxies.ErrNameTaken,
+		proxies.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrChecking, specs.ErrReady,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}

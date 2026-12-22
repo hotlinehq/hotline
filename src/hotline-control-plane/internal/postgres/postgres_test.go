@@ -20,6 +20,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
+	"hotline-control-plane/internal/specs"
 	"hotline-control-plane/internal/storetest"
 )
 
@@ -32,6 +33,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)
+	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -127,6 +129,24 @@ var _ = Describe("The store in PostgreSQL", func() {
 			sut.AcceptInvitation(ctx, accounts.Hash{}, accounts.User{}, "", false, now),
 			sut.KeepPasswordLink(ctx, id, id, id, accounts.Hash{}, now), sut.KeepPasswordLinkOfAnyone(ctx, id, accounts.Hash{}, now),
 			sut.CheckPasswordLink(ctx, accounts.Hash{}, now),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its specs", func() {
+		sut := forEmptyDatabase()
+		ctx, id := context.Background(), uuid.NewV7()
+
+		_, notStarted := sut.StartSpecVersion(ctx, id, id, id, id, specs.Hash{}, time.Now(), time.Now())
+		_, noUpload := sut.SpecUploadOrganization(ctx, specs.Hash{}, time.Now())
+		_, notAsked := sut.AskSpecCheck(ctx, id, id, id, time.Now())
+		_, _, notBegun := sut.BeginSpecCheck(ctx, time.Now())
+		_, noSpecs := sut.Specs(ctx, id)
+		_, noVersions := sut.SpecVersions(ctx, id, id)
+		_, noVersion := sut.SpecVersion(ctx, id, id)
+		_, noFile := sut.SpecFile(ctx, id, id)
+		Expect([]error{
+			notStarted, noUpload, notAsked, notBegun, noSpecs, noVersions, noVersion, noFile,
+			sut.AddSpec(ctx, id, specs.Version{}, specs.Hash{}, time.Now()), sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), nil), sut.FailSpecChecks(ctx, time.Now(), ""),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 

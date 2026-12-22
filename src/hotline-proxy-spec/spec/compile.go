@@ -39,10 +39,15 @@ type builder struct {
 	// bodies are the summaries of every body and message schema, to tell
 	// the shared schemas they use.
 	bodies []*SchemaSummary
+	// forms and xmls are the shapes of the places seen so far. Calls that
+	// use the same schema share its shape: a shape for each call would take
+	// memory for calls times properties.
+	forms map[*SchemaSummary]*splitter.FormShape
+	xmls  map[*SchemaSummary]*splitter.XMLShape
 }
 
 func newBuilder(name string, data []byte, newEngine NewEngine) *builder {
-	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}, marked: map[string]markWalk{}, used: map[string]bool{}, whyUnused: map[string]string{}}
+	b := &builder{name: name, schemes: map[string]*credential{}, reported: map[string]bool{}, marked: map[string]markWalk{}, used: map[string]bool{}, whyUnused: map[string]string{}, forms: map[*SchemaSummary]*splitter.FormShape{}, xmls: map[*SchemaSummary]*splitter.XMLShape{}}
 	var raw any
 	_ = yaml.Unmarshal(data, &raw)
 	plain, err := json.Marshal(normalize(raw))
@@ -633,14 +638,14 @@ func (b *builder) bodySpec(m map[string]any, pointer, where, what string) *bodyS
 		// XML is read by the schema's shape, built only where a body can
 		// be XML: by the mark, by its type, or by a wildcard type.
 		if ct.xmlMark || splitter.IsXML(strings.ToLower(mediaType)) || strings.Contains(mediaType, "*") {
-			ct.xml = xmlBody(summary)
+			ct.xml = xmlBody(summary, b.xmls)
 		}
 		if strings.EqualFold(mediaType, multipartForm) {
 			ct.multipart = b.partRulesOf(media, summary, ct.schema.pointer)
 		}
 		// A body is read as a form by the call's content type, which a
 		// wildcard type here may match, so every content has its shape.
-		ct.form = formShape(summary, map[*SchemaSummary]*splitter.FormShape{})
+		ct.form = formShape(summary, b.forms)
 		body.content = append(body.content, ct)
 	}
 	return body

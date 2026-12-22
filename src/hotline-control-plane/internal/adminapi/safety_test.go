@@ -21,14 +21,14 @@ import (
 // itself (Peter, 2026-12-22). When one stops because it does not know a
 // parameter, add what it stands for to twoOrganizations.ids.
 var _ = Describe("Every operation of the admin API", func() {
-	It("needs a session, but for those that let people in or tell that the control plane is well", func() {
+	It("needs a session, but for those with a one-time link, that let users in or tell that the control plane is well", func() {
 		var public []string
 		for _, o := range operationsOfFile() {
 			if len(o.Security) == 0 {
 				public = append(public, o.ID)
 			}
 		}
-		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword"))
+		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile"))
 	})
 
 	It("needs a role, but for those about nobody but the caller", func() {
@@ -168,7 +168,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token and a proxy, a third one with no members, and the
+// invitation, a proxy token, a proxy and a spec, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -198,11 +198,15 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
+	admin.UploadSpec(id, strings.ToLower(name), "the spec of "+strings.ToLower(name))
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
+	Expect(err).NotTo(HaveOccurred())
+	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	s.within[id] = map[string]string{
 		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
+		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 	}
 	return id, admin, viewer
 }
@@ -263,7 +267,9 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		invitations, err := s.users.Invitations(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, members, invitations, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		latest, err := s.specs.List(ctx, organization.ID)
+		Expect(err).NotTo(HaveOccurred())
+		everything = append(everything, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }

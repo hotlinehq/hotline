@@ -220,6 +220,82 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
+	Context("a body that is a file", func() {
+		It("reaches the operation as it is, whatever type it is said to have", func() {
+			for _, contentType := range []string{"", "application/octet-stream", "image/png"} {
+				sut := forShop()
+
+				Expect(sut.HangSignAs(contentType, "\x89PNG\r\n\x00").Code).To(Equal(http.StatusNoContent))
+
+				Expect(sut.shop.sign).To(BeEquivalentTo("\x89PNG\r\n\x00"))
+			}
+		})
+
+		It("may be as large as the limit, not larger", func() {
+			Expect(forShop().HangSign("0123456789").Code).To(Equal(http.StatusNoContent))
+			Expect(forShop().HangSign("01234567890")).To(beProblem(http.StatusRequestEntityTooLarge, "Request Entity Too Large", "the body is larger than 10 bytes"))
+		})
+
+		It("gets a 422 when it is empty", func() {
+			Expect(forShop().HangSign("")).To(refuseWith("body is empty"))
+		})
+	})
+
+	Context("an operation that answers with a file", func() {
+		It("sends it as it is", func() {
+			sut := forShop()
+			sut.HangSign("\x89PNG")
+
+			reply := sut.SeeSign("")
+
+			Expect(reply.Code).To(Equal(http.StatusOK))
+			Expect(reply.Header().Get("Content-Type")).To(Equal("application/octet-stream"))
+			Expect(reply.Body.String()).To(Equal("\x89PNG"))
+		})
+
+		It("sends a problem when it fails, or cannot read the request", func() {
+			sut := forShop()
+			sut.FailWith(&operation.ProblemError{Status: http.StatusConflict})
+
+			Expect(sut.SeeSign("")).To(beProblem(http.StatusConflict, "Conflict", ""))
+			Expect(sut.SeeSign("?limit=%zz").Code).To(Equal(http.StatusBadRequest))
+		})
+	})
+
+	Context("an operation with a file", func() {
+		It("waits for its turn before it reads the request, and ends it after the reply", func() {
+			sut := forShop()
+
+			Expect(sut.HangSign("").Code).To(Equal(http.StatusUnprocessableEntity))
+			Expect(sut.SeeSign("").Code).To(Equal(http.StatusOK))
+
+			Expect(sut.shop.turns).To(Equal([]string{"took", "done", "took", "done"}))
+		})
+
+		It("gets more time than the server gives other calls", func() {
+			sut := forShop()
+
+			Expect(sut.HangSignSlowly()).To(HaveHTTPStatus(http.StatusNoContent))
+		})
+
+		It("is not done when its turn does not come", func() {
+			sut := forShop()
+			sut.shop.busy = &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: "too many files"}
+
+			Expect(sut.HangSign("a")).To(beProblem(http.StatusServiceUnavailable, "Service Unavailable", "too many files"))
+			Expect(sut.shop.sign).To(BeNil())
+		})
+	})
+
+	It("logs nothing of an operation whose caller left", func() {
+		sut := forShop()
+		sut.FailWith(fmt.Errorf("orders: %w", context.Canceled))
+
+		sut.CreateOrderAndLeave()
+
+		Expect(sut.Log()).To(BeEmpty())
+	})
+
 	Context("a call of no operation", func() {
 		It("gets a 404 below a path that ends in a slash", func() {
 			sut := forShopsWithASlash()
@@ -443,11 +519,53 @@ func (s *shopSUT) CreateOrderCutOff() *httptest.ResponseRecorder {
 	return s.createOrder("application/json", io.MultiReader(strings.NewReader("{"), iotest.ErrReader(io.ErrUnexpectedEOF)))
 }
 
+func (s *shopSUT) CreateOrderAndLeave() {
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, shopPath+"/orders", strings.NewReader(`{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "order-0001")
+	s.send(r)
+	Expect(s.shop.orders).WithOffset(1).To(HaveLen(1))
+}
+
 func (s *shopSUT) createOrder(contentType string, body io.Reader) *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/orders?dryRun=true", body)
 	r.Header.Set("Content-Type", contentType)
 	r.Header.Set("Idempotency-Key", "order-0001")
 	return s.send(r)
+}
+
+func (s *shopSUT) HangSign(picture string) *httptest.ResponseRecorder {
+	return s.HangSignAs("image/png", picture)
+}
+
+func (s *shopSUT) HangSignAs(contentType, picture string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/sign", strings.NewReader(picture))
+	r.Header.Set("Content-Type", contentType)
+	return s.send(r)
+}
+
+// HangSignSlowly sends a picture that needs three times as long as the server
+// gives other calls.
+func (s *shopSUT) HangSignSlowly() *http.Response {
+	const patience = 100 * time.Millisecond
+	server := httptest.NewUnstartedServer(s.handler)
+	server.Config.ReadTimeout, server.Config.WriteTimeout = patience, patience
+	server.Start()
+	DeferCleanup(server.Close)
+	picture, pen := io.Pipe()
+	time.AfterFunc(3*patience, func() { _, _ = pen.Write([]byte("tea")); _ = pen.Close() })
+	r, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, server.URL+shopPath+"/sign", picture)
+	Expect(err).NotTo(HaveOccurred())
+	reply, err := http.DefaultClient.Do(r)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(reply.Body.Close)
+	return reply
+}
+
+func (s *shopSUT) SeeSign(query string) *httptest.ResponseRecorder {
+	return s.Call(http.MethodGet, shopPath+"/sign"+query, "")
 }
 
 func (s *shopSUT) ListOrders(query string) *httptest.ResponseRecorder {
@@ -508,6 +626,10 @@ const shopPath = "/shops/0197f3a0-0000-7000-8000-000000000001"
 type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
+	sign    []byte
+	// turns are what became of the turns of calls with a file.
+	turns []string
+	busy  error
 	// visitor is who ended their visit.
 	visitor string
 	// role is what the last operation with a session asked for.
@@ -546,6 +668,23 @@ func (s *shop) CreateOrder(_ context.Context, request sampleapi.CreateOrderReque
 
 func (s *shop) ListOrders(context.Context, sampleapi.ListOrdersRequest) (sampleapi.OrderList, error) {
 	return sampleapi.OrderList{}, s.err
+}
+
+func (s *shop) FileTurn(*http.Request) (func(), error) {
+	if s.busy != nil {
+		return nil, s.busy
+	}
+	s.turns = append(s.turns, "took")
+	return func() { s.turns = append(s.turns, "done") }, nil
+}
+
+func (s *shop) HangSign(_ context.Context, request sampleapi.HangSignRequest) error {
+	s.sign = request.File
+	return s.err
+}
+
+func (s *shop) SeeSign(context.Context, sampleapi.SeeSignRequest) ([]byte, error) {
+	return s.sign, s.err
 }
 
 func (s *shop) DeleteShop(_ context.Context, request sampleapi.DeleteShopRequest) error {

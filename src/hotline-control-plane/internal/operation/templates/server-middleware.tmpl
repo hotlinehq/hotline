@@ -5,13 +5,20 @@ How each operation's request is read and checked, and its route.
 rules the schema states. A rule it does not know stops the generator, so no
 rule of the file is left unchecked.
 */ -}}
-{{define "reader" -}}
+{{define "known-rules" -}}
 {{- $schema := .Value -}}
-{{- $type := $schema.Type -}}
 {{- if or $schema.OneOf $schema.AnyOf $schema.AllOf $schema.Not $schema.If $schema.UniqueItems $schema.MultipleOf $schema.ExclusiveMin.IsSet $schema.ExclusiveMax.IsSet $schema.MinProps $schema.PatternProperties $schema.PropertyNames $schema.DependentRequired $schema.DependentSchemas $schema.PrefixItems $schema.Contains $schema.UnevaluatedItems.Has $schema.DynamicRef $schema.ContentEncoding $schema.ContentMediaType $schema.ReadOnly $schema.Nullable (ne (printf "%v" $schema.Const) "<nil>") (ne (printf "%v" $schema.Default) "<nil>") -}}
 {{slice "a rule of a request that the readers in package operation do not check" 999}}
 {{- end -}}
 {{- range $name, $value := $schema.Extensions}}{{if ne (printf "%.2s" $name) "x-"}}{{slice "a rule of a request that OpenAPI does not have, or a misspelt one" 999}}{{end}}{{end -}}
+{{end -}}
+
+{{define "file-rule"}}{{slice "a file is of type string and format binary with a maxLength, and has no other rule" 999}}{{end -}}
+
+{{define "reader" -}}
+{{- $schema := .Value -}}
+{{- $type := $schema.Type -}}
+{{- template "known-rules" . -}}
 {{- if and (or $schema.Enum $schema.Format) (or $schema.MinLength $schema.MaxLength $schema.Pattern)}}{{slice "an enum or a format in a request has no other rule" 999}}{{end -}}
 {{- if and $schema.Enum (not ($type.Is "string"))}}{{slice "an enum in a request is of texts" 999}}{{end -}}
 {{- if and $schema.Format (not ($type.Is "string"))}}{{slice "the only format in a request is uuid, of a text" 999}}{{end -}}
@@ -67,9 +74,13 @@ func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 {{- range $op := .}}
 {{- $request := printf "%sRequest" .OperationId}}
+{{- $file := false}}
+{{- range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}
+{{- range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
 		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{$role := ""}}{{range $op.Spec.Security}}{{range .}}{{range .}}{{$role = .}}{{end}}{{end}}{{end}}{{toGoString $role}}, {{end -}}
-		operation.{{if .Contents}}Reply{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if len $op.Spec.Security}}){{end}},
+		{{if $file}}operation.WithFileTurn(api.FileTurn, {{end -}}
+		operation.{{if .Contents}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}File{{else}}Reply{{end}}{{end}}{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if $file}}){{end}}{{if len $op.Spec.Security}}){{end}},
 {{- end}}{{end}}
 {{- end}}
 	}
@@ -81,12 +92,20 @@ var read{{.OperationId}} = operation.Request[{{$request}}](
 {{- template "parameter-readers" (dict "request" $request "from" "Path" "parameters" .PathParams)}}
 {{- template "parameter-readers" (dict "request" $request "from" "Query" "parameters" .QueryParams)}}
 {{- template "parameter-readers" (dict "request" $request "from" "Header" "parameters" .HeaderParams)}}
+{{- if gt (len .Bodies) 1}}{{slice "a request has one kind of body" 999}}{{end}}
 {{- range .Bodies}}
 {{- if not .Required}}{{slice "a request body is required: true" 999}}{{end}}
-{{- if ne .ContentType "application/json"}}{{slice "a body is application/json" 999}}{{end}}
 {{- $body := (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
+{{- if eq .ContentType "application/octet-stream"}}
+{{- $file := $body.Value}}
+{{- template "known-rules" $body}}
+{{- if or (not ($file.Type.Is "string")) (ne $file.Format "binary") (not $file.MaxLength) $file.MinLength $file.Min $file.Max $file.WriteOnly $file.Pattern $file.Enum}}{{template "file-rule"}}{{end}}
+	operation.FileBody({{$file.MaxLength}}, func(v *{{$request}}, x []byte) { v.File = x }),
+{{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a file: application/octet-stream" 999}}
+{{- else}}
 	operation.Body({{template "reader" $body}},
 		func(v *{{$request}}, x {{template "type" $body}}) { v.Body = x }),
+{{- end}}
 {{- end}}
 )
 {{end}}

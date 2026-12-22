@@ -16,11 +16,11 @@ import (
 // shared schema they name, as OpenAPI tools write it; else the names the
 // choices give, any one of them. With no summary, the body is read with no
 // shape.
-func xmlBody(o *SchemaSummary) *splitter.XMLBody {
+func xmlBody(o *SchemaSummary, seen map[*SchemaSummary]*splitter.XMLShape) *splitter.XMLBody {
 	if o == nil {
 		return &splitter.XMLBody{}
 	}
-	return &splitter.XMLBody{Shape: xmlShape(o, map[*SchemaSummary]*splitter.XMLShape{}), Roots: rootNames(o)}
+	return &splitter.XMLBody{Shape: xmlShape(o, seen), Roots: rootNames(o)}
 }
 
 // rootNames are the names an XML body's root element may have: the

@@ -82,7 +82,7 @@ func NewEngine(defs map[string]spec.Schema) (spec.Engine, error) {
 	e := &Engine{
 		compiler: newCompiler(notes, keywords), inline: newCompiler(notes, keywords),
 		compiled: map[string]compiledSchema{}, notes: notes,
-		hints:     &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}},
+		hints:     &hintBuilder{nodes: map[*jsonschema.Schema]*hintNode{}, without: map[*hintNode]bool{}},
 		summaries: &summarizer{keywords: keywords, made: map[string]*spec.SchemaSummary{}},
 	}
 	doc := make(map[string]any, len(defs))

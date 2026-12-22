@@ -831,6 +831,9 @@
       },
       {
        "name": "time.Now"
+      },
+      {
+       "name": "uuid.UUID.String"
       }
      ]
     }
@@ -13569,8 +13572,8 @@
        "inputFields": [
         {
          "namespace": "hotline-proxy",
-         "name": "Not followed to the end",
-         "field": "no input found",
+         "name": "Proxy itself",
+         "field": "uuid.UUID.String",
          "transformations": [
           {
            "type": "DIRECT",
@@ -14657,7 +14660,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "2ad895d2-89a6-545f-9989-ad0b15cc423e"
+  "runId": "fe1df9f4-08c1-576d-b2c3-f842a6979cac"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

@@ -1,0 +1,223 @@
+package adminapi_test
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
+
+	"hotline-control-plane/internal/specs"
+)
+
+var _ = Describe("Specs through the admin API", func() {
+	It("are created, uploaded to a link, checked and read back", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.RunChecks()
+		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe-2026.09"}`)
+		link, id, spec := partOf(created, "uploadUrl"), partOf(created, "version", "id"), partOf(created, "version", "specId")
+		version := func(state string, size string) string {
+			return `{"id":"` + id + `","specId":"` + spec + `","specName":"stripe-2026.09","number":1,"state":"` + state + `","problems":[],"size":` + size + `,"createdAt":"2026-12-22T12:00:00Z"}`
+		}
+		at := within(acme, "/spec-versions/"+id)
+
+		Expect(created.Code).To(Equal(http.StatusCreated))
+		Expect(created.Body).To(MatchJSON(`{"version":` + version("waiting", "0") + `,"uploadUrl":"` + link + `","uploadEndsAt":"2026-12-22T12:15:00Z"}`))
+		Expect(link).To(MatchRegexp(`^/api/v1/spec-uploads/[\w-]{43}$`))
+		Expect(jan.call(http.MethodGet, at+"/file", "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
+
+		Expect(sut.Browser().Put(link, "a first try").Code).To(Equal(http.StatusNoContent), "with no login")
+		Expect(sut.Browser().Put(link, "\xffone\r\n").Code).To(Equal(http.StatusNoContent))
+		checking := jan.call(http.MethodPost, at+"/check", "")
+		Expect(checking.Code).To(Equal(http.StatusAccepted))
+		Expect(checking.Body).To(MatchJSON(version("checking", "6")))
+		Expect(sut.Browser().Put(link, "late")).To(refuse(http.StatusNotFound, specs.ErrNoUpload.Error()))
+
+		Eventually(jan.Reading(at)).Should(MatchJSON(version("ready", "6")))
+		Expect(jan.call(http.MethodGet, within(acme, "/specs/"+spec+"/versions"), "").Body).To(MatchJSON(`{"versions":[` + version("ready", "6") + `]}`))
+		Expect(jan.call(http.MethodGet, within(acme, "/specs"), "").Body).To(MatchJSON(`{"specs":[` + version("ready", "6") + `]}`))
+		Expect(jan.call(http.MethodGet, at+"/file", "").Body.String()).To(Equal("\xffone\r\n"))
+		Expect(jan.call(http.MethodPost, at+"/check", "")).To(refuse(http.StatusConflict, specs.ErrReady.Error()))
+		next := jan.call(http.MethodPost, within(acme, "/specs/"+spec+"/versions"), "")
+		Expect(next.Code).To(Equal(http.StatusOK))
+		Expect(next.Body.String()).To(And(ContainSubstring(`"number":2`), Not(ContainSubstring(id))))
+	})
+
+	It("tell every problem of a file the proxies cannot use, and take another", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.RunChecks()
+		stripe := jan.UploadSpec(acme, "stripe", "broken")
+		jan.call(http.MethodPost, stripe.version+"/check", "")
+
+		Eventually(jan.Reading(stripe.version)).Should(And(ContainSubstring(`"state":"failed"`), ContainSubstring(`"problems":["no openapi line","a $ref points nowhere"]`)))
+		link := partOf(jan.call(http.MethodPost, stripe.versions, ""), "uploadUrl")
+		Expect(jan.Put(link, "one").Code).To(Equal(http.StatusNoContent))
+
+		Expect(jan.Reading(stripe.version)()).To(And(ContainSubstring(`"state":"waiting"`), ContainSubstring(`"problems":[]`)))
+	})
+
+	It("are not checked without a file, nor started again during a check", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"s3"}`)
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+
+		Expect(jan.call(http.MethodPost, within(acme, "/spec-versions/"+partOf(created, "version", "id")+"/check"), "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
+		jan.call(http.MethodPost, stripe.version+"/check", "")
+		Expect(jan.call(http.MethodPost, stripe.versions, "")).To(refuse(http.StatusConflict, specs.ErrChecking.Error()))
+	})
+
+	It("are logged with who did what, and never with the link", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+		sut.Browser().Put(stripe.link+"x", "one")
+		jan.call(http.MethodPost, stripe.versions, "")
+		jan.call(http.MethodPost, stripe.version+"/check", "")
+
+		by := ` user.id=` + jan.IDOf("jan@acme.example") + ` client.address=192.0.2.1 organization.id=` + acme + ` spec.id=[\w-]{36} spec.name=stripe spec.version=1\n`
+		for _, change := range []string{"spec created", "spec version started", "spec version check asked for"} {
+			Expect(sut.log).To(gbytes.Say(`msg="` + change + `"` + by))
+		}
+		Expect(string(sut.log.Contents())).NotTo(ContainSubstring(strings.TrimPrefix(stripe.link, "/api/v1/spec-uploads/")))
+	})
+
+	It("wait for the file that their organization is sending, and those of another do not", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		link := jan.UploadSpec(acme, "stripe", "one").link
+		finish := sut.PutSlowly(link)
+
+		bob.UploadSpec(bolt, "stripe", "one")
+		waiting := make(chan int, 1)
+		go func() {
+			defer GinkgoRecover()
+			waiting <- sut.Browser().Put(link, "two").Code
+		}()
+		Consistently(waiting).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		finish()
+
+		Eventually(waiting).Should(Receive(Equal(http.StatusNoContent)))
+	})
+
+	It("are not found under an id nobody has", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		nobodys := uuid.NewV7().String()
+
+		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys, "/spec-versions/" + nobodys + "/file"} {
+			Expect(jan.call(http.MethodGet, within(acme, path), "")).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		}
+	})
+
+	DescribeTable("have a name that is easy to write",
+		func(name string, status int) {
+			sut := forCompany()
+			acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+
+			Expect(jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"`+name+`"}`).Code).To(Equal(status))
+		},
+		Entry("with every kind of character", "3-stripe_api.v1", http.StatusCreated),
+		Entry("with an upper-case letter", "Stripe", http.StatusUnprocessableEntity),
+		Entry("that starts with a dot", ".stripe", http.StatusUnprocessableEntity),
+		Entry("with a line break", `stripe\n`, http.StatusUnprocessableEntity),
+		Entry("with a character a database does not take", `stripe\u0000`, http.StatusUnprocessableEntity),
+	)
+
+	It("have a name no other spec of the organization has", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		bobs := bob.UploadSpec(bolt, "stripe", "Bolt's")
+		jan.UploadSpec(acme, "stripe", "Acme's")
+
+		Expect(jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe"}`)).To(refuse(http.StatusConflict, specs.ErrNameTaken.Error()))
+		Expect(bob.call(http.MethodGet, bobs.version+"/file", "").Body.String()).To(Equal("Bolt's"))
+	})
+})
+
+// within is an address within an organization.
+func within(organization, path string) string {
+	return "/api/v1/organizations/" + organization + path
+}
+
+// checkBySample finds problems in one file alone. Package speccheck does the
+// real check.
+func checkBySample(file []byte) ([]string, error) {
+	if string(file) == "broken" {
+		return []string{"no openapi line", "a $ref points nowhere"}, nil
+	}
+	return nil, nil
+}
+
+// RunChecks runs the checks until the test ends.
+func (s browserSUT) RunChecks() {
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		s.specs.RunChecks(ctx, time.Second, slog.New(slog.DiscardHandler))
+	}()
+	DeferCleanup(func() {
+		cancel()
+		Eventually(ended).Should(BeClosed())
+	})
+}
+
+// uploadedSpec has the addresses of a spec and of its first version.
+type uploadedSpec struct{ link, versions, version string }
+
+// UploadSpec makes a spec and uploads its file.
+func (s browserSUT) UploadSpec(organization, name, file string) uploadedSpec {
+	created := s.call(http.MethodPost, within(organization, "/specs"), `{"name":"`+name+`"}`)
+	link := partOf(created, "uploadUrl")
+	Expect(s.Put(link, file).Code).WithOffset(1).To(Equal(http.StatusNoContent))
+	return uploadedSpec{
+		link:     link,
+		versions: within(organization, "/specs/"+partOf(created, "version", "specId")+"/versions"),
+		version:  within(organization, "/spec-versions/"+partOf(created, "version", "id")),
+	}
+}
+
+// Reading reads an address, again each time it is called.
+func (s browserSUT) Reading(address string) func() string {
+	return func() string { return s.call(http.MethodGet, address, "").Body.String() }
+}
+
+// Put sends a file as curl -T does, which says no type.
+func (s browserSUT) Put(link, file string) *httptest.ResponseRecorder {
+	return s.sendAs("", http.MethodPut, link, strings.NewReader(file))
+}
+
+// PutSlowly sends a file once finish is called, and holds its turn until then.
+func (s browserSUT) PutSlowly(link string) (finish func()) {
+	begun, rest, ended := make(chan struct{}), make(chan struct{}), make(chan int, 1)
+	file := strings.NewReader("one")
+	first := true
+	slow := readerFunc(func(into []byte) (int, error) {
+		if first {
+			first = false
+			close(begun)
+			<-rest
+		}
+		return file.Read(into)
+	})
+	go func() {
+		defer GinkgoRecover()
+		ended <- s.Browser().sendAs("", http.MethodPut, link, slow).Code
+	}()
+	Eventually(begun).WithOffset(1).Should(BeClosed())
+	return func() {
+		close(rest)
+		Eventually(ended).WithOffset(1).Should(Receive(Equal(http.StatusNoContent)))
+	}
+}

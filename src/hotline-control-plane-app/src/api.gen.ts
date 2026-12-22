@@ -362,6 +362,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/specs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the specs */
+        get: operations["listSpecs"];
+        put?: never;
+        /**
+         * Create a spec
+         * @description Makes a spec with its version 1, and gives a link to upload the file of
+         *     that version to. The rest goes in three steps:
+         *
+         *     1. `PUT` the file to `uploadUrl`, as `curl -T openapi.yaml URL` does. It
+         *        needs no login: whoever has the link can upload with it, so keep it
+         *        to yourself. It works for 15 minutes, as often as you like, and the last
+         *        file counts.
+         *     2. `checkSpecVersion` says that the file is complete, and ends the link.
+         *     3. `getSpecVersion` tells how the check went.
+         *
+         *     Use the link exactly as it is given. It is a full address, or one that
+         *     starts with `/` and belongs to this server; which of them may change.
+         *
+         *     Another spec of the organization with the same name gives a `409`.
+         */
+        post: operations["createSpec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/specs/{specId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the versions of a spec */
+        get: operations["listSpecVersions"];
+        put?: never;
+        /**
+         * Start the next version of a spec
+         * @description Makes the next version of the spec, and gives a link to upload its file
+         *     to. `createSpec` tells how to go on.
+         *
+         *     When the latest version is not ready, because it waits for its file or
+         *     failed its check, this gives the same version again with a new link, and
+         *     the link before ends. While it is being checked, the reply is a `409`.
+         */
+        post: operations["startSpecVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See a version
+         * @description Ask again every second or two while `state` is `checking`.
+         */
+        get: operations["getSpecVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a version
+         * @description Ends the upload link and has the file checked, by the rules the Hotline
+         *     proxies use: it is OpenAPI 3.2, every `$ref` points to a place in the same
+         *     file, every schema can be used, and every `x-hotline-` mark is one the proxy
+         *     knows. The check runs after the reply, one file after another. A version that
+         *     failed can be checked again, or started again for another file. Without a
+         *     file, during a check and once it is ready, the reply is a `409`.
+         *
+         *     A file is too large to check when it is nested more than 100 levels deep, a
+         *     schema has more than 1,000 properties with those of its `allOf`, `anyOf`,
+         *     `oneOf` and `$ref`, one list or object more than 10,000 entries, or the spec
+         *     more than 2,000 calls, each counted once for every server. The `x-hotline-`
+         *     marks times the calls may be 1,000,000.
+         */
+        post: operations["checkSpecVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the file of a version
+         * @description The file exactly as it was uploaded, or a `409` when there is none yet.
+         */
+        get: operations["getSpecFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spec-uploads/{uploadToken}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload the file of a version
+         * @description The link that `createSpec` and `startSpecVersion` give, which stands in for a login. The file
+         *     is YAML or JSON of 10 MiB at most, and takes the place of the one before.
+         *     Its `Content-Type` does not matter. A link that is wrong, older than 15
+         *     minutes, or whose version is being checked gets a `404`.
+         */
+        put: operations["uploadSpecFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invitation": {
         parameters: {
             query?: never;
@@ -580,6 +734,47 @@ export interface components {
             proxyToken: components["schemas"]["ProxyToken"];
             /** @description What a proxy connects with. */
             token: string;
+        };
+        NewSpec: {
+            /** @description Lower-case letters, digits, dots, dashes and underscores. */
+            name: string;
+        };
+        /**
+         * @description `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
+         *     is checked now or soon. `ready`: the proxies can use it, and it never
+         *     changes. `failed`: they cannot, and `problems` says why.
+         * @enum {string}
+         */
+        SpecState: "waiting" | "checking" | "ready" | "failed";
+        /** @description One version of a spec. */
+        SpecVersion: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            specId: string;
+            specName: string;
+            /** @description Counts the versions of the spec from 1. */
+            number: number;
+            state: components["schemas"]["SpecState"];
+            /** @description What has to change in the file of a version that failed, at most 100. */
+            problems: string[];
+            /** @description How many bytes the file has, 0 without one. */
+            size: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpecList: {
+            specs: components["schemas"]["SpecVersion"][];
+        };
+        SpecVersionList: {
+            versions: components["schemas"]["SpecVersion"][];
+        };
+        SpecUpload: {
+            version: components["schemas"]["SpecVersion"];
+            /** @description Where to `PUT` the file, a full address or one that starts with `/`. */
+            uploadUrl: string;
+            /** Format: date-time */
+            uploadEndsAt: string;
         };
         PasswordLink: {
             /** @description What the member sets a new password with. */
@@ -1295,6 +1490,294 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["OpampServer"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSpecs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest version of each spec, in the order of their names. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "specs": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *           "specName": "stripe",
+                     *           "number": 2,
+                     *           "state": "ready",
+                     *           "problems": [],
+                     *           "size": 6215543,
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSpec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "stripe"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewSpec"];
+            };
+        };
+        responses: {
+            /** @description The first version, and where to upload its file. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": {
+                     *         "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *         "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *         "specName": "stripe",
+                     *         "number": 1,
+                     *         "state": "waiting",
+                     *         "problems": [],
+                     *         "size": 0,
+                     *         "createdAt": "2027-01-01T12:00:00Z"
+                     *       },
+                     *       "uploadUrl": "/api/v1/spec-uploads/the-token",
+                     *       "uploadEndsAt": "2027-01-01T12:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecUpload"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSpecVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions, the newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "versions": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *           "specName": "stripe",
+                     *           "number": 2,
+                     *           "state": "ready",
+                     *           "problems": [],
+                     *           "size": 6215543,
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecVersionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startSpecVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, and where to upload its file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": {
+                     *         "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *         "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *         "specName": "stripe",
+                     *         "number": 2,
+                     *         "state": "waiting",
+                     *         "problems": [],
+                     *         "size": 0,
+                     *         "createdAt": "2027-01-01T12:00:00Z"
+                     *       },
+                     *       "uploadUrl": "/api/v1/spec-uploads/the-token",
+                     *       "uploadEndsAt": "2027-01-01T12:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecUpload"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSpecVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "specName": "stripe",
+                     *       "number": 2,
+                     *       "state": "ready",
+                     *       "problems": [],
+                     *       "size": 6215543,
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkSpecVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version, whose check begins soon. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-000000000008",
+                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "specName": "stripe",
+                     *       "number": 2,
+                     *       "state": "checking",
+                     *       "problems": [],
+                     *       "size": 6215543,
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSpecFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadSpecFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uploadToken: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The version has the file. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

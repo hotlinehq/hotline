@@ -18,6 +18,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,6 +60,7 @@ var _ = Describe("Connecting to the control plane", func() {
 			Expect(sut.Attribute("zone")).To(Equal("eu"))
 			Expect(sut.Identity("service.name")).To(Equal("hotline-proxy"))
 			Expect(sut.Identity("service.instance.id")).To(Equal("instance-1"))
+			Expect(sut.InstanceUID()[14]).To(BeEquivalentTo('7'), "its own id is a UUID of version 7")
 		})
 
 		It("sends the token it reads, as a bearer token", func() {
@@ -304,6 +306,7 @@ type agentSUT struct {
 	tokens      []string
 	upgrades    int
 	messages    int
+	uid         []byte
 	configsSent int
 	description *protobufs.AgentDescription
 	status      *protobufs.RemoteConfigStatus
@@ -457,6 +460,7 @@ func (s *agentSUT) answer(_ context.Context, _ types.Connection, msg *protobufs.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.messages++
+	s.uid = msg.GetInstanceUid()
 	if d := msg.GetAgentDescription(); d != nil {
 		s.description = d
 	}
@@ -483,6 +487,13 @@ func (s *agentSUT) Attribute(name string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return valueOf(s.description.GetNonIdentifyingAttributes(), name)
+}
+
+// InstanceUID is the id the agent chose, as a UUID is written.
+func (s *agentSUT) InstanceUID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return uuid.UUID(s.uid).String()
 }
 
 // Identity is an identifying attribute the agent told.

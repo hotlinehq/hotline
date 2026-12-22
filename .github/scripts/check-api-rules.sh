@@ -101,6 +101,15 @@ refuses "a body is application/json" $'required: true\n        content:\n       
   $'required: true\n        content:\n          text/plain:'
 refuses "a body is application/json" $'description: The order.\n          content:\n            application/json:' \
   $'description: The order.\n          content:\n            application/vnd.order+json:'
+file="{ type: string, format: binary, maxLength: 10 }"
+for other in "{ type: string, format: binary }" "{ type: string, maxLength: 10 }" "{ type: integer, format: binary, maxLength: 10 }" \
+  "{ type: string, format: binary, maxLength: 10, minLength: 1 }" "{ type: string, format: binary, maxLength: 10, minimum: 1 }" \
+  "{ type: string, format: binary, maxLength: 10, writeOnly: true }"; do
+  refuses "a file is of type string and format binary" "$file" "$other"
+done
+refuses "$rule" "$file" "{ type: string, format: binary, maxLength: 10, contentMediaType: text/html }"
+refuses "or a misspelt one" "$file" "{ type: string, format: binary, maxLength: 10, minlength: 1 }"
+refuses "a request has one kind of body" "$file" "$file"$'\n          application/json:\n            schema: { $ref: \'#/components/schemas/NewOrder\' }'
 for more in "{ token: [] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
   refuses "security is [] or the session alone" "security: [{ session: [] }]" "security: [$more]"
 done

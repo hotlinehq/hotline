@@ -42,7 +42,7 @@ func newLogger(ctx context.Context, stderr io.Writer) (logger *slog.Logger, flus
 	about, _ := resource.Merge(resource.Environment(), resource.NewSchemaless(
 		semconv.ServiceNamespace("hotline"),
 		semconv.ServiceName("hotline-control-plane"),
-		semconv.ServiceInstanceID(uuid.NewV4().String()),
+		semconv.ServiceInstanceID(uuid.NewV7().String()),
 	))
 	provider := log.NewLoggerProvider(log.WithResource(about), log.WithProcessor(log.NewBatchProcessor(exporter)))
 	collector := otelslog.NewHandler("hotline-control-plane", otelslog.WithLoggerProvider(provider))

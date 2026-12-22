@@ -62,6 +62,10 @@ type Operations interface {
 	ListOrders(ctx context.Context, request ListOrdersRequest) (OrderList, error)
 	// CreateOrder answers POST /shops/{shopId}/orders: Makes an order in a shop.
 	CreateOrder(ctx context.Context, request CreateOrderRequest) (Order, error)
+	// SeeSign answers GET /shops/{shopId}/sign: Gives the picture.
+	SeeSign(ctx context.Context, request SeeSignRequest) ([]byte, error)
+	// HangSign answers POST /shops/{shopId}/sign: Puts a picture above the door.
+	HangSign(ctx context.Context, request HangSignRequest) error
 	// EndVisit answers DELETE /visit: Ends the visit.
 	EndVisit(ctx context.Context, request EndVisitRequest) error
 	// StartVisit answers POST /visit: Starts a visit.
@@ -70,6 +74,9 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// FileTurn waits until a call may hold a whole file in memory, one it sends
+	// or one it gets. It gives what ends the turn, or the problem to answer with.
+	FileTurn(r *http.Request) (done func(), err error)
 }
 
 // DeleteShopRequest is what a call of DELETE /shops/{shopId} holds.
@@ -94,6 +101,17 @@ type CreateOrderRequest struct {
 	Body           NewOrder
 }
 
+// SeeSignRequest is what a call of GET /shops/{shopId}/sign holds.
+type SeeSignRequest struct {
+	ShopID uuid.UUID
+}
+
+// HangSignRequest is what a call of POST /shops/{shopId}/sign holds.
+type HangSignRequest struct {
+	ShopID uuid.UUID
+	File   []byte
+}
+
 // EndVisitRequest is what a call of DELETE /visit holds.
 type EndVisitRequest struct {
 }
@@ -108,6 +126,8 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
+		operation.WithFileTurn(api.FileTurn, operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign)),
+		operation.WithFileTurn(api.FileTurn, operation.NoContent("POST /shops/{shopId}/sign", readHangSign, api.HangSign)),
 		operation.WithSession(api.Session, "", operation.NoContent("DELETE /visit", readEndVisit, api.EndVisit)),
 		operation.Cookie("POST /visit", readStartVisit, api.StartVisit),
 	}
@@ -161,6 +181,19 @@ var readCreateOrder = operation.Request[CreateOrderRequest](
 			func(v *NewOrder, x *OrderStatus) { v.Status = x }),
 	),
 		func(v *CreateOrderRequest, x NewOrder) { v.Body = x }),
+)
+
+// readSeeSign reads and checks a call of GET /shops/{shopId}/sign.
+var readSeeSign = operation.Request[SeeSignRequest](
+	operation.RequiredPath("shopId", operation.UUID(),
+		func(v *SeeSignRequest, x uuid.UUID) { v.ShopID = x }),
+)
+
+// readHangSign reads and checks a call of POST /shops/{shopId}/sign.
+var readHangSign = operation.Request[HangSignRequest](
+	operation.RequiredPath("shopId", operation.UUID(),
+		func(v *HangSignRequest, x uuid.UUID) { v.ShopID = x }),
+	operation.FileBody(10, func(v *HangSignRequest, x []byte) { v.File = x }),
 )
 
 // readEndVisit reads and checks a call of DELETE /visit.
