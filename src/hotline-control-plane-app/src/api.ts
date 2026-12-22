@@ -159,6 +159,9 @@ export const createOrganization = (name: string): Promise<Organization> =>
 export const inviteFirstAdmin = (organization: string, email: string): Promise<NewInvitation> =>
   ask(`${organizationPath(organization)}/first-admin`, { email }, read.newInvitation);
 
+export const becomeFirstAdmin = (organization: string): Promise<void> =>
+  act('POST', `${organizationPath(organization)}/first-admin/me`);
+
 export const listMembers = (organization: string): Promise<Member[]> =>
   get(`${organizationPath(organization)}/members`, read.members);
 

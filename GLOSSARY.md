@@ -153,7 +153,7 @@ Someone with an account on the control plane: one email address, and one account
 _Avoid_: person, account. A user of a database or of a machine is called that in full.
 
 **Server admin**:
-The first user, made with `hotline-control-plane create-server-admin`, who creates the organizations. They see inside an organization only when they are a member of it.
+The first user, made with `hotline-control-plane create-server-admin`, who creates the organizations. They see inside an organization only when they are a member of it. They can make themselves its first admin, only while it has no members.
 _Avoid_: superuser, root, owner
 
 **Session**:

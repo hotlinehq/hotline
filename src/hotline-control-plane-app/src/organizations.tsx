@@ -1,18 +1,29 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { Refused, createOrganization, inviteFirstAdmin, listOrganizations, messageOf } from './api.ts';
+import {
+  Refused,
+  becomeFirstAdmin,
+  createOrganization,
+  inviteFirstAdmin,
+  listOrganizations,
+  messageOf,
+} from './api.ts';
 import { useAction, useAsked } from './asking.ts';
 import { InviteForm, OneTimeLinks } from './invite.tsx';
 import type { OneTimeLink } from './invite.tsx';
-import { Field, Icon, Note, Title } from './parts.tsx';
-import type { Organization } from './read.ts';
+import { Field, Icon, Note, Title, focusHere } from './parts.tsx';
+import type { Me, Organization } from './read.ts';
 
 // Organizations is for the server admin, who makes them and invites their
-// first admin, and sees nothing else of them.
-export function Organizations(): JSX.Element {
+// first admin or becomes it, and sees nothing else of them. joined is told
+// when they are in one more.
+export function Organizations({ me, joined }: { me: Me; joined: () => void }): JSX.Element {
   const { answer: organizations, error, again } = useAsked(listOrganizations, 30);
   const [open, setOpen] = useState('');
   const [links, setLinks] = useState<OneTimeLink[]>([]);
+  // joinedNow is the one that me may not have yet.
+  const [joinedNow, setJoinedNow] = useState('');
+  const isIn = (id: string): boolean => id === joinedNow || me.memberships.some((each) => each.organization.id === id);
   return (
     <>
       <Title>Organizations</Title>
@@ -46,7 +57,18 @@ export function Organizations(): JSX.Element {
                 <b>{organization.name}</b>
                 <Icon of="down" />
               </button>
-              {open === organization.id && (
+              {open === organization.id && isIn(organization.id) && (
+                <div className="more" tabIndex={-1} ref={joinedNow === organization.id ? focusHere : undefined}>
+                  <p>You are in this organization.</p>
+                  <div className="acts end">
+                    {/* It loads the app anew, so it leads there also when the menu does not know yet. */}
+                    <a className="button" href={`/organizations/${organization.id}/users`}>
+                      Go to its users
+                    </a>
+                  </div>
+                </div>
+              )}
+              {open === organization.id && !isIn(organization.id) && (
                 <div className="more">
                   <InviteForm
                     label="Email of its first admin"
@@ -56,6 +78,13 @@ export function Organizations(): JSX.Element {
                       setLinks((before) => [{ page: 'invitation', token, email: invitation.email }, ...before]);
                     }}
                   />
+                  <Join
+                    join={async () => {
+                      await becomeFirstAdmin(organization.id);
+                      setJoinedNow(organization.id);
+                      joined();
+                    }}
+                  />
                 </div>
               )}
             </li>
@@ -63,6 +92,27 @@ export function Organizations(): JSX.Element {
           {organizations.length === 0 && <li className="none">No organizations yet. Create the first one.</li>}
         </ul>
       )}
+    </>
+  );
+}
+
+function Join({ join }: { join: () => Promise<void> }): JSX.Element {
+  const { busy, error, run } = useAction();
+  return (
+    <>
+      <p>Or run it yourself, and invite its users. An open invitation to it stops working.</p>
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      <div className="acts end">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            run(join);
+          }}
+        >
+          Make me its first admin
+        </button>
+      </div>
     </>
   );
 }

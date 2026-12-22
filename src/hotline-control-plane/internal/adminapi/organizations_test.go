@@ -34,6 +34,23 @@ var _ = Describe("Organizations through the admin API", func() {
 		Expect(sut.eva.call(http.MethodPost, "/api/v1/organizations", `{"name":" "}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.name"`))
 	})
 
+	It("take the server admin as their first admin, and only while they have none", func() {
+		sut := forCompany()
+		acme := sut.CreateOrganization("Acme")
+		bolt, _ := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		members := "/api/v1/organizations/" + acme + "/members"
+		Expect(sut.eva.call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound))
+
+		Expect(sut.eva.call(http.MethodPost, "/api/v1/organizations/"+acme+"/first-admin/me", "").Code).To(Equal(http.StatusNoContent))
+
+		Expect(sut.log).To(gbytes.Say(`msg="first admin joined".* organization.id=` + acme))
+		Expect(sut.eva.Me().Body).To(ContainSubstring(`"role":"admin"`))
+		Expect(sut.eva.call(http.MethodGet, members, "").Code).To(Equal(http.StatusOK), "with the same session, at once")
+		Expect(sut.eva.call(http.MethodPost, "/api/v1/organizations/"+bolt+"/first-admin/me", "")).
+			To(refuse(http.StatusConflict, accounts.ErrHasAdmin.Error()))
+		Expect(sut.eva.call(http.MethodGet, "/api/v1/organizations/"+bolt+"/members", "").Code).To(Equal(http.StatusNotFound))
+	})
+
 	It("invite, list and remove their members", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")

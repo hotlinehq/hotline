@@ -35,6 +35,11 @@ type invitationStore interface {
 	// ErrHasAdmin when there is a member, and ErrNotFound when there is no
 	// such organization.
 	AddFirstInvitation(ctx context.Context, invitation Invitation, token Hash) error
+	// AddFirstAdmin makes the server admin the admin of an organization with
+	// no members, and deletes all invitations to it. It fails as
+	// AddFirstInvitation does, and gives ErrNotFound when there is no such
+	// user.
+	AddFirstAdmin(ctx context.Context, organization, serverAdmin uuid.UUID) error
 	// Invitations are those to one organization that have not ended by now,
 	// in the order of their email.
 	Invitations(ctx context.Context, organization uuid.UUID, now time.Time) ([]Invitation, error)
@@ -94,6 +99,13 @@ func (a *Accounts) InviteFirstAdmin(ctx context.Context, by, organization uuid.U
 		return Invitation{}, "", err
 	}
 	return invitation, token, nil
+}
+
+// BecomeFirstAdmin makes the server admin the admin of an organization that
+// has no members yet, or gives ErrHasAdmin: they cannot let themselves into one
+// that others run. Whoever was invited to it before can join no more.
+func (a *Accounts) BecomeFirstAdmin(ctx context.Context, serverAdmin, organization uuid.UUID) error {
+	return a.store.AddFirstAdmin(ctx, organization, serverAdmin)
 }
 
 // Invitations are those to an organization that can still be used, in the

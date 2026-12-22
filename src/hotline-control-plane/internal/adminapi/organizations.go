@@ -25,6 +25,14 @@ func (a api) InviteFirstAdmin(ctx context.Context, request InviteFirstAdminReque
 	return a.invited(ctx, invitation, token, err)
 }
 
+func (a api) BecomeFirstAdmin(ctx context.Context, request BecomeFirstAdminRequest) error {
+	if err := a.users.BecomeFirstAdmin(ctx, callerOf(ctx).User, request.OrganizationID); err != nil {
+		return refused(err)
+	}
+	a.logDone(ctx, "first admin joined", callerOf(ctx).User, "organization.id", request.OrganizationID.String())
+	return nil
+}
+
 func (a api) InviteMember(ctx context.Context, request InviteMemberRequest) (NewInvitation, error) {
 	invitation, token, err := a.users.Invite(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Email, accounts.Role(request.Body.Role))
 	return a.invited(ctx, invitation, token, err)

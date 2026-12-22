@@ -31,23 +31,26 @@ export function App(): JSX.Element | null {
     );
   }, []);
   useEffect(look, [look]);
+  // lookAgain is for a user who is in: what they may do may have changed. When
+  // it fails, the pages say so themselves.
+  const lookAgain = useCallback(() => {
+    getMe().then(
+      (me) => {
+        setUser((before) => (before.is === 'in' ? { is: 'in', me } : before));
+      },
+      () => undefined,
+    );
+  }, []);
   useEffect(() => {
-    // Another tab may have logged in somebody else, and a role may have
-    // changed. When it fails, the pages say so themselves.
+    // Another tab may have logged in somebody else.
     const seen = (): void => {
-      if (document.hidden) return;
-      getMe().then(
-        (me) => {
-          setUser((before) => (before.is === 'in' ? { is: 'in', me } : before));
-        },
-        () => undefined,
-      );
+      if (!document.hidden) lookAgain();
     };
     document.addEventListener('visibilitychange', seen);
     return () => {
       document.removeEventListener('visibilitychange', seen);
     };
-  }, []);
+  }, [lookAgain]);
   useEffect(
     () =>
       whenLoggedOut(() => {
@@ -82,6 +85,7 @@ export function App(): JSX.Element | null {
         <Inside
           me={user.me}
           path={path}
+          joined={lookAgain}
           leave={() => {
             // The pages go first, so that they make no more calls.
             setUser({ is: 'leaving' });
@@ -109,7 +113,14 @@ const pages = [
 // organizationsPath is the server admin's page. It is about no one organization.
 const organizationsPath = '/organizations';
 
-function Inside({ me, path, leave }: { me: Me; path: string; leave: () => void }): JSX.Element {
+interface InsideProps {
+  me: Me;
+  path: string;
+  joined: () => void;
+  leave: () => void;
+}
+
+function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
   const places = me.memberships.map(placeOf);
   // last is the organization the user looked at, to go back to.
   const [last, setLast] = useState('');
@@ -172,7 +183,7 @@ function Inside({ me, path, leave }: { me: Me; path: string; leave: () => void }
         </nav>
       )}
       <main>
-        {atOrganizations && <Organizations />}
+        {atOrganizations && <Organizations me={me} joined={joined} />}
         {!atOrganizations && place !== undefined && <Page me={me} place={place} page={page} />}
         {!atOrganizations && place === undefined && <Nowhere me={me} path={path} />}
       </main>

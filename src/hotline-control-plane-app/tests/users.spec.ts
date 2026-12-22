@@ -36,6 +36,48 @@ test('the server admin makes an organization, its first admin joins and invites 
   await expect(hotline.rows()).toHaveCount(2);
 });
 
+test('the server admin runs a new organization themselves, and invites a user', async ({ hotline }) => {
+  const name = `Cranes ${randomUUID().slice(0, 8)}`;
+  const user = hotline.newUser();
+  await hotline.asServerAdmin();
+  await hotline.follow('Organizations');
+  await hotline.page.getByLabel('Name of a new organization').fill(name);
+  await hotline.press('Create the organization');
+
+  await hotline.press('Make me its first admin');
+
+  await expect(hotline.page.getByLabel('Organization').getByRole('option', { name })).toHaveCount(1);
+  await hotline.follow('Go to its users');
+  await hotline.sees('Users');
+  await expect(hotline.page.getByLabel('Organization').locator('option:checked')).toHaveText(name);
+  await expect(hotline.rows()).toHaveText([/\(you\)Admin$/]);
+  await hotline.follow('Invite a user');
+  await hotline.page.getByLabel('Email of the user').fill(user.email);
+  await hotline.press('Make the invitation');
+  await expect(hotline.row(user.email)).toContainText('Viewer, until');
+});
+
+test('the server admin gets into a new organization, and keeps a link, when the control plane is away after', async ({
+  hotline,
+}) => {
+  await hotline.asServerAdmin();
+  await hotline.follow('Organizations');
+  await hotline.page.getByLabel('Name of a new organization').fill(`Cranes ${randomUUID().slice(0, 8)}`);
+  await hotline.press('Create the organization');
+  await hotline.page.getByLabel('Email of its first admin').fill('jan@acme.example');
+  await hotline.press('Make the invitation');
+  await hotline.reads('Copy the link of the invitation now');
+  await hotline.page.route('**/api/v1/me', (route) => route.abort());
+
+  await hotline.press('Make me its first admin');
+
+  await hotline.reads('You are in this organization.');
+  await hotline.reads('Copy the link of the invitation now');
+  await hotline.page.unroute('**/api/v1/me');
+  await hotline.follow('Go to its users');
+  await expect(hotline.rows()).toHaveText([/\(you\)Admin$/]);
+});
+
 test('an organization that has an admin, or a name that is taken, is told', async ({ hotline }) => {
   await hotline.asServerAdmin();
   await hotline.follow('Organizations');
@@ -48,6 +90,8 @@ test('an organization that has an admin, or a name that is taken, is told', asyn
   await hotline.press('Make the invitation');
 
   await hotline.reads('The organization has an admin, who invites others.');
+  await hotline.press('Make me its first admin');
+  await expect(hotline.page.getByText('The organization has an admin, who invites others.')).toHaveCount(2);
 });
 
 test('the menu of the server admin, the longest there is, fits the screen', async ({ hotline }) => {

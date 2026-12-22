@@ -409,16 +409,39 @@ func (s *Store) AddInvitation(_ context.Context, invitation accounts.Invitation,
 func (s *Store) AddFirstInvitation(_ context.Context, invitation accounts.Invitation, token accounts.Hash) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	organization := invitation.Organization.ID
+	if err := s.checkNoMembers(invitation.Organization.ID); err != nil {
+		return err
+	}
+	s.deleteInvitationsTo(invitation.Organization.ID)
+	s.keepInvitation(invitation, token)
+	return nil
+}
+
+func (s *Store) AddFirstAdmin(_ context.Context, organization, serverAdmin uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkNoMembers(organization); err != nil {
+		return err
+	}
+	if err := s.addMember(organization, serverAdmin, accounts.Admin); err != nil {
+		return err
+	}
+	s.deleteInvitationsTo(organization)
+	return nil
+}
+
+func (s *Store) checkNoMembers(organization uuid.UUID) error {
 	if _, found := s.organizations[organization]; !found {
 		return accounts.ErrNotFound
 	}
 	if slices.ContainsFunc(s.members, func(m member) bool { return m.organization == organization }) {
 		return accounts.ErrHasAdmin
 	}
-	maps.DeleteFunc(s.invitations, func(_ accounts.Hash, other accounts.Invitation) bool { return other.Organization.ID == organization })
-	s.keepInvitation(invitation, token)
 	return nil
+}
+
+func (s *Store) deleteInvitationsTo(organization uuid.UUID) {
+	maps.DeleteFunc(s.invitations, func(_ accounts.Hash, other accounts.Invitation) bool { return other.Organization.ID == organization })
 }
 
 func (s *Store) keepInvitation(invitation accounts.Invitation, token accounts.Hash) {
