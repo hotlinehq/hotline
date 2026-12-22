@@ -1,0 +1,54 @@
+# Copies images from Docker Hub to our own registry, so a workflow that needs
+# one does not run into Docker Hub's limit on pulls (Peter, 2026-12-22):
+# postgres:18 becomes ghcr.io/hotlinehq/mirror/postgres:18, with every
+# platform and the same digest. Each Monday the images of IMAGES are copied
+# again, for their security fixes; a run by hand copies the ones it is given.
+#
+# A new package in our registry is private. Make it public once, under
+# "Package settings" on its page, so that laptops and pull requests from forks
+# can pull it too.
+name: image mirror
+on:
+  schedule:
+    - cron: '0 4 * * 1'   # Mondays 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      images:
+        description: images on Docker Hub, with a space between them, such as postgres:18 grafana/k6:1.4.0
+        default: postgres:18
+
+permissions:
+  contents: read
+
+concurrency: image-mirror
+
+jobs:
+  copy:
+    # Our registry only ever gets what main says.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write   # push to ghcr.io
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # --all copies every platform; --preserve-digests fails rather than
+      # change the image.
+      - name: copy the images
+        env:
+          IMAGES: ${{ inputs.images || 'postgres:18' }}
+          MIRROR: ghcr.io/${{ github.repository_owner }}/mirror
+        run: |
+          set -euf
+          for image in $IMAGES; do
+            if ! [[ "$image" =~ ^[a-z0-9]+([._/-]+[a-z0-9]+)*:[A-Za-z0-9_][A-Za-z0-9._-]*$ ]]; then
+              echo "::error::$image is not a Docker Hub image with a tag, such as postgres:18"
+              exit 1
+            fi
+            skopeo copy --all --preserve-digests --retry-times 3 \
+              "docker://docker.io/$image" "docker://$MIRROR/$image"
+            echo "$image is now $MIRROR/$image" >> "$GITHUB_STEP_SUMMARY"
+          done
