@@ -11,8 +11,8 @@ The requirements are `control-plane/administration/requirements.md` in the proje
    - Confirmation: `check-api-rules.sh` changes the sample file one rule at a time and expects the generator to stop each time.
 5. **Every error is an RFC 9457 problem** (Peter, 2026-12-21, A8), also a 404, a 405 and a panic. A request that breaks rules gets a `422` that lists each place, such as `body.items[0].sku`, at most 100. A request that cannot be read gets a `400`, `413` or `415`. A 500 tells the caller nothing; the log has the rest.
    - A text that is not UTF-8 is refused, and a problem that must repeat one shows replacement characters.
-6. **What the file does not name is refused**: a field of a body or a parameter of a query. A misspelt optional name is told to the caller instead of being left out in silence. Refusing can be loosened later without breaking a caller; the other way round it cannot.
-   - Revisit if a proxy or link in front of the control plane adds query parameters of its own.
+6. **What the file does not name is ignored**: a field of a body or a parameter of a query (Peter, 2026-12-22). So a newer program can talk to an older control plane, and a proxy in front may add parameters. The price is that a misspelt optional name is not pointed out. As the readers ignore other fields, a request in the file may not say `additionalProperties`; the generator stops at it.
+   - Revisit if misspelt names that nobody notices turn out to cause real trouble.
 7. **Generated types stay in `internal/adminapi`** (Peter, 2026-12-21, A6). They are turned into the control plane's own types there, which carry no JSON tags.
 8. **`/livez` alone for now.** `/readyz` comes with the database, as ready will mean the database can be reached.
 9. **Which package may import which is checked from the second pull request on**, when the first domain package comes. Now there are two arrows: `cmd` to `adminapi`, and `adminapi` to `operation`.

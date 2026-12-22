@@ -55,6 +55,25 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.LastOrder().Body.Gift).To(BeNil())
 		})
 
+		DescribeTable("may hold a query parameter the file does not have",
+			func(query string) {
+				Expect(forShop().ListOrders(query).Code).To(Equal(http.StatusOK))
+			},
+			Entry("any name", "?limit=1&colour=red"),
+			Entry("a name in other letters", "?LIMIT=lots"),
+			Entry("no name", "?=1"),
+			Entry("a name that is not UTF-8", "?%ff=1"),
+		)
+
+		It("may hold a field the file does not have, at any depth", func() {
+			sut := forShop()
+
+			reply := sut.CreateOrderWith(`{"note":null,"customer":"Eva","items":[{"sku":"tea","colour":{"a":[1]},"quantity":1}]}`)
+
+			Expect(reply.Code).To(Equal(http.StatusCreated))
+			Expect(sut.LastOrder().Body).To(Equal(sampleapi.NewOrder{Customer: "Eva", Items: []sampleapi.Item{{Sku: "tea", Quantity: 1}}}))
+		})
+
 		It("gets an empty list, not null, when there is nothing", func() {
 			reply := forShop().ListOrders("?limit=100&status=open")
 
@@ -80,7 +99,6 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 				Expect(forShop().CreateOrderWith(body)).To(refuseWith(broken...))
 			},
 			Entry("a field that is missing", `{"items":[{"sku":"tea","quantity":1}]}`, "body.customer is required"),
-			Entry("a field that is not known", `{"customer":"Eva","items":[{"sku":"tea","quantity":1,"colour":{"a":[1]}}]}`, "body.items[0].colour is not known"),
 			Entry("a text too short", `{"customer":"","items":[{"sku":"tea","quantity":1}]}`, "body.customer must be at least 1 characters long"),
 			Entry("a text too long, counted in characters", `{"customer":"Žofinka","items":[{"sku":"tea","quantity":1}]}`, "body.customer must be at most 5 characters long"),
 			Entry("a text that does not match", `{"customer":"Eva","coupon":"abc","items":[{"sku":"tea","quantity":1}]}`, "body.coupon must match ^[A-Z]{3}$"),
@@ -95,11 +113,10 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		)
 
 		It("names each place in the path, the query and the headers", func() {
-			Expect(forShop().Call(http.MethodPost, "/shops/mine/orders?dryRun=maybe&dryrun=true", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`)).To(refuseWith(
+			Expect(forShop().Call(http.MethodPost, "/shops/mine/orders?dryRun=maybe", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}]}`)).To(refuseWith(
 				"path.shopId must be a UUID",
 				"query.dryRun must be true or false",
 				"header.Idempotency-Key is required",
-				"query.dryrun is not known",
 			))
 		})
 
@@ -116,8 +133,6 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Entry("no number", "?limit=", "query.limit must be a whole number in plain digits"),
 			Entry("a number past 64 bits", "?limit=99999999999999999999", "query.limit is outside the numbers of 64 bits"),
 			Entry("a text that is not UTF-8", "?status=%ff", "query.status must be written in UTF-8"),
-			Entry("a name that is not UTF-8", "?%ff=1", "query.\uFFFD is not known"),
-			Entry("no name", "?=1", "query. is not known"),
 		)
 
 		DescribeTable("takes a UUID in its usual form alone",
@@ -135,11 +150,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 
 		It("gets the first 100 broken rules", func() {
-			var unknown []string
-			for i := range 101 {
-				unknown = append(unknown, fmt.Sprintf(`"n%d":0`, i))
-			}
-			reply := forShop().CreateOrderWith("{" + strings.Join(unknown, ",") + "}")
+			reply := forShop().CreateOrderWith(`{"customer":"Eva","items":[0` + strings.Repeat(",0", 100) + `]}`)
 
 			Expect(brokenRules(reply)).To(HaveLen(100))
 		})
@@ -255,6 +266,13 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.Measure()).To(beProblem(http.StatusInternalServerError, "Internal Server Error", ""))
 			Expect(sut.Log()).To(ContainSubstring("the reply is not written as JSON"))
 		})
+	})
+
+	It("sends a whole problem when its words are not UTF-8", func() {
+		sut := forShop()
+		sut.FailWith(&operation.ProblemError{Status: http.StatusConflict, Detail: "order \xff was made before"})
+
+		Expect(sut.CreateOrder()).To(beProblem(http.StatusConflict, "Conflict", "order \uFFFD was made before"))
 	})
 
 	It("tells a problem in one line for a log", func() {

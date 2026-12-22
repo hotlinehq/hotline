@@ -80,14 +80,15 @@ refuses "$format" "quantity: { type: integer" "quantity: { type: integer, format
 kind="a request holds text, integers, booleans, arrays and named objects only"
 refuses "$kind" "sku: { type: string }" "sku: { type: number }"
 refuses "$kind" "sku: { type: string }" "sku: { type: [string, 'null'] }"
-refuses "$kind" "sku: { type: string }" "sku: { type: object, additionalProperties: false }"
+refuses "$kind" "sku: { type: string }" "sku: { type: object }"
 
 refuses "an enum in a request needs a name of its own" "sku: { type: string }" "sku: { type: string, enum: [tea] }"
 refuses "an enum in a request is of texts" "quantity: { type: integer" "quantity: { type: integer, enum: [1, 2]"
 refuses "an object in a request requires a field it does not have" "required: [sku, quantity]" "required: [sku, quantity, colour]"
-refuses "an object in a request says additionalProperties: false" \
-  $'additionalProperties: false\n      required: [sku, quantity]' 'required: [sku, quantity]'
-refuses "an object in a request says additionalProperties: false" "additionalProperties: false" "additionalProperties: true"
+for more in "false" "true" "{ type: string }"; do
+  refuses "an object in a request says nothing of additionalProperties" "required: [sku, quantity]" \
+    $'required: [sku, quantity]\n      additionalProperties: '"$more"
+done
 refuses "a request body is required: true" $'requestBody:\n        required: true' 'requestBody:'
 refuses "a body is application/json" $'required: true\n        content:\n          application/json:' \
   $'required: true\n        content:\n          text/plain:'

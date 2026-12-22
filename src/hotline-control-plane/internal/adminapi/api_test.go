@@ -30,12 +30,8 @@ var _ = Describe("The admin API", func() {
 		Expect(reply.Body).To(MatchJSON(`{"title":"Not Found","status":404}`))
 	})
 
-	It("answers a request that breaks a rule with a 422 that names the place", func() {
-		reply := forAdminAPI().Get("/livez?deep=true")
-
-		Expect(reply.Code).To(Equal(http.StatusUnprocessableEntity))
-		Expect(reply.Body).To(MatchJSON(`{"title":"Unprocessable Entity","status":422,"detail":"the request breaks a rule of the API",
-			"errors":[{"place":"query.deep","detail":"is not known"}]}`))
+	It("ignores a query parameter it does not know", func() {
+		Expect(forAdminAPI().Get("/livez?deep=true").Code).To(Equal(http.StatusOK))
 	})
 })
 

@@ -8,8 +8,8 @@ info:
 
     An error is a problem as RFC 9457 has it, with the content type
     `application/problem+json`. A request that breaks a rule of this file gets
-    a `422` that names each place, such as `body.name`. So does one with a
-    field or a query parameter this file does not have.
+    a `422` that names each place, such as `body.name`. A field or
+    a query parameter this file does not have is ignored.
   license:
     name: Apache 2.0
     identifier: Apache-2.0

@@ -197,7 +197,7 @@ func (l list[T]) read(d document, place string) ([]T, error) {
 	return values, nil
 }
 
-// Object reads an object with the fields and no others.
+// Object reads an object with the fields and ignores any others.
 func Object[V any](fields ...Field[V]) Reader[V] {
 	return object[V](fields)
 }
@@ -259,7 +259,7 @@ func (o object[V]) readField(d document, place, name string, value *V) error {
 			return field.read(d, place, value)
 		}
 	}
-	return d.refuse(place, "is not known")
+	return d.SkipValue()
 }
 
 // MinLength is the fewest characters a text has.

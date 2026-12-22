@@ -33,8 +33,7 @@ rule of the file is left unchecked.
 {{- else}}
 {{- if not ($type.Is "object")}}{{slice "a request holds text, integers, booleans, arrays and named objects only" 999}}{{end -}}
 {{- range $schema.Required}}{{if not (index $schema.Properties .)}}{{slice "an object in a request requires a field it does not have" 999}}{{end}}{{end -}}
-{{- /* html gives what the pointer points to: false, not an address. */ -}}
-{{- if ne (html $schema.AdditionalProperties.Has) "false"}}{{slice "an object in a request says additionalProperties: false" 999}}{{end -}}
+{{- if or $schema.AdditionalProperties.Has $schema.AdditionalProperties.Schema}}{{slice "an object in a request says nothing of additionalProperties: other fields are ignored" 999}}{{end -}}
 operation.Object(
 {{- $object := .}}
 {{- range $name, $property := $schema.Properties}}

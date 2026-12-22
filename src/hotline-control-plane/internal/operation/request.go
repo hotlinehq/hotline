@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"mime"
 	"net/http"
 	"net/url"
-	"slices"
 	"unicode/utf8"
 )
 
@@ -24,10 +22,7 @@ const (
 
 // Part is one part of an operation's request, a parameter or the body, and
 // how it lands in the request's type Q.
-type Part[Q any] struct {
-	query string // the name of a query parameter, empty for another part
-	read  func(in *incoming, request *Q) error
-}
+type Part[Q any] func(in *incoming, request *Q) error
 
 // incoming is a request while its parts are read, with the rules it broke
 // so far.
@@ -41,12 +36,8 @@ type incoming struct {
 // Request makes the reader of an operation's request out of its parts. The
 // reader gives a *ProblemError for a request it refuses: a 422 that lists every
 // rule the request breaks, or another status when the request cannot be read
-// at all.
+// at all. What no part names, such as another query parameter, is ignored.
 func Request[Q any](parts ...Part[Q]) func(*http.Request) (Q, error) {
-	known := map[string]bool{}
-	for _, part := range parts {
-		known[part.query] = part.query != ""
-	}
 	return func(r *http.Request) (Q, error) {
 		var request, none Q
 		query, err := url.ParseQuery(r.URL.RawQuery)
@@ -55,13 +46,8 @@ func Request[Q any](parts ...Part[Q]) func(*http.Request) (Q, error) {
 		}
 		in := incoming{Request: r, query: query}
 		for _, part := range parts {
-			if err := part.read(&in, &request); err != nil {
+			if err := part(&in, &request); err != nil {
 				return none, err
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(query)) {
-			if !known[name] {
-				in.add("query."+name, "is not known")
 			}
 		}
 		if len(in.broken) > 0 {
@@ -82,7 +68,7 @@ func (b *broken) add(place, detail string) {
 
 // RequiredPath is a parameter in the path. A path always has it.
 func RequiredPath[Q, T any](name string, reader Scalar[T], set func(*Q, T)) Part[Q] {
-	return Part[Q]{read: parameter("path."+name, true, func(in *incoming) []string { return []string{in.PathValue(name)} }, reader, set)}
+	return parameter("path."+name, true, func(in *incoming) []string { return []string{in.PathValue(name)} }, reader, set)
 }
 
 // RequiredQuery is a parameter in the query that a call must give.
@@ -96,7 +82,7 @@ func OptionalQuery[Q, T any](name string, reader Scalar[T], set func(*Q, *T)) Pa
 }
 
 func queryParameter[Q, T any](name string, required bool, reader Scalar[T], set func(*Q, T)) Part[Q] {
-	return Part[Q]{query: name, read: parameter("query."+name, required, func(in *incoming) []string { return in.query[name] }, reader, set)}
+	return parameter("query."+name, required, func(in *incoming) []string { return in.query[name] }, reader, set)
 }
 
 // RequiredHeader is a header that a call must give.
@@ -110,7 +96,7 @@ func OptionalHeader[Q, T any](name string, reader Scalar[T], set func(*Q, *T)) P
 }
 
 func headerParameter[Q, T any](name string, required bool, reader Scalar[T], set func(*Q, T)) Part[Q] {
-	return Part[Q]{read: parameter("header."+name, required, func(in *incoming) []string { return in.Header.Values(name) }, reader, set)}
+	return parameter("header."+name, required, func(in *incoming) []string { return in.Header.Values(name) }, reader, set)
 }
 
 // orNothing sets a value that may be left out: a pointer, nil without one.
@@ -118,7 +104,7 @@ func orNothing[V, T any](set func(*V, *T)) func(*V, T) {
 	return func(v *V, value T) { set(v, &value) }
 }
 
-func parameter[Q, T any](place string, required bool, find func(*incoming) []string, reader Scalar[T], set func(*Q, T)) func(*incoming, *Q) error {
+func parameter[Q, T any](place string, required bool, find func(*incoming) []string, reader Scalar[T], set func(*Q, T)) Part[Q] {
 	return func(in *incoming, request *Q) error {
 		found := find(in)
 		switch {
@@ -137,7 +123,7 @@ func parameter[Q, T any](place string, required bool, find func(*incoming) []str
 
 // Body is the request's body, JSON.
 func Body[Q, T any](reader Reader[T], set func(*Q, T)) Part[Q] {
-	return Part[Q]{read: func(in *incoming, request *Q) error {
+	return func(in *incoming, request *Q) error {
 		if kind, _, err := mime.ParseMediaType(in.Header.Get("Content-Type")); err != nil || kind != "application/json" {
 			return &ProblemError{Status: http.StatusUnsupportedMediaType, Detail: "the body must be application/json"}
 		}
@@ -159,5 +145,5 @@ func Body[Q, T any](reader Reader[T], set func(*Q, T)) Part[Q] {
 		}
 		set(request, value)
 		return nil
-	}}
+	}
 }
