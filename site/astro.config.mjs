@@ -22,6 +22,10 @@ export default defineConfig({
           tag: 'meta',
           attrs: { name: 'google-site-verification', content: 'jWqD1iUVVHIrOkFqUe1UP2PuGMw_jkgaOCByWS6I11c' },
         },
+        // The picture chat apps and social sites show when someone shares a link.
+        // Made from the logo; it must be a full address, not a path.
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://hotlinehq.github.io/hotline/og-card.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: 'Hotline: keep vendor APIs in check' } },
       ],
       social: [{ icon: 'github', label: 'GitHub', href: github }],
       editLink: { baseUrl: `${github}/edit/main/site/` },
