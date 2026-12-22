@@ -450,8 +450,10 @@ func (s *serverSUT) start(address string) {
 
 // Stop stops it, and StartAgain starts it at the same address.
 func (s *serverSUT) Stop() {
-	Expect(s.opamp.Stop(context.Background())).WithOffset(1).To(Succeed())
+	// The port closes first. A proxy that asks a stopped server again is told
+	// to come back in half a minute.
 	s.server.Close()
+	Expect(s.opamp.Stop(context.Background())).WithOffset(1).To(Succeed())
 }
 
 func (s *serverSUT) StartAgain() { s.start(strings.TrimPrefix(s.URL, "http://")) }

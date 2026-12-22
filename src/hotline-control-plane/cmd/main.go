@@ -188,6 +188,8 @@ func serve(ctx context.Context, address, opampAddress string, shutdownTimeout ti
 	// When one of the two ends by itself, the other has to end too.
 	ctx, end := context.WithCancel(ctx)
 	defer end()
+	// uncaught: it only compares token IDs with the store and closes
+	// connections, and reads nothing a proxy sent.
 	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
@@ -196,6 +198,7 @@ func serve(ctx context.Context, address, opampAddress string, shutdownTimeout ti
 		defer cancel()
 		failures := make(chan error)
 		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop} {
+			// uncaught: it only waits for one server to stop.
 			go func() { failures <- stop(within) }()
 		}
 		stopped <- errors.Join(<-failures, <-failures, <-failures)
@@ -203,6 +206,7 @@ func serve(ctx context.Context, address, opampAddress string, shutdownTimeout ti
 	logger.Info("hotline control plane started", "address", listener.Addr().String(), "opamp_address", opampListener.Addr().String())
 	ended := make(chan error)
 	for server, listener := range map[*http.Server]net.Listener{admin: listener, opamp: opampListener} {
+		// uncaught: a server's loop, which catches a panic in a call.
 		go func() {
 			err := server.Serve(listener)
 			if errors.Is(err, http.ErrServerClosed) {
