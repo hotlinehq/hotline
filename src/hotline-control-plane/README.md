@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs, the apis of vendors and the integrations that use them, and the API keys of programs; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their proxy configs, their API specs, the apis of vendors and the integrations that use them, and the API keys of programs. Proxies connect to it, are listed, and get the proxy config that fits their tags. It is being built: proxies do not recognise integrations yet. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -53,6 +53,35 @@ A user may be in several organizations, so each call inside one names it in a he
 
 A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. The page "Add a proxy" leads through them. An admin makes a token there, or with `POST /api/v1/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/proxies` lists the proxies.
 
+## Proxy configs
+
+A proxy config says where apps reach a proxy, where its records go, and which certificates it has. An admin makes one on the page Proxy configs, or a program with an [API key](#api-keys) that may do `proxy-configs:write`:
+
+```
+POST /api/v1/proxy-configs
+
+{
+  "name": "prod",
+  "tags": { "env": "prod" },
+  "certs": { "ours": { "cert": "/etc/hotline/ca.pem", "key": "/etc/hotline/ca-key.pem" } },
+  "listeners": { "apps": { "address": "tcp://:8080", "connect": { "cert": "ours" } } },
+  "exporters": [{ "otlp": {
+    "endpoint": "https://collector.acme.example:4318",
+    "headers": { "Authorization": { "env": "OTLP_AUTHORIZATION" } },
+    "queueFolder": "/var/lib/hotline/queue",
+    "queueDisk": "1GiB"
+  } }]
+}
+```
+
+`listeners`, `certs` and `exporters` are written as in [a proxy's own config file](../../README.md). The files and the variables are those on the machine of the proxy. Nothing secret is in a proxy config, so the value of a header is always `{ "env": "NAME" }` or `{ "file": "PATH" }`.
+
+- **Who gets it.** Every proxy that has all its `tags`, within seconds. When several are for one proxy, it gets the one with the most tags. Two that one proxy could get, with as many tags, are refused. Without `tags` it is for every proxy that no other one is for.
+- **Apis are not in it.** A proxy also gets the apis that its integrations use, each with its version of a spec.
+- **To change it**, send all of it with `PUT /api/v1/proxy-configs/{proxyConfigId}`, and with the `version` you changed. That makes the next version. When somebody saved a newer one, the reply is a 409.
+- **To go back**, read `GET /api/v1/proxy-configs/{proxyConfigId}/versions` and send an older one again. The page has a button for it.
+- **What proxies did with it** is in `GET /api/v1/proxies`: each has a `state`, and `proxyConfigId` with `proxyConfigVersion`. A proxy that cannot use it, as when a port is taken, keeps the one it has, and `problem` says why.
+
 ## Specs
 
 An admin gives an API spec to the control plane from its web address, or uploads it. All calls but the upload need the cookie of a session, as every other call.
@@ -78,11 +107,11 @@ The checks run inside the server, one at a time. The check of the largest spec o
 
 ## Apis and integrations
 
-An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and a spec. Proxies do not get integrations yet.
+An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and one version of a spec. Proxies get the apis, and do not recognise the integrations yet.
 
 The browser app has a page for each. Your platform can register its customers from a program with an [API key](#api-keys) that may do `apis:write` and `integrations:write`:
 
-1. Add the api once: `POST /api/v1/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specId":"..."}`.
+1. Add the api once: `POST /api/v1/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specVersionId":"..."}`. To move it to a new version of the spec, send the same with that version to `PUT /api/v1/apis/{apiId}`. It is live at once.
 2. Register each customer: `POST /api/v1/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
 
 `tags` may be left out. With them, only proxies that have all of these tags will know the integration.
@@ -107,6 +136,7 @@ What a key may do is a list of capabilities, and none includes another:
 | Apis | `apis:read` | `apis:write` | `apis:delete` |
 | Specs | `specs:read` | `specs:write` | |
 | Proxies | `proxies:read` | | |
+| Proxy configs | `proxy-configs:read` | `proxy-configs:write` | `proxy-configs:delete` |
 
 Only users can manage users, proxy tokens and API keys. The [API's documentation](https://hotlinehq.github.io/hotline/reference/control-plane-api/) names the capability of each call. A call without it gets a 403 that names the capability. A key that is wrong, deleted or has ended gets a 401.
 

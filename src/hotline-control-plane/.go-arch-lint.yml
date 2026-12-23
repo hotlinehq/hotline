@@ -38,6 +38,7 @@ components:
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
   proxies: { in: internal/proxies }
+  proxyconfigs: { in: internal/proxyconfigs }
   sampleapi: { in: internal/operation/sampleapi }
   specarchive: { in: internal/specarchive }
   speccheck: { in: internal/speccheck }
@@ -57,6 +58,7 @@ deps:
       - integrations
       - operation
       - proxies
+      - proxyconfigs
       - specs
   apikeys:
     mayDependOn:
@@ -71,6 +73,7 @@ deps:
       - opampserver
       - postgres
       - proxies
+      - proxyconfigs
       - speccheck
       - specdiff
       - specfetch
@@ -81,6 +84,7 @@ deps:
       - apikeys
       - integrations
       - proxies
+      - proxyconfigs
       - specs
   integrations:
     mayDependOn:
@@ -94,6 +98,7 @@ deps:
       - apikeys
       - integrations
       - proxies
+      - proxyconfigs
       - specs
   postgrestest:
     mayDependOn:
@@ -101,6 +106,10 @@ deps:
   proxies:
     mayDependOn:
       - naming
+  proxyconfigs:
+    mayDependOn:
+      - naming
+      - proxies
   sampleapi:
     mayDependOn:
       - operation
@@ -121,4 +130,5 @@ deps:
       - apikeys
       - integrations
       - proxies
+      - proxyconfigs
       - specs

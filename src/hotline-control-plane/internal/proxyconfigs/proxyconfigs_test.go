@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -222,7 +222,7 @@ var _ = Describe("The config of a proxy", func() {
 		sut.Has("all", nil)
 		first := sut.ConfigOf(map[string]string{"n": "first"})
 		for n := range 10_000 {
-			sut.ConfigOf(map[string]string{"n": fmt.Sprint(n)})
+			sut.ConfigOf(map[string]string{"n": strconv.Itoa(n)})
 		}
 
 		Expect(sut.ConfigOf(map[string]string{"n": "first"})).To(And(Equal(first), Not(BeIdenticalTo(first))))

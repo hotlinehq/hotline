@@ -144,6 +144,8 @@ var _ = Describe("A proxy", func() {
 		Expect(sut.HasNews(context.Background(), failed)).To(BeFalse())
 		Expect(sut.Says(proxies.Report{}).State).To(Equal(proxies.Failed), "it is not sent again")
 
+		sut.configs.config = nil
+		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Orphaned), HaveField("Config", first.Hash), HaveField("ProxyConfigVersion", 0)), "it runs the first one")
 		sut.configs.config = first
 		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Applied), HaveField("Problem", ""), HaveField("ProxyConfigVersion", 1)), "it has it still")
 	})

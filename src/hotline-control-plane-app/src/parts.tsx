@@ -9,6 +9,7 @@ const drawings = {
   api: 'M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 5l-3 14',
   proxy:
     'M4.5 4h15A1.5 1.5 0 0 1 21 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 9.5v-4A1.5 1.5 0 0 1 4.5 4zM4.5 13h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-4A1.5 1.5 0 0 1 4.5 13zM7 7.5h.01M7 16.5h.01',
+  config: 'M4 7h9M17 7h3M4 17h3M11 17h9M17 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM11 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
   token: 'M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11 12l8-8M16 7l3 3',
   key: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5zM12 14.5v2',
   spec: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5',
@@ -19,6 +20,8 @@ const drawings = {
   close: 'M6 6l12 12M18 6L6 18',
   waiting: 'M12 3a9 9 0 1 0 9 9',
   done: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8 12.5l3 3 5-6',
+  applied: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM8.5 12.5l2.5 2.5 4.5-5',
+  orphaned: 'M12 4l9 16H3zM12 10v5M12 17v.01',
   idle: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM8 12h8',
   sent: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM12 7v5l3 2',
   failed: 'M4 4h16v16H4zM12 8v5M12 16v.01',
@@ -154,7 +157,9 @@ export function TagList({ tags, none }: { tags: Tags; none: string }): JSX.Eleme
 }
 
 const words = {
+  applied: 'Running',
   idle: 'Idle',
+  orphaned: 'Orphaned',
   sent: 'Getting its config',
   failed: 'Config failed',
   refused: 'Refused',

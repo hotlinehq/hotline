@@ -21,6 +21,11 @@ const things: readonly { name: string; path: string; can: readonly Capability[] 
   { name: 'Apis', path: 'apis', can: ['apis:read', 'apis:write', 'apis:delete'] },
   { name: 'Specs', path: 'specs', can: ['specs:read', 'specs:write'] },
   { name: 'Proxies', path: 'proxies', can: ['proxies:read'] },
+  {
+    name: 'Proxy configs',
+    path: 'proxy-configs',
+    can: ['proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete'],
+  },
 ];
 
 export function AddApiKey({ place }: { place: Place }): JSX.Element {

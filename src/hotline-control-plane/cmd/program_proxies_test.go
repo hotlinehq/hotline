@@ -88,8 +88,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		config := sut.CreateProxyConfig(listeningOn(used))
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
-		taken, err := net.Listen("tcp", "127.0.0.1:0")
-		Expect(err).NotTo(HaveOccurred())
+		taken := listen()
 		DeferCleanup(taken.Close)
 
 		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,`+listeningOn(taken.Addr().String())+`}`)
@@ -184,10 +183,15 @@ func (s *controlPlaneSUT) HasShopWithStripe() {
 	s.Call(http.MethodPost, "/api/v1/integrations", `{"name":"Local Hobby","apiIds":["`+api+`"]}`)
 }
 
+func listen() net.Listener {
+	listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", "127.0.0.1:0")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return listener
+}
+
 // freePort is an address of this machine that nobody listens on.
 func freePort() string {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	listener := listen()
 	Expect(listener.Close()).WithOffset(1).To(Succeed())
 	return listener.Addr().String()
 }

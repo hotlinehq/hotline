@@ -406,6 +406,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/proxy-configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the proxy configs
+         * @description The newest version of each.
+         */
+        get: operations["listProxyConfigs"];
+        put?: never;
+        /**
+         * Add a proxy config
+         * @description A proxy config says what proxies listen on, where they send their records, and which
+         *     certificates they have. It goes at once to each proxy of the organization that has all its
+         *     tags. When several do for one proxy, the one with the most tags is for it.
+         *
+         *     The control plane adds the apis that the integrations of the proxy use, so a proxy config
+         *     names none. Its settings have the names they have in a proxy's own config file, and are checked as a
+         *     proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
+         *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
+         *
+         *     When a proxy could have the tags of another proxy config too, and that has as many, the
+         *     reply is a `409`. So it is when another one has the name.
+         */
+        post: operations["createProxyConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proxy-configs/{proxyConfigId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See a proxy config */
+        get: operations["getProxyConfig"];
+        /**
+         * Save a new version of a proxy config
+         * @description Send all of it, with the `version` that you changed. It becomes the next version, and goes at
+         *     once to the proxies it is for. When somebody saved a newer one since, the reply is a `409`,
+         *     and nothing changes. To go back, send what an older version has, with the newest `version`.
+         *     A proxy that cannot use the new version goes on with the config it has. The list of proxies
+         *     says so, and why.
+         */
+        put: operations["changeProxyConfig"];
+        post?: never;
+        /**
+         * Delete a proxy config
+         * @description All its versions go. A proxy that has it gets the proxy config that is for it now. When there
+         *     is none it goes on with what it has, and the list of proxies shows it as `orphaned`.
+         */
+        delete: operations["deleteProxyConfig"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/proxy-configs/{proxyConfigId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the versions of a proxy config
+         * @description The last 100. No version ever changes.
+         */
+        get: operations["listProxyConfigVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-tokens": {
         parameters: {
             query?: never;
@@ -995,7 +1079,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1032,15 +1116,76 @@ export interface components {
             /** @description In the order of their names. */
             apiKeys: components["schemas"]["ApiKey"][];
         };
+        /** @description What proxies listen on, by name, as `listeners` in a proxy's config file. */
+        ProxyListeners: {
+            [key: string]: unknown;
+        };
+        /** @description The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates. */
+        ProxyCerts: {
+            [key: string]: unknown;
+        };
+        /** @description One place for records, as an item of `exporters` in a proxy's config file. */
+        ProxyExporter: {
+            [key: string]: unknown;
+        };
+        NewProxyConfig: {
+            /** @description For users to read, on one line. Spaces around it are dropped. */
+            name: string;
+            /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
+            tags?: components["schemas"]["Tags"];
+            listeners: components["schemas"]["ProxyListeners"];
+            certs?: components["schemas"]["ProxyCerts"];
+            /** @description Where proxies send their records. */
+            exporters: components["schemas"]["ProxyExporter"][];
+        };
+        ChangedProxyConfig: {
+            /** @description For users to read, on one line. Spaces around it are dropped. */
+            name: string;
+            /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
+            tags?: components["schemas"]["Tags"];
+            listeners: components["schemas"]["ProxyListeners"];
+            certs?: components["schemas"]["ProxyCerts"];
+            /** @description Where proxies send their records. */
+            exporters: components["schemas"]["ProxyExporter"][];
+            /** @description The version that was changed. It has to be the newest. */
+            version: number;
+        };
+        /** @description One version of a proxy config. */
+        ProxyConfig: {
+            /**
+             * Format: uuid
+             * @description The same for all its versions.
+             */
+            id: string;
+            name: string;
+            tags: components["schemas"]["Tags"];
+            listeners: components["schemas"]["ProxyListeners"];
+            certs?: components["schemas"]["ProxyCerts"];
+            exporters: components["schemas"]["ProxyExporter"][];
+            /** @description Counts from 1. */
+            version: number;
+            /** Format: date-time */
+            savedAt: string;
+        };
+        ProxyConfigList: {
+            /** @description In the order of their names. */
+            proxyConfigs: components["schemas"]["ProxyConfig"][];
+        };
+        ProxyConfigVersionList: {
+            /** @description The newest first. */
+            versions: components["schemas"]["ProxyConfig"][];
+        };
         /**
          * @description What became of the config the proxy was sent.
          *     `sent`: the proxy has not answered yet.
-         *     `idle`: it runs a config with no listeners, as no config matches its tags.
-         *     `failed`: it did not take the config, and `problem` has its words.
+         *     `applied`: it runs the config.
+         *     `idle`: it runs a config with no listeners, as no proxy config is for its tags.
+         *     `orphaned`: no proxy config is for its tags any more, and it goes on with the last one it took.
+         *     `failed`: it goes on with what it ran before, and `problem` says why.
          *     `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
          * @enum {string}
          */
-        ProxyState: "sent" | "idle" | "failed" | "refused";
+        ProxyState: "sent" | "applied" | "idle" | "orphaned" | "failed" | "refused";
         Proxy: {
             /**
              * Format: uuid
@@ -1064,6 +1209,13 @@ export interface components {
             state: components["schemas"]["ProxyState"];
             /** @description Empty when there is none. */
             problem: string;
+            /**
+             * Format: uuid
+             * @description The proxy config that `state` is about. It is left out while the proxy has none, and may be deleted by now.
+             */
+            proxyConfigId?: string;
+            /** @description Which version of it. */
+            proxyConfigVersion?: number;
         };
         ProxyList: {
             proxies: components["schemas"]["Proxy"][];
@@ -2146,13 +2298,468 @@ export interface operations {
                      *           "version": "0.9.0",
                      *           "connected": true,
                      *           "lastSeenAt": "2027-01-01T12:00:00Z",
-                     *           "state": "idle",
-                     *           "problem": ""
+                     *           "state": "applied",
+                     *           "problem": "",
+                     *           "proxyConfigId": "0197f3a0-0000-7000-8000-00000000000c",
+                     *           "proxyConfigVersion": 1
                      *         }
                      *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ProxyList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProxyConfigs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proxy configs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "proxyConfigs": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *           "name": "prod",
+                     *           "tags": {
+                     *             "env": "prod"
+                     *           },
+                     *           "listeners": {
+                     *             "apps": {
+                     *               "address": "tcp://:8443",
+                     *               "connect": {
+                     *                 "cert": "customer"
+                     *               }
+                     *             }
+                     *           },
+                     *           "certs": {
+                     *             "customer": {
+                     *               "cert": "/etc/hotline/ca.pem",
+                     *               "key": "/etc/hotline/ca-key.pem"
+                     *             }
+                     *           },
+                     *           "exporters": [
+                     *             {
+                     *               "otlp": {
+                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "OTLP_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/queue",
+                     *                 "queueDisk": "1GiB"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "version": 1,
+                     *           "savedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfigList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProxyConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "prod",
+                 *       "tags": {
+                 *         "env": "prod"
+                 *       },
+                 *       "listeners": {
+                 *         "apps": {
+                 *           "address": "tcp://:8443",
+                 *           "connect": {
+                 *             "cert": "customer"
+                 *           }
+                 *         }
+                 *       },
+                 *       "certs": {
+                 *         "customer": {
+                 *           "cert": "/etc/hotline/ca.pem",
+                 *           "key": "/etc/hotline/ca-key.pem"
+                 *         }
+                 *       },
+                 *       "exporters": [
+                 *         {
+                 *           "otlp": {
+                 *             "endpoint": "https://telemetry.acme.example:4318",
+                 *             "headers": {
+                 *               "Authorization": {
+                 *                 "env": "OTLP_AUTHORIZATION"
+                 *               }
+                 *             },
+                 *             "queueFolder": "/var/lib/hotline/queue",
+                 *             "queueDisk": "1GiB"
+                 *           }
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewProxyConfig"];
+            };
+        };
+        responses: {
+            /** @description The proxy config. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *       "name": "prod",
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "listeners": {
+                     *         "apps": {
+                     *           "address": "tcp://:8443",
+                     *           "connect": {
+                     *             "cert": "customer"
+                     *           }
+                     *         }
+                     *       },
+                     *       "certs": {
+                     *         "customer": {
+                     *           "cert": "/etc/hotline/ca.pem",
+                     *           "key": "/etc/hotline/ca-key.pem"
+                     *         }
+                     *       },
+                     *       "exporters": [
+                     *         {
+                     *           "otlp": {
+                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "OTLP_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/queue",
+                     *             "queueDisk": "1GiB"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "version": 1,
+                     *       "savedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfig"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProxyConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxyConfigId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its newest version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *       "name": "prod",
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "listeners": {
+                     *         "apps": {
+                     *           "address": "tcp://:8443",
+                     *           "connect": {
+                     *             "cert": "customer"
+                     *           }
+                     *         }
+                     *       },
+                     *       "certs": {
+                     *         "customer": {
+                     *           "cert": "/etc/hotline/ca.pem",
+                     *           "key": "/etc/hotline/ca-key.pem"
+                     *         }
+                     *       },
+                     *       "exporters": [
+                     *         {
+                     *           "otlp": {
+                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "OTLP_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/queue",
+                     *             "queueDisk": "1GiB"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "version": 1,
+                     *       "savedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfig"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeProxyConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxyConfigId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "prod",
+                 *       "tags": {
+                 *         "env": "prod"
+                 *       },
+                 *       "listeners": {
+                 *         "apps": {
+                 *           "address": "tcp://:8443",
+                 *           "connect": {
+                 *             "cert": "customer"
+                 *           }
+                 *         }
+                 *       },
+                 *       "certs": {
+                 *         "customer": {
+                 *           "cert": "/etc/hotline/ca.pem",
+                 *           "key": "/etc/hotline/ca-key.pem"
+                 *         }
+                 *       },
+                 *       "exporters": [
+                 *         {
+                 *           "otlp": {
+                 *             "endpoint": "https://telemetry.acme.example:4318",
+                 *             "headers": {
+                 *               "Authorization": {
+                 *                 "env": "OTLP_AUTHORIZATION"
+                 *               }
+                 *             },
+                 *             "queueFolder": "/var/lib/hotline/queue",
+                 *             "queueDisk": "1GiB"
+                 *           }
+                 *         }
+                 *       ],
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChangedProxyConfig"];
+            };
+        };
+        responses: {
+            /** @description The new version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *       "name": "prod",
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "listeners": {
+                     *         "apps": {
+                     *           "address": "tcp://:8443",
+                     *           "connect": {
+                     *             "cert": "customer"
+                     *           }
+                     *         }
+                     *       },
+                     *       "certs": {
+                     *         "customer": {
+                     *           "cert": "/etc/hotline/ca.pem",
+                     *           "key": "/etc/hotline/ca-key.pem"
+                     *         }
+                     *       },
+                     *       "exporters": [
+                     *         {
+                     *           "otlp": {
+                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "OTLP_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/queue",
+                     *             "queueDisk": "1GiB"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "version": 2,
+                     *       "savedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfig"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProxyConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxyConfigId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProxyConfigVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxyConfigId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "versions": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *           "name": "prod",
+                     *           "tags": {
+                     *             "env": "prod"
+                     *           },
+                     *           "listeners": {
+                     *             "apps": {
+                     *               "address": "tcp://:8443",
+                     *               "connect": {
+                     *                 "cert": "customer"
+                     *               }
+                     *             }
+                     *           },
+                     *           "certs": {
+                     *             "customer": {
+                     *               "cert": "/etc/hotline/ca.pem",
+                     *               "key": "/etc/hotline/ca-key.pem"
+                     *             }
+                     *           },
+                     *           "exporters": [
+                     *             {
+                     *               "otlp": {
+                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "OTLP_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/queue",
+                     *                 "queueDisk": "1GiB"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "version": 2,
+                     *           "savedAt": "2027-01-01T12:00:00Z"
+                     *         },
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+                     *           "name": "prod",
+                     *           "tags": {
+                     *             "env": "prod"
+                     *           },
+                     *           "listeners": {
+                     *             "apps": {
+                     *               "address": "tcp://:8443",
+                     *               "connect": {
+                     *                 "cert": "customer"
+                     *               }
+                     *             }
+                     *           },
+                     *           "certs": {
+                     *             "customer": {
+                     *               "cert": "/etc/hotline/ca.pem",
+                     *               "key": "/etc/hotline/ca-key.pem"
+                     *             }
+                     *           },
+                     *           "exporters": [
+                     *             {
+                     *               "otlp": {
+                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "OTLP_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/queue",
+                     *                 "queueDisk": "1GiB"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "version": 1,
+                     *           "savedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfigVersionList"];
                 };
             };
             default: components["responses"]["Problem"];

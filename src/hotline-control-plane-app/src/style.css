@@ -604,6 +604,73 @@ a.row:hover {
   width: auto;
 }
 
+/* Settings of a proxy config, compared or alone. */
+.settings {
+  --columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.said-settings {
+  --columns: minmax(0, 1fr) minmax(0, 1.4fr);
+}
+
+.configs {
+  --columns: minmax(0, 1fr) minmax(0, 1.2fr) 70px 180px;
+}
+
+.followers {
+  --columns: minmax(0, 1fr) 120px 70px 170px;
+}
+
+.editions {
+  --columns: 70px 180px minmax(0, 1fr) 18px;
+}
+
+/* One of several things a form has, with a button that removes it. */
+.block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--control);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.block > div {
+  display: grid;
+  gap: 12px;
+}
+
+.block > button {
+  align-self: start;
+  padding: 0;
+}
+
+.field button {
+  font-weight: 400;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.pair.header {
+  grid-template-columns: 1fr 170px 1fr var(--control);
+}
+
+summary {
+  color: var(--soft);
+  cursor: pointer;
+}
+
+details textarea {
+  margin-top: 6px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+
 .picks {
   --columns: 16px minmax(0, 1fr) minmax(0, 1.4fr);
 }
@@ -674,7 +741,8 @@ a.row:hover {
   font-weight: 700;
 }
 
-.state.refused {
+.state.refused,
+.state.orphaned {
   color: var(--warn);
   font-weight: 700;
 }
@@ -933,6 +1001,35 @@ dd {
 
   .vendors .row > :last-child {
     grid-area: 1 / 2;
+  }
+
+  .configs {
+    --columns: minmax(0, 1fr) 50px 110px;
+  }
+
+  .followers {
+    --columns: minmax(0, 1fr) 60px 130px;
+  }
+
+  .editions {
+    --columns: 60px 1fr 1fr 18px;
+  }
+
+  .configs .row:not(.names) > :nth-child(3) {
+    grid-area: 1 / 2;
+  }
+
+  .configs .row:not(.names) > :nth-child(4) {
+    grid-area: 1 / 3;
+  }
+
+  .pair.header {
+    grid-template-columns: minmax(0, 1fr) var(--control);
+  }
+
+  .pair.header > :first-child,
+  .pair.header > select {
+    grid-column: 1 / -1;
   }
 
   .specs {

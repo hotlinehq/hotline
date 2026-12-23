@@ -6,6 +6,7 @@ import type {
   ApiKey,
   BrokenRule,
   Capability,
+  ChangedProxyConfig,
   CreatedApiKey,
   CreatedProxyToken,
   Integration,
@@ -16,11 +17,13 @@ import type {
   NewApi,
   NewIntegration,
   NewInvitation,
+  NewProxyConfig,
   OpampServer,
   OpenInvitation,
   Organization,
   PasswordLink,
   Proxy,
+  ProxyConfig,
   ProxyToken,
   Read,
   Role,
@@ -219,6 +222,24 @@ export const deleteIntegration = (organization: string, id: string): Promise<voi
 
 export const listProxies = (organization: string): Promise<Proxy[]> =>
   inside(organization).get('/api/v1/proxies', read.proxies);
+
+const proxyConfigPath = (id: string): string => `/api/v1/proxy-configs/${encodeURIComponent(id)}`;
+
+export const listProxyConfigs = (organization: string): Promise<ProxyConfig[]> =>
+  inside(organization).get('/api/v1/proxy-configs', read.proxyConfigs);
+
+// listProxyConfigVersions gives the newest version first.
+export const listProxyConfigVersions = (organization: string, id: string): Promise<ProxyConfig[]> =>
+  inside(organization).get(`${proxyConfigPath(id)}/versions`, read.proxyConfigVersions);
+
+export const createProxyConfig = (organization: string, config: NewProxyConfig): Promise<ProxyConfig> =>
+  inside(organization).ask('/api/v1/proxy-configs', config, read.proxyConfig);
+
+export const changeProxyConfig = (organization: string, id: string, config: ChangedProxyConfig): Promise<ProxyConfig> =>
+  inside(organization).ask(proxyConfigPath(id), config, read.proxyConfig, 'PUT');
+
+export const deleteProxyConfig = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', proxyConfigPath(id));
 
 export const listApiKeys = (organization: string): Promise<ApiKey[]> =>
   inside(organization).get('/api/v1/api-keys', read.apiKeys);

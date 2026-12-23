@@ -122,8 +122,13 @@ Feature: The code still follows the decision log
 
     Scenario: control-plane. Proxies connect over OpAMP on a port of their own, and deleted tokens are looked for
       Then the file src/hotline-control-plane/cmd/main.go holds "127.0.0.1:4320"
-      And the file src/hotline-control-plane/cmd/main.go holds "deletedTokensEvery = 5 * time.Second"
+      And the file src/hotline-control-plane/cmd/main.go holds "proxiesFollowEvery = 5 * time.Second"
       And the file src/hotline-control-plane/internal/opampserver/opampserver.go holds "github.com/open-telemetry/opamp-go/server"
+
+    Scenario: control-plane. A proxy config is checked with the proxy's own rules, and holds no secrets
+      Then the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "proxyconfig.ValidateWithoutMachine"
+      And the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "the value of a header may be a secret"
+      And the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "/api/v1/proxy-configs/{proxyConfigId}/versions"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"

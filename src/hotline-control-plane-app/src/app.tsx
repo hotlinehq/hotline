@@ -17,6 +17,9 @@ import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
 import type { Place } from './place.ts';
 import { Proxies } from './proxies.tsx';
+import { ProxyConfigPage } from './proxyconfig.tsx';
+import { AddProxyConfig } from './proxyconfigform.tsx';
+import { ProxyConfigs } from './proxyconfigs.tsx';
 import type { Me } from './read.ts';
 import { AddSpec } from './specform.tsx';
 import { Spec } from './spec.tsx';
@@ -122,6 +125,7 @@ const pages = [
   { path: 'apis', title: 'Apis', icon: 'api' },
   { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
+  { path: 'proxy-configs', title: 'Proxy configs', icon: 'config' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
@@ -228,6 +232,11 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
     case 'proxies/add':
       if (place.isAdmin) return <AddProxy key={place.organization.id} place={place} />;
       return <NoPage />;
+    case 'proxy-configs':
+      return <ProxyConfigs key={place.organization.id} place={place} />;
+    case 'proxy-configs/add':
+      if (place.isAdmin) return <AddProxyConfig key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
     case 'api-keys':
@@ -249,6 +258,8 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
       if (integration !== undefined) return <Integration key={integration} place={place} id={integration} />;
       const [, api] = /^apis\/([^/]+)$/.exec(page) ?? [];
       if (api !== undefined) return <ApiPage key={api} place={place} id={api} />;
+      const [, config] = /^proxy-configs\/([^/]+)$/.exec(page) ?? [];
+      if (config !== undefined) return <ProxyConfigPage key={config} place={place} id={config} />;
       const [, changed, newer, older] = /^specs\/([^/]+)\/changes\/([^/]+)(?:\/([^/]+))?$/.exec(page) ?? [];
       if (changed !== undefined && newer !== undefined)
         return <SpecChanges key={newer} place={place} spec={changed} version={newer} from={older} />;

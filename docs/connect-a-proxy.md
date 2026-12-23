@@ -1,6 +1,6 @@
 # Connecting a proxy to the control plane
 
-A Hotline proxy can get its config from Hotline's control plane instead of a file. For now the control plane has one config to give, the idle one: the proxy connects, is listed, and takes no calls yet. How to run the control plane: [its README](../src/hotline-control-plane/README.md).
+A Hotline proxy can get its config from Hotline's control plane instead of a file. It connects, is listed, and gets the proxy config that fits its tags. How to make one: [proxy configs](../src/hotline-control-plane/README.md#proxy-configs). Until there is one, the proxy is idle and takes no calls. How to run the control plane: [its README](../src/hotline-control-plane/README.md).
 
 ## Three steps
 
@@ -32,13 +32,15 @@ Proxies connect on a port of their own, `127.0.0.1:4320` unless `--opamp-address
 | State | Meaning |
 | --- | --- |
 | `sent` | the proxy was sent its config and has not answered yet |
-| `idle` | it runs the config with no listeners |
-| `failed` | it did not take its config; `problem` has its words |
+| `applied` | it runs its proxy config |
+| `idle` | it runs the config with no listeners, as no proxy config is for its tags |
+| `orphaned` | no proxy config is for its tags any more, and it goes on with the last one it took |
+| `failed` | it did not take its config and goes on with the one before; `problem` says why |
 | `refused` | its tags are not those its token asks for; `problem` names the tag |
 
 A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days, or sooner once the organization has more than 10,000 proxies. A proxy may have up to 20 tags.
 
-An idle proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no. So two proxies on one machine cannot both be idle: the second shows `failed`, as the port is taken.
+A proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes, and `/readyz` says no while it is idle. So two of them cannot run on one machine: the second shows `failed`, as the port is taken.
 
 ## When the control plane is away
 
@@ -56,7 +58,7 @@ An idle proxy answers health checks on port 8081, on every address of its machin
 OpAMP is OpenTelemetry's protocol for managing programs from one place ([its specification](https://opentelemetry.io/docs/specs/opamp/)). We use a small part:
 
 - the proxy says who it is: `service.version`, and its tags as the attributes OpAMP calls non-identifying;
-- the control plane sends a config, with a hash that names it;
+- the control plane sends a config with the files of its specs, and a hash that names it, and sends the next one as soon as it changes;
 - the proxy says whether it took that config, and why not;
 - a proxy that the control plane does not know is asked to say everything again;
 - an error goes to the proxy with words for its log.
