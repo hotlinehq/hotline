@@ -12,6 +12,8 @@ The code review of 2026-12-01 found nine bugs that our tests passed. Four came f
 7. **`make check` before every push (Peter, 2026-12-23).** It runs `make lint`, `make test`, `make test-postgres` and `make cover` in that order, so a push does not break a check the repository already has. `make lint` now also vets the code built with the `e2e` tag. CI runs more (the browser app's tests, and the checks that generated files are up to date), which the comment on `check` names.
 8. **Tricky number texts and schemas (Peter, 2026-12-23).** Most of Greptile's findings in the spec check and the spec comparison were unusual but valid numbers and JSON Schemas (`0e100`, an integer past 2^53, `type: [number, integer]`, a reference to `false`). They join the tricky host names in `src/hotline-testkit/tricky`, and the reviewer tries them.
 
+9. **Decomplect comes from its plugin (Peter, 2026-12-23).** A start-of-session hook used to copy the newest decomplect skill into each cloud session (Peter, 2026-11-18). Decomplect is now a plugin Peter installs into Claude Code, and the skill moved to `plugins/decomplect` in its repository, so the hook found nothing. The hook is removed, and `.claude/settings.json` lists the `hotlinehq/decomplect` marketplace and enables the plugin, as it does for claude-security, so cloud sessions get the same plugin as Peter's Mac.
+
 ## Tripwires (2026-12-02)
 
 - Confirmation: `CLAUDE.md` asks for the `code-reviewer` agent (`proxy-reviewer` until 2026-12-23), and `.claude/agents/code-reviewer.md` exists.
@@ -19,4 +21,6 @@ The code review of 2026-12-01 found nine bugs that our tests passed. Four came f
 - Confirmation (2026-12-04): `CLAUDE.md` asks for `/security-review` and the branch scan, and `.claude/settings.json` enables `claude-security@claude-plugins-official`.
 - Revisit if (2026-12-04): one branch scan costs under about a dollar at list price. Then run it on every pull request that changes proxy code. Also revisit if a month of branch scans finds nothing that `/security-review` did not.
 - Confirmation (2026-12-23): `CLAUDE.md` asks for a review on each push and for `make check`, the `Makefile` has a `check` target, and `tricky.go` has `JSONNumbers` and `JSONSchemas`.
+- Confirmation (2026-12-23, decision 9): `.claude/settings.json` enables `decomplect@decomplect`.
+- Revisit if (2026-12-23, decision 9): a new cloud thread does not list the decomplect skill; then go back to a hook that copies it from `plugins/decomplect/skills/decomplect`.
 - Revisit if (2026-12-23): Greptile keeps finding bugs on pull requests our reviewer passed, after each push was reviewed; then look at what it saw that the reviewer's brief does not ask for. Also revisit if the reviews on later pushes find nothing for a month: then one round per pull request is enough again.
