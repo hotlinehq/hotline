@@ -32,6 +32,10 @@ _Avoid_: app ID, client ID, fingerprint key
 The reserved integration for calls whose integration ID is missing or unknown, or whose host is outside the integration's apis. Its calls get a minimal record and no spec checks.
 _Avoid_: unknown, default integration, anonymous
 
+**not-confirmed**:
+The reserved integration for calls whose ID the control plane could not confirm in time, because the proxy stopped first or too many calls waited. The record has the ID that was sent and no spec checks. It is neither not-passed nor the integration's own.
+_Avoid_: unknown, pending, unresolved
+
 ## Calls and how apps reach the proxy
 
 **Call**:

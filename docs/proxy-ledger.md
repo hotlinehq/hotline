@@ -92,7 +92,7 @@ A batch leaves as one OTLP log record, `event.name = hotline.ledger.batch`, afte
 | `log.record.uid` | The batch record's own id, made as a call record's is, when the batch closes, so the signature covers it. |
 | `hotline.batch.format` | `hotline.batch.v1`. |
 | `hotline.batch.id` | A UUID version 7, new for each batch. |
-| `hotline.batch.integration` | The integration the chain is for, or `not-passed`. |
+| `hotline.batch.integration` | The integration the chain is for, or `not-passed`, or `not-confirmed`. |
 | `hotline.batch.instance` | The run's `service.instance.id`: the one the `records.transform` labels set, or a random id per run. |
 | `hotline.batch.run_started` | When this run of the proxy started, in UTC, to the microsecond, so two runs of the same instance are told apart. On every batch. |
 | `hotline.batch.sequence` | 0 for the first batch of the chain in this run, then 1, 2 and so on. |
@@ -113,11 +113,11 @@ The signature is over the SHA-256 of the word `hotline.batch.v1`, every attribut
 
 ## When batches close
 
-- One chain per integration in the config, and one, `not-passed`, for everything else. A dispute is about one integration, so it hands over its own chain only.
+- One chain per integration in the config, one, `not-passed`, for everything else, and one, `not-confirmed`, once there is a call whose ID the control plane could not confirm in time. A dispute is about one integration, so it hands over its own chain only.
 - A batch closes every 10 seconds, or at 65,536 records. A window with no calls sends no batch.
 - The vault makes a new key in memory at start, again every hour, and at once when a reload changes the key type or the authority, so no batch is signed under an authority after it was replaced; the ledger asks it once for each batch it closes, and signs the batch record with that key. Exporters never see the vault or a key. The key is never written anywhere.
 - Each run starts each chain at sequence 0. On a clean stop the proxy sends a last batch for every chain, an empty one too, with `hotline.batch.last`. A chain with no last batch means a crash or a cut-off end.
-- A config reload changes `hotline.batch.config` from the next batch on. An integration added starts its chain at 0; one removed closes its chain with a last batch. A last batch sent empty names the config of the chain's batch before it, not the config in use at the time.
+- A config reload changes `hotline.batch.config` from the next batch on. An integration added starts its chain at 0; one removed closes its chain with a last batch, and so does one that the control plane told of once it is deleted there, or had no call for an hour. A last batch sent empty names the config of the chain's batch before it, not the config in use at the time.
 - Every record in a batch is of the config the batch names: the config its call started with, even when a reload came before the record was made. The first record of another config closes the open batch and starts a new one. A record of a call that started before its integration was removed goes on that integration's chain, after its last batch.
 - A batch record is never refused for a full queue. At most 64 wait per exporter; when more pile up the oldest goes. The chain shows it as missing, and the proxy's own `hotline.exporter.dropped`, with `hotline.signal batch`, says which exporter lost it (Peter, 2026-11-25).
 

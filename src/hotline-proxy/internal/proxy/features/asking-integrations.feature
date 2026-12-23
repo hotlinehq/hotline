@@ -180,8 +180,11 @@ Feature: Integrations that the control plane tells of
 
   Scenario: At most 10,000 calls wait, and the rest are not confirmed
     A call that the proxy refuses waits for the answer too.
-    Given the control plane has the integrations, not the config
+    Given a fake OTLP receiver for the proxy's own telemetry
+    And the control plane has the integrations, not the config
     When the app makes 10001 calls to an address inside the network
     Then 1 record comes, and it says hotline.integration.id not-confirmed
+    And the telemetry says 1 for hotline.integration.not_confirmed
+    And the telemetry says 10000 for hotline.integration.waiting
     When the control plane answers
     Then 10000 more records come, all of the app's integration

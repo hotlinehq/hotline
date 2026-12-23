@@ -42,9 +42,32 @@ A proxy that starts again is a new line. The old one shows `connected: false`, a
 
 A proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes, and `/readyz` says no while it is idle. So two of them cannot run on one machine: the second shows `failed`, as the port is taken.
 
+## Asking about integrations
+
+A config from the control plane names no integrations. When an app sends an ID that the proxy has not seen, the proxy asks. The call goes on to the vendor at once; its check and its record wait for the answer. Why: [decision 37](decisions/control-plane.md).
+
+Both messages are custom messages of OpAMP, with the capability `io.github.hotlinehq.integrations`, and hold JSON. The proxy sends a `question` with up to 1,000 IDs:
+
+```json
+{ "ids": ["019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b", "019b4c1e-7d0a-7f00-8b22-5e4d3c2b1a09"] }
+```
+
+The control plane sends an `answer`, and later another by itself when one of these integrations changes:
+
+```json
+{
+  "known": { "019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b": ["stripe", "adyen"] },
+  "unknown": ["019b4c1e-7d0a-7f00-8b22-5e4d3c2b1a09"]
+}
+```
+
+A known ID has the names of its apis, which the proxy's config describes. An integration of another organization, one that is deleted, and one with a tag that the proxy does not have are all `unknown`.
+
+In the proxy's own metrics, `hotline.integration.waiting` is how many calls wait for an answer, `hotline.integration.unknown` counts calls with an ID the control plane does not know, and `hotline.integration.not_confirmed` those that could not wait for it.
+
 ## When the control plane is away
 
-- A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back.
+- A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back. So do integrations it knows. The records of calls with an ID it has not seen wait until then; if the proxy stops first, they say `not-confirmed`.
 - A proxy that starts waits for as long as it takes, and takes no calls meanwhile. After a second it answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no.
 
 ## When it does not connect
@@ -61,6 +84,7 @@ OpAMP is OpenTelemetry's protocol for managing programs from one place ([its spe
 - the control plane sends a config with the files of its specs, and a hash that names it, and sends the next one as soon as it changes;
 - the proxy says whether it took that config, and why not;
 - a proxy that the control plane does not know is asked to say everything again;
+- the proxy asks about integrations, and the control plane answers, in custom messages;
 - an error goes to the proxy with words for its log.
 
 The control plane offers no packages, no commands, no connection settings, and no places to send telemetry, and the proxy takes none.

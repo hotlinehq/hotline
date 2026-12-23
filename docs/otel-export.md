@@ -113,7 +113,8 @@ There are two sizes of record:
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id` | text | The ID from `Proxy-Authorization`, as sent, or `not-passed`. |
+| `hotline.integration.id` | text | The ID from `Proxy-Authorization`, or `not-passed`, or `not-confirmed` when the control plane could not say in time whether it knows the ID (Peter, 2026-12-23). |
+| `hotline.integration.sent_id` | text | Only on a `not-confirmed` call: the ID that the app sent. |
 | `hotline.ingress` | text | How the app reached the proxy: `forward_proxy`, `url_in_path`, `host_header`, `connect`, `transparent`, `capture` or `socks5`. |
 | `client.address` | text | The app's IP address, from its connection, never from a header the app could set (Peter, 2026-10-31). Inside a `CONNECT` tunnel it is the address the tunnel came from. |
 | `server.address` | text | The vendor host, in lower case. |

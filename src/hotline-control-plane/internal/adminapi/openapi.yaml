@@ -1340,7 +1340,7 @@ components:
           items: { type: string, format: uuid }
         tags:
           $ref: '#/components/schemas/Tags'
-          description: Only proxies that have each of these, with this value, will know the integration. Without them every proxy of the organization will.
+          description: Only proxies that have each of these, with this value, know the integration. Without them every proxy of the organization does.
     Integration:
       type: object
       description: One customer of the organization who uses some apis.

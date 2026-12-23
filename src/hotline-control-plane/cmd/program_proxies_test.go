@@ -3,13 +3,17 @@
 package main_test
 
 import (
+	"bytes"
 	"encoding/json/v2"
+	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -83,6 +87,43 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		Expect(proxy.ExitCode()).To(Equal(-1))
 	})
 
+	It("asks about an integration that it does not know, and uses what changes", func() {
+		sut := forControlPlane()
+		sut.HasAPIWithVendor()
+		calls := sut.StartProxyWithCalls()
+		sut.CallsAs(calls, sut.RegisterIntegration("Dev Hobby", `{"env":"dev"}`))
+		hobby := sut.RegisterIntegration("Local Hobby", "{}")
+
+		sut.CallsAs(calls, hobby)
+
+		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(HaveExactElements(recorded("not-passed", ""), recorded(hobby, "/orders")))
+
+		sut.Call(http.MethodDelete, "/api/v1/integrations/"+hobby, "")
+
+		Eventually(func() []recordedCall {
+			sut.CallsAs(calls, hobby)
+			return calls.Recorded()
+		}).WithTimeout(20 * time.Second).WithPolling(time.Second).Should(ContainElements(recorded("not-passed", ""), recorded("not-passed", "")))
+	})
+
+	It("goes on while the control plane is away, and records what it could not ask about once it is back", func() {
+		sut := forControlPlane()
+		sut.HasAPIWithVendor()
+		calls := sut.StartProxyWithCalls()
+		known, night := sut.RegisterIntegration("Local Hobby", "{}"), sut.RegisterIntegration("Night Shop", "{}")
+		sut.CallsAs(calls, known)
+		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(HaveExactElements(recorded(known, "/orders")))
+
+		sut.StopAndStartAgain(func() {
+			sut.CallsAs(calls, night)
+			sut.CallsAs(calls, known)
+			Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(HaveExactElements(recorded(known, "/orders"), recorded(known, "/orders")))
+			Consistently(calls.Recorded).WithTimeout(2 * time.Second).Should(HaveLen(2))
+		})
+
+		Eventually(calls.Recorded).WithTimeout(40 * time.Second).Should(HaveExactElements(recorded(known, "/orders"), recorded(known, "/orders"), recorded(night, "/orders")))
+	})
+
 	It("goes on with what it has when it cannot use a new version, and says why", func() {
 		sut := forControlPlane()
 		used := sut.FreePort()
@@ -116,6 +157,8 @@ type controlPlaneSUT struct {
 	programSUT
 
 	database, session, organization string
+	// api is the ID of the api that HasAPIWithVendor made.
+	api string
 	// portsTried is how many ports FreePort has looked at.
 	portsTried int
 }
@@ -187,6 +230,78 @@ func (s *controlPlaneSUT) HasShopWithStripe() {
 	s.Call(http.MethodPost, "/api/v1/integrations", `{"name":"Local Hobby","apiIds":["`+api+`"]}`)
 }
 
+// HasAPIWithVendor registers the api of a small vendor, whose host does not
+// exist.
+func (s *controlPlaneSUT) HasAPIWithVendor() {
+	version := s.UploadSpec("pay", []byte("openapi: 3.2.0\ninfo: { title: Pay, version: '1' }\npaths:\n  /orders:\n    get:\n      responses: { '200': { description: Orders } }\n"))
+	s.Call(http.MethodPost, version+"/check", "")
+	Expect(s.Checked(version)).To(HaveKeyWithValue("state", "ready"))
+	s.api = s.Call(http.MethodPost, "/api/v1/apis", `{"name":"pay","hosts":["pay.example.invalid"],"specVersionId":"`+path.Base(version)+`"}`)["id"].(string)
+	// The proxies get an api once an integration uses it.
+	s.RegisterIntegration("First Shop", "{}")
+}
+
+// RegisterIntegration registers one that uses the api, for the proxies with
+// these tags, and gives its ID.
+func (s *controlPlaneSUT) RegisterIntegration(name, tags string) string {
+	return s.Call(http.MethodPost, "/api/v1/integrations", `{"name":"`+name+`","apiIds":["`+s.api+`"],"tags":`+tags+`}`)["id"].(string)
+}
+
+// runningProxy is a real proxy that writes a record of each call to a file.
+type runningProxy struct{ address, folder string }
+
+// StartProxyWithCalls starts a real proxy that takes calls.
+func (s *controlPlaneSUT) StartProxyWithCalls() runningProxy {
+	proxy := runningProxy{address: s.FreePort(), folder: GinkgoT().TempDir()}
+	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}}]`)
+	s.StartProxy("ws", s.CreateToken(), "env=prod")
+	Eventually(s.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
+	return proxy
+}
+
+// CallsAs makes a call for an integration. The proxy answers it without
+// waiting for anything but the vendor.
+func (*controlPlaneSUT) CallsAs(proxy runningProxy, integration string) {
+	app := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true, Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: proxy.address, User: url.UserPassword(integration, "x")}),
+	}}
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "http://pay.example.invalid/orders", http.NoBody)
+	Expect(err).NotTo(HaveOccurred())
+	reply, err := app.Do(request)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(reply.Body.Close()).To(Succeed())
+}
+
+// recordedCall is what the tests look at of a record.
+type recordedCall struct {
+	Integration string `json:"hotline.integration.id"`
+	Template    string `json:"url.template"`
+}
+
+func recorded(integration, template string) recordedCall {
+	return recordedCall{Integration: integration, Template: template}
+}
+
+// Recorded are the calls in the proxy's file, in their order.
+func (p runningProxy) Recorded() (calls []recordedCall) {
+	file, err := os.ReadFile(filepath.Join(p.folder, "calls.jsonl"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	Expect(err).NotTo(HaveOccurred())
+	for line := range bytes.Lines(file) {
+		var written struct {
+			Event      string       `json:"event"`
+			Attributes recordedCall `json:"attributes"`
+		}
+		Expect(json.Unmarshal(line, &written)).To(Succeed())
+		if written.Event == "hotline.request" {
+			calls = append(calls, written.Attributes)
+		}
+	}
+	return calls
+}
+
 func listen() net.Listener {
 	listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", "127.0.0.1:0")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
@@ -254,10 +369,14 @@ func (s *controlPlaneSUT) Proxies() []listedProxy {
 }
 
 // StartAgain stops the program and starts it at the same addresses.
-func (s *controlPlaneSUT) StartAgain() {
+func (s *controlPlaneSUT) StartAgain() { s.StopAndStartAgain(func() {}) }
+
+// StopAndStartAgain does so too, with this in between.
+func (s *controlPlaneSUT) StopAndStartAgain(meanwhile func()) {
 	address, opampAddress := s.Address(), s.ProxyAddress()
 	s.Stop()
 	Eventually(s.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
+	meanwhile()
 	s.programSUT = forProgramWith(s.database, "run", "--address", address, "--opamp-address", opampAddress)
 }
 

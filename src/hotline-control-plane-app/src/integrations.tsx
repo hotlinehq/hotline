@@ -61,7 +61,8 @@ export function Integrations({ place }: { place: Place }): JSX.Element {
         )}
       </div>
       <p className="soft">
-        An integration is one of your customers with the vendors’ apis it uses. Proxies do not get them yet.
+        An integration is one of your customers with the vendors’ apis it uses. A proxy asks about one the first time an
+        app sends its ID.
       </p>
       <div className="search">
         <label className="field">
