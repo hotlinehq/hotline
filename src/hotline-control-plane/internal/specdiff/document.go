@@ -192,30 +192,41 @@ func (v *value) all() []*value {
 	return v.items
 }
 
-// reference is where a part refers to, empty for none.
+// reference is where a part refers to, empty for none. One that is very long leads nowhere,
+// and would take time each time.
 func (v *value) reference() string {
-	if to := v.at("$ref"); to != nil && to.kind == text {
+	if to := v.at("$ref"); to != nil && to.kind == text && len(to.text) <= longestText {
 		return to.text
 	}
 	return ""
 }
 
 // find is the place in the document that a reference points to, nil for none.
-func (d *document) find(reference string) *value {
+func (d *document) find(reference string) *value { return d.follow(reference, longestChain) }
+
+// follow finds a place, with at most some references on the way there.
+func (d *document) follow(reference string, chain int) *value {
 	path, found := strings.CutPrefix(reference, "#/")
 	if !found {
 		return nil
 	}
 	at := d.root
 	for name := range strings.SplitSeq(path, "/") {
+		if d.left--; at == nil || chain < 0 || d.isOver() {
+			return nil
+		}
 		name = unescaped(name)
-		if at != nil && at.kind == list {
+		if at.kind == list {
 			index, err := strconv.Atoi(name)
 			if err != nil || index < 0 || index >= len(at.items) {
 				return nil
 			}
 			at = at.items[index]
 			continue
+		}
+		if to := at.reference(); to != "" && at.at(name) == nil {
+			chain--
+			at = d.follow(to, chain)
 		}
 		at = at.at(name)
 	}

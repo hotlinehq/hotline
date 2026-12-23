@@ -43,7 +43,10 @@ func Compare(older, newer []byte) ([]specs.Difference, error) {
 		c.waiting = c.waiting[1:]
 		c.part(next.place, next.at, next.old, next.now)
 	}
-	differences := c.differences()
+	var differences []specs.Difference
+	if !c.isOver() {
+		differences = c.differences()
+	}
 	if c.isOver() {
 		return nil, errTooBig
 	}
@@ -96,7 +99,8 @@ type shared struct {
 
 // where says what is being compared.
 type where struct {
-	unit *unit
+	budget *budget
+	unit   *unit
 	// path are the names on the way there.
 	path   string
 	usedBy who
@@ -108,9 +112,6 @@ type where struct {
 const longestName = 400
 
 func (w where) in(step string) where {
-	if len(w.path) > longestName {
-		return w
-	}
 	if w.path != "" && step != "" {
 		w.path += " › "
 	}
@@ -137,6 +138,10 @@ func (w where) within(one rule, step string) where {
 
 // tell notes a change, which breaks the programs of breaks when they use this part.
 func (w where) tell(kind specs.DifferenceKind, breaks who, text, before, after string) {
+	// What is told is kept, so it takes memory: 20 bytes for each step of the budget.
+	if w.budget.left -= 10 + (len(w.path)+len(text)+len(before)+len(after))/20; w.budget.isOver() {
+		return
+	}
 	w.unit.found = append(w.unit.found, specs.Difference{
 		Kind: kind, IsBreaking: breaks&w.usedBy != nobody, Place: w.path, Text: cut(text, longestName), Before: before, After: after,
 	})
@@ -146,7 +151,8 @@ func (w where) tell(kind specs.DifferenceKind, breaks who, text, before, after s
 func (c *comparer) part(place place, at where, old, now *value) {
 	c.spend(old, now)
 	// A part is about ten times the work of a value.
-	if c.left -= 10; c.isOver() {
+	c.left -= 10 + (1+len(old.names)+len(now.names))*len(at.path)/100
+	if c.isOver() {
 		return
 	}
 	if place != asWhole && areAll(names, old, now) && (old.reference() != "" || now.reference() != "") {
@@ -245,15 +251,17 @@ func (c *comparer) apart(pair pair, at where, name string, old, now *value) {
 		known = &unit{}
 		c.units[pair] = known
 		// Each keeps its name, so it takes memory.
-		c.left -= 100
-		c.waiting = append(c.waiting, shared{place: pair.place, old: old, now: now, at: where{unit: known, path: name, usedBy: at.usedBy, flipped: at.flipped}})
+		c.left -= 100 + len(name)/20
+		c.waiting = append(c.waiting, shared{place: pair.place, old: old, now: now, at: where{budget: c.budget, unit: known, path: name, usedBy: at.usedBy, flipped: at.flipped}})
 	}
 	at.unit.uses = append(at.unit.uses, known)
 }
 
 // key compares what two maps have under one name.
 func (c *comparer) key(one rule, at where, name string, old, now *value) {
-	c.spend(old, now)
+	if c.spend(old, now); c.isOver() {
+		return
+	}
 	noun := cmp.Or(one.noun, name)
 	switch one.as {
 	case elsewhere:
@@ -381,6 +389,7 @@ func (c *comparer) turned(one rule, at where, name string, old, now *value) {
 // list compares two lists of parts.
 func (c *comparer) list(one rule, at where, noun string, old, now *value) {
 	for _, both := range c.matched(one.as, old.all(), now.all()) {
+		c.left -= len(at.path) / 100
 		name := noun + " " + both.name
 		c.single(rule{inside: one.inside, added: one.added, removed: one.removed}, at, name, name, both.old, both.now)
 	}
@@ -420,11 +429,12 @@ func (c *comparer) matched(as shape, old, now []*value) []match {
 				called[one.name] = same[1:]
 			}
 		}
-		for _, one := range before {
-			for _, other := range after {
-				if !one.isTaken && !other.isTaken && !c.isOver() && c.equal(one.value, other.value) {
-					add(one, other)
-				}
+		rest := notTaken(slices.Clone(after))
+		for _, one := range notTaken(slices.Clone(before)) {
+			at := slices.IndexFunc(rest, func(other *item) bool { return c.isOver() || c.equal(one.value, other.value) })
+			if at >= 0 && !c.isOver() {
+				add(one, rest[at])
+				rest = slices.Delete(rest, at, at+1)
 			}
 		}
 	}
@@ -593,6 +603,7 @@ func (c *comparer) differences() []specs.Difference {
 	}
 	all := make([]specs.Difference, 0, len(merged))
 	for _, one := range merged {
+		one.Place = inShort(one.Place)
 		all = append(all, *one)
 	}
 	slices.SortFunc(all, func(a, b specs.Difference) int {
@@ -602,6 +613,15 @@ func (c *comparer) differences() []specs.Difference {
 		)
 	})
 	return all
+}
+
+// inShort leaves out the middle of where something is when it is long.
+func inShort(path string) string {
+	letters := []rune(path)
+	if len(letters) <= longestName {
+		return path
+	}
+	return string(letters[:longestName/2]) + " … " + string(letters[len(letters)-longestName/2:])
 }
 
 func breakingFirst(a, b specs.Difference) int {

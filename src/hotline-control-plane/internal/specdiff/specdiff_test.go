@@ -265,11 +265,24 @@ operations: {o: {action: send, channel: {$ref: '#/channels/c'}, reply: {channel:
 		Expect(err).To(MatchError(ContainSubstring("too much")))
 	})
 
-	It("cuts long names", func() {
-		long := strings.Repeat("ä", 1000)
-		sut.forSchemas("{properties: {"+long+": {properties: {"+long+": {type: string}}}}}", "{properties: {"+long+": {properties: {"+long+": {type: integer}}}}}")
-		Expect(sut.all).To(HaveLen(2))
-		Expect(len(sut.all[0].Place)).To(BeNumerically("<", 1000))
+	It("tells of two changes in a deep place, and leaves out the middle of where it is", func() {
+		deep := func(kind string) string {
+			schema := "{properties: {a: {type: " + kind + "}, b: {type: " + kind + "}}}"
+			for range 12 {
+				schema = "{properties: {" + strings.Repeat("ä", 40) + ": " + schema + "}}"
+			}
+			return "components: {schemas: {deep: " + schema + "}}"
+		}
+		sut.forFiles(deep("string"), deep("integer"))
+		Expect(sut.Told()).To(HaveExactElements(MatchRegexp("^schema deep › ä.* … .*ä › a the type changed"), MatchRegexp("ä › b the type changed")))
+	})
+
+	It("follows references on the way to a place", func() {
+		old := `channels: {c: {$ref: '#/components/channels/C'}}
+operations: {o: {action: send, channel: {$ref: '#/channels/c'}}}
+components: {channels: {C: {messages: {m: {payload: {type: string}}}}, D: {$ref: '#/components/channels/D/x'}}, messages: {l: {$ref: '#/components/channels/D/messages/m'}}}`
+		sut.forFiles(old, strings.ReplaceAll(old, "string", "integer"))
+		Expect(sut.Told()).To(Equal([]string{"BREAKING message m the type changed [operation o]"}))
 	})
 
 	DescribeTable("ends soon with a file made to take long",
@@ -291,6 +304,10 @@ operations: {o: {action: send, channel: {$ref: '#/channels/c'}, reply: {channel:
 		Entry("choices with other names", "components: {schemas: {a: {oneOf: [", func(n int) string { return fmt.Sprintf("{title: old%d}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
 		Entry("choices without names", "components: {schemas: {a: {oneOf: [", func(n int) string { return fmt.Sprintf("{maximum: %d, pattern: old}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
 		Entry("values with parts", "components: {schemas: {a: {enum: [", func(n int) string { return fmt.Sprintf("{old: %d}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("choices that are all the same", "components: {schemas: {a: {oneOf: [", func(int) string { return "1, " }, 80_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("long references", "r: &r '#/"+strings.Repeat("a/", 500_000)+"'\ncomponents: {schemas: {", func(n int) string { return fmt.Sprintf("s%d: {properties: {a: {$ref: *r}}}, ", n) }, 5000, "}}", NodeTimeout(20*time.Second)),
+		Entry("many logins for many calls", "openapi: 3.1.0\nsecurity: [", func(n int) string { return fmt.Sprintf("{old%d: []}, ", n) }, 10_000, "]\npaths: {/a: {additionalOperations: {"+manyCalls(2000)+"}}}\n", NodeTimeout(20*time.Second)),
+		Entry("long values that are told many times", "l: &l '"+strings.Repeat("old😀", 1000)+"'\ncomponents: {schemas: {", func(n int) string { return fmt.Sprintf("s%d: {x-a%d: [*l]}, ", n, n) }, 200_000, "}}", NodeTimeout(20*time.Second)),
 		Entry("one long text in many places", "a: &l "+strings.Repeat("old", 700_000)+"\ncomponents: {schemas: {", func(n int) string { return fmt.Sprintf("s%d: {description: *l}, ", n) }, 5000, "}}", NodeTimeout(20*time.Second)),
 	)
 

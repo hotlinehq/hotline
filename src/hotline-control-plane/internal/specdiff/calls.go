@@ -11,7 +11,7 @@ import (
 // document compares all of a spec.
 func (c *comparer) document() {
 	old, now := c.older.root, c.newer.root
-	file := where{unit: c.file}
+	file := where{budget: c.budget, unit: c.file}
 	for _, name := range either(old, now) {
 		was, is := old.at(name), now.at(name)
 		switch name {
@@ -29,7 +29,7 @@ func (c *comparer) document() {
 			c.key(rule{as: listed, noun: "tag"}, file, name, was, is)
 		case "servers":
 			// A login that a server needs now breaks everybody.
-			c.key(rule{inside: inServer, as: eitherShape(was, is), noun: "server", to: anybody}, where{unit: c.file, usedBy: anybody}, name, was, is)
+			c.key(rule{inside: inServer, as: eitherShape(was, is), noun: "server", to: anybody}, where{budget: c.budget, unit: c.file, usedBy: anybody}, name, was, is)
 		case "channels":
 			c.key(rule{inside: inChannel, as: named, noun: "channel"}, file, name, was, is)
 		case "operations":
@@ -84,7 +84,7 @@ func (c *comparer) components(file where, old, now *value) {
 				}
 				continue
 			}
-			c.share(places[section], where{unit: c.file}, called, old, now)
+			c.share(places[section], where{budget: c.budget, unit: c.file}, called, old, now)
 		}
 	}
 }
@@ -93,7 +93,7 @@ func (c *comparer) components(file where, old, now *value) {
 func (c *comparer) call(name string) where {
 	one := call{name: cut(name, longestName), unit: &unit{}}
 	c.calls = append(c.calls, one)
-	return where{unit: one.unit, usedBy: anybody}
+	return where{budget: c.budget, unit: one.unit, usedBy: anybody}
 }
 
 // inPath finds what stands for a value in a path.
@@ -127,7 +127,7 @@ func (c *comparer) paths(old, now *value) {
 
 func (c *comparer) path(from, to string, old, now *value) {
 	if strings.HasPrefix(from, "x-") || !areAll(names, old, now) {
-		c.key(rule{}, where{unit: c.file}, from, old, now)
+		c.key(rule{}, where{budget: c.budget, unit: c.file}, from, old, now)
 		return
 	}
 	names := map[string]string{}
@@ -161,10 +161,10 @@ func (c *comparer) item(old, now *value, renamed map[string]string, called strin
 	c.items[c.older.find(old.reference())], c.items[c.newer.find(now.reference())] = true, true
 	old, now = c.older.seen(old), c.newer.seen(now)
 	if (old == nil) != (now == nil) && len(callsOf(old).names)+len(callsOf(now).names) == 0 {
-		c.appeared(rule{inside: inPathItem}, where{unit: c.file}, called, old, now)
+		c.appeared(rule{inside: inPathItem}, where{budget: c.budget, unit: c.file}, called, old, now)
 	}
 	if old != nil && now != nil {
-		c.part(inPathItem, where{unit: c.file}.in(called), old.without("$ref"), now.without("$ref"))
+		c.part(inPathItem, where{budget: c.budget, unit: c.file}.in(called), old.without("$ref"), now.without("$ref"))
 	}
 	before, after := callsOf(old), callsOf(now)
 	for _, method := range either(before, after) {
@@ -285,6 +285,9 @@ func (c *comparer) operation(at where, old, now *value) {
 // logins compares the ways to log in. One of them is enough, and without any or with an
 // empty one no login is needed.
 func (c *comparer) logins(at where, old, now *value) {
+	if c.isOver() {
+		return
+	}
 	before, after := c.waysOf(old), c.waysOf(now)
 	were, are := setOf(before), setOf(after)
 	wasOpen, isOpen := were[""], are[""]
