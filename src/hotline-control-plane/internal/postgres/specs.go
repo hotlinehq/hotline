@@ -56,11 +56,11 @@ func (s *Store) StartSpecVersion(ctx context.Context, by, organization, spec, ne
 			return specs.ErrChecking
 		case version.State == specs.Ready:
 			version = version.Next(next, now)
-			if err := do(ctx, tx, nil, insertSpecVersion(version)); err != nil {
-				return err
-			}
+			err = do(ctx, tx, nil, insertSpecVersion(version))
 		}
-		version, err = startSpecVersion(ctx, tx, version, source, now)
+		if err == nil {
+			version, err = startSpecVersion(ctx, tx, version, source, now)
+		}
 		return err
 	})
 	return version, err
