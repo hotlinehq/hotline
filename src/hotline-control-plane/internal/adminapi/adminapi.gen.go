@@ -35,6 +35,7 @@ const (
 const (
 	SpecStateChecking SpecState = "checking"
 	SpecStateFailed   SpecState = "failed"
+	SpecStateFetching SpecState = "fetching"
 	SpecStateReady    SpecState = "ready"
 	SpecStateWaiting  SpecState = "waiting"
 )
@@ -150,7 +151,13 @@ type NewProxyToken struct {
 
 // NewSpec defines model for NewSpec.
 type NewSpec struct {
-	Name string `json:"name"`
+	From *SpecSource `json:"from,omitzero"`
+	Name string      `json:"name"`
+}
+
+// NewSpecVersion defines model for NewSpecVersion.
+type NewSpecVersion struct {
+	From *SpecSource `json:"from,omitzero"`
 }
 
 // OpampServer Where proxies connect. OpAMP is the protocol they speak with the control plane.
@@ -228,34 +235,40 @@ type SpecList struct {
 	Specs []SpecVersion `json:"specs"`
 }
 
-// SpecState `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
+// SpecSource Where to import a spec from.
+type SpecSource struct {
+	URL string `json:"url"`
+}
+
+// SpecState `fetching`: its file comes from its web address now or soon. `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
 // is checked now or soon. `ready`: the proxies can use it, and it never
 // changes. `failed`: they cannot, and `problems` says why.
 type SpecState string
 
-// SpecUpload defines model for SpecUpload.
-type SpecUpload struct {
-	UploadEndsAt time.Time   `json:"uploadEndsAt"`
-	UploadURL    string      `json:"uploadUrl"`
-	Version      SpecVersion `json:"version"`
-}
-
 // SpecVersion One version of a spec.
 type SpecVersion struct {
-	Changes   []string  `json:"changes"`
-	CreatedAt time.Time `json:"createdAt"`
-	ID        uuid.UUID `json:"id"`
-	Number    int       `json:"number"`
-	Problems  []string  `json:"problems"`
-	Size      int       `json:"size"`
-	SpecID    uuid.UUID `json:"specId"`
-	SpecName  string    `json:"specName"`
-	State     SpecState `json:"state"`
+	Changes      []string  `json:"changes"`
+	CreatedAt    time.Time `json:"createdAt"`
+	ID           uuid.UUID `json:"id"`
+	ImportedFrom *string   `json:"importedFrom,omitzero"`
+	Number       int       `json:"number"`
+	Problems     []string  `json:"problems"`
+	Size         int       `json:"size"`
+	SpecID       uuid.UUID `json:"specId"`
+	SpecName     string    `json:"specName"`
+	State        SpecState `json:"state"`
 }
 
 // SpecVersionList defines model for SpecVersionList.
 type SpecVersionList struct {
 	Versions []SpecVersion `json:"versions"`
+}
+
+// StartedSpecVersion A version that was started. One that is imported has no link to upload to.
+type StartedSpecVersion struct {
+	UploadEndsAt *time.Time  `json:"uploadEndsAt,omitzero"`
+	UploadURL    *string     `json:"uploadUrl,omitzero"`
+	Version      SpecVersion `json:"version"`
 }
 
 // Tags Names and values that tell proxies apart, such as `env` and `prod`.
@@ -312,11 +325,11 @@ type Operations interface {
 	// ListSpecs answers GET /api/v1/organizations/{organizationId}/specs: List the specs
 	ListSpecs(ctx context.Context, request ListSpecsRequest) (SpecList, error)
 	// CreateSpec answers POST /api/v1/organizations/{organizationId}/specs: Create a spec
-	CreateSpec(ctx context.Context, request CreateSpecRequest) (SpecUpload, error)
+	CreateSpec(ctx context.Context, request CreateSpecRequest) (StartedSpecVersion, error)
 	// ListSpecVersions answers GET /api/v1/organizations/{organizationId}/specs/{specId}/versions: List the versions of a spec
 	ListSpecVersions(ctx context.Context, request ListSpecVersionsRequest) (SpecVersionList, error)
 	// StartSpecVersion answers POST /api/v1/organizations/{organizationId}/specs/{specId}/versions: Start the next version of a spec
-	StartSpecVersion(ctx context.Context, request StartSpecVersionRequest) (SpecUpload, error)
+	StartSpecVersion(ctx context.Context, request StartSpecVersionRequest) (StartedSpecVersion, error)
 	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
@@ -484,6 +497,7 @@ type ListSpecVersionsRequest struct {
 type StartSpecVersionRequest struct {
 	OrganizationID uuid.UUID
 	SpecID         uuid.UUID
+	Body           *NewSpecVersion
 }
 
 // SetPasswordRequest is what a call of POST /api/v1/password holds.
@@ -746,6 +760,11 @@ var readCreateSpec = operation.Request[CreateSpecRequest](
 	operation.RequiredPath("organizationId", operation.UUID(),
 		func(v *CreateSpecRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.Body(operation.Object(
+		operation.Optional("from", operation.Object(
+			operation.Required("url", operation.Text(operation.MaxLength(2000), operation.Pattern("^https://")),
+				func(v *SpecSource, x string) { v.URL = x }),
+		),
+			func(v *NewSpec, x *SpecSource) { v.From = x }),
 		operation.Required("name", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
 			func(v *NewSpec, x string) { v.Name = x }),
 	),
@@ -766,6 +785,14 @@ var readStartSpecVersion = operation.Request[StartSpecVersionRequest](
 		func(v *StartSpecVersionRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("specId", operation.UUID(),
 		func(v *StartSpecVersionRequest, x uuid.UUID) { v.SpecID = x }),
+	operation.OptionalBody(operation.Object(
+		operation.Optional("from", operation.Object(
+			operation.Required("url", operation.Text(operation.MaxLength(2000), operation.Pattern("^https://")),
+				func(v *SpecSource, x string) { v.URL = x }),
+		),
+			func(v *NewSpecVersion, x *SpecSource) { v.From = x }),
+	),
+		func(v *StartSpecVersionRequest, x *NewSpecVersion) { v.Body = x }),
 )
 
 // readSetPassword reads and checks a call of POST /api/v1/password.

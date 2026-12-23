@@ -288,10 +288,34 @@ model {
     }
     speccheck = package 'speccheck' {
       #domain
-      description 'Converts an older spec, and checks it as the proxy does, after it measured that it is not too large'
+      description 'Joins a spec of several files, converts an older one, and checks it as the proxy does, after it measured that it is not too large'
       metadata {
         module 'hotline-control-plane'
         path 'internal/speccheck'
+      }
+    }
+    specfetch = package 'specfetch' {
+      #network
+      description 'Gets a spec from its web address, with the files it points to, from public addresses alone'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/specfetch'
+      }
+    }
+    specarchive = package 'specarchive' {
+      #domain
+      description 'Keeps the files of a split spec as one zip archive'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/specarchive'
+      }
+    }
+    join = package 'join' {
+      #domain
+      description 'Puts a spec that is split over several files into one'
+      metadata {
+        module 'hotline-spec-convert'
+        path 'join'
       }
     }
     openapi = package 'openapi' {
@@ -465,6 +489,7 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.proxies
   controlPlane.cmd -[imports]-> controlPlane.specs
   controlPlane.cmd -[imports]-> controlPlane.speccheck
+  controlPlane.cmd -[imports]-> controlPlane.specfetch
   controlPlane.cmd -[imports]-> controlPlane.opampserver
   controlPlane.opampserver -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
@@ -485,6 +510,12 @@ model {
   controlPlane.speccheck -[imports]-> controlPlane.specs
   controlPlane.speccheck -[imports]-> controlPlane.openapi
   controlPlane.speccheck -[imports]-> controlPlane.asyncapi
+  controlPlane.speccheck -[imports]-> controlPlane.specarchive
+  controlPlane.speccheck -[imports]-> controlPlane.join
+  controlPlane.specfetch -[imports]-> controlPlane.specs
+  controlPlane.specfetch -[imports]-> controlPlane.specarchive
+  controlPlane.specfetch -[imports]-> controlPlane.join
+  controlPlane.join -[imports]-> controlPlane.yamldoc
   controlPlane.openapi -[imports]-> controlPlane.trim
   controlPlane.openapi -[imports]-> controlPlane.yamldoc
   controlPlane.asyncapi -[imports]-> controlPlane.trim

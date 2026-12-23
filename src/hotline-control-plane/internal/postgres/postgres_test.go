@@ -136,17 +136,18 @@ var _ = Describe("The store in PostgreSQL", func() {
 		sut := forEmptyDatabase()
 		ctx, id := context.Background(), uuid.NewV7()
 
-		_, notStarted := sut.StartSpecVersion(ctx, id, id, id, id, specs.Hash{}, time.Now(), time.Now())
+		_, notStarted := sut.StartSpecVersion(ctx, id, id, id, id, specs.Source{}, time.Now())
 		_, noUpload := sut.SpecUploadOrganization(ctx, specs.Hash{}, time.Now())
 		_, notAsked := sut.AskSpecCheck(ctx, id, id, id, time.Now())
-		_, _, notBegun := sut.BeginSpecCheck(ctx, time.Now())
+		_, _, notBegun := sut.BeginSpecWork(ctx, specs.Checking, time.Now())
 		_, noSpecs := sut.Specs(ctx, id)
 		_, noVersions := sut.SpecVersions(ctx, id, id)
 		_, noVersion := sut.SpecVersion(ctx, id, id)
 		_, noFile := sut.SpecFile(ctx, id, id)
 		Expect([]error{
 			notStarted, noUpload, notAsked, notBegun, noSpecs, noVersions, noVersion, noFile,
-			sut.AddSpec(ctx, id, specs.Version{}, specs.Hash{}, time.Now()), sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), specs.Result{}), sut.FailSpecChecks(ctx, time.Now(), ""),
+			sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), specs.Result{}), sut.FailSpecWork(ctx, specs.Checking, time.Now(), ""), sut.EndSpecFetch(ctx, id, time.Now(), nil, time.Now()),
+			sut.ReturnSpecWork(ctx, id, time.Now()),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 

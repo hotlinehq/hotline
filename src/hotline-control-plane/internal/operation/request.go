@@ -1,6 +1,7 @@
 package operation
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
@@ -141,6 +142,19 @@ func Body[Q, T any](reader Reader[T], set func(*Q, T)) Part[Q] {
 		}
 		set(request, value)
 		return nil
+	}
+}
+
+// OptionalBody is a body that a call may leave out, nil then.
+func OptionalBody[Q, T any](reader Reader[T], set func(*Q, *T)) Part[Q] {
+	given := Body(reader, orNothing(set))
+	return func(in *incoming, request *Q) error {
+		body := bufio.NewReader(in.Body)
+		if _, err := body.Peek(1); errors.Is(err, io.EOF) {
+			return nil
+		}
+		in.Body = io.NopCloser(body)
+		return given(in, request)
 	}
 }
 

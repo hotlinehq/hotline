@@ -94,17 +94,17 @@ var read{{.OperationId}} = operation.Request[{{$request}}](
 {{- template "parameter-readers" (dict "request" $request "from" "Header" "parameters" .HeaderParams)}}
 {{- if gt (len .Bodies) 1}}{{slice "a request has one kind of body" 999}}{{end}}
 {{- range .Bodies}}
-{{- if not .Required}}{{slice "a request body is required: true" 999}}{{end}}
 {{- $body := (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}
 {{- if eq .ContentType "application/octet-stream"}}
 {{- $file := $body.Value}}
+{{- if not .Required}}{{slice "a file is required: true" 999}}{{end}}
 {{- template "known-rules" $body}}
 {{- if or (not ($file.Type.Is "string")) (ne $file.Format "binary") (not $file.MaxLength) $file.MinLength $file.Min $file.Max $file.WriteOnly $file.Pattern $file.Enum}}{{template "file-rule"}}{{end}}
 	operation.FileBody({{$file.MaxLength}}, func(v *{{$request}}, x []byte) { v.File = x }),
 {{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a file: application/octet-stream" 999}}
 {{- else}}
-	operation.Body({{template "reader" $body}},
-		func(v *{{$request}}, x {{template "type" $body}}) { v.Body = x }),
+	operation.{{if not .Required}}Optional{{end}}Body({{template "reader" $body}},
+		func(v *{{$request}}, x {{if not .Required}}*{{end}}{{template "type" $body}}) { v.Body = x }),
 {{- end}}
 {{- end}}
 )

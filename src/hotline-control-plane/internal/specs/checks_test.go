@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -47,13 +49,13 @@ var _ = Describe("The check of a version", func() {
 		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", []string{"no openapi line", "a $ref points nowhere"})))
 	})
 
-	It("makes it failed when it could not be checked, and only the log says why", func() {
+	It("makes it failed when it panics, and only the log says why", func() {
 		sut := forChecks()
 
 		sut.Check("stripe", "panic")
 
-		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", ConsistOf(ContainSubstring("could not be checked")))))
-		Expect(sut.log).To(gbytes.Say("spec version not checked.*index out of range"))
+		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", ConsistOf(ContainSubstring("failed at this file")))))
+		Expect(sut.log).To(gbytes.Say("the work on a spec panicked.*index out of range"))
 	})
 
 	It("runs after the one before it, and nobody waits for it", func() {
@@ -109,16 +111,84 @@ var _ = Describe("The check of a version", func() {
 		sut := forChecks()
 		sut.store.down.Store(true)
 
-		Eventually(sut.log).Should(gbytes.Say("checks of specs that never ended are not found.*the store is down"))
-		Eventually(sut.log).Should(gbytes.Say("next check of a spec does not begin.*the store is down"))
+		Eventually(sut.log).Should(gbytes.Say("the work on specs that never ended is not found.*the store is down"))
+		Eventually(sut.log).Should(gbytes.Say("next work on a spec does not begin.*the store is down"))
 		sut.store.down.Store(false)
 		sut.Check("slow", "slow")
 		Eventually(sut.slow).Should(Receive())
 		sut.store.down.Store(true)
 		sut.finish <- struct{}{}
 
-		Eventually(sut.log).Should(gbytes.Say("result of a spec's check is lost.*the store is down"))
+		Eventually(sut.log).Should(gbytes.Say("result of the work on a spec is lost.*the store is down"))
 	})
+})
+
+var _ = Describe("The import of a version", func() {
+	It("fetches the file, which is then checked", func() {
+		sut := forChecks()
+
+		sut.Import("stripe", "https://a.example/old")
+
+		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Ready), HaveField("ImportedFrom", "https://a.example/old"), HaveField("Changes", []string{"the version"}), HaveField("Size", 3)))
+		Eventually(sut.log).Should(gbytes.Say("spec imported.*spec.name=stripe spec.version=1 size=3"))
+	})
+
+	It("fails with the reason when there is no file", func() {
+		sut := forChecks()
+
+		sut.Import("stripe", "https://a.example/gone")
+
+		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", []string{"it answered with status 404"})))
+		Eventually(sut.log).Should(gbytes.Say(`spec not imported.*problem="it answered with status 404"`))
+	})
+
+	It("does not wait for another one, and holds up no check", func() {
+		sut := forChecks()
+		sut.Import("slow", "https://a.example/slow")
+		Eventually(sut.slow).Should(Receive())
+
+		sut.Import("s3", "https://a.example/good")
+		sut.Check("stripe", "good")
+
+		Eventually(sut.VersionOf("s3")).Should(HaveField("State", specs.Ready))
+		Eventually(sut.VersionOf("stripe")).Should(HaveField("State", specs.Ready))
+		Expect(sut.VersionOf("slow")()).To(HaveField("State", specs.Fetching))
+		sut.finish <- struct{}{}
+		Eventually(sut.VersionOf("slow")).Should(HaveField("State", specs.Ready))
+	})
+
+	It("fails when it does not end within 2 minutes, and a late file changes nothing", func() {
+		sut := forChecks()
+		sut.Import("slow", "https://a.example/slow")
+		Eventually(sut.slow).Should(Receive())
+
+		sut.Pass(2 * time.Minute)
+
+		Eventually(sut.VersionOf("slow")).Should(And(HaveField("State", specs.Failed), HaveField("Problems", ConsistOf(ContainSubstring("import did not end within 2 minutes")))))
+		sut.finish <- struct{}{}
+		Eventually(sut.log).Should(gbytes.Say("ended too late and does not count.*spec.name=slow"))
+	})
+
+	It("begins again after a restart when the control plane is told to stop", func() {
+		sut := forChecks()
+		sut.Import("stripe", "https://a.example/endless")
+		Eventually(sut.slow).Should(Receive())
+
+		sut.stop()
+
+		Eventually(sut.ended).Should(BeClosed())
+		Expect(sut.log).To(gbytes.Say("spec not imported, as the control plane stops"))
+		Expect(sut.VersionOf("stripe")()).To(And(HaveField("State", specs.Fetching), HaveField("Problems", BeEmpty())))
+		again, _, err := sut.store.BeginSpecWork(context.Background(), specs.Fetching, sut.now)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(again.SpecName).To(Equal("stripe"))
+	})
+
+	DescribeTable("tells a problem in one short line, whatever the file says",
+		func(text, line string) { Expect(specs.OneLine(text)).To(Equal(line)) },
+		Entry(nil, "a\x00b\nc", "a b c"),
+		Entry(nil, strings.Repeat("ž", 501), strings.Repeat("ž", 499)+"…"),
+	)
 })
 
 var errStoreDown = errors.New("the store is down")
@@ -146,15 +216,15 @@ func forChecks() checksSUT {
 		store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), passed: &atomic.Int64{},
 		slow: make(chan struct{}, 1), finish: make(chan struct{}, 1),
 	}
-	s.specsSUT = forAcmeWith(s.store, s.check)
+	s.specsSUT = forAcmeWith(s.store, s.check, s.fetch)
 	start := s.now
 	clock := func() time.Time { return start.Add(time.Duration(s.passed.Load())) }
-	s.Specs, s.other = specs.New(s.store, clock, s.check), specs.New(s.store, clock, s.check)
+	s.Specs, s.other = specs.New(s.store, clock, s.check, s.fetch), specs.New(s.store, clock, s.check, s.fetch)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stop, s.ended = cancel, make(chan struct{})
 	go func() {
 		defer close(s.ended)
-		s.RunChecks(ctx, 5*time.Millisecond, slog.New(slog.NewTextHandler(s.log, nil)))
+		s.Run(ctx, 5*time.Millisecond, slog.New(slog.NewTextHandler(s.log, nil)))
 	}()
 	DeferCleanup(func() {
 		cancel()
@@ -163,19 +233,45 @@ func forChecks() checksSUT {
 	return s
 }
 
-func (s checksSUT) check(file []byte) (specs.Result, error) {
+func (s checksSUT) check(file []byte) specs.Result {
 	switch string(file) {
 	case "bad":
-		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}, nil
+		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}
 	case "old":
-		return specs.Result{Converted: []byte("new"), Changes: []string{"the version"}}, nil
+		return specs.Result{Converted: []byte("new"), Changes: []string{"the version"}}
 	case "panic":
-		return specs.Result{}, errors.New("index out of range") //nolint:err113 // any error will do
+		panic("index out of range")
 	case "slow":
 		s.slow <- struct{}{}
 		<-s.finish
 	}
-	return specs.Result{}, nil
+	return specs.Result{}
+}
+
+var errGone = errors.New("it answered with status 404")
+
+// fetch gives the last part of an address as the file there. The control plane waits
+// for finish at "slow", whose file is good, and "endless" never comes.
+func (s checksSUT) fetch(ctx context.Context, address string) ([]byte, error) {
+	switch file := path.Base(address); file {
+	case "gone":
+		return nil, errGone
+	case "slow":
+		s.slow <- struct{}{}
+		<-s.finish
+		return []byte("good"), nil
+	case "endless":
+		s.slow <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	default:
+		return []byte(file), nil
+	}
+}
+
+func (s checksSUT) Import(spec, address string) {
+	_, err := s.Create(context.Background(), s.eva, s.acme, spec, address)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
 func (s checksSUT) Pass(time time.Duration) { s.passed.Add(int64(time)) }
@@ -184,7 +280,7 @@ func (s checksSUT) Pass(time time.Duration) { s.passed.Add(int64(time)) }
 func (s checksSUT) Check(spec, file string) { s.CheckAt(s.Specs, spec, file) }
 
 func (s checksSUT) CheckAt(at *specs.Specs, spec, file string) {
-	upload, err := at.Create(context.Background(), s.eva, s.acme, spec)
+	upload, err := at.Create(context.Background(), s.eva, s.acme, spec, "")
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	Expect(at.StoreFile(context.Background(), upload.Token, []byte(file))).WithOffset(2).To(Succeed())
 	Expect(at.StartCheck(context.Background(), s.eva, s.acme, upload.Version.ID)).WithOffset(2).To(HaveField("State", specs.Checking))
@@ -209,11 +305,11 @@ type frailStore struct {
 	down atomic.Bool
 }
 
-func (s *frailStore) BeginSpecCheck(ctx context.Context, now time.Time) (specs.Version, []byte, error) {
+func (s *frailStore) BeginSpecWork(ctx context.Context, state specs.State, now time.Time) (specs.Version, []byte, error) {
 	if s.down.Load() {
 		return specs.Version{}, nil, errStoreDown
 	}
-	return s.Store.BeginSpecCheck(ctx, now)
+	return s.Store.BeginSpecWork(ctx, state, now)
 }
 
 func (s *frailStore) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
@@ -223,9 +319,9 @@ func (s *frailStore) EndSpecCheck(ctx context.Context, version uuid.UUID, began 
 	return s.Store.EndSpecCheck(ctx, version, began, result)
 }
 
-func (s *frailStore) FailSpecChecks(ctx context.Context, began time.Time, problem string) error {
+func (s *frailStore) FailSpecWork(ctx context.Context, state specs.State, began time.Time, problem string) error {
 	if s.down.Load() {
 		return errStoreDown
 	}
-	return s.Store.FailSpecChecks(ctx, began, problem)
+	return s.Store.FailSpecWork(ctx, state, began, problem)
 }

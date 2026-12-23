@@ -9,7 +9,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
-	"log/slog"
+	"net/url"
+	"strings"
 	"time"
 	"uuid"
 )
@@ -22,6 +23,7 @@ var (
 	ErrNoFile       = errors.New("the version has no file yet: upload it first")
 	ErrNotConverted = errors.New("the file of the version was not converted: the proxies can use it as it is, or it is not checked yet")
 	ErrChecking     = errors.New("the version is being checked: wait for the result")
+	ErrAddress      = errors.New("the address of a spec begins with https:// and a host, holds no login and no #, and has 2000 characters at most")
 	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
 )
 
@@ -30,6 +32,8 @@ type State string
 
 // The states of a version.
 const (
+	// Fetching is a version whose file comes from its web address, now or soon.
+	Fetching State = "fetching"
 	// Waiting is for its file, or for the word that the file is complete.
 	Waiting State = "waiting"
 	// Checking is a version whose file is checked, now or soon.
@@ -50,6 +54,8 @@ type Version struct {
 	// Number counts the versions of the spec from 1.
 	Number int
 	State  State
+	// ImportedFrom is the web address its file comes from, empty for an upload.
+	ImportedFrom string
 	// Problems are what has to change in the file of a version that failed.
 	Problems []string
 	// Changes say what the control plane changed in the file to make it OpenAPI
@@ -68,6 +74,13 @@ func (v Version) Next(id uuid.UUID, now time.Time) Version {
 	}
 }
 
+// Import is this version when its file is about to come from a web address. One that
+// failed forgets what it had.
+func (v Version) Import(address string) Version {
+	v.State, v.ImportedFrom, v.Problems, v.Changes, v.Size = Fetching, address, []string{}, []string{}, 0
+	return v
+}
+
 // Result is what the check of a file found.
 type Result struct {
 	// Problems are why the proxies cannot use the file, none when they can.
@@ -82,20 +95,28 @@ type Result struct {
 // Hash is all that is kept of an upload link's token.
 type Hash [sha256.Size]byte
 
+// Source is where the file of a version comes from: a web address, or an upload when
+// that is empty.
+type Source struct {
+	Address      string
+	Upload       Hash
+	UploadEndsAt time.Time
+}
+
 // Store keeps the versions of specs, each with its file as it came. Each method
 // does all of its work or none. A change that takes by fails with the store's
 // own error when they are no admin of the organization now: they may have been
 // removed since their call began.
 type Store interface {
-	// AddSpec adds the spec of its first version, with that version and its
-	// upload. It gives ErrNameTaken when another spec of the organization has the
-	// name.
-	AddSpec(ctx context.Context, by uuid.UUID, first Version, upload Hash, end time.Time) error
-	// StartSpecVersion gives the latest version of a spec a new upload, which
+	// AddSpec adds the spec of its first version, with that version and its source,
+	// from which it is imported when that is an address. It gives ErrNameTaken when
+	// another spec of the organization has the name.
+	AddSpec(ctx context.Context, by uuid.UUID, first Version, source Source) (Version, error)
+	// StartSpecVersion gives the latest version of a spec a new source, which
 	// takes the place of the one before. When that version is ready, it makes the
 	// next one instead, with the id next. It gives ErrChecking while the latest is
-	// checked, and ErrNotFound when the organization has no such spec.
-	StartSpecVersion(ctx context.Context, by, organization, spec, next uuid.UUID, upload Hash, end, now time.Time) (Version, error)
+	// fetched or checked, and ErrNotFound when the organization has no such spec.
+	StartSpecVersion(ctx context.Context, by, organization, spec, next uuid.UUID, source Source, now time.Time) (Version, error)
 	// SpecUploadOrganization gives the organization an upload is for, or
 	// ErrNoUpload when there is none, or it ended.
 	SpecUploadOrganization(ctx context.Context, upload Hash, now time.Time) (uuid.UUID, error)
@@ -106,17 +127,26 @@ type Store interface {
 	// AskSpecCheck ends the upload of a version and has it checked. It gives
 	// ErrNotFound, ErrNoFile, ErrChecking or ErrReady when it cannot be.
 	AskSpecCheck(ctx context.Context, by, organization, version uuid.UUID, now time.Time) (Version, error)
-	// BeginSpecCheck gives the version that was asked for first and whose check
-	// did not begin, with its file, and says that it begins now. It gives
-	// ErrNotFound when there is none.
-	BeginSpecCheck(ctx context.Context, now time.Time) (Version, []byte, error)
+	// BeginSpecWork gives the version that has been in a state for longest, Fetching or
+	// Checking, and whose work did not begin, with its file, and says that it begins
+	// now. It gives ErrNotFound when there is none.
+	BeginSpecWork(ctx context.Context, state State, now time.Time) (Version, []byte, error)
+	// EndSpecFetch gives a version the file that came from its address, and has it
+	// checked. It gives ErrNotFound when the work that began then is no longer the
+	// version's.
+	EndSpecFetch(ctx context.Context, version uuid.UUID, began time.Time, file []byte, now time.Time) error
+	// ReturnSpecWork has the work on a version begin again, here or in another copy of
+	// the control plane. It gives ErrNotFound when the work that began then is no longer
+	// the version's.
+	ReturnSpecWork(ctx context.Context, version uuid.UUID, began time.Time) error
 	// EndSpecCheck makes a version ready, or failed when it has problems, and keeps
-	// its converted file. It gives ErrNotFound when the check that began then is no
-	// longer the version's.
+	// its converted file. A fetch that failed ends so too, as there is nothing to
+	// check. It gives ErrNotFound when the work that began then is no longer the
+	// version's.
 	EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result Result) error
-	// FailSpecChecks makes the versions failed whose check began then or before,
-	// with one problem.
-	FailSpecChecks(ctx context.Context, began time.Time, problem string) error
+	// FailSpecWork makes the versions of a state failed whose work began then or
+	// before, with one problem.
+	FailSpecWork(ctx context.Context, state State, began time.Time, problem string) error
 
 	// Specs are the latest version of each spec of an organization, in the
 	// order of their names.
@@ -133,54 +163,88 @@ type Store interface {
 	ConvertedSpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
 }
 
-// Specs keeps the specs, and checks that the proxies can use them.
+// Specs keeps the specs, fetches those of a web address, and checks that the proxies
+// can use them.
 type Specs struct {
-	store Store
-	now   func() time.Time
-	check func(file []byte) (Result, error)
-	// asked has a value when a check was asked for here.
-	asked chan struct{}
+	store           Store
+	now             func() time.Time
+	fetches, checks work
 }
 
-// New makes Specs over a store, with now as its clock. check converts a file when
-// it has to and checks it, or gives an error when it could not be checked.
-func New(store Store, now func() time.Time, check func(file []byte) (Result, error)) *Specs {
-	return &Specs{store: store, now: now, check: check, asked: make(chan struct{}, 1)}
+// New makes Specs over a store, with now as its clock. check converts a file when it
+// has to and checks it. fetch gets the file at a web address, and its error tells the
+// user why there is none.
+func New(store Store, now func() time.Time, check func(file []byte) Result, fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
+	s := &Specs{store: store, now: now}
+	s.fetches = work{
+		state: Fetching, atOnce: fetchesAtOnce, asked: make(chan struct{}, 1),
+		neverEnded: "the import did not end within 2 minutes: import the spec again",
+		do:         func(ctx context.Context, one job) { s.fetch(ctx, one, fetch) },
+	}
+	s.checks = work{
+		state: Checking, atOnce: 1, asked: make(chan struct{}, 1),
+		neverEnded: "the check did not end within 2 minutes: when the file is not very large, ask for the check again",
+		do:         func(ctx context.Context, one job) { s.check(ctx, one, check) },
+	}
+	return s
 }
 
 // uploadLife is how long an upload link works.
 const uploadLife = 15 * time.Minute
 
 // Upload is where the file of a version goes: anybody can upload it with the
-// token until the end, as often as they like.
+// token until the end, as often as they like. A version that is imported has no token.
 type Upload struct {
 	Version Version
 	Token   string
 	EndsAt  time.Time
 }
 
-// Create makes a spec, and starts its first version.
-func (s *Specs) Create(ctx context.Context, by, organization uuid.UUID, name string) (Upload, error) {
+// Create makes a spec, and starts its first version. It is imported from address, or
+// uploaded when that is empty.
+func (s *Specs) Create(ctx context.Context, by, organization uuid.UUID, name, address string) (Upload, error) {
 	now := s.moment()
 	first := Version{Organization: organization, Spec: uuid.NewV7(), SpecName: name}.Next(uuid.NewV7(), now)
-	upload := Upload{Version: first, Token: newToken(), EndsAt: now.Add(uploadLife)}
-	if err := s.store.AddSpec(ctx, by, upload.Version, hashOf(upload.Token), upload.EndsAt); err != nil {
+	return s.start(address, now, func(source Source) (Version, error) { return s.store.AddSpec(ctx, by, first, source) })
+}
+
+// Start starts the next version of a spec. A version that is not ready is given
+// again, with a new token in the place of the one before. It is imported from
+// address, or uploaded when that is empty.
+func (s *Specs) Start(ctx context.Context, by, organization, spec uuid.UUID, address string) (Upload, error) {
+	now := s.moment()
+	return s.start(address, now, func(source Source) (Version, error) {
+		return s.store.StartSpecVersion(ctx, by, organization, spec, uuid.NewV7(), source, now)
+	})
+}
+
+// start has store keep a version with its source.
+func (s *Specs) start(address string, now time.Time, store func(Source) (Version, error)) (upload Upload, err error) {
+	source := Source{Address: address}
+	if address == "" {
+		upload.Token, upload.EndsAt = newToken(), now.Add(uploadLife)
+		source.Upload, source.UploadEndsAt = hashOf(upload.Token), upload.EndsAt
+	} else if err := CheckAddress(address); err != nil {
 		return Upload{}, err
+	}
+	if upload.Version, err = store(source); err != nil {
+		return Upload{}, err
+	}
+	if address != "" {
+		s.fetches.ask()
 	}
 	return upload, nil
 }
 
-// Start starts the next version of a spec. A version that is not ready is given
-// again, with a new token in the place of the one before.
-func (s *Specs) Start(ctx context.Context, by, organization, spec uuid.UUID) (Upload, error) {
-	now := s.moment()
-	upload := Upload{Token: newToken(), EndsAt: now.Add(uploadLife)}
-	version, err := s.store.StartSpecVersion(ctx, by, organization, spec, uuid.NewV7(), hashOf(upload.Token), upload.EndsAt, now)
-	if err != nil {
-		return Upload{}, err
+const maxAddress = 2000
+
+// CheckAddress gives ErrAddress for a web address that no spec is imported from.
+func CheckAddress(address string) error {
+	parts, err := url.Parse(address)
+	if err != nil || parts.Scheme != "https" || parts.Hostname() == "" || parts.User != nil || strings.Contains(address, "#") || len(address) > maxAddress {
+		return ErrAddress
 	}
-	upload.Version = version
-	return upload, nil
+	return nil
 }
 
 func newToken() string {
@@ -206,10 +270,7 @@ func (s *Specs) StartCheck(ctx context.Context, by, organization, version uuid.U
 	if err != nil {
 		return Version{}, err
 	}
-	select {
-	case s.asked <- struct{}{}:
-	default:
-	}
+	s.checks.ask()
 	return checking, nil
 }
 
@@ -250,86 +311,6 @@ func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UU
 		return nil, ErrNotConverted
 	}
 	return file, err
-}
-
-// longestCheck is how long a check may take. Then we take it that the control
-// plane that began it stopped halfway, or that the file is made to keep it busy.
-const longestCheck = 2 * time.Minute
-
-// longestStore is how long storing the result of a check may take.
-const longestStore = 10 * time.Second
-
-const (
-	neverEnded = "the check did not end within 2 minutes: when the file is not very large, ask for the check again"
-	notChecked = "the file could not be checked: the log of the control plane says why"
-)
-
-// RunChecks checks what is asked for, one after another, until ctx ends and the
-// check that runs then has ended too. It
-// also looks in the store from time to time, for what was asked of another copy
-// of the control plane. A check runs in this process and nothing can stop it, so
-// one that takes too long only keeps this copy from the next.
-func (s *Specs) RunChecks(ctx context.Context, every time.Duration, logger *slog.Logger) {
-	look := time.NewTicker(every)
-	defer look.Stop()
-	ended := make(chan struct{}, 1)
-	busy := false
-	for {
-		if err := s.store.FailSpecChecks(ctx, s.moment().Add(-longestCheck), neverEnded); err != nil {
-			logger.WarnContext(ctx, "the checks of specs that never ended are not found", "error", err.Error())
-		}
-		if !busy {
-			busy = s.beginCheck(ctx, ended, logger)
-		}
-		select {
-		case <-ctx.Done():
-			if busy {
-				<-ended
-			}
-			return
-		case <-look.C:
-		case <-s.asked:
-		case <-ended:
-			busy = false
-		}
-	}
-}
-
-// beginCheck begins the next check, if there is one, and says so.
-func (s *Specs) beginCheck(ctx context.Context, ended chan<- struct{}, logger *slog.Logger) bool {
-	began := s.moment()
-	version, file, err := s.store.BeginSpecCheck(ctx, began)
-	if errors.Is(err, ErrNotFound) {
-		return false
-	}
-	if err != nil {
-		logger.WarnContext(ctx, "the next check of a spec does not begin", "error", err.Error())
-		return false
-	}
-	about := []any{"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number}
-	// uncaught: the check that New takes turns its panics into errors.
-	go func() {
-		defer func() { ended <- struct{}{} }()
-		result, err := s.check(file)
-		if err != nil {
-			logger.ErrorContext(ctx, "spec version not checked", append(about, "error", err.Error())...)
-			result = Result{Problems: []string{notChecked}}
-		}
-		// The control plane may be told to stop, which must not lose the result.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestStore)
-		defer cancel()
-		err = s.store.EndSpecCheck(ctx, version.ID, began, result)
-		if errors.Is(err, ErrNotFound) {
-			logger.WarnContext(ctx, "the check of a spec ended too late and does not count", about...)
-			return
-		}
-		if err != nil {
-			logger.ErrorContext(ctx, "the result of a spec's check is lost", append(about, "error", err.Error())...)
-			return
-		}
-		logger.InfoContext(ctx, "spec version checked", append(about, "problems", len(result.Problems), "converted", result.Converted != nil)...)
-	}()
-	return true
 }
 
 // moment is now, no finer than a store keeps it.

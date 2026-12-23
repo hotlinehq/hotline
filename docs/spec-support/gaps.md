@@ -26,7 +26,7 @@ Only the newest versions need support (Peter, 2026-11-21), so OpenAPI 3.0, Swagg
 |---|---|---|
 | Fixed on 2026-11-23 (second sweep): every `servers` entry is read for its base path (like `/v1`), and `servers` on a path or an operation take over from the ones above, as OpenAPI says. Only the base path is used. | Medium | [code] `spec.go` basePaths |
 | Fixed on 2026-11-21 (M1): the host of a servers address is no longer parsed, so a variable in it (`https://{region}.api.com/v1`) keeps the base path `/v1`. A variable in the path is treated like a path value. | Medium | [code] `spec.go` basePath |
-| `$ref` to another file (a split spec) is refused. Specs must be bundled into one file. | Medium | [code] `compile.go` object |
+| `$ref` to another file (a split spec) is refused. Specs must be bundled into one file. A path or a call that is only a `$ref`, even within the file, is not refused: it is read as having no calls. The control plane joins split specs and writes such paths out (2026-12-23); a spec in the proxy's own config file has to be so already. | Medium | [code] `compile.go` object |
 | `webhooks` (the 3.1 top-level section) is not read. Calls the vendor makes to the app are not checked. | Medium: Stripe, GitHub, Slack send webhooks | [code] only `paths` is read |
 | `callbacks` are not read. | Low to medium | [code] |
 | `links` are not read. | Low: a note for humans | [code] |

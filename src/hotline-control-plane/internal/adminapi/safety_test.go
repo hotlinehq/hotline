@@ -221,7 +221,7 @@ func (s twoOrganizations) convertedSpec(id string, admin browserSUT, name string
 	ctx := context.Background()
 	_, err := s.specs.StartCheck(ctx, idFrom(admin.IDOf("admin@"+name+".example")), idFrom(id), version)
 	Expect(err).NotTo(HaveOccurred())
-	_, _, err = s.store.BeginSpecCheck(ctx, *s.now)
+	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, *s.now)
 	Expect(err).NotTo(HaveOccurred())
 	Expect(s.store.EndSpecCheck(ctx, version, *s.now, specs.Result{Problems: []string{"broken"}, Converted: []byte("the 3.2 of " + name)})).To(Succeed())
 }

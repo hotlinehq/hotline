@@ -130,6 +130,8 @@ CREATE TABLE spec_versions (
     spec_id uuid NOT NULL CONSTRAINT spec_versions_spec_id_fkey REFERENCES specs ON DELETE CASCADE,
     number integer NOT NULL,
     state text NOT NULL,
+    -- The web address its file comes from, empty for an upload.
+    imported_from text NOT NULL,
     -- What has to change in the file of a version that failed, a list of texts.
     problems jsonb NOT NULL,
     -- What was changed to make its file OpenAPI 3.2, a list of texts.
@@ -144,10 +146,11 @@ CREATE TABLE spec_versions (
     -- The link to upload the file with, while there is one.
     upload_hash bytea CONSTRAINT spec_versions_upload_hash_key UNIQUE,
     upload_ends_at timestamptz,
-    -- Set while its state is checking. It has not begun while the second is null.
-    check_asked_at timestamptz,
-    check_began_at timestamptz,
+    -- Set while its state is fetching or checking. That has not begun while the second
+    -- is null.
+    work_asked_at timestamptz,
+    work_began_at timestamptz,
     CONSTRAINT spec_versions_spec_id_number_key UNIQUE (spec_id, number)
 );
 
-CREATE INDEX spec_versions_check_asked_at_idx ON spec_versions (check_asked_at) WHERE state = 'checking';
+CREATE INDEX spec_versions_state_work_asked_at_idx ON spec_versions (state, work_asked_at) WHERE work_asked_at IS NOT NULL;

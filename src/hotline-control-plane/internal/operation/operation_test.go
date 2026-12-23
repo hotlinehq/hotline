@@ -104,6 +104,24 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
+	Context("a body that is not required", func() {
+		It("reaches the operation when there is one, and is nil without", func() {
+			sut := forShop()
+
+			Expect(sut.OpenShop("").Code).To(Equal(http.StatusNoContent))
+			Expect(sut.LastOpening().Body).To(BeNil())
+			Expect(sut.OpenShop(`{"sku":"tea","quantity":2}`).Code).To(Equal(http.StatusNoContent))
+			Expect(sut.LastOpening().Body).To(HaveValue(Equal(sampleapi.Item{Sku: "tea", Quantity: 2})))
+		})
+
+		It("keeps the rules when it is there", func() {
+			sut := forShop()
+
+			Expect(sut.OpenShop(`{"sku":"tea"}`)).To(refuseWith("body.quantity is required"))
+			Expect(sut.OpenShop(" ").Code).To(Equal(http.StatusBadRequest))
+		})
+	})
+
 	Context("a request that breaks a rule", func() {
 		DescribeTable("gets a 422 that names each place in the body",
 			func(body string, broken ...string) {
@@ -609,6 +627,12 @@ func (s *shopSUT) send(r *http.Request) *httptest.ResponseRecorder {
 	return w
 }
 
+func (s *shopSUT) OpenShop(with string) *httptest.ResponseRecorder {
+	return s.Call(http.MethodPut, shopPath, with)
+}
+
+func (s *shopSUT) LastOpening() sampleapi.OpenShopRequest { return s.shop.opening }
+
 func (s *shopSUT) Orders() []sampleapi.CreateOrderRequest { return s.shop.orders }
 
 func (s *shopSUT) LastOrder() sampleapi.CreateOrderRequest {
@@ -626,6 +650,7 @@ const shopPath = "/shops/0197f3a0-0000-7000-8000-000000000001"
 type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
+	opening sampleapi.OpenShopRequest
 	sign    []byte
 	// turns are what became of the turns of calls with a file.
 	turns []string
@@ -685,6 +710,11 @@ func (s *shop) HangSign(_ context.Context, request sampleapi.HangSignRequest) er
 
 func (s *shop) SeeSign(context.Context, sampleapi.SeeSignRequest) ([]byte, error) {
 	return s.sign, s.err
+}
+
+func (s *shop) OpenShop(_ context.Context, request sampleapi.OpenShopRequest) error {
+	s.opening = request
+	return s.err
 }
 
 func (s *shop) DeleteShop(_ context.Context, request sampleapi.DeleteShopRequest) error {

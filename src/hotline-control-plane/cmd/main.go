@@ -28,6 +28,7 @@ import (
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specfetch"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -194,9 +195,9 @@ func checkOpampURL(text string) error {
 // Their connections have to be closed within 10 seconds (rule 14).
 const deletedTokensEvery = 5 * time.Second
 
-// specChecksEvery is how often we look for checks of specs that were asked of
+// specWorkEvery is how often we look for imports and checks of specs that were asked of
 // another copy of the control plane, which may have stopped.
-const specChecksEvery = 5 * time.Second
+const specWorkEvery = 5 * time.Second
 
 // serve serves the admin API, the browser app and the proxies until ctx ends,
 // then lets the calls under way finish, for at most the shutdown timeout. A
@@ -212,7 +213,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check)
+	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, specfetch.New(specfetch.PublicOnly()).Fetch)
 	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
@@ -225,15 +226,15 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	// uncaught: it only compares token IDs with the store and closes
 	// connections, and reads nothing a proxy sent.
 	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
-	checksEnded := make(chan struct{})
-	// uncaught: each check catches its own panic.
+	specWorkEnded := make(chan struct{})
+	// uncaught: the work on each spec catches its own panic.
 	go func() {
-		defer close(checksEnded)
-		apiSpecs.RunChecks(ctx, specChecksEvery, logger)
+		defer close(specWorkEnded)
+		apiSpecs.Run(ctx, specWorkEvery, logger)
 	}()
-	endChecks := func(within context.Context) error {
+	endSpecWork := func(within context.Context) error {
 		select {
-		case <-checksEnded:
+		case <-specWorkEnded:
 		case <-within.Done():
 			// The version fails after 2 minutes, and says to ask again.
 		}
@@ -245,7 +246,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 		failures := make(chan error)
-		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop, endChecks} {
+		for _, stop := range []func(context.Context) error{admin.Shutdown, opamp.Shutdown, proxyConnections.Stop, endSpecWork} {
 			// uncaught: it only waits for one server to stop.
 			go func() { failures <- stop(within) }()
 		}

@@ -55,6 +55,9 @@ func (d Document) Root() *yaml.Node {
 	return d.node.Content[0]
 }
 
+// ToldWrittenOut says what WriteOut did.
+const ToldWrittenOut = "what YAML names with & and uses with * or <<: written out"
+
 // WriteOut writes out what YAML names with & and uses with * and <<, so that each
 // use can change alone, and says in how many places.
 func (d Document) WriteOut() (places int, err error) {

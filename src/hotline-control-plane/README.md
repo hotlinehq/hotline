@@ -51,14 +51,18 @@ A proxy connects to the control plane with a proxy token, on port 4320. [Connect
 
 ## Specs
 
-An admin gives an API spec to the control plane in four steps. The first and the last two need the cookie of a session, as every other call.
+An admin gives an API spec to the control plane from its web address, or uploads it. All calls but the upload need the cookie of a session, as every other call.
+
+To import one, create the spec with its address, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe","from":{"url":"https://example.com/openapi.yaml"}}`, and ask how it went as in step 4 below. The `state` is `fetching` first. `POST .../specs/{specId}/versions` with the same `from` imports the next version. The address has to be public and begin with `https://`. The control plane connects to it directly, not through an HTTP proxy. When the spec points to other files, those come too, 1,000 at most and 10 MiB together, and are joined into one.
+
+An upload has four steps:
 
 1. Create the spec, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe"}`. The reply has version 1 and an `uploadUrl`. `POST .../specs/{specId}/versions` gives the same for the next version.
 2. Upload the file: `curl -T openapi.yaml URL`, or a `PUT` from a browser. The link needs no login, as an upload link of S3, so keep it to yourself. It works for 15 minutes, as often as you like. Use it exactly as it is given: one that starts with `/` belongs to this server, and later it may be a full address.
 3. Say that the file is complete: `POST .../spec-versions/{specVersionId}/check`. It ends the link and replies at once.
 4. Ask how it went: `GET .../spec-versions/{specVersionId}`. The `state` goes from `checking` to `ready`, or to `failed` with a list of what has to change. A version that failed takes another file: start it again as in step 1.
 
-The file is YAML or JSON in OpenAPI 3.0, 3.1 or 3.2, or in AsyncAPI 3 for WebSockets, of 10 MiB at most. It is converted to what the proxies read: OpenAPI 3.2 without comments, descriptions, examples and the like. `changes` says what is different, and `GET .../spec-versions/{specVersionId}/converted-file` gives the result. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came. There is no page for specs yet.
+The file is YAML or JSON in OpenAPI 3.0, 3.1 or 3.2, or in AsyncAPI 3 for WebSockets, of 10 MiB at most. It is converted to what the proxies read: OpenAPI 3.2 without comments, descriptions, examples and the like. `changes` says what is different, and `GET .../spec-versions/{specVersionId}/converted-file` gives the result. A version that is ready never changes, and `GET .../spec-versions/{specVersionId}/file` gives it back as it came, as a zip archive when the spec was imported in several files, or in one that names itself by its address. There is no page for specs yet.
 
 The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
 
