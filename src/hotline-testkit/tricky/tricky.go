@@ -78,11 +78,11 @@ func IPv6Forms(v4 netip.Addr) []netip.Prefix {
 	}
 }
 
-// NumberTexts are JSON numbers written in the ways that broke Hotline's
+// JSONNumbers are JSON number texts written in the ways that broke Hotline's
 // number checks (Peter, 2026-12-23): zero with a large exponent, which is
-// still zero; a fraction that is a whole number; integers past 2^53, which a
-// float64 cannot hold exactly; and exponents past what a float64 can reach.
-func NumberTexts() []string {
+// still zero; a fraction that is a whole number; integers at 2^53 and past
+// it, where a float64 stops holding every integer exactly; and exponents past what a float64 can reach.
+func JSONNumbers() []string {
 	return []string{
 		"0", "-0", "0e100", "0.0e-5", "0E+0",
 		"1.0", "1.5e1", "1e+1", "1E-1", "-1e-1",
@@ -92,9 +92,9 @@ func NumberTexts() []string {
 	}
 }
 
-// Schemas are valid JSON Schemas, as JSON text, whose meaning is easy to
+// JSONSchemas are JSON Schemas, written as JSON text, whose meaning is easy to
 // get wrong when a check or a comparison reads them (Peter, 2026-12-23).
-func Schemas() []string {
+func JSONSchemas() []string {
 	return []string{
 		// Booleans: true lets every value in, false none.
 		`true`,
@@ -105,9 +105,11 @@ func Schemas() []string {
 		// A list of types, which takes more than any one of them.
 		`{"type":["number","integer"]}`,
 		`{"type":["string","integer"]}`,
-		// Ranges with an integer in them, and one with none.
+		// A range with integers in it, though it spans only 1.
 		`{"type":"number","minimum":0,"maximum":1}`,
+		// A range with no integer in it.
 		`{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}`,
+		// Ends past 2^53 that become the same float64.
 		`{"type":"number","exclusiveMinimum":100000000000000000000,"exclusiveMaximum":100000000000000000001}`,
 		// A limit past 2^53.
 		`{"type":"integer","maximum":9007199254740993}`,

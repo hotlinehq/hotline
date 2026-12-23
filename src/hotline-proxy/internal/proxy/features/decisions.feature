@@ -172,8 +172,9 @@ Feature: The code still follows the decision log
       Then the file CLAUDE.md holds "code-reviewer"
       And the file .claude/agents/code-reviewer.md exists
       And the file CLAUDE.md holds "make check"
-      And the file Makefile holds "check: lint test cover"
-      And the file src/hotline-testkit/tricky/tricky.go holds "func NumberTexts()"
+      And the file Makefile holds "$(MAKE) test-postgres"
+      And the file src/hotline-testkit/tricky/tricky.go holds "func JSONNumbers()"
+      And the file src/hotline-testkit/tricky/tricky.go holds "func JSONSchemas()"
 
     Scenario: setting-values. Every allowed setting value is in some scenario
       Then the proxy code in ../hotline-proxy-config/choices.go holds "func Choices()"

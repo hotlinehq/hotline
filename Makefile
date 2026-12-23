@@ -52,11 +52,18 @@ app-demo: app
 app-test: app
 	cd src/hotline-control-plane-app && npm run check && npm test
 
-# check runs what CI runs on a pull request, so a push does not break a
-# check the repository already has (code-review decision 7). The tests
-# that need a database are apart: "make test-postgres" after "make postgres".
+# check runs lint, the Go tests, the database tests and coverage, in that
+# order, so a push does not break a check the repository already has
+# (code-review decision 7). It needs "make postgres" running. Each step is
+# its own make, so "make -j" cannot run cover before the tests. CI also
+# runs app-test and checks that the files of metrics-file, api-code,
+# arch-rules and lineage are up to date.
 .PHONY: check
-check: lint test cover
+check:
+	$(MAKE) lint
+	$(MAKE) test
+	$(MAKE) test-postgres
+	$(MAKE) cover
 
 # test needs no database; "make test-postgres" has the tests that do.
 test:
@@ -321,7 +328,7 @@ lint:
 	bash .github/scripts/check-goroutines.sh src/hotline-control-plane
 	bash .github/scripts/check-api-imports.sh
 	bash .github/scripts/check-api-rules.sh
-	cd src/hotline-proxy && go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
+	cd src/hotline-proxy && go vet -tags fuzz,e2e ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
 	# Outside the workspace, so an import its go.mod does not require fails.
 	cd src/hotline-spec && GOWORK=off go vet ./...
 	cd src/hotline-spec-convert && GOWORK=off go vet ./...
