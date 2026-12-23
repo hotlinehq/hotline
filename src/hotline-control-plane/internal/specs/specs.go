@@ -319,18 +319,18 @@ func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UU
 }
 
 // JoinedFile is the file of a version as it came, and as one when it came as several.
-// One at a time is joined.
+// One at a time is read and joined.
 func (s *Specs) JoinedFile(ctx context.Context, organization, version uuid.UUID) (Download, error) {
 	return s.download(ctx, organization, version, func(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
-		file, err := s.store.SpecFile(ctx, organization, version)
-		if err != nil || file == nil {
-			return nil, err
-		}
 		select {
 		case s.joining <- struct{}{}:
 			defer func() { <-s.joining }()
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		}
+		file, err := s.store.SpecFile(ctx, organization, version)
+		if err != nil || file == nil {
+			return nil, err
 		}
 		if file, err = s.join(file); err != nil {
 			return nil, ErrNotJoined

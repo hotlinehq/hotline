@@ -440,10 +440,12 @@ components: {schemas: {h: {type: string}}}
 
 		var many strings.Builder
 		for i := range 300 {
-			fmt.Fprintf(&many, "  /%d: {$ref: long.yaml}\n", i)
+			fmt.Fprintf(&many, "  /%d:\n    $ref: long.yaml\n", i)
 		}
 		for name, all := range map[string]files{
 			"a long text":   {first: "paths:\n" + many.String(), "https://a.example/long.yaml": "{description: " + strings.Repeat("a", 200_000) + "}"},
+			"with its own":  {first: "info: {description: " + strings.Repeat("a", 4<<20) + "}\npaths:\n" + many.String(), "https://a.example/long.yaml": "{description: " + strings.Repeat("a", 170_000) + "}"},
+			"many lines":    {first: "paths:\n" + many.String(), "https://a.example/long.yaml": "description: |\n" + strings.Repeat("  a\n", 30_000)},
 			"copied often":  {first: "{paths: {/a: " + path + ", /b: " + path + ", /c: " + path + ", /d: " + path + "}}", "https://a.example/large.yaml": large},
 			"one more part": {first: "{paths: {/a: " + path + ", /b: " + path + ", /c: " + path + "}, components: {schemas: {a: {items: {$ref: 'large.yaml#/schema'}}}}}", "https://a.example/large.yaml": large},
 			"many files":    {first: "{components: {schemas: {a: {$ref: large.yaml}, b: {$ref: more.yaml}}}}", "https://a.example/large.yaml": large, "https://a.example/more.yaml": large},
