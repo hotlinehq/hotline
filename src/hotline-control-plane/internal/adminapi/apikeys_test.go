@@ -101,6 +101,7 @@ var _ = Describe("API keys over HTTP", func() {
 
 		Expect(program.In(sut.acme).call(http.MethodGet, "/api/v1/proxies", "").Code).To(Equal(http.StatusOK))
 		Expect(program.In(uuid.NewV7().String()).call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusNotFound, accounts.ErrNotFound.Error()))
+		Expect(program.In(sut.acme, sut.acme).call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is given more than once"`))
 		Expect(program.In("Acme").call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"must be a UUID"`))
 	})
 

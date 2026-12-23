@@ -149,7 +149,7 @@ var _ = Describe("Every operation of the admin API", func() {
 				sut := forTwoOrganizations()
 				_, program := sut.acmesAdmin.ProgramOf(time.Time{}, o.Capability())
 
-				reply := sut.Call(program, o, "")
+				reply := sut.CallWithoutOrganization(program, o)
 
 				Expect(reply.Code).To(BeNumerically("<", 300), reply.Body.String())
 				Expect(reply.Body.String()).NotTo(ContainSubstring("bolt"))
@@ -368,6 +368,12 @@ func (s twoOrganizations) keysOf(organization string) []apikeys.Key {
 // has.
 func (s twoOrganizations) CallThroughAcme(caller browserSUT, o fileOperation) *httptest.ResponseRecorder {
 	return s.callIn(s.acme, caller, o, s.ids(s.bolt))
+}
+
+// CallWithoutOrganization calls with a key of Acme, which says the organization itself.
+func (s twoOrganizations) CallWithoutOrganization(program browserSUT, o fileOperation) *httptest.ResponseRecorder {
+	ids := s.ids(s.acme)
+	return program.In().call(o.method, o.PathWith(ids), o.BodyWith(ids))
 }
 
 // callIn names the organization in the header alone when members may call the

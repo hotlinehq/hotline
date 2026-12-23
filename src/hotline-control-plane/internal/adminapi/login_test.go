@@ -162,9 +162,9 @@ type browser struct {
 	log       *gbytes.Buffer
 	now       *time.Time // shared by the browsers of one test
 	cookie    *http.Cookie
-	// organization is what the calls are for, empty for none. A login chooses the
-	// first one of the user, as the browser app does.
-	organization string
+	// organizations are what the calls are for: one, none, or two by mistake. A login
+	// chooses the first one of the user, as the browser app does.
+	organizations []string
 	// authorization is the header of a program with an API key.
 	authorization string
 }
@@ -209,8 +209,8 @@ func (s browserSUT) JoinEva(organization string, role accounts.Role) string {
 	eva, err := s.users.UserByEmail(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(s.users.AddMember(context.Background(), made.ID, eva.ID, role)).WithOffset(1).To(Succeed())
-	s.organization = made.ID.String()
-	return s.organization
+	s.organizations = []string{made.ID.String()}
+	return made.ID.String()
 }
 
 func (s browserSUT) LogIn(email, password string) *httptest.ResponseRecorder {
@@ -225,10 +225,10 @@ func (s browserSUT) Me() *httptest.ResponseRecorder {
 	return s.call(http.MethodGet, "/api/v1/me", "")
 }
 
-// In is the browser with an organization chosen.
-func (s browserSUT) In(organization string) browserSUT {
+// In is the browser with an organization chosen, or none.
+func (s browserSUT) In(organizations ...string) browserSUT {
 	other := *s.browser
-	other.organization = organization
+	other.organizations = organizations
 	return browserSUT{&other}
 }
 
@@ -246,8 +246,8 @@ func (s browserSUT) sendAs(contentType, method, path string, body io.Reader) *ht
 	if s.authorization != "" {
 		r.Header.Set("Authorization", s.authorization)
 	}
-	if s.organization != "" {
-		r.Header.Set("X-Org", s.organization)
+	for _, organization := range s.organizations {
+		r.Header.Add("X-Org", organization)
 	}
 	if s.cookie != nil {
 		r.AddCookie(s.cookie)

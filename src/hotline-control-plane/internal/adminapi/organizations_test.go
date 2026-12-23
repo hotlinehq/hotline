@@ -59,7 +59,8 @@ var _ = Describe("Organizations through the admin API", func() {
 
 		Expect(jan.call(http.MethodGet, "/api/v1/members", "").Body).NotTo(ContainSubstring("bob@bolt.example"))
 		Expect(jan.In(bolt).call(http.MethodGet, "/api/v1/members", "").Body).To(ContainSubstring("bob@bolt.example"))
-		Expect(jan.In("").call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is required"`))
+		Expect(jan.In().call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is required"`))
+		Expect(jan.In(bolt, bolt).call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is given more than once"`))
 		Expect(jan.In("Acme").call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"must be a UUID"`))
 	})
 
@@ -228,7 +229,7 @@ func forCompany() companySUT {
 // Browser is another browser, where nobody is logged in.
 func (s browserSUT) Browser() browserSUT {
 	other := *s.browser
-	other.cookie, other.organization = nil, ""
+	other.cookie, other.organizations = nil, nil
 	return browserSUT{&other}
 }
 
