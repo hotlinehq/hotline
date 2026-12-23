@@ -11,10 +11,8 @@ import (
 )
 
 func (s *Store) SaveProxyConfig(ctx context.Context, by uuid.UUID, config proxyconfigs.ProxyConfig) error {
-	settings, err := json.Marshal(config.Settings)
-	if err != nil {
-		return err
-	}
+	// They came as JSON, so they can be written as it.
+	settings, _ := json.Marshal(config.Settings)
 	return s.asEditor(ctx, by, config.Organization, func(tx pgx.Tx) error {
 		all, err := newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, config.Organization))
 		if err == nil {

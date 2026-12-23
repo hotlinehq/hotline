@@ -580,13 +580,11 @@ function Review({ place, before, now, busy, edit, send }: ReviewProps): JSX.Elem
     <div className="card" tabIndex={-1} ref={focusHere}>
       <h2>{before === undefined ? 'What proxies get' : 'What changes'}</h2>
       {differences.length === 0 ? (
-        <p>Nothing changes. Proxies that could not use it try it again.</p>
+        <p>Nothing changes. Each proxy loads it again, also one that could not use it before.</p>
       ) : (
-        <>
-          <Differences of={differences} />
-          <Reach place={place} id={before?.id ?? ''} tags={now.tags ?? {}} />
-        </>
+        <Differences of={differences} />
       )}
+      <Reach place={place} id={before?.id ?? ''} tags={now.tags ?? {}} />
       <div className="acts">
         <button type="button" disabled={busy} onClick={edit}>
           Edit

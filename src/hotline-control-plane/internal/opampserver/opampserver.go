@@ -259,18 +259,26 @@ func (c *connection) sendOwed(ctx context.Context, conn types.Connection) {
 		return
 	}
 	defer c.sending.Unlock()
+	size := 0
 	for {
+		// A turn always comes, at the latest when Stop closes the connections.
+		end, _ := c.server.turns.take(context.WithoutCancel(ctx), c.token.Organization, size)
+		// What it is owed may have changed while it waited.
 		proxy, owed := c.owedTo()
 		if !owed {
+			end()
 			return
 		}
-		// A turn always comes, at the latest when Stop closes the connections.
-		end, _ := c.server.turns.take(context.WithoutCancel(ctx), c.token.Organization, c.sizeFor(ctx, proxy))
-		// Another config may be for it by now, or it may be gone.
-		if proxy, owed = c.owedTo(); owed {
-			c.sentTo(proxy, c.send(ctx, conn, proxy))
+		config := c.toSend(ctx, proxy)
+		if needed := proto.Size(config); needed > max(size, waitsFrom) {
+			// It waits for a turn that is large enough.
+			end()
+			size = needed
+			continue
 		}
+		c.sentTo(proxy, config != nil && c.send(ctx, conn, proxy.ID, config))
 		end()
+		size = 0
 	}
 }
 
@@ -292,38 +300,31 @@ func (c *connection) sentTo(proxy proxies.Proxy, hasGone bool) {
 	}
 }
 
-// sizeFor is how large the config for a proxy is, 0 when nobody can tell: then
-// it cannot be sent either.
-func (c *connection) sizeFor(ctx context.Context, proxy proxies.Proxy) int {
+// toSend is the config for a proxy, nil when it cannot be read or is another one
+// by now. The proxy is owed it again with its next message.
+func (c *connection) toSend(ctx context.Context, proxy proxies.Proxy) *protobufs.AgentRemoteConfig {
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
-	config, _ := c.config(ctx, proxy)
-	return proto.Size(config)
-}
-
-// send sends a proxy its config, and says whether it went out. If not, the
-// proxy is owed it again with its next message.
-func (c *connection) send(ctx context.Context, conn types.Connection, proxy proxies.Proxy) bool {
-	within, cancel := context.WithTimeout(ctx, storeTimeout)
-	defer cancel()
-	config, err := c.config(within, proxy)
+	config, err := c.config(ctx, proxy)
 	if err != nil {
 		c.server.logger.ErrorContext(ctx, "a proxy cannot be sent its config", "proxy.id", proxy.ID.String(), "error", err.Error())
 	}
-	if config == nil {
-		return false
-	}
+	return config
+}
+
+// send sends the proxy its config, and says whether it went out.
+func (c *connection) send(ctx context.Context, conn types.Connection, id uuid.UUID, config *protobufs.AgentRemoteConfig) bool {
 	// The library waits for as long as the proxy takes. Stop closes
 	// the connection too.
 	reading, end := context.WithTimeout(context.WithoutCancel(ctx), c.server.sendTimeout)
 	defer end()
 	stopWatching := context.AfterFunc(reading, func() {
-		c.server.logger.WarnContext(ctx, "a proxy did not read its config in time, and is cut off", "proxy.id", proxy.ID.String(), "timeout", c.server.sendTimeout.String())
+		c.server.logger.WarnContext(ctx, "a proxy did not read its config in time, and is cut off", "proxy.id", id.String(), "timeout", c.server.sendTimeout.String())
 		_ = conn.Disconnect()
 	})
 	defer stopWatching()
 	// The connection may have closed by itself. The proxy gets it when it is back.
-	return conn.Send(ctx, &protobufs.ServerToAgent{InstanceUid: proxy.ID[:], RemoteConfig: config}) == nil
+	return conn.Send(ctx, &protobufs.ServerToAgent{InstanceUid: id[:], RemoteConfig: config}) == nil
 }
 
 // message answers what a proxy says. What we could not store the proxy tells

@@ -149,12 +149,11 @@ func (c *current) read() (int64, time.Time) {
 // forgetFiles frees the memory of the spec files when no proxy was sent one for
 // a while. Who reads one now needs them.
 func (c *current) forgetFiles(now time.Time) {
-	if !c.filesMu.TryLock() {
-		return
-	}
-	defer c.filesMu.Unlock()
-	if now.Sub(c.filesUsed) > filesKeptFor {
-		clear(c.files)
+	if c.filesMu.TryLock() {
+		defer c.filesMu.Unlock()
+		if now.Sub(c.filesUsed) > filesKeptFor {
+			clear(c.files)
+		}
 	}
 }
 
