@@ -28,6 +28,7 @@ import (
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
 	"hotline-control-plane/internal/specs"
 )
@@ -213,7 +214,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 		return errors.Join(err, listener.Close())
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
-	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specfetch.New(specfetch.PublicOnly()).Fetch)
+	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
 	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)

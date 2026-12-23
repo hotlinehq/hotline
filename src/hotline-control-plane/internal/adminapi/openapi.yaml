@@ -574,6 +574,40 @@ paths:
               schema: { $ref: '#/components/schemas/SpecVersion' }
               example: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 2, state: ready, importedFrom: 'https://example.com/openapi.yaml', problems: [], changes: [], size: 6215543, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences:
+    get:
+      operationId: listSpecDifferences
+      tags: [Specs]
+      summary: See what changed since an older version
+      description: |-
+        Compares the files of two versions of a spec as they came, with their
+        descriptions, examples and messages of WebSockets. Each change is told once,
+        with the calls it touches, and those that may break a program come first.
+        OpenAPI 3.0 and 3.1 can be compared with each other.
+        
+        A change is breaking when a program that was written for the older version may
+        stop working: what it sends may be refused now, such as without a field that is
+        required now, what it reads may be something it does not know, such as another
+        type, or what it uses is gone. A call or a field that was marked `deprecated`
+        before may go.
+        
+        The first 2,000 differences are listed, each with up to 50 of its calls. It takes
+        a few seconds for a large spec, and one comparison runs at a time. When a
+        version is not `ready`, or when the versions are of different specs, the reply is
+        a `409`.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: true, description: The id of the older version., schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: What changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SpecDifferenceList' }
+              example: { total: 1, breaking: 1, differences: [{ kind: changed, breaking: true, place: schema charge › amount, text: the type changed, before: integer, after: string, calls: [GET /v1/charges], callCount: 1 }] }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check:
     post:
       operationId: checkSpecVersion
@@ -1007,6 +1041,29 @@ components:
       required: [versions]
       properties:
         versions: { type: array, items: { $ref: '#/components/schemas/SpecVersion' } }
+    SpecDifferenceList:
+      type: object
+      required: [total, breaking, differences]
+      properties:
+        total: { type: integer, description: 'How many differences there are, also those that are not listed.' }
+        breaking: { type: integer, description: How many of them may break a program. }
+        differences: { type: array, items: { $ref: '#/components/schemas/SpecDifference' } }
+    SpecDifference:
+      type: object
+      required: [kind, breaking, text, calls, callCount]
+      properties:
+        kind: { $ref: '#/components/schemas/SpecDifferenceKind' }
+        breaking: { type: boolean }
+        place: { type: string, description: 'What changed, such as a field of a shared schema. It is left out for a call or the file as a whole.' }
+        text: { type: string, description: What happened to it. }
+        before: { type: string, description: 'The value before, its first 2,000 characters. It is left out when there was none.' }
+        after: { type: string, description: 'The value now, in the same way.' }
+        calls: { type: array, items: { type: string }, description: 'The calls it touches, such as `GET /v1/charges`, at most 50.' }
+        callCount: { type: integer, description: 'How many calls it touches, 0 for something outside of all calls.' }
+    SpecDifferenceKind:
+      type: string
+      enum: [added, removed, changed]
+      description: What happened to a part of a spec.
     StartedSpecVersion:
       type: object
       description: A version that was started. One that is imported has no link to upload to.

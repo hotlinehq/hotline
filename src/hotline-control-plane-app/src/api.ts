@@ -16,6 +16,7 @@ import type {
   ProxyToken,
   Read,
   Role,
+  SpecDifferenceList,
   SpecDownloadLink,
   SpecFile,
   SpecVersion,
@@ -231,6 +232,14 @@ export const uploadSpecFile = (uploadUrl: string, file: Blob): Promise<void> => 
 
 export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
   act('POST', `${versionPath(organization, version)}/check`);
+
+// listSpecDifferences compares a version with an older one.
+export const listSpecDifferences = (
+  organization: string,
+  version: string,
+  older: string,
+): Promise<SpecDifferenceList> =>
+  get(`${versionPath(organization, version)}/differences?from=${encodeURIComponent(older)}`, read.specDifferences);
 
 // createSpecDownloadLink gives a link to a file of a version, as it came or as the
 // proxies get it. It works without a login for a few minutes.

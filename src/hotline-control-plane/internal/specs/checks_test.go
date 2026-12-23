@@ -219,7 +219,7 @@ func forChecks() checksSUT {
 	s.specsSUT = forAcmeWith(s.store, s.check, s.fetch)
 	start := s.now
 	clock := func() time.Time { return start.Add(time.Duration(s.passed.Load())) }
-	s.Specs, s.other = specs.New(s.store, clock, s.check, joinSample, s.fetch), specs.New(s.store, clock, s.check, joinSample, s.fetch)
+	s.Specs, s.other = specs.New(s.store, clock, s.check, joinSample, nil, s.fetch), specs.New(s.store, clock, s.check, joinSample, nil, s.fetch)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stop, s.ended = cancel, make(chan struct{})
 	go func() {
@@ -298,11 +298,18 @@ func (s checksSUT) VersionOf(spec string) func() (specs.Version, error) {
 	}
 }
 
-// frailStore fails what running checks needs while it is down.
+// frailStore gives no files and fails what running checks needs while it is down.
 type frailStore struct {
 	*inmemory.Store
 
 	down atomic.Bool
+}
+
+func (s *frailStore) SpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	if s.down.Load() {
+		return nil, errStoreDown
+	}
+	return s.Store.SpecFile(ctx, organization, version)
 }
 
 func (s *frailStore) BeginSpecWork(ctx context.Context, state specs.State, now time.Time) (specs.Version, []byte, error) {

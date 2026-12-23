@@ -31,6 +31,13 @@ const (
 	Viewer Role = "viewer"
 )
 
+// The values of SpecDifferenceKind.
+const (
+	Added   SpecDifferenceKind = "added"
+	Changed SpecDifferenceKind = "changed"
+	Removed SpecDifferenceKind = "removed"
+)
+
 // The values of SpecFile.
 const (
 	Converted SpecFile = "converted"
@@ -237,6 +244,28 @@ type ProxyTokenList struct {
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
+// SpecDifference defines model for SpecDifference.
+type SpecDifference struct {
+	After     *string            `json:"after,omitzero"`
+	Before    *string            `json:"before,omitzero"`
+	Breaking  bool               `json:"breaking"`
+	CallCount int                `json:"callCount"`
+	Calls     []string           `json:"calls"`
+	Kind      SpecDifferenceKind `json:"kind"`
+	Place     *string            `json:"place,omitzero"`
+	Text      string             `json:"text"`
+}
+
+// SpecDifferenceKind What happened to a part of a spec.
+type SpecDifferenceKind string
+
+// SpecDifferenceList defines model for SpecDifferenceList.
+type SpecDifferenceList struct {
+	Breaking    int              `json:"breaking"`
+	Differences []SpecDifference `json:"differences"`
+	Total       int              `json:"total"`
+}
+
 // SpecDownload defines model for SpecDownload.
 type SpecDownload struct {
 	File SpecFile `json:"file"`
@@ -340,6 +369,8 @@ type Operations interface {
 	GetSpecVersion(ctx context.Context, request GetSpecVersionRequest) (SpecVersion, error)
 	// CheckSpecVersion answers POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check: Check a version
 	CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error)
+	// ListSpecDifferences answers GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences: See what changed since an older version
+	ListSpecDifferences(ctx context.Context, request ListSpecDifferencesRequest) (SpecDifferenceList, error)
 	// CreateSpecDownloadLink answers POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link: Get a link to download a version
 	CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownloadLinkRequest) (SpecDownloadLink, error)
 	// ListSpecs answers GET /api/v1/organizations/{organizationId}/specs: List the specs
@@ -486,6 +517,13 @@ type CheckSpecVersionRequest struct {
 	SpecVersionID  uuid.UUID
 }
 
+// ListSpecDifferencesRequest is what a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences holds.
+type ListSpecDifferencesRequest struct {
+	OrganizationID uuid.UUID
+	SpecVersionID  uuid.UUID
+	From           uuid.UUID
+}
+
 // CreateSpecDownloadLinkRequest is what a call of POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link holds.
 type CreateSpecDownloadLinkRequest struct {
 	OrganizationID uuid.UUID
@@ -574,6 +612,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}", 200, readGetSpecVersion, api.GetSpecVersion)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check", 202, readCheckSpecVersion, api.CheckSpecVersion)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences", 200, readListSpecDifferences, api.ListSpecDifferences)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link", 200, readCreateSpecDownloadLink, api.CreateSpecDownloadLink)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs", 201, readCreateSpec, api.CreateSpec)),
@@ -753,6 +792,16 @@ var readCheckSpecVersion = operation.Request[CheckSpecVersionRequest](
 		func(v *CheckSpecVersionRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("specVersionId", operation.UUID(),
 		func(v *CheckSpecVersionRequest, x uuid.UUID) { v.SpecVersionID = x }),
+)
+
+// readListSpecDifferences reads and checks a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences.
+var readListSpecDifferences = operation.Request[ListSpecDifferencesRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListSpecDifferencesRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("specVersionId", operation.UUID(),
+		func(v *ListSpecDifferencesRequest, x uuid.UUID) { v.SpecVersionID = x }),
+	operation.RequiredQuery("from", operation.UUID(),
+		func(v *ListSpecDifferencesRequest, x uuid.UUID) { v.From = x }),
 )
 
 // readCreateSpecDownloadLink reads and checks a call of POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link.

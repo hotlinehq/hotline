@@ -135,6 +135,20 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **A spec of several files is given as one**, which is all Redoc can read here: the download link has a third value, `joined`. It is joined when it is asked for and not stored, one at a time in a program, as it takes memory. A spec that is over 50 MiB once joined is refused, here and at its check: a small file can be written so that it gets endless. Revisit if users wait for each other.
     - The colours are ours and follow the system's light or dark, so Redoc's own button for that is hidden.
     - Revisit if a new Redoc breaks the look or the frame often: then make the pages on our own, or pin the version for good.
+32. **Two versions of a spec are compared by our own code, and every change is told** (Peter, 2026-12-23: "our complete spec diff matters", "our code"), in package `specdiff`: also descriptions, examples and the messages of WebSockets, of OpenAPI and AsyncAPI.
+    - **What breaks a program is one table of rules**, in `rules.go`. The ideas of the rules come from [oasdiff](https://github.com/oasdiff/oasdiff) (Apache 2.0), and none of its code. We do not use it as a library, as it says nothing of descriptions and messages, tells a change of a shared schema again for each call, 2,890 lines for Stripe, and brings 14 modules.
+    - The rule behind the table: whoever sends a value is broken when less is allowed than before, and whoever reads one when more is. For a callback or a message that the vendor sends, it is the other way round.
+    - A key that the table does not know is compared as a value, so nothing is left out. A test changes each value of a sample file, one after another, and each change has to be told.
+    - What a request sends leaves out fields marked `readOnly`, and what an answer has those marked `writeOnly`. When that mark changes, both count.
+    - A new field that is not required is not breaking in a request, though a program may have sent something else under that name before: vendors add such fields all the time, and each would be a false warning. When the older version said what other fields may hold, the new field is compared with that.
+    - A choice of `oneOf` that takes what another takes breaks a request, as a value has to fit exactly one. We see that only for choices that say no more than a type.
+    - An operation of AsyncAPI that lists no messages has all of its channel, as AsyncAPI says.
+    - A call, field or parameter that was `deprecated` before may go: that is told, and is not breaking.
+    - A shared part is compared once, and its change is told once, with the calls that use it.
+    - The original files are compared, as the converted ones have no descriptions left. A spec of several files is joined first. The same written in OpenAPI 3.0 and in 3.1 is no change.
+    - Nothing is stored. One comparison runs at a time in a program, in turn with the joins of decision 31, as it takes memory: 1.2 seconds and 340 MB for GitHub's spec of 12 MB. Only versions that are ready are compared, as the check refuses files far larger than those of vendors. Every step that repeats work spends from one budget, for the work and for what is kept in memory, and a file written to never end is stopped: the worst we tried within the upload limit took 3 seconds and 900 MB. GitHub's spec uses a tenth of the budget. Files of more than 50 MiB together are refused too. The reply lists the first 2,000 changes, the breaking ones first, each with up to 50 calls.
+    - On two real versions of GitHub's spec we checked our result by hand against oasdiff's, by kinds of change, and found none of its breaking ones missing. An independent review then found eleven kinds of change judged wrongly or not told that GitHub's spec does not have; each has a test now. Do so again after a large change of the table.
+    - Revisit if users find many real breaking changes that we miss: then take oasdiff as a library for the breaking ones.
 
 ## Tripwires
 

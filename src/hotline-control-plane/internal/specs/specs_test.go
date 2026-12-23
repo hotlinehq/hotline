@@ -1,6 +1,7 @@
 package specs_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -71,8 +72,44 @@ var _ = Describe("A version of a spec", func() {
 		Expect(err).To(MatchError(specs.ErrNotJoined))
 	})
 
+	It("says what changed between two versions, joined into one file each", func() {
+		sut := forAcme()
+		first := sut.Ready("stripe", "split")
+		second := sut.Next(first, "one")
+		Expect(sut.Differences(context.Background(), sut.acme, first.ID, second.ID)).To(Equal([]specs.Difference{{Before: "whole", After: "one"}}))
+	})
+
+	It("compares no versions that are not ready, of another spec or that are not there", func() {
+		sut := forAcme()
+		first := sut.Ready("stripe", "one")
+		differences := func(older, newer uuid.UUID) error {
+			_, err := sut.Differences(context.Background(), sut.acme, older, newer)
+			return err
+		}
+		waiting := sut.Next(first, "")
+
+		Expect(differences(first.ID, waiting.ID)).To(MatchError(specs.ErrNotReady))
+		Expect(differences(waiting.ID, first.ID)).To(MatchError(specs.ErrNotReady))
+		Expect(differences(first.ID, sut.Ready("adyen", "one").ID)).To(MatchError(specs.ErrOtherSpec))
+		Expect(differences(first.ID, uuid.NewV7())).To(MatchError(specs.ErrNotFound))
+		Expect(differences(first.ID, first.ID)).To(SatisfyAll(MatchError(specs.ErrNotCompared), MatchError(errAlike)))
+	})
+
+	It("gives no file and compares nothing while the store is down", func() {
+		store := &frailStore{Store: inmemory.New()}
+		sut := forAcmeWith(store, nil, nil)
+		first := sut.Ready("stripe", "one")
+		store.down.Store(true)
+
+		_, err := sut.JoinedFile(context.Background(), sut.acme, first.ID)
+		Expect(err).To(MatchError(errStoreDown))
+		_, err = sut.Differences(context.Background(), sut.acme, first.ID, first.ID)
+		Expect(err).To(MatchError(errStoreDown))
+	})
+
 	It("joins one file at a time, and none for a caller who left", func() {
 		sut := forAcme()
+		ready := sut.Ready("adyen", "one")
 		first := sut.Spec("stripe")
 		Expect(sut.StoreFile(context.Background(), first.Token, []byte("slow"))).To(Succeed())
 		joined := make(chan error)
@@ -85,6 +122,8 @@ var _ = Describe("A version of a spec", func() {
 		left, leave := context.WithCancel(context.Background())
 		leave()
 		_, err := sut.JoinedFile(left, sut.acme, first.Version.ID)
+		Expect(err).To(MatchError(context.Canceled))
+		_, err = sut.Differences(left, sut.acme, ready.ID, ready.ID)
 		Expect(err).To(MatchError(context.Canceled))
 
 		sut.slow <- struct{}{}
@@ -155,6 +194,7 @@ var _ = Describe("A version of a spec", func() {
 type specsSUT struct {
 	*specs.Specs
 
+	store     store
 	acme, eva uuid.UUID
 	now       time.Time
 	// slow says when a slow join begins, and is told when it may end.
@@ -180,9 +220,19 @@ func forAcmeWith(store store, check func([]byte) specs.Result, fetch func(contex
 	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	s.acme, s.eva = acme.ID, eva.ID
-	s.Specs = specs.New(store, clock, check, s.join, fetch)
+	s.store, s.acme, s.eva = store, acme.ID, eva.ID
+	s.Specs = specs.New(store, clock, check, s.join, compareSample, fetch)
 	return s
+}
+
+var errAlike = errors.New("they are alike")
+
+// compareSample gives both files as one difference, and cannot compare a file with itself.
+func compareSample(older, newer []byte) ([]specs.Difference, error) {
+	if bytes.Equal(older, newer) {
+		return nil, errAlike
+	}
+	return []specs.Difference{{Before: string(older), After: string(newer)}}, nil
 }
 
 var errMissing = errors.New("a file is missing")
@@ -205,6 +255,30 @@ func joinSample(file []byte) ([]byte, error) {
 		return nil, errMissing
 	}
 	return file, nil
+}
+
+// Ready makes a spec whose first version is ready with a file.
+func (s *specsSUT) Ready(name, file string) specs.Version { return s.ready(s.Spec(name), file) }
+
+// Next starts the next version of a spec, which is ready when it has a file.
+func (s *specsSUT) Next(after specs.Version, file string) specs.Version {
+	next, err := s.Start(context.Background(), s.eva, s.acme, after.Spec, "")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	if file == "" {
+		return next.Version
+	}
+	return s.ready(next, file)
+}
+
+func (s *specsSUT) ready(upload specs.Upload, file string) specs.Version {
+	ctx := context.Background()
+	Expect(s.StoreFile(ctx, upload.Token, []byte(file))).WithOffset(2).To(Succeed())
+	_, err := s.StartCheck(ctx, s.eva, s.acme, upload.Version.ID)
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
+	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, s.now)
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
+	Expect(s.store.EndSpecCheck(ctx, upload.Version.ID, s.now, specs.Result{})).WithOffset(2).To(Succeed())
+	return upload.Version
 }
 
 // Spec makes a spec.

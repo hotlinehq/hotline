@@ -451,6 +451,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what changed since an older version
+         * @description Compares the files of two versions of a spec as they came, with their
+         *     descriptions, examples and messages of WebSockets. Each change is told once,
+         *     with the calls it touches, and those that may break a program come first.
+         *     OpenAPI 3.0 and 3.1 can be compared with each other.
+         *
+         *     A change is breaking when a program that was written for the older version may
+         *     stop working: what it sends may be refused now, such as without a field that is
+         *     required now, what it reads may be something it does not know, such as another
+         *     type, or what it uses is gone. A call or a field that was marked `deprecated`
+         *     before may go.
+         *
+         *     The first 2,000 differences are listed, each with up to 50 of its calls. It takes
+         *     a few seconds for a large spec, and one comparison runs at a time. When a
+         *     version is not `ready`, or when the versions are of different specs, the reply is
+         *     a `409`.
+         */
+        get: operations["listSpecDifferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check": {
         parameters: {
             query?: never;
@@ -840,6 +874,34 @@ export interface components {
         SpecVersionList: {
             versions: components["schemas"]["SpecVersion"][];
         };
+        SpecDifferenceList: {
+            /** @description How many differences there are, also those that are not listed. */
+            total: number;
+            /** @description How many of them may break a program. */
+            breaking: number;
+            differences: components["schemas"]["SpecDifference"][];
+        };
+        SpecDifference: {
+            kind: components["schemas"]["SpecDifferenceKind"];
+            breaking: boolean;
+            /** @description What changed, such as a field of a shared schema. It is left out for a call or the file as a whole. */
+            place?: string;
+            /** @description What happened to it. */
+            text: string;
+            /** @description The value before, its first 2,000 characters. It is left out when there was none. */
+            before?: string;
+            /** @description The value now, in the same way. */
+            after?: string;
+            /** @description The calls it touches, such as `GET /v1/charges`, at most 50. */
+            calls: string[];
+            /** @description How many calls it touches, 0 for something outside of all calls. */
+            callCount: number;
+        };
+        /**
+         * @description What happened to a part of a spec.
+         * @enum {string}
+         */
+        SpecDifferenceKind: "added" | "removed" | "changed";
         /** @description A version that was started. One that is imported has no link to upload to. */
         StartedSpecVersion: {
             version: components["schemas"]["SpecVersion"];
@@ -1801,6 +1863,53 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["SpecVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSpecDifferences: {
+        parameters: {
+            query: {
+                /** @description The id of the older version. */
+                from: string;
+            };
+            header?: never;
+            path: {
+                organizationId: string;
+                specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "total": 1,
+                     *       "breaking": 1,
+                     *       "differences": [
+                     *         {
+                     *           "kind": "changed",
+                     *           "breaking": true,
+                     *           "place": "schema charge › amount",
+                     *           "text": "the type changed",
+                     *           "before": "integer",
+                     *           "after": "string",
+                     *           "calls": [
+                     *             "GET /v1/charges"
+                     *           ],
+                     *           "callCount": 1
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecDifferenceList"];
                 };
             };
             default: components["responses"]["Problem"];

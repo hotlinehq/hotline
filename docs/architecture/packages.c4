@@ -294,6 +294,14 @@ model {
         path 'internal/speccheck'
       }
     }
+    specdiff = package 'specdiff' {
+      #domain
+      description 'Finds every change between two versions of a spec, and says which break a program'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/specdiff'
+      }
+    }
     specfetch = package 'specfetch' {
       #network
       description 'Gets a spec from its web address, with the files it points to, from public addresses alone'
@@ -489,6 +497,7 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.proxies
   controlPlane.cmd -[imports]-> controlPlane.specs
   controlPlane.cmd -[imports]-> controlPlane.speccheck
+  controlPlane.cmd -[imports]-> controlPlane.specdiff
   controlPlane.cmd -[imports]-> controlPlane.specfetch
   controlPlane.cmd -[imports]-> controlPlane.opampserver
   controlPlane.opampserver -[imports]-> controlPlane.proxies
@@ -512,6 +521,7 @@ model {
   controlPlane.speccheck -[imports]-> controlPlane.asyncapi
   controlPlane.speccheck -[imports]-> controlPlane.specarchive
   controlPlane.speccheck -[imports]-> controlPlane.join
+  controlPlane.specdiff -[imports]-> controlPlane.specs
   controlPlane.specfetch -[imports]-> controlPlane.specs
   controlPlane.specfetch -[imports]-> controlPlane.specarchive
   controlPlane.specfetch -[imports]-> controlPlane.join

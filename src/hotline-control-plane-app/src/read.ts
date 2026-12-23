@@ -19,6 +19,8 @@ export type PasswordLink = Schemas['PasswordLink'];
 export type OpampServer = Schemas['OpampServer'];
 export type Tags = Schemas['Tags'];
 export type SpecFile = Schemas['SpecFile'];
+export type SpecDifference = Schemas['SpecDifference'];
+export type SpecDifferenceList = Schemas['SpecDifferenceList'];
 export type SpecDownloadLink = Schemas['SpecDownloadLink'];
 export type SpecVersion = Schemas['SpecVersion'];
 export type StartedSpecVersion = Schemas['StartedSpecVersion'];
@@ -170,6 +172,29 @@ export function startedSpecVersion(value: unknown): StartedSpecVersion {
   return {
     version: specVersion(o['version']),
     ...(o['uploadUrl'] === undefined ? {} : { uploadUrl: text(o['uploadUrl']) }),
+  };
+}
+
+function specDifference(value: unknown): SpecDifference {
+  const o = record(value);
+  return {
+    kind: oneOf(o['kind'], ['added', 'removed', 'changed']),
+    breaking: yesNo(o['breaking']),
+    ...(o['place'] === undefined ? {} : { place: text(o['place']) }),
+    text: text(o['text']),
+    ...(o['before'] === undefined ? {} : { before: text(o['before']) }),
+    ...(o['after'] === undefined ? {} : { after: text(o['after']) }),
+    calls: each(o['calls'], text),
+    callCount: count(o['callCount']),
+  };
+}
+
+export function specDifferences(value: unknown): SpecDifferenceList {
+  const o = record(value);
+  return {
+    total: count(o['total']),
+    breaking: count(o['breaking']),
+    differences: each(o['differences'], specDifference),
   };
 }
 

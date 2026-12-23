@@ -3,9 +3,12 @@ package adminapi_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -176,6 +179,34 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(jan.Downloaded("original", stripe.version)).To(Equal("split"))
 	})
 
+	It("tell what changed since an older version, the first of a long list", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		jan.RunChecks()
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+		jan.CheckSpec(stripe.version)
+		since := func(newer, older string) *httptest.ResponseRecorder {
+			return zoe.call(http.MethodGet, newer+"/differences?from="+path.Base(older), "")
+		}
+		next := jan.NextSpec(acme, stripe, "two")
+
+		told := since(next, stripe.version)
+		Expect(told.Code).To(Equal(http.StatusOK))
+		Expect(told.Body).To(MatchJSON(`{"total":2,"breaking":1,"differences":[
+			{"kind":"changed","breaking":true,"place":"all of it","text":"it changed","before":"one","after":"two","calls":["GET /a"],"callCount":1},
+			{"kind":"added","breaking":false,"text":"more","calls":[],"callCount":0}]}`))
+		Expect(since(next, uuid.NewV7().String())).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		Expect(since(next, jan.UploadSpec(acme, "adyen", "one").version)).To(refuse(http.StatusConflict, specs.ErrNotReady.Error()))
+
+		many := since(jan.NextSpec(acme, stripe, "many"), next).Body.String()
+		Expect(many).To(And(ContainSubstring(`"total":2001`), ContainSubstring(`"breaking":2001`)))
+		Expect(strings.Count(many, `"callCount":51`)).To(Equal(2000))
+		Expect(strings.Count(many, "GET /a")).To(Equal(2000 * 50))
+
+		Expect(since(jan.NextSpec(acme, stripe, "endless"), next)).To(refuse(http.StatusConflict, "the versions cannot be compared: it never ends"))
+	})
+
 	It("give no link to another organization", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -289,9 +320,40 @@ func joinSample(file []byte) ([]byte, error) {
 	return bytes.ReplaceAll(file, []byte("split"), []byte("whole")), nil
 }
 
+var errEndless = errors.New("it never ends")
+
+// compareSample cannot compare "endless", and finds a lot in "many".
+func compareSample(older, newer []byte) ([]specs.Difference, error) {
+	switch {
+	case string(newer) == "endless":
+		return nil, errEndless
+	case string(newer) == "many":
+		return slices.Repeat([]specs.Difference{{Kind: specs.Removed, IsBreaking: true, Calls: slices.Repeat([]string{"GET /a"}, 51)}}, 2001), nil
+	}
+	return []specs.Difference{
+		{Kind: specs.Changed, IsBreaking: true, Place: "all of it", Text: "it changed", Before: string(older), After: string(newer), Calls: []string{"GET /a"}},
+		{Kind: specs.Added, Text: "more"},
+	}, nil
+}
+
 // fetchSample gives a file for every address.
 func fetchSample(_ context.Context, address string) ([]byte, error) {
 	return []byte("the file at " + address), nil
+}
+
+// CheckSpec has a version checked, and waits until it is ready.
+func (s browserSUT) CheckSpec(version string) {
+	s.call(http.MethodPost, version+"/check", "")
+	Eventually(s.Reading(version)).WithOffset(1).Should(ContainSubstring(`"ready"`))
+}
+
+// NextSpec makes the next version of a spec ready, and gives its address.
+func (s browserSUT) NextSpec(organization string, spec uploadedSpec, file string) string {
+	started := s.call(http.MethodPost, spec.versions, "")
+	Expect(s.Put(partOf(started, "uploadUrl"), file).Code).WithOffset(1).To(Equal(http.StatusNoContent))
+	version := within(organization, "/spec-versions/"+partOf(started, "version", "id"))
+	s.CheckSpec(version)
+	return version
 }
 
 // RunChecks runs the checks until the test ends.

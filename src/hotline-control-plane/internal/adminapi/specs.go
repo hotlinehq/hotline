@@ -50,6 +50,41 @@ func (a api) GetSpecVersion(ctx context.Context, request GetSpecVersionRequest) 
 	return specVersionOf(version), refused(err)
 }
 
+// The most that one reply lists.
+const (
+	maxDifferences = 2000
+	maxCallsOfOne  = 50
+)
+
+func (a api) ListSpecDifferences(ctx context.Context, request ListSpecDifferencesRequest) (SpecDifferenceList, error) {
+	all, err := a.specs.Differences(ctx, request.OrganizationID, request.From, request.SpecVersionID)
+	breaking := 0
+	for _, one := range all {
+		if one.IsBreaking {
+			breaking++
+		}
+	}
+	return SpecDifferenceList{
+		Total: len(all), Breaking: breaking, Differences: each(all[:min(len(all), maxDifferences)], specDifferenceOf),
+	}, refused(err)
+}
+
+func specDifferenceOf(one specs.Difference) SpecDifference {
+	return SpecDifference{
+		Kind: SpecDifferenceKind(one.Kind), Breaking: one.IsBreaking, Place: orNone(one.Place), Text: one.Text,
+		Before: orNone(one.Before), After: orNone(one.After),
+		Calls: one.Calls[:min(len(one.Calls), maxCallsOfOne)], CallCount: len(one.Calls),
+	}
+}
+
+// orNone leaves an empty text out of a reply.
+func orNone(text string) *string {
+	if text == "" {
+		return nil
+	}
+	return &text
+}
+
 func (a api) CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error) {
 	version, err := a.specs.StartCheck(ctx, callerOf(ctx).User, request.OrganizationID, request.SpecVersionID)
 	if err != nil {
@@ -134,9 +169,5 @@ func startedOf(u specs.Upload) StartedSpecVersion {
 }
 
 func specVersionOf(v specs.Version) SpecVersion {
-	var importedFrom *string
-	if v.ImportedFrom != "" {
-		importedFrom = &v.ImportedFrom
-	}
-	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), ImportedFrom: importedFrom, Problems: v.Problems, Changes: v.Changes, Size: v.Size, CreatedAt: v.CreatedAt}
+	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), ImportedFrom: orNone(v.ImportedFrom), Problems: v.Problems, Changes: v.Changes, Size: v.Size, CreatedAt: v.CreatedAt}
 }
