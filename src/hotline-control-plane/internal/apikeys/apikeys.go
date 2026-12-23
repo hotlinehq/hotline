@@ -42,11 +42,15 @@ const (
 	ReadSpecs          Capability = "specs:read"
 	WriteSpecs         Capability = "specs:write"
 	ReadProxies        Capability = "proxies:read"
+	ReadProxyConfigs   Capability = "proxy-configs:read"
+	WriteProxyConfigs  Capability = "proxy-configs:write"
+	DeleteProxyConfigs Capability = "proxy-configs:delete"
 )
 
 func (c Capability) isKnown() bool {
 	return slices.Contains([]Capability{
 		ReadIntegrations, WriteIntegrations, DeleteIntegrations, ReadAPIs, WriteAPIs, DeleteAPIs, ReadSpecs, WriteSpecs, ReadProxies,
+		ReadProxyConfigs, WriteProxyConfigs, DeleteProxyConfigs,
 	}, c)
 }
 

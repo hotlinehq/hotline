@@ -131,8 +131,8 @@ func forAdminAPINotReady(why string) adminAPISUT {
 func forAdminAPIThatIs(ready error) adminAPISUT {
 	log := gbytes.NewBuffer()
 	store := inmemory.New()
-	users, fleet := accounts.New(store, time.Now), proxies.New(store, time.Now)
-	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, fleet, nil, nil, nil, "", slog.New(slog.NewTextHandler(log, nil))), log}
+	users, fleet := accounts.New(store, time.Now), proxies.New(store, nil, time.Now)
+	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, fleet, nil, nil, nil, nil, "", slog.New(slog.NewTextHandler(log, nil))), log}
 }
 
 func (s adminAPISUT) Get(target string) *httptest.ResponseRecorder {

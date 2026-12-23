@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -25,8 +26,11 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/specs"
 )
 
 var _ = Describe("A proxy that connects", func() {
@@ -64,9 +68,69 @@ var _ = Describe("A proxy that connects", func() {
 
 				Eventually(sut.States).Should(Equal([]proxies.State{proxies.Failed}))
 				Expect(sut.Listed().Problem).To(Equal("port 8081 is taken"))
+				Eventually(sut.log).Should(gbytes.Say(`level=WARN msg="proxy does not use its config" .*reason="port 8081 is taken"`))
 			})
 		})
 	}
+
+	for _, scheme := range []string{"ws", "http"} {
+		It("gets the proxy config with its tags over "+scheme+", with the specs of its apis, and each change of it", func() {
+			sut := forAcme()
+			// Larger than what most messages may be.
+			spec := strings.Repeat("the spec of adyen\n", 1<<17)
+			specFile := sut.HasAPI("adyen", spec)
+			config := sut.HasProxyConfig(map[string]string{"env": "prod"})
+			proxy := sut.Connect(scheme, map[string]string{"env": "prod"})
+			Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
+			Expect(proxy.Configs()).To(HaveExactElements(ContainSubstring(specFile)))
+			Expect(proxy.Spec(specFile)).To(Equal(spec))
+
+			sut.ChangeProxyConfig(config, "tcp://:9090")
+
+			Eventually(proxy.Configs).WithTimeout(5 * time.Second).Should(HaveExactElements(ContainSubstring("tcp://:8080"), ContainSubstring("tcp://:9090")))
+			Eventually(sut.Listed).Should(And(HaveField("State", proxies.Applied), HaveField("ProxyConfig", config.ID), HaveField("ProxyConfigVersion", 2)))
+			Expect(sut.log).NotTo(gbytes.Say("WARN"))
+		})
+	}
+
+	It("keeps its proxy config when that is deleted, and the log says so", func() {
+		sut := forAcme()
+		config := sut.HasProxyConfig(map[string]string{"env": "prod"})
+		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
+
+		sut.DeleteProxyConfig(config)
+
+		Eventually(sut.States).WithTimeout(5 * time.Second).Should(Equal([]proxies.State{proxies.Orphaned}))
+		Expect(proxy.Configs()).To(HaveLen(1))
+		Eventually(sut.log).Should(gbytes.Say(`level=WARN msg="proxy keeps its last config, as none is for its tags any more" .*proxy.id=` + proxy.id.String()))
+	})
+
+	It("keeps its config while the store cannot tell which one is for it", func() {
+		sut := forAcme()
+		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
+
+		sut.store.LoseRevision()
+
+		Eventually(sut.log).WithTimeout(5 * time.Second).Should(gbytes.Say(`cannot tell which config is for a proxy.*broken`))
+		Expect(proxy.Configs()).To(HaveLen(1))
+	})
+
+	It("is asked to come back when the file of a spec cannot be read", func() {
+		sut := forAcme()
+		sut.HasAPI("adyen", "the spec of adyen")
+		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		sut.store.LoseFiles()
+		message := someProxy()
+		message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
+
+		reply := sut.Ask(message)
+
+		Expect(reply.GetErrorResponse().GetType()).To(Equal(protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable))
+		Expect(reply.GetRemoteConfig()).To(BeNil())
+	})
 
 	It("is idle in the end when what it said was lost, and is not flooded with configs", func() {
 		sut := forAcme()
@@ -276,7 +340,7 @@ var _ = Describe("The place where proxies connect", func() {
 		Expect(reply.GetErrorResponse().GetRetryInfo().GetRetryAfterNanoseconds()).To(Equal(uint64(30 * time.Second)))
 		Expect(reply.GetErrorResponse().GetErrorMessage()).NotTo(ContainSubstring("broken"))
 		Expect(reply.GetFlags()).To(BeZero())
-		Eventually(sut.log).Should(gbytes.Say(`what a proxy said cannot be stored.*broken`))
+		Eventually(sut.log).Should(gbytes.Say(`what a proxy said cannot be answered.*broken`))
 
 		Expect(conn.Close()).To(Succeed())
 		Eventually(sut.log).Should(gbytes.Say(`may show as connected for a while.*broken`))
@@ -296,6 +360,10 @@ type store struct {
 	broken error
 	// cleanUp is why proxies cannot be deleted, if they cannot.
 	cleanUp error
+	// noRevision says that nobody can tell whether an organization changed.
+	noRevision atomic.Bool
+	// noFiles says that no file of a spec can be read.
+	noFiles bool
 	// lost says which proxies cannot be stored, none when it is nil.
 	lost func(proxies.Proxy) bool
 }
@@ -326,6 +394,24 @@ func (s *store) DeleteProxies(ctx context.Context, seenBy time.Time) error {
 		return err
 	}
 	return s.Store.DeleteProxies(ctx, seenBy)
+}
+
+func (s *store) LoseRevision() { s.noRevision.Store(true) }
+
+func (s *store) LoseFiles() { s.noFiles = true }
+
+func (s *store) ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	if s.noFiles {
+		return nil, errBroken
+	}
+	return s.Store.ReadySpecFile(ctx, organization, version)
+}
+
+func (s *store) Revision(ctx context.Context, organization uuid.UUID) (int64, error) {
+	if s.noRevision.Load() {
+		return 0, errBroken
+	}
+	return s.Store.Revision(ctx, organization)
 }
 
 func (s *store) Break()  { s.set(errBroken) }
@@ -410,17 +496,61 @@ func forAcme() *serverSUT {
 	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	sut.acme, sut.eva, sut.Proxies = acme.ID, eva.ID, proxies.New(sut.store, time.Now)
+	sut.acme, sut.eva, sut.Proxies = acme.ID, eva.ID, proxies.New(sut.store, proxyconfigs.New(sut.store, time.Now), time.Now)
 	sut.token, sut.secret, err = sut.CreateToken(context.Background(), sut.eva, sut.acme, "prod", map[string]string{"env": "prod"})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	sut.start("127.0.0.1:0")
 	return sut
 }
 
+// HasProxyConfig makes a proxy config for proxies with some tags.
+func (s *serverSUT) HasProxyConfig(tags map[string]string) proxyconfigs.ProxyConfig {
+	config, err := proxyconfigs.New(s.store, time.Now).Create(context.Background(), s.eva, s.acme, "prod", tags, listeningAt("tcp://:8080"))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return config
+}
+
+func (s *serverSUT) ChangeProxyConfig(config proxyconfigs.ProxyConfig, address string) {
+	_, err := proxyconfigs.New(s.store, time.Now).Change(context.Background(), s.eva, s.acme, config.ID, config.Version, config.Name, config.Tags, listeningAt(address))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
+func (s *serverSUT) DeleteProxyConfig(config proxyconfigs.ProxyConfig) {
+	Expect(proxyconfigs.New(s.store, time.Now).Delete(context.Background(), s.eva, s.acme, config.ID)).WithOffset(1).To(Succeed())
+}
+
+func listeningAt(address string) proxyconfigs.Settings {
+	return proxyconfigs.Settings{
+		Listeners: map[string]any{"apps": map[string]any{"address": address}},
+		Exporters: []map[string]any{{"console": map[string]any{}}},
+	}
+}
+
+// HasAPI makes an api that an integration has, and gives the name that a config
+// has for the file of its spec.
+func (s *serverSUT) HasAPI(name, file string) string {
+	ctx, now := context.Background(), time.Now()
+	version := specs.Version{ID: uuid.NewV7(), Spec: uuid.NewV7(), Organization: s.acme, SpecName: name, Number: 1, State: specs.Waiting}
+	_, err := s.store.AddSpec(ctx, s.eva, version, specs.Source{UploadEndsAt: now.Add(time.Hour)})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.store.PutSpecFile(ctx, specs.Hash{}, []byte(file), now)).WithOffset(1).To(Succeed())
+	_, err = s.store.AskSpecCheck(ctx, s.eva, s.acme, version.ID, now)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, now)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.store.EndSpecCheck(ctx, version.ID, now, specs.Result{})).WithOffset(1).To(Succeed())
+	customers := integrations.New(s.store, time.Now)
+	api, err := customers.AddAPI(ctx, s.eva, s.acme, name, []string{name + ".example"}, version.ID)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, err = customers.Register(ctx, s.eva, s.acme, "Hobby", []uuid.UUID{api.ID}, nil)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return "specs/" + version.ID.String() + ".yaml"
+}
+
 // AnotherControlPlane is one with the same store.
 func (s *serverSUT) AnotherControlPlane() *serverSUT {
 	other := *s
-	other.Proxies = proxies.New(s.store, time.Now)
+	other.Proxies = proxies.New(s.store, proxyconfigs.New(s.store, time.Now), time.Now)
 	other.start("127.0.0.1:0")
 	return &other
 }
@@ -439,7 +569,7 @@ func (s *serverSUT) start(address string) {
 	s.URL = s.server.URL
 	ctx, cancel := context.WithCancel(context.Background())
 	server, opamp := s.server, s.opamp
-	go opamp.CloseDeletedEvery(ctx, 10*time.Millisecond)
+	go opamp.FollowEvery(ctx, 10*time.Millisecond)
 	DeferCleanup(func() {
 		cancel()
 		server.CloseClientConnections()
@@ -557,6 +687,7 @@ type proxySUT struct {
 
 	mu       sync.Mutex
 	configs  []string
+	specs    map[string]string
 	errors   []string
 	refusals []int
 }
@@ -574,7 +705,7 @@ func (s *serverSUT) ConnectWithTokenOf(name string) *proxySUT {
 }
 
 func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *proxySUT {
-	p := &proxySUT{id: uuid.NewV7(), reason: s.reason, OpAMPClient: client.NewWebSocket(nil)}
+	p := &proxySUT{id: uuid.NewV7(), specs: map[string]string{}, reason: s.reason, OpAMPClient: client.NewWebSocket(nil)}
 	if scheme == "http" {
 		p.OpAMPClient = client.NewHTTP(nil)
 	}
@@ -605,6 +736,11 @@ func (p *proxySUT) message(_ context.Context, message *types.MessageData) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.configs = append(p.configs, string(message.RemoteConfig.GetConfig().GetConfigMap()["hotline-proxy.yaml"].GetBody()))
+	for name, file := range message.RemoteConfig.GetConfig().GetConfigMap() {
+		if file.GetRole() == "spec" {
+			p.specs[name] = string(file.GetBody())
+		}
+	}
 	// As the proxy does it, so that the library sends the status again.
 	hash := message.RemoteConfig.GetConfigHash()
 	_ = p.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{LastRemoteConfigHash: hash, Status: protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING})
@@ -635,6 +771,13 @@ func (p *proxySUT) Configs() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.configs
+}
+
+// Spec is a file that came with a config.
+func (p *proxySUT) Spec(name string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.specs[name]
 }
 
 func (p *proxySUT) Errors() []string {

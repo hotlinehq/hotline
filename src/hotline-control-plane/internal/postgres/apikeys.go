@@ -79,7 +79,7 @@ func (s *Store) UseAPIKey(ctx context.Context, key apikeys.Key, at time.Time) er
 
 // asEditor runs the work as asAdmin does, also for an API key of the
 // organization. What the key may do is checked before: here it only has to be
-// there still.
+// there still. The organization gets its next revision.
 func (s *Store) asEditor(ctx context.Context, by, organization uuid.UUID, work func(tx pgx.Tx) error) error {
 	return s.together(ctx, func(tx pgx.Tx) error {
 		if err := lockOrganization(ctx, tx, organization); err != nil {
@@ -89,9 +89,9 @@ func (s *Store) asEditor(ctx context.Context, by, organization uuid.UUID, work f
 		if errors.Is(err, accounts.ErrNotFound) {
 			err = checkAdmin(ctx, tx, by, organization)
 		}
-		if err != nil {
-			return err
+		if err == nil {
+			err = work(tx)
 		}
-		return work(tx)
+		return do(ctx, tx, err, statement{"UPDATE organizations SET revision = revision + 1 WHERE id = $1", []any{organization}})
 	})
 }

@@ -72,6 +72,22 @@ type proxiesSUT struct {
 	acme, eva uuid.UUID
 	now       *time.Time
 	store     proxies.Store
+	configs   *oneConfig
+}
+
+// oneConfig is the config for every proxy, or none.
+type oneConfig struct {
+	config *proxies.Config
+	files  map[string][]byte
+	broken error
+}
+
+func (o *oneConfig) ConfigFor(context.Context, uuid.UUID, map[string]string) (*proxies.Config, error) {
+	return o.config, o.broken
+}
+
+func (o *oneConfig) SpecFiles(context.Context, uuid.UUID, *proxies.Config) (map[string][]byte, error) {
+	return o.files, nil
 }
 
 func forAcme() proxiesSUT {
@@ -83,7 +99,8 @@ func forAcme() proxiesSUT {
 	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	return proxiesSUT{proxies.New(store, clock), acme.ID, eva.ID, now, store}
+	configs := &oneConfig{}
+	return proxiesSUT{proxies.New(store, configs, clock), acme.ID, eva.ID, now, store, configs}
 }
 
 func (s proxiesSUT) CreateToken(name string, tags map[string]string) (proxies.Token, string, error) {

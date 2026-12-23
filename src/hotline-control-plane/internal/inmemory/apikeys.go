@@ -74,9 +74,10 @@ func (s *Store) UseAPIKey(_ context.Context, key apikeys.Key, at time.Time) erro
 	return nil
 }
 
-// checkEditor says whether the ID is of an admin of the organization, or of an
-// API key it has.
-func (s *Store) checkEditor(by, organization uuid.UUID) error {
+// startChange says whether the ID is of an admin of the organization, or of an
+// API key it has, and gives the organization its next revision.
+func (s *Store) startChange(by, organization uuid.UUID) error {
+	s.revisions[organization]++
 	if key, found := s.apiKeys[by]; found && key.Organization == organization {
 		return nil
 	}

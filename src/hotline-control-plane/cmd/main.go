@@ -29,6 +29,7 @@ import (
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/speccheck"
 	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
@@ -194,9 +195,10 @@ func checkOpampURL(text string) error {
 	return nil
 }
 
-// deletedTokensEvery is how often we look for proxy tokens that were deleted.
-// Their connections have to be closed within 10 seconds (rule 14).
-const deletedTokensEvery = 5 * time.Second
+// proxiesFollowEvery is how often we look for proxy tokens that were deleted, and
+// for proxies whose config changed. The connections of a deleted token have to be
+// closed within 10 seconds (rule 14).
+const proxiesFollowEvery = 5 * time.Second
 
 // specWorkEvery is how often we look for imports and checks of specs that were asked of
 // another copy of the control plane, which may have stopped.
@@ -215,9 +217,10 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
-	fleet := proxies.New(proxies.Store(store), time.Now)
+	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
+	fleet := proxies.New(proxies.Store(store), configs, time.Now)
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
@@ -226,9 +229,9 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	// When one of the two ends by itself, the other has to end too.
 	ctx, end := context.WithCancel(ctx)
 	defer end()
-	// uncaught: it only compares token IDs with the store and closes
-	// connections, and reads nothing a proxy sent.
-	go proxyConnections.CloseDeletedEvery(ctx, deletedTokensEvery)
+	// uncaught: it only compares what the store has with what each proxy was told,
+	// and reads nothing a proxy sent.
+	go proxyConnections.FollowEvery(ctx, proxiesFollowEvery)
 	specWorkEnded := make(chan struct{})
 	// uncaught: the work on each spec catches its own panic.
 	go func() {

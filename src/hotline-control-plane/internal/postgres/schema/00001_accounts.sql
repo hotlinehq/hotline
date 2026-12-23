@@ -9,7 +9,9 @@
 CREATE TABLE organizations (
     id uuid CONSTRAINT organizations_pkey PRIMARY KEY,
     name text COLLATE "C" NOT NULL CONSTRAINT organizations_name_key UNIQUE,
-    created_at timestamptz NOT NULL
+    created_at timestamptz NOT NULL,
+    -- Another one after each change of its proxy configs, apis and integrations.
+    revision bigint NOT NULL DEFAULT 0
 );
 
 CREATE TABLE users (
@@ -137,6 +139,11 @@ CREATE TABLE proxies (
     state text NOT NULL,
     problem text NOT NULL,
     config_hash bytea NOT NULL,
+    -- The last config it took, all zeros for none.
+    took_hash bytea NOT NULL,
+    -- What its config is made of, all zeros and 0 for none. It may be deleted.
+    proxy_config_id uuid NOT NULL,
+    proxy_config_version integer NOT NULL,
     CONSTRAINT proxies_pkey PRIMARY KEY (organization_id, id)
 );
 
@@ -217,3 +224,20 @@ CREATE TABLE integration_apis (
 );
 
 CREATE INDEX integration_apis_api_id_integration_id_idx ON integration_apis (api_id, integration_id);
+
+-- Every version of every proxy config. None ever changes.
+CREATE TABLE proxy_configs (
+    -- That of the proxy config, the same for all its versions.
+    id uuid NOT NULL,
+    organization_id uuid NOT NULL CONSTRAINT proxy_configs_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    version integer NOT NULL,
+    name text COLLATE "C" NOT NULL,
+    -- The tags a proxy has to have to get it, as an object of texts.
+    tags jsonb NOT NULL,
+    -- JSON, as a text: jsonb takes not all texts that JSON can have.
+    settings text NOT NULL,
+    saved_at timestamptz NOT NULL,
+    CONSTRAINT proxy_configs_pkey PRIMARY KEY (id, version)
+);
+
+CREATE INDEX proxy_configs_organization_id_id_version_idx ON proxy_configs (organization_id, id, version DESC);

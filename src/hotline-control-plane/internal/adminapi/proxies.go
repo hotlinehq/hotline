@@ -36,10 +36,14 @@ func (a api) DeleteProxyToken(ctx context.Context, request DeleteProxyTokenReque
 func (a api) ListProxies(ctx context.Context, _ ListProxiesRequest) (ProxyList, error) {
 	list, err := a.proxies.List(ctx, organizationIn(ctx))
 	return ProxyList{Proxies: each(list, func(p proxies.Proxy) Proxy {
-		return Proxy{
+		reply := Proxy{
 			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, Connected: p.Connection != uuid.Nil(),
 			LastSeenAt: p.LastSeenAt, State: ProxyState(p.State), Problem: p.Problem,
 		}
+		if p.ProxyConfig != uuid.Nil() {
+			reply.ProxyConfigID, reply.ProxyConfigVersion = &p.ProxyConfig, &p.ProxyConfigVersion
+		}
+		return reply
 	})}, err
 }
 

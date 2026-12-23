@@ -17,6 +17,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 	google.golang.org/protobuf v1.36.12
+	hotline-proxy-config v0.0.0
 	hotline-spec v0.0.0
 	hotline-spec-convert v0.0.0
 )
@@ -57,6 +58,7 @@ require (
 replace github.com/santhosh-tekuri/jsonschema/v6 => github.com/petercipov/jsonschema/v6 v6.0.0-20261206122544-f63d32e141d3
 
 replace (
+	hotline-proxy-config => ../hotline-proxy-config
 	hotline-spec => ../hotline-spec
 	hotline-spec-convert => ../hotline-spec-convert
 	hotline-testkit => ../hotline-testkit

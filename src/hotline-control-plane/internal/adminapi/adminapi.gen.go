@@ -21,6 +21,9 @@ const (
 	IntegrationsRead   Capability = "integrations:read"
 	IntegrationsWrite  Capability = "integrations:write"
 	ProxiesRead        Capability = "proxies:read"
+	ProxyConfigsDelete Capability = "proxy-configs:delete"
+	ProxyConfigsRead   Capability = "proxy-configs:read"
+	ProxyConfigsWrite  Capability = "proxy-configs:write"
 	SpecsRead          Capability = "specs:read"
 	SpecsWrite         Capability = "specs:write"
 )
@@ -32,10 +35,12 @@ const (
 
 // The values of ProxyState.
 const (
-	ProxyStateFailed  ProxyState = "failed"
-	ProxyStateIdle    ProxyState = "idle"
-	ProxyStateRefused ProxyState = "refused"
-	ProxyStateSent    ProxyState = "sent"
+	ProxyStateApplied  ProxyState = "applied"
+	ProxyStateFailed   ProxyState = "failed"
+	ProxyStateIdle     ProxyState = "idle"
+	ProxyStateOrphaned ProxyState = "orphaned"
+	ProxyStateRefused  ProxyState = "refused"
+	ProxyStateSent     ProxyState = "sent"
 )
 
 // The values of Role.
@@ -108,6 +113,16 @@ type APIList struct {
 
 // Capability One thing that a program with an API key may do.
 type Capability string
+
+// ChangedProxyConfig defines model for ChangedProxyConfig.
+type ChangedProxyConfig struct {
+	Certs     *ProxyCerts     `json:"certs,omitzero"`
+	Exporters []ProxyExporter `json:"exporters"`
+	Listeners ProxyListeners  `json:"listeners"`
+	Name      string          `json:"name"`
+	Tags      *Tags           `json:"tags,omitzero"`
+	Version   int             `json:"version"`
+}
 
 // CreatedAPIKey defines model for CreatedApiKey.
 type CreatedAPIKey struct {
@@ -248,6 +263,15 @@ type NewPassword struct {
 	Token    string `json:"token"`
 }
 
+// NewProxyConfig defines model for NewProxyConfig.
+type NewProxyConfig struct {
+	Certs     *ProxyCerts     `json:"certs,omitzero"`
+	Exporters []ProxyExporter `json:"exporters"`
+	Listeners ProxyListeners  `json:"listeners"`
+	Name      string          `json:"name"`
+	Tags      *Tags           `json:"tags,omitzero"`
+}
+
 // NewProxyToken defines model for NewProxyToken.
 type NewProxyToken struct {
 	Name string `json:"name"`
@@ -297,25 +321,60 @@ type PasswordLink struct {
 
 // Proxy defines model for Proxy.
 type Proxy struct {
-	Connected    bool       `json:"connected"`
-	ID           uuid.UUID  `json:"id"`
-	LastSeenAt   time.Time  `json:"lastSeenAt"`
-	Problem      string     `json:"problem"`
-	ProxyTokenID uuid.UUID  `json:"proxyTokenId"`
-	State        ProxyState `json:"state"`
-	Tags         Tags       `json:"tags"`
-	Version      string     `json:"version"`
+	Connected          bool       `json:"connected"`
+	ID                 uuid.UUID  `json:"id"`
+	LastSeenAt         time.Time  `json:"lastSeenAt"`
+	Problem            string     `json:"problem"`
+	ProxyConfigID      *uuid.UUID `json:"proxyConfigId,omitzero"`
+	ProxyConfigVersion *int       `json:"proxyConfigVersion,omitzero"`
+	ProxyTokenID       uuid.UUID  `json:"proxyTokenId"`
+	State              ProxyState `json:"state"`
+	Tags               Tags       `json:"tags"`
+	Version            string     `json:"version"`
 }
+
+// ProxyCerts The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates.
+type ProxyCerts map[string]any
+
+// ProxyConfig One version of a proxy config.
+type ProxyConfig struct {
+	Certs     *ProxyCerts     `json:"certs,omitzero"`
+	Exporters []ProxyExporter `json:"exporters"`
+	ID        uuid.UUID       `json:"id"`
+	Listeners ProxyListeners  `json:"listeners"`
+	Name      string          `json:"name"`
+	SavedAt   time.Time       `json:"savedAt"`
+	Tags      Tags            `json:"tags"`
+	Version   int             `json:"version"`
+}
+
+// ProxyConfigList defines model for ProxyConfigList.
+type ProxyConfigList struct {
+	ProxyConfigs []ProxyConfig `json:"proxyConfigs"`
+}
+
+// ProxyConfigVersionList defines model for ProxyConfigVersionList.
+type ProxyConfigVersionList struct {
+	Versions []ProxyConfig `json:"versions"`
+}
+
+// ProxyExporter One place for records, as an item of `exporters` in a proxy's config file.
+type ProxyExporter map[string]any
 
 // ProxyList defines model for ProxyList.
 type ProxyList struct {
 	Proxies []Proxy `json:"proxies"`
 }
 
+// ProxyListeners What proxies listen on, by name, as `listeners` in a proxy's config file.
+type ProxyListeners map[string]any
+
 // ProxyState What became of the config the proxy was sent.
 // `sent`: the proxy has not answered yet.
-// `idle`: it runs a config with no listeners, as no config matches its tags.
-// `failed`: it did not take the config, and `problem` has its words.
+// `applied`: it runs the config.
+// `idle`: it runs a config with no listeners, as no proxy config is for its tags.
+// `orphaned`: no proxy config is for its tags any more, and it goes on with the last one it took.
+// `failed`: it goes on with what it ran before, and `problem` says why.
 // `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
 type ProxyState string
 
@@ -478,6 +537,18 @@ type Operations interface {
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// ListProxies answers GET /api/v1/proxies: List the proxies
 	ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyList, error)
+	// ListProxyConfigs answers GET /api/v1/proxy-configs: List the proxy configs
+	ListProxyConfigs(ctx context.Context, request ListProxyConfigsRequest) (ProxyConfigList, error)
+	// CreateProxyConfig answers POST /api/v1/proxy-configs: Add a proxy config
+	CreateProxyConfig(ctx context.Context, request CreateProxyConfigRequest) (ProxyConfig, error)
+	// DeleteProxyConfig answers DELETE /api/v1/proxy-configs/{proxyConfigId}: Delete a proxy config
+	DeleteProxyConfig(ctx context.Context, request DeleteProxyConfigRequest) error
+	// GetProxyConfig answers GET /api/v1/proxy-configs/{proxyConfigId}: See a proxy config
+	GetProxyConfig(ctx context.Context, request GetProxyConfigRequest) (ProxyConfig, error)
+	// ChangeProxyConfig answers PUT /api/v1/proxy-configs/{proxyConfigId}: Save a new version of a proxy config
+	ChangeProxyConfig(ctx context.Context, request ChangeProxyConfigRequest) (ProxyConfig, error)
+	// ListProxyConfigVersions answers GET /api/v1/proxy-configs/{proxyConfigId}/versions: List the versions of a proxy config
+	ListProxyConfigVersions(ctx context.Context, request ListProxyConfigVersionsRequest) (ProxyConfigVersionList, error)
 	// ListProxyTokens answers GET /api/v1/proxy-tokens: List the proxy tokens
 	ListProxyTokens(ctx context.Context, request ListProxyTokensRequest) (ProxyTokenList, error)
 	// CreateProxyToken answers POST /api/v1/proxy-tokens: Make a proxy token
@@ -677,6 +748,36 @@ type SetPasswordRequest struct {
 type ListProxiesRequest struct {
 }
 
+// ListProxyConfigsRequest is what a call of GET /api/v1/proxy-configs holds.
+type ListProxyConfigsRequest struct {
+}
+
+// CreateProxyConfigRequest is what a call of POST /api/v1/proxy-configs holds.
+type CreateProxyConfigRequest struct {
+	Body NewProxyConfig
+}
+
+// DeleteProxyConfigRequest is what a call of DELETE /api/v1/proxy-configs/{proxyConfigId} holds.
+type DeleteProxyConfigRequest struct {
+	ProxyConfigID uuid.UUID
+}
+
+// GetProxyConfigRequest is what a call of GET /api/v1/proxy-configs/{proxyConfigId} holds.
+type GetProxyConfigRequest struct {
+	ProxyConfigID uuid.UUID
+}
+
+// ChangeProxyConfigRequest is what a call of PUT /api/v1/proxy-configs/{proxyConfigId} holds.
+type ChangeProxyConfigRequest struct {
+	ProxyConfigID uuid.UUID
+	Body          ChangedProxyConfig
+}
+
+// ListProxyConfigVersionsRequest is what a call of GET /api/v1/proxy-configs/{proxyConfigId}/versions holds.
+type ListProxyConfigVersionsRequest struct {
+	ProxyConfigID uuid.UUID
+}
+
 // ListProxyTokensRequest is what a call of GET /api/v1/proxy-tokens holds.
 type ListProxyTokensRequest struct {
 }
@@ -794,6 +895,12 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "serverAdmin", operation.NoContent("POST /api/v1/organizations/{organizationId}/first-admin/me", readBecomeFirstAdmin, api.BecomeFirstAdmin)),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSessionOrKey(api.APIKey, "proxies:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxies", 200, readListProxies, api.ListProxies)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs", 200, readListProxyConfigs, api.ListProxyConfigs)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:write", api.Member, "admin", operation.Reply("POST /api/v1/proxy-configs", 201, readCreateProxyConfig, api.CreateProxyConfig)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-configs/{proxyConfigId}", readDeleteProxyConfig, api.DeleteProxyConfig)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs/{proxyConfigId}", 200, readGetProxyConfig, api.GetProxyConfig)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:write", api.Member, "admin", operation.Reply("PUT /api/v1/proxy-configs/{proxyConfigId}", 200, readChangeProxyConfig, api.ChangeProxyConfig)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs/{proxyConfigId}/versions", 200, readListProxyConfigVersions, api.ListProxyConfigVersions)),
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
@@ -820,7 +927,7 @@ var readListAPIKeys = operation.Request[ListAPIKeysRequest]()
 // readCreateAPIKey reads and checks a call of POST /api/v1/api-keys.
 var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
 	operation.Body(operation.Object(
-		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read"), operation.MinItems(1), operation.MaxItems(100)),
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete"), operation.MinItems(1), operation.MaxItems(100)),
 			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
 		operation.Optional("endsAt", operation.DateTime(),
 			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
@@ -1045,6 +1152,65 @@ var readSetPassword = operation.Request[SetPasswordRequest](
 
 // readListProxies reads and checks a call of GET /api/v1/proxies.
 var readListProxies = operation.Request[ListProxiesRequest]()
+
+// readListProxyConfigs reads and checks a call of GET /api/v1/proxy-configs.
+var readListProxyConfigs = operation.Request[ListProxyConfigsRequest]()
+
+// readCreateProxyConfig reads and checks a call of POST /api/v1/proxy-configs.
+var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
+	operation.Body(operation.Object(
+		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
+			func(v *NewProxyConfig, x *ProxyCerts) { v.Certs = x }),
+		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
+			func(v *NewProxyConfig, x []ProxyExporter) { v.Exporters = x }),
+		operation.Required("listeners", operation.AnyObject[ProxyListeners](),
+			func(v *NewProxyConfig, x ProxyListeners) { v.Listeners = x }),
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewProxyConfig, x string) { v.Name = x }),
+		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
+			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
+	),
+		func(v *CreateProxyConfigRequest, x NewProxyConfig) { v.Body = x }),
+)
+
+// readDeleteProxyConfig reads and checks a call of DELETE /api/v1/proxy-configs/{proxyConfigId}.
+var readDeleteProxyConfig = operation.Request[DeleteProxyConfigRequest](
+	operation.RequiredPath("proxyConfigId", operation.UUID(),
+		func(v *DeleteProxyConfigRequest, x uuid.UUID) { v.ProxyConfigID = x }),
+)
+
+// readGetProxyConfig reads and checks a call of GET /api/v1/proxy-configs/{proxyConfigId}.
+var readGetProxyConfig = operation.Request[GetProxyConfigRequest](
+	operation.RequiredPath("proxyConfigId", operation.UUID(),
+		func(v *GetProxyConfigRequest, x uuid.UUID) { v.ProxyConfigID = x }),
+)
+
+// readChangeProxyConfig reads and checks a call of PUT /api/v1/proxy-configs/{proxyConfigId}.
+var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
+	operation.RequiredPath("proxyConfigId", operation.UUID(),
+		func(v *ChangeProxyConfigRequest, x uuid.UUID) { v.ProxyConfigID = x }),
+	operation.Body(operation.Object(
+		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
+			func(v *ChangedProxyConfig, x *ProxyCerts) { v.Certs = x }),
+		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
+			func(v *ChangedProxyConfig, x []ProxyExporter) { v.Exporters = x }),
+		operation.Required("listeners", operation.AnyObject[ProxyListeners](),
+			func(v *ChangedProxyConfig, x ProxyListeners) { v.Listeners = x }),
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *ChangedProxyConfig, x string) { v.Name = x }),
+		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
+			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
+		operation.Required("version", operation.Integer(operation.Min(1)),
+			func(v *ChangedProxyConfig, x int) { v.Version = x }),
+	),
+		func(v *ChangeProxyConfigRequest, x ChangedProxyConfig) { v.Body = x }),
+)
+
+// readListProxyConfigVersions reads and checks a call of GET /api/v1/proxy-configs/{proxyConfigId}/versions.
+var readListProxyConfigVersions = operation.Request[ListProxyConfigVersionsRequest](
+	operation.RequiredPath("proxyConfigId", operation.UUID(),
+		func(v *ListProxyConfigVersionsRequest, x uuid.UUID) { v.ProxyConfigID = x }),
+)
 
 // readListProxyTokens reads and checks a call of GET /api/v1/proxy-tokens.
 var readListProxyTokens = operation.Request[ListProxyTokensRequest]()

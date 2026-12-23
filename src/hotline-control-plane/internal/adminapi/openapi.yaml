@@ -57,7 +57,7 @@ tags:
   - name: Integrations
     description: The apis of vendors, and which customers of the organization use them.
   - name: Proxies
-    description: The Hotline proxies that connect to the control plane, and what lets them.
+    description: The Hotline proxies that connect to the control plane, what lets them, and the configs they get.
   - name: Specs
     description: The API specs of an organization, written in OpenAPI 3 or AsyncAPI 3.
   - name: API keys
@@ -572,7 +572,127 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyList' }
-              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: idle, problem: '' }] }
+              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }] }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/proxy-configs:
+    get:
+      operationId: listProxyConfigs
+      tags: [Proxies]
+      summary: List the proxy configs
+      description: The newest version of each.
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['proxy-configs:read'] }]
+      responses:
+        '200':
+          description: The proxy configs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfigList' }
+              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createProxyConfig
+      tags: [Proxies]
+      summary: Add a proxy config
+      description: |-
+        A proxy config says what proxies listen on, where they send their records, and which
+        certificates they have. It goes at once to each proxy of the organization that has all its
+        tags. When several do for one proxy, the one with the most tags is for it.
+
+        The control plane adds the apis that the integrations of the proxy use, so a proxy config
+        names none. Its settings have the names they have in a proxy's own config file, and are checked as a
+        proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
+        of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
+
+        When a proxy could have the tags of another proxy config too, and that has as many, the
+        reply is a `409`. So it is when another one has the name.
+      security: [{ session: [admin], organization: [] }, { apiKey: ['proxy-configs:write'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewProxyConfig' }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }] }
+      responses:
+        '201':
+          description: The proxy config.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfig' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/proxy-configs/{proxyConfigId}:
+    get:
+      operationId: getProxyConfig
+      tags: [Proxies]
+      summary: See a proxy config
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['proxy-configs:read'] }]
+      parameters:
+        - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Its newest version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfig' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: changeProxyConfig
+      tags: [Proxies]
+      summary: Save a new version of a proxy config
+      description: |-
+        Send all of it, with the `version` that you changed. It becomes the next version, and goes at
+        once to the proxies it is for. When somebody saved a newer one since, the reply is a `409`,
+        and nothing changes. To go back, send what an older version has, with the newest `version`.
+        A proxy that cannot use the new version goes on with the config it has. The list of proxies
+        says so, and why.
+      security: [{ session: [admin], organization: [] }, { apiKey: ['proxy-configs:write'] }]
+      parameters:
+        - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangedProxyConfig' }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1 }
+      responses:
+        '200':
+          description: The new version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfig' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteProxyConfig
+      tags: [Proxies]
+      summary: Delete a proxy config
+      description: |-
+        All its versions go. A proxy that has it gets the proxy config that is for it now. When there
+        is none it goes on with what it has, and the list of proxies shows it as `orphaned`.
+      security: [{ session: [admin], organization: [] }, { apiKey: ['proxy-configs:delete'] }]
+      parameters:
+        - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: It is gone.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/proxy-configs/{proxyConfigId}/versions:
+    get:
+      operationId: listProxyConfigVersions
+      tags: [Proxies]
+      summary: List the versions of a proxy config
+      description: The last 100. No version ever changes.
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['proxy-configs:read'] }]
+      parameters:
+        - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The versions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
+              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-tokens:
     get:
@@ -1264,7 +1384,7 @@ components:
     Capability:
       type: string
       description: One thing that a program with an API key may do.
-      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read']
+      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete']
     NewApiKey:
       type: object
       required: [name, capabilities]
@@ -1296,15 +1416,81 @@ components:
           type: array
           description: In the order of their names.
           items: { $ref: '#/components/schemas/ApiKey' }
+    ProxyListeners:
+      type: object
+      description: What proxies listen on, by name, as `listeners` in a proxy's config file.
+      additionalProperties: true
+    ProxyCerts:
+      type: object
+      description: The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates.
+      additionalProperties: true
+    ProxyExporter:
+      type: object
+      description: One place for records, as an item of `exporters` in a proxy's config file.
+      additionalProperties: true
+    NewProxyConfig:
+      type: object
+      required: [name, listeners, exporters]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: 'For users to read, on one line. Spaces around it are dropped.' }
+        tags:
+          $ref: '#/components/schemas/Tags'
+          description: Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for.
+        listeners: { $ref: '#/components/schemas/ProxyListeners' }
+        certs: { $ref: '#/components/schemas/ProxyCerts' }
+        exporters: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ProxyExporter' }, description: Where proxies send their records. }
+    ChangedProxyConfig:
+      type: object
+      required: [name, listeners, exporters, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: 'For users to read, on one line. Spaces around it are dropped.' }
+        tags:
+          $ref: '#/components/schemas/Tags'
+          description: Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for.
+        listeners: { $ref: '#/components/schemas/ProxyListeners' }
+        certs: { $ref: '#/components/schemas/ProxyCerts' }
+        exporters: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ProxyExporter' }, description: Where proxies send their records. }
+        version: { type: integer, minimum: 1, description: The version that was changed. It has to be the newest. }
+    ProxyConfig:
+      type: object
+      description: One version of a proxy config.
+      required: [id, name, tags, listeners, exporters, version, savedAt]
+      properties:
+        id: { type: string, format: uuid, description: The same for all its versions. }
+        name: { type: string }
+        tags: { $ref: '#/components/schemas/Tags' }
+        listeners: { $ref: '#/components/schemas/ProxyListeners' }
+        certs: { $ref: '#/components/schemas/ProxyCerts' }
+        exporters: { type: array, items: { $ref: '#/components/schemas/ProxyExporter' } }
+        version: { type: integer, description: Counts from 1. }
+        savedAt: { type: string, format: date-time }
+    ProxyConfigList:
+      type: object
+      required: [proxyConfigs]
+      properties:
+        proxyConfigs:
+          type: array
+          description: In the order of their names.
+          items: { $ref: '#/components/schemas/ProxyConfig' }
+    ProxyConfigVersionList:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          description: The newest first.
+          items: { $ref: '#/components/schemas/ProxyConfig' }
     ProxyState:
       type: string
       description: |-
         What became of the config the proxy was sent.
         `sent`: the proxy has not answered yet.
-        `idle`: it runs a config with no listeners, as no config matches its tags.
-        `failed`: it did not take the config, and `problem` has its words.
+        `applied`: it runs the config.
+        `idle`: it runs a config with no listeners, as no proxy config is for its tags.
+        `orphaned`: no proxy config is for its tags any more, and it goes on with the last one it took.
+        `failed`: it goes on with what it ran before, and `problem` says why.
         `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
-      enum: [sent, idle, failed, refused]
+      enum: [sent, applied, idle, orphaned, failed, refused]
     Proxy:
       type: object
       required: [id, proxyTokenId, tags, version, connected, lastSeenAt, state, problem]
@@ -1317,6 +1503,8 @@ components:
         lastSeenAt: { type: string, format: date-time, description: To within half a minute. }
         state: { $ref: '#/components/schemas/ProxyState' }
         problem: { type: string, description: Empty when there is none. }
+        proxyConfigId: { type: string, format: uuid, description: 'The proxy config that `state` is about. It is left out while the proxy has none, and may be deleted by now.' }
+        proxyConfigVersion: { type: integer, description: Which version of it. }
     ProxyList:
       type: object
       required: [proxies]

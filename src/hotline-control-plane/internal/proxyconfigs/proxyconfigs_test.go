@@ -1,0 +1,399 @@
+package proxyconfigs_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/specs"
+)
+
+var _ = Describe("A proxy config", func() {
+	It("is saved as a new version each time, and the older ones stay", func() {
+		sut := forAcme()
+		first, err := sut.Create(" stage ", map[string]string{"env": "stage"}, settings("tcp://:8080"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(first).To(Equal(proxyconfigs.ProxyConfig{
+			ID: first.ID, Organization: sut.acme, Name: "stage", Tags: map[string]string{"env": "stage"}, Settings: settings("tcp://:8080"), Version: 1, SavedAt: *sut.now,
+		}))
+		sut.Pass(time.Hour)
+
+		second, err := sut.Change(first.ID, 1, "staging", nil, settings("tcp://:9090"))
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(second).To(And(HaveField("Version", 2), HaveField("Name", "staging"), HaveField("Tags", map[string]string{}), HaveField("SavedAt", *sut.now)))
+		Expect(sut.Get(context.Background(), sut.acme, first.ID)).To(Equal(second))
+		Expect(sut.Versions(context.Background(), sut.acme, first.ID)).To(Equal([]proxyconfigs.ProxyConfig{second, first}))
+		Expect(sut.List(context.Background(), sut.acme)).To(Equal([]proxyconfigs.ProxyConfig{second}))
+	})
+
+	It("is not saved over a version that somebody saved in the meantime", func() {
+		sut := forAcme()
+		first := sut.Has("stage", map[string]string{"env": "stage"})
+		_, err := sut.Change(first.ID, 1, "stage", first.Tags, first.Settings)
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = sut.Change(first.ID, 1, "stage", first.Tags, first.Settings)
+		Expect(err).To(MatchError(proxyconfigs.ErrOldVersion))
+		_, err = sut.Change(first.ID, 7, "stage", first.Tags, first.Settings)
+		Expect(err).To(MatchError(proxyconfigs.ErrOldVersion))
+	})
+
+	It("is gone with all its versions when it is deleted", func() {
+		sut := forAcme()
+		config := sut.Has("stage", map[string]string{"env": "stage"})
+
+		Expect(sut.Delete(context.Background(), sut.eva, sut.acme, config.ID)).To(Succeed())
+
+		_, err := sut.Get(context.Background(), sut.acme, config.ID)
+		Expect(err).To(MatchError(proxyconfigs.ErrNotFound))
+		_, err = sut.Versions(context.Background(), sut.acme, config.ID)
+		Expect(err).To(MatchError(proxyconfigs.ErrNotFound))
+		_, err = sut.Change(config.ID, 1, "stage", config.Tags, config.Settings)
+		Expect(err).To(MatchError(proxyconfigs.ErrNotFound))
+	})
+
+	It("needs a name and tags that can be used", func() {
+		sut := forAcme()
+		sut.Has("stage", map[string]string{"env": "stage"})
+
+		_, err := sut.Create("two\nlines", nil, settings("tcp://:8080"))
+		Expect(err).To(MatchError(proxyconfigs.ErrName))
+		_, err = sut.Create("prod", map[string]string{"env=prod": ""}, settings("tcp://:8080"))
+		Expect(err).To(MatchError(proxyconfigs.ErrTags))
+		_, err = sut.Create("stage", map[string]string{"env": "prod"}, settings("tcp://:8080"))
+		Expect(err).To(MatchError(proxyconfigs.ErrNameTaken))
+	})
+
+	DescribeTable("is refused when it is not clear which of two a proxy gets",
+		func(tags map[string]string, isClear bool) {
+			sut := forAcme()
+			sut.Has("stage", map[string]string{"env": "stage"})
+
+			_, err := sut.Create("more", tags, settings("tcp://:8080"))
+
+			if isClear {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError("a proxy could have the tags of the proxy config “stage” too, which has as many: give one of the two another tag"))
+		},
+		Entry("the same tag", map[string]string{"env": "stage"}, false),
+		Entry("another tag, as a proxy can have both", map[string]string{"zone": "eu"}, false),
+		Entry("another value, as a proxy has one", map[string]string{"env": "prod"}, true),
+		Entry("more tags, as they win", map[string]string{"env": "stage", "zone": "eu"}, true),
+		Entry("no tags, as they lose", nil, true),
+	)
+
+	DescribeTable("is refused with settings that a proxy could not use, or that hold a secret",
+		func(change string, problems ...string) {
+			var wrong proxyconfigs.Settings
+			Expect(json.Unmarshal([]byte(change), &wrong)).To(Succeed())
+
+			_, err := forAcme().Create("stage", nil, wrong)
+
+			refused, is := errors.AsType[*proxyconfigs.SettingsError](err)
+			Expect(is).To(BeTrue(), "%v", err)
+			Expect(refused.Problems).To(Equal(problems))
+			Expect(err).To(MatchError("a proxy could not use these settings: " + strings.Join(problems, "; ")))
+		},
+		Entry("no listener", `{"listeners":{},"exporters":[{"console":{}}]}`, "there are no listeners, so the proxy takes no calls"),
+		Entry("no exporter", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[]}`, "there are no exporters"),
+		Entry("a certificate that is not there", `{"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},"exporters":[{"console":{}}]}`,
+			"listener apps: tls names the cert site, which is not in certs"),
+		Entry("a misspelt setting", `{"listeners":{"apps":{"adress":"tcp://:9090","address":"tcp://:8080"}},"exporters":[{"console":{}}]}`,
+			"field adress is not a setting"),
+		Entry("the port of the health checks", `{"listeners":{"apps":{"address":"tcp://:8081"}},"exporters":[{"console":{}}]}`,
+			"admin and listener apps both use the address tcp://:8081"),
+		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }",
+			"exporter https://eva:secret@collector.example: the endpoint may not hold a user name or password; use headers"),
+	)
+
+	It("may say where the proxy finds secrets and certificates, on its own machine", func() {
+		var found proxyconfigs.Settings
+		Expect(json.Unmarshal([]byte(`{
+			"certs":{"site":{"cert":"/etc/hotline/site.pem","key":"/etc/hotline/site.key"}},
+			"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},
+			"exporters":[{"otlp":{"endpoint":{"env":"COLLECTOR"},"headers":{"Authorization":{"env":"TOKEN"},"x":{"file":"/run/x"}},"queueFolder":"q","queueDisk":"1GiB"}}]
+		}`), &found)).To(Succeed())
+
+		_, err := forAcme().Create("stage", nil, found)
+
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("has 64 KiB of settings at most", func() {
+		large := settings("tcp://:8080")
+		large.Certs = map[string]any{"site": map[string]any{"cert": strings.Repeat("a", 64<<10), "key": "k"}}
+
+		_, err := forAcme().Create("stage", nil, large)
+
+		Expect(err).To(MatchError(MatchRegexp("they have 65[0-9]{3} bytes, and may have 65536$")))
+	})
+})
+
+var _ = Describe("The config of a proxy", func() {
+	It("is the proxy config with the most of its tags, in the words of the proxy's config file", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		stage := sut.Has("stage", map[string]string{"env": "stage"})
+
+		config := sut.ConfigOf(map[string]string{"env": "stage", "zone": "eu"})
+
+		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`))
+		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: sha256.Sum256(config.Text), ProxyConfig: stage.ID, Version: 1}))
+		Expect(sut.ConfigOf(map[string]string{"env": "stage"})).To(BeIdenticalTo(config))
+		Expect(sut.ConfigOf(map[string]string{"env": "prod"}).ProxyConfig).NotTo(Equal(stage.ID))
+	})
+
+	It("is none when no proxy config has its tags alone", func() {
+		sut := forAcme()
+		sut.Has("stage", map[string]string{"env": "stage"})
+
+		Expect(sut.ConfigOf(map[string]string{"env": "prod"})).To(BeNil())
+		Expect(sut.ConfigOf(map[string]string{})).To(BeNil())
+	})
+
+	It("has the apis of the integrations that the proxy's tags fit, with the files of their specs", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		adyen, stripe := sut.ReadySpec("adyen"), sut.ReadySpec("stripe")
+		live, test := sut.API("adyen-live", "live.adyen.com", adyen), sut.API("adyen-test", "test.adyen.com", adyen)
+		sut.API("unused", "unused.example", stripe)
+		sut.Integration("hobby", map[string]string{"env": "prod"}, live)
+		sut.Integration("zoo", map[string]string{"env": "stage"}, test, live)
+		sut.Integration("everywhere", nil, sut.API("stripe", "api.stripe.com", stripe))
+
+		stage, prod := sut.ConfigOf(map[string]string{"env": "stage"}), sut.ConfigOf(map[string]string{"env": "prod", "zone": "eu"})
+
+		adyenFile, stripeFile := "specs/"+adyen.String()+".yaml", "specs/"+stripe.String()+".yaml"
+		Expect(string(stage.Text)).To(HaveSuffix(`,"apis":{` +
+			`"adyen-live":{"hosts":["live.adyen.com"],"spec":"` + adyenFile + `"},` +
+			`"adyen-test":{"hosts":["test.adyen.com"],"spec":"` + adyenFile + `"},` +
+			`"stripe":{"hosts":["api.stripe.com"],"spec":"` + stripeFile + `"}}}`))
+		Expect(string(prod.Text)).To(And(ContainSubstring("adyen-live"), Not(ContainSubstring("adyen-test"))))
+		Expect(sut.SpecFiles(context.Background(), sut.acme, stage)).To(Equal(map[string][]byte{adyenFile: []byte("the 3.2 of adyen"), stripeFile: []byte("the 3.2 of stripe")}))
+	})
+
+	It("changes within 2 seconds of a change, and not when nothing changed", func() {
+		sut := forAcme()
+		stage := sut.Has("stage", nil)
+		before := sut.ConfigOf(nil)
+		_, err := sut.Change(stage.ID, 1, "stage", nil, settings("tcp://:9090"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.ConfigOf(nil)).To(BeIdenticalTo(before))
+
+		sut.Pass(2 * time.Second)
+
+		after := sut.ConfigOf(nil)
+		Expect(after).To(And(HaveField("Version", 2), HaveField("Hash", Not(Equal(before.Hash)))))
+		sut.Pass(2 * time.Second)
+		Expect(sut.ConfigOf(nil)).To(BeIdenticalTo(after))
+	})
+
+	It("cannot be sent when it is larger with its specs than a proxy takes", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		sut.Integration("hobby", nil,
+			sut.API("one", "one.example", sut.SpecOf("one", bytes.Repeat([]byte("a"), 16<<20))),
+			sut.API("two", "two.example", sut.SpecOf("two", bytes.Repeat([]byte("a"), 16<<20))))
+
+		Expect(sut.ConfigOf(nil).Problem).To(Equal("the config and its specs have 32 MiB together, and a proxy takes at most 31: give some integrations tags that this proxy does not have"))
+	})
+
+	It("is made again for proxies with ever new tags, and takes no more memory for them", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		first := sut.ConfigOf(map[string]string{"n": "first"})
+		for n := range 10_000 {
+			sut.ConfigOf(map[string]string{"n": fmt.Sprint(n)})
+		}
+
+		Expect(sut.ConfigOf(map[string]string{"n": "first"})).To(And(Equal(first), Not(BeIdenticalTo(first))))
+	})
+
+	It("reads the file of a spec once for all proxies that a change goes to", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		sut.Integration("hobby", nil, sut.API("adyen", "live.adyen.com", sut.ReadySpec("adyen")))
+		config := sut.ConfigOf(nil)
+		for range 3 {
+			_, err := sut.SpecFiles(context.Background(), sut.acme, config)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		Expect(sut.store.filesRead).To(Equal(1))
+
+		sut.Pass(61 * time.Second)
+		sut.ConfigOf(nil)
+		_, err := sut.SpecFiles(context.Background(), sut.acme, config)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.store.filesRead).To(Equal(2))
+	})
+
+	It("is not known while the store fails, whatever it cannot tell", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		sut.Integration("hobby", nil, sut.API("adyen", "live.adyen.com", sut.ReadySpec("adyen")))
+		config := sut.ConfigOf(nil)
+		for _, broken := range []string{"revision", "configs", "apis"} {
+			fresh := sut.AnotherControlPlane()
+			sut.store.broken = broken
+			_, err := fresh.ConfigFor(context.Background(), sut.acme, nil)
+			Expect(err).To(MatchError(errBroken), broken)
+
+			sut.store.broken = ""
+			Expect(fresh.ConfigFor(context.Background(), sut.acme, nil)).To(Equal(config), "once it works again")
+		}
+		sut.store.broken = "file"
+		_, err := sut.SpecFiles(context.Background(), sut.acme, config)
+		Expect(err).To(MatchError(errBroken))
+	})
+})
+
+var errBroken = errors.New("broken")
+
+// frailStore can fail to tell one thing.
+type frailStore struct {
+	*inmemory.Store
+
+	broken    string
+	filesRead int
+}
+
+func (s *frailStore) fails(at string) error {
+	if s.broken == at {
+		return errBroken
+	}
+	return nil
+}
+
+func (s *frailStore) Revision(ctx context.Context, organization uuid.UUID) (int64, error) {
+	revision, err := s.Store.Revision(ctx, organization)
+	return revision, errors.Join(err, s.fails("revision"))
+}
+
+func (s *frailStore) ProxyConfigs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.ProxyConfig, error) {
+	configs, err := s.Store.ProxyConfigs(ctx, organization)
+	return configs, errors.Join(err, s.fails("configs"))
+}
+
+func (s *frailStore) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.UsedAPI, error) {
+	apis, err := s.Store.UsedAPIs(ctx, organization)
+	return apis, errors.Join(err, s.fails("apis"))
+}
+
+func (s *frailStore) ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	s.filesRead++
+	file, err := s.Store.ReadySpecFile(ctx, organization, version)
+	return file, errors.Join(err, s.fails("file"))
+}
+
+// proxyConfigsSUT are the proxy configs of Acme, whose admin is Eva.
+type proxyConfigsSUT struct {
+	*proxyconfigs.ProxyConfigs
+
+	acme, eva uuid.UUID
+	now       *time.Time
+	store     *frailStore
+	customers *integrations.Integrations
+}
+
+func forAcme() *proxyConfigsSUT {
+	sut := &proxyConfigsSUT{store: &frailStore{Store: inmemory.New()}, now: new(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))}
+	users := accounts.New(sut.store, sut.clock)
+	acme, err := users.CreateOrganization(context.Background(), "Acme")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
+	sut.acme, sut.eva = acme.ID, eva.ID
+	sut.ProxyConfigs, sut.customers = proxyconfigs.New(sut.store, sut.clock), integrations.New(sut.store, sut.clock)
+	return sut
+}
+
+func (s *proxyConfigsSUT) clock() time.Time { return *s.now }
+
+func (s *proxyConfigsSUT) Pass(time time.Duration) { *s.now = s.now.Add(time) }
+
+// AnotherControlPlane is one with the same store, which knows nothing yet.
+func (s *proxyConfigsSUT) AnotherControlPlane() *proxyconfigs.ProxyConfigs {
+	return proxyconfigs.New(s.store, s.clock)
+}
+
+// settings are those of a proxy that listens at an address.
+func settings(address string) proxyconfigs.Settings {
+	return proxyconfigs.Settings{
+		Listeners: map[string]any{"apps": map[string]any{"address": address}},
+		Exporters: []map[string]any{{"console": map[string]any{}}},
+	}
+}
+
+func (s *proxyConfigsSUT) Create(name string, tags map[string]string, settings proxyconfigs.Settings) (proxyconfigs.ProxyConfig, error) {
+	return s.ProxyConfigs.Create(context.Background(), s.eva, s.acme, name, tags, settings)
+}
+
+func (s *proxyConfigsSUT) Change(id uuid.UUID, version int, name string, tags map[string]string, settings proxyconfigs.Settings) (proxyconfigs.ProxyConfig, error) {
+	return s.ProxyConfigs.Change(context.Background(), s.eva, s.acme, id, version, name, tags, settings)
+}
+
+// Has makes a proxy config the test only needs to be there.
+func (s *proxyConfigsSUT) Has(name string, tags map[string]string) proxyconfigs.ProxyConfig {
+	config, err := s.Create(name, tags, settings("tcp://:8080"))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return config
+}
+
+// ConfigOf is the config of a proxy with some tags.
+func (s *proxyConfigsSUT) ConfigOf(tags map[string]string) *proxies.Config {
+	config, err := s.ConfigFor(context.Background(), s.acme, tags)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return config
+}
+
+// ReadySpec makes a spec with a ready version, and gives the ID of that.
+func (s *proxyConfigsSUT) ReadySpec(name string) uuid.UUID {
+	return s.SpecOf(name, []byte("the 3.2 of "+name))
+}
+
+// SpecOf does the same with a file.
+func (s *proxyConfigsSUT) SpecOf(name string, file []byte) uuid.UUID {
+	ctx, link := context.Background(), specs.Hash(sha256.Sum256([]byte(name)))
+	version := specs.Version{ID: uuid.NewV7(), Spec: uuid.NewV7(), Organization: s.acme, SpecName: name, Number: 1, State: specs.Waiting}
+	_, err := s.store.AddSpec(ctx, s.eva, version, specs.Source{Upload: link, UploadEndsAt: s.now.Add(time.Hour)})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.store.PutSpecFile(ctx, link, []byte("as it came"), *s.now)).WithOffset(1).To(Succeed())
+	_, err = s.store.AskSpecCheck(ctx, s.eva, s.acme, version.ID, *s.now)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, *s.now)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.store.EndSpecCheck(ctx, version.ID, *s.now, specs.Result{Converted: file})).WithOffset(1).To(Succeed())
+	return version.ID
+}
+
+func (s *proxyConfigsSUT) API(name, host string, specVersion uuid.UUID) uuid.UUID {
+	api, err := s.customers.AddAPI(context.Background(), s.eva, s.acme, name, []string{host}, specVersion)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return api.ID
+}
+
+func (s *proxyConfigsSUT) Integration(name string, tags map[string]string, apis ...uuid.UUID) {
+	_, err := s.customers.Register(context.Background(), s.eva, s.acme, name, apis, tags)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}

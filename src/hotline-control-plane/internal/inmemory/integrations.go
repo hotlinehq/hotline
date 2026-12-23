@@ -14,7 +14,7 @@ import (
 func (s *Store) AddAPI(_ context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := cmp.Or(s.checkEditor(by, api.Organization), s.checkAPI(api)); err != nil {
+	if err := cmp.Or(s.startChange(by, api.Organization), s.checkAPI(api)); err != nil {
 		return integrations.API{}, err
 	}
 	s.apis[api.ID] = api
@@ -37,7 +37,7 @@ func (s *Store) checkAPI(api integrations.API) error {
 func (s *Store) ChangeAPI(_ context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, api.Organization); err != nil {
+	if err := s.startChange(by, api.Organization); err != nil {
 		return integrations.API{}, err
 	}
 	changed, err := s.api(api.Organization, api.ID)
@@ -100,7 +100,7 @@ func (s *Store) api(organization, id uuid.UUID) (integrations.API, error) {
 func (s *Store) DeleteAPI(_ context.Context, by, organization, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, organization); err != nil {
+	if err := s.startChange(by, organization); err != nil {
 		return err
 	}
 	api, err := s.api(organization, id)
@@ -117,7 +117,7 @@ func (s *Store) DeleteAPI(_ context.Context, by, organization, id uuid.UUID) err
 func (s *Store) AddIntegration(_ context.Context, by uuid.UUID, integration integrations.Integration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := cmp.Or(s.checkEditor(by, integration.Organization), s.checkIntegration(integration)); err != nil {
+	if err := cmp.Or(s.startChange(by, integration.Organization), s.checkIntegration(integration)); err != nil {
 		return err
 	}
 	s.integrations[integration.ID] = integration
@@ -148,7 +148,7 @@ func (s *Store) checkIntegration(integration integrations.Integration) error {
 func (s *Store) ChangeIntegration(_ context.Context, by uuid.UUID, integration integrations.Integration) (integrations.Integration, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, integration.Organization); err != nil {
+	if err := s.startChange(by, integration.Organization); err != nil {
 		return integrations.Integration{}, err
 	}
 	changed, err := s.integration(integration.Organization, integration.ID)
@@ -199,7 +199,7 @@ func (s *Store) integration(organization, id uuid.UUID) (integrations.Integratio
 func (s *Store) DeleteIntegration(_ context.Context, by, organization, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, organization); err != nil {
+	if err := s.startChange(by, organization); err != nil {
 		return err
 	}
 	if _, err := s.integration(organization, id); err != nil {

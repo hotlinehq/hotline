@@ -44,6 +44,7 @@ rule of the file is left unchecked.
 {{- if or $texts.Ref (not ($texts.Value.Type.Is "string")) $texts.Value.Format $texts.Value.Enum}}{{slice "an object of any names in a request holds texts" 999}}{{end -}}
 operation.TextMap[{{template "type" .}}]({{template "reader" $texts}},
 {{- with $schema.MaxProps}}operation.MaxProperties({{.}}),{{end}})
+{{- else if and ($type.Is "object") (eq (printf "%v" $schema.AdditionalProperties.MarshalYAML) "true") (not $schema.Properties) (not $schema.Required) (not $schema.MaxProps)}}operation.AnyObject[{{template "type" .}}]()
 {{- else}}
 {{- if $schema.MaxProps}}{{slice "maxProperties in a request is for an object of any names" 999}}{{end -}}
 {{- if not ($type.Is "object")}}{{slice "a request holds text, integers, booleans, arrays and named objects only" 999}}{{end -}}
