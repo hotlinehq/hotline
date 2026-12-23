@@ -178,14 +178,10 @@ var _ = Describe("The store in PostgreSQL", func() {
 	It("tells when the database fails while it looks at an integration that is about to change", func() {
 		for _, table := range []string{"apis", "integrations"} {
 			sut := forDatabase(postgrestest.Database())
-			ctx, eva := context.Background(), accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}
-			acme := accounts.Organization{ID: uuid.NewV7(), Name: "Acme"}
-			Expect(sut.AddOrganization(ctx, acme)).To(Succeed())
-			Expect(sut.AddUser(ctx, eva)).To(Succeed())
-			Expect(sut.AddMember(ctx, acme.ID, eva.ID, accounts.Admin)).To(Succeed())
-			sut.Run("DROP TABLE " + table + " CASCADE")
+			eva, acme := sut.HasAdmin()
+			sut.Loses(table)
 
-			Expect(sut.AddIntegration(ctx, eva.ID, integrations.Integration{ID: uuid.NewV7(), Organization: acme.ID, APIs: []uuid.UUID{}})).To(MatchError(ContainSubstring("does not exist")))
+			Expect(sut.AddIntegration(context.Background(), eva, integrations.Integration{ID: uuid.NewV7(), Organization: acme, APIs: []uuid.UUID{}})).To(MatchError(ContainSubstring("does not exist")))
 		}
 	})
 
@@ -324,6 +320,20 @@ func forDatabase(url string) postgresSUT {
 	DeferCleanup(store.Close)
 	return postgresSUT{store, url}
 }
+
+// HasAdmin adds an organization with one admin.
+func (s postgresSUT) HasAdmin() (admin, organization uuid.UUID) {
+	ctx := context.Background()
+	eva := accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}
+	acme := accounts.Organization{ID: uuid.NewV7(), Name: "Acme"}
+	Expect(s.AddOrganization(ctx, acme)).WithOffset(1).To(Succeed())
+	Expect(s.AddUser(ctx, eva)).WithOffset(1).To(Succeed())
+	Expect(s.AddMember(ctx, acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
+	return eva.ID, acme.ID
+}
+
+// Loses drops a table, and what refers to it.
+func (s postgresSUT) Loses(table string) { s.Run("DROP TABLE " + table + " CASCADE") }
 
 // MigrateFor gives up after a while.
 func (s postgresSUT) MigrateFor(while time.Duration) error {

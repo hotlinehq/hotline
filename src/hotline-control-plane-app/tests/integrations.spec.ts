@@ -114,6 +114,24 @@ test('a form opened right after a save has what was saved', async ({ hotline }) 
   await expect(hotline.page.getByLabel('Name', { exact: true })).toHaveValue('New');
 });
 
+test('a change of the name leaves the tags as a program saved them', async ({ hotline }) => {
+  const tags = { env: ' prod ', ' ': '' };
+  await hotline.as('admin');
+  await hotline.hasSpec('adyen', spec);
+  await hotline.hasApi('adyen-live', 'adyen', 'live.adyen.example');
+  await hotline.hasIntegrations(1, 'adyen-live', tags);
+  await hotline.follow('Integrations');
+  await hotline.page.getByRole('link', { name: /^Customer 1/ }).click();
+  const id = (await hotline.page.getByLabel('the integration ID', { exact: true }).textContent()) ?? '';
+
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Name', { exact: true }).fill('Hobby');
+  await hotline.press('Save');
+  await hotline.sees('Hobby');
+
+  expect(await hotline.tagsOf(id)).toEqual(tags);
+});
+
 test('a form tells that somebody else changed the same, and leaves out an api that is gone', async ({
   hotline,
   context,

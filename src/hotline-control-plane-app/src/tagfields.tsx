@@ -8,26 +8,31 @@ export interface TagLine {
   key: number;
   name: string;
   value: string;
+  // isTyped is false while the tag is as it was saved. A program may have saved
+  // spaces in it, and those stay.
+  isTyped: boolean;
 }
+
+const empty = (key: number): TagLine => ({ key, name: '', value: '', isTyped: true });
 
 // linesOf has a line for each tag, and an empty one when there is none.
 export function linesOf(tags: Tags): TagLine[] {
-  const lines = Object.entries(tags).map(([name, value], key) => ({ key, name, value }));
-  return lines.length === 0 ? [{ key: 0, name: '', value: '' }] : lines;
+  const lines = Object.entries(tags).map(([name, value], key) => ({ key, name, value, isTyped: false }));
+  return lines.length === 0 ? [empty(0)] : lines;
 }
+
+// tagOf is a line without the spaces somebody typed around it.
+const tagOf = ({ name, value, isTyped }: TagLine): readonly [string, string] =>
+  isTyped ? [name.trim(), value.trim()] : [name, value];
 
 // tagsIn are the tags of the lines that are not empty.
 export function tagsIn(lines: readonly TagLine[]): Tags {
-  return Object.fromEntries(
-    lines
-      .map(({ name, value }) => [name.trim(), value.trim()] as const)
-      .filter(([name, value]) => name !== '' || value !== ''),
-  );
+  return Object.fromEntries(lines.map(tagOf).filter(([name, value]) => name !== '' || value !== ''));
 }
 
 // repeated says that a name is there twice, as only one of the two would count.
 export function repeated(lines: readonly TagLine[]): string {
-  const names = lines.map((line) => line.name.trim()).filter((name) => name !== '');
+  const names = lines.map((line) => tagOf(line)[0]).filter((name) => name !== '');
   const twice = names.find((name, n) => names.indexOf(name) !== n);
   return twice === undefined ? '' : `The name ${twice} is there twice.`;
 }
@@ -42,7 +47,7 @@ interface TagFieldsProps {
 
 export function TagFields({ legend, hint, wrong, lines, setLines }: TagFieldsProps): JSX.Element {
   const change = (key: number, part: Partial<TagLine>): void => {
-    setLines(lines.map((line) => (line.key === key ? { ...line, ...part } : line)));
+    setLines(lines.map((line) => (line.key === key ? { ...line, ...part, isTyped: true } : line)));
   };
   return (
     <fieldset>
@@ -82,7 +87,7 @@ export function TagFields({ legend, hint, wrong, lines, setLines }: TagFieldsPro
         <button
           type="button"
           onClick={() => {
-            setLines([...lines, { key: Math.max(-1, ...lines.map((line) => line.key)) + 1, name: '', value: '' }]);
+            setLines([...lines, empty(Math.max(-1, ...lines.map((line) => line.key)) + 1)]);
           }}
         >
           Add a tag

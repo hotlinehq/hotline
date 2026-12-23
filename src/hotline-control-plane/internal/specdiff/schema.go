@@ -35,7 +35,7 @@ func isTwice(choices *value) bool {
 		mine := slices.Compact(slices.Sorted(slices.Values(typesOf(choice.at("type")))))
 		says := choice.without("type", "title", "description", "example", "examples", "deprecated")
 		if slices.Contains(mine, "number") {
-			if slices.Contains(mine, "integer") || takesWholeNumbers(says) {
+			if takesWholeNumbers(says) {
 				wholeNumbers++
 			}
 			mine = slices.DeleteFunc(mine, func(one string) bool { return one == "integer" })
@@ -53,12 +53,12 @@ func isTwice(choices *value) bool {
 }
 
 // takesWholeNumbers says whether a choice of numbers surely takes some whole ones. One
-// between 0 and 1 may have room for none. says is what it says next to its type.
+// between 0 and 1 has room for none when it leaves out both. says is what it says next to its type.
 func takesWholeNumbers(says *value) bool {
 	more := says.without("format", "default", "minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum")
-	least := max(bound(says.at("minimum"), math.Inf(-1)), bound(says.at("exclusiveMinimum"), math.Inf(-1)))
-	most := min(bound(says.at("maximum"), math.Inf(1)), bound(says.at("exclusiveMaximum"), math.Inf(1)))
-	return most-least > 1 && !slices.ContainsFunc(more.names, func(name string) bool { return !strings.HasPrefix(name, "x-") })
+	least := max(math.Ceil(bound(says.at("minimum"), math.Inf(-1))), math.Floor(bound(says.at("exclusiveMinimum"), math.Inf(-1)))+1)
+	most := min(math.Floor(bound(says.at("maximum"), math.Inf(1))), math.Ceil(bound(says.at("exclusiveMaximum"), math.Inf(1)))-1)
+	return least <= most && !slices.ContainsFunc(more.names, func(name string) bool { return !strings.HasPrefix(name, "x-") })
 }
 
 // bound is a limit as a number, or none when the choice does not have it.

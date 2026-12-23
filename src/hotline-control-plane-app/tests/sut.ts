@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { apis, createdProxyToken } from '../src/read.ts';
+import { apis, createdProxyToken, integration } from '../src/read.ts';
+import type { Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
 const serverAdmin = { email: 'eva@acme.example', password };
@@ -138,13 +139,19 @@ export class Hotline {
     return (await this.page.getByLabel('the integration ID', { exact: true }).textContent()) ?? '';
   }
 
+  // tagsOf are the tags of an integration as the control plane has them.
+  async tagsOf(id: string): Promise<Tags> {
+    const path = `/api/v1/organizations/${this.id}/integrations/${id}`;
+    return integration(await (await this.api.get(path, { headers: { Cookie: this.cookie } })).json()).tags;
+  }
+
   // hasIntegrations makes many at once that use an api, as another program does.
-  async hasIntegrations(count: number, api: string): Promise<void> {
+  async hasIntegrations(count: number, api: string, tags: Tags = {}): Promise<void> {
     const answer = await this.api.get(`/api/v1/organizations/${this.id}/apis`, { headers: { Cookie: this.cookie } });
     const { id } = apis(await answer.json()).find((each) => each.name === api) ?? { id: '' };
     await Promise.all(
       Array.from({ length: count }, (_, n) =>
-        this.call(`/api/v1/organizations/${this.id}/integrations`, { name: `Customer ${n + 1}`, apiIds: [id] }),
+        this.call(`/api/v1/organizations/${this.id}/integrations`, { name: `Customer ${n + 1}`, apiIds: [id], tags }),
       ),
     );
   }
