@@ -90,14 +90,10 @@ func forControlPlane() *controlPlaneSUT {
 
 	sut.LogIn("eva@acme.example")
 	sut.organization = sut.Call(http.MethodPost, "/api/v1/organizations", `{"name":"Acme"}`)["id"].(string)
-	invited := sut.Call(http.MethodPost, sut.inAcme("/first-admin"), `{"email":"jan@acme.example"}`)
+	invited := sut.Call(http.MethodPost, "/api/v1/organizations/"+sut.organization+"/first-admin", `{"email":"jan@acme.example"}`)
 	sut.Call(http.MethodPost, "/api/v1/invitation/accept", `{"token":"`+invited["token"].(string)+`","password":"correct horse battery"}`)
 	sut.LogIn("jan@acme.example")
 	return sut
-}
-
-func (s *controlPlaneSUT) inAcme(path string) string {
-	return "/api/v1/organizations/" + s.organization + path
 }
 
 func (s *controlPlaneSUT) LogIn(email string) {
@@ -112,6 +108,7 @@ func (s *controlPlaneSUT) Call(method, path, body string) map[string]any {
 	request, err := http.NewRequestWithContext(GinkgoT().Context(), method, "http://"+s.Address()+path, strings.NewReader(body))
 	Expect(err).NotTo(HaveOccurred())
 	request.Header.Set("Cookie", s.session)
+	request.Header.Set("X-Org", s.organization)
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -128,12 +125,12 @@ func (s *controlPlaneSUT) Call(method, path, body string) map[string]any {
 
 // CreateToken makes a proxy token that asks for env=prod.
 func (s *controlPlaneSUT) CreateToken() string {
-	return s.Call(http.MethodPost, s.inAcme("/proxy-tokens"), `{"name":"prod","tags":{"env":"prod"}}`)["token"].(string)
+	return s.Call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"prod","tags":{"env":"prod"}}`)["token"].(string)
 }
 
 func (s *controlPlaneSUT) DeleteTokens() {
-	for _, token := range s.Call(http.MethodGet, s.inAcme("/proxy-tokens"), "")["proxyTokens"].([]any) {
-		s.Call(http.MethodDelete, s.inAcme("/proxy-tokens/")+token.(map[string]any)["id"].(string), "")
+	for _, token := range s.Call(http.MethodGet, "/api/v1/proxy-tokens", "")["proxyTokens"].([]any) {
+		s.Call(http.MethodDelete, "/api/v1/proxy-tokens/"+token.(map[string]any)["id"].(string), "")
 	}
 }
 
@@ -146,7 +143,7 @@ type listedProxy struct {
 
 func (s *controlPlaneSUT) Proxies() []listedProxy {
 	var list []listedProxy
-	for _, each := range s.Call(http.MethodGet, s.inAcme("/proxies"), "")["proxies"].([]any) {
+	for _, each := range s.Call(http.MethodGet, "/api/v1/proxies", "")["proxies"].([]any) {
 		proxy := each.(map[string]any)
 		listed := listedProxy{State: proxy["state"].(string), Problem: proxy["problem"].(string), Connected: proxy["connected"].(bool), Tags: map[string]string{}}
 		for name, value := range proxy["tags"].(map[string]any) {

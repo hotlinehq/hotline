@@ -111,13 +111,16 @@ refuses "$rule" "$file" "{ type: string, format: binary, maxLength: 10, contentM
 refuses "or a misspelt one" "$file" "{ type: string, format: binary, maxLength: 10, minlength: 1 }"
 refuses "a request has one kind of body" "$file" "$file"$'\n          application/json:\n            schema: { $ref: \'#/components/schemas/NewOrder\' }'
 for more in "{ token: [] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
-  refuses "security is [], the session, or the session and then the apiKey" "security: [{ session: [] }]" "security: [$more]"
+  refuses "security is [], the session, alone or with the organization, or that and then the apiKey" "security: [{ session: [] }]" "security: [$more]"
 done
 refuses "a session needs one role at most" "session: [owner]" "session: [owner, clerk]"
-both="security: [{ session: [clerk] }, { apiKey: ['shops:write'] }]"
+both="security: [{ session: [clerk], organization: [] }, { apiKey: ['shops:write'] }]"
 for more in "{ apiKey: ['shops:write'] }" "{ apiKey: ['shops:write'] }, { session: [clerk] }" "{ session: [clerk] }, {}" \
   "{ session: [clerk], apiKey: ['shops:write'] }" "{ session: [clerk] }, { apiKey: ['shops:write'] }, { apiKey: ['shops:read'] }"; do
-  refuses "security is [], the session, or the session and then the apiKey" "$both" "security: [$more]"
+  refuses "security is [], the session, alone or with the organization, or that and then the apiKey" "$both" "security: [$more]"
+done
+for more in "{ session: [], organization: [] }" "{ organization: [] }" "{ session: [clerk], organization: [clerk] }"; do
+  refuses "an organization needs a session with a role, and has no role of its own" "$both" "security: [$more]"
 done
 refuses "an API key needs one capability" "$both" "security: [{ session: [clerk] }, { apiKey: [] }]"
 refuses "an API key needs one capability" "$both" "security: [{ session: [clerk] }, { apiKey: ['shops:read', 'shops:write'] }]"

@@ -78,6 +78,9 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// Member does the same for a call inside the organization that it names, whose
+	// role is that of the user there.
+	Member(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
 	// APIKey finds the API key that a call was made with in place of a session, and
 	// checks that it has the capability the file states. It gives the context the
 	// operation runs in, or the problem to answer with.
@@ -145,7 +148,7 @@ func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
 		operation.NoContent("PUT /shops/{shopId}", readOpenShop, api.OpenShop),
-		operation.WithSessionOrKey(api.APIKey, "shops:write", api.Session, "clerk", operation.NoContent("POST /shops/{shopId}/closing", readCloseShop, api.CloseShop)),
+		operation.WithSessionOrKey(api.APIKey, "shops:write", api.Member, "clerk", operation.NoContent("POST /shops/{shopId}/closing", readCloseShop, api.CloseShop)),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
 		operation.WithFileTurn(api.FileTurn, operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign)),

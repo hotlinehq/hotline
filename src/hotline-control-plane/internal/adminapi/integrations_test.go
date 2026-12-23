@@ -16,8 +16,8 @@ var _ = Describe("Apis through the admin API", func() {
 	It("are added, changed and deleted, and logged with who did it", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec(acme, "adyen")
-		apis := within(acme, "/apis")
+		spec := jan.AddSpec("adyen")
+		apis := "/api/v1/apis"
 
 		added := jan.call(http.MethodPost, apis, `{"name":"adyen","hosts":["Checkout.adyen.com"],"specId":"`+spec+`"}`)
 
@@ -39,11 +39,11 @@ var _ = Describe("Apis through the admin API", func() {
 
 	It("say what is wrong with them", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec(acme, "adyen")
-		first, second := jan.AddAPI(acme, "adyen", spec, "live.adyen.com"), jan.AddAPI(acme, "stripe", spec, "api.stripe.com")
-		jan.Register(acme, "Local Hobby", first, second)
-		apis := within(acme, "/apis")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		spec := jan.AddSpec("adyen")
+		first, second := jan.AddAPI("adyen", spec, "live.adyen.com"), jan.AddAPI("stripe", spec, "api.stripe.com")
+		jan.Register("Local Hobby", first, second)
+		apis := "/api/v1/apis"
 
 		add := func(name, host, spec string) string {
 			return `{"name":"` + name + `","hosts":["` + host + `"],"specId":"` + spec + `"}`
@@ -60,8 +60,8 @@ var _ = Describe("Integrations through the admin API", func() {
 	It("are registered, changed and deleted, and logged with who did it", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		api := jan.AddAPI(acme, "adyen", jan.AddSpec(acme, "adyen"), "live.adyen.com")
-		shops := within(acme, "/integrations")
+		api := jan.AddAPI("adyen", jan.AddSpec("adyen"), "live.adyen.com")
+		shops := "/api/v1/integrations"
 
 		added := jan.call(http.MethodPost, shops, `{"name":"Local Hobby","apiIds":["`+api+`"],"tags":{"env":"prod"}}`)
 
@@ -82,27 +82,27 @@ var _ = Describe("Integrations through the admin API", func() {
 
 	It("are listed page by page, and searched", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec(acme, "adyen")
-		adyen, stripe := jan.AddAPI(acme, "adyen", spec, "live.adyen.com"), jan.AddAPI(acme, "stripe", spec, "api.stripe.com")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		spec := jan.AddSpec("adyen")
+		adyen, stripe := jan.AddAPI("adyen", spec, "live.adyen.com"), jan.AddAPI("stripe", spec, "api.stripe.com")
 		for _, name := range []string{"Bakery & Sons", "Hobby", "Zoo"} {
-			jan.Register(acme, name, adyen)
+			jan.Register(name, adyen)
 		}
-		jan.Register(acme, "Museum", stripe)
+		jan.Register("Museum", stripe)
 
-		Expect(jan.Listed(acme, "")).To(Equal(listed{names: []string{"Bakery & Sons", "Hobby", "Museum", "Zoo"}}))
-		Expect(jan.Listed(acme, "?limit=1")).To(Equal(listed{names: []string{"Bakery & Sons"}, next: "Bakery & Sons"}))
-		Expect(jan.Listed(acme, "?limit=2&after=Bakery+%26+Sons&apiId="+adyen)).To(Equal(listed{names: []string{"Hobby", "Zoo"}}))
-		Expect(jan.Listed(acme, "?search=o&limit=2")).To(Equal(listed{names: []string{"Bakery & Sons", "Hobby"}, next: "Hobby"}))
-		Expect(jan.Listed(acme, "?search=nobody")).To(Equal(listed{names: []string{}}))
+		Expect(jan.Listed("")).To(Equal(listed{names: []string{"Bakery & Sons", "Hobby", "Museum", "Zoo"}}))
+		Expect(jan.Listed("?limit=1")).To(Equal(listed{names: []string{"Bakery & Sons"}, next: "Bakery & Sons"}))
+		Expect(jan.Listed("?limit=2&after=Bakery+%26+Sons&apiId=" + adyen)).To(Equal(listed{names: []string{"Hobby", "Zoo"}}))
+		Expect(jan.Listed("?search=o&limit=2")).To(Equal(listed{names: []string{"Bakery & Sons", "Hobby"}, next: "Hobby"}))
+		Expect(jan.Listed("?search=nobody")).To(Equal(listed{names: []string{}}))
 	})
 
 	It("say what is wrong with them, and which has the name already", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		api := jan.AddAPI(acme, "adyen", jan.AddSpec(acme, "adyen"), "live.adyen.com")
-		id := jan.Register(acme, "Local Hobby", api)
-		shops := within(acme, "/integrations")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		api := jan.AddAPI("adyen", jan.AddSpec("adyen"), "live.adyen.com")
+		id := jan.Register("Local Hobby", api)
+		shops := "/api/v1/integrations"
 
 		again := jan.call(http.MethodPost, shops, `{"name":"Local Hobby","apiIds":["`+api+`"]}`)
 		Expect(again).To(refuse(http.StatusConflict, "has this name"))
@@ -114,20 +114,20 @@ var _ = Describe("Integrations through the admin API", func() {
 })
 
 // AddSpec adds a spec that still waits for its file, and gives its ID.
-func (s browserSUT) AddSpec(organization, name string) string {
-	return partOf(s.call(http.MethodPost, within(organization, "/specs"), `{"name":"`+name+`"}`), "version", "specId")
+func (s browserSUT) AddSpec(name string) string {
+	return partOf(s.call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`"}`), "version", "specId")
 }
 
 // AddAPI adds an api with one host, and gives its ID.
-func (s browserSUT) AddAPI(organization, name, spec, host string) string {
-	return partOf(s.call(http.MethodPost, within(organization, "/apis"), `{"name":"`+name+`","hosts":["`+host+`"],"specId":"`+spec+`"}`), "id")
+func (s browserSUT) AddAPI(name, spec, host string) string {
+	return partOf(s.call(http.MethodPost, "/api/v1/apis", `{"name":"`+name+`","hosts":["`+host+`"],"specId":"`+spec+`"}`), "id")
 }
 
 // Register registers an integration, and gives its ID.
-func (s browserSUT) Register(organization, name string, apis ...string) string {
+func (s browserSUT) Register(name string, apis ...string) string {
 	body, err := json.Marshal(map[string]any{"name": name, "apiIds": apis})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return partOf(s.call(http.MethodPost, within(organization, "/integrations"), string(body)), "id")
+	return partOf(s.call(http.MethodPost, "/api/v1/integrations", string(body)), "id")
 }
 
 // listed is a page of integrations.
@@ -136,12 +136,12 @@ type listed struct {
 	next  string
 }
 
-func (s browserSUT) Listed(organization, query string) listed {
+func (s browserSUT) Listed(query string) listed {
 	var page struct {
 		Integrations []struct{ Name string } `json:"integrations"`
 		Next         string                  `json:"next"`
 	}
-	reply := s.call(http.MethodGet, within(organization, "/integrations")+query, "")
+	reply := s.call(http.MethodGet, "/api/v1/integrations"+query, "")
 	Expect(json.Unmarshal(reply.Body.Bytes(), &page, json.MatchCaseInsensitiveNames(true))).WithOffset(1).To(Succeed(), reply.Body.String())
 	names := []string{}
 	for _, one := range page.Integrations {

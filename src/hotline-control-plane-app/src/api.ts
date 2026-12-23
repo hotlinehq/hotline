@@ -93,18 +93,24 @@ let leaving = false;
 let open = new AbortController();
 const underWay = new Set<Promise<unknown>>();
 
-function sent(body: object | undefined): RequestInit {
-  if (body === undefined) return {};
-  if (body instanceof Blob) return { body, headers: { 'Content-Type': 'application/octet-stream' } };
-  return { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
+function sent(body: object | undefined, organization: string | undefined): RequestInit {
+  const headers = new Headers();
+  if (organization !== undefined) headers.set('X-Org', organization);
+  if (body === undefined) return { headers };
+  if (body instanceof Blob) {
+    headers.set('Content-Type', 'application/octet-stream');
+    return { body, headers };
+  }
+  headers.set('Content-Type', 'application/json');
+  return { body: JSON.stringify(body), headers };
 }
 
-async function send(method: Method, path: string, body?: object): Promise<Response> {
+async function send(method: Method, path: string, body?: object, organization?: string): Promise<Response> {
   if (leaving && path !== sessionPath) throw new Error('the user is logging out');
   const response = await fetch(path, {
     method,
     signal: path === sessionPath ? null : open.signal,
-    ...sent(body),
+    ...sent(body, organization),
   });
   if (response.ok) return response;
   // Something on the way may answer with a page.
@@ -123,19 +129,27 @@ async function counted<T>(call: Promise<T>): Promise<T> {
   }
 }
 
-function get<T>(path: string, reader: Read<T>): Promise<T> {
-  return counted(send('GET', path).then(async (response) => reader(await response.json())));
+interface Calls {
+  get: <T>(path: string, reader: Read<T>) => Promise<T>;
+  ask: <T>(path: string, body: object, reader: Read<T>, method?: Method) => Promise<T>;
+  act: (method: Method, path: string, body?: object) => Promise<void>;
 }
 
-function ask<T>(path: string, body: object, reader: Read<T>, method: Method = 'POST'): Promise<T> {
-  return counted(send(method, path, body).then(async (response) => reader(await response.json())));
+// inside are the calls inside an organization. Those without one are about the user, all
+// organizations or a one-time link.
+function inside(organization?: string): Calls {
+  return {
+    get: (path, reader) =>
+      counted(send('GET', path, undefined, organization).then(async (response) => reader(await response.json()))),
+    ask: (path, body, reader, method = 'POST') =>
+      counted(send(method, path, body, organization).then(async (response) => reader(await response.json()))),
+    act: async (method, path, body) => {
+      await counted(send(method, path, body, organization));
+    },
+  };
 }
 
-async function act(method: Method, path: string, body?: object): Promise<void> {
-  await counted(send(method, path, body));
-}
-
-export const organizationPath = (id: string): string => `/api/v1/organizations/${encodeURIComponent(id)}`;
+const { get, ask, act } = inside();
 
 export const getMe = (): Promise<Me> => get('/api/v1/me', read.me);
 
@@ -158,24 +172,23 @@ export async function logOut(): Promise<void> {
   }
 }
 
-const apiPath = (organization: string, id: string): string =>
-  `${organizationPath(organization)}/apis/${encodeURIComponent(id)}`;
+const apiPath = (id: string): string => `/api/v1/apis/${encodeURIComponent(id)}`;
 
-export const listApis = (organization: string): Promise<Api[]> =>
-  get(`${organizationPath(organization)}/apis`, read.apis);
+export const listApis = (organization: string): Promise<Api[]> => inside(organization).get('/api/v1/apis', read.apis);
 
-export const getApi = (organization: string, id: string): Promise<Api> => get(apiPath(organization, id), read.api);
+export const getApi = (organization: string, id: string): Promise<Api> =>
+  inside(organization).get(apiPath(id), read.api);
 
 export const createApi = (organization: string, api: NewApi): Promise<Api> =>
-  ask(`${organizationPath(organization)}/apis`, api, read.api);
+  inside(organization).ask('/api/v1/apis', api, read.api);
 
 export const changeApi = (organization: string, id: string, api: NewApi): Promise<Api> =>
-  ask(apiPath(organization, id), api, read.api, 'PUT');
+  inside(organization).ask(apiPath(id), api, read.api, 'PUT');
 
-export const deleteApi = (organization: string, id: string): Promise<void> => act('DELETE', apiPath(organization, id));
+export const deleteApi = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', apiPath(id));
 
-const integrationPath = (organization: string, id: string): string =>
-  `${organizationPath(organization)}/integrations/${encodeURIComponent(id)}`;
+const integrationPath = (id: string): string => `/api/v1/integrations/${encodeURIComponent(id)}`;
 
 // listIntegrations gives the first ones that fit. An empty search or api is
 // none.
@@ -186,29 +199,29 @@ export function listIntegrations(
   const query = new URLSearchParams({ limit: String(limit) });
   if (search !== '') query.set('search', search);
   if (apiId !== '') query.set('apiId', apiId);
-  return get(`${organizationPath(organization)}/integrations?${query.toString()}`, read.integrationPage);
+  return inside(organization).get(`/api/v1/integrations?${query.toString()}`, read.integrationPage);
 }
 
 export const getIntegration = (organization: string, id: string): Promise<Integration> =>
-  get(integrationPath(organization, id), read.integration);
+  inside(organization).get(integrationPath(id), read.integration);
 
 export const createIntegration = (organization: string, integration: NewIntegration): Promise<Integration> =>
-  ask(`${organizationPath(organization)}/integrations`, integration, read.integration);
+  inside(organization).ask('/api/v1/integrations', integration, read.integration);
 
 export const changeIntegration = (
   organization: string,
   id: string,
   integration: NewIntegration,
-): Promise<Integration> => ask(integrationPath(organization, id), integration, read.integration, 'PUT');
+): Promise<Integration> => inside(organization).ask(integrationPath(id), integration, read.integration, 'PUT');
 
 export const deleteIntegration = (organization: string, id: string): Promise<void> =>
-  act('DELETE', integrationPath(organization, id));
+  inside(organization).act('DELETE', integrationPath(id));
 
 export const listProxies = (organization: string): Promise<Proxy[]> =>
-  get(`${organizationPath(organization)}/proxies`, read.proxies);
+  inside(organization).get('/api/v1/proxies', read.proxies);
 
 export const listApiKeys = (organization: string): Promise<ApiKey[]> =>
-  get(`${organizationPath(organization)}/api-keys`, read.apiKeys);
+  inside(organization).get('/api/v1/api-keys', read.apiKeys);
 
 export const createApiKey = (
   organization: string,
@@ -216,23 +229,23 @@ export const createApiKey = (
   capabilities: readonly Capability[],
   endsAt: string | undefined,
 ): Promise<CreatedApiKey> =>
-  ask(`${organizationPath(organization)}/api-keys`, { name, capabilities, endsAt }, read.createdApiKey);
+  inside(organization).ask('/api/v1/api-keys', { name, capabilities, endsAt }, read.createdApiKey);
 
 export const deleteApiKey = (organization: string, id: string): Promise<void> =>
-  act('DELETE', `${organizationPath(organization)}/api-keys/${encodeURIComponent(id)}`);
+  inside(organization).act('DELETE', `/api/v1/api-keys/${encodeURIComponent(id)}`);
 
 export const listProxyTokens = (organization: string): Promise<ProxyToken[]> =>
-  get(`${organizationPath(organization)}/proxy-tokens`, read.proxyTokens);
+  inside(organization).get('/api/v1/proxy-tokens', read.proxyTokens);
 
 export const createProxyToken = (organization: string, name: string, tags: Tags): Promise<CreatedProxyToken> =>
-  ask(`${organizationPath(organization)}/proxy-tokens`, { name, tags }, read.createdProxyToken);
+  inside(organization).ask('/api/v1/proxy-tokens', { name, tags }, read.createdProxyToken);
 
 // getOpampServer is where proxies connect, with an empty url when whoever runs
 // the control plane did not say.
 export const getOpampServer = (): Promise<OpampServer> => get('/api/v1/opamp-server', read.opampServer);
 
 export const deleteProxyToken = (organization: string, id: string): Promise<void> =>
-  act('DELETE', `${organizationPath(organization)}/proxy-tokens/${encodeURIComponent(id)}`);
+  inside(organization).act('DELETE', `/api/v1/proxy-tokens/${encodeURIComponent(id)}`);
 
 export const listOrganizations = (): Promise<Organization[]> => get('/api/v1/organizations', read.organizations);
 
@@ -240,68 +253,65 @@ export const createOrganization = (name: string): Promise<Organization> =>
   ask('/api/v1/organizations', { name }, read.organization);
 
 export const inviteFirstAdmin = (organization: string, email: string): Promise<NewInvitation> =>
-  ask(`${organizationPath(organization)}/first-admin`, { email }, read.newInvitation);
+  ask(`/api/v1/organizations/${encodeURIComponent(organization)}/first-admin`, { email }, read.newInvitation);
 
 export const becomeFirstAdmin = (organization: string): Promise<void> =>
-  act('POST', `${organizationPath(organization)}/first-admin/me`);
+  act('POST', `/api/v1/organizations/${encodeURIComponent(organization)}/first-admin/me`);
 
 export const listMembers = (organization: string): Promise<Member[]> =>
-  get(`${organizationPath(organization)}/members`, read.members);
+  inside(organization).get('/api/v1/members', read.members);
 
-const memberPath = (organization: string, user: string): string =>
-  `${organizationPath(organization)}/members/${encodeURIComponent(user)}`;
+const memberPath = (user: string): string => `/api/v1/members/${encodeURIComponent(user)}`;
 
 export const changeRole = (organization: string, user: string, role: Role): Promise<void> =>
-  act('PUT', memberPath(organization, user), { role });
+  inside(organization).act('PUT', memberPath(user), { role });
 
 export const removeMember = (organization: string, user: string): Promise<void> =>
-  act('DELETE', memberPath(organization, user));
+  inside(organization).act('DELETE', memberPath(user));
 
 export const createPasswordLink = (organization: string, user: string): Promise<PasswordLink> =>
-  ask(`${memberPath(organization, user)}/password-link`, {}, read.passwordLink);
+  inside(organization).ask(`${memberPath(user)}/password-link`, {}, read.passwordLink);
 
 export const listInvitations = (organization: string): Promise<Invitation[]> =>
-  get(`${organizationPath(organization)}/invitations`, read.invitations);
+  inside(organization).get('/api/v1/invitations', read.invitations);
 
 export const inviteMember = (organization: string, email: string, role: Role): Promise<NewInvitation> =>
-  ask(`${organizationPath(organization)}/invitations`, { email, role }, read.newInvitation);
+  inside(organization).ask('/api/v1/invitations', { email, role }, read.newInvitation);
 
 export const withdrawInvitation = (organization: string, id: string): Promise<void> =>
-  act('DELETE', `${organizationPath(organization)}/invitations/${encodeURIComponent(id)}`);
+  inside(organization).act('DELETE', `/api/v1/invitations/${encodeURIComponent(id)}`);
 
 // listSpecs gives the latest version of each spec.
 export const listSpecs = (organization: string): Promise<SpecVersion[]> =>
-  get(`${organizationPath(organization)}/specs`, read.specs);
+  inside(organization).get('/api/v1/specs', read.specs);
 
-const versionsPath = (organization: string, spec: string): string =>
-  `${organizationPath(organization)}/specs/${encodeURIComponent(spec)}/versions`;
+const versionsPath = (spec: string): string => `/api/v1/specs/${encodeURIComponent(spec)}/versions`;
 
-const versionPath = (organization: string, version: string): string =>
-  `${organizationPath(organization)}/spec-versions/${encodeURIComponent(version)}`;
+const versionPath = (version: string): string => `/api/v1/spec-versions/${encodeURIComponent(version)}`;
 
 // listSpecVersions gives the newest version first.
 export const listSpecVersions = (organization: string, spec: string): Promise<SpecVersion[]> =>
-  get(versionsPath(organization, spec), read.specVersions);
+  inside(organization).get(versionsPath(spec), read.specVersions);
 
 // createSpec imports the first version from a web address, or without one gives
 // the link to upload it to.
 export const createSpec = (organization: string, name: string, url?: string): Promise<StartedSpecVersion> =>
-  ask(`${organizationPath(organization)}/specs`, { name, ...from(url) }, read.startedSpecVersion);
+  inside(organization).ask('/api/v1/specs', { name, ...from(url) }, read.startedSpecVersion);
 
 // startSpecVersion does the same for the next version, or again for one that is not
 // ready.
 export const startSpecVersion = (organization: string, spec: string, url?: string): Promise<StartedSpecVersion> =>
-  ask(versionsPath(organization, spec), from(url), read.startedSpecVersion);
+  inside(organization).ask(versionsPath(spec), from(url), read.startedSpecVersion);
 
 const from = (url: string | undefined): object => (url === undefined ? {} : { from: { url } });
 
 export const getSpecVersion = (organization: string, version: string): Promise<SpecVersion> =>
-  get(versionPath(organization, version), read.specVersion);
+  inside(organization).get(versionPath(version), read.specVersion);
 
 export const uploadSpecFile = (uploadUrl: string, file: Blob): Promise<void> => act('PUT', uploadUrl, file);
 
 export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
-  act('POST', `${versionPath(organization, version)}/check`);
+  inside(organization).act('POST', `${versionPath(version)}/check`);
 
 // listSpecDifferences compares a version with an older one.
 export const listSpecDifferences = (
@@ -309,7 +319,10 @@ export const listSpecDifferences = (
   version: string,
   older: string,
 ): Promise<SpecDifferenceList> =>
-  get(`${versionPath(organization, version)}/differences?from=${encodeURIComponent(older)}`, read.specDifferences);
+  inside(organization).get(
+    `${versionPath(version)}/differences?from=${encodeURIComponent(older)}`,
+    read.specDifferences,
+  );
 
 // createSpecDownloadLink gives a link to a file of a version, as it came or as the
 // proxies get it. It works without a login for a few minutes.
@@ -318,7 +331,7 @@ export const createSpecDownloadLink = (
   version: string,
   file: SpecFile,
 ): Promise<SpecDownloadLink> =>
-  ask(`${versionPath(organization, version)}/download-link`, { file }, read.specDownloadLink);
+  inside(organization).ask(`${versionPath(version)}/download-link`, { file }, read.specDownloadLink);
 
 // readSpecFile gives the text of a version as it came, as one file.
 export async function readSpecFile(organization: string, version: string): Promise<string> {

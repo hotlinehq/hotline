@@ -9,7 +9,9 @@ The browser app leads through these under "Add a proxy". By hand:
 1. An admin of the organization makes a **proxy token**, the secret that proxies connect with. It is shown once.
 
    ```
-   POST /api/v1/organizations/{organizationId}/proxy-tokens
+   POST /api/v1/proxy-tokens
+   X-Org: ID-of-the-organization
+
    { "name": "prod sidecars", "tags": { "env": "prod" } }
    ```
 
@@ -19,7 +21,7 @@ The browser app leads through these under "Add a proxy". By hand:
    ```
    hotline-proxy run --opamp-server wss://hotline.acme.example/v1/opamp --opamp-token-file token --opamp-tag env=prod
    ```
-3. See it in the list: `GET /api/v1/organizations/{organizationId}/proxies`.
+3. See it in the list: `GET /api/v1/proxies`, with the same header.
 
 ## The address
 

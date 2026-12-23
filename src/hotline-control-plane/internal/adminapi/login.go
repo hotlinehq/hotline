@@ -47,60 +47,91 @@ func callerOf(ctx context.Context) accounts.Caller {
 	return caller
 }
 
-// Session tells who calls from the call's cookie, and checks the role the
-// operation needs. A new token goes out with the reply, whatever the
-// operation answers.
+// Session tells who calls from the call's cookie. A role is that of the server
+// admin: those in an organization are Member's. A new token goes out with the
+// reply, whatever the operation answers.
 func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
-	if _, sent := operation.BearerKey(r); sent {
-		return nil, errNoKeyMay
-	}
-	cookie, err := r.Cookie(SessionCookie)
-	if err != nil {
-		return nil, errNotLoggedIn
-	}
-	caller, newer, err := a.users.Caller(r.Context(), cookie.Value)
-	if errors.Is(err, accounts.ErrNoSession) {
-		http.SetCookie(w, noSessionCookie())
-		return nil, errNotLoggedIn
-	}
+	caller, err := a.caller(w, r)
 	if err != nil {
 		return nil, err
 	}
-	if newer != "" {
-		http.SetCookie(w, sessionCookie(newer))
-	}
-	if err := a.checkRole(r, caller, role); err != nil {
-		return nil, err
+	if role != "" && !caller.ServerAdmin {
+		return nil, errNotAllowed
 	}
 	return context.WithValue(r.Context(), callerKey{}, caller), nil
 }
 
-// checkRole says whether the caller may make a call that needs the role: any
-// user when it is empty, the server admin, or a member with at least the role
-// in the organization of the path. An organization the user is no member of
-// gets the same answer as one that does not exist.
-func (a api) checkRole(r *http.Request, caller accounts.Caller, role string) error {
-	switch role {
-	case "":
-		return nil
-	case "serverAdmin":
-		if !caller.ServerAdmin {
-			return errNotAllowed
-		}
-		return nil
-	}
-	organization, err := uuid.Parse(r.PathValue("organizationId"))
+// Member is Session for a call inside the organization that its header names, and
+// checks that the caller has at least the role there. An organization the user is
+// no member of gets the same answer as one that does not exist.
+func (a api) Member(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
+	caller, err := a.caller(w, r)
 	if err != nil {
-		return refused(accounts.ErrNotFound)
+		return nil, err
+	}
+	organization, err := readOrganization(r)
+	if err != nil {
+		return nil, err
 	}
 	has, err := a.users.RoleOf(r.Context(), organization, caller.User)
 	if err != nil {
-		return refused(err)
+		return nil, refused(err)
 	}
 	if has != accounts.Admin && string(has) != role {
-		return errNotAllowed
+		return nil, errNotAllowed
 	}
-	return nil
+	return context.WithValue(inOrganization(r.Context(), organization), callerKey{}, caller), nil
+}
+
+func (a api) caller(w http.ResponseWriter, r *http.Request) (accounts.Caller, error) {
+	if _, sent := operation.BearerKey(r); sent {
+		return accounts.Caller{}, errNoKeyMay
+	}
+	cookie, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return accounts.Caller{}, errNotLoggedIn
+	}
+	caller, newer, err := a.users.Caller(r.Context(), cookie.Value)
+	if errors.Is(err, accounts.ErrNoSession) {
+		http.SetCookie(w, noSessionCookie())
+		return accounts.Caller{}, errNotLoggedIn
+	}
+	if err != nil {
+		return accounts.Caller{}, err
+	}
+	if newer != "" {
+		http.SetCookie(w, sessionCookie(newer))
+	}
+	return caller, nil
+}
+
+// organizationHeader names the organization a call is for (Peter, 2026-12-23).
+// openapi.yaml has the name too.
+const organizationHeader = "X-Org"
+
+// readOrganization reads the header of a call that has to name its organization.
+func readOrganization(r *http.Request) (uuid.UUID, error) {
+	return operation.Request(operation.RequiredHeader(organizationHeader, operation.UUID(),
+		func(organization *uuid.UUID, sent uuid.UUID) { *organization = sent }))(r)
+}
+
+// readOrganizationIfSent reads the header of a call that may leave it out, and gives nil then.
+func readOrganizationIfSent(r *http.Request) (*uuid.UUID, error) {
+	return operation.Request(operation.OptionalHeader(organizationHeader, operation.UUID(),
+		func(organization **uuid.UUID, sent *uuid.UUID) { *organization = sent }))(r)
+}
+
+// organizationKey is where the context of a call inside an organization has its ID.
+type organizationKey struct{}
+
+func inOrganization(ctx context.Context, organization uuid.UUID) context.Context {
+	return context.WithValue(ctx, organizationKey{}, organization)
+}
+
+// organizationIn is the organization that Member or APIKey found the call to be for.
+func organizationIn(ctx context.Context) uuid.UUID {
+	organization, _ := ctx.Value(organizationKey{}).(uuid.UUID)
+	return organization
 }
 
 var errNotAllowed = &operation.ProblemError{Status: http.StatusForbidden, Detail: "your role does not allow this"}

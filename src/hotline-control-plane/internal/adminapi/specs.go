@@ -9,18 +9,18 @@ import (
 	"hotline-control-plane/internal/specs"
 )
 
-func (a api) ListSpecs(ctx context.Context, request ListSpecsRequest) (SpecList, error) {
-	latest, err := a.specs.List(ctx, request.OrganizationID)
+func (a api) ListSpecs(ctx context.Context, _ ListSpecsRequest) (SpecList, error) {
+	latest, err := a.specs.List(ctx, organizationIn(ctx))
 	return SpecList{Specs: each(latest, specVersionOf)}, err
 }
 
 func (a api) ListSpecVersions(ctx context.Context, request ListSpecVersionsRequest) (SpecVersionList, error) {
-	versions, err := a.specs.Versions(ctx, request.OrganizationID, request.SpecID)
+	versions, err := a.specs.Versions(ctx, organizationIn(ctx), request.SpecID)
 	return SpecVersionList{Versions: each(versions, specVersionOf)}, refused(err)
 }
 
 func (a api) CreateSpec(ctx context.Context, request CreateSpecRequest) (StartedSpecVersion, error) {
-	upload, err := a.specs.Create(ctx, byOf(ctx), request.OrganizationID, request.Body.Name, addressIn(request.Body.From))
+	upload, err := a.specs.Create(ctx, byOf(ctx), organizationIn(ctx), request.Body.Name, addressIn(request.Body.From))
 	if err != nil {
 		return StartedSpecVersion{}, refused(err)
 	}
@@ -33,7 +33,7 @@ func (a api) StartSpecVersion(ctx context.Context, request StartSpecVersionReque
 	if request.Body != nil {
 		from = request.Body.From
 	}
-	upload, err := a.specs.Start(ctx, byOf(ctx), request.OrganizationID, request.SpecID, addressIn(from))
+	upload, err := a.specs.Start(ctx, byOf(ctx), organizationIn(ctx), request.SpecID, addressIn(from))
 	if err != nil {
 		return StartedSpecVersion{}, refused(err)
 	}
@@ -46,7 +46,7 @@ func (a api) UploadSpecFile(ctx context.Context, request UploadSpecFileRequest) 
 }
 
 func (a api) GetSpecVersion(ctx context.Context, request GetSpecVersionRequest) (SpecVersion, error) {
-	version, err := a.specs.Version(ctx, request.OrganizationID, request.SpecVersionID)
+	version, err := a.specs.Version(ctx, organizationIn(ctx), request.SpecVersionID)
 	return specVersionOf(version), refused(err)
 }
 
@@ -57,7 +57,7 @@ const (
 )
 
 func (a api) ListSpecDifferences(ctx context.Context, request ListSpecDifferencesRequest) (SpecDifferenceList, error) {
-	all, err := a.specs.Differences(ctx, request.OrganizationID, request.From, request.SpecVersionID)
+	all, err := a.specs.Differences(ctx, organizationIn(ctx), request.From, request.SpecVersionID)
 	breaking := 0
 	for _, one := range all {
 		if one.IsBreaking {
@@ -86,7 +86,7 @@ func orNone(text string) *string {
 }
 
 func (a api) CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error) {
-	version, err := a.specs.StartCheck(ctx, byOf(ctx), request.OrganizationID, request.SpecVersionID)
+	version, err := a.specs.StartCheck(ctx, byOf(ctx), organizationIn(ctx), request.SpecVersionID)
 	if err != nil {
 		return SpecVersion{}, refused(err)
 	}
@@ -110,7 +110,7 @@ func linkedFileOf(signed []byte) linkedFile {
 }
 
 func (a api) CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownloadLinkRequest) (SpecDownloadLink, error) {
-	version, err := a.specs.Version(ctx, request.OrganizationID, request.SpecVersionID)
+	version, err := a.specs.Version(ctx, organizationIn(ctx), request.SpecVersionID)
 	switch {
 	case err != nil:
 	case version.Size == 0:
@@ -149,7 +149,7 @@ func (a api) downloadOf(ctx context.Context, token string) (linkedFile, error) {
 
 func (a api) logSpec(ctx context.Context, change string, version specs.Version) {
 	a.logDone(ctx, change, byOf(ctx),
-		"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)
+		"spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)
 }
 
 // addressIn is empty when a spec is not imported.

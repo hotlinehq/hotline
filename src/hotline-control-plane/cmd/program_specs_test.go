@@ -70,17 +70,17 @@ func largestSpec() []byte {
 // UploadSpec makes a spec of Acme, uploads its file with no login, and gives the
 // address of the version.
 func (s *controlPlaneSUT) UploadSpec(name string, file []byte) string {
-	created := s.Call(http.MethodPost, s.inAcme("/specs"), `{"name":"`+name+`"}`)
+	created := s.Call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`"}`)
 	status, _ := s.send(http.MethodPut, created["uploadUrl"].(string), "", file)
 	Expect(status).WithOffset(1).To(Equal(http.StatusNoContent))
-	return s.inAcme("/spec-versions/" + created["version"].(map[string]any)["id"].(string))
+	return "/api/v1/spec-versions/" + created["version"].(map[string]any)["id"].(string)
 }
 
 // ImportSpec makes a spec of Acme from a web address, and gives the address of the version.
 func (s *controlPlaneSUT) ImportSpec(name, address string) string {
-	created := s.Call(http.MethodPost, s.inAcme("/specs"), `{"name":"`+name+`","from":{"url":"`+address+`"}}`)
+	created := s.Call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`","from":{"url":"`+address+`"}}`)
 	Expect(created).WithOffset(1).NotTo(HaveKey("uploadUrl"))
-	return s.inAcme("/spec-versions/" + created["version"].(map[string]any)["id"].(string))
+	return "/api/v1/spec-versions/" + created["version"].(map[string]any)["id"].(string)
 }
 
 // Checked is a version once its fetch and its check have ended.

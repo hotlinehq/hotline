@@ -107,9 +107,14 @@ Feature: The code still follows the decision log
       And the file src/hotline-control-plane/cmd/logs.go holds "slog.NewMultiHandler"
 
     Scenario: control-plane. The API file states who may call what, and people join with one-time tokens
-      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "security: [{ session: [admin] }]"
+      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "security: [{ session: [admin], organization: [] }]"
       And the file src/hotline-control-plane/internal/adminapi/safety_test.go holds "operationsOfFile()"
       And the file src/hotline-control-plane/internal/accounts/invitation.go holds "linkLife = 24 * time.Hour"
+
+    Scenario: control-plane. A call names its organization in a header, and an API key says it itself
+      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "name: X-Org"
+      And the file src/hotline-control-plane/internal/adminapi/login.go holds "X-Org"
+      And the file src/hotline-control-plane-app/src/api.ts holds "X-Org"
 
     Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
       Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"

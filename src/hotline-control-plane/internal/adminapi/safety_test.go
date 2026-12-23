@@ -47,10 +47,15 @@ var _ = Describe("Every operation of the admin API", func() {
 		Expect(anyUser).To(ConsistOf("logOut", "getMe", "getOpampServer"))
 	})
 
-	It("states a role we know, and one of an organization if and only if it is about one", func() {
+	It("states a role we know, and names an organization in the header if and only if it is a role in one", func() {
 		for _, o := range operationsOfFile() {
+			if len(o.Security) == 0 {
+				continue
+			}
 			Expect(o.Role()).To(BeElementOf("", "viewer", "admin", "serverAdmin"), o.ID)
-			Expect(o.InOrganization()).To(Or(Equal(o.OfMembers()), Equal(o.Role() == "serverAdmin")), o.ID)
+			_, inHeader := o.Security[0]["organization"]
+			Expect(inHeader).To(Equal(o.OfMembers()), o.ID)
+			Expect(o.InPath()).To(Or(BeFalse(), Equal(o.Role() == "serverAdmin")), o.ID)
 			// A download link is signed and not stored, so making one changes nothing.
 			if o.Role() == "viewer" && o.ID != "createSpecDownloadLink" {
 				Expect(o.method).To(Equal(http.MethodGet), "a viewer changes nothing: "+o.ID)
@@ -69,7 +74,7 @@ var _ = Describe("Every operation of the admin API", func() {
 			if o.ID == "createSpecDownloadLink" {
 				verb = "read"
 			}
-			thing := strings.Split(o.path, "/")[5]
+			thing := strings.Split(o.path, "/")[3]
 			if thing == "spec-versions" {
 				thing = "specs"
 			}
@@ -104,7 +109,7 @@ var _ = Describe("Every operation of the admin API", func() {
 					reply := sut.Call(caller, o, organization)
 
 					Expect(reply.Code).To(BeNumerically("<", 300), reply.Body.String())
-					if o.InOrganization() {
+					if o.OfMembers() || o.InPath() {
 						Expect(reply.Body.String()).NotTo(ContainSubstring("bolt"))
 					}
 				})
@@ -127,10 +132,9 @@ var _ = Describe("Every operation of the admin API", func() {
 						there, nowhere := sut.Call(outsider, o, sut.acme), sut.Call(outsider, o, uuid.NewV7().String())
 						Expect(there.Code).To(Equal(http.StatusNotFound), "from outside")
 						Expect(there.Body.String()).To(Equal(nowhere.Body.String()), "tells that the organization exists")
-						Expect(sut.Call(outsider, o, "no-id").Body.String()).To(Equal(nowhere.Body.String()))
 					}
 				}
-				if o.OfMembers() && strings.Count(o.path, "{") > 1 {
+				if o.OfMembers() && strings.Contains(o.path, "{") {
 					Expect(sut.CallThroughAcme(sut.acmesAdmin, o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
 				}
 
@@ -143,9 +147,9 @@ var _ = Describe("Every operation of the admin API", func() {
 
 			It("works for an API key with its capability alone", func() {
 				sut := forTwoOrganizations()
-				_, program := sut.acmesAdmin.ProgramOf(sut.acme, time.Time{}, o.Capability())
+				_, program := sut.acmesAdmin.ProgramOf(time.Time{}, o.Capability())
 
-				reply := sut.Call(program, o, sut.acme)
+				reply := sut.CallWithoutOrganization(program, o)
 
 				Expect(reply.Code).To(BeNumerically("<", 300), reply.Body.String())
 				Expect(reply.Body.String()).NotTo(ContainSubstring("bolt"))
@@ -153,16 +157,15 @@ var _ = Describe("Every operation of the admin API", func() {
 
 			It("refuses an API key that is wrong or of another organization, and changes nothing", func() {
 				sut := forTwoOrganizations()
-				_, able := sut.acmesAdmin.ProgramOf(sut.acme, time.Time{}, o.Capability())
-				_, foreign := sut.boltsAdmin.ProgramOf(sut.bolt, time.Time{}, o.Capability())
+				_, able := sut.acmesAdmin.ProgramOf(time.Time{}, o.Capability())
+				_, foreign := sut.boltsAdmin.ProgramOf(time.Time{}, o.Capability())
 				before := sut.Everything()
 
 				Expect(sut.Call(sut.nobody.Program("hotline_api_wrong"), o, sut.acme).Code).To(Equal(http.StatusUnauthorized), "with a wrong key")
 				there, nowhere := sut.Call(foreign, o, sut.acme), sut.Call(foreign, o, uuid.NewV7().String())
 				Expect(there.Code).To(Equal(http.StatusNotFound), "with a key of another organization")
 				Expect(there.Body.String()).To(Equal(nowhere.Body.String()), "tells that the organization exists")
-				Expect(sut.Call(foreign, o, "no-id").Body.String()).To(Equal(nowhere.Body.String()))
-				if strings.Count(o.path, "{") > 1 {
+				if strings.Contains(o.path, "{") {
 					Expect(sut.CallThroughAcme(able, o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
 				}
 				Expect(sut.Everything()).To(Equal(before))
@@ -221,7 +224,8 @@ func (o fileOperation) Capability() string {
 	return strings.Join(o.Security[1]["apiKey"], " and ")
 }
 
-func (o fileOperation) InOrganization() bool { return strings.Contains(o.path, "{organizationId}") }
+// InPath says whether the path names the organization, not the header.
+func (o fileOperation) InPath() bool { return strings.Contains(o.path, "{organizationId}") }
 
 // OfMembers says whether only members of the organization may call it.
 func (o fileOperation) OfMembers() bool { return o.Role() == "viewer" || o.Role() == "admin" }
@@ -289,11 +293,11 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	domain := "@" + strings.ToLower(name) + ".example"
 	id, admin = s.OrganizationOf(name, "admin"+domain)
 	invite := func(email string) *httptest.ResponseRecorder {
-		return admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/invitations", `{"email":"`+email+`","role":"viewer"}`)
+		return admin.call(http.MethodPost, "/api/v1/invitations", `{"email":"`+email+`","role":"viewer"}`)
 	}
 	viewer = s.Join(tokenIn(invite("viewer"+domain)), "viewer"+domain)
 	invite("invited" + domain)
-	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
+	admin.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
 	s.checkedSpec(id, admin, strings.ToLower(name), "broken")
 	ready := s.checkedSpec(id, admin, strings.ToLower(name)+"-ready")
@@ -301,12 +305,12 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
-	api := admin.AddAPI(id, strings.ToLower(name), latest[0].Spec.String(), strings.ToLower(name)+".example")
-	key, _ := admin.ProgramOf(id, time.Time{}, "proxies:read", "specs:read")
+	api := admin.AddAPI(strings.ToLower(name), latest[0].Spec.String(), strings.ToLower(name)+".example")
+	key, _ := admin.ProgramOf(time.Time{}, "proxies:read", "specs:read")
 	s.within[id] = map[string]string{
 		"apiKeyId": key,
-		"apiId":    api, "unusedApiId": admin.AddAPI(id, strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
-		"integrationId": admin.Register(id, strings.ToLower(name)+" shop", api),
+		"apiId":    api, "unusedApiId": admin.AddAPI(strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
+		"integrationId": admin.Register(strings.ToLower(name)+" shop", api),
 		"userId":        admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
@@ -318,7 +322,7 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 // checkedSpec adds a spec that has a converted file. With a problem its check failed, so
 // that another check can be asked for.
 func (s twoOrganizations) checkedSpec(id string, admin browserSUT, name string, problems ...string) uuid.UUID {
-	version := idFrom(path.Base(admin.UploadSpec(id, name, "the spec of "+name).version))
+	version := idFrom(path.Base(admin.UploadSpec(name, "the spec of "+name).version))
 	ctx := context.Background()
 	_, err := s.specs.StartCheck(ctx, idFrom(admin.IDOf("admin@"+strings.TrimSuffix(name, "-ready")+".example")), idFrom(id), version)
 	Expect(err).NotTo(HaveOccurred())
@@ -338,7 +342,7 @@ func (s twoOrganizations) ids(organization string) map[string]string {
 }
 
 func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization string) *httptest.ResponseRecorder {
-	return caller.call(o.method, o.PathWith(s.ids(organization)), o.BodyWith(s.ids(organization)))
+	return s.callIn(organization, caller, o, s.ids(organization))
 }
 
 // ProgramWithout calls with an API key of Acme that has every capability but
@@ -350,7 +354,7 @@ func (s twoOrganizations) ProgramWithout(capability string) browserSUT {
 			others = append(others, other)
 		}
 	}
-	_, program := s.acmesAdmin.ProgramOf(s.acme, time.Time{}, others...)
+	_, program := s.acmesAdmin.ProgramOf(time.Time{}, others...)
 	return program
 }
 
@@ -363,8 +367,21 @@ func (s twoOrganizations) keysOf(organization string) []apikeys.Key {
 // CallThroughAcme calls as one of Acme's, for Acme, with the ids of what Bolt
 // has.
 func (s twoOrganizations) CallThroughAcme(caller browserSUT, o fileOperation) *httptest.ResponseRecorder {
-	ids := s.ids(s.bolt)
-	ids["organizationId"] = s.acme
+	return s.callIn(s.acme, caller, o, s.ids(s.bolt))
+}
+
+// CallWithoutOrganization calls with a key of Acme, which says the organization itself.
+func (s twoOrganizations) CallWithoutOrganization(program browserSUT, o fileOperation) *httptest.ResponseRecorder {
+	ids := s.ids(s.acme)
+	return program.In().call(o.method, o.PathWith(ids), o.BodyWith(ids))
+}
+
+// callIn names the organization in the header alone when members may call the
+// operation, as its path has none.
+func (s twoOrganizations) callIn(organization string, caller browserSUT, o fileOperation, ids map[string]string) *httptest.ResponseRecorder {
+	if o.OfMembers() {
+		caller = caller.In(organization)
+	}
 	return caller.call(o.method, o.PathWith(ids), o.BodyWith(ids))
 }
 

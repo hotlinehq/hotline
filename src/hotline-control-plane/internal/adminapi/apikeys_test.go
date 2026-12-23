@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,7 +27,7 @@ var _ = Describe("API keys over HTTP", func() {
 		listed := `{"id":"` + idOfKey(made) + `","name":"Shop platform","capabilities":["integrations:write","proxies:read"],"endsAt":"2027-01-02T12:00:00Z","createdAt":"2026-12-22T12:00:00Z"`
 		Expect(made.Body).To(MatchJSON(`{"apiKey":` + listed + `},"key":"` + key + `"}`))
 		Expect(sut.Keys()).To(MatchJSON(`{"apiKeys":[` + listed + `}]}`))
-		sut.Program(key).call(http.MethodGet, sut.path+"/proxies", "")
+		sut.Program(key).call(http.MethodGet, "/api/v1/proxies", "")
 		Expect(sut.Keys()).To(MatchJSON(`{"apiKeys":[` + listed + `,"lastUsedAt":"2026-12-22T12:00:00Z"}]}`))
 	})
 
@@ -61,19 +62,19 @@ var _ = Describe("API keys over HTTP", func() {
 		sut := forKeys()
 		program := sut.ProgramWith("specs:write", "apis:write")
 
-		spec := program.AddSpec(sut.acme, "orders")
-		program.AddAPI(sut.acme, "orders-live", spec, "api.orders.example")
-		refused := program.call(http.MethodGet, sut.path+"/apis", "")
+		spec := program.AddSpec("orders")
+		program.AddAPI("orders-live", spec, "api.orders.example")
+		refused := program.call(http.MethodGet, "/api/v1/apis", "")
 
 		Expect(refused.Code).To(Equal(http.StatusForbidden))
 		Expect(refused.Body).To(MatchJSON(`{"title":"Forbidden","status":403,"detail":"the API key does not have the capability apis:read"}`))
-		Expect(sut.call(http.MethodGet, sut.path+"/apis", "").Body.String()).To(ContainSubstring("orders-live"))
+		Expect(sut.call(http.MethodGet, "/api/v1/apis", "").Body.String()).To(ContainSubstring("orders-live"))
 	})
 
 	It("make no call that needs a user, whatever they can", func() {
 		sut := forKeys()
 
-		refused := sut.ProgramWith("proxies:read").call(http.MethodGet, sut.path+"/members", "")
+		refused := sut.ProgramWith("proxies:read").call(http.MethodGet, "/api/v1/members", "")
 
 		Expect(refused.Code).To(Equal(http.StatusForbidden))
 		Expect(refused.Body.String()).To(ContainSubstring("no API key may make this call"))
@@ -90,8 +91,18 @@ var _ = Describe("API keys over HTTP", func() {
 		both := sut.ProgramWith("proxies:read")
 		both.cookie = sut.cookie
 
-		Expect(both.call(http.MethodGet, sut.path+"/apis", "").Code).To(Equal(http.StatusForbidden))
-		Expect(both.call(http.MethodGet, sut.path+"/members", "").Code).To(Equal(http.StatusForbidden))
+		Expect(both.call(http.MethodGet, "/api/v1/apis", "").Code).To(Equal(http.StatusForbidden))
+		Expect(both.call(http.MethodGet, "/api/v1/members", "").Code).To(Equal(http.StatusForbidden))
+	})
+
+	It("say which organization a call is for, which the header may name too", func() {
+		sut := forKeys()
+		program := sut.ProgramWith("proxies:read")
+
+		Expect(program.In(sut.acme).call(http.MethodGet, "/api/v1/proxies", "").Code).To(Equal(http.StatusOK))
+		Expect(program.In(uuid.NewV7().String()).call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusNotFound, accounts.ErrNotFound.Error()))
+		Expect(program.In(sut.acme, sut.acme).call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is given more than once"`))
+		Expect(program.In("Acme").call(http.MethodGet, "/api/v1/proxies", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"must be a UUID"`))
 	})
 
 	It("log who made one, what a program changed with it and who was refused, and never the key", func() {
@@ -100,12 +111,12 @@ var _ = Describe("API keys over HTTP", func() {
 		id, secret := idOfKey(made), partOf(made, "key")
 		Expect(sut.log).To(gbytes.Say(`msg="API key made" user.id=` + sut.IDOf("eva@acme.example") + ` client.address=192.0.2.1 organization.id=` + sut.acme + ` api_key.id=` + id + ` capabilities="\[apis:write specs:write\]"\n`))
 		program := sut.Program(secret)
-		program.AddSpec(sut.acme, "orders")
+		program.AddSpec("orders")
 		Expect(sut.log).To(gbytes.Say(` caller.api_key.id=` + id + ` client.address=192.0.2.1`))
 		sut.DeleteKey(id)
 		Expect(sut.log).To(gbytes.Say(`msg="API key deleted" user.id=.* api_key.id=` + id + `\n`))
 
-		Expect(program.call(http.MethodGet, sut.path+"/apis", "").Body).To(MatchJSON(`{"title":"Unauthorized","status":401,"detail":"the API key is wrong, deleted or has ended"}`))
+		Expect(program.call(http.MethodGet, "/api/v1/apis", "").Body).To(MatchJSON(`{"title":"Unauthorized","status":401,"detail":"the API key is wrong, deleted or has ended"}`))
 
 		Expect(sut.log).To(gbytes.Say(`level=WARN msg="API key refused" client.address=192.0.2.1\n`))
 		Expect(string(sut.log.Contents())).NotTo(ContainSubstring(secret))
@@ -116,7 +127,7 @@ var _ = Describe("API keys over HTTP", func() {
 		program := sut.ProgramWith("apis:read")
 		sut.store.down = true
 
-		Expect(program.call(http.MethodGet, sut.path+"/apis", "").Code).To(Equal(http.StatusInternalServerError))
+		Expect(program.call(http.MethodGet, "/api/v1/apis", "").Code).To(Equal(http.StatusInternalServerError))
 	})
 })
 
@@ -124,27 +135,27 @@ var _ = Describe("API keys over HTTP", func() {
 type keysSUT struct {
 	browserSUT
 
-	acme, path string
+	acme string
 }
 
 func forKeys() keysSUT {
 	eva := forBrowserOfEva()
 	acme := eva.JoinEva("Acme", accounts.Admin)
-	return keysSUT{eva, acme, "/api/v1/organizations/" + acme}
+	return keysSUT{eva, acme}
 }
 
 func (s keysSUT) MakeKey(body string) *httptest.ResponseRecorder {
-	return s.call(http.MethodPost, s.path+"/api-keys", body)
+	return s.call(http.MethodPost, "/api/v1/api-keys", body)
 }
 
 func (s keysSUT) DeleteKey(id string) *httptest.ResponseRecorder {
-	return s.call(http.MethodDelete, s.path+"/api-keys/"+id, "")
+	return s.call(http.MethodDelete, "/api/v1/api-keys/"+id, "")
 }
 
-func (s keysSUT) Keys() string { return s.call(http.MethodGet, s.path+"/api-keys", "").Body.String() }
+func (s keysSUT) Keys() string { return s.call(http.MethodGet, "/api/v1/api-keys", "").Body.String() }
 
 func (s keysSUT) ProgramWith(capabilities ...string) browserSUT {
-	_, program := s.ProgramOf(s.acme, time.Time{}, capabilities...)
+	_, program := s.ProgramOf(time.Time{}, capabilities...)
 	return program
 }
 
@@ -163,16 +174,16 @@ func (s browserSUT) Program(key string) browserSUT {
 	return program
 }
 
-// ProgramOf makes an API key of an organization, named after its first capability, and
+// ProgramOf makes an API key, named after its first capability, and
 // gives its ID and a program that calls with it.
-func (s browserSUT) ProgramOf(organization string, end time.Time, capabilities ...string) (string, browserSUT) {
+func (s browserSUT) ProgramOf(end time.Time, capabilities ...string) (string, browserSUT) {
 	body := map[string]any{"name": fmt.Sprint(len(capabilities), " capabilities, first ", capabilities[0]), "capabilities": capabilities}
 	if !end.IsZero() {
 		body["endsAt"] = end
 	}
 	text, err := json.Marshal(body)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	made := s.call(http.MethodPost, "/api/v1/organizations/"+organization+"/api-keys", string(text))
+	made := s.call(http.MethodPost, "/api/v1/api-keys", string(text))
 	Expect(made.Code).WithOffset(1).To(Equal(http.StatusCreated), made.Body.String())
 	return idOfKey(made), s.Program(partOf(made, "key"))
 }

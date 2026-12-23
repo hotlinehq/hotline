@@ -22,8 +22,12 @@ info:
     changes at once. A call that needs a session and has none gets a `401`. A call that
     changes something and that a page of another website made gets a `403`.
 
+    A call inside an organization names it in the header `X-Org`, with its ID. The reply of
+    `GET /api/v1/me` has the organizations of a user. Without the header, or with one that
+    is no ID, the call gets a `422`.
+
     The session of a call may need a role, which its `security` names: `viewer` and
-    `admin` are roles in the organization of the path, and an admin may do all a
+    `admin` are roles in the organization of `X-Org`, and an admin may do all a
     viewer may. `serverAdmin` is the one user who makes organizations, and
     sees inside none they are not a member of. An organization the user is
     no member of gets the same `404` as one that does not exist, and a role
@@ -33,8 +37,9 @@ info:
     admin makes it for one organization with `createApiKey`, or in the browser app. It may do only
     what its capabilities say. Where an API key is enough, `security` names the capability it needs,
     such as `integrations:write`. Without it the call gets a `403`, and so does each call that
-    no API key may make. A key that is wrong, deleted or has ended gets a `401`, and an organization
-    the key is not for gets a `404`.
+    no API key may make. A key that is wrong, deleted or has ended gets a `401`. The key says which
+    organization a call is for, so `X-Org` can be left out. When it names
+    another organization the call gets a `404`.
   license:
     name: Apache 2.0
     identifier: Apache-2.0
@@ -231,14 +236,12 @@ paths:
         '204':
           description: You are its admin.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/members:
+  /api/v1/members:
     get:
       operationId: listMembers
       tags: [Members]
       summary: List the members
-      security: [{ session: [viewer] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }]
       responses:
         '200':
           description: The members.
@@ -247,7 +250,7 @@ paths:
               schema: { $ref: '#/components/schemas/MemberList' }
               example: { members: [{ id: 0197f3a0-0000-7000-8000-000000000002, email: eva@acme.example, role: admin }] }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/members/{userId}:
+  /api/v1/members/{userId}:
     put:
       operationId: changeRole
       tags: [Members]
@@ -256,9 +259,8 @@ paths:
         They are logged out everywhere. One who is no admin any more also loses
         the invitations and password links they made here. The last admin stays
         one: that gives a `409`.
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
@@ -278,15 +280,14 @@ paths:
         They are logged out everywhere, the invitations and password links they
         made here stop working, and their account stays. The last admin cannot
         be removed: that gives a `409`.
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: They are no member any more.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/members/{userId}/password-link:
+  /api/v1/members/{userId}/password-link:
     post:
       operationId: createPasswordLink
       tags: [Members]
@@ -300,9 +301,8 @@ paths:
         admin, gets a `409`, as the link would open that too: whoever runs the
         control plane makes their link with `hotline-control-plane
         password-link`.
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '201':
@@ -312,14 +312,12 @@ paths:
               schema: { $ref: '#/components/schemas/PasswordLink' }
               example: { token: the-token, endsAt: '2027-01-02T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/invitations:
+  /api/v1/invitations:
     get:
       operationId: listInvitations
       tags: [Members]
       summary: List the open invitations
-      security: [{ session: [viewer] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }]
       responses:
         '200':
           description: The invitations, without their tokens.
@@ -337,9 +335,7 @@ paths:
         email. It can be used once, within 24 hours, and is shown only now. An
         earlier invitation of the same email stops working. A member gets a
         `409`.
-      security: [{ session: [admin] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }]
       requestBody:
         required: true
         content:
@@ -354,27 +350,24 @@ paths:
               schema: { $ref: '#/components/schemas/NewInvitation' }
               example: { invitation: { id: 0197f3a0-0000-7000-8000-000000000003, email: jan@acme.example, role: viewer, endsAt: '2027-01-02T12:00:00Z' }, token: the-token }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/invitations/{invitationId}:
+  /api/v1/invitations/{invitationId}:
     delete:
       operationId: withdrawInvitation
       tags: [Members]
       summary: Withdraw an invitation
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: It no longer works.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/apis:
+  /api/v1/apis:
     get:
       operationId: listApis
       tags: [Integrations]
       summary: List the apis
-      security: [{ session: [viewer] }, { apiKey: ['apis:read'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['apis:read'] }]
       responses:
         '200':
           description: The apis.
@@ -391,9 +384,7 @@ paths:
         An api is one API of a vendor: the vendor's host names, and the spec that describes it.
         All integrations that use the vendor share it. Another api of the organization with the same
         name gives a `409`.
-      security: [{ session: [admin] }, { apiKey: ['apis:write'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }, { apiKey: ['apis:write'] }]
       requestBody:
         required: true
         content:
@@ -408,14 +399,13 @@ paths:
               schema: { $ref: '#/components/schemas/Api' }
               example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 0, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/apis/{apiId}:
+  /api/v1/apis/{apiId}:
     get:
       operationId: getApi
       tags: [Integrations]
       summary: See an api
-      security: [{ session: [viewer] }, { apiKey: ['apis:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['apis:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
@@ -432,9 +422,8 @@ paths:
       description: |-
         Gives the api this name, these hosts and this spec. It changes for all integrations that
         have it. When one of those has another api with one of these hosts, the reply is a `409`.
-      security: [{ session: [admin] }, { apiKey: ['apis:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['apis:write'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
@@ -456,15 +445,14 @@ paths:
       summary: Delete an api
       description: |-
         While integrations have the api, the reply is a `409`.
-      security: [{ session: [admin] }, { apiKey: ['apis:delete'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['apis:delete'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: It is gone.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/integrations:
+  /api/v1/integrations:
     get:
       operationId: listIntegrations
       tags: [Integrations]
@@ -472,9 +460,8 @@ paths:
       description: |-
         The integrations in the order of their names, a page at a time. The reply has `next` when
         there are more: call again with it as `after`, and with the same `search` and `apiId`.
-      security: [{ session: [viewer] }, { apiKey: ['integrations:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['integrations:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: search, in: query, description: 'A part of the name, in any case of letters, or a whole integration ID.', schema: { type: string, maxLength: 100 } }
         - { name: apiId, in: query, description: Only integrations that have this api., schema: { type: string, format: uuid } }
         - { name: after, in: query, description: The `next` of the page before., schema: { type: string, maxLength: 100 } }
@@ -500,9 +487,7 @@ paths:
         of the integration that has it, as `existingId`. So a call that got no answer can be sent again. Two of your customers may
         have the same name: put something of your own in it, such as your customer number, so that
         one never gets the ID of the other.
-      security: [{ session: [admin] }, { apiKey: ['integrations:write'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }, { apiKey: ['integrations:write'] }]
       requestBody:
         required: true
         content:
@@ -517,14 +502,13 @@ paths:
               schema: { $ref: '#/components/schemas/Integration' }
               example: { id: 0197f3a0-0000-7000-8000-00000000000a, name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/integrations/{integrationId}:
+  /api/v1/integrations/{integrationId}:
     get:
       operationId: getIntegration
       tags: [Integrations]
       summary: See an integration
-      security: [{ session: [viewer] }, { apiKey: ['integrations:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['integrations:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
@@ -541,9 +525,8 @@ paths:
       description: |-
         Gives the integration this name, these apis and these tags. It has no tags when they are left
         out. Its ID stays.
-      security: [{ session: [admin] }, { apiKey: ['integrations:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['integrations:write'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
@@ -563,15 +546,14 @@ paths:
       operationId: deleteIntegration
       tags: [Integrations]
       summary: Delete an integration
-      security: [{ session: [admin] }, { apiKey: ['integrations:delete'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['integrations:delete'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: It is gone.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/proxies:
+  /api/v1/proxies:
     get:
       operationId: listProxies
       tags: [Proxies]
@@ -581,9 +563,7 @@ paths:
         their IDs. A proxy that starts again is a new one, and the one before
         stays in the list, not connected, until its 7 days are over. An organization
         keeps its latest 10,000.
-      security: [{ session: [viewer] }, { apiKey: ['proxies:read'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['proxies:read'] }]
       responses:
         '200':
           description: The proxies.
@@ -592,14 +572,12 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyList' }
               example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: idle, problem: '' }] }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/proxy-tokens:
+  /api/v1/proxy-tokens:
     get:
       operationId: listProxyTokens
       tags: [Proxies]
       summary: List the proxy tokens
-      security: [{ session: [viewer] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }]
       responses:
         '200':
           description: The proxy tokens, without what proxies connect with.
@@ -617,9 +595,7 @@ paths:
         may be started with the same. The token is shown only now. It has no
         end, and goes on when the admin who made it leaves. Another proxy token
         of the organization with the same name gives a `409`.
-      security: [{ session: [admin] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }]
       requestBody:
         required: true
         content:
@@ -634,27 +610,24 @@ paths:
               schema: { $ref: '#/components/schemas/CreatedProxyToken' }
               example: { proxyToken: { id: 0197f3a0-0000-7000-8000-000000000004, name: prod sidecars, tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }, token: hotline_proxy_the-token }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}:
+  /api/v1/proxy-tokens/{proxyTokenId}:
     delete:
       operationId: deleteProxyToken
       tags: [Proxies]
       summary: Delete a proxy token
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: proxyTokenId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: No proxy can connect with it any more.
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/api-keys:
+  /api/v1/api-keys:
     get:
       operationId: listApiKeys
       tags: [API keys]
       summary: List the API keys
-      security: [{ session: [viewer] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }]
       responses:
         '200':
           description: The API keys, without what programs call with. Those that have ended are there until they are deleted.
@@ -672,9 +645,7 @@ paths:
         capabilities say. None includes another. The key is shown only now. It goes on when the admin
         who made it leaves. To change what a program may do, make another key and delete the first.
         Another API key of the organization with the same name gives a `409`.
-      security: [{ session: [admin] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }]
       requestBody:
         required: true
         content:
@@ -689,14 +660,13 @@ paths:
               schema: { $ref: '#/components/schemas/CreatedApiKey' }
               example: { apiKey: { id: 0197f3a0-0000-7000-8000-00000000000b, name: Shop platform, capabilities: ['integrations:read', 'integrations:write'], endsAt: '2028-01-01T00:00:00Z', createdAt: '2027-01-01T12:00:00Z' }, key: hotline_api_the-key }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/api-keys/{apiKeyId}:
+  /api/v1/api-keys/{apiKeyId}:
     delete:
       operationId: deleteApiKey
       tags: [API keys]
       summary: Delete an API key
-      security: [{ session: [admin] }]
+      security: [{ session: [admin], organization: [] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: apiKeyId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
@@ -719,14 +689,12 @@ paths:
               schema: { $ref: '#/components/schemas/OpampServer' }
               example: { url: 'wss://hotline.acme.example/v1/opamp' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/specs:
+  /api/v1/specs:
     get:
       operationId: listSpecs
       tags: [Specs]
       summary: List the specs
-      security: [{ session: [viewer] }, { apiKey: ['specs:read'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['specs:read'] }]
       responses:
         '200':
           description: The latest version of each spec, in the order of their names.
@@ -762,9 +730,7 @@ paths:
         starts with `/` and belongs to this server; which of them may change.
         
         Another spec of the organization with the same name gives a `409`.
-      security: [{ session: [admin] }, { apiKey: ['specs:write'] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      security: [{ session: [admin], organization: [] }, { apiKey: ['specs:write'] }]
       requestBody:
         required: true
         content:
@@ -779,14 +745,13 @@ paths:
               schema: { $ref: '#/components/schemas/StartedSpecVersion' }
               example: { version: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 1, state: waiting, problems: [], changes: [], size: 0, createdAt: '2027-01-01T12:00:00Z' }, uploadUrl: /api/v1/spec-uploads/the-token, uploadEndsAt: '2027-01-01T12:15:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/specs/{specId}/versions:
+  /api/v1/specs/{specId}/versions:
     get:
       operationId: listSpecVersions
       tags: [Specs]
       summary: List the versions of a spec
-      security: [{ session: [viewer] }, { apiKey: ['specs:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['specs:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
@@ -808,9 +773,8 @@ paths:
         When the latest version is not ready, because it waits for its file or
         failed, this starts the same version again, and the link before ends. While
         it is being fetched or checked, the reply is a `409`.
-      security: [{ session: [admin] }, { apiKey: ['specs:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['specs:write'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         content:
@@ -825,16 +789,15 @@ paths:
               schema: { $ref: '#/components/schemas/StartedSpecVersion' }
               example: { version: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 2, state: waiting, problems: [], changes: [], size: 0, createdAt: '2027-01-01T12:00:00Z' }, uploadUrl: /api/v1/spec-uploads/the-token, uploadEndsAt: '2027-01-01T12:15:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}:
+  /api/v1/spec-versions/{specVersionId}:
     get:
       operationId: getSpecVersion
       tags: [Specs]
       summary: See a version
       description: |-
         Ask again every second or two while `state` is `fetching` or `checking`.
-      security: [{ session: [viewer] }, { apiKey: ['specs:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['specs:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
@@ -844,7 +807,7 @@ paths:
               schema: { $ref: '#/components/schemas/SpecVersion' }
               example: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 2, state: ready, importedFrom: 'https://example.com/openapi.yaml', problems: [], changes: [], size: 6215543, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences:
+  /api/v1/spec-versions/{specVersionId}/differences:
     get:
       operationId: listSpecDifferences
       tags: [Specs]
@@ -865,9 +828,8 @@ paths:
         a few seconds for a large spec, and one comparison runs at a time. When a
         version is not `ready`, or when the versions are of different specs, the reply is
         a `409`.
-      security: [{ session: [viewer] }, { apiKey: ['specs:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['specs:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: from, in: query, required: true, description: The id of the older version., schema: { type: string, format: uuid } }
       responses:
@@ -878,7 +840,7 @@ paths:
               schema: { $ref: '#/components/schemas/SpecDifferenceList' }
               example: { total: 1, breaking: 1, differences: [{ kind: changed, breaking: true, place: schema charge › amount, text: the type changed, before: integer, after: string, calls: [GET /v1/charges], callCount: 1 }] }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check:
+  /api/v1/spec-versions/{specVersionId}/check:
     post:
       operationId: checkSpecVersion
       tags: [Specs]
@@ -902,9 +864,8 @@ paths:
         `oneOf` and `$ref`, one list or object more than 10,000 entries, or the spec
         more than 2,000 calls, each counted once for every server. The `x-hotline-`
         marks times the calls may be 1,000,000.
-      security: [{ session: [admin] }, { apiKey: ['specs:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['specs:write'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '202':
@@ -914,7 +875,7 @@ paths:
               schema: { $ref: '#/components/schemas/SpecVersion' }
               example: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 2, state: checking, importedFrom: 'https://example.com/openapi.yaml', problems: [], changes: [], size: 6215543, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link:
+  /api/v1/spec-versions/{specVersionId}/download-link:
     post:
       operationId: createSpecDownloadLink
       tags: [Specs]
@@ -940,9 +901,8 @@ paths:
         
         Use the link exactly as it is given. It is a full address, or one that
         starts with `/` and belongs to this server; which of them may change.
-      security: [{ session: [viewer] }, { apiKey: ['specs:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['specs:read'] }]
       parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
@@ -1070,6 +1030,11 @@ components:
       in: cookie
       name: __Host-hotline-session
       description: The cookie that a login gives.
+    organization:
+      type: apiKey
+      in: header
+      name: X-Org
+      description: The ID of the organization that a call is for. It opens nothing by itself.
     apiKey:
       type: http
       scheme: bearer
