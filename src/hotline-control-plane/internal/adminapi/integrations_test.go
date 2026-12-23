@@ -1,8 +1,10 @@
 package adminapi_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"net/http"
+	"path"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -10,22 +12,23 @@ import (
 	"github.com/onsi/gomega/gbytes"
 
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/specs"
 )
 
 var _ = Describe("Apis through the admin API", func() {
 	It("are added, changed and deleted, and logged with who did it", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec("adyen")
+		spec := jan.ReadySpec("adyen")
 		apis := "/api/v1/apis"
 
-		added := jan.call(http.MethodPost, apis, `{"name":"adyen","hosts":["Checkout.adyen.com"],"specId":"`+spec+`"}`)
+		added := jan.call(http.MethodPost, apis, `{"name":"adyen","hosts":["Checkout.adyen.com"],"specVersionId":"`+spec+`"}`)
 
 		Expect(added.Code).To(Equal(http.StatusCreated))
 		id := partOf(added, "id")
-		Expect(added.Body).To(MatchJSON(`{"id":"` + id + `","name":"adyen","hosts":["checkout.adyen.com"],"specId":"` + spec + `","integrationCount":0,"createdAt":"2026-12-22T12:00:00Z"}`))
+		Expect(added.Body).To(MatchJSON(`{"id":"` + id + `","name":"adyen","hosts":["checkout.adyen.com"],"specVersionId":"` + spec + `","specId":"` + jan.SpecOf(spec) + `","specName":"adyen","specVersionNumber":1,"integrationCount":0,"createdAt":"2026-12-22T12:00:00Z"}`))
 		Expect(jan.call(http.MethodGet, apis, "").Body).To(MatchJSON(`{"apis":[` + added.Body.String() + `]}`))
-		changed := jan.call(http.MethodPut, apis+"/"+id, `{"name":"adyen-live","hosts":["live.adyen.com"],"specId":"`+spec+`"}`)
+		changed := jan.call(http.MethodPut, apis+"/"+id, `{"name":"adyen-live","hosts":["live.adyen.com"],"specVersionId":"`+spec+`"}`)
 		Expect(changed.Body.String()).To(ContainSubstring(`"name":"adyen-live"`))
 		Expect(jan.call(http.MethodGet, apis+"/"+id, "").Body).To(MatchJSON(changed.Body.String()))
 		Expect(jan.call(http.MethodDelete, apis+"/"+id, "").Code).To(Equal(http.StatusNoContent))
@@ -40,17 +43,19 @@ var _ = Describe("Apis through the admin API", func() {
 	It("say what is wrong with them", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec("adyen")
+		spec := jan.ReadySpec("adyen")
 		first, second := jan.AddAPI("adyen", spec, "live.adyen.com"), jan.AddAPI("stripe", spec, "api.stripe.com")
 		jan.Register("Local Hobby", first, second)
 		apis := "/api/v1/apis"
 
 		add := func(name, host, spec string) string {
-			return `{"name":"` + name + `","hosts":["` + host + `"],"specId":"` + spec + `"}`
+			return `{"name":"` + name + `","hosts":["` + host + `"],"specVersionId":"` + spec + `"}`
 		}
 		Expect(jan.call(http.MethodPost, apis, add("adyen", "example.com", spec))).To(refuse(http.StatusConflict, integrations.ErrAPINameTaken.Error()))
 		Expect(jan.call(http.MethodPost, apis, add("more", "https://example.com", spec))).To(refuse(http.StatusUnprocessableEntity, `"place":"body.hosts"`))
-		Expect(jan.call(http.MethodPost, apis, add("more", "example.com", uuid.NewV7().String()))).To(refuse(http.StatusUnprocessableEntity, `"place":"body.specId"`))
+		Expect(jan.call(http.MethodPost, apis, add("more", "example.com", uuid.NewV7().String()))).To(refuse(http.StatusUnprocessableEntity, `"place":"body.specVersionId"`))
+		waiting := partOf(jan.call(http.MethodPost, "/api/v1/specs", `{"name":"waiting"}`), "version", "id")
+		Expect(jan.call(http.MethodPost, apis, add("more", "example.com", waiting))).To(refuse(http.StatusUnprocessableEntity, `"place":"body.specVersionId"`))
 		Expect(jan.call(http.MethodPut, apis+"/"+first, add("adyen", "api.stripe.com", spec))).To(refuse(http.StatusConflict, integrations.ErrHostUsed.Error()))
 		Expect(jan.call(http.MethodDelete, apis+"/"+first, "")).To(refuse(http.StatusConflict, integrations.ErrAPIUsed.Error()))
 	})
@@ -60,7 +65,7 @@ var _ = Describe("Integrations through the admin API", func() {
 	It("are registered, changed and deleted, and logged with who did it", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		api := jan.AddAPI("adyen", jan.AddSpec("adyen"), "live.adyen.com")
+		api := jan.AddAPI("adyen", jan.ReadySpec("adyen"), "live.adyen.com")
 		shops := "/api/v1/integrations"
 
 		added := jan.call(http.MethodPost, shops, `{"name":"Local Hobby","apiIds":["`+api+`"],"tags":{"env":"prod"}}`)
@@ -83,7 +88,7 @@ var _ = Describe("Integrations through the admin API", func() {
 	It("are listed page by page, and searched", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		spec := jan.AddSpec("adyen")
+		spec := jan.ReadySpec("adyen")
 		adyen, stripe := jan.AddAPI("adyen", spec, "live.adyen.com"), jan.AddAPI("stripe", spec, "api.stripe.com")
 		for _, name := range []string{"Bakery & Sons", "Hobby", "Zoo"} {
 			jan.Register(name, adyen)
@@ -100,7 +105,7 @@ var _ = Describe("Integrations through the admin API", func() {
 	It("say what is wrong with them, and which has the name already", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		api := jan.AddAPI("adyen", jan.AddSpec("adyen"), "live.adyen.com")
+		api := jan.AddAPI("adyen", jan.ReadySpec("adyen"), "live.adyen.com")
 		id := jan.Register("Local Hobby", api)
 		shops := "/api/v1/integrations"
 
@@ -118,9 +123,26 @@ func (s browserSUT) AddSpec(name string) string {
 	return partOf(s.call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`"}`), "version", "specId")
 }
 
+// ReadySpec adds a spec whose first version is checked, and gives that
+// version's ID.
+func (s browserSUT) ReadySpec(name string) string {
+	version := s.UploadSpec(name, "the spec of "+name).version
+	Expect(s.call(http.MethodPost, version+"/check", "").Code).WithOffset(1).To(Equal(http.StatusAccepted))
+	id := idFrom(path.Base(version))
+	_, _, err := s.store.BeginSpecWork(context.Background(), specs.Checking, *s.now)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.store.EndSpecCheck(context.Background(), id, *s.now, specs.Result{Converted: []byte("the 3.2 of " + name)})).WithOffset(1).To(Succeed())
+	return id.String()
+}
+
+// SpecOf is the ID of the spec that a version is of.
+func (s browserSUT) SpecOf(version string) string {
+	return partOf(s.call(http.MethodGet, "/api/v1/spec-versions/"+version, ""), "specId")
+}
+
 // AddAPI adds an api with one host, and gives its ID.
-func (s browserSUT) AddAPI(name, spec, host string) string {
-	return partOf(s.call(http.MethodPost, "/api/v1/apis", `{"name":"`+name+`","hosts":["`+host+`"],"specId":"`+spec+`"}`), "id")
+func (s browserSUT) AddAPI(name, specVersion, host string) string {
+	return partOf(s.call(http.MethodPost, "/api/v1/apis", `{"name":"`+name+`","hosts":["`+host+`"],"specVersionId":"`+specVersion+`"}`), "id")
 }
 
 // Register registers an integration, and gives its ID.

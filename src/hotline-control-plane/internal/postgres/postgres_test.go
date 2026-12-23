@@ -38,6 +38,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	shops := func() storetest.AccountsAndIntegrations { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsAPIs(shops)
 	storetest.KeepsIntegrations(shops)
+	storetest.KeepsProxyConfigs(func() storetest.AccountsAndProxyConfigs { return forDatabase(postgrestest.Database()).Store })
 	storetest.KeepsAPIKeys(func() storetest.AccountsAndAPIKeys { return forDatabase(postgrestest.Database()).Store })
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 

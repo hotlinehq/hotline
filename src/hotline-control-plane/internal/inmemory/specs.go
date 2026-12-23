@@ -35,7 +35,7 @@ func (s *Store) latestSpec(organization, spec uuid.UUID) *specVersion {
 func (s *Store) AddSpec(_ context.Context, by uuid.UUID, first specs.Version, source specs.Source) (specs.Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, first.Organization); err != nil {
+	if err := s.startChange(by, first.Organization); err != nil {
 		return specs.Version{}, err
 	}
 	for _, v := range s.specs {
@@ -61,7 +61,7 @@ func (v *specVersion) start(source specs.Source, now time.Time) {
 func (s *Store) StartSpecVersion(_ context.Context, by, organization, spec, next uuid.UUID, source specs.Source, now time.Time) (specs.Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, organization); err != nil {
+	if err := s.startChange(by, organization); err != nil {
 		return specs.Version{}, err
 	}
 	version := s.latestSpec(organization, spec)
@@ -113,7 +113,7 @@ func (s *Store) PutSpecFile(_ context.Context, upload specs.Hash, file []byte, n
 func (s *Store) AskSpecCheck(_ context.Context, by, organization, id uuid.UUID, now time.Time) (specs.Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkEditor(by, organization); err != nil {
+	if err := s.startChange(by, organization); err != nil {
 		return specs.Version{}, err
 	}
 	version := s.specVersion(organization, id)

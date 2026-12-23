@@ -58,6 +58,17 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.LastOrder().Body.Labels).To(HaveValue(Equal(sampleapi.Labels{})))
 		})
 
+		It("may hold an object with anything in it", func() {
+			sut := forShop()
+
+			reply := sut.CreateOrderWith(`{"customer":"Eva","items":[{"sku":"tea","quantity":1}],"extras":{"wrap":{"colour":"red","bows":[1,2.5,null]},"":true}}`)
+
+			Expect(reply.Code).To(Equal(http.StatusCreated))
+			Expect(sut.LastOrder().Body.Extras).To(HaveValue(Equal(sampleapi.Extras{
+				"wrap": map[string]any{"colour": "red", "bows": []any{1.0, 2.5, nil}}, "": true,
+			})))
+		})
+
 		It("may leave out what is not required", func() {
 			sut := forShop()
 
@@ -142,6 +153,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Entry("a wrong text under any name, and too many names", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}],"labels":{"a":1,"b":"longer","c":""}}`,
 				"body.labels.a must be a text", "body.labels.b must be at most 5 characters long", "body.labels must be at most 2 fields long"),
 			Entry("no object where any names go", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}],"labels":["a"]}`, "body.labels must be an object"),
+			Entry("no object where anything goes", `{"customer":"Eva","items":[{"sku":"tea","quantity":1}],"extras":[{"a":1}]}`, "body.extras must be an object"),
 			Entry("a body that is no object", `[]`, "body must be an object"),
 		)
 
@@ -216,6 +228,8 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Entry("an empty body", ``, "the body is not JSON"),
 			Entry("a body cut short", `{"customer":`, "the body is not JSON, from byte 12"),
 			Entry("a body cut short in a list", `{"items":[{"sku":"tea","quantity":1}`, "the body is not JSON, from byte 36"),
+			Entry("a body cut short where anything goes", `{"extras":{"wrap":[1`, "the body is not JSON, from byte 20"),
+			Entry("a name twice where anything goes", `{"extras":{"wrap":{"a":1,"a":2}}}`, "the body gives a name twice in one object"),
 			Entry("a wrong name", `{customer:1}`, "the body is not JSON, from byte 1"),
 			Entry("a wrong end of an object", `{"customer":"Eva"]`, "the body is not JSON, from byte 17"),
 			Entry("a wrong end of an object of any names", `{"labels":{"a":"b"]`, "the body is not JSON, from byte 18"),

@@ -62,7 +62,7 @@ var _ = Describe("API keys over HTTP", func() {
 		sut := forKeys()
 		program := sut.ProgramWith("specs:write", "apis:write")
 
-		spec := program.AddSpec("orders")
+		spec := program.ReadySpec("orders")
 		program.AddAPI("orders-live", spec, "api.orders.example")
 		refused := program.call(http.MethodGet, "/api/v1/apis", "")
 

@@ -41,21 +41,27 @@ func KeepsAPIs(empty func() AccountsAndIntegrations) {
 		Expect(err).To(MatchError(integrations.ErrAPINotFound))
 	})
 
-	It("takes no api with a name another has, or with the spec of another organization", func() {
+	It("takes no api with a name another has, or with a spec of another organization or one that is not ready", func() {
 		sut := forIntegrations(empty())
 		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
 		sut.API(acme, "stripe", "api.stripe.com")
 		adyen := sut.API(acme, "adyen", "checkout.adyen.com")
 		taken, foreign := newAPI(acme, "stripe", "more.stripe.com"), newAPI(acme, "s3", "s3.amazonaws.com")
-		foreign.Spec = bolt.Spec
+		foreign.SpecVersion = bolt.Spec.ID
 
-		Expect(sut.AddAPI(context.Background(), acme.Admin, taken)).To(MatchError(integrations.ErrAPINameTaken))
-		Expect(sut.AddAPI(context.Background(), acme.Admin, foreign)).To(MatchError(integrations.ErrNoSpec))
-		taken.ID, foreign.ID = adyen.ID, adyen.ID
-		_, err := sut.ChangeAPI(context.Background(), acme.Admin, taken)
-		Expect(err).To(MatchError(integrations.ErrAPINameTaken))
-		_, err = sut.ChangeAPI(context.Background(), acme.Admin, foreign)
-		Expect(err).To(MatchError(integrations.ErrNoSpec))
+		waiting := newAPI(acme, "s3", "s3.amazonaws.com")
+		waiting.SpecVersion = sut.specs.Start(acme.Organization, accounts.User{ID: acme.Admin}, "s3", "s3").ID
+
+		for _, wrong := range []struct {
+			api integrations.API
+			why error
+		}{{taken, integrations.ErrAPINameTaken}, {foreign, integrations.ErrNoSpec}, {waiting, integrations.ErrNoSpec}} {
+			_, err := sut.AddAPI(context.Background(), acme.Admin, wrong.api)
+			Expect(err).To(MatchError(wrong.why))
+			wrong.api.ID = adyen.ID
+			_, err = sut.ChangeAPI(context.Background(), acme.Admin, wrong.api)
+			Expect(err).To(MatchError(wrong.why))
+		}
 
 		Expect(sut.Store.API(context.Background(), acme.ID, adyen.ID)).To(Equal(adyen))
 	})
@@ -74,9 +80,21 @@ func KeepsAPIs(empty func() AccountsAndIntegrations) {
 
 		Expect(sut.APIs(context.Background(), acme.ID)).To(Equal([]integrations.API{api}))
 		foreign := api
-		foreign.Organization, foreign.Spec = bolt.ID, bolt.Spec
+		foreign.Organization, foreign.SpecVersion = bolt.ID, bolt.Spec.ID
 		_, err := sut.ChangeAPI(context.Background(), bolt.Admin, foreign)
 		Expect(err).To(MatchError(integrations.ErrAPINotFound))
+	})
+
+	It("moves an api to another version of its spec", func() {
+		sut := forIntegrations(empty())
+		acme := sut.Shops("Acme")
+		api := sut.API(acme, "adyen", "checkout.adyen.com")
+		next := sut.specs.Ready(acme.Organization, accounts.User{ID: acme.Admin}, "payments", "two")
+
+		api.SpecVersion, api.SpecNumber = next.ID, 2
+
+		Expect(sut.ChangeAPI(context.Background(), acme.Admin, api)).To(Equal(api))
+		Expect(sut.Store.API(context.Background(), acme.ID, api.ID)).To(Equal(api))
 	})
 
 	It("gives no api a host that an integration has from another api", func() {
@@ -218,10 +236,10 @@ func KeepsIntegrations(empty func() AccountsAndIntegrations) {
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, bolt.Admin: accounts.ErrNotFound} {
 			_, apiChanged := sut.ChangeAPI(context.Background(), by, api)
+			_, added := sut.AddAPI(context.Background(), by, newAPI(acme, "more", "example.com"))
 			_, changed := sut.ChangeIntegration(context.Background(), by, hobby)
 			Expect([]error{
-				apiChanged, changed,
-				sut.AddAPI(context.Background(), by, newAPI(acme, "more", "example.com")),
+				apiChanged, added, changed,
 				sut.DeleteAPI(context.Background(), by, acme.ID, api.ID),
 				sut.AddIntegration(context.Background(), by, newIntegration(acme, "More", api)),
 				sut.DeleteIntegration(context.Background(), by, acme.ID, hobby.ID),
@@ -237,36 +255,37 @@ type integrationsSUT struct {
 	storeSUT
 	integrations.Store
 
-	specs specs.Store
+	specs specsSUT
 }
 
 func forIntegrations(store AccountsAndIntegrations) integrationsSUT {
-	return integrationsSUT{forStore(store), store, store}
+	return integrationsSUT{forStore(store), store, forSpecs(store)}
 }
 
-// shops are an organization with an admin and a spec.
+// shops are an organization with an admin and a spec, whose version is ready.
 type shops struct {
 	accounts.Organization
 
-	Admin, Spec uuid.UUID
+	Admin uuid.UUID
+	Spec  specs.Version
 }
 
 func (s integrationsSUT) Shops(name string) shops {
 	organization, admin := s.Company(name)
-	spec := newSpec(organization, "payments")
-	_, err := s.specs.AddSpec(context.Background(), admin.ID, spec, linkTo(name))
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return shops{organization, admin.ID, spec.Spec}
+	return shops{organization, admin.ID, s.specs.Ready(organization, admin, "payments", name)}
 }
 
 func newAPI(of shops, name string, hosts ...string) integrations.API {
-	return integrations.API{ID: uuid.NewV7(), Organization: of.ID, Name: name, Hosts: hosts, Spec: of.Spec, CreatedAt: noon().Add(time.Microsecond)}
+	return integrations.API{
+		ID: uuid.NewV7(), Organization: of.ID, Name: name, Hosts: hosts, CreatedAt: noon().Add(time.Microsecond),
+		SpecVersion: of.Spec.ID, Spec: of.Spec.Spec, SpecName: of.Spec.SpecName, SpecNumber: of.Spec.Number,
+	}
 }
 
 // API stores an api the test only needs to be there.
 func (s integrationsSUT) API(of shops, name string, hosts ...string) integrations.API {
 	api := newAPI(of, name, hosts...)
-	Expect(s.AddAPI(context.Background(), of.Admin, api)).WithOffset(1).To(Succeed())
+	Expect(s.AddAPI(context.Background(), of.Admin, api)).WithOffset(1).To(Equal(api))
 	return api
 }
 

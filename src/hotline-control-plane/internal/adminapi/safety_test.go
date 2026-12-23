@@ -239,8 +239,8 @@ func (o fileOperation) BodyWith(ids map[string]string) string {
 	}
 	Expect(content.Example).NotTo(BeEmpty(), "the body of "+o.ID+" needs an example")
 	example := maps.Clone(content.Example)
-	if _, has := example["specId"]; has {
-		example["specId"] = ids["specId"]
+	if _, has := example["specVersionId"]; has {
+		example["specVersionId"] = ids["readySpecVersionId"]
 	}
 	if _, has := example["apiIds"]; has {
 		example["apiIds"] = []string{ids["apiId"]}
@@ -269,7 +269,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token, a proxy, a spec, an api, an integration and an API key, a third one with no members, and the
+// invitation, a proxy token, a proxy, a spec, an api, an integration, a proxy config and an API key, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -305,11 +305,14 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
-	api := admin.AddAPI(strings.ToLower(name), latest[0].Spec.String(), strings.ToLower(name)+".example")
+	api := admin.AddAPI(strings.ToLower(name), ready.String(), strings.ToLower(name)+".example")
+	admin.HasProxyConfig(strings.ToLower(name))
+	configs, err := s.configs.List(context.Background(), idFrom(id))
+	Expect(err).NotTo(HaveOccurred())
 	key, _ := admin.ProgramOf(time.Time{}, "proxies:read", "specs:read")
 	s.within[id] = map[string]string{
-		"apiKeyId": key,
-		"apiId":    api, "unusedApiId": admin.AddAPI(strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
+		"apiKeyId": key, "proxyConfigId": configs[0].ID.String(),
+		"apiId": api, "unusedApiId": admin.AddAPI(strings.ToLower(name)+"-unused", ready.String(), "unused.example"),
 		"integrationId": admin.Register(strings.ToLower(name)+" shop", api),
 		"userId":        admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
@@ -426,11 +429,13 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		shops, _, err := s.customers.List(ctx, organization.ID, integrations.Query{Limit: 100})
 		Expect(err).NotTo(HaveOccurred())
+		configs, err := s.configs.List(ctx, organization.ID)
+		Expect(err).NotTo(HaveOccurred())
 		keys := []string{}
 		for _, key := range s.keysOf(organization.ID.String()) {
 			keys = append(keys, key.Name)
 		}
-		everything = append(everything, keys, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		everything = append(everything, keys, configs, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }

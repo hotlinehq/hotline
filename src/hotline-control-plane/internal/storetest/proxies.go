@@ -108,6 +108,7 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		proxy.Token, proxy.Connection, proxy.LastSeenAt = uuid.NewV7(), uuid.NewV7(), noon().Add(time.Minute)
 		proxy.Tags, proxy.Version = map[string]string{"env": "staging"}, "0.9.1"
 		proxy.State, proxy.Problem, proxy.Config = proxies.Failed, "line one\nline two", proxies.Hash{1}
+		proxy.Took, proxy.ProxyConfig, proxy.ProxyConfigVersion = proxies.Hash{2}, uuid.NewV7(), 3
 
 		Expect(sut.PutProxy(context.Background(), proxy)).To(Succeed())
 

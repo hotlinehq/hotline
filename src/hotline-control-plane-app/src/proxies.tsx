@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { listProxies, listProxyTokens, messageOf } from './api.ts';
+import { listProxies, listProxyConfigs, listProxyTokens, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import type { Place } from './place.ts';
 import { Icon, Note, StateOf, Table, TagList, Title, inOrder } from './parts.tsx';
-import type { Proxy, ProxyToken } from './read.ts';
+import type { Proxy, ProxyConfig, ProxyToken } from './read.ts';
 
 const views = [
   { name: 'All', has: () => true },
@@ -15,7 +15,7 @@ const views = [
 ] as const;
 
 function needsAttention(proxy: Proxy): boolean {
-  return proxy.connected && (proxy.state === 'failed' || proxy.state === 'refused');
+  return proxy.connected && ['failed', 'refused', 'orphaned'].includes(proxy.state);
 }
 
 // urgency puts those that need somebody first, and those that are gone last.
@@ -41,6 +41,10 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
   const { answer: tokens } = useAsked(
     useCallback(() => listProxyTokens(organization.id), [organization.id]),
     5,
+  );
+  const { answer: configs } = useAsked(
+    useCallback(() => listProxyConfigs(organization.id), [organization.id]),
+    30,
   );
   const [view, setView] = useState<(typeof views)[number]>(views[0]);
   const [find, setFind] = useState('');
@@ -112,6 +116,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
                 proxy={proxy}
                 token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
                 tokenName={tokenName(proxy, tokens)}
+                config={<ConfigOf place={place} proxy={proxy} configs={configs} />}
                 isOpen={open === proxy.id}
                 turn={() => {
                   setOpen(open === proxy.id ? '' : proxy.id);
@@ -141,15 +146,26 @@ function tokenName(proxy: Proxy, tokens: ProxyToken[] | undefined): string {
   return tokens.find((token) => token.id === proxy.proxyTokenId)?.name ?? 'Deleted';
 }
 
+function ConfigOf(props: { place: Place; proxy: Proxy; configs: ProxyConfig[] | undefined }): JSX.Element {
+  const { place, proxy, configs } = props;
+  if (proxy.proxyConfigId === undefined) return <>{proxy.state === 'orphaned' ? 'Deleted' : 'None'}</>;
+  if (configs === undefined) return <>Not known</>;
+  const version = `version ${proxy.proxyConfigVersion}`;
+  const config = configs.find(({ id }) => id === proxy.proxyConfigId);
+  if (config === undefined) return <>{`Deleted, ${version}`}</>;
+  return <Link to={place.of(`proxy-configs/${config.id}`)}>{`${config.name}, ${version}`}</Link>;
+}
+
 interface RowProps {
   proxy: Proxy;
   token: ProxyToken | undefined;
   tokenName: string;
+  config: JSX.Element;
   isOpen: boolean;
   turn: () => void;
 }
 
-function Row({ proxy, token, tokenName: name, isOpen, turn }: RowProps): JSX.Element {
+function Row({ proxy, token, tokenName: name, config, isOpen, turn }: RowProps): JSX.Element {
   return (
     <li>
       <button type="button" className="row" aria-expanded={isOpen} onClick={turn}>
@@ -171,6 +187,10 @@ function Row({ proxy, token, tokenName: name, isOpen, turn }: RowProps): JSX.Ele
             <div>
               <dt>Token</dt>
               <dd>{name}</dd>
+            </div>
+            <div>
+              <dt>Proxy config</dt>
+              <dd>{config}</dd>
             </div>
             <div>
               <dt>Version</dt>
@@ -199,17 +219,27 @@ export function Explained({ proxy, token }: { proxy: Proxy; token: ProxyToken | 
   switch (proxy.state) {
     case 'sent':
       return <p className="soft">It was sent its config and has not answered yet.</p>;
+    case 'applied':
+      return <p className="soft">It runs its proxy config.</p>;
+    case 'orphaned':
+      return (
+        <Note kind="refused">
+          <b>No proxy config is for its tags any more</b>
+          <p>It goes on with the last one it took, and gets no changes. Make a proxy config for its tags.</p>
+        </Note>
+      );
     case 'idle':
-      return <p className="soft">It is connected and takes no calls yet, as no config is made for its tags.</p>;
+      return <p className="soft">It is connected and takes no calls yet, as no proxy config is for its tags.</p>;
     case 'failed':
       return (
         <Note kind="failed">
           <b>It did not take its config</b>
           <p className="said">{proxy.problem}</p>
+          <p>It goes on with what it ran before.</p>
           {/:8081\b.*in use/.test(proxy.problem) && (
             <p>
-              A proxy with no config answers health checks on port 8081, so two of them cannot run on one machine. Stop
-              what uses the port, then start this proxy again.
+              A proxy answers health checks on port 8081, so two of them cannot run on one machine. Stop what uses the
+              port, then start this proxy again.
             </p>
           )}
         </Note>

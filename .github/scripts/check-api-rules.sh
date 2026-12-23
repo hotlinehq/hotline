@@ -75,6 +75,10 @@ refuses "maxProperties in a request is for an object of any names" "maxItems: 2"
 for more in "{ type: integer }" "{ type: string, format: uuid }" "{ type: string, enum: [a] }" "{ \$ref: '#/components/schemas/OrderStatus' }"; do
   refuses "an object of any names in a request holds texts" "additionalProperties: { type: string, maxLength: 5 }" "additionalProperties: $more"
 done
+anything=$'type: object\n      additionalProperties: true'
+refuses "an object in a request says nothing of additionalProperties" "$anything" $'type: object\n      additionalProperties: false'
+refuses "maxProperties in a request is for an object of any names" "$anything" "$anything"$'\n      maxProperties: 3'
+refuses "$rule" "$anything" "$anything"$'\n      minProperties: 1'
 refuses "$rule" "{ type: string, maxLength: 5 }" "{ type: string, default: a }"
 refuses "or a misspelt one" "$text" "sku: { type: string, maxlength: 3 }"
 refuses "an enum or a format in a request has no other rule" "shopId, in: path, required: true, schema: { type: string, format: uuid" \

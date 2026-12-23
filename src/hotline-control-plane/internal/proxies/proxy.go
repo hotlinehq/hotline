@@ -36,7 +36,37 @@ admin:
 listeners: {}
 `
 
-func idleHash() Hash { return sha256.Sum256([]byte(IdleConfig)) }
+// Config is the config of all proxies with some tags.
+type Config struct {
+	// Text is the config file. Hash is another one for each text and each version
+	// of a proxy config, also when both say the same: a proxy that could not use
+	// one tries the next. The files of the specs in the text never change, so the
+	// hash stands for them too.
+	Text []byte
+	Hash Hash
+	// SpecVersions are the versions of specs that it names.
+	SpecVersions []uuid.UUID
+	// ProxyConfig is the ID of the proxy config it is made of, and Version which
+	// version of that. IdleConfig is made of none.
+	ProxyConfig uuid.UUID
+	Version     int
+	// Problem says why no proxy can be sent it, empty when one can.
+	Problem string
+}
+
+// Configs finds the config for a proxy.
+type Configs interface {
+	// ConfigFor gives the config for the proxies of an organization that have
+	// these tags, nil when none is for them.
+	ConfigFor(ctx context.Context, organization uuid.UUID, tags map[string]string) (*Config, error)
+	// SpecFiles gives the files of the specs that a config names, by their names
+	// in it.
+	SpecFiles(ctx context.Context, organization uuid.UUID, config *Config) (map[string][]byte, error)
+}
+
+func idleConfig() *Config {
+	return &Config{Text: []byte(IdleConfig), Hash: sha256.Sum256([]byte(IdleConfig))}
+}
 
 const (
 	// forgottenAfter is how long a proxy that is gone stays in the list.
@@ -66,8 +96,13 @@ type State string
 const (
 	// Sent is a proxy that has not said yet what it did with its config.
 	Sent State = "sent"
+	// Applied is a proxy that runs the config that is for it.
+	Applied State = "applied"
 	// Idle is a proxy that runs IdleConfig.
 	Idle State = "idle"
+	// Orphaned is a proxy that keeps the last config it took, as none is for it
+	// any more.
+	Orphaned State = "orphaned"
 	// Failed is a proxy that did not take its config.
 	Failed State = "failed"
 	// Refused is a proxy without the tags its token asks for. It gets no
@@ -93,6 +128,12 @@ type Proxy struct {
 	Problem string
 	// Config is the config that State is about, the zero hash for none.
 	Config Hash
+	// Took is the last config it took, which it runs, the zero hash for none.
+	Took Hash
+	// ProxyConfig is the ID of the proxy config that Config is made of, and
+	// ProxyConfigVersion which version of that. They are zero for none.
+	ProxyConfig        uuid.UUID
+	ProxyConfigVersion int
 }
 
 // Report is what a proxy says. It may leave out what it said before.
@@ -173,7 +214,7 @@ func (p *Proxies) Closed(ctx context.Context, organization, proxy, connection uu
 }
 
 // Report takes what a proxy says that connected with a token. It gives the
-// proxy as it is now, which has to be sent IdleConfig while its state is Sent,
+// proxy as it is now, which has to be sent its config while its state is Sent,
 // and the state it was in before, empty when it was not known. ErrNotDescribed
 // means the proxy has to say everything of itself first.
 func (p *Proxies) Report(ctx context.Context, token Token, report Report) (Proxy, State, error) {
@@ -191,7 +232,20 @@ func (p *Proxies) Report(ctx context.Context, token Token, report Report) (Proxy
 	if report.Tags != nil {
 		after.Tags, after.Version = report.Tags, cut(report.Version, 100)
 	}
-	after.takeConfig(token, report)
+	unfit := unfitTags(after.Tags)
+	if unfit != "" {
+		after.Tags = map[string]string{}
+	}
+	want, err := p.configs.ConfigFor(ctx, after.Organization, after.Tags)
+	if err != nil {
+		return Proxy{}, "", err
+	}
+	if problem := cmp.Or(unfit, wrongTags(after.Tags, token.Tags)); problem != "" {
+		after.State, after.Problem = Refused, problem
+		after.Config, after.ProxyConfig, after.ProxyConfigVersion = Hash{}, uuid.Nil(), 0
+	} else {
+		after.takeConfig(report, want)
+	}
 	// No finer than a store keeps it.
 	now := p.now().UTC().Truncate(time.Microsecond)
 	if known && now.Sub(before.LastSeenAt) < keptEvery && reflect.DeepEqual(after, before) {
@@ -212,24 +266,92 @@ func (p *Proxies) Forget(ctx context.Context, organization uuid.UUID) error {
 	return p.store.KeepLatestProxies(ctx, organization, mostKept)
 }
 
-// takeConfig finds the state of the proxy after a report.
-func (p *Proxy) takeConfig(token Token, report Report) {
-	unfit := unfitTags(p.Tags)
-	if unfit != "" {
-		p.Tags = map[string]string{}
+// Follow finds out whether another config is for a proxy than when it said
+// something last, which gave it as it is here. If so, it gives the proxy as it
+// is now, which has to be sent its config when its state is Sent. A proxy that
+// said nothing yet, the zero Proxy, has no config to follow, and one with a
+// newer connection is followed there.
+func (p *Proxies) Follow(ctx context.Context, proxy Proxy) (Proxy, bool, error) {
+	if proxy.ID == uuid.Nil() || proxy.State == Refused {
+		return Proxy{}, false, nil
 	}
-	if problem := cmp.Or(unfit, wrongTags(p.Tags, token.Tags)); problem != "" {
-		p.State, p.Problem, p.Config = Refused, problem, Hash{}
-		return
+	want, err := p.configs.ConfigFor(ctx, proxy.Organization, proxy.Tags)
+	if err != nil {
+		return Proxy{}, false, err
 	}
-	if report.Config != (Hash{}) {
-		p.State, p.Problem, p.Config = Idle, cut(report.Problem, 2000), report.Config
-		if p.Problem != "" {
-			p.State = Failed
+	now := proxy
+	now.follow(want)
+	if reflect.DeepEqual(now, proxy) {
+		return Proxy{}, false, nil
+	}
+	stored, err := p.store.Proxy(ctx, proxy.Organization, proxy.ID)
+	if err == nil && stored.Connection == proxy.Connection {
+		return now, true, p.store.PutProxy(ctx, now)
+	}
+	if errors.Is(err, ErrNoProxy) {
+		err = nil
+	}
+	return Proxy{}, false, err
+}
+
+// Files gives the config that a proxy in state Sent has to be sent, and the
+// files of the specs that it names, by their names in it. It gives none when
+// another config is for the proxy by now: Follow or its next Report tells.
+func (p *Proxies) Files(ctx context.Context, proxy Proxy) (*Config, map[string][]byte, error) {
+	if idle := idleConfig(); proxy.Config == idle.Hash {
+		return idle, nil, nil
+	}
+	config, err := p.configs.ConfigFor(ctx, proxy.Organization, proxy.Tags)
+	if err != nil || config == nil || config.Hash != proxy.Config {
+		return nil, nil, err
+	}
+	specs, err := p.configs.SpecFiles(ctx, proxy.Organization, config)
+	return config, specs, err
+}
+
+// takeConfig finds the state of the proxy after a report, where want is the
+// config for it.
+func (p *Proxy) takeConfig(report Report, want *Config) {
+	switch {
+	case report.Config == Hash{}:
+	case report.Problem == "":
+		p.Took = report.Config
+	default:
+		p.State, p.Problem, p.Config = Failed, cut(report.Problem, 2000), report.Config
+		if p.Took == report.Config {
+			p.Took = Hash{}
 		}
 	}
-	if idle := idleHash(); p.Config != idle {
-		p.State, p.Problem, p.Config = Sent, "", idle
+	p.follow(want)
+}
+
+// follow finds the state of the proxy when want is the config for it.
+func (p *Proxy) follow(want *Config) {
+	idle := idleConfig()
+	if want == nil {
+		if p.Took != (Hash{}) && p.Took != idle.Hash {
+			if p.Config != p.Took {
+				// It did not take the last one it was sent, and it is not kept
+				// which version the one before was.
+				p.ProxyConfig, p.ProxyConfigVersion = uuid.Nil(), 0
+			}
+			p.State, p.Problem, p.Config = Orphaned, "", p.Took
+			return
+		}
+		want = idle
+	}
+	// It failed if it said so of this very config, and not of one before.
+	hasFailed := p.State == Failed && p.Config == want.Hash
+	p.Config, p.ProxyConfig, p.ProxyConfigVersion = want.Hash, want.ProxyConfig, want.Version
+	switch {
+	case want.Problem != "":
+		p.State, p.Problem = Failed, want.Problem
+	case p.Took == idle.Hash && want.Hash == idle.Hash:
+		p.State, p.Problem = Idle, ""
+	case p.Took == want.Hash:
+		p.State, p.Problem = Applied, ""
+	case !hasFailed:
+		p.State, p.Problem = Sent, ""
 	}
 }
 

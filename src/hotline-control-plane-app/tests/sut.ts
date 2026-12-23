@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { apis, createdProxyToken, integration } from '../src/read.ts';
+import { apis, createdProxyToken, integration, proxyConfigs } from '../src/read.ts';
 import type { Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
@@ -22,6 +22,8 @@ function textAt(value: unknown, name: string): string {
   if (typeof found !== 'string') throw new TypeError(`no ${name} in the answer`);
   return found;
 }
+
+const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [{ console: {} }] };
 
 export class Hotline {
   readonly page: Page;
@@ -94,6 +96,28 @@ export class Hotline {
   // proxyConnects makes the control plane believe that a proxy connected.
   async proxyConnects(token: string, tags: Record<string, string> = {}, problem = ''): Promise<void> {
     await this.call('/demo/proxies', { token, tags, problem });
+  }
+
+  // hasProxyConfig makes a proxy config as another program does.
+  async hasProxyConfig(name: string, tags: Tags = {}, settings: object = plainSettings): Promise<void> {
+    await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
+  }
+
+  // changesProxyConfig gives one another name, as another admin does.
+  async changesProxyConfig(name: string, newName: string): Promise<void> {
+    const path = '/api/v1/proxy-configs';
+    const answer = await this.api.get(path, { headers: this.headers() });
+    const config = proxyConfigs(await answer.json()).find((each) => each.name === name);
+    const data = { ...plainSettings, name: newName, version: config?.version };
+    const changed = await this.api.put(`${path}/${config?.id}`, { data, headers: this.headers() });
+    expect(changed.ok(), await changed.text()).toBe(true);
+  }
+
+  // opensProxyConfig opens the page of one.
+  async opensProxyConfig(name: string): Promise<void> {
+    await this.follow('Proxy configs');
+    await this.page.getByRole('link', { name: new RegExp(`^${name}`) }).click();
+    await this.sees(name);
   }
 
   // gives is a spec's file chosen in the form.
@@ -242,8 +266,9 @@ export class Hotline {
     return this.rows().filter({ hasText: text });
   }
 
-  async press(name: string): Promise<void> {
-    await this.page.getByRole('button', { name, exact: true }).click();
+  async press(name: string, at = 0): Promise<void> {
+    const buttons = this.page.getByRole('button', { name, exact: true });
+    await (at === 0 ? buttons : buttons.nth(at)).click();
   }
 
   async follow(name: string): Promise<void> {

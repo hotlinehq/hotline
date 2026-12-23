@@ -13,6 +13,9 @@ export type Integration = Schemas['Integration'];
 export type NewIntegration = Schemas['NewIntegration'];
 export type IntegrationPage = Schemas['IntegrationPage'];
 export type Proxy = Schemas['Proxy'];
+export type ProxyConfig = Schemas['ProxyConfig'];
+export type NewProxyConfig = Schemas['NewProxyConfig'];
+export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
 export type ApiKey = Schemas['ApiKey'];
 export type Capability = Schemas['Capability'];
 export type CreatedApiKey = Schemas['CreatedApiKey'];
@@ -131,7 +134,10 @@ export function api(value: unknown): Api {
     id: text(o['id']),
     name: text(o['name']),
     hosts: each(o['hosts'], text),
+    specVersionId: text(o['specVersionId']),
     specId: text(o['specId']),
+    specName: text(o['specName']),
+    specVersionNumber: count(o['specVersionNumber']),
     integrationCount: count(o['integrationCount']),
     createdAt: text(o['createdAt']),
   };
@@ -167,10 +173,30 @@ function proxy(value: unknown): Proxy {
     version: text(o['version']),
     connected: yesNo(o['connected']),
     lastSeenAt: text(o['lastSeenAt']),
-    state: oneOf(o['state'], ['sent', 'idle', 'failed', 'refused']),
+    state: oneOf(o['state'], ['sent', 'applied', 'idle', 'orphaned', 'failed', 'refused']),
     problem: text(o['problem']),
+    ...(o['proxyConfigId'] === undefined ? {} : { proxyConfigId: text(o['proxyConfigId']) }),
+    ...(o['proxyConfigVersion'] === undefined ? {} : { proxyConfigVersion: count(o['proxyConfigVersion']) }),
   };
 }
+
+export function proxyConfig(value: unknown): ProxyConfig {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    tags: tags(o['tags']),
+    listeners: record(o['listeners']),
+    ...(o['certs'] === undefined ? {} : { certs: record(o['certs']) }),
+    exporters: each(o['exporters'], record),
+    version: count(o['version']),
+    savedAt: text(o['savedAt']),
+  };
+}
+
+export const proxyConfigs: Read<ProxyConfig[]> = (value) => each(record(value)['proxyConfigs'], proxyConfig);
+
+export const proxyConfigVersions: Read<ProxyConfig[]> = (value) => each(record(value)['versions'], proxyConfig);
 
 export const proxies: Read<Proxy[]> = (value) => each(record(value)['proxies'], proxy);
 
@@ -197,6 +223,9 @@ function capability(value: unknown): Capability {
     'specs:read',
     'specs:write',
     'proxies:read',
+    'proxy-configs:read',
+    'proxy-configs:write',
+    'proxy-configs:delete',
   ]);
 }
 

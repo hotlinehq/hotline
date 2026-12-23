@@ -1,7 +1,7 @@
 // The page of one api of a vendor.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { changeApi, deleteApi, getApi, isRefused, listSpecs, messageOf } from './api.ts';
+import { changeApi, deleteApi, getApi, isRefused, messageOf } from './api.ts';
 import { Link, go } from './address.tsx';
 import { ApiForm } from './apiform.tsx';
 import { useAsked } from './asking.ts';
@@ -18,10 +18,6 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
     got,
   } = useAsked(
     useCallback(() => getApi(organization, id), [organization, id]),
-    30,
-  );
-  const { answer: specs } = useAsked(
-    useCallback(() => listSpecs(organization), [organization]),
     30,
   );
   const [changing, setChanging] = useState(false);
@@ -89,7 +85,7 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
                 <dt>Spec</dt>
                 <dd>
                   <Link to={place.of(`specs/${api.specId}`)}>
-                    {specs?.find((spec) => spec.specId === api.specId)?.specName ?? 'See the spec'}
+                    {`${api.specName}, version ${api.specVersionNumber}`}
                   </Link>
                 </dd>
               </div>

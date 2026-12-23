@@ -13,7 +13,7 @@ func (a api) ListApis(ctx context.Context, _ ListApisRequest) (APIList, error) {
 }
 
 func (a api) CreateAPI(ctx context.Context, request CreateAPIRequest) (API, error) {
-	created, err := a.customers.AddAPI(ctx, byOf(ctx), organizationIn(ctx), request.Body.Name, request.Body.Hosts, request.Body.SpecID)
+	created, err := a.customers.AddAPI(ctx, byOf(ctx), organizationIn(ctx), request.Body.Name, request.Body.Hosts, request.Body.SpecVersionID)
 	if err != nil {
 		return API{}, refused(err)
 	}
@@ -27,7 +27,7 @@ func (a api) GetAPI(ctx context.Context, request GetAPIRequest) (API, error) {
 }
 
 func (a api) ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error) {
-	changed, err := a.customers.ChangeAPI(ctx, byOf(ctx), organizationIn(ctx), request.APIID, request.Body.Name, request.Body.Hosts, request.Body.SpecID)
+	changed, err := a.customers.ChangeAPI(ctx, byOf(ctx), organizationIn(ctx), request.APIID, request.Body.Name, request.Body.Hosts, request.Body.SpecVersionID)
 	if err != nil {
 		return API{}, refused(err)
 	}
@@ -94,7 +94,7 @@ func (a api) DeleteIntegration(ctx context.Context, request DeleteIntegrationReq
 }
 
 func apiOf(a integrations.API) API {
-	return API{ID: a.ID, Name: a.Name, Hosts: a.Hosts, SpecID: a.Spec, IntegrationCount: a.Integrations, CreatedAt: a.CreatedAt}
+	return API{ID: a.ID, Name: a.Name, Hosts: a.Hosts, SpecVersionID: a.SpecVersion, SpecID: a.Spec, SpecName: a.SpecName, SpecVersionNumber: a.SpecNumber, IntegrationCount: a.Integrations, CreatedAt: a.CreatedAt}
 }
 
 func integrationOf(i integrations.Integration) Integration {

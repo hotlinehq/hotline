@@ -4,9 +4,13 @@ package main_test
 
 import (
 	"encoding/json/v2"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,6 +65,39 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		Expect(proxy.ExitCode()).To(Equal(-1))
 	})
 
+	It("runs the proxy config that is for it, with the specs of its apis, and each new version of it", func() {
+		sut := forControlPlane()
+		sut.HasShopWithStripe()
+		first, second := sut.FreePort(), sut.FreePort()
+		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + listeningOn(first))
+		proxy := sut.StartProxy("ws", sut.CreateToken(), "env=prod")
+		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
+		Expect(callThrough(first)).To(Succeed())
+		Expect(healthOf("/readyz")).To(Equal(http.StatusOK))
+
+		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,"tags":{"env":"prod"},`+listeningOn(second)+`}`)
+
+		Eventually(func() error { return callThrough(second) }).WithTimeout(20 * time.Second).Should(Succeed())
+		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(And(HaveField("State", "applied"), HaveField("ConfigVersion", BeEquivalentTo(2)))))
+		Expect(callThrough(first)).NotTo(Succeed())
+		Expect(proxy.ExitCode()).To(Equal(-1))
+	})
+
+	It("goes on with what it has when it cannot use a new version, and says why", func() {
+		sut := forControlPlane()
+		used := sut.FreePort()
+		config := sut.CreateProxyConfig(listeningOn(used))
+		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
+		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
+		taken := listen()
+		DeferCleanup(taken.Close)
+
+		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,`+listeningOn(taken.Addr().String())+`}`)
+
+		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(And(HaveField("State", "failed"), HaveField("Problem", ContainSubstring("address already in use")))))
+		Expect(callThrough(used)).To(Succeed())
+	})
+
 	It("comes back to a control plane that was started again", func() {
 		sut := forControlPlane()
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
@@ -79,6 +116,8 @@ type controlPlaneSUT struct {
 	programSUT
 
 	database, session, organization string
+	// portsTried is how many ports FreePort has looked at.
+	portsTried int
 }
 
 func forControlPlane() *controlPlaneSUT {
@@ -86,7 +125,8 @@ func forControlPlane() *controlPlaneSUT {
 	Eventually(forProgramWith(database, "migrate").Session).Should(gexec.Exit(0))
 	Eventually(forProgramWith(database, "create-server-admin", "--email", "eva@acme.example", "--password-file", fileWith("correct horse battery")).Session).
 		Should(gexec.Exit(0))
-	sut := &controlPlaneSUT{programSUT: forProgramWith(database, "run", "--address", "127.0.0.1:0"), database: database}
+	sut := &controlPlaneSUT{database: database}
+	sut.programSUT = forProgramWith(database, "run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort())
 
 	sut.LogIn("eva@acme.example")
 	sut.organization = sut.Call(http.MethodPost, "/api/v1/organizations", `{"name":"Acme"}`)["id"].(string)
@@ -128,6 +168,63 @@ func (s *controlPlaneSUT) CreateToken() string {
 	return s.Call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"prod","tags":{"env":"prod"}}`)["token"].(string)
 }
 
+// CreateProxyConfig makes the proxy config prod with this in it, and gives its ID.
+func (s *controlPlaneSUT) CreateProxyConfig(content string) string {
+	return s.Call(http.MethodPost, "/api/v1/proxy-configs", `{"name":"prod",`+content+`}`)["id"].(string)
+}
+
+// listeningOn is what a proxy config has whose proxies listen on one address.
+func listeningOn(address string) string {
+	return `"listeners":{"apps":{"address":"tcp://` + address + `"}},"exporters":[{"console":{}}]`
+}
+
+// HasShopWithStripe registers a shop that uses Stripe.
+func (s *controlPlaneSUT) HasShopWithStripe() {
+	version := s.UploadSpec("stripe", largestSpec())
+	s.Call(http.MethodPost, version+"/check", "")
+	Expect(s.Checked(version)).To(HaveKeyWithValue("state", "ready"))
+	api := s.Call(http.MethodPost, "/api/v1/apis", `{"name":"stripe","hosts":["api.stripe.com"],"specVersionId":"`+path.Base(version)+`"}`)["id"].(string)
+	s.Call(http.MethodPost, "/api/v1/integrations", `{"name":"Local Hobby","apiIds":["`+api+`"]}`)
+}
+
+func listen() net.Listener {
+	listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", "127.0.0.1:0")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return listener
+}
+
+// FreePort is an address of this machine that nobody listens on, another one
+// each time. The system gives no program a port of this range by itself, the
+// proxy's own tests take theirs from 20000 on, and test runs side by side start
+// at other ports by their process ids (rule 3 in docs/flakes.md).
+func (s *controlPlaneSUT) FreePort() string {
+	for port := 10_000 + os.Getpid()%90*100 + s.portsTried; port < 20_000; port++ {
+		s.portsTried++
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", address); err == nil {
+			Expect(listener.Close()).WithOffset(1).To(Succeed())
+			return address
+		}
+	}
+	Fail("no port below 20000 is free", 1)
+	return ""
+}
+
+// callThrough says whether a proxy answers a call at an address. It is its own
+// answer, as the host of the call does not exist.
+func callThrough(address string) error {
+	client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: address})}}
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "http://nobody.example.invalid/", http.NoBody)
+	if err != nil {
+		return err
+	}
+	reply, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	return reply.Body.Close()
+}
+
 func (s *controlPlaneSUT) DeleteTokens() {
 	for _, token := range s.Call(http.MethodGet, "/api/v1/proxy-tokens", "")["proxyTokens"].([]any) {
 		s.Call(http.MethodDelete, "/api/v1/proxy-tokens/"+token.(map[string]any)["id"].(string), "")
@@ -137,15 +234,17 @@ func (s *controlPlaneSUT) DeleteTokens() {
 // listedProxy is what the tests look at of a proxy in the list.
 type listedProxy struct {
 	State, Problem string
-	Connected      bool
-	Tags           map[string]string
+	// ConfigVersion is nil for a proxy with no proxy config.
+	ConfigVersion any
+	Connected     bool
+	Tags          map[string]string
 }
 
 func (s *controlPlaneSUT) Proxies() []listedProxy {
 	var list []listedProxy
 	for _, each := range s.Call(http.MethodGet, "/api/v1/proxies", "")["proxies"].([]any) {
 		proxy := each.(map[string]any)
-		listed := listedProxy{State: proxy["state"].(string), Problem: proxy["problem"].(string), Connected: proxy["connected"].(bool), Tags: map[string]string{}}
+		listed := listedProxy{State: proxy["state"].(string), Problem: proxy["problem"].(string), Connected: proxy["connected"].(bool), ConfigVersion: proxy["proxyConfigVersion"], Tags: map[string]string{}}
 		for name, value := range proxy["tags"].(map[string]any) {
 			listed.Tags[name] = value.(string)
 		}

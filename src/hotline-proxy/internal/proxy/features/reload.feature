@@ -226,7 +226,9 @@ Feature: Reloading the config without a restart
 
     Scenario: A changed exporter sends from its queue folder what it held
       Given the exporter sends records every minute
+      And a fake OTLP receiver for the proxy's own telemetry
       When an app calls Talon.One as talon-shop-a
+      And hotline.exporter.queue.size counts 2 for that exporter and hotline.signal record
       And the config file changes so that the exporter sends records every 20ms
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-a
@@ -237,7 +239,9 @@ Feature: Reloading the config without a restart
       is sent from its memory, not left on that disk.
 
       Given the exporter sends records every minute
+      And a fake OTLP receiver for the proxy's own telemetry
       When an app calls Talon.One as talon-shop-a
+      And hotline.exporter.queue.size counts 2 for that exporter and hotline.signal record
       And the config file changes so that the exporter keeps its queue in another folder
       And the proxy checks its files
       Then the exporter gets 1 records while the proxy runs
@@ -315,7 +319,9 @@ Feature: Reloading the config without a restart
       it with the labels its hash covers (Peter, 2026-12-20).
 
       Given the exporter sends records every minute
+      And a fake OTLP receiver for the proxy's own telemetry
       When an app calls Talon.One as talon-shop-a
+      And hotline.exporter.queue.size counts 2 for that exporter and hotline.signal record
       And the config file changes so that the records labels change and the exporter sends records every 20ms
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-a

@@ -16,6 +16,7 @@ import (
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
 )
 
 // Store keeps everything in memory.
@@ -41,6 +42,9 @@ type Store struct {
 	specs        []*specVersion
 	apis         map[uuid.UUID]integrations.API
 	integrations map[uuid.UUID]integrations.Integration
+	// proxyConfigs has all versions of all of them, the oldest first.
+	proxyConfigs []proxyconfigs.ProxyConfig
+	revisions    map[uuid.UUID]int64
 }
 
 type passwordLink struct {
@@ -77,6 +81,7 @@ func New() *Store {
 		apiSecrets:    map[apikeys.Hash]uuid.UUID{},
 		apis:          map[uuid.UUID]integrations.API{},
 		integrations:  map[uuid.UUID]integrations.Integration{},
+		revisions:     map[uuid.UUID]int64{},
 	}
 }
 

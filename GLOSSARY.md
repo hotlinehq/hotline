@@ -17,7 +17,7 @@ The person who writes the config and the vendor specs, and runs the proxy.
 _Avoid_: admin, user
 
 **Api**:
-One vendor API as the config knows it: a name under `apis`, the vendor host names it covers, and the spec that describes it. Written once and shared by every integration that uses it. An organization keeps its apis on the control plane too, with the same meaning.
+One vendor API as the config knows it: a name under `apis`, the vendor host names it covers, and the spec that describes it. Written once and shared by every integration that uses it. An organization keeps its apis on the control plane too, with the same meaning; there it points to one exact version of a spec.
 _Avoid_: vendor api (in prose it is fine; in the config the word is `api`), endpoint, service
 
 **Integration**:
@@ -132,6 +132,14 @@ _Avoid_: hot reload, refresh, restart
 A proxy whose config has no listeners, written `listeners: {}`: it runs and takes no calls until a config with listeners comes. It is alive but not ready in its health checks.
 _Avoid_: standby, paused, disabled, inactive
 
+**Proxy config**:
+On the control plane, what proxies listen on, where they send their records and which certificates they have, in versions. It goes to every proxy that has all its tags. The config file a proxy gets is made of it and of the apis that its integrations use.
+_Avoid_: global config, settings profile, template
+
+**Orphaned**:
+A proxy that runs a config from the control plane while no proxy config is for its tags any more. It keeps what it has, and gets no changes.
+_Avoid_: idle (that one never had a proxy config, or was told to take no calls), stale, detached
+
 **Control plane**:
 A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
 _Avoid_: management server, config server, fleet manager
@@ -200,7 +208,7 @@ What a program calls the admin API with, in place of a login. An admin makes it 
 _Avoid_: access token, service account, personal access token
 
 **Capability**:
-One thing that an API key lets a program do, such as `integrations:write` or `proxies:read`. None includes another. In the code, a key's capabilities belong to an access policy, which the key points to; for now each key has one of its own and users do not see it.
+One thing that an API key lets a program do, such as `integrations:write` or `proxy-configs:read`. None includes another. In the code, a key's capabilities belong to an access policy, which the key points to; for now each key has one of its own and users do not see it.
 _Avoid_: scope, permission, right (a user has a role, not capabilities)
 
 **Proxy token**:
@@ -208,7 +216,7 @@ What lets proxies connect to the control plane, as one organization's. An admin 
 _Avoid_: agent token, registration token, enrollment key
 
 **Tags**:
-Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels. A config, a proxy token and an integration name the tags a proxy has to have; none means any proxy. An environment, such as production, is a tag and nothing more.
+Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels. A proxy config, a proxy token and an integration name the tags a proxy has to have; none means any proxy. An environment, such as production, is a tag and nothing more.
 _Avoid_: labels (those are the `records.transform` labels on records), selectors
 
 **Disk queue**:

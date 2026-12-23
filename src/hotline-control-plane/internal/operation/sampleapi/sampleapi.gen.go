@@ -18,6 +18,9 @@ const (
 	Paid OrderStatus = "paid"
 )
 
+// Extras defines model for Extras.
+type Extras map[string]any
+
 // Item defines model for Item.
 type Item struct {
 	Quantity int    `json:"quantity"`
@@ -31,6 +34,7 @@ type Labels map[string]string
 type NewOrder struct {
 	Coupon   *string      `json:"coupon,omitzero"`
 	Customer string       `json:"customer"`
+	Extras   *Extras      `json:"extras,omitzero"`
 	Gift     *bool        `json:"gift,omitzero"`
 	Items    []Item       `json:"items"`
 	Labels   *Labels      `json:"labels,omitzero"`
@@ -212,6 +216,8 @@ var readCreateOrder = operation.Request[CreateOrderRequest](
 			func(v *NewOrder, x *string) { v.Coupon = x }),
 		operation.Required("customer", operation.Text(operation.MinLength(1), operation.MaxLength(5)),
 			func(v *NewOrder, x string) { v.Customer = x }),
+		operation.Optional("extras", operation.AnyObject[Extras](),
+			func(v *NewOrder, x *Extras) { v.Extras = x }),
 		operation.Optional("gift", operation.Boolean(),
 			func(v *NewOrder, x *bool) { v.Gift = x }),
 		operation.Required("items", operation.List(operation.Object(

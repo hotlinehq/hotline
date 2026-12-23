@@ -24,6 +24,28 @@ test('those that need somebody come first, and say what is wrong', async ({ hotl
   await hotline.reads(/Its tags are not those its token asks for/);
 });
 
+test('say which proxy config they run, and when it is gone', async ({ hotline }) => {
+  await hotline.hasProxyConfig('production', { env: 'prod' });
+  await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
+  await hotline.as('admin');
+  await hotline.follow('Proxies');
+  await expect(hotline.rows()).toContainText('Running');
+  await hotline.rows().getByRole('button').click();
+
+  await hotline.follow('production, version 1');
+  await hotline.sees('production');
+  await hotline.press('Delete');
+  await hotline.press('Delete the proxy config');
+  await hotline.sees('Proxy configs');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.rows()).toContainText('Orphaned', { timeout: 15_000 });
+  await expect(hotline.page.getByRole('button', { name: /Need attention/ })).toContainText('1');
+  await hotline.rows().getByRole('button').click();
+  await hotline.reads('Deleted, version 1');
+  await hotline.reads(/It goes on with the last one it took/);
+});
+
 test('load in a tab nobody looks at yet, and again once somebody does', async ({ hotline }) => {
   const token = await hotline.token('prod');
   await hotline.as('viewer');

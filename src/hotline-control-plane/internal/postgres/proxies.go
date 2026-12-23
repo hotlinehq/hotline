@@ -25,14 +25,15 @@ func (s *Store) ExistingProxyTokens(ctx context.Context, ids []uuid.UUID) ([]uui
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-const proxyColumns = "organization_id, id, proxy_token_id, tags, version, connection_id, last_seen_at, state, problem, config_hash"
+const proxyColumns = "organization_id, id, proxy_token_id, tags, version, connection_id, last_seen_at, state, problem, config_hash, took_hash, proxy_config_id, proxy_config_version"
 
 func scanProxy(row pgx.CollectableRow) (proxies.Proxy, error) {
 	var proxy proxies.Proxy
-	var config []byte
+	var config, took []byte
 	err := row.Scan(&proxy.Organization, &proxy.ID, &proxy.Token, &proxy.Tags, &proxy.Version, &proxy.Connection,
-		&proxy.LastSeenAt, &proxy.State, &proxy.Problem, &config)
+		&proxy.LastSeenAt, &proxy.State, &proxy.Problem, &config, &took, &proxy.ProxyConfig, &proxy.ProxyConfigVersion)
 	copy(proxy.Config[:], config)
+	copy(proxy.Took[:], took)
 	proxy.LastSeenAt = proxy.LastSeenAt.UTC()
 	return proxy, err
 }
@@ -48,13 +49,14 @@ func (s *Store) Proxy(ctx context.Context, organization, id uuid.UUID) (proxies.
 
 func (s *Store) PutProxy(ctx context.Context, proxy proxies.Proxy) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO proxies (`+proxyColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO proxies (`+proxyColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (organization_id, id) DO UPDATE SET
 			proxy_token_id = excluded.proxy_token_id, tags = excluded.tags, version = excluded.version,
 			connection_id = excluded.connection_id, last_seen_at = excluded.last_seen_at,
-			state = excluded.state, problem = excluded.problem, config_hash = excluded.config_hash`,
+			state = excluded.state, problem = excluded.problem, config_hash = excluded.config_hash,
+			took_hash = excluded.took_hash, proxy_config_id = excluded.proxy_config_id, proxy_config_version = excluded.proxy_config_version`,
 		proxy.Organization, proxy.ID, proxy.Token, proxy.Tags, proxy.Version, proxy.Connection,
-		proxy.LastSeenAt, proxy.State, proxy.Problem, proxy.Config[:])
+		proxy.LastSeenAt, proxy.State, proxy.Problem, proxy.Config[:], proxy.Took[:], proxy.ProxyConfig, proxy.ProxyConfigVersion)
 	return err
 }
 

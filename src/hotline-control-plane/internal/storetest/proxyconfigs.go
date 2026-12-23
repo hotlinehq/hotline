@@ -1,0 +1,187 @@
+package storetest
+
+import (
+	"context"
+	"time"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/specs"
+)
+
+// AccountsAndProxyConfigs is one store of both, and of the integrations that say
+// which apis proxies get.
+type AccountsAndProxyConfigs interface {
+	AccountsAndIntegrations
+	proxyconfigs.Store
+}
+
+// KeepsProxyConfigs are the tests of what every proxyconfigs.Store does.
+func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
+	It("gives an organization its proxy configs in the order of their names, and all versions of each", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(BeEmpty())
+		stage := sut.ProxyConfig(acme, "stage", "env", "stage")
+		prod := sut.ProxyConfig(acme, "Prod", "env", "prod")
+		sut.ProxyConfig(bolt, "stage", "env", "stage")
+
+		next := stage
+		next.Version, next.Name, next.Tags, next.SavedAt = 2, "zone", map[string]string{"env": "stage", "note": `"quoted" ž`}, noon().Add(time.Hour)
+		next.Settings.Exporters = []map[string]any{{"console": map[string]any{"odd": "a\x00b", "n": 1.5, "none": nil}}}
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, next)).To(Succeed())
+
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{prod, next}))
+		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 9)).To(Equal([]proxyconfigs.ProxyConfig{next, stage}))
+		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 1)).To(Equal([]proxyconfigs.ProxyConfig{next}))
+		Expect(sut.ProxyConfigVersions(context.Background(), bolt.ID, stage.ID, 9)).To(BeEmpty())
+	})
+
+	It("saves no version that does not fit the newest ones", func() {
+		sut := forProxyConfigs(empty())
+		acme := sut.Shops("Acme")
+		first := sut.ProxyConfig(acme, "stage", "env", "stage")
+
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, first)).To(MatchError(proxyconfigs.ErrOldVersion))
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, newProxyConfig(acme, "stage", "env", "prod"))).To(MatchError(proxyconfigs.ErrNameTaken))
+
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{first}))
+	})
+
+	It("deletes a proxy config of the organization alone, with all its versions", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		stage, prod := sut.ProxyConfig(acme, "stage", "env", "stage"), sut.ProxyConfig(acme, "prod", "env", "prod")
+
+		Expect(sut.DeleteProxyConfig(context.Background(), bolt.Admin, bolt.ID, stage.ID)).To(MatchError(proxyconfigs.ErrNotFound))
+		Expect(sut.DeleteProxyConfig(context.Background(), acme.Admin, acme.ID, stage.ID)).To(Succeed())
+
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{prod}))
+		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 9)).To(BeEmpty())
+	})
+
+	It("takes a change of proxy configs from the organization's own admin alone", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		viewer := sut.User("zoe@acme.example")
+		sut.Join(acme.Organization, viewer, accounts.Viewer)
+		stage := sut.ProxyConfig(acme, "stage", "env", "stage")
+
+		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, bolt.Admin: accounts.ErrNotFound} {
+			Expect(sut.SaveProxyConfig(context.Background(), by, newProxyConfig(acme, "more", "env", "more"))).To(MatchError(why))
+			Expect(sut.DeleteProxyConfig(context.Background(), by, acme.ID, stage.ID)).To(MatchError(why))
+		}
+
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{stage}))
+	})
+
+	It("gives an organization another revision with each change of what its proxies get", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		others, err := sut.Revision(context.Background(), bolt.ID)
+		Expect(err).NotTo(HaveOccurred())
+		revisions := map[int64]bool{sut.RevisionOf(acme): true}
+		after := func() { revisions[sut.RevisionOf(acme)] = true }
+
+		stage := sut.ProxyConfig(acme, "stage", "env", "stage")
+		after()
+		api := sut.API(acme, "stripe", "api.stripe.com")
+		after()
+		hobby := sut.Integration(acme, "Hobby", api)
+		after()
+		_, err = sut.ChangeIntegration(context.Background(), acme.Admin, hobby)
+		Expect(err).NotTo(HaveOccurred())
+		after()
+		_, err = sut.ChangeAPI(context.Background(), acme.Admin, api)
+		Expect(err).NotTo(HaveOccurred())
+		after()
+		Expect(sut.DeleteIntegration(context.Background(), acme.Admin, acme.ID, hobby.ID)).To(Succeed())
+		after()
+		Expect(sut.DeleteProxyConfig(context.Background(), acme.Admin, acme.ID, stage.ID)).To(Succeed())
+		after()
+
+		Expect(revisions).To(HaveLen(8))
+		Expect(sut.Revision(context.Background(), bolt.ID)).To(Equal(others))
+	})
+
+	It("gives the apis that integrations have, with each set of their tags once", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		stripe, adyen := sut.API(acme, "stripe", "api.stripe.com"), sut.API(acme, "adyen", "a.adyen.com", "b.adyen.com")
+		sut.API(acme, "unused", "example.com")
+		sut.Integration(acme, "one", stripe, adyen)
+		sut.Integration(acme, "two", stripe)
+		stage := newIntegration(acme, "three", stripe)
+		stage.Tags = map[string]string{}
+		Expect(sut.AddIntegration(context.Background(), acme.Admin, stage)).To(Succeed())
+		sut.Integration(bolt, "one", sut.API(bolt, "other", "bolt.example"))
+
+		used, err := sut.UsedAPIs(context.Background(), acme.ID)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(used).To(HaveLen(2))
+		prod := map[string]string{"env": "prod"}
+		Expect(used[0]).To(Equal(proxyconfigs.UsedAPI{Name: "adyen", Hosts: []string{"a.adyen.com", "b.adyen.com"}, SpecVersion: acme.Spec.ID, SpecSize: 4, Tags: []map[string]string{prod}}))
+		Expect(used[1]).To(And(HaveField("Name", "stripe"), HaveField("Tags", ConsistOf(prod, map[string]string{}))))
+	})
+
+	It("gives the file of a spec as a proxy reads it: the converted one, if there is one", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		admin := accounts.User{ID: acme.Admin}
+		upload := sut.specs.Check(acme.Organization, admin, sut.specs.Uploaded(acme.Organization, admin, "old", "swagger").SpecName)
+		Expect(sut.specs.EndSpecCheck(context.Background(), upload.ID, noon(), specs.Result{Converted: []byte("the 3.2")})).To(Succeed())
+		_, err := sut.AddAPI(context.Background(), acme.Admin, integrationsAPI(acme, upload))
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(sut.ReadySpecFile(context.Background(), acme.ID, acme.Spec.ID)).To(Equal([]byte("Acme")))
+		Expect(sut.ReadySpecFile(context.Background(), acme.ID, upload.ID)).To(Equal([]byte("the 3.2")))
+		_, err = sut.ReadySpecFile(context.Background(), bolt.ID, acme.Spec.ID)
+		Expect(err).To(MatchError(specs.ErrNotFound))
+	})
+}
+
+func integrationsAPI(of shops, version specs.Version) integrations.API {
+	of.Spec = version
+	return newAPI(of, version.SpecName, "old.example")
+}
+
+type proxyConfigsSUT struct {
+	integrationsSUT
+	proxyConfigs
+}
+
+// proxyConfigs is a name for the store that hides none of integrationsSUT's.
+type proxyConfigs interface{ proxyconfigs.Store }
+
+func forProxyConfigs(store AccountsAndProxyConfigs) proxyConfigsSUT {
+	return proxyConfigsSUT{forIntegrations(store), store}
+}
+
+func newProxyConfig(of shops, name, tag, value string) proxyconfigs.ProxyConfig {
+	return proxyconfigs.ProxyConfig{
+		ID: uuid.NewV7(), Organization: of.ID, Name: name, Tags: map[string]string{tag: value}, Version: 1, SavedAt: noon(),
+		Settings: proxyconfigs.Settings{
+			Listeners: map[string]any{"apps": map[string]any{"address": "tcp://:8080"}},
+			Exporters: []map[string]any{{"console": map[string]any{}}},
+		},
+	}
+}
+
+// ProxyConfig stores one the test only needs to be there.
+func (s proxyConfigsSUT) ProxyConfig(of shops, name, tag, value string) proxyconfigs.ProxyConfig {
+	config := newProxyConfig(of, name, tag, value)
+	Expect(s.SaveProxyConfig(context.Background(), of.Admin, config)).WithOffset(1).To(Succeed())
+	return config
+}
+
+func (s proxyConfigsSUT) RevisionOf(organization shops) int64 {
+	revision, err := s.Revision(context.Background(), organization.ID)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return revision
+}

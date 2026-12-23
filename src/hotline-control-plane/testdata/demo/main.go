@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json/v2"
 	"flag"
 	"fmt"
@@ -28,6 +27,7 @@ import (
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/speccheck"
 	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
@@ -53,30 +53,31 @@ func run(address, opampAddress string) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
+	configs := proxyconfigs.New(store, time.Now)
 	d := demo{
-		fleet: proxies.New(store, time.Now),
-		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
-		shops: integrations.New(store, time.Now),
-		keys:  apikeys.New(store, time.Now),
+		fleet:   proxies.New(store, configs, time.Now),
+		configs: configs,
+		specs:   specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
+		shops:   integrations.New(store, time.Now),
+		keys:    apikeys.New(store, time.Now),
 	}
 	users := accounts.New(store, time.Now)
+	// uncaught: a panic ends the demo, which holds nothing worth keeping.
+	go d.specs.Run(ctx, 5*time.Second, logger)
 	if err := d.fill(ctx, users); err != nil {
 		return err
 	}
-	// uncaught: a panic ends the demo, which holds nothing worth keeping.
-	go d.keepConnected(ctx)
-
 	// uncaught: a panic ends the demo.
-	go d.specs.Run(ctx, 5*time.Second, logger)
+	go d.keepConnected(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
 	// uncaught: a panic ends the demo.
-	go connections.CloseDeletedEvery(ctx, 5*time.Second)
+	go connections.FollowEvery(ctx, 5*time.Second)
 	ended := make(chan error)
 	// uncaught: a server's loop, which catches a panic in a call.
 	go func() {
@@ -92,10 +93,11 @@ func run(address, opampAddress string) error {
 
 // demo adds proxies and specs of services that do not exist.
 type demo struct {
-	fleet *proxies.Proxies
-	specs *specs.Specs
-	shops *integrations.Integrations
-	keys  *apikeys.Keys
+	fleet   *proxies.Proxies
+	specs   *specs.Specs
+	shops   *integrations.Integrations
+	keys    *apikeys.Keys
+	configs *proxyconfigs.ProxyConfigs
 
 	mu    sync.Mutex
 	added []sample
@@ -104,11 +106,13 @@ type demo struct {
 type sample struct {
 	token  proxies.Token
 	report proxies.Report
+	// problem is why it takes no config, empty when it does.
+	problem string
 }
 
 // fill makes an organization with its first admin, who is the server admin
-// too, sample proxies in every state, a spec in two versions and one that is not fine,
-// two customers, and an API key.
+// too, sample proxies in every state, two proxy configs, a spec in two versions and one
+// that is not fine, two customers, and an API key.
 func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
@@ -119,6 +123,23 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 		return err
 	}
 	if err := users.AddMember(ctx, acme.ID, eva.ID, accounts.Admin); err != nil {
+		return err
+	}
+	orders, err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec)
+	if err != nil {
+		return err
+	}
+	if _, err := d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'")); err != nil {
+		return err
+	}
+	first, err := d.ready(ctx, acme.ID, orders)
+	if err != nil {
+		return err
+	}
+	if err := d.addShops(ctx, eva.ID, acme.ID, first.ID); err != nil {
+		return err
+	}
+	if err := d.addProxyConfigs(ctx, eva.ID, acme.ID); err != nil {
 		return err
 	}
 	prod, _, err := d.fleet.CreateToken(ctx, eva.ID, acme.ID, "prod sidecars", map[string]string{"env": "prod"})
@@ -151,30 +172,34 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 			}
 		}
 	}
-	orders, err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec)
+	next, err := d.specs.Start(ctx, eva.ID, acme.ID, orders, "")
+	if err == nil {
+		err = d.check(ctx, eva.ID, acme.ID, next, nextOrdersSpec())
+	}
 	if err != nil {
 		return err
 	}
-	if _, err := d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'")); err != nil {
-		return err
-	}
-	if err := d.addShops(ctx, eva.ID, acme.ID, orders); err != nil {
-		return err
-	}
-	if _, _, err := d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil); err != nil {
-		return err
-	}
-	// uncaught: a panic ends the demo.
-	go func() {
-		if err := d.addNextVersion(ctx, eva.ID, acme.ID, orders, nextOrdersSpec()); err != nil {
-			fmt.Fprintln(os.Stderr, err)
+	_, _, err = d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil)
+	return err
+}
+
+func (d *demo) addProxyConfigs(ctx context.Context, by, organization uuid.UUID) error {
+	for _, env := range []string{"prod", "stage"} {
+		if _, err := d.configs.Create(ctx, by, organization, env, map[string]string{"env": env}, proxyconfigs.Settings{
+			Listeners: map[string]any{"apps": map[string]any{"address": "tcp://:8080"}},
+			Exporters: []map[string]any{{"otlp": map[string]any{
+				"endpoint": "https://telemetry-" + env + ".acme.example:4318",
+				"headers":  map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}}, "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB",
+			}}},
+		}); err != nil {
+			return err
 		}
-	}()
+	}
 	return nil
 }
 
-func (d *demo) addShops(ctx context.Context, by, organization, spec uuid.UUID) error {
-	api, err := d.shops.AddAPI(ctx, by, organization, "orders-live", []string{"api.orders.example"}, spec)
+func (d *demo) addShops(ctx context.Context, by, organization, specVersion uuid.UUID) error {
+	api, err := d.shops.AddAPI(ctx, by, organization, "orders-live", []string{"api.orders.example"}, specVersion)
 	if err != nil {
 		return err
 	}
@@ -244,22 +269,15 @@ func (d *demo) addSpec(ctx context.Context, by, organization uuid.UUID, name, fi
 	return upload.Version.Spec, d.check(ctx, by, organization, upload, file)
 }
 
-// addNextVersion waits until the version before is ready.
-func (d *demo) addNextVersion(ctx context.Context, by, organization, spec uuid.UUID, file string) error {
-	for range time.Tick(time.Second) {
+// ready waits until the latest version of a spec is ready.
+func (d *demo) ready(ctx context.Context, organization, spec uuid.UUID) (specs.Version, error) {
+	for {
 		versions, err := d.specs.Versions(ctx, organization, spec)
-		if err != nil {
-			return err
+		if err != nil || versions[0].State == specs.Ready {
+			return versions[0], err
 		}
-		if versions[0].State == specs.Ready {
-			break
-		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	upload, err := d.specs.Start(ctx, by, organization, spec, "")
-	if err != nil {
-		return err
-	}
-	return d.check(ctx, by, organization, upload, file)
 }
 
 // nextOrdersSpec differs from ordersSpec in what breaks a program, and in what does not.
@@ -281,24 +299,34 @@ func (d *demo) check(ctx context.Context, by, organization uuid.UUID, upload spe
 }
 
 func (d *demo) connect(ctx context.Context, token proxies.Token, tags map[string]string, problem string, gone bool) (proxies.Report, error) {
-	report := proxies.Report{
-		Proxy: uuid.NewV7(), Connection: uuid.NewV7(), Tags: tags, Version: "0.9.0",
-		Config: sha256.Sum256([]byte(proxies.IdleConfig)), Problem: problem,
-	}
-	_, _, err := d.fleet.Report(ctx, token, report)
+	report := proxies.Report{Proxy: uuid.NewV7(), Connection: uuid.NewV7(), Tags: tags, Version: "0.9.0"}
+	s := sample{token, report, problem}
 	if !gone {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		d.added = append(d.added, sample{token, report})
+		d.added = append(d.added, s)
 	}
-	return report, err
+	return report, d.speak(ctx, s)
+}
+
+// speak says for a proxy that it is there, and what it does with a config that it
+// is sent.
+func (d *demo) speak(ctx context.Context, s sample) error {
+	proxy, _, err := d.fleet.Report(ctx, s.token, s.report)
+	if err != nil || proxy.State != proxies.Sent {
+		return err
+	}
+	answer := s.report
+	answer.Config, answer.Problem = proxy.Config, s.problem
+	_, _, err = d.fleet.Report(ctx, s.token, answer)
+	return err
 }
 
 func (d *demo) keepConnected(ctx context.Context) {
-	for range time.Tick(30 * time.Second) {
+	for range time.Tick(2 * time.Second) {
 		d.mu.Lock()
 		for _, s := range d.added {
-			_, _, _ = d.fleet.Report(ctx, s.token, s.report)
+			_ = d.speak(ctx, s)
 		}
 		d.mu.Unlock()
 	}

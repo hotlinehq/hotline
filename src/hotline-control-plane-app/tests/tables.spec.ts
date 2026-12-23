@@ -9,6 +9,13 @@ test('every table says what its columns are, and where there is little room what
   await hotline.follow('Proxies');
   expect(await hotline.columns()).toEqual(isMobile ? ['Tags', 'State'] : ['Tags', 'ID', 'State']);
 
+  await hotline.hasProxyConfig('prod', { env: 'prod' });
+  await hotline.follow('Proxy configs');
+  await hotline.sees('Proxy configs');
+  expect(await hotline.columns()).toEqual(
+    isMobile ? ['Name', 'Version', 'Proxies'] : ['Name', 'For proxies with', 'Version', 'Proxies'],
+  );
+
   await hotline.follow('Tokens');
   await hotline.sees('Proxy tokens');
   expect(await hotline.columns()).toEqual(isMobile ? ['Name'] : ['Name', 'Tags it asks for', 'Made', 'Connected']);

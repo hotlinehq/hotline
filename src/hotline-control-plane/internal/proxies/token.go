@@ -80,8 +80,9 @@ type Store interface {
 
 // Proxies keeps the proxies, and makes and ends their tokens.
 type Proxies struct {
-	store Store
-	now   func() time.Time
+	store   Store
+	configs Configs
+	now     func() time.Time
 
 	// mu guards the count of tries with a wrong secret.
 	mu         sync.Mutex
@@ -89,9 +90,10 @@ type Proxies struct {
 	triesSince time.Time
 }
 
-// New makes Proxies over a store, with now as its clock.
-func New(store Store, now func() time.Time) *Proxies {
-	return &Proxies{store: store, now: now}
+// New makes Proxies over a store, with now as its clock. They get the configs
+// that configs finds for them.
+func New(store Store, configs Configs, now func() time.Time) *Proxies {
+	return &Proxies{store: store, configs: configs, now: now}
 }
 
 // secretStart begins every secret, so that who finds one in a file, or a

@@ -1,12 +1,12 @@
 // The form of an api of a vendor. A new one and one that changes both use it.
 import { useCallback, useId, useState } from 'react';
 import type { JSX } from 'react';
-import { Refused, createApi, listSpecs, messageOf } from './api.ts';
+import { Refused, createApi, listSpecVersions, listSpecs, messageOf } from './api.ts';
 import { Link, go } from './address.tsx';
 import { oldForm, useAction, useAsked, useIsOld } from './asking.ts';
 import { Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { NewApi } from './read.ts';
+import type { Api, NewApi } from './read.ts';
 
 export function AddApi({ place }: { place: Place }): JSX.Element {
   return (
@@ -33,18 +33,20 @@ export function AddApi({ place }: { place: Place }): JSX.Element {
 
 const nameRule = 'Lower-case letters, digits, dots, dashes and underscores.';
 
+type BeforeApi = Pick<Api, 'name' | 'hosts' | 'specId' | 'specVersionId'>;
+
 interface ApiFormProps {
   place: Place;
   // before is what the form starts with, empty for a new api.
-  before?: NewApi;
+  before?: BeforeApi;
   label: string;
   save: (api: NewApi) => Promise<void>;
 }
 
 // sentOf is the part of an api that the form changes.
-const sentOf = ({ name, hosts, specId }: NewApi): string => JSON.stringify([name, hosts, specId]);
+const sentOf = ({ name, hosts, specVersionId }: NewApi): string => JSON.stringify([name, hosts, specVersionId]);
 
-const nothing: NewApi = { name: '', hosts: [], specId: '' };
+const nothing: BeforeApi = { name: '', hosts: [], specId: '', specVersionId: '' };
 
 export function ApiForm({ place, before = nothing, label, save }: ApiFormProps): JSX.Element {
   const { answer: specs, error: noSpecs } = useAsked(
@@ -55,6 +57,18 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
   const [name, setName] = useState(before.name);
   const [hosts, setHosts] = useState(before.hosts.join('\n'));
   const [spec, setSpec] = useState(before.specId);
+  const { answer: versions, error: noVersions } = useAsked(
+    useCallback(
+      async () => (spec === '' ? [] : await listSpecVersions(place.organization.id, spec)),
+      [place.organization.id, spec],
+    ),
+    30,
+  );
+  // The answer may still be about the spec chosen before.
+  const ready = versions?.filter((each) => each.specId === spec && each.state === 'ready');
+  // Without a choice it is the newest version.
+  const [chosen, setChosen] = useState(before.specVersionId);
+  const version = ready?.find((each) => each.id === chosen) ?? ready?.[0];
   const { busy, error, run } = useAction();
   const hostsId = useId();
 
@@ -79,7 +93,7 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
       onSubmit={(event) => {
         event.preventDefault();
         const names = hosts.split(/[\s,]+/).filter((host) => host !== '');
-        run(() => save({ name, hosts: names, specId: spec }));
+        if (version !== undefined) run(() => save({ name, hosts: names, specVersionId: version.id }));
       }}
     >
       <Field
@@ -115,7 +129,7 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
           {wrongHosts === '' ? 'One on each line, without https:// and without a port.' : wrongHosts}
         </small>
       </div>
-      {noSpecs !== undefined && <Note kind="failed">{messageOf(noSpecs)}</Note>}
+      {(noSpecs ?? noVersions) !== undefined && <Note kind="failed">{messageOf(noSpecs ?? noVersions)}</Note>}
       <label className="field">
         Spec
         <select
@@ -132,6 +146,24 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
             </option>
           ))}
         </select>
+      </label>
+      <label className="field">
+        Version
+        <select
+          value={version?.id ?? ''}
+          required
+          onChange={(event) => {
+            setChosen(event.target.value);
+          }}
+        >
+          {version === undefined && <option value="">None is ready</option>}
+          {ready?.map((each) => (
+            <option key={each.id} value={each.id}>
+              {`${each.number}, of ${new Date(each.createdAt).toLocaleDateString()}`}
+            </option>
+          ))}
+        </select>
+        <small className="soft">Proxies check calls with this version until another one is chosen here.</small>
       </label>
       {isOld && <Note kind="info">{oldForm}</Note>}
       {error !== undefined && wrongName === '' && wrongHosts === '' && <Note kind="failed">{messageOf(error)}</Note>}

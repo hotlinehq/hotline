@@ -2,6 +2,7 @@ package operation
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -232,6 +233,21 @@ func (m textMap[M]) read(d document, place string) (M, error) {
 	if is && err == nil {
 		check(m.rules, len(values), place, d.broken)
 	}
+	return values, err
+}
+
+// AnyObject reads an object whose fields have any names and hold anything, and
+// checks nothing in it: that is for the operation to do.
+func AnyObject[M ~map[string]any]() Reader[M] { return anyObject[M]{} }
+
+type anyObject[M ~map[string]any] struct{}
+
+func (anyObject[M]) read(d document, place string) (M, error) {
+	if d.PeekKind() != '{' {
+		return nil, d.refuse(place, "must be an object")
+	}
+	var values M
+	err := json.UnmarshalDecode(d.Decoder, &values)
 	return values, err
 }
 

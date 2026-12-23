@@ -46,6 +46,26 @@ test('an admin adds an api and a customer that uses it, changes both, and delete
   await hotline.reads('No apis yet.');
 });
 
+test('an api keeps its version of a spec until an admin chooses another', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('adyen', spec);
+  await hotline.hasApi('adyen-live', 'adyen', 'live.adyen.example');
+  await hotline.reads('adyen, version 1');
+  await hotline.follow('Specs');
+  await hotline.page.getByRole('link', { name: /^adyen/ }).click();
+  await hotline.hasNextVersion(spec, 2);
+  await hotline.follow('Apis');
+  await expect(hotline.rows()).toContainText('adyen, version 1');
+
+  await hotline.page.getByRole('link', { name: /^adyen-live/ }).click();
+  await hotline.press('Change');
+  await expect(hotline.page.getByRole('combobox', { name: 'Version' }).locator('option:checked')).toHaveText(/^1, /);
+  await hotline.page.getByRole('combobox', { name: 'Version' }).selectOption({ index: 0 });
+  await hotline.press('Save');
+
+  await hotline.reads('adyen, version 2');
+});
+
 test('a form says what is wrong with it, at its place', async ({ hotline }) => {
   await hotline.as('admin');
   await hotline.hasSpec('adyen', spec);
