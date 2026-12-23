@@ -77,6 +77,9 @@ type proxiesSUT struct {
 
 // oneConfig is the config for every proxy, or none.
 type oneConfig struct {
+	// Configs is nil: these tests ask for no integrations.
+	proxies.Configs
+
 	config *proxies.Config
 	files  map[string][]byte
 	broken error

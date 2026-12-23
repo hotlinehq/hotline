@@ -65,6 +65,65 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 9)).To(BeEmpty())
 	})
 
+	It("tells which integrations of an organization a proxy with some tags knows, and the names of their apis", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		stripe, adyen := sut.API(acme, "stripe", "api.stripe.com"), sut.API(acme, "adyen", "checkout.adyen.com")
+		hobby, bakery := sut.Integration(acme, "Hobby", stripe, adyen), sut.Integration(acme, "Bakery", adyen)
+		foreign := sut.Integration(bolt, "Hobby", sut.API(bolt, "stripe", "api.stripe.com"))
+		bakery.Tags = map[string]string{}
+		Expect(sut.ChangeIntegration(context.Background(), acme.Admin, bakery)).To(Equal(bakery))
+		ids := []uuid.UUID{hobby.ID, bakery.ID, foreign.ID, uuid.NewV7()}
+
+		Expect(sut.KnownIntegrations(context.Background(), acme.ID, map[string]string{"env": "prod", "more": "yes"}, ids)).
+			To(Equal(map[uuid.UUID][]string{hobby.ID: {"adyen", "stripe"}, bakery.ID: {"adyen"}}))
+		Expect(sut.KnownIntegrations(context.Background(), acme.ID, map[string]string{"env": "stage"}, ids)).
+			To(Equal(map[uuid.UUID][]string{bakery.ID: {"adyen"}}))
+		Expect(sut.KnownIntegrations(context.Background(), acme.ID, nil, ids[:1])).To(BeEmpty())
+	})
+
+	It("tells which integrations of an organization changed or were deleted after a revision", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		api := sut.API(acme, "adyen", "checkout.adyen.com")
+		hobby, bakery, zoo := sut.Integration(acme, "Hobby", api), sut.Integration(acme, "Bakery", api), sut.Integration(acme, "Zoo", api)
+		foreign := sut.Integration(bolt, "Hobby", sut.API(bolt, "adyen", "checkout.adyen.com"))
+		before := sut.Changes(acme, 0)
+		Expect(before.IDs).To(BeEmpty())
+
+		for _, name := range []string{"One", "Two"} {
+			hobby.Name = name
+			Expect(sut.ChangeIntegration(context.Background(), acme.Admin, hobby)).To(Equal(hobby))
+		}
+		Expect(sut.DeleteIntegration(context.Background(), acme.Admin, acme.ID, bakery.ID)).To(Succeed())
+		Expect(sut.DeleteIntegration(context.Background(), bolt.Admin, bolt.ID, foreign.ID)).To(Succeed())
+		Expect(sut.DeleteIntegration(context.Background(), acme.Admin, acme.ID, bakery.ID)).To(MatchError(integrations.ErrNotFound))
+
+		after := sut.Changes(acme, before.Now)
+		Expect(after.IDs).To(ConsistOf(hobby.ID, bakery.ID))
+		Expect(after.All).To(BeFalse())
+		Expect(after.Now).To(BeNumerically(">", before.Now))
+		sut.Integration(acme, "More", api)
+		Expect(sut.Changes(acme, after.Now).IDs).To(BeEmpty())
+		Expect(sut.DeleteIntegration(context.Background(), acme.Admin, acme.ID, zoo.ID)).To(Succeed())
+		Expect(sut.Changes(acme, after.Now).IDs).To(Equal([]uuid.UUID{zoo.ID}))
+	})
+
+	It("tells that any integration may have changed when an api got another name, and not when it kept it", func() {
+		sut := forProxyConfigs(empty())
+		acme := sut.Shops("Acme")
+		api := sut.API(acme, "adyen", "checkout.adyen.com")
+
+		api.Hosts = []string{"live.adyen.com"}
+		Expect(sut.ChangeAPI(context.Background(), acme.Admin, api)).To(Equal(api))
+		kept := sut.Changes(acme, 0)
+		api.Name = "adyen-live"
+		Expect(sut.ChangeAPI(context.Background(), acme.Admin, api)).To(Equal(api))
+
+		Expect(kept.All).To(BeFalse())
+		Expect(sut.Changes(acme, kept.Now)).To(And(HaveField("All", true), HaveField("IDs", BeEmpty())))
+	})
+
 	It("takes a change of proxy configs from the organization's own admin alone", func() {
 		sut := forProxyConfigs(empty())
 		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
@@ -171,6 +230,19 @@ func newProxyConfig(of shops, name, tag, value string) proxyconfigs.ProxyConfig 
 			Exporters: []map[string]any{{"console": map[string]any{}}},
 		},
 	}
+}
+
+// changes are the integrations that changed after a revision, and the revision now.
+type changes struct {
+	IDs []uuid.UUID
+	All bool
+	Now int64
+}
+
+func (s proxyConfigsSUT) Changes(of shops, after int64) changes {
+	ids, all, now, err := s.ChangedIntegrations(context.Background(), of.ID, after)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return changes{ids, all, now}
 }
 
 // ProxyConfig stores one the test only needs to be there.

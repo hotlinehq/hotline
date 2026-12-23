@@ -92,3 +92,32 @@ func (s *Store) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyco
 func (s *Store) ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
 	return s.specFile(ctx, "coalesce(converted_file, file)", organization, version)
 }
+
+func (s *Store) KnownIntegrations(ctx context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+	if tags == nil {
+		tags = map[string]string{}
+	}
+	rows, _ := s.pool.Query(ctx, `
+		SELECT integrations.id, array_agg(apis.name ORDER BY apis.name)
+		FROM integrations JOIN integration_apis ON integration_id = integrations.id JOIN apis ON apis.id = api_id
+		WHERE integrations.organization_id = $1 AND integrations.id = ANY ($2) AND tags <@ $3 GROUP BY integrations.id`, organization, ids, tags)
+	known := map[uuid.UUID][]string{}
+	var id uuid.UUID
+	var apis []string
+	_, err := pgx.ForEachRow(rows, []any{&id, &apis}, func() error {
+		known[id] = apis
+		apis = nil
+		return nil
+	})
+	return known, err
+}
+
+func (s *Store) ChangedIntegrations(ctx context.Context, organization uuid.UUID, revision int64) (changed []uuid.UUID, all bool, now int64, err error) {
+	// It is one query, so no change falls between what changed and the revision.
+	err = s.pool.QueryRow(ctx, `
+		SELECT revision,
+			ARRAY(SELECT DISTINCT integration_id FROM integration_changes WHERE organization_id = $1 AND revision > $2 AND integration_id IS NOT NULL),
+			EXISTS(SELECT FROM integration_changes WHERE organization_id = $1 AND revision > $2 AND integration_id IS NULL)
+		FROM organizations WHERE id = $1`, organization, revision).Scan(&now, &changed, &all)
+	return changed, all, now, orNotFound(err)
+}

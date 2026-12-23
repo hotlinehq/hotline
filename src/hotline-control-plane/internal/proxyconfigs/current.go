@@ -239,3 +239,16 @@ func (p *ProxyConfigs) SpecFiles(ctx context.Context, organization uuid.UUID, co
 	}
 	return files, nil
 }
+
+// KnownIntegrations gives those of the IDs whose integrations a proxy with these
+// tags knows, each with the names its config has for the apis.
+func (p *ProxyConfigs) KnownIntegrations(ctx context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+	return p.store.KnownIntegrations(ctx, organization, tags, ids)
+}
+
+// ChangedIntegrations tells which integrations were changed or deleted after a
+// revision of the organization, and which revision it has now. With all, any of
+// them may have changed. A change is remembered for an hour at least.
+func (p *ProxyConfigs) ChangedIntegrations(ctx context.Context, organization uuid.UUID, after int64) (changed []uuid.UUID, all bool, now int64, err error) {
+	return p.store.ChangedIntegrations(ctx, organization, after)
+}

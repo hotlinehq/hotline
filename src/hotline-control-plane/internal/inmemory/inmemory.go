@@ -45,6 +45,16 @@ type Store struct {
 	// proxyConfigs has all versions of all of them, the oldest first.
 	proxyConfigs []proxyconfigs.ProxyConfig
 	revisions    map[uuid.UUID]int64
+	// changes are those of integrations, the oldest first.
+	changes []change
+}
+
+// change says that an organization got its revision with a change of an
+// integration, or of any of them when it is uuid.Nil().
+type change struct {
+	organization uuid.UUID
+	revision     int64
+	integration  uuid.UUID
 }
 
 type passwordLink struct {

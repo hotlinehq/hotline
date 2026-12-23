@@ -55,7 +55,7 @@ func unless(ctx context.Context, tx pgx.Tx, refused error, condition string, val
 
 func (s *Store) ChangeAPI(ctx context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
 	return s.putAPI(ctx, by, api, func(tx pgx.Tx) error {
-		_, err := oneAPI(tx.Query(ctx, selectAPIs+"AND apis.id = $2", api.Organization, api.ID))
+		before, err := oneAPI(tx.Query(ctx, selectAPIs+"AND apis.id = $2", api.Organization, api.ID))
 		if err == nil {
 			err = checkSpec(ctx, tx, api)
 		}
@@ -63,6 +63,10 @@ func (s *Store) ChangeAPI(ctx context.Context, by uuid.UUID, api integrations.AP
 			err = unless(ctx, tx, integrations.ErrHostUsed, `NOT EXISTS (
 				SELECT FROM integration_apis AS its JOIN integration_apis AS other USING (integration_id) JOIN apis ON apis.id = other.api_id
 				WHERE its.api_id = $1 AND other.api_id <> $1 AND apis.hosts && $2)`, api.ID, api.Hosts)
+		}
+		if err == nil && before.Name != api.Name {
+			// Proxies know the apis of an integration by their names.
+			err = noteChange(ctx, tx, api.Organization, nil)
 		}
 		return do(ctx, tx, err, statement{"UPDATE apis SET name = $2, hosts = $3, spec_version_id = $4 WHERE id = $1", []any{api.ID, api.Name, api.Hosts, api.SpecVersion}})
 	})
@@ -158,6 +162,9 @@ func (s *Store) ChangeIntegration(ctx context.Context, by uuid.UUID, integration
 		if err == nil {
 			err = checkIntegration(ctx, tx, integration)
 		}
+		if err == nil {
+			err = noteChange(ctx, tx, integration.Organization, &integration.ID)
+		}
 		changed.Name, changed.APIs, changed.Tags = integration.Name, integration.APIs, integration.Tags
 		return do(ctx, tx, err,
 			statement{"UPDATE integrations SET name = $2, small_name = $3, tags = $4 WHERE id = $1", []any{integration.ID, integration.Name, strings.ToLower(integration.Name), integration.Tags}},
@@ -204,6 +211,18 @@ func (s *Store) Integration(ctx context.Context, organization, id uuid.UUID) (in
 
 func (s *Store) DeleteIntegration(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
-		return deleteOne(ctx, tx, integrations.ErrNotFound, "DELETE FROM integrations WHERE organization_id = $1 AND id = $2", organization, id)
+		err := deleteOne(ctx, tx, integrations.ErrNotFound, "DELETE FROM integrations WHERE organization_id = $1 AND id = $2", organization, id)
+		if err == nil {
+			err = noteChange(ctx, tx, organization, &id)
+		}
+		return err
 	})
+}
+
+// noteChange remembers that the next revision of the organization changes an
+// integration, or any of them when it is nil, and forgets changes from long ago.
+func noteChange(ctx context.Context, tx pgx.Tx, organization uuid.UUID, integration *uuid.UUID) error {
+	return do(ctx, tx, nil,
+		statement{"DELETE FROM integration_changes WHERE organization_id = $1 AND changed_at < now() - interval '1 hour'", []any{organization}},
+		statement{"INSERT INTO integration_changes (organization_id, revision, integration_id, changed_at) SELECT id, revision + 1, $2, now() FROM organizations WHERE id = $1", []any{organization, integration}})
 }

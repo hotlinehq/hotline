@@ -107,6 +107,14 @@ type Store interface {
 	// ReadySpecFile is the file of a ready version of a spec: the converted one
 	// when there is one, and else the file as it came.
 	ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
+
+	// KnownIntegrations are those of the organization with one of these IDs whose
+	// tags are all among tags, each with the names of its apis in order.
+	KnownIntegrations(ctx context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error)
+	// ChangedIntegrations gives the integrations of the organization that were changed or
+	// deleted after a revision of it, and the revision it has now. With all, any
+	// of them may have changed. It remembers changes for an hour at least.
+	ChangedIntegrations(ctx context.Context, organization uuid.UUID, revision int64) (changed []uuid.UUID, all bool, now int64, err error)
 }
 
 // ProxyConfigs keeps the proxy configs of all organizations.

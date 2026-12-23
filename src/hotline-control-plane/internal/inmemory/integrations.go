@@ -55,6 +55,9 @@ func (s *Store) ChangeAPI(_ context.Context, by uuid.UUID, api integrations.API)
 			}
 		}
 	}
+	if s.apis[api.ID].Name != changed.Name {
+		s.noteChange(api.Organization, uuid.Nil())
+	}
 	s.apis[api.ID] = changed
 	return s.api(api.Organization, api.ID)
 }
@@ -160,6 +163,7 @@ func (s *Store) ChangeIntegration(_ context.Context, by uuid.UUID, integration i
 		return integrations.Integration{}, err
 	}
 	s.integrations[integration.ID] = changed
+	s.noteChange(integration.Organization, integration.ID)
 	return changed, nil
 }
 
@@ -206,5 +210,10 @@ func (s *Store) DeleteIntegration(_ context.Context, by, organization, id uuid.U
 		return err
 	}
 	delete(s.integrations, id)
+	s.noteChange(organization, id)
 	return nil
+}
+
+func (s *Store) noteChange(organization, integration uuid.UUID) {
+	s.changes = append(s.changes, change{organization, s.revisions[organization], integration})
 }
