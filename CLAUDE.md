@@ -25,7 +25,13 @@ See [docs/decisions/code-review.md](docs/decisions/code-review.md).
 
 ## Before every push
 
-Run `make check`, with `make postgres` running: lint, the Go tests, the database tests and coverage, in that order. CI runs more (the browser app's tests and the checks that generated files are up to date); run those too when the change touches them.
+A task is done only when these checks pass. Show their output in your reply to Peter.
+
+- `make check`, with `make postgres` running: lint, the Go tests, the database tests and coverage, in that order.
+- `make app-test` when the change touches the browser app (`src/hotline-control-plane-app`).
+- When the change touches what they are made from, the generated files are up to date: `make metrics-file`, `make api-code`, `make arch-rules` and `make lineage` leave no change in git.
+
+CI runs the same checks.
 
 ## Security check before a pull request
 
