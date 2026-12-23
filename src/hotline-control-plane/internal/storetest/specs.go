@@ -26,13 +26,13 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		acme, eva := sut.Company("Acme")
 
 		first := newSpec(acme, "stripe")
-		Expect(sut.AddSpec(context.Background(), eva.ID, first, uploadOf("one"), noon().Add(time.Hour))).To(Succeed())
-		again, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, first.Spec, uuid.NewV7(), uploadOf("another"), noon().Add(time.Hour), noon().Add(time.Minute))
+		Expect(sut.AddSpec(context.Background(), eva.ID, first, linkTo("one"))).To(Equal(first))
+		again, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, first.Spec, uuid.NewV7(), linkTo("another"), noon().Add(time.Minute))
 		Expect(err).NotTo(HaveOccurred())
 		Expect(again).To(Equal(first))
 		ready := sut.Ready(acme, eva, "stripe", "one")
 		next := uuid.NewV7()
-		second, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, first.Spec, next, uploadOf("two"), noon().Add(time.Hour), noon())
+		second, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, first.Spec, next, linkTo("two"), noon())
 		Expect(err).NotTo(HaveOccurred())
 		other := sut.Start(acme, eva, "s3", "three")
 
@@ -50,7 +50,8 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		acme, eva := sut.Company("Acme")
 		sut.Start(acme, eva, "stripe", "one")
 
-		Expect(sut.AddSpec(context.Background(), eva.ID, newSpec(acme, "stripe"), uploadOf("two"), noon().Add(time.Hour))).To(MatchError(specs.ErrNameTaken))
+		_, err := sut.AddSpec(context.Background(), eva.ID, newSpec(acme, "stripe"), linkTo("two"))
+		Expect(err).To(MatchError(specs.ErrNameTaken))
 
 		sut.TakesNoFile("two", noon())
 	})
@@ -85,12 +86,12 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(err).NotTo(HaveOccurred())
 
 		for _, document := range []string{"1", "2"} {
-			version, file, err := sut.BeginSpecCheck(context.Background(), noon())
+			version, file, err := sut.BeginSpecWork(context.Background(), specs.Checking, noon())
 			Expect(err).NotTo(HaveOccurred())
 			Expect(file).To(BeEquivalentTo(document))
 			Expect(version.State).To(Equal(specs.Checking))
 		}
-		_, _, err = sut.BeginSpecCheck(context.Background(), noon())
+		_, _, err = sut.BeginSpecWork(context.Background(), specs.Checking, noon())
 		Expect(err).To(MatchError(specs.ErrNotFound))
 	})
 
@@ -103,7 +104,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		sut.TakesNoFile("one", noon())
 		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, version.ID, noon())
 		Expect(err).To(MatchError(specs.ErrChecking))
-		_, err = sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, version.Spec, uuid.NewV7(), uploadOf("more"), noon().Add(time.Hour), noon())
+		_, err = sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, version.Spec, uuid.NewV7(), linkTo("more"), noon())
 		Expect(err).To(MatchError(specs.ErrChecking))
 	})
 
@@ -149,6 +150,67 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(converted(version.ID)).To(BeNil())
 	})
 
+	It("fetches a version that is imported, and then checks it", func() {
+		sut := forSpecs(empty())
+		acme, eva := sut.Company("Acme")
+		first := newSpec(acme, "stripe")
+
+		added, err := sut.AddSpec(context.Background(), eva.ID, first, at(address))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(added).To(Equal(first.Import(address)))
+		Expect(sut.SpecVersion(context.Background(), acme.ID, first.ID)).To(Equal(added))
+		_, _, err = sut.BeginSpecWork(context.Background(), specs.Checking, noon())
+		Expect(err).To(MatchError(specs.ErrNotFound))
+		fetching, file, err := sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(fetching).To(Equal(added))
+		Expect(file).To(BeEmpty())
+		_, _, err = sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).To(MatchError(specs.ErrNotFound))
+
+		Expect(sut.EndSpecFetch(context.Background(), first.ID, noon().Add(time.Second), []byte("late"), noon())).To(MatchError(specs.ErrNotFound))
+		Expect(sut.EndSpecFetch(context.Background(), first.ID, noon(), []byte("one"), noon())).To(Succeed())
+		Expect(sut.EndSpecFetch(context.Background(), first.ID, noon(), []byte("again"), noon())).To(MatchError(specs.ErrNotFound))
+		checking, file, err := sut.BeginSpecWork(context.Background(), specs.Checking, noon())
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(checking).To(And(HaveField("State", specs.Checking), HaveField("Size", 3), HaveField("ImportedFrom", address)))
+		Expect(file).To(BeEquivalentTo("one"))
+	})
+
+	It("starts a version that is being fetched again only when that ended", func() {
+		sut := forSpecs(empty())
+		acme, eva := sut.Company("Acme")
+		version := sut.Uploaded(acme, eva, "stripe", "old")
+		start := func(source specs.Source) (specs.Version, error) {
+			return sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, version.Spec, uuid.NewV7(), source, noon())
+		}
+
+		imported, err := start(at(address))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(imported).To(Equal(version.Import(address)))
+		sut.TakesNoFile("old", noon())
+		Expect(sut.SpecFile(context.Background(), acme.ID, version.ID)).To(BeNil())
+		_, err = start(linkTo("new"))
+		Expect(err).To(MatchError(specs.ErrChecking))
+		_, err = sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, version.ID, noon())
+		Expect(err).To(MatchError(specs.ErrChecking))
+
+		_, _, err = sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.FailSpecWork(context.Background(), specs.Checking, noon(), "not this")).To(Succeed())
+		Expect(sut.FailSpecWork(context.Background(), specs.Fetching, noon(), "never came")).To(Succeed())
+		Expect(sut.EndSpecFetch(context.Background(), version.ID, noon(), []byte("late"), noon())).To(MatchError(specs.ErrNotFound))
+		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(HaveField("State", specs.Failed), HaveField("Problems", []string{"never came"})))
+		_, err = start(at(address + "?2"))
+		Expect(err).NotTo(HaveOccurred())
+		_, _, err = sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), problems("no such host"))).To(Succeed())
+
+		Expect(sut.Uploaded(acme, eva, "stripe", "new")).To(And(HaveField("Number", 1), HaveField("State", specs.Waiting), HaveField("ImportedFrom", "")))
+	})
+
 	It("never changes a version that is ready", func() {
 		sut := forSpecs(empty())
 		acme, eva := sut.Company("Acme")
@@ -158,7 +220,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, ready.ID, noon())
 		Expect(err).To(MatchError(specs.ErrReady))
 		Expect(sut.EndSpecCheck(context.Background(), ready.ID, noon(), problems("too late"))).To(MatchError(specs.ErrNotFound))
-		Expect(sut.FailSpecChecks(context.Background(), noon().Add(time.Hour), "too late")).To(Succeed())
+		Expect(sut.FailSpecWork(context.Background(), specs.Checking, noon().Add(time.Hour), "too late")).To(Succeed())
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, ready.ID)).To(Equal(ready))
 	})
@@ -172,9 +234,9 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, waits.ID, noon())
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(sut.FailSpecChecks(context.Background(), noon().Add(-time.Second), "never ended")).To(Succeed())
+		Expect(sut.FailSpecWork(context.Background(), specs.Checking, noon().Add(-time.Second), "never ended")).To(Succeed())
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(HaveField("State", specs.Checking))
-		Expect(sut.FailSpecChecks(context.Background(), noon(), "never ended")).To(Succeed())
+		Expect(sut.FailSpecWork(context.Background(), specs.Checking, noon(), "never ended")).To(Succeed())
 		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), specs.Result{})).To(MatchError(specs.ErrNotFound))
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(
@@ -208,7 +270,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(err).To(MatchError(specs.ErrNoFile))
 		for _, spec := range []uuid.UUID{uuid.NewV7(), bolts.Spec} {
 			Expect(sut.SpecVersions(context.Background(), acme.ID, spec)).To(Equal([]specs.Version{}))
-			_, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, spec, uuid.NewV7(), uploadOf("more"), noon().Add(time.Hour), noon())
+			_, err := sut.StartSpecVersion(context.Background(), eva.ID, acme.ID, spec, uuid.NewV7(), linkTo("more"), noon())
 			Expect(err).To(MatchError(specs.ErrNotFound))
 		}
 		for _, id := range []uuid.UUID{uuid.NewV7(), bolts.ID} {
@@ -232,8 +294,9 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		version := sut.Uploaded(acme, eva, "stripe", "one")
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, outsider.ID: accounts.ErrNotFound} {
-			Expect(sut.AddSpec(context.Background(), by, newSpec(acme, "s3"), uploadOf("theirs"), noon().Add(time.Hour))).To(MatchError(why))
-			_, err := sut.StartSpecVersion(context.Background(), by, acme.ID, version.Spec, uuid.NewV7(), uploadOf("theirs"), noon().Add(time.Hour), noon())
+			_, err := sut.AddSpec(context.Background(), by, newSpec(acme, "s3"), linkTo("theirs"))
+			Expect(err).To(MatchError(why))
+			_, err = sut.StartSpecVersion(context.Background(), by, acme.ID, version.Spec, uuid.NewV7(), linkTo("theirs"), noon())
 			Expect(err).To(MatchError(why))
 			_, err = sut.AskSpecCheck(context.Background(), by, acme.ID, version.ID, noon())
 			Expect(err).To(MatchError(why))
@@ -253,6 +316,15 @@ func forSpecs(store AccountsAndSpecs) specsSUT { return specsSUT{forStore(store)
 func problems(all ...string) specs.Result { return specs.Result{Problems: all} }
 
 func uploadOf(link string) specs.Hash { return specs.Hash(hash(link)) }
+
+// linkTo is an upload that works for an hour.
+func linkTo(link string) specs.Source {
+	return specs.Source{Upload: uploadOf(link), UploadEndsAt: noon().Add(time.Hour)}
+}
+
+const address = "https://a.example/openapi.yaml"
+
+func at(address string) specs.Source { return specs.Source{Address: address} }
 
 // newSpec is a spec of an organization, as its first version.
 func newSpec(organization accounts.Organization, name string) specs.Version {
@@ -274,13 +346,13 @@ func (s specsSUT) Latest(organization accounts.Organization, name string) *specs
 // Start starts a version of the spec with a name, a new one if there is none.
 // Its upload has a link, for an hour.
 func (s specsSUT) Start(organization accounts.Organization, by accounts.User, name, link string) specs.Version {
-	latest, end := s.Latest(organization, name), noon().Add(time.Hour)
+	latest := s.Latest(organization, name)
 	if latest == nil {
 		first := newSpec(organization, name)
-		Expect(s.AddSpec(context.Background(), by.ID, first, uploadOf(link), end)).WithOffset(1).To(Succeed())
+		Expect(s.AddSpec(context.Background(), by.ID, first, linkTo(link))).WithOffset(1).To(Equal(first))
 		return first
 	}
-	version, err := s.StartSpecVersion(context.Background(), by.ID, organization.ID, latest.Spec, uuid.NewV7(), uploadOf(link), end, noon())
+	version, err := s.StartSpecVersion(context.Background(), by.ID, organization.ID, latest.Spec, uuid.NewV7(), linkTo(link), noon())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return version
 }
@@ -298,7 +370,7 @@ func (s specsSUT) Uploaded(organization accounts.Organization, by accounts.User,
 func (s specsSUT) Check(organization accounts.Organization, by accounts.User, spec string) specs.Version {
 	_, err := s.AskSpecCheck(context.Background(), by.ID, organization.ID, s.Latest(organization, spec).ID, noon())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	version, _, err := s.BeginSpecCheck(context.Background(), noon())
+	version, _, err := s.BeginSpecWork(context.Background(), specs.Checking, noon())
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(version.SpecName).WithOffset(1).To(Equal(spec))
 	return version

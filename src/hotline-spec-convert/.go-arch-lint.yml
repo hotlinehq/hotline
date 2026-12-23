@@ -26,6 +26,7 @@ excludeFiles:
 
 components:
   asyncapi: { in: asyncapi }
+  join: { in: join }
   openapi: { in: openapi }
   trim: { in: internal/trim }
   yamldoc: { in: internal/yamldoc }
@@ -34,6 +35,9 @@ deps:
   asyncapi:
     mayDependOn:
       - trim
+      - yamldoc
+  join:
+    mayDependOn:
       - yamldoc
   openapi:
     mayDependOn:

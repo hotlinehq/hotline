@@ -111,6 +111,15 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - A version is never deleted, and an organization may have any number. Revisit when specs fill the database, or when somebody uploads one with a secret in it.
     - Confirmation: tests with files over each limit, and Stripe's spec through the real program.
 
+29. **A spec is also imported from a web address** (Peter, 2026-12-23), with `from: {url}` where a spec or its next version is created. It is not imported from our own catalog, `specs/`: Peter wants to think again whether users need that.
+    - The address is `https://` and public. The control plane checks the address a name turned out to have, right before it connects, so nobody can have it read what only its own network should see (package `specfetch`). It does so without the HTTP proxy of its environment, which would look up the name itself.
+    - The state `fetching` comes before `checking`. A fetch takes 90 seconds at most, and four run at a time next to the one check, so a slow host holds up nobody's check.
+    - Files that the spec points to with `$ref` come too, one after another: 1,000 at most, of 10 MiB together. Files with only examples or descriptions are left where they are. The check joins the files (package `join` of `hotline-spec-convert`), before it converts them.
+    - All files are kept as they came. A version keeps one file, so several are one zip archive (package `specarchive`), and each check starts from it again.
+    - An uploaded file that points to another is refused and names it. Before, a path in another file passed the check with none of its calls.
+    - Revisit when a vendor's spec has more files than come in time: DigitalOcean's has 2,275. Then fetch several at once.
+    - Revisit if users keep specs on a host that is not public, such as their own GitLab.
+
 ## Tripwires
 
 - Confirmation: CI fails when the API code imports anything outside Go's standard library, when the generated code differs from the OpenAPI file, and when the generator takes a rule it does not check. The store's tests run on PostgreSQL 19 as on the store in memory.

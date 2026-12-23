@@ -92,7 +92,7 @@ whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- template "parameters" .HeaderParams}}
 {{- range .Bodies}}
 	{{if eq .ContentType "application/octet-stream"}}File []byte
-	{{- else}}Body {{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}{{end}}
+	{{- else}}Body {{if not .Required}}*{{end}}{{template "type" (index $op.Spec.RequestBody.Value.Content .ContentType).Schema}}{{end}}
 {{- end}}
 }
 {{end}}

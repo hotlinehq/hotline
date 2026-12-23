@@ -50,6 +50,46 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(next.Body.String()).To(And(ContainSubstring(`"number":2`), Not(ContainSubstring(id))))
 	})
 
+	It("are imported from a web address, the next version too", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		const from = `"from":{"url":"https://a.example/openapi.yaml"}`
+		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe",`+from+`}`)
+		id, spec := partOf(created, "version", "id"), partOf(created, "version", "specId")
+		at, versions := within(acme, "/spec-versions/"+id), within(acme, "/specs/"+spec+"/versions")
+
+		Expect(created.Code).To(Equal(http.StatusCreated))
+		Expect(created.Body).To(MatchJSON(`{"version":{"id":"` + id + `","specId":"` + spec + `","specName":"stripe","number":1,"state":"fetching",
+			"importedFrom":"https://a.example/openapi.yaml","problems":[],"changes":[],"size":0,"createdAt":"2026-12-22T12:00:00Z"}}`))
+		Expect(jan.call(http.MethodPost, versions, "{"+from+"}")).To(refuse(http.StatusConflict, specs.ErrChecking.Error()))
+		jan.RunChecks()
+		Eventually(jan.Reading(at)).Should(ContainSubstring(`"state":"ready"`))
+		Expect(jan.Reading(at + "/file")()).To(Equal("the file at https://a.example/openapi.yaml"))
+
+		next := jan.call(http.MethodPost, versions, "{"+from+"}")
+		Expect(next.Code).To(Equal(http.StatusOK))
+		Expect(next.Body.String()).To(And(ContainSubstring(`"number":2`), ContainSubstring(`"state":"fetching"`), Not(ContainSubstring("uploadUrl"))))
+	})
+
+	It("are uploaded when the next version says nothing of an address", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+
+		Expect(jan.call(http.MethodPost, stripe.versions, "{}").Body.String()).To(ContainSubstring("uploadUrl"))
+	})
+
+	It("are not imported from an address that is none of a spec", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+
+		for _, address := range []string{"https://eva:secret@a.example/a", "http://a.example/a"} {
+			reply := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe","from":{"url":"`+address+`"}}`)
+			Expect(reply.Code).To(Equal(http.StatusUnprocessableEntity))
+			Expect(reply.Body.String()).To(ContainSubstring(`"body.from.url"`))
+		}
+	})
+
 	It("tell every problem of a file the proxies cannot use, and take another", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -165,14 +205,19 @@ func within(organization, path string) string {
 
 // checkBySample finds problems in one file alone, and converts one. Package speccheck does the
 // real check.
-func checkBySample(file []byte) (specs.Result, error) {
+func checkBySample(file []byte) specs.Result {
 	if string(file) == "broken" {
-		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}, nil
+		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}
 	}
 	if string(file) == "old" {
-		return specs.Result{Converted: []byte("new"), Changes: []string{"the version is 3.2.0"}}, nil
+		return specs.Result{Converted: []byte("new"), Changes: []string{"the version is 3.2.0"}}
 	}
-	return specs.Result{}, nil
+	return specs.Result{}
+}
+
+// fetchSample gives a file for every address.
+func fetchSample(_ context.Context, address string) ([]byte, error) {
+	return []byte("the file at " + address), nil
 }
 
 // RunChecks runs the checks until the test ends.
@@ -181,7 +226,7 @@ func (s browserSUT) RunChecks() {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		s.specs.RunChecks(ctx, time.Second, slog.New(slog.DiscardHandler))
+		s.specs.Run(ctx, time.Second, slog.New(slog.DiscardHandler))
 	}()
 	DeferCleanup(func() {
 		cancel()

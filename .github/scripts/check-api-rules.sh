@@ -96,7 +96,6 @@ for more in "false" "true" "{ type: string }"; do
   refuses "an object in a request says nothing of additionalProperties" "required: [sku, quantity]" \
     $'required: [sku, quantity]\n      additionalProperties: '"$more"
 done
-refuses "a request body is required: true" $'requestBody:\n        required: true' 'requestBody:'
 refuses "a body is application/json" $'required: true\n        content:\n          application/json:' \
   $'required: true\n        content:\n          text/plain:'
 refuses "a body is application/json" $'description: The order.\n          content:\n            application/json:' \
@@ -107,6 +106,7 @@ for other in "{ type: string, format: binary }" "{ type: string, maxLength: 10 }
   "{ type: string, format: binary, maxLength: 10, writeOnly: true }"; do
   refuses "a file is of type string and format binary" "$file" "$other"
 done
+refuses "a file is required: true" $'required: true\n        content:\n          application/octet-stream' $'content:\n          application/octet-stream'
 refuses "$rule" "$file" "{ type: string, format: binary, maxLength: 10, contentMediaType: text/html }"
 refuses "or a misspelt one" "$file" "{ type: string, format: binary, maxLength: 10, minlength: 1 }"
 refuses "a request has one kind of body" "$file" "$file"$'\n          application/json:\n            schema: { $ref: \'#/components/schemas/NewOrder\' }'

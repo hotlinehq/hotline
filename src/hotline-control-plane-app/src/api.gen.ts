@@ -374,8 +374,16 @@ export interface paths {
         put?: never;
         /**
          * Create a spec
-         * @description Makes a spec with its version 1, and gives a link to upload the file of
-         *     that version to. The rest goes in three steps:
+         * @description Makes a spec with its version 1. Its file is imported or uploaded.
+         *
+         *     To import it, say where it is with `from`. The control plane fetches it
+         *     from there, with the other files it points to, and checks it.
+         *     `getSpecVersion` tells how that goes. The address has to be public, and
+         *     each file at an `https://` address: 1,000 files at most, of 10 MiB together.
+         *     They need to come within 90 seconds.
+         *
+         *     Without `from`, the reply has a link to upload the file to. The rest goes
+         *     in three steps:
          *
          *     1. `PUT` the file to `uploadUrl`, as `curl -T openapi.yaml URL` does. It
          *        needs no login: whoever has the link can upload with it, so keep it
@@ -408,12 +416,13 @@ export interface paths {
         put?: never;
         /**
          * Start the next version of a spec
-         * @description Makes the next version of the spec, and gives a link to upload its file
-         *     to. `createSpec` tells how to go on.
+         * @description Makes the next version of the spec. It is imported with `from`, and
+         *     otherwise the reply has a link to upload its file to. `createSpec` tells
+         *     how to go on.
          *
          *     When the latest version is not ready, because it waits for its file or
-         *     failed its check, this gives the same version again with a new link, and
-         *     the link before ends. While it is being checked, the reply is a `409`.
+         *     failed, this starts the same version again, and the link before ends. While
+         *     it is being fetched or checked, the reply is a `409`.
          */
         post: operations["startSpecVersion"];
         delete?: never;
@@ -431,7 +440,7 @@ export interface paths {
         };
         /**
          * See a version
-         * @description Ask again every second or two while `state` is `checking`.
+         * @description Ask again every second or two while `state` is `fetching` or `checking`.
          */
         get: operations["getSpecVersion"];
         put?: never;
@@ -767,14 +776,23 @@ export interface components {
         NewSpec: {
             /** @description Lower-case letters, digits, dots, dashes and underscores. */
             name: string;
+            from?: components["schemas"]["SpecSource"];
+        };
+        NewSpecVersion: {
+            from?: components["schemas"]["SpecSource"];
+        };
+        /** @description Where to import a spec from. */
+        SpecSource: {
+            /** @description A public `https://` address. Every member of the organization can see it, so it should hold no secret. */
+            url: string;
         };
         /**
-         * @description `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
+         * @description `fetching`: its file comes from its web address now or soon. `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
          *     is checked now or soon. `ready`: the proxies can use it, and it never
          *     changes. `failed`: they cannot, and `problems` says why.
          * @enum {string}
          */
-        SpecState: "waiting" | "checking" | "ready" | "failed";
+        SpecState: "fetching" | "waiting" | "checking" | "ready" | "failed";
         /** @description One version of a spec. */
         SpecVersion: {
             /** Format: uuid */
@@ -785,7 +803,9 @@ export interface components {
             /** @description Counts the versions of the spec from 1. */
             number: number;
             state: components["schemas"]["SpecState"];
-            /** @description What has to change in the file of a version that failed, at most 100. */
+            /** @description The web address its file comes from. It is left out for an upload. */
+            importedFrom?: string;
+            /** @description Why a version failed: what has to change in its file, or why it was not imported. At most 100. */
             problems: string[];
             /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `getConvertedSpecFile` gives the changed one. */
             changes: string[];
@@ -800,12 +820,13 @@ export interface components {
         SpecVersionList: {
             versions: components["schemas"]["SpecVersion"][];
         };
-        SpecUpload: {
+        /** @description A version that was started. One that is imported has no link to upload to. */
+        StartedSpecVersion: {
             version: components["schemas"]["SpecVersion"];
             /** @description Where to `PUT` the file, a full address or one that starts with `/`. */
-            uploadUrl: string;
+            uploadUrl?: string;
             /** Format: date-time */
-            uploadEndsAt: string;
+            uploadEndsAt?: string;
         };
         PasswordLink: {
             /** @description What the member sets a new password with. */
@@ -1551,6 +1572,7 @@ export interface operations {
                      *           "specName": "stripe",
                      *           "number": 2,
                      *           "state": "ready",
+                     *           "importedFrom": "https://example.com/openapi.yaml",
                      *           "problems": [],
                      *           "changes": [],
                      *           "size": 6215543,
@@ -1578,14 +1600,17 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "name": "stripe"
+                 *       "name": "stripe",
+                 *       "from": {
+                 *         "url": "https://example.com/openapi.yaml"
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["NewSpec"];
             };
         };
         responses: {
-            /** @description The first version, and where to upload its file. */
+            /** @description The first version, and where to upload its file when it is not imported. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1608,7 +1633,7 @@ export interface operations {
                      *       "uploadEndsAt": "2027-01-01T12:15:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["SpecUpload"];
+                    "application/json": components["schemas"]["StartedSpecVersion"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -1641,6 +1666,7 @@ export interface operations {
                      *           "specName": "stripe",
                      *           "number": 2,
                      *           "state": "ready",
+                     *           "importedFrom": "https://example.com/openapi.yaml",
                      *           "problems": [],
                      *           "changes": [],
                      *           "size": 6215543,
@@ -1665,9 +1691,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "from": {
+                 *         "url": "https://example.com/openapi.yaml"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewSpecVersion"];
+            };
+        };
         responses: {
-            /** @description The version, and where to upload its file. */
+            /** @description The version, and where to upload its file when it is not imported. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1690,7 +1727,7 @@ export interface operations {
                      *       "uploadEndsAt": "2027-01-01T12:15:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["SpecUpload"];
+                    "application/json": components["schemas"]["StartedSpecVersion"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -1721,6 +1758,7 @@ export interface operations {
                      *       "specName": "stripe",
                      *       "number": 2,
                      *       "state": "ready",
+                     *       "importedFrom": "https://example.com/openapi.yaml",
                      *       "problems": [],
                      *       "changes": [],
                      *       "size": 6215543,
@@ -1758,6 +1796,7 @@ export interface operations {
                      *       "specName": "stripe",
                      *       "number": 2,
                      *       "state": "checking",
+                     *       "importedFrom": "https://example.com/openapi.yaml",
                      *       "problems": [],
                      *       "changes": [],
                      *       "size": 6215543,

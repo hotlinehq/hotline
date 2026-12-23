@@ -117,7 +117,7 @@ func (c *converter) changes() []string {
 		inHeaders:     "a correlation id in a header, which a WebSocket message has none of: left out",
 		olderWords:    "a schema keyword that OpenAPI 3.2 writes in another way: written so",
 		besideRef:     "keywords beside a $ref, which AsyncAPI ignores: left out",
-		yamlNames:     "what YAML names with & and uses with * or <<: written out",
+		yamlNames:     yamldoc.ToldWrittenOut,
 	} {
 		if count := c.counts[change(kind)]; count > 0 {
 			told = append(told, yamldoc.Places(text, count))

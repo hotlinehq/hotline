@@ -1,4 +1,4 @@
-// Package speccheck converts an API spec to what the proxies read, and checks it as
+// Package speccheck joins and converts an API spec to what the proxies read, and checks it as
 // they do. The check runs in
 // this process and cannot be stopped, and a small file can be written so that it
 // takes minutes and gigabytes. So a file is measured first, and one that is far
@@ -8,61 +8,61 @@ package speccheck
 import (
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"strings"
-	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/specarchive"
 	"hotline-control-plane/internal/specs"
 	"hotline-spec-convert/asyncapi"
+	"hotline-spec-convert/join"
 	"hotline-spec-convert/openapi"
 	"hotline-spec/santhosh"
 	"hotline-spec/spec"
 )
 
 // A spec with everything wrong would fill a page of problems nobody reads.
-const (
-	maxProblems      = 100
-	maxProblemLength = 500
-)
+const maxProblems = 100
 
-var errPanic = errors.New("the check of a spec panicked")
-
-// Check converts a file to OpenAPI 3.2 with only what the proxies read, from an older
-// OpenAPI or AsyncAPI 3, and says what they cannot use in it. A panic becomes an error, so that a file can fail only its own
-// check.
-func Check(file []byte) (specs.Result, error) {
-	return caught(func() specs.Result { return resultOf(file) })
-}
-
-func caught(check func() specs.Result) (result specs.Result, err error) {
-	defer func() {
-		if cause := recover(); cause != nil {
-			result, err = specs.Result{}, fmt.Errorf("%w: %v\n%s", errPanic, cause, debug.Stack())
-		}
-	}()
-	return check(), nil
-}
-
-func resultOf(file []byte) specs.Result {
-	// The converters take time for a large file too.
-	if tooMuch := measure(file); tooMuch != "" {
+// Check joins a spec of several files, converts it to OpenAPI 3.2 with only what the
+// proxies read, from an older OpenAPI or AsyncAPI 3, and says what they cannot use in it.
+func Check(file []byte) specs.Result {
+	name, first, others, err := filesOf(file)
+	if err != nil {
+		return specs.Result{Problems: []string{specs.OneLine(err.Error())}}
+	}
+	// Joining and converting take time for a large file too.
+	if tooMuch := measure(first); tooMuch != "" {
 		return specs.Result{Problems: []string{tooMuch}}
 	}
-	converted, changes, err := openapi.Convert(file)
+	joined, changes, err := join.Files(name, first, others)
+	if err != nil {
+		return specs.Result{Problems: listed(err)}
+	}
+	whole := first
+	if joined != nil {
+		whole = joined
+		if tooMuch := measure(joined); tooMuch != "" {
+			return specs.Result{Problems: []string{tooMuch}}
+		}
+	}
+	converted, more, err := openapi.Convert(whole)
 	if converted == nil && err == nil {
-		converted, changes, err = asyncapi.Convert(file)
+		converted, more, err = asyncapi.Convert(whole)
 	}
 	if err != nil {
 		return specs.Result{Problems: listed(err)}
 	}
 	if converted == nil {
+		converted = joined
+	}
+	if converted == nil {
 		return specs.Result{Problems: problemsOf(file)}
 	}
+	changes = append(changes, more...)
 	for i := range changes {
-		changes[i] = tidy(changes[i])
+		changes[i] = specs.OneLine(changes[i])
 	}
 	result := specs.Result{Converted: converted, Changes: changes}
 	if tooMuch := measure(converted); tooMuch != "" {
@@ -71,6 +71,34 @@ func resultOf(file []byte) specs.Result {
 		result.Problems = problemsOf(converted)
 	}
 	return result
+}
+
+var (
+	errAlone  = errors.New("only one file was uploaded: import the spec from its web address, or join its files into one first")
+	errNotHad = errors.New("the archive does not have it")
+)
+
+// filesOf gives the first file of a spec with its name, and what gives the others. An
+// upload is one file without a name, and an import of several is an archive.
+func filesOf(file []byte) (name string, first []byte, others func(string) ([]byte, error), err error) {
+	if !specarchive.Is(file) {
+		return "", file, func(string) ([]byte, error) { return nil, errAlone }, nil
+	}
+	files, err := specarchive.Read(file)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	contents := make(map[string][]byte, len(files))
+	for _, one := range files {
+		contents[one.Address] = one.Content
+	}
+	return files[0].Address, files[0].Content, func(name string) ([]byte, error) {
+		content, has := contents[name]
+		if !has {
+			return nil, errNotHad
+		}
+		return content, nil
+	}, nil
 }
 
 func problemsOf(file []byte) []string {
@@ -98,23 +126,7 @@ func split(err error) []string {
 		}
 		return problems
 	}
-	return []string{tidy(strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))}
-}
-
-// tidy has a text that may quote the file in one line that is not too long, and
-// without the characters a database does not take.
-func tidy(long string) string {
-	plain := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, long)
-	text := []rune(plain)
-	if len(text) > maxProblemLength {
-		text = append(text[:maxProblemLength-1], '…')
-	}
-	return string(text)
+	return []string{specs.OneLine(strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))}
 }
 
 // The largest a spec may be, next to the most that a spec of our catalog has: 27

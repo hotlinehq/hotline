@@ -2,6 +2,7 @@ package specs_test
 
 import (
 	"context"
+	"strings"
 	"time"
 	"uuid"
 
@@ -17,7 +18,7 @@ var _ = Describe("A version of a spec", func() {
 	It("waits for a file, which its link takes for 15 minutes", func() {
 		sut := forAcme()
 
-		first, err := sut.Create(context.Background(), sut.eva, sut.acme, "stripe")
+		first, err := sut.Create(context.Background(), sut.eva, sut.acme, "stripe", "")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(first.Version).To(And(HaveField("Number", 1), HaveField("State", specs.Waiting), HaveField("CreatedAt", sut.now)))
 		Expect(first.Version.ID.String()[14]).To(BeEquivalentTo('7'), "a UUID of version 7")
@@ -39,7 +40,7 @@ var _ = Describe("A version of a spec", func() {
 		sut := forAcme()
 		first := sut.Spec("stripe")
 
-		second, err := sut.Start(context.Background(), sut.eva, sut.acme, first.Version.Spec)
+		second, err := sut.Start(context.Background(), sut.eva, sut.acme, first.Version.Spec, "")
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(second.Version).To(Equal(first.Version))
@@ -47,14 +48,28 @@ var _ = Describe("A version of a spec", func() {
 		Expect(sut.StoreFile(context.Background(), second.Token, []byte("two"))).To(Succeed())
 	})
 
+	It("is imported from an https address alone, with no login in it", func() {
+		sut := forAcme()
+
+		for _, address := range []string{"http://a.example/a", "https://", "https:///a", "https://:443/a", "https://eva:secret@a.example/a", "https://a.example/a#b", "https://a.example/a#", "ftp://a.example", "a.yaml", "https://a.example/%zz", "https://a.example/" + strings.Repeat("a", 2000)} {
+			_, err := sut.Create(context.Background(), sut.eva, sut.acme, "stripe", address)
+			Expect(err).To(MatchError(specs.ErrAddress), address)
+		}
+
+		imported, err := sut.Create(context.Background(), sut.eva, sut.acme, "stripe", "https://a.example:8443/a?b=c")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(imported.Token).To(BeEmpty())
+		Expect(imported.Version).To(And(HaveField("State", specs.Fetching), HaveField("ImportedFrom", "https://a.example:8443/a?b=c")))
+	})
+
 	It("is not started or checked by who is no admin", func() {
 		sut := forAcme()
 		version := sut.Spec("stripe").Version
 
-		upload, err := sut.Create(context.Background(), uuid.NewV7(), sut.acme, "s3")
+		upload, err := sut.Create(context.Background(), uuid.NewV7(), sut.acme, "s3", "")
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 		Expect(upload).To(BeZero())
-		upload, err = sut.Start(context.Background(), uuid.NewV7(), sut.acme, version.Spec)
+		upload, err = sut.Start(context.Background(), uuid.NewV7(), sut.acme, version.Spec, "")
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 		Expect(upload).To(BeZero())
 		_, err = sut.StartCheck(context.Background(), uuid.NewV7(), sut.acme, version.ID)
@@ -82,7 +97,7 @@ type specsSUT struct {
 }
 
 func forAcme() *specsSUT {
-	return forAcmeWith(inmemory.New(), func([]byte) (specs.Result, error) { return specs.Result{}, nil })
+	return forAcmeWith(inmemory.New(), func([]byte) specs.Result { return specs.Result{} }, nil)
 }
 
 // store is one store of accounts and specs.
@@ -91,7 +106,7 @@ type store interface {
 	specs.Store
 }
 
-func forAcmeWith(store store, check func([]byte) (specs.Result, error)) *specsSUT {
+func forAcmeWith(store store, check func([]byte) specs.Result, fetch func(context.Context, string) ([]byte, error)) *specsSUT {
 	s := &specsSUT{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return s.now }
 	users := accounts.New(store, clock)
@@ -101,13 +116,13 @@ func forAcmeWith(store store, check func([]byte) (specs.Result, error)) *specsSU
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
 	s.acme, s.eva = acme.ID, eva.ID
-	s.Specs = specs.New(store, clock, check)
+	s.Specs = specs.New(store, clock, check, fetch)
 	return s
 }
 
 // Spec makes a spec.
 func (s *specsSUT) Spec(name string) specs.Upload {
-	upload, err := s.Create(context.Background(), s.eva, s.acme, name)
+	upload, err := s.Create(context.Background(), s.eva, s.acme, name, "")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return upload
 }

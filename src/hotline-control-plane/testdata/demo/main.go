@@ -26,6 +26,7 @@ import (
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specfetch"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -56,9 +57,9 @@ func run(address, opampAddress string) error {
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
 	go d.keepConnected(ctx)
 
-	apiSpecs := specs.New(store, time.Now, speccheck.Check)
+	apiSpecs := specs.New(store, time.Now, speccheck.Check, specfetch.New(specfetch.PublicOnly()).Fetch)
 	// uncaught: a panic ends the demo.
-	go apiSpecs.RunChecks(ctx, 5*time.Second, logger)
+	go apiSpecs.Run(ctx, 5*time.Second, logger)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)

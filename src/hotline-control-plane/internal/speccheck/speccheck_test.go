@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"hotline-control-plane/internal/specarchive"
 	"hotline-control-plane/internal/speccheck"
 	"hotline-control-plane/internal/specs"
 )
@@ -104,8 +105,32 @@ components:
 		Expect(problemsOf(circle)).To(BeEmpty())
 	})
 
-	It("tells of a schema in another file, which it does not have", func() {
-		Expect(problemsOf(withSchema("{ $ref: 'other.yaml#/a' }"))).To(ConsistOf(ContainSubstring("other.yaml")))
+	It("joins the files of a spec that was imported, and checks what comes out", func() {
+		result := check(split(withSchema("{ $ref: '../schemas.yaml#/order' }"), "order: { type: string, x-hotline-colour: red }"))
+
+		Expect(result.Changes).To(Equal([]string{"the spec was in 2 files: it is one now"}))
+		Expect(string(result.Converted)).To(And(HavePrefix("openapi: 3.2.0"), ContainSubstring("$ref: '#/components/schemas/order'")))
+		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour at /components/schemas/order")))
+	})
+
+	It("joins the files before it converts them", func() {
+		result := check(split(strings.Replace(withSchema("{ $ref: '../schemas.yaml' }"), "3.2.0", "3.0.3", 1), "{ type: string, nullable: true }"))
+
+		Expect(result.Changes).To(HaveExactElements(HavePrefix("the spec was in 2 files"), HavePrefix("the version is 3.2.0"), HavePrefix("nullable: true")))
+		Expect(result.Problems).To(BeEmpty())
+	})
+
+	It("measures what the files are together", func() {
+		deep := strings.Repeat("{ items: ", 99) + "{}" + strings.Repeat(" }", 99)
+
+		Expect(problemsOf(split(withSchema("{ $ref: '../schemas.yaml' }"), deep))).To(ConsistOf(HavePrefix("the file is nested more than 100 levels deep")))
+	})
+
+	It("tells of a file it does not have", func() {
+		Expect(problemsOf(withSchema("{ $ref: 'other.yaml#/a' }"))).To(ConsistOf(And(ContainSubstring("the spec points to other.yaml"), ContainSubstring("import the spec from its web address"))))
+		Expect(problemsOf(strings.Replace(small, "get:", "$ref: a.yaml\n    get:", 1))).To(ConsistOf(ContainSubstring("the spec points to a.yaml")), "a path, whose calls would be missing")
+		Expect(problemsOf(split(withSchema("{ $ref: 'other.yaml' }"), "{}"))).To(ConsistOf(ContainSubstring("the spec points to https://a.example/v1/other.yaml: the archive does not have it")))
+		Expect(problemsOf("PK\x03\x04")).To(ConsistOf(ContainSubstring("a zip archive that Hotline cannot read")))
 	})
 
 	It("tells what a file is that is no spec, or of a version it does not know", func() {
@@ -163,10 +188,16 @@ func problemsOf(file string) []string {
 	return check(file).Problems
 }
 
-func check(file string) specs.Result {
-	result, err := speccheck.Check([]byte(file))
-	Expect(err).WithOffset(2).NotTo(HaveOccurred())
-	return result
+func check(file string) specs.Result { return speccheck.Check([]byte(file)) }
+
+// split is a spec as it is imported, in two files, with this in the first and that in
+// the second.
+func split(first, second string) string {
+	archive, err := specarchive.Write([]specarchive.File{
+		{Address: "https://a.example/v1/openapi.yaml", Content: []byte(first)}, {Address: "https://a.example/schemas.yaml", Content: []byte(second)},
+	})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return string(archive)
 }
 
 func withSchema(schema string) string {

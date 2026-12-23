@@ -41,6 +41,17 @@ var _ = Describe("Specs at the hotline-control-plane program", func() {
 		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
 	})
 
+	It("are not imported from where only the control plane's own network leads", func() {
+		sut := forControlPlane()
+
+		created := sut.Call(http.MethodPost, sut.inAcme("/specs"), `{"name":"stripe","from":{"url":"https://127.0.0.1/openapi.yaml"}}`)
+		version := sut.inAcme("/spec-versions/" + created["version"].(map[string]any)["id"].(string))
+
+		Expect(created).NotTo(HaveKey("uploadUrl"))
+		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(20 * time.Second).
+			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("it is not at a public address")))))
+	})
+
 	It("fail when the proxies cannot use them", func() {
 		sut := forControlPlane()
 

@@ -55,6 +55,8 @@ func refused(err error) error {
 	switch {
 	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName):
 		return brokenRule("body.name", err)
+	case errors.Is(err, specs.ErrAddress):
+		return brokenRule("body.from.url", err)
 	case errors.Is(err, accounts.ErrEmail):
 		return brokenRule("body.email", err)
 	case errors.Is(err, proxies.ErrTags):

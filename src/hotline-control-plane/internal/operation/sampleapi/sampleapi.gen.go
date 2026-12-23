@@ -58,6 +58,8 @@ type OrderStatus string
 type Operations interface {
 	// DeleteShop answers DELETE /shops/{shopId}: Removes a shop.
 	DeleteShop(ctx context.Context, request DeleteShopRequest) error
+	// OpenShop answers PUT /shops/{shopId}: Opens a shop.
+	OpenShop(ctx context.Context, request OpenShopRequest) error
 	// ListOrders answers GET /shops/{shopId}/orders: Lists a shop's orders.
 	ListOrders(ctx context.Context, request ListOrdersRequest) (OrderList, error)
 	// CreateOrder answers POST /shops/{shopId}/orders: Makes an order in a shop.
@@ -84,6 +86,12 @@ type DeleteShopRequest struct {
 	ShopID  uuid.UUID
 	Confirm bool
 	Reason  *string
+}
+
+// OpenShopRequest is what a call of PUT /shops/{shopId} holds.
+type OpenShopRequest struct {
+	ShopID uuid.UUID
+	Body   *Item
 }
 
 // ListOrdersRequest is what a call of GET /shops/{shopId}/orders holds.
@@ -124,6 +132,7 @@ type StartVisitRequest struct {
 func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
+		operation.NoContent("PUT /shops/{shopId}", readOpenShop, api.OpenShop),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
 		operation.WithFileTurn(api.FileTurn, operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign)),
@@ -141,6 +150,19 @@ var readDeleteShop = operation.Request[DeleteShopRequest](
 		func(v *DeleteShopRequest, x bool) { v.Confirm = x }),
 	operation.OptionalHeader("Reason", operation.Text(operation.MaxLength(20)),
 		func(v *DeleteShopRequest, x *string) { v.Reason = x }),
+)
+
+// readOpenShop reads and checks a call of PUT /shops/{shopId}.
+var readOpenShop = operation.Request[OpenShopRequest](
+	operation.RequiredPath("shopId", operation.UUID(),
+		func(v *OpenShopRequest, x uuid.UUID) { v.ShopID = x }),
+	operation.OptionalBody(operation.Object(
+		operation.Required("quantity", operation.Integer(operation.Min(1), operation.Max(9)),
+			func(v *Item, x int) { v.Quantity = x }),
+		operation.Required("sku", operation.Text(),
+			func(v *Item, x string) { v.Sku = x }),
+	),
+		func(v *OpenShopRequest, x *Item) { v.Body = x }),
 )
 
 // readListOrders reads and checks a call of GET /shops/{shopId}/orders.

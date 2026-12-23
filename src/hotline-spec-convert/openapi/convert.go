@@ -95,7 +95,7 @@ func (c *converter) changes() []string {
 		nullNothing: "nullable that changes nothing: left out",
 		numberBound: "exclusiveMinimum or exclusiveMaximum that is true or false: the number itself now, or left out",
 		besideRef:   "keywords beside a $ref, which OpenAPI 3.0 ignores: left out",
-		yamlNames:   "what YAML names with & and uses with * or <<: written out",
+		yamlNames:   yamldoc.ToldWrittenOut,
 		jsonForYAML: `JSON that a YAML reader does not take, such as an emoji in two \u codes: written as YAML`,
 	} {
 		switch count := c.counts[change(kind)]; {

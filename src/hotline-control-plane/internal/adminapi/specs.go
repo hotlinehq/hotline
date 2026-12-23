@@ -16,22 +16,26 @@ func (a api) ListSpecVersions(ctx context.Context, request ListSpecVersionsReque
 	return SpecVersionList{Versions: each(versions, specVersionOf)}, refused(err)
 }
 
-func (a api) CreateSpec(ctx context.Context, request CreateSpecRequest) (SpecUpload, error) {
-	upload, err := a.specs.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name)
+func (a api) CreateSpec(ctx context.Context, request CreateSpecRequest) (StartedSpecVersion, error) {
+	upload, err := a.specs.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, addressIn(request.Body.From))
 	if err != nil {
-		return SpecUpload{}, refused(err)
+		return StartedSpecVersion{}, refused(err)
 	}
 	a.logSpec(ctx, "spec created", upload.Version)
-	return specUploadOf(upload), nil
+	return startedOf(upload), nil
 }
 
-func (a api) StartSpecVersion(ctx context.Context, request StartSpecVersionRequest) (SpecUpload, error) {
-	upload, err := a.specs.Start(ctx, callerOf(ctx).User, request.OrganizationID, request.SpecID)
+func (a api) StartSpecVersion(ctx context.Context, request StartSpecVersionRequest) (StartedSpecVersion, error) {
+	var from *SpecSource
+	if request.Body != nil {
+		from = request.Body.From
+	}
+	upload, err := a.specs.Start(ctx, callerOf(ctx).User, request.OrganizationID, request.SpecID, addressIn(from))
 	if err != nil {
-		return SpecUpload{}, refused(err)
+		return StartedSpecVersion{}, refused(err)
 	}
 	a.logSpec(ctx, "spec version started", upload.Version)
-	return specUploadOf(upload), nil
+	return startedOf(upload), nil
 }
 
 func (a api) UploadSpecFile(ctx context.Context, request UploadSpecFileRequest) error {
@@ -67,10 +71,26 @@ func (a api) logSpec(ctx context.Context, change string, version specs.Version) 
 		"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)
 }
 
-func specUploadOf(u specs.Upload) SpecUpload {
-	return SpecUpload{Version: specVersionOf(u.Version), UploadURL: "/api/v1/spec-uploads/" + u.Token, UploadEndsAt: u.EndsAt}
+// addressIn is empty when a spec is not imported.
+func addressIn(from *SpecSource) string {
+	if from == nil {
+		return ""
+	}
+	return from.URL
+}
+
+func startedOf(u specs.Upload) StartedSpecVersion {
+	started := StartedSpecVersion{Version: specVersionOf(u.Version)}
+	if u.Token != "" {
+		started.UploadURL, started.UploadEndsAt = new("/api/v1/spec-uploads/"+u.Token), &u.EndsAt
+	}
+	return started
 }
 
 func specVersionOf(v specs.Version) SpecVersion {
-	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), Problems: v.Problems, Changes: v.Changes, Size: v.Size, CreatedAt: v.CreatedAt}
+	var importedFrom *string
+	if v.ImportedFrom != "" {
+		importedFrom = &v.ImportedFrom
+	}
+	return SpecVersion{ID: v.ID, SpecID: v.Spec, SpecName: v.SpecName, Number: v.Number, State: SpecState(v.State), ImportedFrom: importedFrom, Problems: v.Problems, Changes: v.Changes, Size: v.Size, CreatedAt: v.CreatedAt}
 }

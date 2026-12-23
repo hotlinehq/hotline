@@ -15,10 +15,9 @@ type specVersion struct {
 	specs.Version
 
 	file, converted []byte
-	// upload has no end when there is none.
-	upload    specs.Hash
-	uploadEnd time.Time
-	// asked says when its check was asked for, and began when it began.
+	// source is empty when there is none now.
+	source specs.Source
+	// asked says since when it is fetched or checked, and began when that began.
 	asked, began time.Time
 }
 
@@ -33,22 +32,33 @@ func (s *Store) latestSpec(organization, spec uuid.UUID) *specVersion {
 	return latest
 }
 
-func (s *Store) AddSpec(_ context.Context, by uuid.UUID, first specs.Version, upload specs.Hash, end time.Time) error {
+func (s *Store) AddSpec(_ context.Context, by uuid.UUID, first specs.Version, source specs.Source) (specs.Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkAdmin(by, first.Organization); err != nil {
-		return err
+		return specs.Version{}, err
 	}
 	for _, v := range s.specs {
 		if v.Organization == first.Organization && v.SpecName == first.SpecName {
-			return specs.ErrNameTaken
+			return specs.Version{}, specs.ErrNameTaken
 		}
 	}
-	s.specs = append(s.specs, &specVersion{Version: first, upload: upload, uploadEnd: end})
-	return nil
+	version := &specVersion{Version: first}
+	version.start(source, first.CreatedAt)
+	s.specs = append(s.specs, version)
+	return version.Version, nil
 }
 
-func (s *Store) StartSpecVersion(_ context.Context, by, organization, spec, next uuid.UUID, upload specs.Hash, end, now time.Time) (specs.Version, error) {
+// start gives a version a source, and has it fetched when that is an address.
+func (v *specVersion) start(source specs.Source, now time.Time) {
+	v.source = source
+	if source.Address != "" {
+		v.Version = v.Import(source.Address)
+		v.file, v.converted, v.asked, v.began = nil, nil, now, time.Time{}
+	}
+}
+
+func (s *Store) StartSpecVersion(_ context.Context, by, organization, spec, next uuid.UUID, source specs.Source, now time.Time) (specs.Version, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkAdmin(by, organization); err != nil {
@@ -58,19 +68,19 @@ func (s *Store) StartSpecVersion(_ context.Context, by, organization, spec, next
 	switch {
 	case version == nil:
 		return specs.Version{}, specs.ErrNotFound
-	case version.State == specs.Checking:
+	case version.State == specs.Checking || version.State == specs.Fetching:
 		return specs.Version{}, specs.ErrChecking
 	case version.State == specs.Ready:
 		version = &specVersion{Version: version.Next(next, now)}
 		s.specs = append(s.specs, version)
 	}
-	version.upload, version.uploadEnd = upload, end
+	version.start(source, now)
 	return version.Version, nil
 }
 
 // specUpload is the version an upload is for, nil when there is none now.
 func (s *Store) specUpload(upload specs.Hash, now time.Time) *specVersion {
-	place := slices.IndexFunc(s.specs, func(v *specVersion) bool { return v.upload == upload && v.uploadEnd.After(now) })
+	place := slices.IndexFunc(s.specs, func(v *specVersion) bool { return v.source.Upload == upload && v.source.UploadEndsAt.After(now) })
 	if place < 0 {
 		return nil
 	}
@@ -96,6 +106,7 @@ func (s *Store) PutSpecFile(_ context.Context, upload specs.Hash, file []byte, n
 	}
 	version.file, version.Size = slices.Clone(file), len(file)
 	version.State, version.Problems, version.Changes, version.converted = specs.Waiting, []string{}, []string{}, nil
+	version.ImportedFrom = ""
 	return nil
 }
 
@@ -109,7 +120,7 @@ func (s *Store) AskSpecCheck(_ context.Context, by, organization, id uuid.UUID, 
 	switch {
 	case version == nil:
 		return specs.Version{}, specs.ErrNotFound
-	case version.State == specs.Checking:
+	case version.State == specs.Checking || version.State == specs.Fetching:
 		return specs.Version{}, specs.ErrChecking
 	case version.State == specs.Ready:
 		return specs.Version{}, specs.ErrReady
@@ -117,16 +128,16 @@ func (s *Store) AskSpecCheck(_ context.Context, by, organization, id uuid.UUID, 
 		return specs.Version{}, specs.ErrNoFile
 	}
 	version.State, version.Problems, version.Changes, version.converted = specs.Checking, []string{}, []string{}, nil
-	version.uploadEnd, version.asked, version.began = time.Time{}, now, time.Time{}
+	version.source, version.asked, version.began = specs.Source{}, now, time.Time{}
 	return version.Version, nil
 }
 
-func (s *Store) BeginSpecCheck(_ context.Context, now time.Time) (specs.Version, []byte, error) {
+func (s *Store) BeginSpecWork(_ context.Context, state specs.State, now time.Time) (specs.Version, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var next *specVersion
 	for _, v := range s.specs {
-		if v.State == specs.Checking && v.began.IsZero() && (next == nil || v.asked.Before(next.asked)) {
+		if v.State == state && v.began.IsZero() && (next == nil || v.asked.Before(next.asked)) {
 			next = v
 		}
 	}
@@ -137,16 +148,35 @@ func (s *Store) BeginSpecCheck(_ context.Context, now time.Time) (specs.Version,
 	return next.Version, slices.Clone(next.file), nil
 }
 
+// worked is the version whose work began then, nil when it is no longer that one's.
+func (s *Store) worked(version uuid.UUID, began time.Time) *specVersion {
+	place := slices.IndexFunc(s.specs, func(v *specVersion) bool { return v.ID == version && !v.began.IsZero() && v.began.Equal(began) })
+	if place < 0 {
+		return nil
+	}
+	return s.specs[place]
+}
+
+func (s *Store) EndSpecFetch(_ context.Context, version uuid.UUID, began time.Time, file []byte, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fetched := s.worked(version, began)
+	if fetched == nil {
+		return specs.ErrNotFound
+	}
+	fetched.State, fetched.file, fetched.Size = specs.Checking, slices.Clone(file), len(file)
+	fetched.asked, fetched.began = now, time.Time{}
+	return nil
+}
+
 func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	place := slices.IndexFunc(s.specs, func(v *specVersion) bool {
-		return v.ID == version && v.State == specs.Checking && v.began.Equal(began)
-	})
-	if place < 0 {
+	kept := s.worked(version, began)
+	if kept == nil {
 		return specs.ErrNotFound
 	}
-	kept := s.specs[place]
+	kept.began = time.Time{}
 	kept.State, kept.Problems = specs.Ready, append([]string{}, result.Problems...)
 	kept.Changes, kept.converted = append([]string{}, result.Changes...), slices.Clone(result.Converted)
 	if len(result.Problems) > 0 {
@@ -155,11 +185,12 @@ func (s *Store) EndSpecCheck(_ context.Context, version uuid.UUID, began time.Ti
 	return nil
 }
 
-func (s *Store) FailSpecChecks(_ context.Context, began time.Time, problem string) error {
+func (s *Store) FailSpecWork(_ context.Context, state specs.State, began time.Time, problem string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range s.specs {
-		if v.State == specs.Checking && !v.began.IsZero() && !v.began.After(began) {
+		if v.State == state && !v.began.IsZero() && !v.began.After(began) {
+			v.began = time.Time{}
 			v.State, v.Problems = specs.Failed, []string{problem}
 		}
 	}

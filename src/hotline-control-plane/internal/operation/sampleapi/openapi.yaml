@@ -41,6 +41,19 @@ paths:
               schema: { $ref: '#/components/schemas/OrderList' }
         default: { $ref: '#/components/responses/Problem' }
   /shops/{shopId}:
+    put:
+      operationId: openShop
+      security: []
+      summary: Opens a shop.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Item' }
+      responses:
+        '204': { description: It is open. }
+        default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteShop
       security: [{ session: [owner] }]
