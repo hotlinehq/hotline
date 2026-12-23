@@ -51,6 +51,8 @@ export function messageOf(error: unknown): string {
     return sentence(error.errors[0]?.detail ?? error.message);
   }
   if (error instanceof TypeError && error.message.startsWith('the control plane')) return sentence(error.message);
+  if (error instanceof DOMException && error.name !== 'AbortError')
+    return 'The file changed since you chose it, or cannot be read. Choose it again.';
   return 'The control plane does not answer. Check your connection.';
 }
 
@@ -78,13 +80,13 @@ let leaving = false;
 let open = new AbortController();
 const underWay = new Set<Promise<unknown>>();
 
-function sent(body: object | File | undefined): RequestInit {
+function sent(body: object | undefined): RequestInit {
   if (body === undefined) return {};
-  if (body instanceof File) return { body, headers: { 'Content-Type': 'application/octet-stream' } };
+  if (body instanceof Blob) return { body, headers: { 'Content-Type': 'application/octet-stream' } };
   return { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
 }
 
-async function send(method: Method, path: string, body?: object | File): Promise<Response> {
+async function send(method: Method, path: string, body?: object): Promise<Response> {
   if (leaving && path !== sessionPath) throw new Error('the user is logging out');
   const response = await fetch(path, {
     method,
@@ -116,7 +118,7 @@ function ask<T>(path: string, body: object, reader: Read<T>): Promise<T> {
   return counted(send('POST', path, body).then(async (response) => reader(await response.json())));
 }
 
-async function act(method: Method, path: string, body?: object | File): Promise<void> {
+async function act(method: Method, path: string, body?: object): Promise<void> {
   await counted(send(method, path, body));
 }
 
@@ -220,7 +222,7 @@ export const startSpecVersion = (organization: string, spec: string, url?: strin
 
 const from = (url: string | undefined): object => (url === undefined ? {} : { from: { url } });
 
-export const uploadSpecFile = (uploadUrl: string, file: File): Promise<void> => act('PUT', uploadUrl, file);
+export const uploadSpecFile = (uploadUrl: string, file: Blob): Promise<void> => act('PUT', uploadUrl, file);
 
 export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
   act('POST', `${versionPath(organization, version)}/check`);

@@ -1,14 +1,14 @@
 // The page of one spec, with every version of it.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { getSpecFile, isRefused, listSpecVersions, messageOf } from './api.ts';
+import { checkSpecVersion, getSpecFile, isRefused, listSpecVersions, messageOf } from './api.ts';
 import { useAction } from './asking.ts';
 import { NoPage } from './nopage.tsx';
 import { Icon, Note, Table, Title, focusHere, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { SpecVersion } from './read.ts';
 import { SpecForm } from './specform.tsx';
-import { StateOfSpec, dateOf, isWorking, sourceOf, useVersions } from './specstate.tsx';
+import { StateOfSpec, dateOf, isWorking, sourceOf, useVersions, wordsOf } from './specstate.tsx';
 
 export function Spec({ place, id }: { place: Place; id: string }): JSX.Element | null {
   const organization = place.organization.id;
@@ -80,6 +80,9 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
         </div>
       )}
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      <output className="unseen">
+        Version {latest.number}: {wordsOf(latest)}
+      </output>
       <Table of="versions" names={{ Version: '', State: '', From: 'wide', Made: 'below' }}>
         {(versions ?? []).map((version) => (
           <li key={version.id}>
@@ -99,7 +102,21 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
               </span>
               <Icon of="down" />
             </button>
-            {shown === version.id && <Details organization={organization} version={version} />}
+            {shown === version.id && (
+              <Details
+                organization={organization}
+                version={version}
+                recheck={
+                  place.isAdmin && version.id === latest.id
+                    ? async () => {
+                        await checkSpecVersion(organization, version.id);
+                        again();
+                        focusTitle();
+                      }
+                    : undefined
+                }
+              />
+            )}
           </li>
         ))}
       </Table>
@@ -107,17 +124,36 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
   );
 }
 
-function Details({ organization, version }: { organization: string; version: SpecVersion }): JSX.Element {
+interface DetailsProps {
+  organization: string;
+  version: SpecVersion;
+  // recheck has the version checked again. Only an admin may, and only the latest.
+  recheck: (() => Promise<void>) | undefined;
+}
+
+function Details({ organization, version, recheck }: DetailsProps): JSX.Element {
   const { importedFrom, problems, changes, size } = version;
+  const { busy, error, run } = useAction();
+  const isStuck = version.state === 'waiting' || version.state === 'failed';
   return (
     <div className="more">
       {isWorking(version) && <Steps version={version} />}
-      {version.state === 'waiting' && <p>Its file did not come, or its upload was not finished.</p>}
+      {version.state === 'waiting' && (
+        <p>{size > 0 ? 'Its file is here, and nobody asked for the check yet.' : 'Its file did not come.'}</p>
+      )}
       {problems.length > 0 && (
-        <Note kind="failed">
-          <b>The proxies cannot use it</b>
-          <Lines of={problems} />
-        </Note>
+        // No alert, as it can be long: the state above is what a screen reader says.
+        <div className="note failed">
+          <Icon of="failed" />
+          <div>
+            <b>
+              {importedFrom !== undefined && size === 0
+                ? 'The file could not be imported'
+                : 'The proxies cannot use it'}
+            </b>
+            <Lines of={problems} />
+          </div>
+        </div>
       )}
       {(importedFrom !== undefined || size > 0) && (
         <dl>
@@ -141,7 +177,21 @@ function Details({ organization, version }: { organization: string; version: Spe
           <Lines of={changes} />
         </section>
       )}
-      {version.state === 'ready' && changes.length === 0 && <p>The proxies use the file just as it came.</p>}
+      {version.state === 'ready' && changes.length === 0 && <p>Nothing had to change for the proxies.</p>}
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {isStuck && size > 0 && recheck !== undefined && (
+        <div className="acts start">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              run(recheck);
+            }}
+          >
+            {version.state === 'waiting' ? 'Check it' : 'Check it again'}
+          </button>
+        </div>
+      )}
       {size > 0 && <Downloads organization={organization} version={version} />}
     </div>
   );

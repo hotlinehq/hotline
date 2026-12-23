@@ -1,11 +1,12 @@
 // The form that gives a spec its file, from a web address or from the user's
 // computer. A new spec and the next version of one both use it.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
   Refused,
   checkSpecVersion,
   createSpec,
+  listSpecVersions,
   isRefused,
   messageOf,
   startSpecVersion,
@@ -41,6 +42,13 @@ export function AddSpec({ place }: { place: Place }): JSX.Element {
 // maxBytes is the most that the control plane takes.
 const maxBytes = 10 * 1024 * 1024;
 
+function wrongSize(bytes: number): string {
+  if (bytes === 0) return 'This file is empty.';
+  return bytes > maxBytes ? 'This file is larger than 10 MiB.' : '';
+}
+
+const nameRule = 'Lower-case letters, digits, dots, dashes and underscores.';
+
 interface SpecFormProps {
   organization: string;
   // spec is the one to give a file. Without it, the form makes a new one.
@@ -60,38 +68,66 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
   const [isImport, setIsImport] = useState(spec === undefined || address !== '');
   const [url, setUrl] = useState(address);
   const [file, setFile] = useState<File>();
+  // asked is the version whose check was asked for.
+  const [asked, setAsked] = useState<string>();
   const { busy, error, run } = useAction();
+  // isHere is false once the user left the form: then its upload still ends, and
+  // takes them nowhere.
+  const isHere = useRef(false);
+  useEffect(() => {
+    isHere.current = true;
+    return () => {
+      isHere.current = false;
+    };
+  }, []);
 
-  const isTooLarge = file !== undefined && file.size > maxBytes;
+  const wrongFile = file === undefined ? '' : wrongSize(file.size);
+  const choose = (isAddress: boolean): void => {
+    setIsImport(isAddress);
+    setFile(undefined);
+  };
   const send = async (): Promise<void> => {
+    // The check may have begun although no answer came.
+    if (made !== undefined && asked !== undefined) {
+      const latest = (await listSpecVersions(organization, made))[0];
+      if (latest?.id === asked && (latest.state === 'checking' || latest.state === 'ready')) {
+        if (isHere.current) done(made);
+        return;
+      }
+    }
     const source = isImport ? url.trim() : undefined;
+    // The file is read first, as it may have changed since it was chosen.
+    const content = isImport || file === undefined ? undefined : new Blob([await file.arrayBuffer()]);
     const { version, uploadUrl } =
       made === undefined
         ? await createSpec(organization, name, source)
         : await startSpecVersion(organization, made, source);
     setMade(version.specId);
-    if (uploadUrl !== undefined && file !== undefined) {
-      await uploadSpecFile(uploadUrl, file);
+    if (uploadUrl !== undefined && content !== undefined) {
+      await uploadSpecFile(uploadUrl, content);
+      setAsked(version.id);
       await checkSpecVersion(organization, version.id);
     }
-    done(version.specId);
+    if (isHere.current) done(version.specId);
   };
 
-  const isAboutName =
-    made === undefined && (isRefused(error, 409) || (error instanceof Refused && error.of('body.name') !== ''));
-  const isAboutUrl = isImport && error instanceof Refused && error.of('body.from') !== '';
+  // The control plane tells of a pattern, and this is what it means.
+  const isWrong = (place: string): boolean => error instanceof Refused && error.of(place) !== '';
+  let wrongName = isWrong('body.name') ? `Begin with a letter or a digit. ${nameRule}` : '';
+  if (made === undefined && isRefused(error, 409)) wrongName = messageOf(error);
+  const wrongUrl = isWrong('body.from') ? 'The address has to begin with https:// and be public.' : '';
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (isImport || !isTooLarge) run(send);
+        if (wrongFile === '') run(send);
       }}
     >
       {spec === undefined && (
         <Field
           label="Name"
-          hint="Such as stripe. Lower-case letters, digits, dots, dashes and underscores."
-          wrong={isAboutName ? messageOf(error) : ''}
+          hint={`Such as stripe. ${nameRule}`}
+          wrong={wrongName}
           value={name}
           maxLength={100}
           autoCapitalize="none"
@@ -111,7 +147,7 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
             name="source"
             checked={isImport}
             onChange={() => {
-              setIsImport(true);
+              choose(true);
             }}
           />
           At a web address
@@ -122,7 +158,7 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
             name="source"
             checked={!isImport}
             onChange={() => {
-              setIsImport(false);
+              choose(false);
             }}
           />
           On this computer
@@ -133,7 +169,7 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
           key="address"
           label="Web address"
           hint="A public https:// address. The other files it points to come too. Every user of the organization can see it, so it should hold no secret."
-          wrong={isAboutUrl ? messageOf(error) : ''}
+          wrong={wrongUrl}
           type="url"
           value={url}
           maxLength={2000}
@@ -148,16 +184,21 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
           key="file"
           label="File"
           hint="OpenAPI 3.0, 3.1 or 3.2, or AsyncAPI 3, in YAML or JSON, of 10 MiB at most."
-          wrong={isTooLarge ? 'This file is larger than 10 MiB.' : ''}
+          wrong={wrongFile}
           type="file"
           accept=".yaml,.yml,.json"
           required
+          onClick={(event) => {
+            // So the same file can be chosen again after it changed.
+            event.currentTarget.value = '';
+            setFile(undefined);
+          }}
           onChange={(event) => {
             setFile(event.target.files?.[0]);
           }}
         />
       )}
-      {error !== undefined && !isAboutName && !isAboutUrl && <Note kind="failed">{messageOf(error)}</Note>}
+      {error !== undefined && wrongName === '' && wrongUrl === '' && <Note kind="failed">{messageOf(error)}</Note>}
       <div className="acts end">
         <output className="soft">{busy && !isImport && 'Uploading…'}</output>
         <button type="submit" className="go" disabled={busy}>

@@ -19,10 +19,12 @@ export function Specs({ place }: { place: Place }): JSX.Element {
           </Link>
         )}
       </div>
-      <p className="soft">A spec describes the API of a vendor. Proxies check calls with it.</p>
+      <p className="soft">
+        A spec describes the API of a vendor. Hotline checks here that proxies can use it. They do not get it yet.
+      </p>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {specs !== undefined && (
-        <Table of="specs" names={{ Name: '', Version: 'below', State: '', From: 'wide', Changed: 'below' }}>
+        <Table of="specs" names={{ Name: '', Version: 'below', State: '', From: 'wide', Made: 'below' }}>
           {specs.map((latest) => (
             <li key={latest.specId}>
               <Link to={place.of(`specs/${latest.specId}`)} className="row">
@@ -32,7 +34,7 @@ export function Specs({ place }: { place: Place }): JSX.Element {
                 </span>
                 <StateOfSpec version={latest} />
                 <span className="wide">{sourceOf(latest)}</span>
-                <span className="below" data-name="Changed">
+                <span className="below" data-name="Made">
                   {dateOf(latest)}
                 </span>
               </Link>

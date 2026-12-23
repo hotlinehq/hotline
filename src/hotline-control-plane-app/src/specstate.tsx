@@ -25,6 +25,8 @@ const states = {
   failed: { words: 'Failed', icon: 'failed' },
 } as const;
 
+export const wordsOf = ({ state }: SpecVersion): string => states[state].words;
+
 export function StateOfSpec({ version }: { version: SpecVersion }): JSX.Element {
   const { words, icon } = states[version.state];
   return (

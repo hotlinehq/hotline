@@ -30,7 +30,7 @@ test('a spec that failed says why, is tried again, and then gets a next version'
   await hotline.as('admin');
   await hotline.hasSpec('shop', broken);
   await expect(hotline.rows()).toContainText('Failed');
-  await expect(hotline.page.getByRole('alert')).toContainText('#/components/responses/Orders');
+  await expect(hotline.rows()).toContainText('#/components/responses/Orders');
 
   await hotline.press('Try again');
   await hotline.gives(good('3.2.0'));
@@ -57,7 +57,7 @@ test('a spec is imported from a web address, and a new try starts from the same 
 
   await hotline.sees('shop');
   await expect(hotline.rows()).toContainText('Failed');
-  await expect(hotline.page.getByRole('alert')).toContainText('public address');
+  await expect(hotline.rows()).toContainText(/could not be imported.*public address/);
   await hotline.press('Try again');
   await expect(hotline.page.getByLabel('Web address', { exact: true })).toHaveValue(address);
 });
@@ -75,13 +75,10 @@ test('the form says at the field what is wrong with a name and an address', asyn
   await expect(name).toHaveAccessibleDescription(/Another spec of the organization has this name/);
 
   await name.fill('Shop');
-  await hotline.press('Add the spec');
-  await expect(name).toHaveAttribute('aria-invalid', 'true');
-
-  await name.fill('shop2');
   await address.fill('http://api.shop.example/openapi.yaml');
   await hotline.press('Add the spec');
-  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(name).toHaveAccessibleDescription(/Begin with a letter or a digit/);
+  await expect(address).toHaveAccessibleDescription(/has to begin with https/);
 });
 
 test('an upload that breaks off is tried again for the same spec', async ({ hotline }) => {
@@ -129,4 +126,88 @@ test('a viewer sees the specs and changes nothing', async ({ hotline }) => {
   await expect(hotline.page.getByRole('link', { name: 'Add a spec' })).toHaveCount(0);
   await hotline.open(`${new URL(hotline.page.url()).pathname}/00000000-0000-7000-8000-000000000000`);
   await hotline.sees('No such page');
+});
+
+test('a check whose answer is lost makes no second version', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Specs');
+  await hotline.follow('Add a spec');
+  await hotline.page.getByLabel('Name').fill('shop');
+  await hotline.gives(good('3.2.0'));
+  await hotline.page.route('**/check', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await hotline.press('Add the spec');
+  await hotline.reads('The control plane does not answer');
+  await hotline.press('Add the spec');
+
+  await hotline.sees('shop');
+  await expect(hotline.rows()).toHaveText([/^1Ready/]);
+});
+
+test('a file that arrived can be checked later, and again when it failed', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Specs');
+  await hotline.follow('Add a spec');
+  await hotline.page.getByLabel('Name').fill('shop');
+  await hotline.gives(broken);
+  await hotline.page.route('**/check', (route) => route.abort());
+  await hotline.press('Add the spec');
+  await hotline.reads('The control plane does not answer');
+  await hotline.page.unroute('**/check');
+  await hotline.follow('Specs');
+  await hotline.row('shop').getByRole('link').click();
+  await hotline.reads('nobody asked for the check yet');
+
+  await hotline.press('Check it');
+  await expect(hotline.rows()).toContainText('Failed');
+  await hotline.press('Check it again');
+  await expect(hotline.rows()).toContainText('Failed');
+});
+
+test('an upload that ends after the user left takes them nowhere', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Specs');
+  await hotline.follow('Add a spec');
+  await hotline.page.getByLabel('Name').fill('shop');
+  await hotline.gives(good('3.2.0'));
+  const upload = Promise.withResolvers<undefined>();
+  await hotline.page.route('**/api/v1/spec-uploads/*', async (route) => {
+    await upload.promise;
+    await route.continue();
+  });
+  await hotline.press('Add the spec');
+  await hotline.reads('Uploading');
+  await hotline.follow('Close');
+  await hotline.sees('Specs');
+  const checked = hotline.page.waitForResponse('**/check');
+  upload.resolve(undefined);
+  await checked;
+
+  await hotline.sees('Specs');
+  await hotline.follow('Users');
+  await hotline.follow('Specs');
+  await expect(hotline.row('shop')).toContainText('Ready');
+});
+
+test('the page follows a fetch until it ends', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('shop', good('3.2.0'));
+  let state = 'fetching';
+  await hotline.page.route('**/versions', async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, body: (await answer.text()).replace('"ready"', `"${state}"`) });
+  });
+  await hotline.page.reload();
+  await hotline.sees('shop');
+  await expect(hotline.page.getByRole('listitem').filter({ hasText: 'Upload the file' }).last()).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(hotline.page.getByRole('button', { name: 'Try again' })).toBeDisabled();
+
+  state = 'ready';
+  await expect(hotline.rows()).toContainText('Ready');
+  await expect(hotline.page.getByRole('status')).toHaveText('Version 1: Ready');
 });
