@@ -161,7 +161,7 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	if err := d.addShops(ctx, eva.ID, acme.ID, orders); err != nil {
 		return err
 	}
-	if _, _, err := d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, time.Time{}); err != nil {
+	if _, _, err := d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil); err != nil {
 		return err
 	}
 	// uncaught: a panic ends the demo.

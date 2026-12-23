@@ -19,7 +19,7 @@ func (a api) ListAPIKeys(ctx context.Context, request ListAPIKeysRequest) (APIKe
 
 func (a api) CreateAPIKey(ctx context.Context, request CreateAPIKeyRequest) (CreatedAPIKey, error) {
 	capabilities := each(request.Body.Capabilities, func(c Capability) apikeys.Capability { return apikeys.Capability(c) })
-	key, secret, err := a.keys.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, capabilities, orZero(request.Body.EndsAt))
+	key, secret, err := a.keys.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, capabilities, request.Body.EndsAt)
 	if err != nil {
 		return CreatedAPIKey{}, refused(err)
 	}

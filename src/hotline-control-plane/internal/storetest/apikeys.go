@@ -41,10 +41,14 @@ func KeepsAPIKeys(empty func() AccountsAndAPIKeys) {
 		key := sut.APIKey(acme, "shop", apikeys.Hash{1})
 		sut.APIKey(acme, "other", apikeys.Hash{2})
 
-		Expect(sut.UseAPIKey(context.Background(), key.ID, noon())).To(Succeed())
-		Expect(sut.UseAPIKey(context.Background(), uuid.NewV7(), noon())).To(Succeed())
+		Expect(sut.UseAPIKey(context.Background(), key, noon())).To(Succeed())
+		Expect(sut.UseAPIKey(context.Background(), key, noon().Add(-time.Second))).To(Succeed(), "from a call that read the key before")
+		Expect(sut.UseAPIKey(context.Background(), newAPIKey(acme, "gone"), noon())).To(Succeed())
 
 		key.LastUsedAt = noon()
+		Expect(sut.APIKeyBySecret(context.Background(), apikeys.Hash{1})).To(Equal(key))
+		Expect(sut.UseAPIKey(context.Background(), key, noon().Add(time.Hour))).To(Succeed())
+		key.LastUsedAt = noon().Add(time.Hour)
 		Expect(sut.APIKeyBySecret(context.Background(), apikeys.Hash{1})).To(Equal(key))
 		_, err := sut.APIKeyBySecret(context.Background(), apikeys.Hash{9})
 		Expect(err).To(MatchError(apikeys.ErrNotFound))

@@ -19,7 +19,7 @@ var _ = Describe("API keys", func() {
 	It("let a program in with a secret that is given once", func() {
 		sut := forAcme()
 
-		key, secret, err := sut.Make(" Shop platform ", time.Time{}, apikeys.WriteIntegrations, apikeys.ReadProxies, apikeys.WriteIntegrations)
+		key, secret, err := sut.Make(" Shop platform ", nil, apikeys.WriteIntegrations, apikeys.ReadProxies, apikeys.WriteIntegrations)
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(key.Name).To(Equal("Shop platform"))
@@ -27,7 +27,7 @@ var _ = Describe("API keys", func() {
 		Expect(key.Policy.Capabilities).To(Equal([]apikeys.Capability{apikeys.WriteIntegrations, apikeys.ReadProxies}))
 		Expect(secret).To(MatchRegexp(`^hotline_api_[A-Za-z0-9_-]{43}$`))
 		Expect(sut.List(context.Background(), sut.acme)).To(Equal([]apikeys.Key{key}))
-		_, another, _ := sut.Make("Another", time.Time{}, apikeys.ReadProxies)
+		_, another, _ := sut.Make("Another", nil, apikeys.ReadProxies)
 		Expect(another).NotTo(Equal(secret))
 
 		used, err := sut.Use(context.Background(), secret)
@@ -37,7 +37,7 @@ var _ = Describe("API keys", func() {
 
 	It("have the capabilities they were made with, and none besides", func() {
 		sut := forAcme()
-		key, _, _ := sut.Make("Shop platform", time.Time{}, apikeys.WriteIntegrations)
+		key, _, _ := sut.Make("Shop platform", nil, apikeys.WriteIntegrations)
 
 		Expect(key.Can(apikeys.WriteIntegrations)).To(BeTrue())
 		Expect(key.Can(apikeys.ReadIntegrations)).To(BeFalse())
@@ -45,7 +45,7 @@ var _ = Describe("API keys", func() {
 	})
 
 	DescribeTable("are not made",
-		func(name string, end time.Time, why error, capabilities ...apikeys.Capability) {
+		func(name string, end *time.Time, why error, capabilities ...apikeys.Capability) {
 			sut := forAcme()
 
 			_, secret, err := sut.Make(name, end, capabilities...)
@@ -54,18 +54,19 @@ var _ = Describe("API keys", func() {
 			Expect(secret).To(BeEmpty())
 			Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
 		},
-		Entry("without a name", " ", time.Time{}, apikeys.ErrName, apikeys.ReadProxies),
-		Entry("with a name of 101 characters", strings.Repeat("a", 101), time.Time{}, apikeys.ErrName, apikeys.ReadProxies),
-		Entry("without a capability", "Shop", time.Time{}, apikeys.ErrCapabilities),
-		Entry("with a capability there is not", "Shop", time.Time{}, apikeys.ErrCapabilities, apikeys.ReadProxies, apikeys.Capability("users:write")),
-		Entry("with an end that is now", "Shop", noon(), apikeys.ErrEnd, apikeys.ReadProxies),
+		Entry("without a name", " ", nil, apikeys.ErrName, apikeys.ReadProxies),
+		Entry("with a name of 101 characters", strings.Repeat("a", 101), nil, apikeys.ErrName, apikeys.ReadProxies),
+		Entry("without a capability", "Shop", nil, apikeys.ErrCapabilities),
+		Entry("with a capability there is not", "Shop", nil, apikeys.ErrCapabilities, apikeys.ReadProxies, apikeys.Capability("users:write")),
+		Entry("with an end in the year 1, which is Go's zero time", "Shop", new(time.Time{}), apikeys.ErrEnd, apikeys.ReadProxies),
+		Entry("with an end that is now", "Shop", new(noon()), apikeys.ErrEnd, apikeys.ReadProxies),
 	)
 
 	It("are not made twice with one name", func() {
 		sut := forAcme()
 		sut.Has("Shop")
 
-		_, secret, err := sut.Make("Shop", time.Time{}, apikeys.ReadProxies)
+		_, secret, err := sut.Make("Shop", nil, apikeys.ReadProxies)
 
 		Expect(err).To(MatchError(apikeys.ErrNameTaken))
 		Expect(secret).To(BeEmpty())
@@ -73,7 +74,7 @@ var _ = Describe("API keys", func() {
 
 	It("stop to work at their end, and are listed until they are deleted", func() {
 		sut := forAcme()
-		_, secret, _ := sut.Make("Shop", noon().Add(time.Hour), apikeys.ReadProxies)
+		_, secret, _ := sut.Make("Shop", new(noon().Add(time.Hour)), apikeys.ReadProxies)
 
 		sut.After(time.Hour - time.Second)
 		_, err := sut.Use(context.Background(), secret)
@@ -175,13 +176,13 @@ func forAcme() keysSUT {
 
 func (s keysSUT) After(time time.Duration) { *s.now = s.now.Add(time) }
 
-func (s keysSUT) Make(name string, end time.Time, capabilities ...apikeys.Capability) (apikeys.Key, string, error) {
+func (s keysSUT) Make(name string, end *time.Time, capabilities ...apikeys.Capability) (apikeys.Key, string, error) {
 	return s.Create(context.Background(), s.eva, s.acme, name, capabilities, end)
 }
 
 // Has makes a key the test only needs to be there, and gives its secret.
 func (s keysSUT) Has(name string) string {
-	_, secret, err := s.Make(name, time.Time{}, apikeys.ReadProxies)
+	_, secret, err := s.Make(name, nil, apikeys.ReadProxies)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return secret
 }

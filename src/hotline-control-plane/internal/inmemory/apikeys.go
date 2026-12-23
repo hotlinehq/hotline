@@ -64,12 +64,12 @@ func (s *Store) APIKeyBySecret(_ context.Context, secret apikeys.Hash) (apikeys.
 	return key, nil
 }
 
-func (s *Store) UseAPIKey(_ context.Context, id uuid.UUID, at time.Time) error {
+func (s *Store) UseAPIKey(_ context.Context, key apikeys.Key, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if key, found := s.apiKeys[id]; found {
-		key.LastUsedAt = at
-		s.apiKeys[id] = key
+	if kept, found := s.apiKeys[key.ID]; found && kept.LastUsedAt.Equal(key.LastUsedAt) {
+		kept.LastUsedAt = at
+		s.apiKeys[key.ID] = kept
 	}
 	return nil
 }

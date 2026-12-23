@@ -95,8 +95,9 @@ type Store interface {
 	DeleteAPIKey(ctx context.Context, by, organization, id uuid.UUID) error
 	// APIKeyBySecret gives ErrNotFound when no key has the secret.
 	APIKeyBySecret(ctx context.Context, secret Hash) (Key, error)
-	// UseAPIKey keeps when a key was used, if it is still there.
-	UseAPIKey(ctx context.Context, id uuid.UUID, at time.Time) error
+	// UseAPIKey keeps when a key was used, unless it is gone or another call wrote
+	// a time since the key was read.
+	UseAPIKey(ctx context.Context, key Key, at time.Time) error
 }
 
 // Keys makes and ends API keys, and tells whose a secret is.
@@ -113,9 +114,9 @@ func New(store Store, now func() time.Time) *Keys { return &Keys{store: store, n
 const secretStart = "hotline_api_"
 
 // Create makes a key, and gives the secret that a program calls with. It is
-// given only now, as the store keeps its hash alone. A zero end is none. The key
+// given only now, as the store keeps its hash alone. Without an end it works until it is deleted. The key
 // stays when the admin who made it leaves.
-func (k *Keys) Create(ctx context.Context, by, organization uuid.UUID, name string, capabilities []Capability, end time.Time) (Key, string, error) {
+func (k *Keys) Create(ctx context.Context, by, organization uuid.UUID, name string, capabilities []Capability, end *time.Time) (Key, string, error) {
 	name, fits := naming.Name(name)
 	if !fits {
 		return Key{}, "", ErrName
@@ -124,7 +125,7 @@ func (k *Keys) Create(ctx context.Context, by, organization uuid.UUID, name stri
 		return Key{}, "", ErrCapabilities
 	}
 	now := k.moment()
-	if !end.IsZero() && !end.After(now) {
+	if end != nil && !end.After(now) {
 		return Key{}, "", ErrEnd
 	}
 	random := make([]byte, 32)
@@ -132,8 +133,11 @@ func (k *Keys) Create(ctx context.Context, by, organization uuid.UUID, name stri
 	_, _ = rand.Read(random)
 	secret := secretStart + base64.RawURLEncoding.EncodeToString(random)
 	key := Key{
-		ID: uuid.NewV7(), Organization: organization, Name: name, CreatedAt: now, EndsAt: end.UTC().Truncate(time.Microsecond),
+		ID: uuid.NewV7(), Organization: organization, Name: name, CreatedAt: now,
 		Policy: Policy{ID: uuid.NewV7(), Capabilities: slices.Compact(slices.Sorted(slices.Values(capabilities)))},
+	}
+	if end != nil {
+		key.EndsAt = end.UTC().Truncate(time.Microsecond)
 	}
 	if err := k.store.AddAPIKey(ctx, by, key, sha256.Sum256([]byte(secret))); err != nil {
 		return Key{}, "", err
@@ -174,8 +178,9 @@ func (k *Keys) Use(ctx context.Context, secret string) (Key, error) {
 	if now.Sub(key.LastUsedAt) < time.Minute {
 		return key, nil
 	}
+	err = k.store.UseAPIKey(ctx, key, now)
 	key.LastUsedAt = now
-	return key, k.store.UseAPIKey(ctx, key.ID, now)
+	return key, err
 }
 
 // moment is now, no finer than a store keeps it.

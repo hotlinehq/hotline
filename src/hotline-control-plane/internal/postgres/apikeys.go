@@ -72,8 +72,8 @@ func (s *Store) APIKeyBySecret(ctx context.Context, secret apikeys.Hash) (apikey
 	return key, err
 }
 
-func (s *Store) UseAPIKey(ctx context.Context, id uuid.UUID, at time.Time) error {
-	_, err := s.pool.Exec(ctx, "UPDATE api_keys SET last_used_at = $2 WHERE id = $1", id, at)
+func (s *Store) UseAPIKey(ctx context.Context, key apikeys.Key, at time.Time) error {
+	_, err := s.pool.Exec(ctx, "UPDATE api_keys SET last_used_at = $3 WHERE id = $1 AND last_used_at IS NOT DISTINCT FROM $2", key.ID, orNull(key.LastUsedAt), at)
 	return err
 }
 

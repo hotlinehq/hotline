@@ -194,7 +194,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 		_, noKeys := sut.APIKeys(ctx, id)
 		_, noKey := sut.APIKeyBySecret(ctx, apikeys.Hash{})
 		Expect([]error{
-			noKeys, noKey, sut.AddAPIKey(ctx, id, apikeys.Key{}, apikeys.Hash{}), sut.DeleteAPIKey(ctx, id, id, id), sut.UseAPIKey(ctx, id, time.Now()),
+			noKeys, noKey, sut.AddAPIKey(ctx, id, apikeys.Key{}, apikeys.Hash{}), sut.DeleteAPIKey(ctx, id, id, id), sut.UseAPIKey(ctx, apikeys.Key{}, time.Now()),
 			sut.DeleteAPI(ctx, id, id, id),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
