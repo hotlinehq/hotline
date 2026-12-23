@@ -39,6 +39,7 @@ var _ = Describe("Asking the control plane about integrations", func() {
 
 		pause(300 * time.Millisecond)
 
+		Expect(sut.agent.CanAnswer()).To(BeFalse())
 		Expect(sut.Questions()).To(BeEmpty())
 		Expect(known.Offers()).To(BeZero())
 	})
@@ -55,6 +56,23 @@ var _ = Describe("Asking the control plane about integrations", func() {
 		Eventually(known.Connections).WithTimeout(10 * time.Second).Should(Equal(before + 1))
 		known.IsNew("id-1")
 		Eventually(sut.Questions).WithTimeout(5 * time.Second).Should(HaveLen(1))
+	})
+
+	It("loses no question when the server is slow", func() {
+		sut := forAsking("http", asking)
+		sut.thinksFor = 2500 * time.Millisecond
+		sut.Connect()
+		known := sut.Asks()
+		Eventually(known.Offers).WithTimeout(5 * time.Second).Should(BeNumerically(">", 0))
+		Expect(sut.agent.CanAnswer()).To(BeTrue())
+
+		known.IsNew("id-1")
+		Eventually(known.Left).Should(BeZero())
+		known.IsNew("id-2")
+		Eventually(known.Left).WithTimeout(3 * time.Second).Should(BeZero())
+		known.IsNew("id-3")
+
+		Eventually(sut.Questions).WithTimeout(15 * time.Second).Should(Equal([]string{`question {"ids":["id-1"]}`, `question {"ids":["id-2"]}`, `question {"ids":["id-3"]}`}))
 	})
 
 	It("takes no answer it cannot read, and says so, and leaves other messages", func() {
@@ -170,6 +188,13 @@ func (i *toldIntegrations) Answer(known map[string][]string, unknown []string) {
 		i.told = append(i.told, "known "+id+" ["+apis[0]+"]")
 	}
 	i.told = append(i.told, "unknown ["+unknown[0]+"]")
+}
+
+// Left is how many IDs were not taken yet.
+func (i *toldIntegrations) Left() int {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return len(i.due)
 }
 
 func (i *toldIntegrations) Told() []string {

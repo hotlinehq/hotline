@@ -3,7 +3,9 @@ package config
 import (
 	"container/list"
 	"log/slog"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 )
@@ -41,23 +43,25 @@ type Learned struct {
 	now    func() time.Time
 	logger *slog.Logger
 	fresh  chan struct{}
+	// offered says that a control plane said that it can answer.
+	offered atomic.Bool
 
 	mu sync.Mutex
 	// current is the config in use, and forgotten is told of each integration
 	// that is not known any more.
 	current   func() *Config
 	forgotten func(id string)
-	// offered says that a control plane said that it can answer, and stopped
-	// that the proxy waits for no answer any more.
-	offered, stopped bool
+	// stopped says that the proxy waits for no answer any more.
+	stopped bool
 	// connection counts the connections to it.
 	connection int
 	ids        map[string]*learned
 	// waiting, unknown and known hold each *learned, those asked about longest
 	// ago first.
 	waiting, unknown, known *list.List
-	// reloaded closes when another config is in use.
-	reloaded chan struct{}
+	// more closes when an integration that lacked an api may have it: another
+	// config is in use, or the control plane told something else of one.
+	more chan struct{}
 	// logged counts the IDs logged since loggedFrom.
 	logged     int
 	loggedFrom time.Time
@@ -77,16 +81,17 @@ type learned struct {
 	askedAt    time.Time
 	connection int
 	usedAt     time.Time
-	// integration is the one made of apis with config, which has all of them.
+	// integration is the one made of apis with config, which may lack some.
 	config      *Config
 	integration *Integration
+	lacks       bool
 }
 
 // NewLearned makes one that knows nothing yet.
 func NewLearned(now func() time.Time, logger *slog.Logger) *Learned {
 	return &Learned{
 		now: now, logger: logger, fresh: make(chan struct{}, 1),
-		ids: map[string]*learned{}, waiting: list.New(), unknown: list.New(), known: list.New(), reloaded: make(chan struct{}),
+		ids: map[string]*learned{}, waiting: list.New(), unknown: list.New(), known: list.New(), more: make(chan struct{}),
 	}
 }
 
@@ -102,9 +107,14 @@ func (l *Learned) Use(current func() *Config, forgotten func(id string)) {
 func (l *Learned) Reloaded() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.hasMore()
+}
+
+// hasMore wakes who waits for an api. mu is held.
+func (l *Learned) hasMore() {
 	if !l.stopped {
-		close(l.reloaded)
-		l.reloaded = make(chan struct{})
+		close(l.more)
+		l.more = make(chan struct{})
 	}
 }
 
@@ -120,9 +130,7 @@ func (l *Learned) Asks(id string) (string, bool) {
 	if err != nil || parsed[6]>>4 != 7 || parsed[8]>>6 != 2 {
 		return "", false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return parsed.String(), l.offered
+	return parsed.String(), l.offered.Load()
 }
 
 // Finding is what the proxy knows of an ID.
@@ -168,23 +176,29 @@ func (l *Learned) Find(cfg *Config, id string) Finding {
 	case l.unknown:
 		return Finding{}
 	}
-	if one.config == cfg {
-		return Finding{Config: cfg, Integration: one.integration}
-	}
-	integration, hasAll := cfg.IntegrationWith(id, one.apis)
+	hasAll := one.isMadeOf(cfg)
 	if !hasAll {
+		// A call that started under an older config takes the one in use, when
+		// its own lacks an api.
 		cfg = l.current()
-		integration, hasAll = cfg.IntegrationWith(id, one.apis)
+		hasAll = one.isMadeOf(cfg)
 	}
-	if !hasAll {
-		lacking := Finding{Config: cfg, Integration: integration}
-		if !l.stopped {
-			lacking.Wait = l.reloaded
-		}
-		return lacking
+	found := Finding{Config: cfg, Integration: one.integration}
+	if !hasAll && !l.stopped {
+		found.Wait = l.more
 	}
-	one.config, one.integration = cfg, integration
-	return Finding{Config: cfg, Integration: integration}
+	return found
+}
+
+// isMadeOf says whether cfg has all the apis of the integration, which is made
+// from them then. When it lacks one, the integration is made of the others.
+func (o *learned) isMadeOf(cfg *Config) bool {
+	if o.config != cfg {
+		var hasAll bool
+		o.integration, hasAll = cfg.IntegrationWith(o.id, o.apis)
+		o.config, o.lacks = cfg, !hasAll
+	}
+	return !o.lacks
 }
 
 // Knows says whether the control plane told of an integration with the ID.
@@ -197,11 +211,7 @@ func (l *Learned) Knows(id string) bool {
 
 // Offered says that the control plane can answer questions, so the proxy asks
 // from now on.
-func (l *Learned) Offered() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.offered = true
-}
+func (l *Learned) Offered() { l.offered.Store(true) }
 
 // Stop ends every wait, as the proxy stops: what is not known by now is not
 // confirmed.
@@ -212,7 +222,7 @@ func (l *Learned) Stop() {
 		return
 	}
 	l.stopped = true
-	close(l.reloaded)
+	close(l.more)
 	for place := l.waiting.Front(); place != nil; place = place.Next() {
 		if one, _ := place.Value.(*learned); one != nil {
 			close(one.answered)
@@ -275,10 +285,12 @@ func (l *Learned) Due(every time.Duration) []string {
 func (l *Learned) Answer(known map[string][]string, unknown []string) {
 	now := l.now()
 	var gone, log []string
+	changed := false
 	l.mu.Lock()
 	forgotten := l.forgotten
 	for id, apis := range known {
 		if one := l.ids[id]; one != nil {
+			changed = changed || one.in == l.known && !slices.Equal(one.apis, apis)
 			one.apis, one.config, one.integration = apis, nil, nil
 			l.move(one, l.known, now)
 		}
@@ -301,6 +313,9 @@ func (l *Learned) Answer(known map[string][]string, unknown []string) {
 	}
 	for l.unknown.Len() > mostUnknown {
 		l.forget(l.first(l.unknown))
+	}
+	if changed || len(gone) > 0 {
+		l.hasMore()
 	}
 	l.mu.Unlock()
 	for _, id := range gone {

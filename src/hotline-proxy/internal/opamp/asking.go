@@ -62,10 +62,11 @@ type asking struct {
 	mu sync.Mutex
 	// integrations are nil until the proxy runs.
 	integrations Integrations
-	// offered says that the control plane can answer, as it said last, and heard
-	// when it said anything last.
-	offered bool
-	heard   time.Time
+	// offered says that the control plane can answer, as it said last, everOffered
+	// that one said so before, and heard when it said anything last.
+	offered     bool
+	everOffered bool
+	heard       time.Time
 }
 
 // Ask asks the control plane about integrations until ctx ends, as long as it
@@ -73,9 +74,8 @@ type asking struct {
 func (a *Agent) Ask(ctx context.Context, integrations Integrations) {
 	a.asking.mu.Lock()
 	a.asking.integrations = integrations
-	offered := a.asking.offered
 	a.asking.mu.Unlock()
-	if offered {
+	if a.CanAnswer() {
 		integrations.Offered()
 	}
 	look := time.NewTicker(lookEvery)
@@ -106,22 +106,32 @@ func (a *Agent) askAgain() time.Duration {
 	return askAgain
 }
 
-// ask sends one question and waits until it is out. One that is lost is asked
-// again when no answer comes.
+// ask sends one question, and waits a moment until it is out. The client takes
+// it only once the one before is out, so it is tried until then: the IDs in it
+// count as asked about.
 func (a *Agent) ask(ctx context.Context, ids []string) {
 	// A list of texts can always be written.
 	data, _ := json.Marshal(question{IDs: ids})
 	message := &protobufs.CustomMessage{Capability: askingCapability, Type: questionType, Data: data}
-	a.mu.Lock()
-	// It refuses only a question while the one before is not out yet, as while
-	// the connection is down. All of it is asked again over the next one.
-	sent, _ := a.client.SendCustomMessage(message)
-	a.mu.Unlock()
-	select {
-	case <-sent:
-	case <-time.After(lookEvery):
-	case <-ctx.Done():
+	for taken := false; !taken && ctx.Err() == nil; {
+		a.mu.Lock()
+		sent, err := a.client.SendCustomMessage(message)
+		a.mu.Unlock()
+		taken = err == nil
+		select {
+		case <-sent:
+		case <-time.After(lookEvery):
+		case <-ctx.Done():
+		}
 	}
+}
+
+// CanAnswer says whether the control plane ever said that it can answer. When it
+// is away now, it will later.
+func (a *Agent) CanAnswer() bool {
+	a.asking.mu.Lock()
+	defer a.asking.mu.Unlock()
+	return a.asking.everOffered
 }
 
 // canAnswer says whether the control plane is there and can answer. While it is
@@ -152,6 +162,7 @@ func (a *asking) hear(can *protobufs.CustomCapabilities, message *protobufs.Cust
 	// It need not say each time what it can do.
 	if can != nil {
 		a.offered = slices.Contains(can.GetCapabilities(), askingCapability)
+		a.everOffered = a.everOffered || a.offered
 	}
 	if a.integrations == nil {
 		return nil

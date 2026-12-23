@@ -445,6 +445,8 @@ type store struct {
 	// noIntegrations and noChanges say that nobody can tell which integrations a
 	// proxy knows, or which of them changed.
 	noIntegrations, noChanges atomic.Bool
+	// changes is locked while it takes long to tell what changed.
+	changes sync.RWMutex
 	// lost says which proxies cannot be stored, none when it is nil.
 	lost func(proxies.Proxy) bool
 }

@@ -129,6 +129,10 @@ type Options struct {
 	// that a reload replaced may take to finish its calls and send what it
 	// holds, as a stop does (Peter, 2026-12-20): 25 seconds when not set.
 	DrainTimeout time.Duration
+	// AsksIntegrations says that the config came from a control plane that can
+	// say whose an integration ID is that the config does not name. Without it
+	// the proxy asks once one says so, and every such call before is not-passed.
+	AsksIntegrations bool
 }
 
 // Console is standard output, for a console exporter, and the width of
@@ -262,6 +266,9 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: own.Caught()}
 	h.Forward.Buffers = &h.Buffers
 	learned := config.NewLearned(o.Clock.Now, o.Logger)
+	if o.AsksIntegrations {
+		learned.Offered()
+	}
 	h.Learned = learned
 	h.Config.Store(cfg)
 	// Each service is handed over as the receiver's own interface, such as

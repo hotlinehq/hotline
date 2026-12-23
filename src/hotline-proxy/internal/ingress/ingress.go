@@ -138,8 +138,10 @@ func (h *Services) knownID(id string, cfg *config.Config) string {
 	if cfg.Integration(id).Known {
 		return id
 	}
-	asked, _ := h.asks(cfg, id)
-	return asked
+	if asked, asks := h.asks(cfg, id); asks {
+		return asked
+	}
+	return ""
 }
 
 // sentID is the user name the app sent in "Proxy-Authorization: Basic".

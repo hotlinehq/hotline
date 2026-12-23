@@ -120,15 +120,15 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	})
 	sc.Step(`^http.request.body.size is (\d+)$`, func(size int) error { return sut.lastHas("http.request.body.size", size) })
 
-	sc.Step(`^(a call without Proxy-Authorization|a call with the unknown ID talon-shop-x|a call from talon-shop-a to api.stripe.com, outside its apis)$`, func(call string) error {
+	sc.Step(`^(a call without Proxy-Authorization|a call with the unknown ID \S+|a call from talon-shop-a to api.stripe.com, outside its apis)$`, func(call string) error {
 		sut.apis.addIntegration(integration("talon-shop-a", sut.apis.talonAPI("")))
 		switch call {
 		case "a call without Proxy-Authorization":
 			sut.app.appID = ""
-		case "a call with the unknown ID talon-shop-x":
-			sut.app.appID = "talon-shop-x"
-		default:
+		case "a call from talon-shop-a to api.stripe.com, outside its apis":
 			sut.app.method, sut.app.target = "GET", "https://api.stripe.com/v1/payment_intents"
+		default:
+			sut.app.appID = strings.TrimPrefix(call, "a call with the unknown ID ")
 		}
 		return nil
 	})

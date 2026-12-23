@@ -1,6 +1,7 @@
 package proxy_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/cucumber/godog"
 
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/proxy"
 )
 
 // askingSUT is a proxy whose integrations the control plane has, and what
@@ -55,6 +57,8 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 		return nil
 	})
 	sc.Step(`^the control plane was asked (\d+) times?$`, sut.wasAsked)
+	sc.Step(`^the control plane answers with a name that the api had before$`, func() error { return sut.answer(map[string][]string{sut.id(): {"old"}}) })
+	sc.Step(`^the control plane tells the new name$`, func() { sut.integrations.Answer(sut.known, nil) })
 	sc.Step(`^the config comes with the api$`, sut.configComes)
 	sc.Step(`^a minute passes for the call that waits$`, sut.minutePasses)
 	sc.Step(`^the app calls the vendor$`, sut.calls)
@@ -67,8 +71,10 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 		return sut.app.call("GET", "https://api.other.example/")
 	})
 	sc.Step(`^the app makes (\d+) calls with a body of (\d+) MiB$`, sut.callsWithBodies)
-	sc.Step(`^the app makes (\d+) calls to an address inside the network$`, sut.refusedCalls)
-	sc.Step(`^1 record comes, and it says hotline\.integration\.id not-confirmed$`, func() error { return sut.come(1, config.NotConfirmed) })
+	sc.Step(`^the app makes (\d+) calls? to an address inside the network$`, sut.refusedCalls)
+	sc.Step(`^(\d+) records? comes?, and (?:it says|they say) hotline\.integration\.id not-confirmed$`, func(n int) error { return sut.come(n, config.NotConfirmed) })
+	sc.Step(`^(\d+) records? comes?, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
+	sc.Step(`^the app makes (\d+) calls with (\d+) KiB of headers$`, sut.callsWithHeaders)
 	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
 	sc.Step(`^the app has its answer, and no record is made yet$`, sut.notRecordedYet)
 	sc.Step(`^the (\d+) records? (?:is|are) of the app's integration$`, func(n int) error {
@@ -131,11 +137,11 @@ func (sut *askingSUT) moveIntegrations() error {
 	}
 	// A record comes only after the answer.
 	sut.app.overlap = true
+	sut.proxy.addOption(func(o *proxy.Options) { o.AsksIntegrations = true })
 	if err := sut.proxy.start(); err != nil {
 		return err
 	}
 	sut.integrations = sut.proxy.running.Integrations()
-	sut.integrations.Offered()
 	return nil
 }
 
@@ -215,6 +221,15 @@ func (sut *askingSUT) calls() error {
 	})
 }
 
+func (sut *askingSUT) callsWithHeaders(calls, kib int) error {
+	for range calls {
+		if err := sut.app.call("GET", "https://api.other.example/", "X-Large: "+strings.Repeat("a", kib<<10)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (sut *askingSUT) callsWithBodies(calls, mib int) error {
 	body := fmt.Sprintf(`{"customerSession":{"profileId":%q}}`, strings.Repeat("p", mib<<20-37))
 	for range calls {
@@ -234,7 +249,11 @@ func (sut *askingSUT) refusedCalls(calls int) error {
 	app := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: sut.proxy.addr, User: url.UserPassword(sut.id(), "x")})}}
 	defer app.CloseIdleConnections()
 	for range calls {
-		resp, err := app.Get("http://10.0.0.1/")
+		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://10.0.0.1/", http.NoBody)
+		if err != nil {
+			return err
+		}
+		resp, err := app.Do(request)
 		if err != nil {
 			return err
 		}
@@ -316,9 +335,6 @@ func (sut *askingSUT) someSay(want int, key, value string) error {
 func (sut *askingSUT) lastBatch(name string, calls int) error {
 	if name == "the app's integration" {
 		name = sut.id()
-	}
-	if sut.asked < 2 && sut.proxy.running != nil && len(sut.otlp.first().got()) == 0 {
-		sut.proxy.settle()
 	}
 	var last map[string]any
 	inAll := 0

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -12,6 +13,7 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/proxies"
 )
 
 // asking is the name of the custom messages about integrations.
@@ -79,6 +81,42 @@ var _ = Describe("A proxy that asks about integrations", func() {
 		Eventually(proxy.LastTold).Should(Equal(knowsNot(hobby.ID)))
 	})
 
+	It("is told of a change once, after the store took long to tell of it", func() {
+		sut := forAcme()
+		sut.HasAPI("adyen", "the spec of adyen")
+		hobby := sut.HasIntegration("Hobby", nil, "adyen")
+		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.States).Should(HaveLen(1))
+		proxy.Asks(hobby.ID)
+		Eventually(proxy.Told).Should(HaveLen(1))
+
+		tellsAgain := sut.store.HoldChanges()
+		sut.DeleteIntegration(hobby)
+		// The server looks every 10 ms, also while the look before still waits.
+		Consistently(proxy.Told).WithTimeout(200 * time.Millisecond).Should(HaveLen(1))
+		tellsAgain()
+
+		Eventually(proxy.LastTold).Should(Equal(knowsNot(hobby.ID)))
+		Consistently(proxy.Told).WithTimeout(100 * time.Millisecond).Should(HaveLen(2))
+	})
+
+	It("is told of no change while it is refused", func() {
+		sut := forAcme()
+		sut.HasAPI("adyen", "the spec of adyen")
+		sut.HasAPI("stripe", "the spec of stripe")
+		hobby := sut.HasIntegration("Hobby", nil, "adyen")
+		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.States).Should(HaveLen(1))
+		proxy.Asks(hobby.ID)
+		Eventually(proxy.Told).Should(HaveLen(1))
+
+		proxy.HasTag("env", "stage")
+		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Refused}))
+		sut.ChangeIntegration(hobby, nil, "stripe")
+
+		Consistently(proxy.Told).WithTimeout(200 * time.Millisecond).Should(HaveLen(1))
+	})
+
 	It("is refused a question that is none, or about too many", func() {
 		sut := forAcme()
 		tooMany := `{"ids":["` + strings.Repeat(uuid.NewV7().String()+`","`, 1000) + uuid.NewV7().String() + `"]}`
@@ -140,6 +178,12 @@ func (p *proxySUT) Asks(ids ...uuid.UUID) {
 	}).WithOffset(1).Should(Succeed())
 }
 
+// HasTag has the proxy say that this is its only tag now.
+func (p *proxySUT) HasTag(name, value string) {
+	p.about.NonIdentifyingAttributes = []*protobufs.KeyValue{text(name, value)}
+	Expect(p.SetAgentDescription(p.about)).WithOffset(1).To(Succeed())
+}
+
 func (p *proxySUT) Told() []toldSUT {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -197,9 +241,17 @@ func (s *store) KnownIntegrations(ctx context.Context, organization uuid.UUID, t
 	return s.Store.KnownIntegrations(ctx, organization, tags, ids)
 }
 
+// HoldChanges has it take long to tell what changed, until tell is called.
+func (s *store) HoldChanges() (tell func()) {
+	s.changes.Lock()
+	return s.changes.Unlock
+}
+
 func (s *store) ChangedIntegrations(ctx context.Context, organization uuid.UUID, revision int64) ([]uuid.UUID, bool, int64, error) {
 	if s.noChanges.Load() {
 		return nil, false, 0, errBroken
 	}
+	s.changes.RLock()
+	defer s.changes.RUnlock()
 	return s.Store.ChangedIntegrations(ctx, organization, revision)
 }

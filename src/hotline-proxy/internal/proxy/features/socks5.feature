@@ -111,11 +111,17 @@ Feature: The SOCKS5 ingress
       And the app sends its call
       Then the record says hotline.ingress socks5 and ID talon-shop-a
 
-    Scenario: An unknown user name gets the listener's integration
+    Scenario Outline: An unknown user name gets the listener's integration
+      Also one that looks like an ID of a control plane, when the proxy asks none.
       Given the socks5 listener picks it with integration "talon-shop-a"
-      When the app asks the socks5 listener for api.talon.one:443 signed in as nobody and names api.talon.one in the handshake
+      When the app asks the socks5 listener for api.talon.one:443 signed in as <name> and names api.talon.one in the handshake
       And the app sends its call
       Then the record says hotline.ingress socks5 and ID talon-shop-a
+
+      Examples:
+        | name                                 |
+        | nobody                               |
+        | 019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b |
 
     Scenario: An unknown user name is not-passed when the listener names no integration, as on CONNECT
       When the app asks the socks5 listener for api.talon.one:443 signed in as nobody and names api.talon.one in the handshake

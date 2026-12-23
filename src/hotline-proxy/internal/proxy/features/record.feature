@@ -77,6 +77,7 @@ Feature: Building the request record
       | call                                                         | id           |
       | a call without Proxy-Authorization                           | not-passed   |
       | a call with the unknown ID talon-shop-x                      | not-passed   |
+      | a call with the unknown ID 019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b | not-passed |
       | a call from talon-shop-a to api.stripe.com, outside its apis | talon-shop-a |
 
   Scenario: A minimal record leaves out url.full unless it is switched on

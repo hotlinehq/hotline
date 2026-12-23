@@ -273,10 +273,7 @@ func (*controlPlaneSUT) CallsAs(proxy runningProxy, integration string) {
 }
 
 // recordedCall is what the tests look at of a record.
-type recordedCall struct {
-	Integration string `json:"hotline.integration.id"`
-	Template    string `json:"url.template"`
-}
+type recordedCall struct{ Integration, Template string }
 
 func recorded(integration, template string) recordedCall {
 	return recordedCall{Integration: integration, Template: template}
@@ -291,12 +288,13 @@ func (p runningProxy) Recorded() (calls []recordedCall) {
 	Expect(err).NotTo(HaveOccurred())
 	for line := range bytes.Lines(file) {
 		var written struct {
-			Event      string       `json:"event"`
-			Attributes recordedCall `json:"attributes"`
+			Event      string         `json:"event"`
+			Attributes map[string]any `json:"attributes"`
 		}
 		Expect(json.Unmarshal(line, &written)).To(Succeed())
 		if written.Event == "hotline.request" {
-			calls = append(calls, written.Attributes)
+			template, _ := written.Attributes["url.template"].(string)
+			calls = append(calls, recorded(written.Attributes["hotline.integration.id"].(string), template))
 		}
 	}
 	return calls

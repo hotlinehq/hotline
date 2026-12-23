@@ -59,6 +59,7 @@ Feature: Integrations that the control plane tells of
   Scenario: A call whose answer never comes is recorded as not confirmed when the proxy stops
     Given the control plane has the integrations, not the config
     When the app calls the vendor
+    And the proxy stops
     Then the 1 record says hotline.integration.id not-confirmed
     And the 1 record has the ID that the app sent in hotline.integration.sent_id
     And the 1 record has no url.template
@@ -90,6 +91,14 @@ Feature: Integrations that the control plane tells of
     Then the 1 record is of the app's integration
     And the 1 record has no url.template
 
+  Scenario: A call that waits for an api hears that the integration has another one
+    Given the control plane has the integrations, not the config
+    When the app calls the vendor
+    And the control plane answers with a name that the api had before
+    Then the app has its answer, and no record is made yet
+    When the control plane tells the new name
+    Then the 1 record says url.template /v2/customer_sessions/{customerSessionId} and hotline.schema.status invalid
+
   Scenario: A changed integration is used by the next call
     Given the control plane has the integrations, not the config
     When the app calls the vendor
@@ -100,7 +109,7 @@ Feature: Integrations that the control plane tells of
     And record 1 has url.template /v2/customer_sessions/{customerSessionId}
     And record 2 has no url.template
 
-  Scenario: The ledger of a deleted integration ends with a last batch, and a later record goes on it
+  Scenario: The ledger of a deleted integration ends with a last batch
     Given the control plane has the integrations, not the config
     When the app calls the vendor
     And the control plane answers
@@ -113,6 +122,7 @@ Feature: Integrations that the control plane tells of
     And the control plane answers
     And the proxy is told to reload
     And the app calls the vendor
+    And the proxy stops
     Then the ledger has a last batch for the app's integration, with 2 calls and the vendor's certificate
 
   Scenario: Every call in a tunnel is of the ID its CONNECT had
@@ -187,4 +197,22 @@ Feature: Integrations that the control plane tells of
     And the telemetry says 1 for hotline.integration.not_confirmed
     And the telemetry says 10000 for hotline.integration.waiting
     When the control plane answers
-    Then 10000 more records come, all of the app's integration
+    Then the telemetry says 0 for hotline.integration.waiting
+    And the telemetry says 1 for hotline.integration.not_confirmed
+
+  Scenario: A call of a known integration keeps it when it cannot wait for the api
+    Given a fake OTLP receiver for the proxy's own telemetry
+    And the config lacks the api yet
+    And the control plane has the integrations, not the config
+    When the app makes 1 call to an address inside the network
+    And the control plane answers
+    And the app makes 10000 calls to an address inside the network
+    Then 1 record comes, all of the app's integration
+    And the telemetry says 10000 for hotline.integration.waiting
+
+  Scenario: What the records of waiting calls are made from takes 64 MiB at most
+    Given the control plane has the integrations, not the config
+    When the app makes 80 calls with 900 KiB of headers
+    Then 8 records come, and they say hotline.integration.id not-confirmed
+    When the control plane answers
+    Then 72 more records come, all of the app's integration

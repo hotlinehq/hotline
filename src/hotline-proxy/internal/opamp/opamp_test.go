@@ -298,8 +298,10 @@ type agentSUT struct {
 	agent          *opamp.Agent
 	log            syncBuffer
 
-	// answers is what the server says to each question.
-	answers *protobufs.CustomMessage
+	// answers is what the server says to each question, thinksFor how long it
+	// takes for a message with one.
+	answers   *protobufs.CustomMessage
+	thinksFor time.Duration
 
 	mu          sync.Mutex
 	questions   []string
@@ -477,6 +479,7 @@ func (s *agentSUT) answer(_ context.Context, _ types.Connection, msg *protobufs.
 	}
 	answer := &protobufs.ServerToAgent{InstanceUid: msg.GetInstanceUid()}
 	if q := msg.GetCustomMessage(); q != nil {
+		pause(s.thinksFor)
 		s.questions = append(s.questions, q.GetType()+" "+string(q.GetData()))
 		answer.CustomMessage = s.answers
 	}

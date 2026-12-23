@@ -201,6 +201,7 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 		}
 		// The config may use the same port.
 		health.close()
+		o.AsksIntegrations = agent.CanAnswer()
 		p, err := proxy.Start(context.Background(), o)
 		if err == nil {
 			agent.Applied(hash, p.ConfigVersion())

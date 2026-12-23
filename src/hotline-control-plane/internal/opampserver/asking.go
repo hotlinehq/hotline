@@ -100,7 +100,7 @@ func (c *connection) tellChanges(ctx context.Context, conn types.Connection) {
 	}
 	defer c.asked.mu.Unlock()
 	proxy, _ := c.owedTo()
-	if len(c.asked.known) == 0 || proxy.ID == uuid.Nil() {
+	if len(c.asked.known) == 0 || proxy.ID == uuid.Nil() || proxy.State == proxies.Refused {
 		return
 	}
 	within, cancel := context.WithTimeout(ctx, storeTimeout)

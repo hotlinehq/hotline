@@ -127,6 +127,23 @@ var _ = Describe("The integrations that the control plane tells of", func() {
 		Expect(sut.Learned.Knows(sut.hobby)).To(BeFalse())
 	})
 
+	It("wakes who waits for an api when the integration has other apis or is deleted, and only then", func() {
+		sut := forOffered()
+		sut.Find(sut.hobby)
+		sut.Knows(sut.hobby, "paypal")
+		waits := sut.Find(sut.hobby).Wait
+		sut.Knows(sut.hobby, "paypal")
+		Expect(waits).NotTo(BeClosed())
+
+		sut.Knows(sut.hobby, "klarna")
+		Expect(waits).To(BeClosed())
+		waits = sut.Find(sut.hobby).Wait
+		Expect(waits).NotTo(BeClosed())
+
+		sut.Unknown(sut.hobby)
+		Expect(waits).To(BeClosed())
+	})
+
 	It("uses other apis, and no integration that was deleted, for the next calls", func() {
 		sut := forOffered()
 		sut.Find(sut.hobby)

@@ -1,6 +1,7 @@
 package ingress
 
 import (
+	"net/http"
 	"sync/atomic"
 	"time"
 
@@ -12,9 +13,10 @@ import (
 
 const (
 	// mostWaiting is how many calls may wait to hear whose they are, and
-	// mostHeld how much memory their bodies may hold meanwhile. Beyond the
-	// first a call is recorded as not confirmed, and beyond the second its
-	// bodies are let go and its checks skipped.
+	// mostHeld how much memory the bodies for their checks may hold
+	// meanwhile, and as much again what their records are made from. When the
+	// bodies are too much, a call lets its own go and its checks are skipped.
+	// Beyond the other two a call waits no longer.
 	mostWaiting = 10_000
 	mostHeld    = 64 << 20
 	// lackingFor is how long a call waits for a config with the api of its
@@ -101,20 +103,24 @@ func notConfirmed(cfg *config.Config, id string) *owner {
 
 // waitForOwner waits until the proxy knows whose a call is, for as long as
 // the control plane is away. It is only called once the call is over, or its
-// app has its answer. held is the memory of its bodies, and letGo is
-// called when they may not be held for that long.
-func (h *Services) waitForOwner(cfg *config.Config, id, host string, held int64, letGo func()) *owner {
+// app has its answer. bodies is the memory of those kept for its checks, and
+// letGo is called when they may not be held for that long. rest is what else
+// the call holds.
+func (h *Services) waitForOwner(cfg *config.Config, id, host string, bodies, rest int64, letGo func()) *owner {
 	o := h.ownerOf(cfg, id, host)
 	if o.wait == nil {
 		return o
 	}
-	if !h.waiting.enter(held) {
-		letGo()
-		if held = 0; !h.waiting.enter(held) {
-			return notConfirmed(cfg, id)
-		}
+	if !h.waiting.enter(rest) {
+		return o.waitsNoLonger(cfg, id)
 	}
-	defer h.waiting.leave(held)
+	defer h.waiting.leave(rest)
+	if h.waiting.bodies.Add(bodies) > mostHeld {
+		letGo()
+		h.waiting.bodies.Add(-bodies)
+		bodies = 0
+	}
+	defer h.waiting.bodies.Add(-bodies)
 	defer h.Own.Waits()()
 	late := make(chan struct{})
 	var lacking clock.Timer
@@ -127,30 +133,42 @@ func (h *Services) waitForOwner(cfg *config.Config, id, host string, held int64,
 		case <-o.wait:
 			o = h.ownerOf(cfg, id, host)
 		case <-late:
-			// It is known, with the apis the config has.
-			o.wait, o.plan = nil, planFor(o.api)
+			o = h.ownerOf(cfg, id, host).waitsNoLonger(cfg, id)
 		}
 	}
 	return o
 }
 
-// waitingCalls are the calls that wait to hear whose they are.
-type waitingCalls struct{ calls, held atomic.Int64 }
+// waitsNoLonger is what is known of whose the call is when it cannot wait: a
+// known integration with the apis that the config has, or nobody knows.
+func (o *owner) waitsNoLonger(cfg *config.Config, id string) *owner {
+	switch {
+	case o.wait == nil:
+		return o
+	case o.id == "":
+		return notConfirmed(cfg, id)
+	}
+	o.wait, o.plan = nil, planFor(o.api)
+	return o
+}
 
-// enter lets one more call wait, with bodies of this size, unless that is
-// too much.
-func (w *waitingCalls) enter(held int64) bool {
-	calls, all := w.calls.Add(1), w.held.Add(held)
-	if calls <= mostWaiting && (held == 0 || all <= mostHeld) {
+// waitingCalls are the calls that wait to hear whose they are, with the memory
+// of the bodies kept for their checks, and of the rest that they hold.
+type waitingCalls struct{ calls, bodies, rest atomic.Int64 }
+
+// enter lets one more call wait, unless that is too much.
+func (w *waitingCalls) enter(rest int64) bool {
+	calls, all := w.calls.Add(1), w.rest.Add(rest)
+	if calls <= mostWaiting && all <= mostHeld {
 		return true
 	}
-	w.leave(held)
+	w.leave(rest)
 	return false
 }
 
-func (w *waitingCalls) leave(held int64) {
+func (w *waitingCalls) leave(rest int64) {
 	w.calls.Add(-1)
-	w.held.Add(-held)
+	w.rest.Add(-rest)
 }
 
 // known is what the proxy knows now of whose the call is. It looks again when
@@ -170,14 +188,35 @@ func (c *call) known() *owner {
 func (c *call) settled() *owner {
 	c.settling.Do(func() {
 		if c.owner.Load().wait != nil {
-			held := c.reqBody.Held()
-			if c.respBody != nil {
-				held += c.respBody.Held()
-			}
-			c.settle(c.h.waitForOwner(c.cfg, c.id, c.host, held, c.letBodiesGo))
+			bodies, rest := c.holds()
+			c.settle(c.h.waitForOwner(c.cfg, c.id, c.host, bodies, rest, c.letBodiesGo))
 		}
 	})
 	return c.owner.Load()
+}
+
+// holds is the memory of the bodies kept for the checks, and of what the
+// record is made from: the headers, and the bodies kept for it.
+func (c *call) holds() (bodies, rest int64) {
+	bodies, rest = c.reqBody.Held(), c.reqBody.Saved()+headersSize(c.in.Header)+int64(len(c.in.RequestURI))
+	if c.respBody != nil {
+		bodies, rest = bodies+c.respBody.Held(), rest+c.respBody.Saved()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.resp != nil {
+		rest += headersSize(c.resp.Header)
+	}
+	return bodies, rest
+}
+
+func headersSize(header http.Header) (size int64) {
+	for name, values := range header {
+		for _, value := range values {
+			size += int64(len(name) + len(value))
+		}
+	}
+	return size
 }
 
 // settle takes what is known at last of whose the call is: it finds the

@@ -218,6 +218,33 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/export/own.go
+- name: hotline.integration.not_confirmed
+  instrument: counter
+  unit: "{call}"
+  brief: "Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. Their records have the integration not-confirmed, with the ID in hotline.integration.sent_id."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.integration.unknown
+  instrument: counter
+  unit: "{call}"
+  brief: "Calls with an integration ID that the control plane does not know for this proxy. They count as not-passed, and the proxy logs the ID."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
+- name: hotline.integration.waiting
+  instrument: updowncounter
+  unit: "{call}"
+  brief: "Calls that are over, but whose record waits until the control plane says whose integration ID they have. A number that keeps growing means the control plane is away."
+  stability: development
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/telemetry/telemetry.go
 - name: hotline.panics.caught
   instrument: counter
   unit: "{panic}"
