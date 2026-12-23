@@ -59,6 +59,9 @@ func Files(address string, file []byte, get func(address string) (file []byte, r
 	if j.inPlace > 0 {
 		changes = append(changes, yamldoc.Places("a path, a call or a list of shared parts that is a reference: written out", j.inPlace))
 	}
+	if j.toItself > 0 {
+		changes = append(changes, yamldoc.Places("a reference to the file by its own address: it is one within the file now", j.toItself))
+	}
 	if len(changes) == 0 {
 		return nil, nil, nil
 	}
@@ -96,6 +99,8 @@ type joiner struct {
 	sections map[string]*yaml.Node
 	// inPlace are the references written out in their place.
 	inPlace, writtenOut, ids int
+	// toItself are the references of the first file that name it.
+	toItself int
 }
 
 // read reads a file, and has each reference in it say the whole address. So a part of
@@ -123,7 +128,7 @@ func (j *joiner) read(address string, file []byte) (yamldoc.Document, error) {
 		return document, err
 	}
 	if address != j.first {
-		j.wholeReferences(address, document.Root())
+		j.wholeReferences(address, document.Root(), other)
 	}
 	return document, nil
 }
@@ -433,6 +438,9 @@ func (j *joiner) move(reference *yaml.Node, here kind) error {
 	}
 	home, has := j.homeOf(to)
 	if has {
+		if to.file == j.first && !strings.HasPrefix(reference.Value, "#") && len(j.files) == 1 {
+			j.toItself++
+		}
 		reference.Value = home
 		if there == nil || to.file != j.first {
 			return nil

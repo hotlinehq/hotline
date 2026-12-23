@@ -34,8 +34,9 @@ func isReference(to *yaml.Node) bool {
 }
 
 // wholeReferences has each reference in a file say the whole address, also those within
-// the file, and the names of its shared schemas in a discriminator.
-func (j *joiner) wholeReferences(address string, node *yaml.Node) {
+// the file, and the names of its shared schemas in a discriminator. A value that a field
+// has to have stays as it is, whatever it looks like.
+func (j *joiner) wholeReferences(address string, node *yaml.Node, here kind) {
 	whole := func(reference *yaml.Node) {
 		name, way, _ := strings.Cut(reference.Value, "#")
 		// One that is no address is told of when it is followed, and may be in an
@@ -59,8 +60,17 @@ func (j *joiner) wholeReferences(address string, node *yaml.Node) {
 			to.Value = address + "#" + shared
 		}
 	}
-	for _, one := range node.Content {
-		j.wholeReferences(address, one)
+	if node.Kind == yaml.SequenceNode {
+		for _, one := range node.Content {
+			j.wholeReferences(address, one, here%named)
+		}
+	}
+	for name, part := range yamldoc.All(node) {
+		if here < named && (name == "const" || name == "enum") {
+			continue
+		}
+		inside, _ := insideOf(here, name, part)
+		j.wholeReferences(address, part, inside)
 	}
 }
 

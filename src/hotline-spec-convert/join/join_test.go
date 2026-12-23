@@ -372,6 +372,23 @@ components: {schemas: {h: {type: string}}}
 		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {items: {$ref: '#order'}}, b: {}}}"))
 	})
 
+	It("has a file that names itself refer to a place within it", func() {
+		sut.forSpec(files{first: "components: {schemas: {a: {items: {$ref: 'openapi.yaml#/components/schemas/b'}}, b: {items: {$ref: '" + first + "#/components/schemas/a'}}}}"})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {items: {$ref: '#/components/schemas/b'}}, b: {items: {$ref: '#/components/schemas/a'}}}}"))
+		Expect(sut.changes).To(Equal([]string{"a reference to the file by its own address: it is one within the file now (2 places)"}))
+		Expect(sut.asked).To(BeEmpty())
+	})
+
+	It("keeps a value that a field has to have, and no property of that name", func() {
+		sut.forSpec(files{
+			first:                      "components: {schemas: {a: {$ref: b.yaml}}}",
+			"https://a.example/b.yaml": "{const: {$ref: literal, $id: keep}, enum: [{$ref: literal, $id: keep}], properties: {const: {$ref: '#/$defs/c'}, enum: {$ref: '#/$defs/c'}}, $defs: {c: {}}}",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {const: {$ref: literal, $id: keep}, enum: [{$ref: literal, $id: keep}], properties: {const: {$ref: '#/components/schemas/a/$defs/c'}, enum: {$ref: '#/components/schemas/a/$defs/c'}}, $defs: {c: {}}}}}"))
+	})
+
 	It("puts parts into a list that is written with nothing in it", func() {
 		for _, empty := range []string{"components:", "components: {schemas: }"} {
 			sut.forSpec(files{first: empty + "\npaths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: b.yaml}}}}}}}}", "https://a.example/b.yaml": "type: string"})

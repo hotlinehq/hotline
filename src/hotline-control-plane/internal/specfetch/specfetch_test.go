@@ -65,6 +65,16 @@ var _ = Describe("Fetching a spec", func() {
 		))
 	})
 
+	It("keeps the address of a file that names itself, as the check needs it", func() {
+		sut := forHost(map[string]string{"/openapi.yaml": "components: {schemas: {a: {items: {$ref: 'openapi.yaml#/components/schemas/b'}}, b: {}}}"})
+
+		archive, err := sut.Fetch("/openapi.yaml")
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(specarchive.Read(archive)).To(HaveExactElements(HaveField("Address", sut.server.URL+"/openapi.yaml")))
+		Expect(sut.Asked()).To(HaveLen(1))
+	})
+
 	It("follows a few redirects, to https alone", func() {
 		sut := forHost(map[string]string{
 			"/old": "to:/new", "/new": "openapi: 3.2.0", "/circle": "to:/circle", "/plain": "to:http://a.example/", "/login": "to:https://eva@a.example/",

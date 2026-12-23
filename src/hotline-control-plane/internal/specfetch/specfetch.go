@@ -54,7 +54,7 @@ func New(transport http.RoundTripper) *Fetcher {
 }
 
 // Fetch gets the spec at an address. When it points to other files, those come too, and
-// all are in one archive, as specarchive writes it. The error says what is wrong in
+// all are in one archive, as specarchive writes it. So is a file that names itself. The error says what is wrong in
 // words for the user.
 func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 	within, cancel := context.WithTimeout(ctx, longest)
@@ -85,10 +85,15 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	case len(files) == 1:
-		return first, nil
+		// Only an archive keeps the address, which the file needs when it names itself.
+		if _, _, err := join.Files("", first, noFile); err == nil {
+			return first, nil
+		}
 	}
 	return specarchive.Write(files)
 }
+
+func noFile(string) ([]byte, string, error) { return nil, "", errNoAnswer }
 
 // get gets a file, and says where it really is when the address leads on.
 func (f *Fetcher) get(ctx context.Context, address string, most int64) (content []byte, really string, err error) {
