@@ -161,11 +161,15 @@ func (o fileOperation) Example() string {
 	return string(body)
 }
 
-// PathWith is the path with a value for each of its parameters.
+// PathWith is the path with a value for each of its parameters. The query of the
+// one operation that needs one compares a version with itself.
 func (o fileOperation) PathWith(ids map[string]string) string {
 	path := o.path
 	for name, id := range ids {
 		path = strings.ReplaceAll(path, "{"+name+"}", id)
+	}
+	if o.ID == "listSpecDifferences" {
+		path += "?from=" + ids["specVersionId"]
 	}
 	Expect(path).NotTo(ContainSubstring("{"), "add what the parameter of "+o.ID+" stands for to twoOrganizations.ids")
 	return path

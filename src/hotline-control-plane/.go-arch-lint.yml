@@ -38,6 +38,7 @@ components:
   sampleapi: { in: internal/operation/sampleapi }
   specarchive: { in: internal/specarchive }
   speccheck: { in: internal/speccheck }
+  specdiff: { in: internal/specdiff }
   specfetch: { in: internal/specfetch }
   specs: { in: internal/specs }
   storetest: { in: internal/storetest }
@@ -58,6 +59,7 @@ deps:
       - postgres
       - proxies
       - speccheck
+      - specdiff
       - specfetch
       - specs
   inmemory:
@@ -82,6 +84,9 @@ deps:
   speccheck:
     mayDependOn:
       - specarchive
+      - specs
+  specdiff:
+    mayDependOn:
       - specs
   specfetch:
     mayDependOn:

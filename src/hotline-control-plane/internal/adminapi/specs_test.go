@@ -3,9 +3,12 @@ package adminapi_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -176,6 +179,36 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(jan.Downloaded("original", stripe.version)).To(Equal("split"))
 	})
 
+	It("tell what changed since an older version, the first of a long list", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		jan.RunChecks()
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+		jan.call(http.MethodPost, stripe.version+"/check", "")
+		Eventually(jan.Reading(stripe.version)).Should(ContainSubstring(`"ready"`))
+		next := jan.call(http.MethodPost, stripe.versions, "")
+		Expect(sut.Browser().Put(partOf(next, "uploadUrl"), "two").Code).To(Equal(http.StatusNoContent))
+		since := func(older string) *httptest.ResponseRecorder {
+			return zoe.call(http.MethodGet, within(acme, "/spec-versions/"+partOf(next, "version", "id")+"/differences?from="+older), "")
+		}
+
+		told := since(path.Base(stripe.version))
+		Expect(told.Code).To(Equal(http.StatusOK))
+		Expect(told.Body).To(MatchJSON(`{"total":2,"breaking":1,"differences":[
+			{"kind":"changed","breaking":true,"place":"all of it","text":"it changed","before":"one","after":"two","calls":["GET /a"],"callCount":1},
+			{"kind":"added","breaking":false,"text":"more","calls":[],"callCount":0}]}`))
+		Expect(since(uuid.NewV7().String())).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+
+		sut.Browser().Put(partOf(next, "uploadUrl"), "many")
+		Expect(since(path.Base(stripe.version)).Body.String()).To(And(
+			ContainSubstring(`"total":2001`), ContainSubstring(`"breaking":2001`), WithTransform(func(all string) int { return strings.Count(all, `"callCount":51`) }, Equal(2000)),
+			WithTransform(func(all string) int { return strings.Count(all, "GET /a") }, Equal(2000*50)),
+		))
+		sut.Browser().Put(partOf(next, "uploadUrl"), "broken")
+		Expect(since(path.Base(stripe.version))).To(refuse(http.StatusConflict, "the versions cannot be compared: they are no files"))
+	})
+
 	It("give no link to another organization", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -287,6 +320,22 @@ func checkBySample(file []byte) specs.Result {
 // joinSample joins the file "split" alone.
 func joinSample(file []byte) ([]byte, error) {
 	return bytes.ReplaceAll(file, []byte("split"), []byte("whole")), nil
+}
+
+var errNoFiles = errors.New("they are no files")
+
+// compareSample cannot compare "broken", and finds a lot in "many".
+func compareSample(older, newer []byte) ([]specs.Difference, error) {
+	switch {
+	case string(newer) == "broken":
+		return nil, errNoFiles
+	case string(newer) == "many":
+		return slices.Repeat([]specs.Difference{{Kind: specs.Removed, IsBreaking: true, Calls: slices.Repeat([]string{"GET /a"}, 51)}}, 2001), nil
+	}
+	return []specs.Difference{
+		{Kind: specs.Changed, IsBreaking: true, Place: "all of it", Text: "it changed", Before: string(older), After: string(newer), Calls: []string{"GET /a"}},
+		{Kind: specs.Added, Text: "more"},
+	}, nil
 }
 
 // fetchSample gives a file for every address.

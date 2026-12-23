@@ -164,7 +164,7 @@ func forBrowser() browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.proxies = proxies.New(b.store, func() time.Time { return *b.now })
-	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, fetchSample)
+	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }

@@ -107,6 +107,7 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
               <Details
                 organization={organization}
                 documentation={place.of(`specs/${id}/documentation/${version.id}`)}
+                changes={version.number > 1 ? place.of(`specs/${id}/changes/${version.id}`) : undefined}
                 version={version}
                 recheck={
                   place.isAdmin && version.id === latest.id
@@ -130,12 +131,14 @@ interface DetailsProps {
   organization: string;
   // documentation is the address of the page with it.
   documentation: string;
+  // changes is the address of the page with what changed since the version before.
+  changes: string | undefined;
   version: SpecVersion;
   // recheck has the version checked again. Only an admin may, and only the latest.
   recheck: (() => Promise<void>) | undefined;
 }
 
-function Details({ organization, documentation, version, recheck }: DetailsProps): JSX.Element {
+function Details({ organization, documentation, changes: changesPage, version, recheck }: DetailsProps): JSX.Element {
   const { importedFrom, problems, changes, size } = version;
   const { busy, error, run } = useAction();
   const isStuck = version.state === 'waiting' || version.state === 'failed';
@@ -201,6 +204,11 @@ function Details({ organization, documentation, version, recheck }: DetailsProps
           <Link to={documentation} className="button">
             See the documentation
           </Link>
+          {changesPage !== undefined && (
+            <Link to={changesPage} className="button">
+              What changed
+            </Link>
+          )}
           <Downloads organization={organization} version={version} />
         </div>
       )}

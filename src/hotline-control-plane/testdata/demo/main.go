@@ -27,6 +27,7 @@ import (
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
 	"hotline-control-plane/internal/specs"
 )
@@ -52,7 +53,7 @@ func run(address, opampAddress string) error {
 	store := inmemory.New()
 	d := demo{
 		fleet: proxies.New(store, time.Now),
-		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specfetch.New(specfetch.PublicOnly()).Fetch),
+		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
 	}
 	users := accounts.New(store, time.Now)
 	if err := d.fill(ctx, users); err != nil {
@@ -100,7 +101,7 @@ type sample struct {
 }
 
 // fill makes an organization with its first admin, who is the server admin
-// too, sample proxies in every state, and a spec that is fine and one that is not.
+// too, sample proxies in every state, a spec in two versions and one that is not fine.
 func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
@@ -143,10 +144,20 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 			}
 		}
 	}
-	if err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec); err != nil {
+	orders, err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec)
+	if err != nil {
 		return err
 	}
-	return d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'"))
+	if _, err := d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'")); err != nil {
+		return err
+	}
+	// uncaught: a panic ends the demo.
+	go func() {
+		if err := d.addNextVersion(ctx, eva.ID, acme.ID, orders, nextOrdersSpec()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
+	return nil
 }
 
 const ordersSpec = `openapi: 3.0.3
@@ -198,15 +209,48 @@ components:
         note: { type: string, nullable: true }
 `
 
-func (d *demo) addSpec(ctx context.Context, by, organization uuid.UUID, name, file string) error {
+// addSpec gives the id of the new spec.
+func (d *demo) addSpec(ctx context.Context, by, organization uuid.UUID, name, file string) (uuid.UUID, error) {
 	upload, err := d.specs.Create(ctx, by, organization, name, "")
+	if err != nil {
+		return uuid.UUID{}, err
+	}
+	return upload.Version.Spec, d.check(ctx, by, organization, upload, file)
+}
+
+// addNextVersion waits until the version before is ready.
+func (d *demo) addNextVersion(ctx context.Context, by, organization, spec uuid.UUID, file string) error {
+	for range time.Tick(time.Second) {
+		versions, err := d.specs.Versions(ctx, organization, spec)
+		if err != nil {
+			return err
+		}
+		if versions[0].State == specs.Ready {
+			break
+		}
+	}
+	upload, err := d.specs.Start(ctx, by, organization, spec, "")
 	if err != nil {
 		return err
 	}
+	return d.check(ctx, by, organization, upload, file)
+}
+
+// nextOrdersSpec differs from ordersSpec in what breaks a program, and in what does not.
+func nextOrdersSpec() string {
+	return strings.NewReplacer(
+		"packed within an hour", "packed within two hours",
+		"required: [item, count]", "required: [item, count, country]",
+		"        note:", "        country: { type: string }\n        note:",
+		"What was ordered.", "The name of what was ordered.",
+	).Replace(ordersSpec)
+}
+
+func (d *demo) check(ctx context.Context, by, organization uuid.UUID, upload specs.Upload, file string) error {
 	if err := d.specs.StoreFile(ctx, upload.Token, []byte(file)); err != nil {
 		return err
 	}
-	_, err = d.specs.StartCheck(ctx, by, organization, upload.Version.ID)
+	_, err := d.specs.StartCheck(ctx, by, organization, upload.Version.ID)
 	return err
 }
 

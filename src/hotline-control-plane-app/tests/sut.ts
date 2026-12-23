@@ -112,6 +112,14 @@ export class Hotline {
     await expect(this.rows().first()).toContainText(/Ready|Failed/);
   }
 
+  // hasNextVersion does the same for the next version of the spec that shows.
+  async hasNextVersion(content: string, number: number): Promise<void> {
+    await this.press('New version');
+    await this.gives(content);
+    await this.press('Add the version');
+    await expect(this.rows().first()).toContainText(new RegExp(`^${number}(Ready|Failed)`));
+  }
+
   // documentation is inside the frame that shows it.
   documentation(): FrameLocator {
     return this.page.frameLocator('iframe');

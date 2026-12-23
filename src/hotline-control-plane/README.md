@@ -68,6 +68,8 @@ The file is YAML or JSON in OpenAPI 3.0, 3.1 or 3.2, or in AsyncAPI 3 for WebSoc
 
 To download one, ask for a link: `POST .../spec-versions/{specVersionId}/download-link` with `{"file":"original"}` for the file as it came, `{"file":"converted"}` for what the proxies read, or `{"file":"joined"}` for the original as one file when it was imported in several. `curl -fOJ URL` then saves it. A link that starts with `/` belongs to this server, so put its address in front. The link needs no login and works for 15 minutes, so keep it to yourself. The original is a zip archive when the spec was imported in several files, or in one that names itself by its address.
 
+To see what changed since an older version, ask `GET .../spec-versions/{specVersionId}/differences?from={olderVersionId}`. The reply has every change once, those that may break a program first, with the calls it touches. The page has a button for it, What changed.
+
 The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
 
 ## Flags

@@ -25,6 +25,8 @@ var (
 	ErrNoFile       = errors.New("the version has no file yet: upload it first")
 	ErrNotConverted = errors.New("the file of the version was not converted: the proxies can use it as it is, or it is not checked yet")
 	ErrNotJoined    = errors.New("the files of the version cannot be joined into one: its problems say why")
+	ErrNotCompared  = errors.New("the versions cannot be compared")
+	ErrOtherSpec    = errors.New("the versions are of different specs: compare two of the same one")
 	ErrChecking     = errors.New("the version is being checked: wait for the result")
 	ErrAddress      = errors.New("the address of a spec begins with https:// and a host, holds no login and no #, and has 2000 characters at most")
 	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
@@ -169,20 +171,21 @@ type Store interface {
 // Specs keeps the specs, fetches those of a web address, and checks that the proxies
 // can use them.
 type Specs struct {
-	store Store
-	now   func() time.Time
-	join  func(file []byte) ([]byte, error)
-	// joining has a value while a file is joined, which takes a lot of memory.
+	store   Store
+	now     func() time.Time
+	join    func(file []byte) ([]byte, error)
+	compare func(older, newer []byte) ([]Difference, error)
+	// joining has a value while files are joined or compared, which takes a lot of memory.
 	joining         chan struct{}
 	fetches, checks work
 }
 
 // New makes Specs over a store, with now as its clock. check converts a file when it
 // has to and checks it. join gives a spec of several files as one, with all that is in
-// them, and any other as it is. fetch gets the file at a web address, and its error tells the
-// user why there is none.
-func New(store Store, now func() time.Time, check func(file []byte) Result, join func(file []byte) ([]byte, error), fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
-	s := &Specs{store: store, now: now, join: join, joining: make(chan struct{}, 1)}
+// them, and any other as it is. compare says what changed between two such files. fetch gets the
+// file at a web address, and its error tells the user why there is none.
+func New(store Store, now func() time.Time, check func(file []byte) Result, join func(file []byte) ([]byte, error), compare func(older, newer []byte) ([]Difference, error), fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
+	s := &Specs{store: store, now: now, join: join, compare: compare, joining: make(chan struct{}, 1)}
 	s.fetches = work{
 		state: Fetching, atOnce: fetchesAtOnce, asked: make(chan struct{}, 1),
 		neverEnded: "the import did not end within 2 minutes: import the spec again",
@@ -321,22 +324,71 @@ func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UU
 // JoinedFile is the file of a version as it came, and as one when it came as several.
 // One at a time is read and joined.
 func (s *Specs) JoinedFile(ctx context.Context, organization, version uuid.UUID) (Download, error) {
-	return s.download(ctx, organization, version, func(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
-		select {
-		case s.joining <- struct{}{}:
-			defer func() { <-s.joining }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		file, err := s.store.SpecFile(ctx, organization, version)
-		if err != nil || file == nil {
+	done, err := s.turn(ctx)
+	if err != nil {
+		return Download{}, err
+	}
+	defer done()
+	return s.download(ctx, organization, version, s.joined, "-joined", ErrNoFile)
+}
+
+// turn waits until no other files are joined or compared, and gives what ends it.
+func (s *Specs) turn(ctx context.Context) (done func(), err error) {
+	select {
+	case s.joining <- struct{}{}:
+		return func() { <-s.joining }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Specs) joined(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+	file, err := s.store.SpecFile(ctx, organization, version)
+	if err != nil {
+		return nil, err
+	}
+	if file == nil {
+		return nil, ErrNoFile
+	}
+	if file, err = s.join(file); err != nil {
+		return nil, ErrNotJoined
+	}
+	return file, nil
+}
+
+// Differences are the changes from an older version of a spec to a newer one, in their
+// files as they came. One comparison runs at a time, in turn with
+// the joins.
+func (s *Specs) Differences(ctx context.Context, organization, older, newer uuid.UUID) ([]Difference, error) {
+	var specs []uuid.UUID
+	for _, version := range []uuid.UUID{older, newer} {
+		one, err := s.store.SpecVersion(ctx, organization, version)
+		if err != nil {
 			return nil, err
 		}
-		if file, err = s.join(file); err != nil {
-			return nil, ErrNotJoined
-		}
-		return file, nil
-	}, "-joined", ErrNoFile)
+		specs = append(specs, one.Spec)
+	}
+	if specs[0] != specs[1] {
+		return nil, ErrOtherSpec
+	}
+	done, err := s.turn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	before, err := s.joined(ctx, organization, older)
+	if err != nil {
+		return nil, err
+	}
+	after, err := s.joined(ctx, organization, newer)
+	if err != nil {
+		return nil, err
+	}
+	differences, err := s.compare(before, after)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotCompared, err)
+	}
+	return differences, nil
 }
 
 type fileOf func(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
@@ -372,3 +424,29 @@ func endingOf(file []byte) string {
 func (s *Specs) moment() time.Time { return s.now().UTC().Truncate(time.Microsecond) }
 
 func hashOf(token string) Hash { return sha256.Sum256([]byte(token)) }
+
+// Difference is one change between two versions of a spec.
+type Difference struct {
+	Kind DifferenceKind
+	// IsBreaking says that a program written for the older version may stop working.
+	IsBreaking bool
+	// Place is what changed, such as a field in a shared schema. It is empty for the
+	// call or the file as a whole.
+	Place string
+	// Text says what happened there.
+	Text string
+	// Before and After are the values, empty where there was none or it is no value.
+	Before, After string
+	// Calls are those it touches, none when that is no call.
+	Calls []string
+}
+
+// DifferenceKind says what happened to a part of a spec.
+type DifferenceKind string
+
+// The kinds of differences.
+const (
+	Added   DifferenceKind = "added"
+	Removed DifferenceKind = "removed"
+	Changed DifferenceKind = "changed"
+)
