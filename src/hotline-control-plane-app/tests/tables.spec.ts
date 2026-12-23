@@ -13,6 +13,14 @@ test('every table says what its columns are, and where there is little room what
   expect(await hotline.columns()).toEqual(isMobile ? ['Name'] : ['Name', 'Tags it asks for', 'Made', 'Connected']);
   await expect(hotline.rows()).toContainText(/prod.*env=prod.*1/);
 
+  await hotline.hasSpec('stripe', 'openapi: 3.2.0');
+  expect(await hotline.columns()).toEqual(isMobile ? ['Version', 'State'] : ['Version', 'State', 'From', 'Made']);
+  await hotline.follow('Specs');
+  await hotline.sees('Specs');
+  expect(await hotline.columns()).toEqual(
+    isMobile ? ['Name', 'State'] : ['Name', 'Version', 'State', 'From', 'Changed'],
+  );
+
   await hotline.follow('Users');
   await hotline.sees('Users');
   expect(await hotline.columns()).toEqual(['Email', 'Role']);

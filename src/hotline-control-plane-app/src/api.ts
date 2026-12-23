@@ -16,6 +16,8 @@ import type {
   ProxyToken,
   Read,
   Role,
+  SpecVersion,
+  StartedSpecVersion,
   Tags,
 } from './read.ts';
 
@@ -76,12 +78,18 @@ let leaving = false;
 let open = new AbortController();
 const underWay = new Set<Promise<unknown>>();
 
-async function send(method: Method, path: string, body?: object): Promise<Response> {
+function sent(body: object | File | undefined): RequestInit {
+  if (body === undefined) return {};
+  if (body instanceof File) return { body, headers: { 'Content-Type': 'application/octet-stream' } };
+  return { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
+}
+
+async function send(method: Method, path: string, body?: object | File): Promise<Response> {
   if (leaving && path !== sessionPath) throw new Error('the user is logging out');
   const response = await fetch(path, {
     method,
     signal: path === sessionPath ? null : open.signal,
-    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+    ...sent(body),
   });
   if (response.ok) return response;
   // Something on the way may answer with a page.
@@ -108,7 +116,7 @@ function ask<T>(path: string, body: object, reader: Read<T>): Promise<T> {
   return counted(send('POST', path, body).then(async (response) => reader(await response.json())));
 }
 
-async function act(method: Method, path: string, body?: object): Promise<void> {
+async function act(method: Method, path: string, body?: object | File): Promise<void> {
   await counted(send(method, path, body));
 }
 
@@ -185,6 +193,41 @@ export const inviteMember = (organization: string, email: string, role: Role): P
 
 export const withdrawInvitation = (organization: string, id: string): Promise<void> =>
   act('DELETE', `${organizationPath(organization)}/invitations/${encodeURIComponent(id)}`);
+
+// listSpecs gives the latest version of each spec.
+export const listSpecs = (organization: string): Promise<SpecVersion[]> =>
+  get(`${organizationPath(organization)}/specs`, read.specs);
+
+const versionsPath = (organization: string, spec: string): string =>
+  `${organizationPath(organization)}/specs/${encodeURIComponent(spec)}/versions`;
+
+const versionPath = (organization: string, version: string): string =>
+  `${organizationPath(organization)}/spec-versions/${encodeURIComponent(version)}`;
+
+// listSpecVersions gives the newest version first.
+export const listSpecVersions = (organization: string, spec: string): Promise<SpecVersion[]> =>
+  get(versionsPath(organization, spec), read.specVersions);
+
+// createSpec imports the first version from a web address, or without one gives
+// the link to upload it to.
+export const createSpec = (organization: string, name: string, url?: string): Promise<StartedSpecVersion> =>
+  ask(`${organizationPath(organization)}/specs`, { name, ...from(url) }, read.startedSpecVersion);
+
+// startSpecVersion does the same for the next version, or again for one that is not
+// ready.
+export const startSpecVersion = (organization: string, spec: string, url?: string): Promise<StartedSpecVersion> =>
+  ask(versionsPath(organization, spec), from(url), read.startedSpecVersion);
+
+const from = (url: string | undefined): object => (url === undefined ? {} : { from: { url } });
+
+export const uploadSpecFile = (uploadUrl: string, file: File): Promise<void> => act('PUT', uploadUrl, file);
+
+export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
+  act('POST', `${versionPath(organization, version)}/check`);
+
+// getSpecFile gives the file of a version as it came, or as the proxies get it.
+export const getSpecFile = (organization: string, version: string, which: 'file' | 'converted-file'): Promise<Blob> =>
+  counted(send('GET', `${versionPath(organization, version)}/${which}`).then((response) => response.blob()));
 
 export const openInvitation = (token: string): Promise<OpenInvitation> =>
   ask('/api/v1/invitation', { token }, read.openInvitation);

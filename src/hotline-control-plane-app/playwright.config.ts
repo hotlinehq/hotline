@@ -14,7 +14,7 @@ export default defineConfig({
     {
       name: 'phone',
       use: { ...devices['Pixel 7'] },
-      testMatch: ['proxies.spec.ts', 'tables.spec.ts', 'users.spec.ts'],
+      testMatch: ['proxies.spec.ts', 'specs.spec.ts', 'tables.spec.ts', 'users.spec.ts'],
     },
   ],
   webServer: {

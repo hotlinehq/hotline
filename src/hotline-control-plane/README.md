@@ -53,6 +53,8 @@ A proxy connects to the control plane with a proxy token, on port 4320. [Connect
 
 An admin gives an API spec to the control plane from its web address, or uploads it. All calls but the upload need the cookie of a session, as every other call.
 
+The browser app has a page for this, Specs. From a script:
+
 To import one, create the spec with its address, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe","from":{"url":"https://example.com/openapi.yaml"}}`, and ask how it went as in step 4 below. The `state` is `fetching` first. `POST .../specs/{specId}/versions` with the same `from` imports the next version. The address has to be public and begin with `https://`. The control plane connects to it directly, not through an HTTP proxy. When the spec points to other files, those come too, 1,000 at most and 10 MiB together, and are joined into one.
 
 An upload has four steps:

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -49,7 +50,10 @@ func run(address, opampAddress string) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
-	d := demo{fleet: proxies.New(store, time.Now)}
+	d := demo{
+		fleet: proxies.New(store, time.Now),
+		specs: specs.New(store, time.Now, speccheck.Check, specfetch.New(specfetch.PublicOnly()).Fetch),
+	}
 	users := accounts.New(store, time.Now)
 	if err := d.fill(ctx, users); err != nil {
 		return err
@@ -57,13 +61,12 @@ func run(address, opampAddress string) error {
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
 	go d.keepConnected(ctx)
 
-	apiSpecs := specs.New(store, time.Now, speccheck.Check, specfetch.New(specfetch.PublicOnly()).Fetch)
 	// uncaught: a panic ends the demo.
-	go apiSpecs.Run(ctx, 5*time.Second, logger)
+	go d.specs.Run(ctx, 5*time.Second, logger)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, apiSpecs, "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -82,9 +85,10 @@ func run(address, opampAddress string) error {
 	return <-ended
 }
 
-// demo adds proxies that do not exist.
+// demo adds proxies and specs of services that do not exist.
 type demo struct {
 	fleet *proxies.Proxies
+	specs *specs.Specs
 
 	mu    sync.Mutex
 	added []sample
@@ -96,7 +100,7 @@ type sample struct {
 }
 
 // fill makes an organization with its first admin, who is the server admin
-// too, and sample proxies in every state.
+// too, sample proxies in every state, and a spec that is fine and one that is not.
 func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
@@ -139,7 +143,71 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 			}
 		}
 	}
-	return nil
+	if err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec); err != nil {
+		return err
+	}
+	return d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'"))
+}
+
+const ordersSpec = `openapi: 3.0.3
+info:
+  title: Orders
+  description: What a customer **ordered**, and where it is now.
+  version: "1.4"
+servers:
+  - url: https://api.orders.example/v1
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      tags: [Orders]
+      summary: Create an order
+      description: The order is packed within an hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Order' }
+      responses:
+        "201":
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+  /orders/{id}:
+    get:
+      operationId: getOrder
+      tags: [Orders]
+      summary: See an order
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+components:
+  schemas:
+    Order:
+      type: object
+      required: [item, count]
+      properties:
+        item: { type: string, description: What was ordered., example: A teapot }
+        count: { type: integer, minimum: 1 }
+        note: { type: string, nullable: true }
+`
+
+func (d *demo) addSpec(ctx context.Context, by, organization uuid.UUID, name, file string) error {
+	upload, err := d.specs.Create(ctx, by, organization, name, "")
+	if err != nil {
+		return err
+	}
+	if err := d.specs.StoreFile(ctx, upload.Token, []byte(file)); err != nil {
+		return err
+	}
+	_, err = d.specs.StartCheck(ctx, by, organization, upload.Version.ID)
+	return err
 }
 
 func (d *demo) connect(ctx context.Context, token proxies.Token, tags map[string]string, problem string, gone bool) (proxies.Report, error) {

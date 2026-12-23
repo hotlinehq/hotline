@@ -18,6 +18,8 @@ export type NewInvitation = Schemas['NewInvitation'];
 export type PasswordLink = Schemas['PasswordLink'];
 export type OpampServer = Schemas['OpampServer'];
 export type Tags = Schemas['Tags'];
+export type SpecVersion = Schemas['SpecVersion'];
+export type StartedSpecVersion = Schemas['StartedSpecVersion'];
 export type BrokenRule = Schemas['BrokenRule'];
 
 export type Read<T> = (value: unknown) => T;
@@ -37,6 +39,11 @@ function record(value: unknown): Record<string, unknown> {
 
 function text(value: unknown): string {
   if (typeof value !== 'string') throw wrong('a text', value);
+  return value;
+}
+
+function count(value: unknown): number {
+  if (typeof value !== 'number') throw wrong('a number', value);
   return value;
 }
 
@@ -135,6 +142,34 @@ export function createdProxyToken(value: unknown): CreatedProxyToken {
 }
 
 export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });
+
+function specVersion(value: unknown): SpecVersion {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    specId: text(o['specId']),
+    specName: text(o['specName']),
+    number: count(o['number']),
+    state: oneOf(o['state'], ['fetching', 'waiting', 'checking', 'ready', 'failed']),
+    ...(o['importedFrom'] === undefined ? {} : { importedFrom: text(o['importedFrom']) }),
+    problems: each(o['problems'], text),
+    changes: each(o['changes'], text),
+    size: count(o['size']),
+    createdAt: text(o['createdAt']),
+  };
+}
+
+export const specs: Read<SpecVersion[]> = (value) => each(record(value)['specs'], specVersion);
+
+export const specVersions: Read<SpecVersion[]> = (value) => each(record(value)['versions'], specVersion);
+
+export function startedSpecVersion(value: unknown): StartedSpecVersion {
+  const o = record(value);
+  return {
+    version: specVersion(o['version']),
+    ...(o['uploadUrl'] === undefined ? {} : { uploadUrl: text(o['uploadUrl']) }),
+  };
+}
 
 export function openInvitation(value: unknown): OpenInvitation {
   const o = record(value);

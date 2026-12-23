@@ -122,6 +122,11 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - Revisit when a vendor's spec has more files than come in time: DigitalOcean's has 2,275. Then fetch several at once.
     - Revisit if users keep specs on a host that is not public, such as their own GitLab.
 
+30. **Specs have pages of their own in the browser app** (Peter, 2026-12-23): the list, and each spec with all its versions, what is wrong with one that failed, what was changed for the proxies, and both files to download.
+    - The browser uploads a file as any script does: it creates the spec, sends the file to the link, and asks for the check. When the file does not arrive, the form keeps the new spec and gives it another link at the next try.
+    - The page asks every second while a file is fetched or checked, and every 30 seconds otherwise.
+    - A version that failed is tried again under the same number, as the API does it, so its button says "Try again" and not "New version".
+
 ## Tripwires
 
 - Confirmation: CI fails when the API code imports anything outside Go's standard library, when the generated code differs from the OpenAPI file, and when the generator takes a rule it does not check. The store's tests run on PostgreSQL 19 as on the store in memory.
