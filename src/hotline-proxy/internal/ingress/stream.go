@@ -63,14 +63,14 @@ type responseStream struct {
 
 // newStream sets up the stream of a response that has stream items in the spec, and
 // the tap its bytes pass through.
-func (c *call) newStream(itemSchema *spec.ItemSchema, header http.Header, body io.ReadCloser) *responseStream {
+func (c *call) newStream(o *owner, itemSchema *spec.ItemSchema, header http.Header, body io.ReadCloser) *responseStream {
 	s := &responseStream{
-		c: c, span: newSpanID(), itemSchema: itemSchema, checked: c.api.Checks.Has(proxyconfig.PartResponseBody),
+		c: c, span: newSpanID(), itemSchema: itemSchema, checked: o.api.Checks.Has(proxyconfig.PartResponseBody),
 		called: make(chan struct{}),
 	}
 	s.bytes = &tap.Tap{
 		ReadCloser: body, MAC: c.h.bodyHash("stream", c.trace.WithSpanID(s.span)), Stream: s,
-		Saver: tap.BodySaver{Limit: saved(c.integration), Expect: -1}, Copy: &tap.BodyKeeper{},
+		Saver: tap.BodySaver{Limit: saved(o.integration), Expect: -1}, Copy: &tap.BodyKeeper{},
 	}
 	mediaType, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
 	s.read = tap.NewStreamItemReader(mediaType, s.checkStreamItem)
@@ -119,9 +119,10 @@ func (c *call) streamOpened() {
 		c.stream.unwatch = c.app.whenGone(c.cutVendor)
 	}
 	c.mu.Unlock()
-	c.checkRequest(at)
-	c.checkResponse(at, resp)
-	c.recordThen(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.stream.called) })
+	o := c.owner.Load()
+	c.checkRequest(o, at)
+	c.checkResponse(o, at, resp)
+	c.recordThen(at, func(o *owner) (evidence.Call, *evidence.CertificateChain) { return c.record(o, at) }, func() { close(c.stream.called) })
 }
 
 // appFailed says the app did not get the whole response. A stream's call
@@ -147,15 +148,15 @@ func (s *responseStream) checkStreamItem(e tap.StreamItem) {
 	s.recording.Add(1)
 	// The stream item is done once its record is handed on, so the stream
 	// record, which waits for every stream item, always comes after them.
-	s.c.recordThen(e.End, func() (evidence.Call, *evidence.CertificateChain) {
+	s.c.recordThen(e.End, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
 		<-s.called
-		return s.record(index, e, check), nil
+		return s.record(o, index, e, check), nil
 	}, s.recording.Done)
 }
 
 // record builds a stream item's record and its span, with the check's step under
 // it.
-func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Check) evidence.Call {
+func (s *responseStream) record(o *owner, index int64, e tap.StreamItem, check *checks.Check) evidence.Call {
 	item := record.Item{Stream: s.span, Index: index, Size: e.Size, Start: e.Start, End: e.End, Ran: s.checked}
 	switch {
 	case check != nil:
@@ -167,20 +168,20 @@ func (s *responseStream) record(index int64, e tap.StreamItem, check *checks.Che
 	if len(item.Found.Response) > 0 {
 		s.invalid.Add(1)
 	}
-	who := s.c.who()
+	who := s.c.who(o)
 	return record.StreamItem(&who, &item)
 }
 
 // streamRecord builds the stream's record and span once it has ended and
 // every stream item is recorded.
-func (c *call) streamRecord(end time.Time) evidence.Call {
+func (c *call) streamRecord(o *owner, end time.Time) evidence.Call {
 	s := c.stream
 	s.recording.Wait()
 	c.mu.Lock()
 	opened, cut := s.opened, c.vendorCut
 	c.mu.Unlock()
 	bytes := bodyFacts(s.bytes)
-	who := c.who()
+	who := c.who(o)
 	return record.Stream(&who, &record.Streamed{
 		Span: s.span, Opened: opened, End: end, Items: s.itemCount, Invalid: s.invalid.Load(),
 		Bytes: bytes, Cut: bytes.Broken || c.app.failed() || cut,

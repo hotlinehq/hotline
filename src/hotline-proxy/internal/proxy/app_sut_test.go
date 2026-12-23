@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -83,6 +84,9 @@ type appSUT struct {
 	// transparentHost is the site the app's last connection to the
 	// transparent or capture listener named.
 	transparentHost string
+	// controlPlaneIDs are the IDs that the control plane has for the
+	// integrations of the scenario, by their names in it.
+	controlPlaneIDs map[string]string
 	// records tells the app when the proxy has made its call's record.
 	records callRecords
 	// overlap lets calls run side by side: a call does not wait for its
@@ -141,6 +145,12 @@ type request struct {
 	// hangUpAfter closes the connection after that long without reading the
 	// answer.
 	hangUpAfter time.Duration
+}
+
+// basic is how the app says that it calls for an integration: with the ID that
+// the control plane has for it, when it has one.
+func (sut *appSUT) basic(id string) string {
+	return basic(cmp.Or(sut.controlPlaneIDs[id], id) + ":x")
 }
 
 func basic(credentials string) string {
@@ -269,6 +279,11 @@ func (sut *appSUT) exchange(conn net.Conn, r request) error {
 	hasHost := false
 	for _, h := range r.headers {
 		hasHost = hasHost || strings.HasPrefix(strings.ToLower(h), "host:")
+		for name := range sut.controlPlaneIDs {
+			if h == basic(name+":x") {
+				h = sut.basic(name)
+			}
+		}
 		head.WriteString(h + "\r\n")
 	}
 	if !hasHost {

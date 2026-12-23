@@ -102,6 +102,10 @@ type Config[S any] struct {
 	// entry's settings filled in where it says nothing.
 	integrations map[string]*Integration[S] `reload:"live"`
 	notPassed    *Integration[S]            `reload:"live"`
+	// apis are the apis by name, and hosts the hosts of each, for an
+	// integration the config does not name itself: see IntegrationWith.
+	apis  map[string]*API[S]  `reload:"live"`
+	hosts map[string][]string `reload:"live"`
 	// probes are the probe settings of each host an api names.
 	probes map[string]Probe `reload:"live"`
 }
@@ -144,6 +148,24 @@ func (c *Config[S]) Integration(id string) *Integration[S] {
 		return in
 	}
 	return c.notPassed
+}
+
+// IntegrationWith is an integration that the config does not name, as the
+// control plane tells of it: with the apis of these names, and in all else
+// as the not-passed entry says. It says too whether the config has all of
+// those apis; one it does not have is left out.
+func (c *Config[S]) IntegrationWith(id string, apis []string) (*Integration[S], bool) {
+	in := *c.notPassed
+	in.Name, in.Known, in.APIs = id, true, map[string]*API[S]{}
+	hasAll := true
+	for _, name := range apis {
+		api, has := c.apis[name]
+		hasAll = hasAll && has
+		for _, host := range c.hosts[name] {
+			in.APIs[host] = api
+		}
+	}
+	return &in, hasAll
 }
 
 // API finds the api the integration uses for a host, or nil when the host
@@ -774,6 +796,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 		t = Trace{Format: TraceW3C}
 	}
 	c.notPassed = settle(notPassed, false, nil, t)
+	c.apis, c.hosts = apis, hosts
 	l.section(func() { c.Ledger = l.ledger(f, c.Certs) }, "ledger")
 	c.ConfigFiles = l.configRead
 	c.Warnings = l.warnings

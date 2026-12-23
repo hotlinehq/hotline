@@ -525,7 +525,7 @@ func (sut *connectSUT) openTunnel(host, port, id string) error {
 	sut.app.tunnels = append(sut.app.tunnels, conn)
 	head := fmt.Sprintf("CONNECT %s:%s HTTP/1.1\r\nHost: %s:%s\r\n", host, port, host, port)
 	if id != "" {
-		head += basic(id+":x") + "\r\n"
+		head += sut.app.basic(id) + "\r\n"
 	}
 	if _, err := io.WriteString(conn, head+"\r\n"); err != nil {
 		return err
@@ -569,7 +569,7 @@ func (sut *connectSUT) openTunnelHTTP2(host, port, id string) error {
 	})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "http://"+net.JoinHostPort(host, port), body)
 	if id != "" {
-		req.Header.Set("Proxy-Authorization", strings.TrimPrefix(basic(id+":x"), "Proxy-Authorization: "))
+		req.Header.Set("Proxy-Authorization", strings.TrimPrefix(sut.app.basic(id), "Proxy-Authorization: "))
 	}
 	resp, err := sut.app.h2.RoundTrip(req) //nolint:bodyclose // the response is the tunnel, closed with it
 	if err != nil {

@@ -261,7 +261,7 @@ func (sut *webSocketSUT) askForSocket(ingress, host, path, id string, extra ...s
 		conn net.Conn
 		err  error
 	)
-	head := []string{basic(id + ":x")}
+	head := []string{sut.app.basic(id)}
 	target := path
 	switch ingress {
 	case "forward_proxy":

@@ -43,7 +43,9 @@ type Who struct {
 	Config      *config.Config
 	Integration *config.Integration
 	ID          string
-	Ingress     string
+	// SentID is the ID the app sent, when nobody could confirm it.
+	SentID  string
+	Ingress string
 	// Client is the IP address the app's connection came from, never a
 	// header the app could set (Peter, 2026-10-31).
 	Client string

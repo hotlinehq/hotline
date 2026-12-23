@@ -18,6 +18,8 @@ import (
 // records keep one shape (Peter, 2026-11-16, from the decomplect review).
 type Short struct {
 	ID string
+	// SentID is the ID the app sent, when nobody could confirm it.
+	SentID string
 	// Ingress, host, method and errorType are left out of the record when
 	// empty, and status when 0.
 	Ingress   string
@@ -52,7 +54,7 @@ type Short struct {
 // under parent, and any step under it, ended at end. The call span failed
 // when something went wrong.
 func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.Time, h Hashes) evidence.Call {
-	attrs := []attribute.KeyValue{attribute.String("hotline.integration.id", orNotPassed(s.ID))}
+	attrs := withIntegration(nil, s.ID, s.SentID)
 	if s.Ingress != "" {
 		attrs = append(attrs, attribute.String("hotline.ingress", s.Ingress))
 	}

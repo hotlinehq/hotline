@@ -44,8 +44,8 @@ func Call(f *Facts, h Hashes) evidence.Call {
 	// A full record holds about 30 attributes; the room is made once, so the
 	// list is not copied again as it grows.
 	attrs := make([]attribute.KeyValue, 0, recordRoom)
+	attrs = withIntegration(attrs, f.ID, f.SentID)
 	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(f.ID)),
 		attribute.String("hotline.ingress", f.Ingress),
 		semconv.ClientAddress(f.Client),
 		semconv.ServerAddress(f.Host),

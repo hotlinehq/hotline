@@ -37,7 +37,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var ingress string
 	var target *url.URL
 	var status int
-	id := integrationID(r.Header, cfg)
+	id := h.integrationID(r.Header, cfg)
 	switch {
 	case a != nil && a.Tunnel != nil:
 		// The CONNECT carried the ID for every call in its tunnel.
@@ -126,17 +126,20 @@ func refuse(w http.ResponseWriter, status int) {
 // Anything else, including a broken or repeated header, counts as no ID,
 // and so does an ID cfg does not name: the app chooses it, so made-up IDs
 // would each be a new series in the proxy's numbers (Peter, 2026-11-17).
-func integrationID(h http.Header, cfg *config.Config) string {
-	return knownID(sentID(h), cfg)
+// One the control plane may know counts, and ownerOf finds out whose it is.
+func (h *Services) integrationID(header http.Header, cfg *config.Config) string {
+	return h.knownID(sentID(header), cfg)
 }
 
-// knownID is the integration ID an app sent, when cfg knows it, and empty
-// otherwise: a name the config does not know is no integration.
-func knownID(id string, cfg *config.Config) string {
+// knownID is the integration ID an app sent, when cfg knows it or the
+// control plane may, and empty otherwise: a name that nobody knows is no
+// integration.
+func (h *Services) knownID(id string, cfg *config.Config) string {
 	if cfg.Integration(id).Known {
 		return id
 	}
-	return ""
+	asked, _ := h.asks(cfg, id)
+	return asked
 }
 
 // sentID is the user name the app sent in "Proxy-Authorization: Basic".

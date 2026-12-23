@@ -331,6 +331,9 @@ func (c *connection) send(ctx context.Context, conn types.Connection, id uuid.UU
 	defer stopWatching()
 	// The connection may have closed by itself. The proxy gets it when it is back.
 	message.InstanceUid = id[:]
+	// This may be the first message it gets here, before any reply of the
+	// library, which adds this to the first one alone.
+	message.CustomCapabilities = &protobufs.CustomCapabilities{Capabilities: []string{askingCapability}}
 	return conn.Send(ctx, message) == nil
 }
 

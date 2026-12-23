@@ -1,0 +1,219 @@
+package ingress
+
+import (
+	"sync/atomic"
+	"time"
+
+	"hotline-proxy/internal/clock"
+	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/tap"
+	"hotline-spec/spec"
+)
+
+const (
+	// mostWaiting is how many calls may wait to hear whose they are, and
+	// mostHeld how much memory their bodies may hold meanwhile. Beyond the
+	// first a call is recorded as not confirmed, and beyond the second its
+	// bodies are let go and its checks skipped.
+	mostWaiting = 10_000
+	mostHeld    = 64 << 20
+	// lackingFor is how long a call waits for a config with the api of its
+	// integration. The control plane sends it a few seconds after a new
+	// integration needs it.
+	lackingFor = time.Minute
+)
+
+// Integrations are the integrations that the control plane tells the proxy
+// of, next to those of the config. config.Learned is the real one.
+type Integrations interface {
+	// Asks says whether the control plane may know an ID, and gives it in the
+	// form it has there.
+	Asks(id string) (string, bool)
+	// Find is what the proxy knows of an ID that Asks gave.
+	Find(cfg *config.Config, id string) config.Finding
+}
+
+// owner is whose a call is: its integration, in the config it runs under,
+// and what follows from that for its checks.
+type owner struct {
+	cfg         *config.Config
+	integration *config.Integration
+	// id is the integration's ID as the record has it, empty for none, and
+	// sent the one the app sent, for a call that is not confirmed.
+	id   string
+	sent string
+	api  *config.API
+	plan checkPlan
+	// route is the call's route in the spec. A spec that names its
+	// action in the body has none here: the request's check finds it and
+	// hands it back with its results (see specRoute).
+	route spec.Route
+	// wait closes once more is known, for a call whose ID the proxy has
+	// asked about. Until then the call is nobody's.
+	wait <-chan struct{}
+	// unknown says the control plane does not know the ID.
+	unknown bool
+}
+
+// ownerOf is what the proxy knows now of whose a call to host is, with the
+// ID knownID gave, or the one its listener has.
+func (h *Services) ownerOf(cfg *config.Config, id, host string) *owner {
+	o := &owner{cfg: cfg, integration: cfg.Integration(id), id: id}
+	if asked, asks := h.asks(cfg, id); asks {
+		found := h.Learned.Find(cfg, asked)
+		switch {
+		case found.Integration != nil:
+			o.cfg, o.integration = found.Config, found.Integration
+			if o.integration.API(host) == nil {
+				// The host may be of the api that is still to come.
+				o.wait = found.Wait
+			}
+		case found.Unconfirmed:
+			o = notConfirmed(cfg, id)
+		default:
+			o.id, o.wait, o.unknown = "", found.Wait, found.Wait == nil
+		}
+	}
+	o.api = o.integration.API(host)
+	o.plan = planFor(o.api)
+	if o.wait != nil {
+		// Its api may ask for either body.
+		o.plan = checkPlan{keepRequest: tap.KeptBody, keepResponse: tap.KeptBody}
+	}
+	return o
+}
+
+// asks says whether an ID is one to ask the control plane about, and gives
+// it in the form it has there: not one that the config names itself.
+func (h *Services) asks(cfg *config.Config, id string) (string, bool) {
+	if id == "" || cfg.Integration(id).Known {
+		return "", false
+	}
+	return h.Learned.Asks(id)
+}
+
+// notConfirmed is for a call whose ID nobody could tell the proxy of. It is
+// counted apart from not-passed, and its record has the ID that was sent.
+func notConfirmed(cfg *config.Config, id string) *owner {
+	integration, _ := cfg.IntegrationWith(config.NotConfirmed, nil)
+	return &owner{cfg: cfg, integration: integration, id: config.NotConfirmed, sent: id}
+}
+
+// waitForOwner waits until the proxy knows whose a call is, for as long as
+// the control plane is away. It is only called once the call is over, or its
+// app has its answer. held is the memory of its bodies, and letGo is
+// called when they may not be held for that long.
+func (h *Services) waitForOwner(cfg *config.Config, id, host string, held int64, letGo func()) *owner {
+	o := h.ownerOf(cfg, id, host)
+	if o.wait == nil {
+		return o
+	}
+	if !h.waiting.enter(held) {
+		letGo()
+		if held = 0; !h.waiting.enter(held) {
+			return notConfirmed(cfg, id)
+		}
+	}
+	defer h.waiting.leave(held)
+	defer h.Own.Waits()()
+	late := make(chan struct{})
+	var lacking clock.Timer
+	for o.wait != nil {
+		if o.id != "" && lacking == nil {
+			lacking = h.Clock.AfterFunc(lackingFor, func() { close(late) })
+			defer lacking.Stop()
+		}
+		select {
+		case <-o.wait:
+			o = h.ownerOf(cfg, id, host)
+		case <-late:
+			// It is known, with the apis the config has.
+			o.wait, o.plan = nil, planFor(o.api)
+		}
+	}
+	return o
+}
+
+// waitingCalls are the calls that wait to hear whose they are.
+type waitingCalls struct{ calls, held atomic.Int64 }
+
+// enter lets one more call wait, with bodies of this size, unless that is
+// too much.
+func (w *waitingCalls) enter(held int64) bool {
+	calls, all := w.calls.Add(1), w.held.Add(held)
+	if calls <= mostWaiting && (held == 0 || all <= mostHeld) {
+		return true
+	}
+	w.leave(held)
+	return false
+}
+
+func (w *waitingCalls) leave(held int64) {
+	w.calls.Add(-1)
+	w.held.Add(-held)
+}
+
+// known is what the proxy knows now of whose the call is. It looks again when
+// it did not know before.
+func (c *call) known() *owner {
+	if c.owner.Load().wait == nil {
+		return c.owner.Load()
+	}
+	if o := c.h.ownerOf(c.cfg, c.id, c.host); o.wait == nil {
+		c.settle(o)
+	}
+	return c.owner.Load()
+}
+
+// settled is whose the call is, which it waits for. Only what comes after
+// the call calls it.
+func (c *call) settled() *owner {
+	c.settling.Do(func() {
+		if c.owner.Load().wait != nil {
+			held := c.reqBody.Held()
+			if c.respBody != nil {
+				held += c.respBody.Held()
+			}
+			c.settle(c.h.waitForOwner(c.cfg, c.id, c.host, held, c.letBodiesGo))
+		}
+	})
+	return c.owner.Load()
+}
+
+// settle takes what is known at last of whose the call is: it finds the
+// call's route, and keeps of the bodies so far only what is checked.
+func (c *call) settle(o *owner) {
+	c.findRoute(o)
+	if parts := c.partReader(o); parts != nil {
+		c.reqBody.ReadAs(parts)
+	}
+	if o.plan.keepRequest == 0 {
+		c.reqBody.Drop()
+	}
+	// The items of a stream are not checked when they passed before.
+	if c.respBody != nil && (o.plan.keepResponse == 0 || o.itemSchema(c.resp) != nil) {
+		c.respBody.Drop()
+	}
+	c.owner.Store(o)
+}
+
+// letBodiesGo gives back the memory of the call's bodies, whose checks are
+// skipped then.
+func (c *call) letBodiesGo() {
+	c.bodiesLetGo = true
+	c.reqBody.Drop()
+	if c.respBody != nil {
+		c.respBody.Drop()
+	}
+}
+
+// findRoute finds the call's route in the spec of its api.
+func (c *call) findRoute(o *owner) {
+	if o.api != nil && !o.plan.routeInBody {
+		// A search of a few microseconds, even for a spec as large as AWS
+		// SSM's, against a vendor call of milliseconds (Peter, 2026-11-08).
+		o.route = o.api.Spec.Find(spec.Exchange{
+			Method: c.in.Method, EscapedPath: c.target.EscapedPath(), RawQuery: c.target.RawQuery, Header: c.in.Header,
+		})
+	}
+}

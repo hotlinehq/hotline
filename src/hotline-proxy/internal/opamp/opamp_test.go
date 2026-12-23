@@ -298,7 +298,11 @@ type agentSUT struct {
 	agent          *opamp.Agent
 	log            syncBuffer
 
+	// answers is what the server says to each question.
+	answers *protobufs.CustomMessage
+
 	mu          sync.Mutex
+	questions   []string
 	refusal     string
 	refusalType protobufs.ServerErrorResponseType
 	files       []*file
@@ -321,14 +325,15 @@ func specFile(name string) *file    { return &file{name: name, role: opamp.RoleS
 func overlayFile(name string) *file { return &file{name: name, role: opamp.RoleOverlay} }
 
 // forServer is an OpAMP server on a free port of this computer, reached
-// with scheme.
-func forServer(scheme string) *agentSUT {
+// with scheme, with these custom capabilities.
+func forServer(scheme string, offers ...string) *agentSUT {
 	sut := &agentSUT{scheme: scheme}
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	sut.address = listener.Addr().String()
 	sut.server = opampserver.New(nil)
 	settings := opampserver.StartSettings{Listener: listener}
+	settings.CustomCapabilities = offers
 	settings.Callbacks.OnConnecting = sut.connecting
 	if scheme == "wss" {
 		settings.TLSConfig = selfSigned()
@@ -471,6 +476,10 @@ func (s *agentSUT) answer(_ context.Context, _ types.Connection, msg *protobufs.
 		s.health = append(s.health, h)
 	}
 	answer := &protobufs.ServerToAgent{InstanceUid: msg.GetInstanceUid()}
+	if q := msg.GetCustomMessage(); q != nil {
+		s.questions = append(s.questions, q.GetType()+" "+string(q.GetData()))
+		answer.CustomMessage = s.answers
+	}
 	if s.refusal != "" {
 		answer.ErrorResponse = &protobufs.ServerErrorResponse{ErrorMessage: s.refusal, Type: s.refusalType}
 		return answer

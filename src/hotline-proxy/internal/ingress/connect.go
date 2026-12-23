@@ -28,7 +28,7 @@ import (
 // to the HTTP server like any other app connection, and each call in it is
 // a call on the CONNECT ingress.
 func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Time, cfg *config.Config, li *Listening) {
-	t, ok := parseTunnel(r, cfg)
+	t, ok := h.parseTunnel(r, cfg)
 	r = r.WithContext(callNames(r.Context(), "connect", t.ID, cfg))
 	if !ok {
 		refuse(w, http.StatusBadRequest)
@@ -72,8 +72,8 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 // ID as cfg knows it. The ID is judged once, for the whole tunnel: a reload
 // that adds or removes the integration applies from the next connection,
 // as passthrough changes do. A host or port that is not usable is refused.
-func parseTunnel(r *http.Request, cfg *config.Config) (*Tunnel, bool) {
-	t := &Tunnel{ID: integrationID(r.Header, cfg)}
+func (h *Services) parseTunnel(r *http.Request, cfg *config.Config) (*Tunnel, bool) {
+	t := &Tunnel{ID: h.integrationID(r.Header, cfg)}
 	var err error
 	t.Host, t.Port, err = net.SplitHostPort(r.Host)
 	// The name is trimmed before it is checked, so "." counts as empty.

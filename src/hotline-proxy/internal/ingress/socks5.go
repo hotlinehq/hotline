@@ -102,7 +102,7 @@ func (h *Handler) greeted(conn net.Conn, li *Listening) {
 		// not-passed when it has none (Peter, 2026-12-09, Q2 and Q6). It
 		// counts for the records of a greeting that fails after the
 		// sign-in too.
-		src.id = cmp.Or(knownID(greeting.user, cfg), s.Integration)
+		src.id = cmp.Or(h.knownID(greeting.user, cfg), s.Integration)
 		src.port, src.fallback = greeting.port, greeting.host
 		ctx := callNames(context.Background(), src.ingress, src.id, cfg)
 		if errorType != "" {

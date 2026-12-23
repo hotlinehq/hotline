@@ -67,8 +67,8 @@ func (r *messageReader) message(w *sessionSide, seen seenMessage, m tap.Message)
 			return r.messages.Check(named, w.fromApp, m.Data), spec.Route{}
 		})
 	}
-	r.c.recordLater(seen.end, func() (evidence.Call, *evidence.CertificateChain) {
-		return r.record(w, seen, &m, named, check, ""), nil
+	r.c.recordLater(seen.end, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
+		return r.record(o, w, seen, &m, named, check, ""), nil
 	})
 }
 
@@ -80,14 +80,14 @@ func (r *messageReader) unread(w *sessionSide, seen seenMessage, reason string) 
 		r.unreadFrom = seen.index
 	}
 	r.mu.Unlock()
-	r.c.recordLater(seen.end, func() (evidence.Call, *evidence.CertificateChain) {
-		return r.record(w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason), nil
+	r.c.recordLater(seen.end, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
+		return r.record(o, w, seen, nil, spec.Message{Name: spec.Unknown}, nil, reason), nil
 	})
 }
 
 // record builds a message's record and its span, with the check's step
 // under it. m is nil for a message that was not read.
-func (r *messageReader) record(w *sessionSide, seen seenMessage, m *tap.Message, named spec.Message, check *checks.Check, skipped string) evidence.Call {
+func (r *messageReader) record(o *owner, w *sessionSide, seen seenMessage, m *tap.Message, named spec.Message, check *checks.Check, skipped string) evidence.Call {
 	message := record.Message{
 		Session: r.session, Index: seen.index, FromApp: w.fromApp, Named: named,
 		Start: seen.start, End: seen.end, Ran: true,
@@ -111,7 +111,7 @@ func (r *messageReader) record(w *sessionSide, seen seenMessage, m *tap.Message,
 	default:
 		message.Ran = false
 	}
-	who := r.c.who()
+	who := r.c.who(o)
 	return record.SessionMessage(&who, &message)
 }
 

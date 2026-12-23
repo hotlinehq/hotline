@@ -122,6 +122,11 @@ func serveFromServer(logger *slog.Logger, c *controlPlane, o proxy.Options, stop
 		logger.Info("hotline proxy stopped before it had a config", "signal", sig.String())
 		return exitOK
 	}
+	asking, stopAsking := context.WithCancel(context.Background())
+	defer stopAsking()
+	// uncaught: it asks about IDs whose form was checked, and hands on what the
+	// server answers.
+	go agent.Ask(asking, opamp.Integrations(p.Integrations()))
 	return stopWhenAsked(logger, p, stop, signals, func() os.Signal { return watchServer(p, agent, configs, signals, reloads) })
 }
 

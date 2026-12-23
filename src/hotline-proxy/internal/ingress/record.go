@@ -42,41 +42,46 @@ func (c *call) finish() {
 		// The call was recorded when its headers reached the app; what
 		// ended now is the stream.
 		unwatch()
-		c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.streamRecord(end), nil })
+		c.recordLater(end, func(o *owner) (evidence.Call, *evidence.CertificateChain) { return c.streamRecord(o, end), nil })
 		return
 	}
 	if switched {
 		// The call was recorded at its 101; what ended now is the session.
 		// Its wires read what is left of its messages.
 		c.session.endReading()
-		c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.sessionRecord(end), nil })
+		c.recordLater(end, func(o *owner) (evidence.Call, *evidence.CertificateChain) { return c.sessionRecord(o, end), nil })
 		return
 	}
-	if c.api != nil {
-		c.checkRequest(end)
-		c.mu.Lock()
-		resp := c.resp
-		c.mu.Unlock()
-		c.checkResponse(end, resp)
-	}
-	c.recordLater(end, func() (evidence.Call, *evidence.CertificateChain) { return c.record(end) })
+	c.checkSides(c.owner.Load(), end)
+	c.recordLater(end, func(o *owner) (evidence.Call, *evidence.CertificateChain) { return c.record(o, end) })
+}
+
+// checkSides checks each side of the call that is not checked yet.
+func (c *call) checkSides(o *owner, end time.Time) {
+	c.checkRequest(o, end)
+	c.mu.Lock()
+	resp := c.resp
+	c.mu.Unlock()
+	c.checkResponse(o, end, resp)
 }
 
 // record gathers the call's facts once its checks have ended, tells the
 // probes of its endpoint how it went, and builds its record and trace. It
 // gives the vendor's certificate too, which the notary keeps in a record
 // of its own.
-func (c *call) record(end time.Time) (evidence.Call, *evidence.CertificateChain) {
-	f := c.facts(end)
+func (c *call) record(o *owner, end time.Time) (evidence.Call, *evidence.CertificateChain) {
+	// Nothing was checked while nobody knew whose the call is.
+	c.checkSides(o, end)
+	f := c.facts(o, end)
 	endpoint := net.JoinHostPort(c.host, c.port)
 	f.Probe = c.h.Probes.NoteCall(endpoint, c.scheme == "https", c.transport == c.h.Internal, record.Failed(&f).ErrorType, f.Peer, c.trace)
 	return record.Call(&f, c.h.Hashes), f.Vendor
 }
 
 // who is what every record of the call names.
-func (c *call) who() record.Who {
+func (c *call) who(o *owner) record.Who {
 	return record.Who{
-		Config: c.cfg, Integration: c.integration, ID: c.id, Ingress: c.ingress,
+		Config: o.cfg, Integration: o.integration, ID: o.id, SentID: o.sent, Ingress: c.ingress,
 		Client: clientIP(c.in.RemoteAddr), Host: c.host, Process: c.process, Trace: c.trace,
 		SpanIDs: newSpanID,
 	}
@@ -84,12 +89,12 @@ func (c *call) who() record.Who {
 
 // facts are what the call left behind, as plain values, once both its
 // checks ended, which it waits for.
-func (c *call) facts(end time.Time) record.Facts {
+func (c *call) facts(o *owner, end time.Time) record.Facts {
 	req, response := waitCheck(c.reqCheck), waitCheck(c.responseCheck)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	f := record.Facts{
-		Who: c.who(), API: c.api, Route: c.specRoute(), Parent: c.parent, VendorSpan: c.vendorSpan,
+		Who: c.who(o), API: o.api, Route: c.specRoute(o), Parent: c.parent, VendorSpan: c.vendorSpan,
 		Start: c.start, End: end, Target: c.target, Scheme: c.scheme, Port: c.port,
 		Method: c.in.Method, Header: c.in.Header, Status: c.status, ErrorType: c.errorType, FailedStep: c.failedStep,
 		Peer: c.peer, Vendor: c.vendor, AppFailed: c.appFailed(),
@@ -157,28 +162,33 @@ func (h *Services) recordShort(ctx context.Context, s record.Short, header http.
 	end := h.Clock.Now()
 	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
-	h.recordThen(ctx, s.Config, s.Config.Integration(s.ID).Name, end, recorded(record.Minimal(&s, traced, parent, end, h.Hashes)), nil)
+	whose := func() *owner { return h.waitForOwner(s.Config, s.ID, s.Host, 0, func() {}) }
+	h.recordThen(ctx, whose, end, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
+		s.ID, s.SentID = o.id, o.sent
+		return record.Minimal(&s, traced, parent, end, h.Hashes), nil
+	}, nil)
 }
 
-// recordLater records what build makes, observed at ended, in the call's
-// chain of the config it started with.
-func (c *call) recordLater(ended time.Time, build func() (evidence.Call, *evidence.CertificateChain)) {
+// recordLater records what build makes, observed at ended, in the chain of
+// the call's integration, once the proxy knows whose the call is.
+func (c *call) recordLater(ended time.Time, build func(o *owner) (evidence.Call, *evidence.CertificateChain)) {
 	c.recordThen(ended, build, nil)
 }
 
 // recordThen is recordLater, and then runs then, as Services.recordThen.
-func (c *call) recordThen(ended time.Time, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
-	c.h.recordThen(c.logContext(), c.cfg, c.integration.Name, ended, build, then)
+func (c *call) recordThen(ended time.Time, build func(o *owner) (evidence.Call, *evidence.CertificateChain), then func()) {
+	c.h.recordThen(c.logContext(), c.settled, ended, build, then)
 }
 
 // recordThen is the one way every call is recorded: in the background,
 // apart from the call, so the app's connection is free as soon as its response
 // is sent (Peter, 2026-11-12). ended is when what the record is about
 // ended, which the caller read from the clock as
-// it happened: the record's observed time (packages decision 8). build
+// it happened: the record's observed time (packages decision 8). whose
+// waits until the proxy knows whose the call is. build
 // makes the record and trace, and gives
 // the vendor's certificate when there is one; they are then handed to the
-// notary, in chain of cfg, and measured for the proxy's own numbers.
+// notary, in the chain of that integration, and measured for the proxy's own numbers.
 // Shutdown waits for it, as for a call in flight. It is only called while
 // the call itself is still counted in flight. then, when set, runs once
 // the record is handed on, so the records that must come after it can
@@ -186,7 +196,7 @@ func (c *call) recordThen(ended time.Time, build func() (evidence.Call, *evidenc
 // and the record starts from it, without its cancel, with the record's
 // trace on it, so the call's duration measure keeps that trace as the
 // exemplar of its bucket.
-func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain string, ended time.Time, build func() (evidence.Call, *evidence.CertificateChain), then func()) {
+func (h *Services) recordThen(ctx context.Context, whose func() *owner, ended time.Time, build func(o *owner) (evidence.Call, *evidence.CertificateChain), then func()) {
 	h.Calls.Add(1)
 	// uncaught: the record is built and handed on inside the catcher;
 	// then runs even when that panics, so the records that wait for this
@@ -194,13 +204,15 @@ func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain str
 	go func() {
 		defer h.Calls.Done()
 		h.Catcher.Run(ctx, "record", func() {
-			call, vendor := build()
+			o := whose()
+			call, vendor := build(o)
 			call.Observed = ended
 			recordCtx := trace.ContextWithSpanContext(context.WithoutCancel(ctx), call.Trace)
-			h.Notary.Record(recordCtx, cfg, chain, call, vendor)
+			h.Notary.Record(recordCtx, o.cfg, o.integration.Name, call, vendor)
 			if call.Event == "" {
 				// Only a call has a total time to measure.
 				h.Own.MeasureCall(recordCtx, call.Attrs)
+				h.countOwner(o)
 			}
 		})
 		if then != nil {
@@ -209,10 +221,14 @@ func (h *Services) recordThen(ctx context.Context, cfg *config.Config, chain str
 	}()
 }
 
-// recorded is a record already made, with no vendor certificate, for
-// recordThen.
-func recorded(call evidence.Call) func() (evidence.Call, *evidence.CertificateChain) {
-	return func() (evidence.Call, *evidence.CertificateChain) { return call, nil }
+// countOwner counts a call that is nobody's, though it has an ID.
+func (h *Services) countOwner(o *owner) {
+	if o.unknown {
+		h.Own.Unknown()
+	}
+	if o.sent != "" {
+		h.Own.NotConfirmed()
+	}
 }
 
 // clientIP is the IP of an address with a port.

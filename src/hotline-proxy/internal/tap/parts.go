@@ -47,6 +47,8 @@ type partReader struct {
 	inFile bool
 	// seen says a byte came, so an empty body is handed as no body.
 	seen bool
+	// cut says bytes of the body passed that were not read: see ReadAs.
+	cut bool
 	// handed is set once the parts have gone to the check; from then on
 	// they never change.
 	handed bool
@@ -252,6 +254,9 @@ func (r *partReader) hand() spec.Body {
 	if !r.seen {
 		return spec.Body{}
 	}
+	if r.cut {
+		return spec.Body{TooLarge: true, Parts: &spec.FormParts{}}
+	}
 	kept := r.textKeeper.kept
 	for i := range r.text {
 		if p := &r.text[i]; !p.TooLarge {
@@ -260,6 +265,19 @@ func (r *partReader) hand() spec.Body {
 		}
 	}
 	return spec.Body{Parts: &spec.FormParts{Text: r.text, Files: r.files, Broken: r.state != afterLastPart}}
+}
+
+// ReadAs keeps the body as parts from now on, which read what was kept of it
+// so far, whole, first. When that was cut, the parts are too large to check.
+func (t *Tap) ReadAs(parts BodyCopy) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	before, _ := t.Copy.(*BodyKeeper)
+	reader, _ := parts.(*partReader)
+	reader.add(before.kept)
+	reader.cut = before.over
+	before.drop()
+	t.Copy = reader
 }
 
 // held is the memory the text parts and the reading take.
