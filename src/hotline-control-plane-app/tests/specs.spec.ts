@@ -134,16 +134,69 @@ test('a check whose answer is lost makes no second version', async ({ hotline })
   await hotline.follow('Add a spec');
   await hotline.page.getByLabel('Name').fill('shop');
   await hotline.gives(good('3.2.0'));
-  await hotline.page.route('**/check', async (route) => {
-    await route.fetch();
-    await route.abort();
-  });
+  await hotline.losesAnswer('POST', '**/check');
   await hotline.press('Add the spec');
   await hotline.reads('The control plane does not answer');
   await hotline.press('Add the spec');
 
   await hotline.sees('shop');
   await expect(hotline.rows()).toHaveText([/^1Ready/]);
+});
+
+test('a new spec whose answer is lost is gone on with, and not refused for its name', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Specs');
+  await hotline.follow('Add a spec');
+  await hotline.page.getByLabel('Name').fill('shop');
+  await hotline.gives(good('3.2.0'));
+  await hotline.losesAnswer('POST', '**/specs');
+  await hotline.press('Add the spec');
+  await hotline.reads('The control plane does not answer');
+  await hotline.press('Add the spec');
+
+  await hotline.sees('shop');
+  await expect(hotline.rows()).toHaveText([/^1Ready/]);
+});
+
+test('an import whose answer is lost makes no second version', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('shop', good('3.2.0'));
+  await hotline.press('New version');
+  await hotline.page.getByLabel('At a web address').check();
+  await hotline.page.getByLabel('Web address', { exact: true }).fill('https://localhost/openapi.yaml');
+  await hotline.losesAnswer('POST', '**/versions');
+  await hotline.press('Add the version');
+  await hotline.reads('The control plane does not answer');
+  // Nothing can be imported in the tests, so the page is told that it worked.
+  const starts: string[] = [];
+  await hotline.page.route('**/versions', async (route) => {
+    if (route.request().method() === 'POST') starts.push(route.request().url());
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      body: (await answer.text()).replaceAll(/"(failed|fetching)"/g, '"ready"'),
+    });
+  });
+  await hotline.press('Add the version');
+
+  await expect(hotline.page.getByRole('button', { name: 'New version' })).toBeVisible();
+  await expect(hotline.rows()).toHaveCount(2);
+  expect(starts).toEqual([]);
+});
+
+test('a name that somebody else took is not gone on with', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('shop', broken);
+  await hotline.follow('Specs');
+  await hotline.follow('Add a spec');
+  await hotline.page.getByLabel('Name').fill('shop');
+  await hotline.gives(good('3.2.0'));
+  await hotline.losesAnswer('POST', '**/specs');
+  await hotline.press('Add the spec');
+  await hotline.reads('The control plane does not answer');
+  await hotline.press('Add the spec');
+
+  await expect(hotline.page.getByLabel('Name')).toHaveAccessibleDescription(/has this name/);
 });
 
 test('a file that arrived can be checked later, and again when it failed', async ({ hotline }) => {

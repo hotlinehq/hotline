@@ -617,8 +617,9 @@ paths:
       summary: Get a link to download a version
       description: |-
         The link needs no login: whoever has it can download the file with it, as
-        `curl -OJ URL` does, so keep it to yourself. It works for 15 minutes, as often
-        as you like, and nothing can end it before.
+        `curl -fOJ URL` does, so keep it to yourself. It works for 15 minutes, as often
+        as you like, and cannot be taken back. It gives the file that the version has
+        then: one that is not ready may get another.
         
         `original` is the file exactly as it came: as a zip archive when the spec was
         imported in several files, or in one that names itself by its address. A
@@ -657,7 +658,9 @@ paths:
       description: |-
         The link that `createSpecDownloadLink` gives, which stands in for a login. The
         reply names the file, such as `stripe-2.yaml`. A link that is wrong or older
-        than 15 minutes gets a `404`.
+        than 15 minutes gets a `404`. A version that lost its file since, as it was
+        started again, gives a `409`. Four files at a time go to one organization: one
+        more waits, and gets a `503` after 5 seconds.
       security: []
       parameters:
         - { name: downloadToken, in: path, required: true, schema: { type: string, maxLength: 200 } }

@@ -6,6 +6,7 @@ import {
   Refused,
   checkSpecVersion,
   createSpec,
+  listSpecs,
   listSpecVersions,
   isRefused,
   messageOf,
@@ -16,6 +17,8 @@ import { Link, go } from './address.tsx';
 import { useAction } from './asking.ts';
 import { Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
+import type { SpecVersion } from './read.ts';
+import { isWorking } from './specstate.tsx';
 
 export function AddSpec({ place }: { place: Place }): JSX.Element {
   return (
@@ -49,6 +52,16 @@ function wrongSize(bytes: number): string {
 
 const nameRule = 'Lower-case letters, digits, dots, dashes and underscores.';
 
+interface Try {
+  // before is the latest version there was, none for a name that was free.
+  before: SpecVersion | undefined;
+  name: string;
+  source: string | File;
+}
+
+const isNewSince = (before: SpecVersion | undefined, latest: SpecVersion): boolean =>
+  latest.id !== before?.id || latest.state !== before.state;
+
 interface SpecFormProps {
   organization: string;
   // spec is the one to give a file. Without it, the form makes a new one.
@@ -68,8 +81,8 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
   const [isImport, setIsImport] = useState(spec === undefined || address !== '');
   const [url, setUrl] = useState(address);
   const [file, setFile] = useState<File>();
-  // asked is the version whose check was asked for.
-  const [asked, setAsked] = useState<string>();
+  // tried is the last try. It may have gone through although no answer came.
+  const [tried, setTried] = useState<Try>();
   const { busy, error, run } = useAction();
   // isHere is false once the user left the form: then its upload still ends, and
   // takes them nowhere.
@@ -87,25 +100,34 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
     setFile(undefined);
   };
   const send = async (): Promise<void> => {
-    // The check may have begun although no answer came.
-    if (made !== undefined && asked !== undefined) {
-      const latest = (await listSpecVersions(organization, made))[0];
-      if (latest?.id === asked && (latest.state === 'checking' || latest.state === 'ready')) {
-        if (isHere.current) done(made);
+    const source = isImport ? url.trim() : file;
+    if (source === undefined) return;
+    const latest =
+      made === undefined
+        ? (await listSpecs(organization)).find((each) => each.specName === name)
+        : (await listSpecVersions(organization, made))[0];
+    // The server says no for certain below 500. Any other failure leaves it open.
+    const isUnsure = error !== undefined && !(error instanceof Refused && error.status < 500);
+    let id = made;
+    if (isUnsure && latest !== undefined && tried?.name === name && isNewSince(tried.before, latest)) {
+      // It is ours: the name was free, or the spec was known already.
+      id = latest.specId;
+      setMade(id);
+      if (tried.source === source && (isWorking(latest) || latest.state === 'ready')) {
+        if (isHere.current) done(id);
         return;
       }
     }
-    const source = isImport ? url.trim() : undefined;
+    setTried({ before: latest, name, source });
+
     // The file is read first, as it may have changed since it was chosen.
-    const content = isImport || file === undefined ? undefined : new Blob([await file.arrayBuffer()]);
+    const content = typeof source === 'string' ? undefined : new Blob([await source.arrayBuffer()]);
+    const from = typeof source === 'string' ? source : undefined;
     const { version, uploadUrl } =
-      made === undefined
-        ? await createSpec(organization, name, source)
-        : await startSpecVersion(organization, made, source);
+      id === undefined ? await createSpec(organization, name, from) : await startSpecVersion(organization, id, from);
     setMade(version.specId);
     if (uploadUrl !== undefined && content !== undefined) {
       await uploadSpecFile(uploadUrl, content);
-      setAsked(version.id);
       await checkSpecVersion(organization, version.id);
     }
     if (isHere.current) done(version.specId);

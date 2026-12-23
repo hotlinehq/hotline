@@ -14,7 +14,10 @@ import (
 // caller may be slow on purpose. So few are under way at once, and one
 // organization cannot take the turns of the others.
 const (
-	filesAtOnce     = 16
+	filesAtOnce = 16
+	// downloadsAtOnce are those of one organization. They are few, so that somebody with
+	// a link who reads slowly on purpose holds up few others.
+	downloadsAtOnce = 4
 	longestFileWait = 5 * time.Second
 )
 
@@ -22,8 +25,8 @@ var errTooManyFiles = &operation.ProblemError{
 	Status: http.StatusServiceUnavailable, Detail: "another file is being sent: try again in a moment",
 }
 
-// fileTurns lets each organization send one file and get one at a time, and all
-// together filesAtOnce.
+// fileTurns lets each organization send one file at a time and get downloadsAtOnce, and
+// all together filesAtOnce.
 type fileTurns struct {
 	all chan struct{}
 
@@ -46,7 +49,11 @@ func (t *fileTurns) take(ctx context.Context, turn fileTurn) (done func(), err e
 	t.mu.Lock()
 	own, found := t.each[turn]
 	if !found {
-		own = make(chan struct{}, 1)
+		atOnce := 1
+		if turn.method == http.MethodGet {
+			atOnce = downloadsAtOnce
+		}
+		own = make(chan struct{}, atOnce)
 		t.each[turn] = own
 	}
 	t.mu.Unlock()

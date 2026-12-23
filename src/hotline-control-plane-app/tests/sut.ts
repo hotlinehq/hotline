@@ -112,6 +112,17 @@ export class Hotline {
     await expect(this.rows().first()).toContainText(/Ready|Failed/);
   }
 
+  // losesAnswer has the next call reach the control plane and its answer get lost.
+  async losesAnswer(method: string, path: string): Promise<void> {
+    let isLost = false;
+    await this.page.route(path, async (route) => {
+      if (isLost || route.request().method() !== method) return route.fallback();
+      isLost = true;
+      await route.fetch();
+      return route.abort();
+    });
+  }
+
   // downloads gives the name and the content of the file that a button gives.
   async downloads(button: string): Promise<{ name: string; content: string }> {
     const [download] = await Promise.all([this.page.waitForEvent('download'), this.press(button)]);

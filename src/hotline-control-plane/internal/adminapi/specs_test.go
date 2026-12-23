@@ -142,6 +142,39 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(anybody.call(http.MethodGet, link, "")).To(refuse(http.StatusNotFound, accounts.ErrLink.Error()))
 	})
 
+	It("are downloaded with a link to the end of it, also when its maker is out", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		link := partOf(zoe.LinkTo("original", jan.UploadSpec(acme, "stripe", "one").version), "url")
+
+		Expect(jan.call(http.MethodDelete, within(acme, "/members/"+jan.IDOf("zoe@acme.example")), "").Code).To(Equal(http.StatusNoContent))
+
+		Expect(sut.Browser().call(http.MethodGet, link, "").Body.String()).To(Equal("one"))
+	})
+
+	It("are downloaded as they are then, when a version that is not ready gets another file", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+		link := partOf(jan.LinkTo("original", stripe.version), "url")
+
+		jan.call(http.MethodPost, stripe.versions, `{"from":{"url":"https://a.example/openapi.yaml"}}`)
+		Expect(jan.call(http.MethodGet, link, "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
+		jan.RunChecks()
+
+		Eventually(jan.Reading(link)).Should(Equal("the file at https://a.example/openapi.yaml"))
+	})
+
+	It("give no link to another organization", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+
+		Expect(bob.LinkTo("original", strings.Replace(stripe.version, acme, bolt, 1))).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+	})
+
 	It("are not checked without a file, nor started again during a check", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")

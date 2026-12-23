@@ -59,8 +59,8 @@ func (a api) CheckSpecVersion(ctx context.Context, request CheckSpecVersionReque
 	return specVersionOf(version), nil
 }
 
-// specDownload is what a download link is for, as it is signed.
-type specDownload struct {
+// linkedFile is what a download link is for, as it is signed.
+type linkedFile struct {
 	Organization, Version uuid.UUID
 	Converted             bool
 }
@@ -79,7 +79,7 @@ func (a api) CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownl
 		return SpecDownloadLink{}, refused(err)
 	}
 	// It fails only for a type whose size is not fixed.
-	what, _ := binary.Append(nil, binary.BigEndian, specDownload{version.Organization, version.ID, converted})
+	what, _ := binary.Append(nil, binary.BigEndian, linkedFile{version.Organization, version.ID, converted})
 	a.logSpec(ctx, "spec download link asked for", version)
 	token, ends, err := a.users.SignLink(ctx, what)
 	return SpecDownloadLink{URL: "/api/v1/spec-downloads/" + token, EndsAt: ends}, err
@@ -87,19 +87,19 @@ func (a api) CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownl
 
 func (a api) DownloadSpecFile(ctx context.Context, request DownloadSpecFileRequest) (operation.NamedFile, error) {
 	of, err := a.downloadOf(ctx, request.DownloadToken)
-	if err != nil {
-		return operation.NamedFile{}, err
-	}
 	read := a.specs.File
 	if of.Converted {
 		read = a.specs.ConvertedFile
 	}
-	download, err := read(ctx, of.Organization, of.Version)
+	var download specs.Download
+	if err == nil {
+		download, err = read(ctx, of.Organization, of.Version)
+	}
 	return operation.NamedFile{Name: download.Name, Content: download.File}, refused(err)
 }
 
 // downloadOf is what a download link is for.
-func (a api) downloadOf(ctx context.Context, token string) (of specDownload, err error) {
+func (a api) downloadOf(ctx context.Context, token string) (of linkedFile, err error) {
 	what, err := a.users.ReadLink(ctx, token)
 	if err != nil {
 		return of, refused(err)
