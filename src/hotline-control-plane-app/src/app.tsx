@@ -13,6 +13,7 @@ import { Proxies } from './proxies.tsx';
 import type { Me } from './read.ts';
 import { AddSpec } from './specform.tsx';
 import { Spec } from './spec.tsx';
+import { SpecDocs } from './specdocs.tsx';
 import { Specs } from './specs.tsx';
 import { Tokens } from './tokens.tsx';
 import { Users } from './users.tsx';
@@ -217,7 +218,8 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
     case 'invitations':
       return <Invitations key={place.organization.id} place={place} />;
     default: {
-      const [, spec] = /^specs\/([^/]+)$/.exec(page) ?? [];
+      const [, spec, version] = /^specs\/([^/]+)(?:\/documentation\/([^/]+))?$/.exec(page) ?? [];
+      if (version !== undefined) return <SpecDocs key={version} place={place} id={version} />;
       return spec === undefined ? <NoPage /> : <Spec key={spec} place={place} id={spec} />;
     }
   }

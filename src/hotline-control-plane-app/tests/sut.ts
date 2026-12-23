@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
 import { createdProxyToken } from '../src/read.ts';
 
 const password = 'correct horse battery';
@@ -112,6 +112,11 @@ export class Hotline {
     await expect(this.rows().first()).toContainText(/Ready|Failed/);
   }
 
+  // documentation is inside the frame that shows it.
+  documentation(): FrameLocator {
+    return this.page.frameLocator('iframe');
+  }
+
   // losesAnswer has the next call reach the control plane and its answer get lost.
   async losesAnswer(method: string, path: string): Promise<void> {
     let isLost = false;
@@ -211,8 +216,9 @@ export const test = base.extend<{ hotline: Hotline }>({
     const faults: string[] = [];
     page.on('pageerror', (error) => faults.push(error.message));
     page.on('console', (message) => {
-      // The browser writes down each answer that says no.
-      if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+      // The browser writes down each answer that says no, and that Redoc's logo from
+      // elsewhere may not load.
+      if (message.type() === 'error' && !/^Failed to load resource|cdn\.redoc\.ly/.test(message.text())) {
         faults.push(message.text());
       }
     });

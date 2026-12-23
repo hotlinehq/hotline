@@ -108,13 +108,13 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
         : (await listSpecVersions(organization, made))[0];
     // The server says no for certain below 500. Any other failure leaves it open.
     const isUnsure = error !== undefined && !(error instanceof Refused && error.status < 500);
-    let id = made;
-    if (isUnsure && latest !== undefined && tried?.name === name && isNewSince(tried.before, latest)) {
-      // It is ours: the name was free, or the spec was known already.
-      id = latest.specId;
-      setMade(id);
-      if (tried.source === source && (isWorking(latest) || latest.state === 'ready')) {
-        if (isHere.current) done(id);
+    const isSame = tried?.name === name && tried.source === source;
+    if (isUnsure && latest !== undefined && isSame && isNewSince(tried.before, latest)) {
+      // A new spec with this name is most likely ours, but another admin may have made
+      // it. So its page says how it stands, and nothing is put in the place of its file.
+      // With another file or address the server says that the name is taken.
+      if (made === undefined || isWorking(latest) || latest.state === 'ready') {
+        if (isHere.current) done(latest.specId);
         return;
       }
     }
@@ -124,7 +124,9 @@ export function SpecForm({ organization, spec, address = '', label, done }: Spec
     const content = typeof source === 'string' ? undefined : new Blob([await source.arrayBuffer()]);
     const from = typeof source === 'string' ? source : undefined;
     const { version, uploadUrl } =
-      id === undefined ? await createSpec(organization, name, from) : await startSpecVersion(organization, id, from);
+      made === undefined
+        ? await createSpec(organization, name, from)
+        : await startSpecVersion(organization, made, from);
     setMade(version.specId);
     if (uploadUrl !== undefined && content !== undefined) {
       await uploadSpecFile(uploadUrl, content);

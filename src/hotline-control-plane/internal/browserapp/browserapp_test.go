@@ -69,6 +69,16 @@ var _ = Describe("The browser app", func() {
 		}
 	})
 
+	It("gives the page of the documentation, closed off, to be shown inside the app alone", func() {
+		reply := forApp().Get("/documentation.html")
+
+		Expect(reply.Body.String()).To(Equal("the documentation"))
+		Expect(reply.Header().Get("Content-Security-Policy")).To(And(
+			ContainSubstring("default-src 'none'"), ContainSubstring("script-src 'self';"), ContainSubstring("frame-ancestors 'self'"),
+			ContainSubstring("sandbox allow-scripts"), Not(ContainSubstring("allow-same-origin")), Not(ContainSubstring("connect-src"))))
+		Expect(forApp().Get("/assets/app-1.js").Header().Get("Access-Control-Allow-Origin")).To(Equal("*"))
+	})
+
 	DescribeTable("leaves the calls of the admin API to it",
 		func(method, path string) {
 			Expect(forApp().Call(method, path).Body.String()).To(Equal("the API"))
@@ -96,7 +106,7 @@ type appSUT struct {
 }
 
 func forApp() appSUT {
-	return forFiles(fstest.MapFS{"index.html": {Data: []byte("the page")}, "login.html": {Data: []byte("the login")}, "assets/app-1.js": {Data: []byte("the script")}})
+	return forFiles(fstest.MapFS{"index.html": {Data: []byte("the page")}, "login.html": {Data: []byte("the login")}, "documentation.html": {Data: []byte("the documentation")}, "assets/app-1.js": {Data: []byte("the script")}})
 }
 
 func forNoApp() appSUT { return forFiles(fstest.MapFS{}) }

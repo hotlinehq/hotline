@@ -219,7 +219,7 @@ func forChecks() checksSUT {
 	s.specsSUT = forAcmeWith(s.store, s.check, s.fetch)
 	start := s.now
 	clock := func() time.Time { return start.Add(time.Duration(s.passed.Load())) }
-	s.Specs, s.other = specs.New(s.store, clock, s.check, s.fetch), specs.New(s.store, clock, s.check, s.fetch)
+	s.Specs, s.other = specs.New(s.store, clock, s.check, joinSample, s.fetch), specs.New(s.store, clock, s.check, joinSample, s.fetch)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.stop, s.ended = cancel, make(chan struct{})
 	go func() {

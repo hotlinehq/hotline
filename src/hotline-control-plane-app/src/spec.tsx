@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
 import { checkSpecVersion, createSpecDownloadLink, isRefused, listSpecVersions, messageOf } from './api.ts';
+import { Link } from './address.tsx';
 import { useAction } from './asking.ts';
 import { NoPage } from './nopage.tsx';
 import { Icon, Note, Table, Title, focusHere, focusTitle } from './parts.tsx';
@@ -105,6 +106,7 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
             {shown === version.id && (
               <Details
                 organization={organization}
+                documentation={place.of(`specs/${id}/documentation/${version.id}`)}
                 version={version}
                 recheck={
                   place.isAdmin && version.id === latest.id
@@ -126,12 +128,14 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
 
 interface DetailsProps {
   organization: string;
+  // documentation is the address of the page with it.
+  documentation: string;
   version: SpecVersion;
   // recheck has the version checked again. Only an admin may, and only the latest.
   recheck: (() => Promise<void>) | undefined;
 }
 
-function Details({ organization, version, recheck }: DetailsProps): JSX.Element {
+function Details({ organization, documentation, version, recheck }: DetailsProps): JSX.Element {
   const { importedFrom, problems, changes, size } = version;
   const { busy, error, run } = useAction();
   const isStuck = version.state === 'waiting' || version.state === 'failed';
@@ -192,7 +196,14 @@ function Details({ organization, version, recheck }: DetailsProps): JSX.Element 
           </button>
         </div>
       )}
-      {size > 0 && <Downloads organization={organization} version={version} />}
+      {size > 0 && (
+        <div className="acts start">
+          <Link to={documentation} className="button">
+            See the documentation
+          </Link>
+          <Downloads organization={organization} version={version} />
+        </div>
+      )}
     </div>
   );
 }
@@ -241,28 +252,26 @@ function Downloads({ organization, version }: { organization: string; version: S
   return (
     <>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
-      <div className="acts start">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          download('original');
+        }}
+      >
+        Download the original
+      </button>
+      {version.changes.length > 0 && (
         <button
           type="button"
           disabled={busy}
           onClick={() => {
-            download('original');
+            download('converted');
           }}
         >
-          Download the original
+          Download the converted one
         </button>
-        {version.changes.length > 0 && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              download('converted');
-            }}
-          >
-            Download the converted one
-          </button>
-        )}
-      </div>
+      )}
     </>
   );
 }

@@ -721,6 +721,69 @@ dd {
   color: var(--fine);
 }
 
+/* The bar is moved by the graphics card, so it goes on while the page works. */
+.bar {
+  width: min(320px, 80%);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.bar::before {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--main);
+  animation: slide 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(150%);
+  }
+}
+
+@keyframes fade {
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* The documentation of a spec takes the height that is left. */
+.documentation {
+  position: relative;
+  height: calc(100dvh - 146px);
+  min-height: 360px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.documentation iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.documentation .wait {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  background: var(--page);
+}
+
+.app main:has(.documentation) {
+  max-width: none;
+}
+
 .turn {
   animation: turn 1.6s linear infinite;
 }
@@ -734,6 +797,12 @@ dd {
 @media (prefers-reduced-motion: reduce) {
   .turn {
     animation: none;
+  }
+
+  /* It fades: nothing slides, and yet it says that it is at work. */
+  .bar::before {
+    width: 100%;
+    animation-name: fade;
   }
 }
 
@@ -785,6 +854,10 @@ dd {
 
   .specs {
     --columns: minmax(0, 1fr) 150px;
+  }
+
+  .documentation {
+    height: calc(100dvh - 220px);
   }
 
   .specs .state {

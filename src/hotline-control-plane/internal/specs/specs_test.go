@@ -2,6 +2,7 @@ package specs_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"uuid"
@@ -48,6 +49,47 @@ var _ = Describe("A version of a spec", func() {
 		Entry("JSON", "\n { }", "stripe-1.json"),
 		Entry("an archive of several files", "PK\x03\x04", "stripe-1.zip"),
 	)
+
+	It("has its file as one, also when it came as several", func() {
+		sut := forAcme()
+		first := sut.Spec("stripe")
+		joined := func() (specs.Download, error) {
+			return sut.JoinedFile(context.Background(), sut.acme, first.Version.ID)
+		}
+		upload := func(file string) {
+			Expect(sut.StoreFile(context.Background(), first.Token, []byte(file))).To(Succeed())
+		}
+		_, err := joined()
+		Expect(err).To(MatchError(specs.ErrNoFile))
+
+		upload("one")
+		Expect(joined()).To(Equal(specs.Download{Name: "stripe-1-joined.yaml", File: []byte("one")}))
+		upload("split")
+		Expect(joined()).To(HaveField("File", []byte("whole")))
+		upload("torn")
+		_, err = joined()
+		Expect(err).To(MatchError(specs.ErrNotJoined))
+	})
+
+	It("joins one file at a time, and none for a caller who left", func() {
+		sut := forAcme()
+		first := sut.Spec("stripe")
+		Expect(sut.StoreFile(context.Background(), first.Token, []byte("slow"))).To(Succeed())
+		joined := make(chan error)
+		go func() {
+			_, err := sut.JoinedFile(context.Background(), sut.acme, first.Version.ID)
+			joined <- err
+		}()
+		Eventually(sut.slow).Should(Receive())
+
+		left, leave := context.WithCancel(context.Background())
+		leave()
+		_, err := sut.JoinedFile(left, sut.acme, first.Version.ID)
+		Expect(err).To(MatchError(context.Canceled))
+
+		sut.slow <- struct{}{}
+		Eventually(joined).Should(Receive(BeNil()))
+	})
 
 	It("has no file when there is no such version", func() {
 		sut := forAcme()
@@ -115,6 +157,8 @@ type specsSUT struct {
 
 	acme, eva uuid.UUID
 	now       time.Time
+	// slow says when a slow join begins, and is told when it may end.
+	slow chan struct{}
 }
 
 func forAcme() *specsSUT {
@@ -128,7 +172,7 @@ type store interface {
 }
 
 func forAcmeWith(store store, check func([]byte) specs.Result, fetch func(context.Context, string) ([]byte, error)) *specsSUT {
-	s := &specsSUT{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	s := &specsSUT{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC), slow: make(chan struct{})}
 	clock := func() time.Time { return s.now }
 	users := accounts.New(store, clock)
 	acme, err := users.CreateOrganization(context.Background(), "Acme")
@@ -137,8 +181,30 @@ func forAcmeWith(store store, check func([]byte) specs.Result, fetch func(contex
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
 	s.acme, s.eva = acme.ID, eva.ID
-	s.Specs = specs.New(store, clock, check, fetch)
+	s.Specs = specs.New(store, clock, check, s.join, fetch)
 	return s
+}
+
+var errMissing = errors.New("a file is missing")
+
+// join is joinSample, but "slow" takes until the test lets it end.
+func (s *specsSUT) join(file []byte) ([]byte, error) {
+	if string(file) == "slow" {
+		s.slow <- struct{}{}
+		<-s.slow
+	}
+	return joinSample(file)
+}
+
+// joinSample joins what is "split", and cannot join what is "torn".
+func joinSample(file []byte) ([]byte, error) {
+	switch string(file) {
+	case "split":
+		return []byte("whole"), nil
+	case "torn":
+		return nil, errMissing
+	}
+	return file, nil
 }
 
 // Spec makes a spec.

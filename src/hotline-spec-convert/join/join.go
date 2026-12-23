@@ -23,8 +23,8 @@ var (
 	// ErrTwice is returned when a part and what it refers to say the same thing
 	// differently.
 	ErrTwice = errors.New("a part says something, and so does what it refers to")
-	// ErrTooLarge is returned for a spec with more than maxNodes.
-	ErrTooLarge = fmt.Errorf("the spec is too large: with what its files refer to, it has more than %d values, names and texts", maxNodes)
+	// ErrTooLarge is returned for a spec with more than maxNodes or maxText.
+	ErrTooLarge = fmt.Errorf("the spec is too large: with what its files refer to, it has more than %d values, names and texts, or more than %d MiB of them", maxNodes, maxText>>20)
 )
 
 // maxNodes is the most values, names and texts that all files may have together, and
@@ -32,6 +32,11 @@ var (
 // written so that they are endless once joined. GitHub's spec, the largest we know, has
 // 520,000.
 const maxNodes = 1_500_000
+
+// maxText is the most that these may take once written, with the spaces before them. A
+// long text that many places refer to is few values. All files of a spec that is
+// imported have 10 MiB at most.
+const maxText = 50 << 20
 
 // Files gives a spec as one file, in YAML, and says what changed. address is that of the
 // file, which the references in it start from. get gives the file at another address, and
@@ -95,8 +100,10 @@ type joiner struct {
 	taken map[string]int
 	// renamed are the homes whose name was taken, with the name wanted.
 	renamed map[string]string
-	// marks and nodes count what the files hold, and copied what was copied from them.
-	marks, nodes, copied int
+	// marks counts the signs around values in the files, held what the files hold, and
+	// copied what was copied from them.
+	marks        int
+	held, copied size
 	// sections are the lists that parts moved to.
 	sections map[string]*yaml.Node
 	// inPlace are the references written out in their place.
@@ -126,7 +133,7 @@ func (j *joiner) read(address string, file []byte) (yamldoc.Document, error) {
 	}
 	j.writtenOut += places
 	j.files[address] = document.Root()
-	if err := tooMany(&j.nodes, document.Root()); err != nil {
+	if err := j.held.add(document.Root(), 0); err != nil {
 		return document, err
 	}
 	if address != j.first {
@@ -135,12 +142,18 @@ func (j *joiner) read(address string, file []byte) (yamldoc.Document, error) {
 	return document, nil
 }
 
-func tooMany(count *int, node *yaml.Node) error {
-	if *count++; *count > maxNodes {
+// size is how much there is of a spec.
+type size struct{ nodes, text int }
+
+// add counts a part and all in it, which is depth levels deep.
+func (s *size) add(node *yaml.Node, depth int) error {
+	s.nodes++
+	s.text += len(node.Value) + 2*depth
+	if s.nodes > maxNodes || s.text > maxText {
 		return ErrTooLarge
 	}
 	for _, one := range node.Content {
-		if err := tooMany(count, one); err != nil {
+		if err := s.add(one, depth+1); err != nil {
 			return err
 		}
 	}
@@ -504,7 +517,7 @@ func (j *joiner) discriminator(node *yaml.Node) error {
 }
 
 func (j *joiner) copyOf(node *yaml.Node) (*yaml.Node, error) {
-	if err := tooMany(&j.copied, node); err != nil {
+	if err := j.copied.add(node, 0); err != nil {
 		return nil, err
 	}
 	return copied(node), nil

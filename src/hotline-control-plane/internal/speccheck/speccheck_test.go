@@ -124,6 +124,19 @@ components:
 		Expect(result.Problems).To(BeEmpty())
 	})
 
+	It("gives a spec of several files as one, with its descriptions, and another as it is", func() {
+		described := withSchema("{ $ref: '../schemas.yaml#/order' }")
+
+		joined, err := speccheck.Join([]byte(split(described, "order: { type: string, description: What was ordered. }")))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(joined)).To(And(HavePrefix("openapi: 3.2.0"), ContainSubstring("What was ordered."), ContainSubstring("#/components/schemas/order")))
+		Expect(speccheck.Join([]byte("any text"))).To(BeEquivalentTo("any text"))
+		for _, broken := range []string{"PK\x03\x04", described} {
+			_, err := speccheck.Join([]byte(broken))
+			Expect(err).To(HaveOccurred())
+		}
+	})
+
 	It("measures what the files are together", func() {
 		deep := strings.Repeat("{ items: ", 99) + "{}" + strings.Repeat(" }", 99)
 

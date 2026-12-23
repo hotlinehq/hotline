@@ -1,6 +1,6 @@
 # The control plane's browser app
 
-The pages of [the control plane](../hotline-control-plane/README.md): logging in, the proxies of an organization, adding one, the tokens they connect with, its specs with their versions, its users and invitations, and the organizations themselves for the server admin. It uses the [admin API](https://hotlinehq.github.io/hotline/reference/control-plane-api/) and nothing else, so a script can do whatever a page does. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md), decision 26.
+The pages of [the control plane](../hotline-control-plane/README.md): logging in, the proxies of an organization, adding one, the tokens they connect with, its specs with their versions and documentation, its users and invitations, and the organizations themselves for the server admin. It uses the [admin API](https://hotlinehq.github.io/hotline/reference/control-plane-api/) and nothing else, so a script can do whatever a page does. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md), decision 26.
 
 ## Trying it
 
@@ -24,6 +24,7 @@ To see changes at once, leave that running and start `npm run dev` in this folde
 ## Rules
 
 - TypeScript with every strict check on. No `any`, no `as` that claims a type, no `!`. What the control plane answers is unknown until `src/read.ts` has read it.
-- Small components of our own, in `src/parts.tsx`, with the look of [OpenBridge](https://www.openbridge.no) and none of its code. React is the only library.
+- Small components of our own, in `src/parts.tsx`, with the look of [OpenBridge](https://www.openbridge.no) and none of its code. React is the only library, next to Redoc for the documentation of a spec.
 - The login, an invitation and a new password are `login.html` and `src/login.ts`, with no React, so that they load at once. A test fails when their scripts get big.
+- That documentation is `documentation.html` and `src/documentation.tsx`, shown in a frame that is closed off from the app. The app sends it the text of the spec: decision 31.
 - Each test has an organization of its own, and drives the app in the words of its users: see `tests/sut.ts`.

@@ -224,6 +224,9 @@ export const startSpecVersion = (organization: string, spec: string, url?: strin
 
 const from = (url: string | undefined): object => (url === undefined ? {} : { from: { url } });
 
+export const getSpecVersion = (organization: string, version: string): Promise<SpecVersion> =>
+  get(versionPath(organization, version), read.specVersion);
+
 export const uploadSpecFile = (uploadUrl: string, file: Blob): Promise<void> => act('PUT', uploadUrl, file);
 
 export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
@@ -237,6 +240,12 @@ export const createSpecDownloadLink = (
   file: SpecFile,
 ): Promise<SpecDownloadLink> =>
   ask(`${versionPath(organization, version)}/download-link`, { file }, read.specDownloadLink);
+
+// readSpecFile gives the text of a version as it came, as one file.
+export async function readSpecFile(organization: string, version: string): Promise<string> {
+  const { url } = await createSpecDownloadLink(organization, version, 'joined');
+  return counted(send('GET', url).then((response) => response.text()));
+}
 
 export const openInvitation = (token: string): Promise<OpenInvitation> =>
   ask('/api/v1/invitation', { token }, read.openInvitation);

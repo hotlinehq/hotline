@@ -7,7 +7,7 @@ export default defineConfig({
     // The page's policy lets it load files of its own, and none written into
     // the styles.
     assetsInlineLimit: 0,
-    rolldownOptions: { input: ['index.html', 'login.html'] },
+    rolldownOptions: { input: ['index.html', 'login.html', 'documentation.html'] },
   },
   // The control plane's program answers these addresses with the login's page.
   plugins: [

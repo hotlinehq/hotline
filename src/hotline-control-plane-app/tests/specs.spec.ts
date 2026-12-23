@@ -143,7 +143,7 @@ test('a check whose answer is lost makes no second version', async ({ hotline })
   await expect(hotline.rows()).toHaveText([/^1Ready/]);
 });
 
-test('a new spec whose answer is lost is gone on with, and not refused for its name', async ({ hotline }) => {
+test('a new spec whose answer is lost is shown, and not refused for its name', async ({ hotline }) => {
   await hotline.as('admin');
   await hotline.follow('Specs');
   await hotline.follow('Add a spec');
@@ -155,7 +155,18 @@ test('a new spec whose answer is lost is gone on with, and not refused for its n
   await hotline.press('Add the spec');
 
   await hotline.sees('shop');
-  await expect(hotline.rows()).toHaveText([/^1Ready/]);
+  await expect(hotline.rows()).toHaveText([/^1Waits for its file/]);
+});
+
+test('a download that fails leaves the page where it is', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('shop', good('3.2.0'));
+  await hotline.page.route('**/api/v1/spec-downloads/*', (route) => route.fulfill({ status: 503, json: {} }));
+  const asked = hotline.page.waitForResponse('**/api/v1/spec-downloads/*').catch(() => undefined);
+  await hotline.press('Download the original');
+  await Promise.race([asked, hotline.page.waitForTimeout(1000)]);
+
+  await hotline.sees('shop');
 });
 
 test('an import whose answer is lost makes no second version', async ({ hotline }) => {

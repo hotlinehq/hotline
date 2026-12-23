@@ -513,6 +513,10 @@ export interface paths {
          *     gives a `409`: then they use the original. A version that failed has it too, as
          *     its `problems` are those of this file.
          *
+         *     `joined` is the original with all that is in it, as one file: what a program
+         *     that shows the documentation of the API can read. When its files do not go
+         *     together, the link gives a `409`.
+         *
          *     Use the link exactly as it is given. It is a full address, or one that
          *     starts with `/` and belongs to this server; which of them may change.
          */
@@ -848,10 +852,11 @@ export interface components {
             file: components["schemas"]["SpecFile"];
         };
         /**
-         * @description The file of a version as it came, or as the proxies get it.
+         * @description The file of a version as it came, as the proxies get it, or as it came but as
+         *     one file when it was imported in several.
          * @enum {string}
          */
-        SpecFile: "original" | "converted";
+        SpecFile: "original" | "converted" | "joined";
         SpecDownloadLink: {
             /** @description Where to `GET` the file, a full address or one that starts with `/`. */
             url: string;

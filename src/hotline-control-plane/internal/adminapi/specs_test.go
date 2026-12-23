@@ -1,6 +1,7 @@
 package adminapi_test
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net/http"
@@ -166,6 +167,15 @@ var _ = Describe("Specs through the admin API", func() {
 		Eventually(jan.Reading(link)).Should(Equal("the file at https://a.example/openapi.yaml"))
 	})
 
+	It("are downloaded as one file when they came as several", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec(acme, "stripe", "split")
+
+		Expect(jan.Downloaded("joined", stripe.version)).To(Equal("whole"))
+		Expect(jan.Downloaded("original", stripe.version)).To(Equal("split"))
+	})
+
 	It("give no link to another organization", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -272,6 +282,11 @@ func checkBySample(file []byte) specs.Result {
 		return specs.Result{Converted: []byte("new"), Changes: []string{"the version is 3.2.0"}}
 	}
 	return specs.Result{}
+}
+
+// joinSample joins the file "split" alone.
+func joinSample(file []byte) ([]byte, error) {
+	return bytes.ReplaceAll(file, []byte("split"), []byte("whole")), nil
 }
 
 // fetchSample gives a file for every address.

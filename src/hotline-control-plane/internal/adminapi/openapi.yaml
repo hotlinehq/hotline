@@ -630,6 +630,10 @@ paths:
         gives a `409`: then they use the original. A version that failed has it too, as
         its `problems` are those of this file.
         
+        `joined` is the original with all that is in it, as one file: what a program
+        that shows the documentation of the API can read. When its files do not go
+        together, the link gives a `409`.
+        
         Use the link exactly as it is given. It is a full address, or one that
         starts with `/` and belongs to this server; which of them may change.
       security: [{ session: [viewer] }]
@@ -1018,8 +1022,10 @@ components:
         file: { $ref: '#/components/schemas/SpecFile' }
     SpecFile:
       type: string
-      enum: [original, converted]
-      description: The file of a version as it came, or as the proxies get it.
+      enum: [original, converted, joined]
+      description: |-
+        The file of a version as it came, as the proxies get it, or as it came but as
+        one file when it was imported in several.
     SpecDownloadLink:
       type: object
       required: [url, endsAt]

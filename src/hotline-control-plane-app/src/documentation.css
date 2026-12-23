@@ -1,0 +1,52 @@
+/* Redoc in the colours and sizes of the app, those of style.css. Redoc sets its own on
+the same elements later, so these are important. */
+:root,
+:root.light,
+:root.dark {
+  color-scheme: light dark;
+  --own-page: light-dark(#f7f7f7, #17191b);
+  --own-panel: light-dark(#fff, #1f2224);
+  --own-ink: light-dark(#1f1f1f, #e6e6e6);
+  --own-soft: light-dark(#525252, #a9adb1);
+  --own-line: light-dark(#ddd, #34383b);
+  --own-main: light-dark(#285388, #8ab9f5);
+  --own-pick: light-dark(#e6f0fd, #1c2c40);
+
+  --bg-color: var(--own-page) !important;
+  --bg-color-raised: var(--own-panel) !important;
+  --bg-color-tonal: var(--own-panel) !important;
+  --bg-color-hover: var(--own-pick) !important;
+  --bg-color-active: var(--own-pick) !important;
+  --text-color-primary: var(--own-ink) !important;
+  --text-color-secondary: var(--own-ink) !important;
+  --text-color-description: var(--own-soft) !important;
+  --heading-text-color: var(--own-ink) !important;
+  --border-color-primary: var(--own-line) !important;
+  --border-color-secondary: var(--own-line) !important;
+  --link-color-primary: var(--own-main) !important;
+  --color-primary-base: var(--own-main) !important;
+  --font-family-base: 'Noto Sans Variable', system-ui, sans-serif !important;
+  --heading-font-family: var(--font-family-base) !important;
+  --font-size-base: 13px !important;
+  --h1-font-size: 20px !important;
+  --h1-line-height: 26px !important;
+  --h2-font-size: 17px !important;
+  --h2-line-height: 24px !important;
+  --h3-font-size: 15px !important;
+  --h3-line-height: 22px !important;
+}
+
+/* The colours follow the system, as those of the app do. */
+[data-testid='color-mode-switcher'] {
+  display: none !important;
+}
+
+/* The name stands in the place of a logo, which would come from elsewhere. */
+a[href='https://redocly.com/redoc/'] p::after {
+  content: ' Redoc';
+}
+
+body {
+  margin: 0;
+  background: var(--own-page);
+}
