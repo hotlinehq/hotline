@@ -99,6 +99,8 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("a choice that takes what another takes", "{oneOf: [{type: integer}]}", "{oneOf: [{type: integer}, {type: number}]}",
 			"BREAKING a value can fit two choices of oneOf now, and is refused; choice 2 was added", "BREAKING choice 2 was added; a value can fit two choices of oneOf now, and is refused"),
 		Entry("one choice that names a type twice", "{oneOf: [{type: number}]}", "{oneOf: [{type: [number, integer, number]}]}", "› choice 1 the type is written differently", "› choice 1 the type is written differently"),
+		Entry("a choice of numbers beside one of whole numbers", "{oneOf: [{type: integer}]}", "{oneOf: [{type: integer}, {type: [number, integer], minimum: 1}]}",
+			"BREAKING a value can fit two choices of oneOf now, and is refused; choice 2 was added", "BREAKING choice 2 was added; a value can fit two choices of oneOf now, and is refused"),
 		Entry("a choice that now takes what another takes", "{oneOf: [{type: integer, minimum: 1}, {type: string}]}", "{oneOf: [{type: integer, minimum: 1}, {type: [string, integer]}]}",
 			"BREAKING a value can fit two choices of oneOf now, and is refused; › choice 2 the type changed", "BREAKING › choice 2 the type changed; a value can fit two choices of oneOf now, and is refused"),
 		Entry("a large limit", "{maximum: 9007199254740993}", "{maximum: 9007199254740992}", "BREAKING maximum changed", "maximum changed"),

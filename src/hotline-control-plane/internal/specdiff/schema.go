@@ -42,7 +42,7 @@ func isTwice(choices *value) bool {
 		}
 	}
 	return slices.ContainsFunc(takesAll, func(one string) bool {
-		return types[one] > 1 || one == "number" && types["integer"] > 0
+		return types[one] > 1 || one == "number" && types["integer"] > 0 || one == "integer" && types["number"] > 0
 	})
 }
 
