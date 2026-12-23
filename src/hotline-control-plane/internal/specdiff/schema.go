@@ -9,11 +9,11 @@ import (
 	"hotline-control-plane/internal/specs"
 )
 
-// number1 is the first of some numbers that is not 0, as a text.
-func number1(numbers ...int) string { return strconv.Itoa(cmp.Or(numbers...)) }
-
 // schema compares what the keys of a schema say together.
 func (c *comparer) schema(at where, old, now *value) {
+	for _, key := range []string{"type", "enum", "const", "required"} {
+		c.spend(old.at(key), now.at(key))
+	}
 	c.types(at, old.at("type"), now.at("type"))
 	c.allowed(at, old, now)
 	c.fields(at, old, now)
@@ -56,14 +56,19 @@ func goneFrom(before, after []string) bool {
 	if len(after) == 0 {
 		return false
 	}
+	are := setOf(after)
 	return len(before) == 0 || slices.ContainsFunc(before, func(one string) bool {
-		return !slices.Contains(after, one) && (one != "integer" || !slices.Contains(after, "number"))
+		return !are[one] && (one != "integer" || !are["number"])
 	})
 }
 
 // allowed compares the values that enum and const allow.
 func (c *comparer) allowed(at where, old, now *value) {
 	before, after := valuesOf(old), valuesOf(now)
+	if (before == nil) == (after == nil) && (old.at("const") == nil) == (now.at("const") == nil) && (before == nil || old.at("const") != nil) {
+		// It says nothing beside a const, or is no list.
+		c.key(rule{}, at, "enum", old.at("enum"), now.at("enum"))
+	}
 	switch {
 	case before == nil && after == nil:
 	case before == nil:
@@ -92,9 +97,27 @@ func valuesOf(schema *value) *value {
 
 // missing are the items of a list that another does not have.
 func (c *comparer) missing(from, in *value) *value {
+	type scalar struct {
+		kind kind
+		text string
+	}
+	scalars := map[scalar]bool{}
+	var others []*value
+	for _, one := range in.items {
+		c.spend(one)
+		if one.kind == list || one.kind == names {
+			others = append(others, one)
+		}
+		scalars[scalar{one.kind, one.text}] = true
+	}
 	missing := &value{kind: list}
 	for _, one := range from.items {
-		if !slices.ContainsFunc(in.items, func(other *value) bool { return c.equal(one, other) }) {
+		c.spend(one)
+		isThere := scalars[scalar{one.kind, one.text}]
+		if one.kind == list || one.kind == names {
+			isThere = slices.ContainsFunc(others, func(other *value) bool { return c.isOver() || c.equal(one, other) })
+		}
+		if !isThere {
 			missing.items = append(missing.items, one)
 		}
 	}
@@ -104,34 +127,40 @@ func (c *comparer) missing(from, in *value) *value {
 // fields compares the properties of a schema, and which of them have to be there.
 func (c *comparer) fields(at where, old, now *value) {
 	before, after := old.at("properties"), now.at("properties")
+	if !areAll(names, before, after) {
+		c.key(rule{}, at, "properties", before, after)
+		before, after = nil, nil
+	}
+	if !areAll(list, old.at("required"), now.at("required")) {
+		c.key(rule{}, at, "required", old.at("required"), now.at("required"))
+	}
 	neededBefore, neededAfter := textsOf(old.at("required")), textsOf(now.at("required"))
 	all := either(before, after)
-	for name := range eitherOf(neededBefore, neededAfter) {
-		if !slices.Contains(all, name) {
-			all = append(all, name)
+	for _, needed := range []map[string]bool{neededBefore, neededAfter} {
+		for name := range needed {
+			if before.at(name) == nil && after.at(name) == nil && (!neededBefore[name] || !neededAfter[name]) {
+				all = append(all, name)
+			}
 		}
 	}
 	for _, name := range all {
 		field, was, is := at.in(name), before.at(name), after.at(name)
-		if seen := c.newer.seen(is); is != nil || was != nil {
-			if is == nil {
-				seen = c.older.seen(was)
-			}
-			switch {
-			case seen.at("readOnly").isTrue():
-				field.usedBy &^= senders
-			case seen.at("writeOnly").isTrue():
-				field.usedBy &^= readers
+		seenBefore, seenAfter := c.older.seen(was), c.newer.seen(is)
+		// Requests have no field that is readOnly, and answers none that is writeOnly. When
+		// that changed, both may have used it.
+		for flag, who := range map[string]who{"readOnly": senders, "writeOnly": readers} {
+			if (was == nil || seenBefore.at(flag).isTrue()) && (is == nil || seenAfter.at(flag).isTrue()) && (was != nil || is != nil) {
+				field.usedBy &^= who
 			}
 		}
-		needed := neededAfter[name] && !neededBefore[name]
+		needed := neededAfter[name] && (!neededBefore[name] || seenBefore.at("readOnly").isTrue() && !seenAfter.at("readOnly").isTrue())
 		switch {
 		case was == nil && is != nil && needed:
 			field.tell(specs.Added, narrower, "the field was added, and is required", "", "")
 		case was == nil && is != nil:
 			field.tell(specs.Added, nobody, "the field was added", "", "")
 		case is == nil && was != nil:
-			gone(field, "the field was removed", c.older.seen(was))
+			gone(field, "the field was removed", seenBefore)
 		case needed:
 			field.tell(specs.Changed, narrower, "the field is required now", "", "")
 		case neededBefore[name] && !neededAfter[name]:
@@ -172,15 +201,12 @@ func textsOf(texts *value) map[string]bool {
 	return all
 }
 
-// eitherOf are the names that one of two sets has at least.
-func eitherOf(old, now map[string]bool) map[string]bool {
-	all := map[string]bool{}
-	for _, names := range []map[string]bool{old, now} {
-		for name := range names {
-			all[name] = true
-		}
+func setOf(texts []string) map[string]bool {
+	set := map[string]bool{}
+	for _, one := range texts {
+		set[one] = true
 	}
-	return all
+	return set
 }
 
 // limit compares the most or the least that a value may be.
@@ -191,6 +217,8 @@ func limit(as shape, at where, name string, old, now *value) {
 	}
 	var breaks who
 	switch {
+	case (name == "minLength" || name == "minItems" || name == "minProperties") && before == 0 && after == 0:
+		// None is 0.
 	case old == nil:
 		breaks = narrower
 	case now == nil:

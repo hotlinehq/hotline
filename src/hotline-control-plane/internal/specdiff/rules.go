@@ -42,6 +42,8 @@ const (
 	inMedia
 	inEncoding
 	inScheme
+	inFlows
+	inFlow
 	inSchema
 	inAsyncAPI
 	inChannel
@@ -155,12 +157,24 @@ func rules() map[place]map[string]rule {
 		parameters[name] = one
 	}
 	schemes := map[string]rule{}
-	for _, name := range []string{"type", "name", "in", "scheme", "flows"} {
+	for _, name := range []string{"type", "name", "in", "scheme", "openIdConnectUrl"} {
 		schemes[name] = rule{changed: anybody}
+	}
+	schemes["flows"] = rule{inside: inFlows}
+	flow := map[string]rule{}
+	for _, name := range []string{"authorizationUrl", "deviceAuthorizationUrl", "tokenUrl", "refreshUrl"} {
+		flow[name] = rule{removed: anybody, changed: anybody}
+	}
+	for _, name := range []string{"scopes", "availableScopes"} {
+		flow[name] = rule{as: named, noun: "permission", removed: anybody}
+	}
+	flows := map[string]rule{}
+	for _, name := range []string{"implicit", "password", "clientCredentials", "authorizationCode", "deviceAuthorization"} {
+		flows[name] = rule{inside: inFlow, removed: anybody}
 	}
 	return map[place]map[string]rule{
 		inInfo:      {},
-		inServer:    {},
+		inServer:    {"security": {as: elsewhere}},
 		inPathItem:  itemRules(),
 		inOperation: operationRules(),
 		inParameter: parameters,
@@ -176,15 +190,18 @@ func rules() map[place]map[string]rule {
 		},
 		inEncoding: encodings,
 		inScheme:   schemes,
+		inFlows:    flows,
+		inFlow:     flow,
 		inSchema:   schemas,
 		inAsyncAPI: {
 			"operations": {inside: inAsyncOperation, as: named, noun: "operation", removed: anybody},
 			"messages":   {inside: inMessage, as: named, noun: "message"},
 		},
 		inChannel: {
-			"messages": {inside: inMessage, as: named, noun: "message"},
+			"messages": {as: elsewhere},
 		},
 		inAsyncOperation: {
+			"security": {as: elsewhere},
 			"action":   {changed: anybody},
 			"messages": {inside: inMessage, as: listed, noun: "message", removed: anybody},
 			"reply":    {inside: inReply, flips: true, removed: anybody},

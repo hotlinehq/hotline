@@ -27,6 +27,7 @@ var (
 	ErrNotJoined    = errors.New("the files of the version cannot be joined into one: its problems say why")
 	ErrNotCompared  = errors.New("the versions cannot be compared")
 	ErrOtherSpec    = errors.New("the versions are of different specs: compare two of the same one")
+	ErrNotReady     = errors.New("only versions that are ready can be compared")
 	ErrChecking     = errors.New("the version is being checked: wait for the result")
 	ErrAddress      = errors.New("the address of a spec begins with https:// and a host, holds no login and no #, and has 2000 characters at most")
 	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
@@ -357,7 +358,8 @@ func (s *Specs) joined(ctx context.Context, organization, version uuid.UUID) ([]
 }
 
 // Differences are the changes from an older version of a spec to a newer one, in their
-// files as they came. One comparison runs at a time, in turn with
+// files as they came. Both are ready, as the check refuses files that are far too large.
+// One comparison runs at a time, in turn with
 // the joins.
 func (s *Specs) Differences(ctx context.Context, organization, older, newer uuid.UUID) ([]Difference, error) {
 	var specs []uuid.UUID
@@ -365,6 +367,9 @@ func (s *Specs) Differences(ctx context.Context, organization, older, newer uuid
 		one, err := s.store.SpecVersion(ctx, organization, version)
 		if err != nil {
 			return nil, err
+		}
+		if one.State != Ready {
+			return nil, ErrNotReady
 		}
 		specs = append(specs, one.Spec)
 	}
@@ -376,15 +381,15 @@ func (s *Specs) Differences(ctx context.Context, organization, older, newer uuid
 		return nil, err
 	}
 	defer done()
-	before, err := s.joined(ctx, organization, older)
-	if err != nil {
-		return nil, err
+	var files [][]byte
+	for _, version := range []uuid.UUID{older, newer} {
+		file, err := s.joined(ctx, organization, version)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
 	}
-	after, err := s.joined(ctx, organization, newer)
-	if err != nil {
-		return nil, err
-	}
-	differences, err := s.compare(before, after)
+	differences, err := s.compare(files[0], files[1])
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNotCompared, err)
 	}

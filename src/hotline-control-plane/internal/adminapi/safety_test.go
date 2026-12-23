@@ -165,11 +165,11 @@ func (o fileOperation) Example() string {
 // one operation that needs one compares a version with itself.
 func (o fileOperation) PathWith(ids map[string]string) string {
 	path := o.path
+	if o.ID == "listSpecDifferences" {
+		path = strings.ReplaceAll(path, "{specVersionId}", "{readySpecVersionId}") + "?from={readySpecVersionId}"
+	}
 	for name, id := range ids {
 		path = strings.ReplaceAll(path, "{"+name+"}", id)
-	}
-	if o.ID == "listSpecDifferences" {
-		path += "?from=" + ids["specVersionId"]
 	}
 	Expect(path).NotTo(ContainSubstring("{"), "add what the parameter of "+o.ID+" stands for to twoOrganizations.ids")
 	return path
@@ -206,7 +206,8 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	invite("invited" + domain)
 	admin.call(http.MethodPost, "/api/v1/organizations/"+id+"/proxy-tokens", `{"name":"`+strings.ToLower(name)+`"}`)
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
-	s.convertedSpec(id, admin, strings.ToLower(name))
+	s.checkedSpec(id, admin, strings.ToLower(name), "broken")
+	ready := s.checkedSpec(id, admin, strings.ToLower(name)+"-ready")
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
@@ -215,20 +216,22 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
+		"readySpecVersionId": ready.String(),
 	}
 	return id, admin, viewer
 }
 
-// convertedSpec adds a spec that has a converted file, and whose check failed, so
+// checkedSpec adds a spec that has a converted file. With a problem its check failed, so
 // that another check can be asked for.
-func (s twoOrganizations) convertedSpec(id string, admin browserSUT, name string) {
+func (s twoOrganizations) checkedSpec(id string, admin browserSUT, name string, problems ...string) uuid.UUID {
 	version := idFrom(path.Base(admin.UploadSpec(id, name, "the spec of "+name).version))
 	ctx := context.Background()
-	_, err := s.specs.StartCheck(ctx, idFrom(admin.IDOf("admin@"+name+".example")), idFrom(id), version)
+	_, err := s.specs.StartCheck(ctx, idFrom(admin.IDOf("admin@"+strings.TrimSuffix(name, "-ready")+".example")), idFrom(id), version)
 	Expect(err).NotTo(HaveOccurred())
 	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, *s.now)
 	Expect(err).NotTo(HaveOccurred())
-	Expect(s.store.EndSpecCheck(ctx, version, *s.now, specs.Result{Problems: []string{"broken"}, Converted: []byte("the 3.2 of " + name)})).To(Succeed())
+	Expect(s.store.EndSpecCheck(ctx, version, *s.now, specs.Result{Problems: problems, Converted: []byte("the 3.2 of " + name)})).To(Succeed())
+	return version
 }
 
 // ids are the values of the path's parameters in an organization. One that

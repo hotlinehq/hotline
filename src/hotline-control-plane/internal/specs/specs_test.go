@@ -79,7 +79,7 @@ var _ = Describe("A version of a spec", func() {
 		Expect(sut.Differences(context.Background(), sut.acme, first.ID, second.ID)).To(Equal([]specs.Difference{{Before: "whole", After: "one"}}))
 	})
 
-	It("compares no versions without a file, of another spec or that are not there", func() {
+	It("compares no versions that are not ready, of another spec or that are not there", func() {
 		sut := forAcme()
 		first := sut.Ready("stripe", "one")
 		differences := func(older, newer uuid.UUID) error {
@@ -88,8 +88,8 @@ var _ = Describe("A version of a spec", func() {
 		}
 		waiting := sut.Next(first, "")
 
-		Expect(differences(first.ID, waiting.ID)).To(MatchError(specs.ErrNoFile))
-		Expect(differences(waiting.ID, first.ID)).To(MatchError(specs.ErrNoFile))
+		Expect(differences(first.ID, waiting.ID)).To(MatchError(specs.ErrNotReady))
+		Expect(differences(waiting.ID, first.ID)).To(MatchError(specs.ErrNotReady))
 		Expect(differences(first.ID, sut.Ready("adyen", "one").ID)).To(MatchError(specs.ErrOtherSpec))
 		Expect(differences(first.ID, uuid.NewV7())).To(MatchError(specs.ErrNotFound))
 		Expect(differences(first.ID, first.ID)).To(SatisfyAll(MatchError(specs.ErrNotCompared), MatchError(errAlike)))
@@ -109,6 +109,7 @@ var _ = Describe("A version of a spec", func() {
 
 	It("joins one file at a time, and none for a caller who left", func() {
 		sut := forAcme()
+		ready := sut.Ready("adyen", "one")
 		first := sut.Spec("stripe")
 		Expect(sut.StoreFile(context.Background(), first.Token, []byte("slow"))).To(Succeed())
 		joined := make(chan error)
@@ -122,7 +123,7 @@ var _ = Describe("A version of a spec", func() {
 		leave()
 		_, err := sut.JoinedFile(left, sut.acme, first.Version.ID)
 		Expect(err).To(MatchError(context.Canceled))
-		_, err = sut.Differences(left, sut.acme, first.Version.ID, first.Version.ID)
+		_, err = sut.Differences(left, sut.acme, ready.ID, ready.ID)
 		Expect(err).To(MatchError(context.Canceled))
 
 		sut.slow <- struct{}{}

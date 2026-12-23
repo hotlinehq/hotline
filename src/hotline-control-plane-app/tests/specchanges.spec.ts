@@ -78,14 +78,25 @@ test('a long list of changes and of calls is told in part', async ({ hotline }) 
   await expect(hotline.rows()).toContainText(/GET \/a\s+GET \/b\s+and 212 more/);
 });
 
-test('files that cannot be compared are told, and a version that is not there has no page', async ({ hotline }) => {
+test('versions that cannot be compared are told, and one that is not there has no page', async ({ hotline }) => {
   await hotline.as('admin');
   await hotline.hasSpec('shop', first);
-  await hotline.hasNextVersion(second.replace('{ description: The order. }', "{ $ref: 'other.yaml' }"), 2);
+  await hotline.hasNextVersion(second, 2);
+  await hotline.page.route('**/differences?*', (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      json: { title: 'Conflict', status: 409, detail: 'the versions cannot be compared: too much' },
+    }),
+  );
   await hotline.follow('What changed');
-  await hotline.reads('cannot be joined into one');
+  await hotline.reads('the versions cannot be compared: too much');
 
   const { pathname } = new URL(hotline.page.url());
   await hotline.open(pathname.replace(/[^/]+$/, '00000000-0000-7000-8000-000000000000'));
   await hotline.sees('No such page');
+
+  await hotline.open(pathname.replace(/\/changes\/.*/, ''));
+  await hotline.hasNextVersion('just: words', 3);
+  await expect(hotline.page.getByRole('link', { name: 'What changed' })).toHaveCount(0);
 });

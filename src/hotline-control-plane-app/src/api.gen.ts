@@ -473,8 +473,8 @@ export interface paths {
          *
          *     The first 2,000 differences are listed, each with up to 50 of its calls. It takes
          *     a few seconds for a large spec, and one comparison runs at a time. When a
-         *     version has no file yet, when its files cannot be joined into one, or when the
-         *     versions are of different specs, the reply is a `409`.
+         *     version is not `ready`, or when the versions are of different specs, the reply is
+         *     a `409`.
          */
         get: operations["listSpecDifferences"];
         put?: never;

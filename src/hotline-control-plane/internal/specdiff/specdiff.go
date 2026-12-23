@@ -8,6 +8,7 @@ package specdiff
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"hotline-control-plane/internal/specs"
@@ -26,28 +27,32 @@ func Compare(older, newer []byte) ([]specs.Difference, error) {
 	if len(older)+len(newer) > maxBytes {
 		return nil, errTooBig
 	}
-	old, err := read(older)
+	budget := &budget{left: maxSteps}
+	old, err := read(older, budget)
 	if err != nil {
 		return nil, err
 	}
-	now, err := read(newer)
+	now, err := read(newer, budget)
 	if err != nil {
 		return nil, err
 	}
-	c := &comparer{older: old, newer: now, rules: rules(), units: map[pair]*unit{}, file: &unit{}, left: maxSteps}
+	c := &comparer{older: old, newer: now, rules: rules(), budget: budget, units: map[pair]*unit{}, file: &unit{}, items: map[*value]bool{}}
 	c.document()
-	for len(c.waiting) > 0 && c.left > 0 {
+	for len(c.waiting) > 0 && !c.isOver() {
 		next := c.waiting[0]
 		c.waiting = c.waiting[1:]
 		c.part(next.place, next.at, next.old, next.now)
 	}
-	if c.left <= 0 {
+	differences := c.differences()
+	if c.isOver() {
 		return nil, errTooBig
 	}
-	return c.differences(), nil
+	return differences, nil
 }
 
 type comparer struct {
+	*budget
+
 	older, newer *document
 	rules        map[place]map[string]rule
 	// units are the shared parts that are compared, or will be.
@@ -56,8 +61,8 @@ type comparer struct {
 	// file has what is changed outside of all calls.
 	file  *unit
 	calls []call
-	// left is how many values may still be compared.
-	left int
+	// items are the shared paths that a path refers to.
+	items map[*value]bool
 }
 
 // unit is what is compared once: a call or a shared part.
@@ -99,11 +104,17 @@ type where struct {
 	flipped bool
 }
 
+// longestName is how much is shown of where something is, or what it is called.
+const longestName = 400
+
 func (w where) in(step string) where {
+	if len(w.path) > longestName {
+		return w
+	}
 	if w.path != "" && step != "" {
 		w.path += " › "
 	}
-	w.path += step
+	w.path += cut(step, longestName)
 	return w
 }
 
@@ -127,14 +138,19 @@ func (w where) within(one rule, step string) where {
 // tell notes a change, which breaks the programs of breaks when they use this part.
 func (w where) tell(kind specs.DifferenceKind, breaks who, text, before, after string) {
 	w.unit.found = append(w.unit.found, specs.Difference{
-		Kind: kind, IsBreaking: breaks&w.usedBy != nobody, Place: w.path, Text: text, Before: before, After: after,
+		Kind: kind, IsBreaking: breaks&w.usedBy != nobody, Place: w.path, Text: cut(text, longestName), Before: before, After: after,
 	})
 }
 
 // part compares a part that both versions have.
 func (c *comparer) part(place place, at where, old, now *value) {
+	c.spend(old, now)
 	// A part is about ten times the work of a value.
-	if c.left -= 10; c.left <= 0 {
+	if c.left -= 10; c.isOver() {
+		return
+	}
+	if place != asWhole && areAll(names, old, now) && (old.reference() != "" || now.reference() != "") {
+		c.referred(place, at, old, now)
 		return
 	}
 	if place == inSchema {
@@ -143,12 +159,8 @@ func (c *comparer) part(place place, at where, old, now *value) {
 			return
 		}
 	}
-	if place == asWhole || old.kind != names || now.kind != names {
+	if place == asWhole || !areAll(names, old, now) {
 		c.whole(at, nobody, "it", old, now)
-		return
-	}
-	if old.reference() != "" || now.reference() != "" {
-		c.referred(place, at, old, now)
 		return
 	}
 	switch place {
@@ -156,9 +168,17 @@ func (c *comparer) part(place place, at where, old, now *value) {
 		c.schema(at, old, now)
 	case inOperation:
 		c.operation(at, old, now)
+	case inServer:
+		c.anyLogin(at, old.at("security"), now.at("security"))
+	case inChannel:
+		c.messages(at, old.at("messages"), now.at("messages"))
 	case inAsyncOperation:
 		at = at.sending(now)
+		c.anyLogin(at, old.at("security"), now.at("security"))
 		c.address(at, old.at("channel"), now.at("channel"))
+		old, now = c.withMessages(at, old, now)
+	case inReply:
+		old, now = c.withMessages(at, old, now)
 	}
 	for _, name := range either(old, now) {
 		one, known := c.rules[place][name]
@@ -206,26 +226,34 @@ func (c *comparer) referred(place place, at where, old, now *value) {
 	default:
 		at.tell(specs.Changed, nobody, "it is no shared part now", nameOf(from), "")
 	}
-	old, now = c.older.whole(old), c.newer.whole(now)
-	if old.reference() == "" && now.reference() == "" {
-		c.part(place, at, old, now)
+	before, after := c.older.whole(old), c.newer.whole(now)
+	if before.reference() == "" && after.reference() == "" {
+		// Apart, and once for each two places: schemas that hold themselves would never end.
+		c.apart(pair{old: old, now: now, place: place, usedBy: at.usedBy, flipped: at.flipped}, at, at.path, before, after)
 	}
 }
 
 // share has a shared part compared, once for each kind of user.
 func (c *comparer) share(place place, at where, name string, old, now *value) {
-	pair := pair{old: old, now: now, place: place, usedBy: at.usedBy, flipped: at.flipped}
+	c.apart(pair{old: old, now: now, place: place, usedBy: at.usedBy, flipped: at.flipped}, at, name, old, now)
+}
+
+// apart has two parts compared later, unless they are already.
+func (c *comparer) apart(pair pair, at where, name string, old, now *value) {
 	known := c.units[pair]
 	if known == nil {
 		known = &unit{}
 		c.units[pair] = known
-		c.waiting = append(c.waiting, shared{place: place, old: old, now: now, at: where{unit: known, path: name, usedBy: at.usedBy, flipped: at.flipped}})
+		// Each keeps its name, so it takes memory.
+		c.left -= 100
+		c.waiting = append(c.waiting, shared{place: pair.place, old: old, now: now, at: where{unit: known, path: name, usedBy: at.usedBy, flipped: at.flipped}})
 	}
 	at.unit.uses = append(at.unit.uses, known)
 }
 
 // key compares what two maps have under one name.
 func (c *comparer) key(one rule, at where, name string, old, now *value) {
+	c.spend(old, now)
 	noun := cmp.Or(one.noun, name)
 	switch one.as {
 	case elsewhere:
@@ -298,7 +326,7 @@ func (c *comparer) whole(at where, breaks who, noun string, old, now *value) {
 	}
 	var path []string
 	// Once too much was compared nothing is equal any more, so there may be no such place.
-	for c.left > 0 && old != nil && now != nil && old.kind == names && now.kind == names {
+	for !c.isOver() && old != nil && now != nil && old.kind == names && now.kind == names {
 		all := either(old, now)
 		name := all[slices.IndexFunc(all, func(name string) bool { return !c.equal(old.at(name), now.at(name)) })]
 		path = append(path, name)
@@ -368,44 +396,78 @@ type match struct {
 // what they are called, then by what they say, then by their order. It is only by that
 // when the order counts.
 func (c *comparer) matched(as shape, old, now []*value) []match {
+	before, after := c.itemsOf(old), c.itemsOf(now)
 	var all []match
-	left := slices.Clone(now)
-	pairUp := func(same func(old, now *value) bool) {
-		old = slices.DeleteFunc(old, func(one *value) bool {
-			at := slices.IndexFunc(left, func(other *value) bool { return same(one, other) })
-			if at < 0 {
-				return false
-			}
-			all = append(all, match{old: one, now: left[at]})
-			left = slices.Delete(left, at, at+1)
-			return true
-		})
+	add := func(old, now *item) {
+		both := match{}
+		if old != nil {
+			old.isTaken, both.old, both.name = true, old.value, old.name
+		}
+		if now != nil {
+			now.isTaken, both.now, both.name = true, now.value, now.name
+		}
+		both.name = cmp.Or(both.name, strconv.Itoa(cmp.Or(now, old).number))
+		all = append(all, both)
 	}
-	old = slices.Clone(old)
 	if as == listed {
-		pairUp(func(old, now *value) bool { return calledIn(old) != "" && calledIn(old) == calledIn(now) })
-		pairUp(c.equal)
+		called := map[string][]*item{}
+		for _, one := range after {
+			called[one.name] = append(called[one.name], one)
+		}
+		for _, one := range before {
+			if same := called[one.name]; one.name != "" && len(same) > 0 {
+				add(one, same[0])
+				called[one.name] = same[1:]
+			}
+		}
+		for _, one := range before {
+			for _, other := range after {
+				if !one.isTaken && !other.isTaken && !c.isOver() && c.equal(one.value, other.value) {
+					add(one, other)
+				}
+			}
+		}
 	}
-	for i := range max(len(old), len(left)) {
-		one := match{}
-		if i < len(old) {
-			one.old = old[i]
+	before, after = notTaken(before), notTaken(after)
+	for i := range max(len(before), len(after)) {
+		switch {
+		case i >= len(before):
+			add(nil, after[i])
+		case i >= len(after):
+			add(before[i], nil)
+		case as == listed && before[i].name != "" && after[i].name != "":
+			// These are two, as they have two names.
+			add(before[i], nil)
+			add(nil, after[i])
+		default:
+			add(before[i], after[i])
 		}
-		if i < len(left) {
-			one.now = left[i]
-		}
-		// A part with a name is not another one with another name.
-		if as == listed && one.old != nil && one.now != nil && calledIn(one.old)+calledIn(one.now) != "" {
-			all = append(all, match{old: one.old})
-			one.old = nil
-		}
-		all = append(all, one)
-	}
-	for i, one := range all {
-		from := cmp.Or(one.now, one.old)
-		all[i].name = cmp.Or(calledIn(from), number1(slices.Index(now, from)+1, slices.Index(old, from)+1))
 	}
 	return all
+}
+
+// item is a part of a list.
+type item struct {
+	value *value
+	// name is what a reader calls it, empty when it has none, and number its place.
+	name    string
+	number  int
+	isTaken bool
+}
+
+func (c *comparer) itemsOf(list []*value) []*item {
+	var items []*item
+	for i, one := range list {
+		c.spend(one)
+		name := calledIn(one)
+		c.left -= sizeOf(name)
+		items = append(items, &item{value: one, name: name, number: i + 1})
+	}
+	return items
+}
+
+func notTaken(items []*item) []*item {
+	return slices.DeleteFunc(items, func(one *item) bool { return one.isTaken })
 }
 
 // calledIn is what a reader calls a part of a list, empty when it has no name.
@@ -439,8 +501,8 @@ func either(old, now *value) []string {
 
 // equal says whether two values say the same.
 func (c *comparer) equal(old, now *value) bool {
-	c.left--
-	if old == nil || now == nil || c.left <= 0 {
+	c.spend(old)
+	if old == nil || now == nil || c.isOver() {
 		return old == now
 	}
 	if old.kind != now.kind || old.text != now.text || len(old.items) != len(now.items) || len(old.names) != len(now.names) {
@@ -490,8 +552,11 @@ func nouns() map[string]string {
 func (c *comparer) differences() []specs.Difference {
 	for _, call := range c.calls {
 		reached := map[*unit]bool{call.unit: true}
-		for next := []*unit{call.unit}; len(next) > 0; next = next[1:] {
-			next[0].calls = append(next[0].calls, call.name)
+		for next := []*unit{call.unit}; len(next) > 0 && !c.isOver(); next = next[1:] {
+			c.left -= 1 + len(next[0].uses)
+			if len(next[0].found) > 0 {
+				next[0].calls = append(next[0].calls, call.name)
+			}
 			for _, used := range next[0].uses {
 				if !reached[used] {
 					reached[used] = true
@@ -510,24 +575,29 @@ func (c *comparer) differences() []specs.Difference {
 	type change struct{ kind, place, text, before, after string }
 	merged := map[change]*specs.Difference{}
 	for _, unit := range units {
+		slices.Sort(unit.calls)
+		unit.calls = slices.Compact(unit.calls)
 		for _, one := range unit.found {
 			same := change{string(one.Kind), one.Place, one.Text, one.Before, one.After}
-			if merged[same] == nil {
+			known := merged[same]
+			if known == nil {
+				one.Calls = unit.calls
 				merged[same] = &one
+				continue
 			}
-			merged[same].IsBreaking = merged[same].IsBreaking || one.IsBreaking
-			merged[same].Calls = append(merged[same].Calls, unit.calls...)
+			known.IsBreaking = known.IsBreaking || one.IsBreaking
+			if c.left -= len(known.Calls) + len(unit.calls); !c.isOver() {
+				known.Calls = slices.Compact(slices.Sorted(slices.Values(slices.Concat(known.Calls, unit.calls))))
+			}
 		}
 	}
 	all := make([]specs.Difference, 0, len(merged))
 	for _, one := range merged {
-		slices.Sort(one.Calls)
-		one.Calls = slices.Compact(one.Calls)
 		all = append(all, *one)
 	}
 	slices.SortFunc(all, func(a, b specs.Difference) int {
 		return cmp.Or(
-			breakingFirst(a, b), cmp.Compare(a.Place, b.Place), cmp.Compare(a.Text, b.Text), slices.Compare(a.Calls, b.Calls),
+			breakingFirst(a, b), cmp.Compare(a.Place, b.Place), cmp.Compare(a.Text, b.Text), slices.Compare(a.Calls[:min(1, len(a.Calls))], b.Calls[:min(1, len(b.Calls))]),
 			cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Before, b.Before), cmp.Compare(a.After, b.After),
 		)
 	})

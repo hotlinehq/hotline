@@ -22,13 +22,14 @@ func (c *comparer) document() {
 		case "webhooks":
 			c.webhooks(was, is)
 		case "components":
-			c.components(file, was, is)
+			// It is last, as it leaves out the shared paths that a path refers to.
 		case "security":
 			c.logins(file, was, is)
 		case "tags":
 			c.key(rule{as: listed, noun: "tag"}, file, name, was, is)
 		case "servers":
-			c.key(rule{inside: inServer, as: eitherShape(was, is), noun: "server"}, file, name, was, is)
+			// A login that a server needs now breaks everybody.
+			c.key(rule{inside: inServer, as: eitherShape(was, is), noun: "server", to: anybody}, where{unit: c.file, usedBy: anybody}, name, was, is)
 		case "channels":
 			c.key(rule{inside: inChannel, as: named, noun: "channel"}, file, name, was, is)
 		case "operations":
@@ -37,6 +38,7 @@ func (c *comparer) document() {
 			c.key(rule{}, file, name, was, is)
 		}
 	}
+	c.components(file, old.at("components"), now.at("components"))
 }
 
 // eitherShape is a map for the servers of AsyncAPI, and a list for those of OpenAPI.
@@ -52,7 +54,11 @@ func eitherShape(old, now *value) shape {
 func (c *comparer) components(file where, old, now *value) {
 	places := map[string]place{
 		"schemas": inSchema, "responses": inResponse, "parameters": inParameter, "requestBodies": inBody, "headers": inParameter,
-		"securitySchemes": inScheme, "pathItems": inPathItem, "mediaTypes": inMedia, "messages": inMessage, "channels": inChannel,
+		"securitySchemes": inScheme, "mediaTypes": inMedia, "messages": inMessage, "channels": inChannel,
+	}
+	if !areAll(names, old, now) {
+		c.key(rule{}, file, "components", old, now)
+		return
 	}
 	for _, section := range either(old, now) {
 		was, is := old.at(section), now.at(section)
@@ -72,6 +78,12 @@ func (c *comparer) components(file where, old, now *value) {
 				c.appeared(rule{inside: inSchema}, file, "the shared "+called, old, now)
 				continue
 			}
+			if section == "pathItems" {
+				if !c.items[old] && !c.items[now] {
+					c.item(old, now, nil, called, func(method string) where { return file.in(called + " " + method) })
+				}
+				continue
+			}
 			c.share(places[section], where{unit: c.file}, called, old, now)
 		}
 	}
@@ -79,7 +91,7 @@ func (c *comparer) components(file where, old, now *value) {
 
 // call makes a call of the API, and gives where its changes go.
 func (c *comparer) call(name string) where {
-	one := call{name: name, unit: &unit{}}
+	one := call{name: cut(name, longestName), unit: &unit{}}
 	c.calls = append(c.calls, one)
 	return where{unit: one.unit, usedBy: anybody}
 }
@@ -146,7 +158,11 @@ func (c *comparer) webhooks(old, now *value) {
 // item compares what is under one path. renamed are the values in the path that have
 // another name now, and at gives where a call's changes go.
 func (c *comparer) item(old, now *value, renamed map[string]string, called string, at func(method string) where) {
+	c.items[c.older.find(old.reference())], c.items[c.newer.find(now.reference())] = true, true
 	old, now = c.older.seen(old), c.newer.seen(now)
+	if (old == nil) != (now == nil) && len(callsOf(old).names)+len(callsOf(now).names) == 0 {
+		c.appeared(rule{inside: inPathItem}, where{unit: c.file}, called, old, now)
+	}
 	if old != nil && now != nil {
 		c.part(inPathItem, where{unit: c.file}.in(called), old.without("$ref"), now.without("$ref"))
 	}
@@ -203,13 +219,12 @@ func (c *comparer) around(at where, old, now scope, renamed map[string]string) {
 	c.logins(at, old.nearest("security"), now.nearest("security"))
 	c.key(rule{inside: inServer, as: listed, noun: "server"}, at, "servers", old.nearest("servers"), now.nearest("servers"))
 	at = at.within(rule{to: senders}, "")
-	before := parametersOf(c.older, old, renamed)
-	after := parametersOf(c.newer, now, nil)
+	before, after := parametersOf(c.older, old, renamed), parametersOf(c.newer, now, nil)
 	for _, name := range either(before, after) {
 		was, is := before.at(name), after.at(name)
 		one := rule{inside: inParameter, removed: anybody}
 		if c.newer.seen(is).at("required").isTrue() {
-			one.added = anybody
+			one.added = narrower
 		}
 		if was != nil && is == nil {
 			gone(at, "the "+name+" was removed", c.older.seen(was))
@@ -225,6 +240,7 @@ func parametersOf(document *document, of scope, renamed map[string]string) *valu
 	all := &value{kind: names, parts: map[string]*value{}}
 	for _, from := range []*value{of.item, of.call} {
 		for _, one := range from.at("parameters").all() {
+			document.spend(one)
 			seen := document.seen(one)
 			in, name := seen.at("in").string(), seen.at("name").string()
 			if to := renamed[name]; in == "path" && to != "" {
@@ -269,8 +285,9 @@ func (c *comparer) operation(at where, old, now *value) {
 // logins compares the ways to log in. One of them is enough, and without any or with an
 // empty one no login is needed.
 func (c *comparer) logins(at where, old, now *value) {
-	before, after := waysOf(old), waysOf(now)
-	wasOpen, isOpen := slices.Contains(before, ""), slices.Contains(after, "")
+	before, after := c.waysOf(old), c.waysOf(now)
+	were, are := setOf(before), setOf(after)
+	wasOpen, isOpen := were[""], are[""]
 	switch {
 	case wasOpen && !isOpen:
 		at.tell(specs.Changed, anybody, "a login is needed now", "none", strings.Join(after, " or "))
@@ -278,7 +295,7 @@ func (c *comparer) logins(at where, old, now *value) {
 		at.tell(specs.Changed, nobody, "no login is needed now", strings.Join(before, " or "), "none")
 	}
 	for _, way := range before {
-		if way != "" && !slices.Contains(after, way) {
+		if way != "" && !are[way] {
 			breaks := anybody
 			if isOpen {
 				breaks = nobody
@@ -287,7 +304,7 @@ func (c *comparer) logins(at where, old, now *value) {
 		}
 	}
 	for _, way := range after {
-		if way != "" && !slices.Contains(before, way) {
+		if way != "" && !were[way] {
 			at.tell(specs.Added, nobody, "a way to log in was added", "", way)
 		}
 	}
@@ -303,13 +320,15 @@ func (c *comparer) logins(at where, old, now *value) {
 }
 
 // waysOf are the ways to log in as texts, with an empty one when none is needed.
-func waysOf(security *value) []string {
+func (c *comparer) waysOf(security *value) []string {
 	ways := []string{}
 	for _, way := range security.all() {
+		c.spend(way)
 		var all []string
 		for _, name := range way.names {
 			var scopes []string
 			for _, scope := range way.parts[name].all() {
+				c.spend(scope)
 				scopes = append(scopes, scope.text)
 			}
 			slices.Sort(scopes)
@@ -362,4 +381,61 @@ func (w where) sending(operation *value) where {
 		w.usedBy = senders
 	}
 	return w
+}
+
+// anyLogin compares the logins of AsyncAPI, a list of which one is enough.
+func (c *comparer) anyLogin(at where, old, now *value) {
+	one := rule{inside: inScheme, as: listed, noun: "login"}
+	if len(old.all()) == 0 {
+		one.added = anybody
+	}
+	if len(now.all()) > 0 {
+		one.removed = anybody
+	}
+	c.key(one, at, "security", old, now)
+}
+
+// messages compares those of a channel under the names they have in its operations, so that
+// each change is told once.
+func (c *comparer) messages(at where, old, now *value) {
+	if !areAll(names, old, now) {
+		c.key(rule{}, at, "messages", old, now)
+		return
+	}
+	for _, name := range either(old, now) {
+		was, is := old.at(name), now.at(name)
+		if was == nil || is == nil {
+			c.appeared(rule{inside: inMessage}, at, "message "+name, was, is)
+			continue
+		}
+		c.share(inMessage, at, "message "+name, was, is)
+	}
+}
+
+// withMessages gives an operation or a reply in both versions with its messages. One that
+// lists none has all of its channel.
+func (c *comparer) withMessages(at where, old, now *value) (before, after *value) {
+	if (old.at("messages") == nil) != (now.at("messages") == nil) {
+		at.tell(specs.Changed, nobody, "whether it lists its messages changed", "", "")
+	}
+	return c.older.withMessages(old), c.newer.withMessages(now)
+}
+
+func (d *document) withMessages(part *value) *value {
+	channel := part.at("channel")
+	messages := d.seen(channel).at("messages")
+	if part.at("messages") != nil || messages == nil {
+		return part
+	}
+	all := &value{kind: list}
+	for _, name := range messages.names {
+		reference := &value{kind: text, text: channel.reference() + "/messages/" + escaped(name)}
+		one := &value{kind: names, parts: map[string]*value{}}
+		one.set("$ref", reference)
+		all.items = append(all.items, one)
+	}
+	d.spend(messages)
+	full := part.without()
+	full.set("messages", all)
+	return full
 }

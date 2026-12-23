@@ -3,6 +3,7 @@ package specdiff_test
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -44,7 +45,7 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("a field that is only required", "{}", "{required: [b]}", "BREAKING › b the field is required now", "› b the field is required now"),
 		Entry("a field that only answers have", "{}", "{properties: {b: {readOnly: true}}, required: [b]}", "› b the field was added, and is required", "› b the field was added, and is required"),
 		Entry("a field that only requests have is gone", "{properties: {b: {writeOnly: true}}}", "{}", "BREAKING › b the field was removed", "› b the field was removed"),
-		Entry("a field that answers alone have now", "{properties: {b: {}}}", "{properties: {b: {readOnly: true}}}", "› b readOnly changed", "› b readOnly changed"),
+		Entry("a field that answers alone have now", "{properties: {b: {}}}", "{properties: {b: {readOnly: true}}}", "BREAKING › b readOnly changed", "› b readOnly changed"),
 
 		Entry("a lower limit", "{maxLength: 10}", "{maxLength: 9}", "BREAKING maxLength changed", "maxLength changed"),
 		Entry("a higher limit", "{maxLength: 9}", "{maxLength: 10}", "maxLength changed", "BREAKING maxLength changed"),
@@ -81,6 +82,16 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("the first of the items", "{prefixItems: [{type: string}, {}]}", "{prefixItems: [{}]}", "item 2 was removed; › item 1 the type changed", "BREAKING item 2 was removed; BREAKING › item 1 the type changed"),
 		Entry("more that is not allowed", "{not: {type: integer}}", "{not: {type: number}}", "BREAKING › what is not allowed the type changed", "› what is not allowed the type changed"),
 		Entry("a condition", "{if: {minimum: 2}}", "{if: {minimum: 1}}", "BREAKING › if minimum changed", "BREAKING › if minimum changed"),
+
+		Entry("a field that programs may send now, and have to", "{properties: {b: {readOnly: true}}, required: [b]}", "{properties: {b: {}}, required: [b]}",
+			"BREAKING › b the field is required now; › b readOnly changed", "› b readOnly changed; › b the field is required now"),
+		Entry("a field that answers no longer have", "{properties: {b: {}}}", "{properties: {b: {writeOnly: true}}}", "› b writeOnly changed", "BREAKING › b writeOnly changed"),
+		Entry("the same number with one more digit", "{multipleOf: 0.10}", "{multipleOf: 0.1}", "", ""),
+		Entry("a limit that says nothing", "{}", "{minLength: 0}", "minLength changed", "minLength changed"),
+		Entry("a choice that gets a name", "{oneOf: [{type: string}, {type: integer}]}", "{oneOf: [{type: integer}, {title: Text, type: string}]}", "› choice Text title was added", "› choice Text title was added"),
+		Entry("other values beside the one that counts", "{const: a, enum: [a, b]}", "{const: a, enum: [a, c]}", "enum changed", "enum changed"),
+		Entry("values of which one has parts", "{enum: [{a: 1}, b]}", "{enum: [b, {a: 2}]}", "BREAKING values are not allowed any more; more values are allowed", "BREAKING more values are allowed; values are not allowed any more"),
+		Entry("fields that are no map and names that are no list", "{properties: 1, required: 1}", "{properties: 2, required: 2}", "properties changed; required changed", "properties changed; required changed"),
 
 		Entry("a description", "{description: a}", "{description: b}", "description changed", "description changed"),
 		Entry("an example", "{example: {a: {b: 1, c: 2}}}", "{example: {a: {b: 1, c: 3}}}", "example changed, first at a.c", "example changed, first at a.c"),
@@ -182,6 +193,61 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("both ways to write servers", "servers: {}", "servers: [{url: a}]", "servers changed []"),
 	)
 
+	DescribeTable("tells what breaks and what does not, where it is easy to get wrong",
+		func(old, now string, told ...string) {
+			sut.forFiles("openapi: 3.0.0\n"+old, "openapi: 3.1.0\n"+now)
+			// The one thing more is the version of OpenAPI.
+			Expect(sut.Told()).To(ConsistOf(append([]string{"openapi changed []"}, told...)))
+		},
+		Entry("a webhook that sends one more header", "webhooks: {a: {post: {}}}", "webhooks: {a: {post: {parameters: [{in: header, name: X, required: true}]}}}", "the header parameter X was added [webhook a POST]"),
+		Entry("a webhook that sends one header less", "webhooks: {a: {post: {parameters: [{in: header, name: X}]}}}", "webhooks: {a: {post: {}}}", "BREAKING the header parameter X was removed [webhook a POST]"),
+		Entry("permissions of a login", "security: [{o: []}]\npaths: {/a: {get: {}}}\ncomponents: {securitySchemes: {o: {flows: {implicit: {authorizationUrl: a, scopes: {r: read, w: write}}}}}}",
+			"security: [{o: []}]\npaths: {/a: {get: {}}}\ncomponents: {securitySchemes: {o: {flows: {implicit: {authorizationUrl: b, scopes: {r: reads, x: other}}}}}}",
+			"BREAKING login o › flows › implicit authorizationUrl changed [GET /a]", "BREAKING login o › flows › implicit permission w was removed [GET /a]",
+			"login o › flows › implicit permission r changed [GET /a]", "login o › flows › implicit permission x was added [GET /a]"),
+		Entry("a reference with signs that are written as numbers", "paths: {/a: {get: {responses: {'200': {content: {b: {schema: {$ref: '#/components/schemas/L%3CU%3E'}}}}}}}}\ncomponents: {schemas: {L<U>: {type: string}}}",
+			"paths: {/a: {get: {responses: {'200': {content: {b: {schema: {$ref: '#/components/schemas/L%3CU%3E'}}}}}}}}\ncomponents: {schemas: {L<U>: {type: integer}}}", "BREAKING schema L<U> the type changed [GET /a]"),
+		Entry("a path without calls", "paths: {}", "paths: {/a: {summary: b}}", "path /a was added []"),
+		Entry("a shared path that nothing uses", "components: {pathItems: {a: {get: {summary: b}}}}", "components: {pathItems: {a: {get: {summary: c}}}}", "path a GET summary changed []"),
+		Entry("a shared path that is used", "paths: {/b: {$ref: '#/components/pathItems/a'}}\ncomponents: {pathItems: {a: {get: {summary: b}}}}", "paths: {/b: {$ref: '#/components/pathItems/a'}}\ncomponents: {pathItems: {a: {get: {summary: c}}}}", "summary changed [GET /b]"),
+		Entry("shared parts that are no map at all", "components: 1", "components: 2", "components changed []"),
+		Entry("null that is not allowed", "components: {schemas: {a: {type: string, nullable: false}}}", "components: {schemas: {a: {type: string}}}"),
+	)
+
+	It("ends with schemas that hold themselves in different ways", func() {
+		once := "components: {schemas: {A: {properties: {a: {properties: {a: {$ref: '#/components/schemas/A'}}}}}}}"
+		other := "components: {schemas: {A: {properties: {a: {$ref: '#/components/schemas/B'}}}, B: {properties: {a: {properties: {a: {$ref: '#/components/schemas/B'}}}}}}}"
+		sut.forFiles(once, other)
+		Expect(sut.Told()).To(ContainElement("schema A › a it is a shared part now []"))
+		sut.forFiles(other, once)
+		Expect(sut.Told()).To(ContainElement("schema A › a it is no shared part now []"))
+	})
+
+	It("counts all messages of a channel for an operation and a reply that list none", func() {
+		old := `channels: {c: {messages: {m/1: {payload: {type: string}}}}, d: {messages: {n: {payload: {type: string}}}}}
+operations: {o: {action: send, channel: {$ref: '#/channels/c'}, reply: {channel: {$ref: '#/channels/d'}}}}`
+		sut.forFiles(old, strings.ReplaceAll(old, "string", "integer"))
+		Expect(sut.Told()).To(Equal([]string{"BREAKING message m/1 the type changed [operation o]", "BREAKING message n the type changed [operation o]"}))
+
+		sut.forFiles(old, strings.ReplaceAll(old, "{action: send,", "{action: send, messages: [{$ref: '#/channels/c/messages/m~11'}],"))
+		Expect(sut.Told()).To(Equal([]string{"whether it lists its messages changed [operation o]"}))
+		sut.forFiles(old, strings.ReplaceAll(old, "n: {payload: {type: string}}", ""))
+		Expect(sut.Told()).To(Equal([]string{"BREAKING reply message n was removed [operation o]", "channel d message n was removed []"}))
+		sut.forFiles("channels: {c: {messages: 1}}", "channels: {c: {messages: 2}}")
+		Expect(sut.Told()).To(Equal([]string{"channel c messages changed []"}))
+	})
+
+	It("tells of logins of AsyncAPI", func() {
+		open := "servers: {s: {host: a}}\noperations: {o: {action: send}}\ncomponents: {securitySchemes: {k: {type: http}, l: {type: http}}}"
+		closed := strings.NewReplacer("host: a", "host: a, security: [{$ref: '#/components/securitySchemes/k'}]", "send", "send, security: [{$ref: '#/components/securitySchemes/k'}]").Replace(open)
+		sut.forFiles(open, closed)
+		Expect(sut.Told()).To(Equal([]string{"BREAKING login k was added [operation o]", "BREAKING server s login k was added []"}))
+		sut.forFiles(closed, open)
+		Expect(sut.Told()).To(Equal([]string{"login k was removed [operation o]", "server s login k was removed []"}))
+		sut.forFiles(closed, strings.ReplaceAll(closed, "'#/components/securitySchemes/k'", "'#/components/securitySchemes/l'"))
+		Expect(sut.Told()).To(Equal([]string{"BREAKING login k was removed [operation o]", "BREAKING server s login k was removed []", "login l was added [operation o]", "server s login l was added []"}))
+	})
+
 	It("tells of operations of AsyncAPI that come and go, and of who sends", func() {
 		sut.forFiles(async, strings.ReplaceAll(async, "onAsk:", "onQuestion:"))
 		Expect(sut.Told()).To(Equal([]string{"BREAKING the operation was removed [operation onAsk]", "the operation was added [operation onQuestion]"}))
@@ -198,6 +264,35 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		_, err := specdiff.Compare(large, large)
 		Expect(err).To(MatchError(ContainSubstring("too much")))
 	})
+
+	It("cuts long names", func() {
+		long := strings.Repeat("ä", 1000)
+		sut.forSchemas("{properties: {"+long+": {properties: {"+long+": {type: string}}}}}", "{properties: {"+long+": {properties: {"+long+": {type: integer}}}}}")
+		Expect(sut.all).To(HaveLen(2))
+		Expect(len(sut.all[0].Place)).To(BeNumerically("<", 1000))
+	})
+
+	DescribeTable("ends soon with a file made to take long",
+		func(ctx SpecContext, head string, line func(n int) string, count int, tail string) {
+			var file strings.Builder
+			file.WriteString(head)
+			for n := range count {
+				file.WriteString(line(n))
+			}
+			file.WriteString(tail)
+			other := strings.ReplaceAll(file.String(), "old", "new")
+			_, err := specdiff.Compare([]byte(file.String()), []byte(other))
+			Expect(err).To(Or(BeNil(), MatchError(ContainSubstring("too much"))))
+		},
+		Entry("calls that all use the same shared parts", "openapi: 3.1.0\ncomponents: {schemas: {", func(n int) string {
+			return fmt.Sprintf("s%d: {properties: {n: {$ref: '#/components/schemas/s%d'}}, title: old}, ", n, (n+1)%6000)
+		}, 6000, "}}\npaths: {/a: {additionalOperations: {"+manyCalls(6000)+"}}}\n", NodeTimeout(20*time.Second)),
+		Entry("required fields that are nowhere", "components: {schemas: {a: {required: [", func(n int) string { return fmt.Sprintf("a%d, ", n) }, 80_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("choices with other names", "components: {schemas: {a: {oneOf: [", func(n int) string { return fmt.Sprintf("{title: old%d}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("choices without names", "components: {schemas: {a: {oneOf: [", func(n int) string { return fmt.Sprintf("{maximum: %d, pattern: old}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("values with parts", "components: {schemas: {a: {enum: [", func(n int) string { return fmt.Sprintf("{old: %d}, ", n) }, 16_000, "]}}}", NodeTimeout(20*time.Second)),
+		Entry("one long text in many places", "a: &l "+strings.Repeat("old", 700_000)+"\ncomponents: {schemas: {", func(n int) string { return fmt.Sprintf("s%d: {description: *l}, ", n) }, 5000, "}}", NodeTimeout(20*time.Second)),
+	)
 
 	It("shows long values in part", func() {
 		sut.forSchemas("{description: "+strings.Repeat("ä", 3000)+"}", "{description: b}")
@@ -259,6 +354,14 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Expect(err).To(MatchError(ContainSubstring("too much")))
 	})
 })
+
+func manyCalls(count int) string {
+	var all strings.Builder
+	for n := range count {
+		fmt.Fprintf(&all, "M%d: {responses: {'200': {content: {a: {schema: {$ref: '#/components/schemas/s0'}}}}}}, ", n)
+	}
+	return all.String()
+}
 
 const sample = `openapi: 3.1.0
 info: {title: Shop, version: '1', contact: {name: Eva}}

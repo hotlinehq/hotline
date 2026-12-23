@@ -3,6 +3,7 @@ package specdiff
 import (
 	"encoding/json/jsontext"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,7 +30,26 @@ type value struct {
 	names []string
 	parts map[string]*value
 	items []*value
+	// size is how much work it is to look at the value itself, without its parts.
+	size int
 }
+
+// sizeOf is the size of a text: a long one takes longer.
+func sizeOf(text string) int { return 1 + len(text)/100 }
+
+// budget is how much may still be looked at. A small file can be written so that it never
+// ends, so whatever repeats work spends from it.
+type budget struct{ left int }
+
+func (b *budget) spend(values ...*value) {
+	for _, one := range values {
+		if one != nil {
+			b.left -= one.size
+		}
+	}
+}
+
+func (b *budget) isOver() bool { return b.left <= 0 }
 
 type kind int
 
@@ -44,13 +64,15 @@ const (
 
 // document is one version of a spec.
 type document struct {
+	*budget
+
 	root *value
 	// isOld says that it is OpenAPI 3.0, which writes some rules of a schema in its own
 	// way.
 	isOld bool
 }
 
-func read(file []byte) (*document, error) {
+func read(file []byte, budget *budget) (*document, error) {
 	var node yaml.Node
 	if err := yaml.Unmarshal(file, &node); err != nil || len(node.Content) != 1 {
 		return nil, errNoMap
@@ -62,7 +84,7 @@ func read(file []byte) (*document, error) {
 	if root.kind != names {
 		return nil, errNoMap
 	}
-	return &document{root: root, isOld: strings.HasPrefix(root.at("openapi").string(), "3.0")}, nil
+	return &document{budget: budget, root: root, isOld: strings.HasPrefix(root.at("openapi").string(), "3.0")}, nil
 }
 
 func valueOf(node *yaml.Node, known map[*yaml.Node]*value, depth int) (*value, error) {
@@ -96,8 +118,10 @@ func valueOf(node *yaml.Node, known map[*yaml.Node]*value, depth int) (*value, e
 			}
 			made.items = append(made.items, item)
 		}
+		made.size = 1 + len(made.items)
 	default:
 		made.kind, made.text = scalarOf(node)
+		made.size = sizeOf(made.text)
 	}
 	known[node] = made
 	return made, nil
@@ -121,6 +145,7 @@ func (v *value) put(key *yaml.Node, part *value) {
 func (v *value) set(name string, part *value) {
 	if v.parts[name] == nil {
 		v.names = append(v.names, name)
+		v.size += sizeOf(name)
 	}
 	v.parts[name] = part
 }
@@ -133,8 +158,8 @@ func scalarOf(node *yaml.Node) (kind, string) {
 		return truth, strings.ToLower(node.Value)
 	case "!!int", "!!float":
 		var amount float64
-		if node.Decode(&amount) == nil && amount == float64(int64(amount)) && amount < 1<<53 && amount > -1<<53 {
-			return number, strconv.FormatInt(int64(amount), 10)
+		if node.Decode(&amount) == nil && amount < 1<<53 && amount > -1<<53 {
+			return number, strconv.FormatFloat(amount, 'f', -1, 64)
 		}
 		return number, node.Value
 	}
@@ -198,7 +223,14 @@ func (d *document) find(reference string) *value {
 }
 
 func unescaped(name string) string {
-	return strings.NewReplacer("~1", "/", "~0", "~", "%7B", "{", "%7D", "}").Replace(name)
+	if plain, err := url.PathUnescape(name); err == nil {
+		name = plain
+	}
+	return strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
+}
+
+func escaped(name string) string {
+	return url.PathEscape(strings.NewReplacer("~", "~0", "/", "~1").Replace(name))
 }
 
 // longestChain is how many references may follow each other.
@@ -208,6 +240,7 @@ const longestChain = 16
 // first.
 func (d *document) whole(part *value) *value {
 	for range longestChain {
+		d.spend(part, part.at("$ref"))
 		to := d.find(part.reference())
 		if to == nil || to.kind != names {
 			break
@@ -216,6 +249,7 @@ func (d *document) whole(part *value) *value {
 			part = to
 			continue
 		}
+		d.spend(to)
 		both := &value{kind: names, parts: map[string]*value{}}
 		for _, from := range []*value{part, to} {
 			for _, name := range from.names {
@@ -247,6 +281,9 @@ func (d *document) schema(part *value) *value {
 	if !d.isOld || part.kind != names {
 		return part
 	}
+	if may := part.at("nullable"); may != nil && !may.isTrue() {
+		part = part.without("nullable")
+	}
 	if part.at("nullable").isTrue() && part.at("type") != nil {
 		part = part.without("nullable")
 		part.set("type", &value{kind: list, items: []*value{part.at("type"), {kind: text, text: "null"}}})
@@ -274,16 +311,24 @@ func shown(v *value) string {
 	if v == nil {
 		return ""
 	}
-	written := v.text
+	written := beginningOf(v.text)
 	if v.kind == list || v.kind == names {
 		var all strings.Builder
 		v.write(&all)
 		written = all.String()
 	}
-	if letters := []rune(written); len(letters) > longestText {
-		return string(letters[:longestText]) + "…"
+	return cut(written, longestText)
+}
+
+// beginningOf is enough of a text to cut it: a very long one would take time each time.
+func beginningOf(text string) string { return text[:min(len(text), (longestText+1)*utf8.UTFMax)] }
+
+// cut is a text with at most some letters.
+func cut(text string, most int) string {
+	if letters := []rune(beginningOf(text)); len(letters) > most {
+		return string(letters[:most]) + "…"
 	}
-	return written
+	return text
 }
 
 // write writes a value as JSON, and stops after what is shown of it: a small file can
@@ -318,7 +363,7 @@ func (v *value) write(to *strings.Builder) {
 }
 
 func quote(to *strings.Builder, text string) {
-	// Only a text that is not UTF-8 is refused, and YAML has none.
-	quoted, _ := jsontext.AppendQuote(nil, text)
+	// Only a text that is not UTF-8 is refused: a letter cut in two, which is not shown.
+	quoted, _ := jsontext.AppendQuote(nil, beginningOf(text))
 	to.Write(quoted)
 }

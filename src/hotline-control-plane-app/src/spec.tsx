@@ -107,7 +107,11 @@ export function Spec({ place, id }: { place: Place; id: string }): JSX.Element |
               <Details
                 organization={organization}
                 documentation={place.of(`specs/${id}/documentation/${version.id}`)}
-                changes={version.number > 1 ? place.of(`specs/${id}/changes/${version.id}`) : undefined}
+                changes={
+                  version.number > 1 && version.state === 'ready'
+                    ? place.of(`specs/${id}/changes/${version.id}`)
+                    : undefined
+                }
                 version={version}
                 recheck={
                   place.isAdmin && version.id === latest.id

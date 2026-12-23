@@ -185,28 +185,26 @@ var _ = Describe("Specs through the admin API", func() {
 		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
 		jan.RunChecks()
 		stripe := jan.UploadSpec(acme, "stripe", "one")
-		jan.call(http.MethodPost, stripe.version+"/check", "")
-		Eventually(jan.Reading(stripe.version)).Should(ContainSubstring(`"ready"`))
-		next := jan.call(http.MethodPost, stripe.versions, "")
-		Expect(sut.Browser().Put(partOf(next, "uploadUrl"), "two").Code).To(Equal(http.StatusNoContent))
-		since := func(older string) *httptest.ResponseRecorder {
-			return zoe.call(http.MethodGet, within(acme, "/spec-versions/"+partOf(next, "version", "id")+"/differences?from="+older), "")
+		jan.CheckSpec(stripe.version)
+		since := func(newer, older string) *httptest.ResponseRecorder {
+			return zoe.call(http.MethodGet, newer+"/differences?from="+path.Base(older), "")
 		}
+		next := jan.NextSpec(acme, stripe, "two")
 
-		told := since(path.Base(stripe.version))
+		told := since(next, stripe.version)
 		Expect(told.Code).To(Equal(http.StatusOK))
 		Expect(told.Body).To(MatchJSON(`{"total":2,"breaking":1,"differences":[
 			{"kind":"changed","breaking":true,"place":"all of it","text":"it changed","before":"one","after":"two","calls":["GET /a"],"callCount":1},
 			{"kind":"added","breaking":false,"text":"more","calls":[],"callCount":0}]}`))
-		Expect(since(uuid.NewV7().String())).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		Expect(since(next, uuid.NewV7().String())).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		Expect(since(next, jan.UploadSpec(acme, "adyen", "one").version)).To(refuse(http.StatusConflict, specs.ErrNotReady.Error()))
 
-		sut.Browser().Put(partOf(next, "uploadUrl"), "many")
-		Expect(since(path.Base(stripe.version)).Body.String()).To(And(
-			ContainSubstring(`"total":2001`), ContainSubstring(`"breaking":2001`), WithTransform(func(all string) int { return strings.Count(all, `"callCount":51`) }, Equal(2000)),
-			WithTransform(func(all string) int { return strings.Count(all, "GET /a") }, Equal(2000*50)),
-		))
-		sut.Browser().Put(partOf(next, "uploadUrl"), "broken")
-		Expect(since(path.Base(stripe.version))).To(refuse(http.StatusConflict, "the versions cannot be compared: they are no files"))
+		many := since(jan.NextSpec(acme, stripe, "many"), next).Body.String()
+		Expect(many).To(And(ContainSubstring(`"total":2001`), ContainSubstring(`"breaking":2001`)))
+		Expect(strings.Count(many, `"callCount":51`)).To(Equal(2000))
+		Expect(strings.Count(many, "GET /a")).To(Equal(2000 * 50))
+
+		Expect(since(jan.NextSpec(acme, stripe, "endless"), next)).To(refuse(http.StatusConflict, "the versions cannot be compared: it never ends"))
 	})
 
 	It("give no link to another organization", func() {
@@ -322,13 +320,13 @@ func joinSample(file []byte) ([]byte, error) {
 	return bytes.ReplaceAll(file, []byte("split"), []byte("whole")), nil
 }
 
-var errNoFiles = errors.New("they are no files")
+var errEndless = errors.New("it never ends")
 
-// compareSample cannot compare "broken", and finds a lot in "many".
+// compareSample cannot compare "endless", and finds a lot in "many".
 func compareSample(older, newer []byte) ([]specs.Difference, error) {
 	switch {
-	case string(newer) == "broken":
-		return nil, errNoFiles
+	case string(newer) == "endless":
+		return nil, errEndless
 	case string(newer) == "many":
 		return slices.Repeat([]specs.Difference{{Kind: specs.Removed, IsBreaking: true, Calls: slices.Repeat([]string{"GET /a"}, 51)}}, 2001), nil
 	}
@@ -341,6 +339,21 @@ func compareSample(older, newer []byte) ([]specs.Difference, error) {
 // fetchSample gives a file for every address.
 func fetchSample(_ context.Context, address string) ([]byte, error) {
 	return []byte("the file at " + address), nil
+}
+
+// CheckSpec has a version checked, and waits until it is ready.
+func (s browserSUT) CheckSpec(version string) {
+	s.call(http.MethodPost, version+"/check", "")
+	Eventually(s.Reading(version)).WithOffset(1).Should(ContainSubstring(`"ready"`))
+}
+
+// NextSpec makes the next version of a spec ready, and gives its address.
+func (s browserSUT) NextSpec(organization string, spec uploadedSpec, file string) string {
+	started := s.call(http.MethodPost, spec.versions, "")
+	Expect(s.Put(partOf(started, "uploadUrl"), file).Code).WithOffset(1).To(Equal(http.StatusNoContent))
+	version := within(organization, "/spec-versions/"+partOf(started, "version", "id"))
+	s.CheckSpec(version)
+	return version
 }
 
 // RunChecks runs the checks until the test ends.

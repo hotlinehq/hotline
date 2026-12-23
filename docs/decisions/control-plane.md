@@ -139,11 +139,13 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **What breaks a program is one table of rules**, in `rules.go`. The ideas of the rules come from [oasdiff](https://github.com/oasdiff/oasdiff) (Apache 2.0), and none of its code. We do not use it as a library, as it says nothing of descriptions and messages, tells a change of a shared schema again for each call, 2,890 lines for Stripe, and brings 14 modules.
     - The rule behind the table: whoever sends a value is broken when less is allowed than before, and whoever reads one when more is. For a callback or a message that the vendor sends, it is the other way round.
     - A key that the table does not know is compared as a value, so nothing is left out. A test changes each value of a sample file, one after another, and each change has to be told.
+    - What a request sends leaves out fields marked `readOnly`, and what an answer has those marked `writeOnly`. When that mark changes, both count.
+    - An operation of AsyncAPI that lists no messages has all of its channel, as AsyncAPI says.
     - A call, field or parameter that was `deprecated` before may go: that is told, and is not breaking.
     - A shared part is compared once, and its change is told once, with the calls that use it.
     - The original files are compared, as the converted ones have no descriptions left. A spec of several files is joined first. The same written in OpenAPI 3.0 and in 3.1 is no change.
-    - Nothing is stored. One comparison runs at a time in a program, in turn with the joins of decision 31, as it takes memory: 1.2 seconds and 340 MB for GitHub's spec of 12 MB. Two files of more than 50 MiB together are refused, and so is a small file written so that it gets endless. The reply lists the first 2,000 changes, the breaking ones first, each with up to 50 calls.
-    - On two real versions of GitHub's spec we checked our result by hand against oasdiff's, by kinds of change, and found none of its breaking ones missing. Do so again after a large change of the table.
+    - Nothing is stored. One comparison runs at a time in a program, in turn with the joins of decision 31, as it takes memory: 1.2 seconds and 340 MB for GitHub's spec of 12 MB. Only versions that are ready are compared, as the check refuses files far larger than those of vendors. Every step that repeats work spends from one budget, and a comparison that uses it up is refused, so a file written to never end is stopped in about 3 seconds: GitHub's spec uses a tenth of it. Files of more than 50 MiB together are refused too. The reply lists the first 2,000 changes, the breaking ones first, each with up to 50 calls.
+    - On two real versions of GitHub's spec we checked our result by hand against oasdiff's, by kinds of change, and found none of its breaking ones missing. An independent review then found eleven kinds of change judged wrongly or not told that GitHub's spec does not have; each has a test now. Do so again after a large change of the table.
     - Revisit if users find many real breaking changes that we miss: then take oasdiff as a library for the breaking ones.
 
 ## Tripwires
