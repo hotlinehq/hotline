@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,7 +68,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 	It("runs the proxy config that is for it, with the specs of its apis, and each new version of it", func() {
 		sut := forControlPlane()
 		sut.HasShopWithStripe()
-		first, second := freePort(), freePort()
+		first, second := sut.FreePort(), sut.FreePort()
 		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + listeningOn(first))
 		proxy := sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
@@ -84,7 +85,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 
 	It("goes on with what it has when it cannot use a new version, and says why", func() {
 		sut := forControlPlane()
-		used := freePort()
+		used := sut.FreePort()
 		config := sut.CreateProxyConfig(listeningOn(used))
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
@@ -115,6 +116,8 @@ type controlPlaneSUT struct {
 	programSUT
 
 	database, session, organization string
+	// portsTried is how many ports FreePort has looked at.
+	portsTried int
 }
 
 func forControlPlane() *controlPlaneSUT {
@@ -122,7 +125,8 @@ func forControlPlane() *controlPlaneSUT {
 	Eventually(forProgramWith(database, "migrate").Session).Should(gexec.Exit(0))
 	Eventually(forProgramWith(database, "create-server-admin", "--email", "eva@acme.example", "--password-file", fileWith("correct horse battery")).Session).
 		Should(gexec.Exit(0))
-	sut := &controlPlaneSUT{programSUT: forProgramWith(database, "run", "--address", "127.0.0.1:0"), database: database}
+	sut := &controlPlaneSUT{database: database}
+	sut.programSUT = forProgramWith(database, "run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort())
 
 	sut.LogIn("eva@acme.example")
 	sut.organization = sut.Call(http.MethodPost, "/api/v1/organizations", `{"name":"Acme"}`)["id"].(string)
@@ -189,11 +193,21 @@ func listen() net.Listener {
 	return listener
 }
 
-// freePort is an address of this machine that nobody listens on.
-func freePort() string {
-	listener := listen()
-	Expect(listener.Close()).WithOffset(1).To(Succeed())
-	return listener.Addr().String()
+// FreePort is an address of this machine that nobody listens on, another one
+// each time. The system gives no program a port of this range by itself, the
+// proxy's own tests take theirs from 20000 on, and test runs side by side start
+// at other ports by their process ids (rule 3 in docs/flakes.md).
+func (s *controlPlaneSUT) FreePort() string {
+	for port := 10_000 + os.Getpid()%90*100 + s.portsTried; port < 20_000; port++ {
+		s.portsTried++
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if listener, err := new(net.ListenConfig).Listen(GinkgoT().Context(), "tcp", address); err == nil {
+			Expect(listener.Close()).WithOffset(1).To(Succeed())
+			return address
+		}
+	}
+	Fail("no port below 20000 is free", 1)
+	return ""
 }
 
 // callThrough says whether a proxy answers a call at an address. It is its own

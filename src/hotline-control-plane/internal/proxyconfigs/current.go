@@ -16,8 +16,8 @@ const (
 	// freshFor is how long what proxies get is taken for the newest, without
 	// asking the store. Each proxy asks every few seconds.
 	freshFor = 2 * time.Second
-	// filesKeptFor is how long spec files stay in memory after a proxy was sent
-	// some, as a change goes to many proxies at once.
+	// filesKeptFor is how long a spec file stays in memory after a proxy was sent
+	// it, usually up to twice as long, as a change goes to many proxies at once.
 	filesKeptFor = time.Minute
 	// mostTagSets is how many sets of tags are kept with their config, so that
 	// proxies with ever new tags do not fill the memory.
@@ -48,9 +48,10 @@ type current struct {
 
 	// filesMu guards the spec files that proxies were sent, by version. It is
 	// held while one is read, so that all who need it get the same one.
-	filesMu   sync.Mutex
-	files     map[uuid.UUID][]byte
-	filesUsed time.Time
+	filesMu sync.Mutex
+	files   map[uuid.UUID][]byte
+	// filesUsed is when a proxy was last sent each of them.
+	filesUsed map[uuid.UUID]time.Time
 }
 
 // ConfigFor gives the config for the proxies of an organization that have these
@@ -58,8 +59,8 @@ type current struct {
 // integrations that such proxies know. It is nil when there is none. A change is
 // in it 2 seconds later at most, and the time it takes to read it.
 func (p *ProxyConfigs) ConfigFor(ctx context.Context, organization uuid.UUID, tags map[string]string) (*proxies.Config, error) {
+	p.forgetFiles()
 	c := p.currentOf(organization)
-	c.forgetFiles(p.now())
 	if err := c.refresh(ctx, p.store, organization, p.now); err != nil {
 		return nil, err
 	}
@@ -82,7 +83,7 @@ func (p *ProxyConfigs) currentOf(organization uuid.UUID) *current {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.current[organization] == nil {
-		p.current[organization] = &current{reads: make(chan struct{}, 1), files: map[uuid.UUID][]byte{}}
+		p.current[organization] = &current{reads: make(chan struct{}, 1), files: map[uuid.UUID][]byte{}, filesUsed: map[uuid.UUID]time.Time{}}
 	}
 	return p.current[organization]
 }
@@ -146,13 +147,31 @@ func (c *current) read() (int64, time.Time) {
 	return c.revision, c.checkedAt
 }
 
-// forgetFiles frees the memory of the spec files when no proxy was sent one for
-// a while. Who reads one now needs them.
+// forgetFiles frees the memory of old spec files once a minute, of every
+// organization, as the proxies of some may all have left.
+func (p *ProxyConfigs) forgetFiles() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	if now.Sub(p.forgotAt) <= filesKeptFor {
+		return
+	}
+	p.forgotAt = now
+	for _, c := range p.current {
+		c.forgetFiles(now)
+	}
+}
+
+// forgetFiles frees the memory of each spec file that no proxy was sent for a
+// while. It leaves them for the next time while somebody reads one.
 func (c *current) forgetFiles(now time.Time) {
 	if c.filesMu.TryLock() {
 		defer c.filesMu.Unlock()
-		if now.Sub(c.filesUsed) > filesKeptFor {
-			clear(c.files)
+		for version, used := range c.filesUsed {
+			if now.Sub(used) > filesKeptFor {
+				delete(c.files, version)
+				delete(c.filesUsed, version)
+			}
 		}
 	}
 }
@@ -206,7 +225,6 @@ func (p *ProxyConfigs) SpecFiles(ctx context.Context, organization uuid.UUID, co
 	c := p.currentOf(organization)
 	c.filesMu.Lock()
 	defer c.filesMu.Unlock()
-	c.filesUsed = p.now()
 	files := map[string][]byte{}
 	for _, version := range config.SpecVersions {
 		if c.files[version] == nil {
@@ -216,6 +234,7 @@ func (p *ProxyConfigs) SpecFiles(ctx context.Context, organization uuid.UUID, co
 			}
 			c.files[version] = file
 		}
+		c.filesUsed[version] = p.now()
 		files[specName(version)] = c.files[version]
 	}
 	return files, nil

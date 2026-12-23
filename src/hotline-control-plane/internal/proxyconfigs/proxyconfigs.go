@@ -114,9 +114,11 @@ type ProxyConfigs struct {
 	store Store
 	now   func() time.Time
 
-	// mu guards current, what proxies get now, by organization.
+	// mu guards current, what proxies get now, by organization, and forgotAt.
 	mu      sync.Mutex
 	current map[uuid.UUID]*current
+	// forgotAt is when spec files were last forgotten.
+	forgotAt time.Time
 }
 
 // New makes ProxyConfigs over a store, with now as its clock.

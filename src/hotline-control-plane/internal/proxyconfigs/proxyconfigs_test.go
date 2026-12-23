@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 	"uuid"
+	"weak"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -315,6 +317,39 @@ var _ = Describe("The config of a proxy", func() {
 		Expect(sut.store.filesRead).To(Equal(2))
 	})
 
+	It("forgets the file of a spec that no proxy was sent for a minute, while others are sent theirs", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		stage, prod := map[string]string{"env": "stage"}, map[string]string{"env": "prod"}
+		sut.Integration("hobby", stage, sut.API("adyen", "live.adyen.com", sut.ReadySpec("adyen")))
+		sut.Integration("books", prod, sut.API("stripe", "api.stripe.com", sut.ReadySpec("stripe")))
+		sut.IsSent(stage)
+		sut.IsSent(prod)
+		for range 2 {
+			sut.Pass(40 * time.Second)
+			sut.IsSent(prod)
+		}
+		Expect(sut.store.filesRead).To(Equal(2))
+
+		sut.IsSent(stage)
+
+		Expect(sut.store.filesRead).To(Equal(3))
+	})
+
+	It("frees the memory of the specs of an organization whose proxies all left", func() {
+		sut := forAcme()
+		sut.Has("all", nil)
+		sut.Integration("hobby", nil, sut.API("adyen", "live.adyen.com", sut.ReadySpec("adyen")))
+		sut.IsSent(nil)
+		Expect(sut.LastFileIsInMemory()).To(BeTrue())
+
+		sut.Pass(61 * time.Second)
+		_, err := sut.ConfigFor(context.Background(), uuid.NewV7(), nil)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.LastFileIsInMemory()).To(BeFalse())
+	})
+
 	It("is not known while the store fails, whatever it cannot tell", func() {
 		sut := forAcme()
 		sut.Has("all", nil)
@@ -343,6 +378,8 @@ type frailStore struct {
 
 	broken    string
 	filesRead int
+	// lastFile is what was read last, as long as somebody needs it.
+	lastFile weak.Pointer[byte]
 	// slow holds up who reads the apis until it is closed, nil for nobody.
 	slow     chan struct{}
 	apisRead atomic.Int32
@@ -386,7 +423,10 @@ func (s *frailStore) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]pr
 
 func (s *frailStore) ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
 	s.filesRead++
-	file, err := s.Store.ReadySpecFile(ctx, organization, version)
+	stored, err := s.Store.ReadySpecFile(ctx, organization, version)
+	// A copy, as a database gives one, large enough for memory of its own.
+	file := append(make([]byte, 0, 1024), stored...)
+	s.lastFile = weak.Make(&file[:1][0])
 	return file, errors.Join(err, s.fails("file"))
 }
 
@@ -398,6 +438,19 @@ type proxyConfigsSUT struct {
 	now       *time.Time
 	store     *frailStore
 	customers *integrations.Integrations
+}
+
+// LastFileIsInMemory says whether somebody still holds the spec file that was
+// read last.
+func (s *proxyConfigsSUT) LastFileIsInMemory() bool {
+	runtime.GC()
+	return s.store.lastFile.Value() != nil
+}
+
+// IsSent sends a proxy with these tags the specs of its config.
+func (s *proxyConfigsSUT) IsSent(tags map[string]string) {
+	_, err := s.SpecFiles(context.Background(), s.acme, s.ConfigOf(tags))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
 func forAcme() *proxyConfigsSUT {
