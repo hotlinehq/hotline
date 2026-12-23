@@ -41,7 +41,7 @@ const maxNodes = 1_500_000
 func Files(address string, file []byte, get func(address string) (file []byte, really string, err error)) (joined []byte, changes []string, err error) {
 	j := joiner{
 		first: address, get: get, files: map[string]*yaml.Node{}, really: map[string]string{address: address}, index: map[*yaml.Node]map[string]*yaml.Node{},
-		homes: map[place]string{}, seen: map[*yaml.Node]bool{}, taken: map[string]int{}, renamed: map[string]string{}, sections: map[string]*yaml.Node{},
+		homes: map[place]string{}, seen: map[*yaml.Node]bool{}, values: map[*yaml.Node]bool{}, taken: map[string]int{}, renamed: map[string]string{}, sections: map[string]*yaml.Node{},
 	}
 	document, err := j.read(address, file)
 	if err != nil {
@@ -88,6 +88,8 @@ type joiner struct {
 	// is in the home too.
 	homes map[place]string
 	seen  map[*yaml.Node]bool
+	// values are what const and enum hold in other files, which are no parts of the spec.
+	values map[*yaml.Node]bool
 	// taken are the homes that are used, whoever uses them, with how often that name
 	// was wanted.
 	taken map[string]int

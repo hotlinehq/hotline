@@ -389,6 +389,16 @@ components: {schemas: {h: {type: string}}}
 		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {const: {$ref: literal, $id: keep}, enum: [{$ref: literal, $id: keep}], properties: {const: {$ref: '#/components/schemas/a/$defs/c'}, enum: {$ref: '#/components/schemas/a/$defs/c'}}, $defs: {c: {}}}}}"))
 	})
 
+	It("reads a schema with the name of such a value from its own file", func() {
+		sut.forSpec(files{
+			first:                               "components: {schemas: {a: {$ref: 'defs/all.yaml#/const'}, b: {items: {$ref: 'defs/all.yaml#/enum/items'}}}}",
+			"https://a.example/defs/all.yaml":   "{const: {items: {$ref: child.yaml}}, enum: {items: {$ref: '#/const'}}}",
+			"https://a.example/defs/child.yaml": "type: string",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {items: {$ref: '#/components/schemas/child'}}, b: {items: {$ref: '#/components/schemas/items'}}, items: {$ref: '#/components/schemas/a'}, child: {type: string}}}"))
+	})
+
 	It("puts parts into a list that is written with nothing in it", func() {
 		for _, empty := range []string{"components:", "components: {schemas: }"} {
 			sut.forSpec(files{first: empty + "\npaths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: b.yaml}}}}}}}}", "https://a.example/b.yaml": "type: string"})

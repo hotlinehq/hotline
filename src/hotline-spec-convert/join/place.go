@@ -67,6 +67,7 @@ func (j *joiner) wholeReferences(address string, node *yaml.Node, here kind) {
 	}
 	for name, part := range yamldoc.All(node) {
 		if here < named && (name == "const" || name == "enum") {
+			j.values[part] = true
 			continue
 		}
 		inside, _ := insideOf(here, name, part)
@@ -128,7 +129,11 @@ func (j *joiner) find(reference string) (place, *yaml.Node, error) {
 			if next == nil {
 				break
 			}
-			at, gone = next, gone+1
+			if at, gone = next, gone+1; j.values[at] {
+				// A reference leads there, so it is a part with the name const or enum.
+				delete(j.values, at)
+				j.wholeReferences(file, at, other)
+			}
 		}
 		way := strings.Join(append([]string{""}, after...), "/")
 		next := referenceOf(at)
