@@ -25,5 +25,8 @@ var _ = Describe("The store in memory", func() {
 	both := func() storetest.AccountsAndProxies { return inmemory.New() }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)
+	shops := func() storetest.AccountsAndIntegrations { return inmemory.New() }
+	storetest.KeepsAPIs(shops)
+	storetest.KeepsIntegrations(shops)
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return inmemory.New() })
 })

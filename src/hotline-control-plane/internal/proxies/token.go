@@ -10,12 +10,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 	"uuid"
+
+	"hotline-control-plane/internal/naming"
 )
 
 // What proxies refuses, and what a Store answers.
@@ -99,24 +98,16 @@ func New(store Store, now func() time.Time) *Proxies {
 // program that looks for leaked secrets, can tell what it is.
 const secretStart = "hotline_proxy_"
 
-// mostTags is how many tags a token, or a proxy, may have.
-const mostTags = 20
-
 // CreateToken makes a token, and gives the secret that proxies connect with.
 // It is given only now, as the store keeps its hash alone. The token has no
 // end, and stays when the admin who made it leaves.
 func (p *Proxies) CreateToken(ctx context.Context, by, organization uuid.UUID, name string, tags map[string]string) (Token, string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || !fits(name, 100) {
+	name, fits := naming.Name(name)
+	if !fits {
 		return Token{}, "", ErrName
 	}
-	if len(tags) > mostTags {
+	if !naming.FitTags(tags) {
 		return Token{}, "", ErrTags
-	}
-	for tag, value := range tags {
-		if tag == "" || strings.Contains(tag, "=") || !fits(tag, 100) || !fits(value, 200) {
-			return Token{}, "", ErrTags
-		}
 	}
 	if tags == nil {
 		tags = map[string]string{}
@@ -141,11 +132,4 @@ func (p *Proxies) Tokens(ctx context.Context, organization uuid.UUID) ([]Token, 
 // DeleteToken ends a token of the organization.
 func (p *Proxies) DeleteToken(ctx context.Context, by, organization, id uuid.UUID) error {
 	return p.store.DeleteProxyToken(ctx, by, organization, id)
-}
-
-// fits says whether a text has at most so many characters, all of which a
-// person can see, or spaces.
-func fits(text string, most int) bool {
-	return utf8.ValidString(text) && utf8.RuneCountInString(text) <= most &&
-		strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }

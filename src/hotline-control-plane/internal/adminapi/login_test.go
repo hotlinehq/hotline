@@ -18,6 +18,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/specs"
 )
@@ -150,14 +151,15 @@ type browserSUT struct {
 }
 
 type browser struct {
-	handler http.Handler
-	users   *accounts.Accounts
-	proxies *proxies.Proxies
-	specs   *specs.Specs
-	store   *frailStore
-	log     *gbytes.Buffer
-	now     *time.Time // shared by the browsers of one test
-	cookie  *http.Cookie
+	handler   http.Handler
+	users     *accounts.Accounts
+	proxies   *proxies.Proxies
+	specs     *specs.Specs
+	customers *integrations.Integrations
+	store     *frailStore
+	log       *gbytes.Buffer
+	now       *time.Time // shared by the browsers of one test
+	cookie    *http.Cookie
 }
 
 func forBrowser() browserSUT {
@@ -165,7 +167,8 @@ func forBrowser() browserSUT {
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.proxies = proxies.New(b.store, func() time.Time { return *b.now })
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
+	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, b.customers, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
 

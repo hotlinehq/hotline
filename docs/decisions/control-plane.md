@@ -149,6 +149,14 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - Nothing is stored. One comparison runs at a time in a program, in turn with the joins of decision 31, as it takes memory: 1.2 seconds and 340 MB for GitHub's spec of 12 MB. Only versions that are ready are compared, as the check refuses files far larger than those of vendors. Every step that repeats work spends from one budget, for the work and for what is kept in memory, and a file written to never end is stopped: the worst we tried within the upload limit took 3 seconds and 900 MB. GitHub's spec uses a tenth of the budget. Files of more than 50 MiB together are refused too. The reply lists the first 2,000 changes, the breaking ones first, each with up to 50 calls.
     - On two real versions of GitHub's spec we checked our result by hand against oasdiff's, by kinds of change, and found none of its breaking ones missing. An independent review then found eleven kinds of change judged wrongly or not told that GitHub's spec does not have; each has a test now. Do so again after a large change of the table.
     - Revisit if users find many real breaking changes that we miss: then take oasdiff as a library for the breaking ones.
+33. **An organization keeps its customers as integrations, and the apis of vendors they use** (Peter, 2026-12-23), in package `integrations`. An app or a script of the organization registers them through the admin API; there are pages for both.
+    - **An integration belongs to the organization, and its tags say which proxies know it** (Peter: "if you add tag to integration it should be visible only to proxy having those tags"): those that have all of them, and every proxy when it has none. A proxy picks an integration only by the ID of the call. There is no word for an environment, as that is a tag.
+    - **The control plane makes the integration ID** (Peter), a UUID of version 7. Revisit if platforms find it hard to keep our IDs next to their customers.
+    - An integration also has a name for users, used once in an organization. Registering a name again is refused with 409 and the ID of the one that has it, `existingId`, so a program that got no answer can send the same again.
+    - **An api is a name, the vendor's hosts and a spec**, as in the proxy's config. It names the spec and not a version: a config will say which version counts, as it is what gets rolled out. An integration cannot have two apis with the same host, as a call would fit both. An api that integrations use cannot be deleted.
+    - An organization may have hundreds of thousands of integrations. So the list comes in pages, by name, with a search for a part of the name or a whole ID, and they will not be part of a config: a proxy will ask for those it meets.
+    - Proxies do not get integrations yet, and the pages say so.
+    - What a name and a tag may be is one package, `naming`, used by users, proxies and integrations.
 
 ## Tripwires
 

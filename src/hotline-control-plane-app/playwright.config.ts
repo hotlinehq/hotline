@@ -15,6 +15,7 @@ export default defineConfig({
       name: 'phone',
       use: { ...devices['Pixel 7'] },
       testMatch: [
+        'integrations.spec.ts',
         'proxies.spec.ts',
         'specs.spec.ts',
         'specchanges.spec.ts',

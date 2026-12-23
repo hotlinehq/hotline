@@ -196,7 +196,7 @@ form {
   display: none;
 }
 
-input:not([type='radio']),
+input:not([type='radio'], [type='checkbox']),
 select {
   height: var(--control);
   width: 100%;
@@ -205,6 +205,18 @@ select {
   border-radius: 4px;
   background: var(--panel);
   font-weight: 400;
+}
+
+textarea {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
 }
 
 input[type='file'] {
@@ -216,7 +228,8 @@ input[type='file'] {
   font: inherit;
 }
 
-input[aria-invalid='true'] {
+input[aria-invalid='true'],
+textarea[aria-invalid='true'] {
   border-color: var(--bad);
 }
 
@@ -530,6 +543,25 @@ a.row:hover {
   --columns: minmax(0, 1fr) 18px;
 }
 
+.integrations {
+  --columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 300px;
+}
+
+.apis {
+  --columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+
+.vendors {
+  --columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr) 90px;
+}
+
+/* What to look for, and next to it a choice. */
+.search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 240px);
+  gap: 12px;
+}
+
 .specs {
   --columns: minmax(0, 1fr) 70px 160px minmax(0, 0.8fr) 170px;
 }
@@ -838,18 +870,17 @@ dd {
   }
 
   nav {
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
 
   nav a {
-    flex: 1 0 auto;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
-    padding: 6px 8px;
+    padding: 6px 2px;
     font-size: 12px;
     white-space: nowrap;
   }
@@ -876,6 +907,23 @@ dd {
 
   .invitations {
     --columns: minmax(0, 1fr) 60px 90px;
+  }
+
+  .integrations {
+    --columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+  }
+
+  .vendors {
+    --columns: minmax(0, 1fr) 90px;
+  }
+
+  .vendors .row > :last-child {
+    grid-area: 1 / 2;
   }
 
   .specs {
@@ -947,7 +995,7 @@ whose text is smaller than 16px. */
     --control: 44px;
   }
 
-  input:not([type='radio']),
+  input:not([type='radio'], [type='checkbox']),
   select {
     font-size: 16px;
   }

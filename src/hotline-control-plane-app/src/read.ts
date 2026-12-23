@@ -7,6 +7,11 @@ type Schemas = components['schemas'];
 export type Me = Schemas['Me'];
 export type Membership = Schemas['Membership'];
 export type Organization = Schemas['Organization'];
+export type Api = Schemas['Api'];
+export type NewApi = Schemas['NewApi'];
+export type Integration = Schemas['Integration'];
+export type NewIntegration = Schemas['NewIntegration'];
+export type IntegrationPage = Schemas['IntegrationPage'];
 export type Proxy = Schemas['Proxy'];
 export type ProxyToken = Schemas['ProxyToken'];
 export type CreatedProxyToken = Schemas['CreatedProxyToken'];
@@ -114,6 +119,39 @@ export function me(value: unknown): Me {
       const membership = record(item);
       return { organization: organization(membership['organization']), role: role(membership['role']) };
     }),
+  };
+}
+
+export function api(value: unknown): Api {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    hosts: each(o['hosts'], text),
+    specId: text(o['specId']),
+    integrationCount: count(o['integrationCount']),
+    createdAt: text(o['createdAt']),
+  };
+}
+
+export const apis: Read<Api[]> = (value) => each(record(value)['apis'], api);
+
+export function integration(value: unknown): Integration {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    apiIds: each(o['apiIds'], text),
+    tags: tags(o['tags']),
+    createdAt: text(o['createdAt']),
+  };
+}
+
+export function integrationPage(value: unknown): IntegrationPage {
+  const o = record(value);
+  return {
+    integrations: each(o['integrations'], integration),
+    ...(o['next'] === undefined ? {} : { next: text(o['next']) }),
   };
 }
 

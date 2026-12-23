@@ -10,6 +10,7 @@ test('those that need somebody come first, and say what is wrong', async ({ hotl
     'admin: listen tcp :8081: bind: address already in use',
   );
   await hotline.as('viewer');
+  await hotline.follow('Proxies');
 
   await expect(hotline.rows()).toHaveCount(3);
   await expect(hotline.rows().last()).toContainText('Idle');
@@ -26,6 +27,7 @@ test('those that need somebody come first, and say what is wrong', async ({ hotl
 test('load in a tab nobody looks at yet, and again once somebody does', async ({ hotline }) => {
   const token = await hotline.token('prod');
   await hotline.as('viewer');
+  await hotline.follow('Proxies');
   await hotline.page.addInitScript('Object.defineProperty(document, "hidden", { value: true, writable: true })');
 
   await hotline.page.reload();
@@ -43,6 +45,7 @@ test('are found by tag, and a new one shows up by itself', async ({ hotline }) =
   await hotline.proxyConnects(token, { env: 'prod', app: 'checkout' });
   await hotline.proxyConnects(token, { env: 'dev', app: 'checkout' });
   await hotline.as('viewer');
+  await hotline.follow('Proxies');
 
   await hotline.page.getByRole('searchbox').fill('checkout env=dev');
   await expect(hotline.rows()).toHaveCount(1);
@@ -56,6 +59,7 @@ test('are found by tag, and a new one shows up by itself', async ({ hotline }) =
 test('fit the screen', async ({ hotline }) => {
   await hotline.proxyConnects(await hotline.token('all'), { [`a${'long'.repeat(20)}name`]: 'value'.repeat(30) });
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.rows().getByRole('button').click();
 
   const tooWide = await hotline.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

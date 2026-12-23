@@ -5,7 +5,7 @@ test('a user logs in, stays logged in, and logs out', async ({ hotline }) => {
   await hotline.reads(hotline.name);
 
   await hotline.page.reload();
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
   await hotline.press('Log out');
 
   await hotline.sees('Log in');
@@ -22,7 +22,7 @@ test('a wrong password is told, and the user can try again', async ({ hotline })
   await hotline.reads('The email or the password is wrong.');
   await hotline.logIn(user);
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
 });
 
 test('a page asked for before the login is shown after it', async ({ hotline }) => {
@@ -87,7 +87,7 @@ test('the login does not lead to itself', async ({ hotline }) => {
   await hotline.open('/login#/login');
   await hotline.logIn(user);
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
 });
 
 test('a call that hangs does not keep a user from logging out', async ({ hotline }) => {
@@ -122,7 +122,7 @@ test('someone new joins with an invitation, once', async ({ hotline }) => {
   await hotline.page.getByLabel('Choose a password').fill('a password quite new');
   await hotline.press('Join');
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
   expect(hotline.page.url()).not.toContain(token);
   await hotline.open(`/invitation#${token}`);
   await hotline.reads(/This link was used already/);
@@ -170,9 +170,9 @@ test('a user joins another organization with the password they have', async ({ h
   await hotline.page.getByLabel('Your password').fill('correct horse battery');
   await hotline.press('Join');
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
   await hotline.page.getByLabel('Organization').selectOption(hotline.name);
-  await hotline.reads('No proxies yet');
+  await hotline.reads('No integrations yet.');
 });
 
 test('a member sets a new password with a link', async ({ hotline }) => {
@@ -186,7 +186,7 @@ test('a member sets a new password with a link', async ({ hotline }) => {
   await hotline.follow('Log in');
   await hotline.logIn({ ...user, password: 'a password quite new' });
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
 });
 
 test('a control plane that does not answer is told, and tried again', async ({ hotline }) => {
@@ -198,7 +198,7 @@ test('a control plane that does not answer is told, and tried again', async ({ h
   await hotline.page.unroute('**/api/v1/me');
   await hotline.press('Try again');
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
 });
 
 test('an answer that is not what the API promises is told, not shown', async ({ hotline }) => {
@@ -218,6 +218,6 @@ for (const path of ['/nowhere', '/organizations/0197f3a0-0000-7000-8000-00000000
     await hotline.sees('No such page');
     await hotline.follow('Go to the first page');
 
-    await hotline.sees('Proxies');
+    await hotline.sees('Integrations');
   });
 }

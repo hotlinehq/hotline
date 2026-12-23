@@ -42,6 +42,8 @@ tags:
     description: The organizations, for the server admin.
   - name: Members
     description: Who is in an organization, and what they may do there.
+  - name: Integrations
+    description: The apis of vendors, and which customers of the organization use them.
   - name: Proxies
     description: The Hotline proxies that connect to the control plane, and what lets them.
   - name: Specs
@@ -355,6 +357,208 @@ paths:
       responses:
         '204':
           description: It no longer works.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/apis:
+    get:
+      operationId: listApis
+      tags: [Integrations]
+      summary: List the apis
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The apis.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiList' }
+              example: { apis: [{ id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }] }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createApi
+      tags: [Integrations]
+      summary: Add an api
+      description: |-
+        An api is one API of a vendor: the vendor's host names, and the spec that describes it.
+        All integrations that use the vendor share it. Another api of the organization with the same
+        name gives a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewApi' }
+            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007 }
+      responses:
+        '201':
+          description: The api.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Api' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 0, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/apis/{apiId}:
+    get:
+      operationId: getApi
+      tags: [Integrations]
+      summary: See an api
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The api.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Api' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: changeApi
+      tags: [Integrations]
+      summary: Change an api
+      description: |-
+        Gives the api this name, these hosts and this spec. It changes for all integrations that
+        have it. When one of those has another api with one of these hosts, the reply is a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewApi' }
+            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007 }
+      responses:
+        '200':
+          description: The api as it is now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Api' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteApi
+      tags: [Integrations]
+      summary: Delete an api
+      description: |-
+        While integrations have the api, the reply is a `409`.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: It is gone.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/integrations:
+    get:
+      operationId: listIntegrations
+      tags: [Integrations]
+      summary: List the integrations
+      description: |-
+        The integrations in the order of their names, a page at a time. The reply has `next` when
+        there are more: call again with it as `after`, and with the same `search` and `apiId`.
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: search, in: query, description: 'A part of the name, in any case of letters, or a whole integration ID.', schema: { type: string, maxLength: 100 } }
+        - { name: apiId, in: query, description: Only integrations that have this api., schema: { type: string, format: uuid } }
+        - { name: after, in: query, description: The `next` of the page before., schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, description: 'How many to give at most, 100 when it is left out.', schema: { type: integer, minimum: 1, maximum: 1000 } }
+      responses:
+        '200':
+          description: A page of integrations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IntegrationPage' }
+              example: { integrations: [{ id: 0197f3a0-0000-7000-8000-00000000000a, name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }], next: 'Local Hobby Inc, Adyen' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createIntegration
+      tags: [Integrations]
+      summary: Register an integration
+      description: |-
+        An integration is one customer of the organization who uses some apis. The reply has its
+        `id`, the integration ID. Keep it: the app sends it in its calls through a proxy, as the user
+        name of the proxy, and that is how a proxy knows whose call it is.
+
+        Each name is used once in an organization. When it is taken, the reply is a `409` with the ID
+        of the integration that has it, as `existingId`. So a call that got no answer can be sent again.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewIntegration' }
+            example: { name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod } }
+      responses:
+        '201':
+          description: The integration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Integration' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000a, name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/organizations/{organizationId}/integrations/{integrationId}:
+    get:
+      operationId: getIntegration
+      tags: [Integrations]
+      summary: See an integration
+      security: [{ session: [viewer] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The integration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Integration' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000a, name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: changeIntegration
+      tags: [Integrations]
+      summary: Change an integration
+      description: |-
+        Gives the integration this name, these apis and these tags. It has no tags when they are left
+        out. Its ID stays.
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewIntegration' }
+            example: { name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod } }
+      responses:
+        '200':
+          description: The integration as it is now.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Integration' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000a, name: 'Local Hobby Inc, Adyen', apiIds: [0197f3a0-0000-7000-8000-000000000009], tags: { env: prod }, createdAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteIntegration
+      tags: [Integrations]
+      summary: Delete an integration
+      security: [{ session: [admin] }]
+      parameters:
+        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: integrationId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204':
+          description: It is gone.
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/organizations/{organizationId}/proxies:
     get:
@@ -929,6 +1133,70 @@ components:
       description: Names and values that tell proxies apart, such as `env` and `prod`.
       maxProperties: 20
       additionalProperties: { type: string, maxLength: 200 }
+    NewApi:
+      type: object
+      required: [name, hosts, specId]
+      properties:
+        name: { type: string, maxLength: 100, pattern: '^[a-z0-9][a-z0-9._-]*$', description: 'Lower-case letters, digits, dots, dashes and underscores.' }
+        hosts:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The vendor's host names, without `https://` and without a port.
+          items: { type: string, maxLength: 253 }
+        specId: { type: string, format: uuid, description: The spec that describes it. }
+    Api:
+      type: object
+      description: One API of a vendor.
+      required: [id, name, hosts, specId, integrationCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        hosts: { type: array, items: { type: string }, description: In lower-case letters. }
+        specId: { type: string, format: uuid }
+        integrationCount: { type: integer, description: How many integrations have it. }
+        createdAt: { type: string, format: date-time }
+    ApiList:
+      type: object
+      required: [apis]
+      properties:
+        apis:
+          type: array
+          description: In the order of their names.
+          items: { $ref: '#/components/schemas/Api' }
+    NewIntegration:
+      type: object
+      required: [name, apiIds]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: 'For users to read, on one line. Spaces around it are dropped.' }
+        apiIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The apis it uses. No two of them have the same host.
+          items: { type: string, format: uuid }
+        tags:
+          $ref: '#/components/schemas/Tags'
+          description: Only proxies that have each of these, with this value, will know the integration. Without them every proxy of the organization will.
+    Integration:
+      type: object
+      description: One customer of the organization who uses some apis.
+      required: [id, name, apiIds, tags, createdAt]
+      properties:
+        id: { type: string, format: uuid, description: The integration ID that the app sends in its calls. }
+        name: { type: string }
+        apiIds: { type: array, items: { type: string, format: uuid } }
+        tags: { $ref: '#/components/schemas/Tags' }
+        createdAt: { type: string, format: date-time }
+    IntegrationPage:
+      type: object
+      required: [integrations]
+      properties:
+        integrations:
+          type: array
+          description: In the order of their names.
+          items: { $ref: '#/components/schemas/Integration' }
+        next: { type: string, description: 'What to send as `after` to get the next page. It is left out on the last one.' }
     NewProxyToken:
       type: object
       required: [name]
@@ -1138,6 +1406,10 @@ components:
           type: array
           description: The places of the request that break a rule, at most 100.
           items: { $ref: '#/components/schemas/BrokenRule' }
+        existingId:
+          type: string
+          format: uuid
+          description: The integration that has the name already, when a name is taken.
     BrokenRule:
       type: object
       required: [place, detail]

@@ -6,6 +6,7 @@ test('every table says what its columns are, and where there is little room what
 }) => {
   await hotline.proxyConnects(await hotline.token('prod', { env: 'prod' }), { env: 'prod' });
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   expect(await hotline.columns()).toEqual(isMobile ? ['Tags', 'State'] : ['Tags', 'ID', 'State']);
 
   await hotline.follow('Tokens');
@@ -18,6 +19,18 @@ test('every table says what its columns are, and where there is little room what
   await hotline.follow('Specs');
   await hotline.sees('Specs');
   expect(await hotline.columns()).toEqual(isMobile ? ['Name', 'State'] : ['Name', 'Version', 'State', 'From', 'Made']);
+
+  await hotline.hasApi('stripe', 'stripe', 'api.stripe.com');
+  await hotline.hasIntegration('Local Hobby Inc', 'stripe');
+  expect(await hotline.columns()).toEqual(['Api', 'Hosts']);
+  await hotline.follow('Integrations');
+  await hotline.sees('Integrations');
+  expect(await hotline.columns()).toEqual(isMobile ? ['Name', 'Apis'] : ['Name', 'Apis', 'Tags', 'Integration ID']);
+  await hotline.follow('Apis');
+  await hotline.sees('Apis');
+  expect(await hotline.columns()).toEqual(
+    isMobile ? ['Name', 'Integrations'] : ['Name', 'Hosts', 'Spec', 'Integrations'],
+  );
 
   await hotline.follow('Users');
   await hotline.sees('Users');

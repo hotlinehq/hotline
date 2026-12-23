@@ -24,6 +24,7 @@ import (
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/browserapp"
 	"hotline-control-plane/internal/inmemory"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/speccheck"
@@ -54,6 +55,7 @@ func run(address, opampAddress string) error {
 	d := demo{
 		fleet: proxies.New(store, time.Now),
 		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
+		shops: integrations.New(store, time.Now),
 	}
 	users := accounts.New(store, time.Now)
 	if err := d.fill(ctx, users); err != nil {
@@ -67,7 +69,7 @@ func run(address, opampAddress string) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -90,6 +92,7 @@ func run(address, opampAddress string) error {
 type demo struct {
 	fleet *proxies.Proxies
 	specs *specs.Specs
+	shops *integrations.Integrations
 
 	mu    sync.Mutex
 	added []sample
@@ -101,7 +104,8 @@ type sample struct {
 }
 
 // fill makes an organization with its first admin, who is the server admin
-// too, sample proxies in every state, a spec in two versions and one that is not fine.
+// too, sample proxies in every state, a spec in two versions and one that is not fine,
+// and two customers.
 func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
@@ -151,12 +155,28 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	if _, err := d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'")); err != nil {
 		return err
 	}
+	if err := d.addShops(ctx, eva.ID, acme.ID, orders); err != nil {
+		return err
+	}
 	// uncaught: a panic ends the demo.
 	go func() {
 		if err := d.addNextVersion(ctx, eva.ID, acme.ID, orders, nextOrdersSpec()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}()
+	return nil
+}
+
+func (d *demo) addShops(ctx context.Context, by, organization, spec uuid.UUID) error {
+	api, err := d.shops.AddAPI(ctx, by, organization, "orders-live", []string{"api.orders.example"}, spec)
+	if err != nil {
+		return err
+	}
+	for name, tags := range map[string]map[string]string{"Local Hobby Inc, Orders": {"env": "prod"}, "Corner Bakery, Orders": nil} {
+		if _, err := d.shops.Register(ctx, by, organization, name, []uuid.UUID{api.ID}, tags); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

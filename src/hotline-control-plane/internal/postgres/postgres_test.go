@@ -18,6 +18,7 @@ import (
 	"github.com/pressly/goose/v3/lock"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
 	"hotline-control-plane/internal/specs"
@@ -33,6 +34,9 @@ var _ = Describe("The store in PostgreSQL", func() {
 	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)
+	shops := func() storetest.AccountsAndIntegrations { return forDatabase(postgrestest.Database()).Store }
+	storetest.KeepsAPIs(shops)
+	storetest.KeepsIntegrations(shops)
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
 	It("tells when the database fails, not that something is taken or missing", func() {
@@ -149,6 +153,31 @@ var _ = Describe("The store in PostgreSQL", func() {
 			sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), specs.Result{}), sut.FailSpecWork(ctx, specs.Checking, time.Now(), ""), sut.EndSpecFetch(ctx, id, time.Now(), nil, time.Now()),
 			sut.ReturnSpecWork(ctx, id, time.Now()),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its integrations", func() {
+		sut := forEmptyDatabase()
+		ctx, id := context.Background(), uuid.NewV7()
+
+		_, noAPIs := sut.APIs(ctx, id)
+		_, noAPI := sut.API(ctx, id, id)
+		_, noIntegrations := sut.Integrations(ctx, id, integrations.Query{})
+		_, noIntegration := sut.Integration(ctx, id, id)
+		Expect([]error{noAPIs, noAPI, noIntegrations, noIntegration}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while it looks at an integration that is about to change", func() {
+		for _, table := range []string{"apis", "integrations"} {
+			sut := forDatabase(postgrestest.Database())
+			ctx, eva := context.Background(), accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}
+			acme := accounts.Organization{ID: uuid.NewV7(), Name: "Acme"}
+			Expect(sut.AddOrganization(ctx, acme)).To(Succeed())
+			Expect(sut.AddUser(ctx, eva)).To(Succeed())
+			Expect(sut.AddMember(ctx, acme.ID, eva.ID, accounts.Admin)).To(Succeed())
+			sut.Run("DROP TABLE " + table + " CASCADE")
+
+			Expect(sut.AddIntegration(ctx, eva.ID, integrations.Integration{ID: uuid.NewV7(), Organization: acme.ID, APIs: []uuid.UUID{}})).To(MatchError(ContainSubstring("does not exist")))
+		}
 	})
 
 	It("passes on an error of the database it has no word for", func() {

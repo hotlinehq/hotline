@@ -10,6 +10,7 @@ import { Copied, Field, Icon, Note, Table, TagList, Title, focusHere } from './p
 import type { Place } from './place.ts';
 import { Explained } from './proxies.tsx';
 import type { ProxyToken } from './read.ts';
+import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 interface Chosen {
   token: ProxyToken;
@@ -82,13 +83,6 @@ export function AddProxy({ place }: { place: Place }): JSX.Element {
   );
 }
 
-interface Tag {
-  // key tells the lines apart while their text changes.
-  key: number;
-  name: string;
-  value: string;
-}
-
 function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => void }): JSX.Element {
   const { organization } = place;
   const { answer: tokens, error: noTokens } = useAsked(
@@ -98,7 +92,7 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
   const [isNew, setIsNew] = useState(true);
   const [use, setUse] = useState<ProxyToken>();
   const [name, setName] = useState('');
-  const [tags, setTags] = useState<Tag[]>([{ key: 0, name: '', value: '' }]);
+  const [tags, setTags] = useState(() => linesOf({}));
   const { busy, error, run } = useAction();
 
   const next = async (): Promise<void> => {
@@ -110,20 +104,13 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
       chose({ token: use, secret: undefined, server, before });
       return;
     }
-    const wanted = tags
-      .filter((tag) => tag.name.trim() !== '' || tag.value.trim() !== '')
-      .map((tag) => [tag.name.trim(), tag.value.trim()] as const);
-    const made = await createProxyToken(organization.id, name, Object.fromEntries(wanted));
+    const made = await createProxyToken(organization.id, name, tagsIn(tags));
     chose({ token: made.proxyToken, secret: made.token, server, before });
-  };
-  const change = (key: number, part: Partial<Tag>): void => {
-    setTags(tags.map((tag) => (tag.key === key ? { ...tag, ...part } : tag)));
   };
   const refused = error instanceof Refused ? error : undefined;
   const wrongName = refused?.status === 409 ? messageOf(refused) : (refused?.of('body.name') ?? '');
-  const names = tags.map((tag) => tag.name.trim()).filter((each) => each !== '');
-  const twice = names.find((each, n) => names.indexOf(each) !== n);
-  const wrongTags = twice === undefined ? (refused?.of('body.tags') ?? '') : `The name ${twice} is there twice.`;
+  const twice = repeated(tags);
+  const wrongTags = twice === '' ? (refused?.of('body.tags') ?? '') : twice;
 
   return (
     <form
@@ -208,57 +195,18 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
               setName(event.target.value);
             }}
           />
-          <fieldset>
-            <legend>Tags its proxies must have</legend>
-            <small className="soft">
-              Tags, such as env and prod, will decide which config a proxy gets. With none, any proxy may use the token.
-            </small>
-            {tags.map((tag) => (
-              <div key={tag.key} className="pair">
-                <input
-                  aria-label="Tag name"
-                  placeholder="env"
-                  value={tag.name}
-                  onChange={(event) => {
-                    change(tag.key, { name: event.target.value });
-                  }}
-                />
-                <input
-                  aria-label="Tag value"
-                  placeholder="prod"
-                  value={tag.value}
-                  onChange={(event) => {
-                    change(tag.key, { value: event.target.value });
-                  }}
-                />
-                <button
-                  type="button"
-                  aria-label="Remove the tag"
-                  onClick={() => {
-                    setTags(tags.filter((other) => other.key !== tag.key));
-                  }}
-                >
-                  <Icon of="close" />
-                </button>
-              </div>
-            ))}
-            {wrongTags !== '' && <small className="wrong">{wrongTags}</small>}
-            <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setTags([...tags, { key: Math.max(-1, ...tags.map((tag) => tag.key)) + 1, name: '', value: '' }]);
-                }}
-              >
-                Add a tag
-              </button>
-            </div>
-          </fieldset>
+          <TagFields
+            legend="Tags its proxies must have"
+            hint="Tags, such as env and prod, will decide which config a proxy gets. With none, any proxy may use the token."
+            wrong={wrongTags}
+            lines={tags}
+            setLines={setTags}
+          />
         </>
       )}
       {error !== undefined && wrongName === '' && wrongTags === '' && <Note kind="failed">{messageOf(error)}</Note>}
       <div className="acts end">
-        <button type="submit" className="go" disabled={busy || (isNew && twice !== undefined)}>
+        <button type="submit" className="go" disabled={busy || (isNew && twice !== '')}>
           {isNew ? 'Make the token' : 'Next'}
         </button>
       </div>

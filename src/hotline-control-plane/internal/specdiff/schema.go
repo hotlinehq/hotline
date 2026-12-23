@@ -27,22 +27,27 @@ func (c *comparer) schema(at where, old, now *value) {
 func isTwice(choices *value) bool {
 	types := map[string]int{}
 	var takesAll []string
+	wholeNumbers := 0 // choices of numbers that surely take whole ones too
 	for _, choice := range choices.all() {
 		// Each type counts once for a choice, and a number is an integer too.
 		mine := slices.Compact(slices.Sorted(slices.Values(typesOf(choice.at("type")))))
+		says := choice.without("type", "title", "description", "example", "examples", "deprecated")
 		if slices.Contains(mine, "number") {
+			// One with limits, such as between 0 and 1, may have room for none.
+			if len(says.names) == 0 || slices.Contains(mine, "integer") {
+				wholeNumbers++
+			}
 			mine = slices.DeleteFunc(mine, func(one string) bool { return one == "integer" })
 		}
 		for _, one := range mine {
 			types[one]++
 		}
-		says := choice.without("type", "title", "description", "example", "examples", "deprecated")
 		if len(says.names) == 0 {
 			takesAll = append(takesAll, mine...)
 		}
 	}
 	return slices.ContainsFunc(takesAll, func(one string) bool {
-		return types[one] > 1 || one == "number" && types["integer"] > 0 || one == "integer" && types["number"] > 0
+		return types[one] > 1 || one == "number" && types["integer"] > 0 || one == "integer" && wholeNumbers > 0
 	})
 }
 

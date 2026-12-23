@@ -141,7 +141,8 @@ test('an admin who makes themselves a viewer sees what a viewer sees', async ({ 
   await hotline.press('Make a viewer');
   await hotline.press('Change the role');
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
+  await hotline.follow('Proxies');
   await hotline.reads('An admin of the organization can add one.');
   await expect(hotline.page.getByRole('link', { name: 'Add a proxy' })).toHaveCount(0);
 });
@@ -178,7 +179,7 @@ test('an admin makes a link with which a user sets a new password', async ({ hot
   await hotline.follow('Log in');
   await hotline.logIn({ ...user, password: 'a password quite new' });
 
-  await hotline.sees('Proxies');
+  await hotline.sees('Integrations');
 });
 
 test('a link stays until the admin is done with it, and names the user it is for', async ({ hotline }) => {

@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
 )
 
@@ -33,7 +34,9 @@ type Store struct {
 	proxySecrets map[proxies.Hash]uuid.UUID
 	proxies      map[proxyKey]proxies.Proxy
 	// specs has the versions of all specs, the oldest first.
-	specs []*specVersion
+	specs        []*specVersion
+	apis         map[uuid.UUID]integrations.API
+	integrations map[uuid.UUID]integrations.Integration
 }
 
 type passwordLink struct {
@@ -66,6 +69,8 @@ func New() *Store {
 		proxyTokens:   map[uuid.UUID]proxies.Token{},
 		proxySecrets:  map[proxies.Hash]uuid.UUID{},
 		proxies:       map[proxyKey]proxies.Proxy{},
+		apis:          map[uuid.UUID]integrations.API{},
+		integrations:  map[uuid.UUID]integrations.Integration{},
 	}
 }
 

@@ -154,3 +154,39 @@ CREATE TABLE spec_versions (
 );
 
 CREATE INDEX spec_versions_state_work_asked_at_idx ON spec_versions (state, work_asked_at) WHERE work_asked_at IS NOT NULL;
+
+-- The APIs of vendors, each shared by the integrations that use it.
+CREATE TABLE apis (
+    id uuid CONSTRAINT apis_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT apis_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    hosts text[] NOT NULL,
+    spec_id uuid NOT NULL CONSTRAINT apis_spec_id_fkey REFERENCES specs,
+    created_at timestamptz NOT NULL,
+    CONSTRAINT apis_organization_id_name_key UNIQUE (organization_id, name)
+);
+
+CREATE INDEX apis_spec_id_idx ON apis (spec_id);
+
+-- The customers of an organization, each with the apis it uses. There may be
+-- hundreds of thousands.
+CREATE TABLE integrations (
+    id uuid CONSTRAINT integrations_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT integrations_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    -- The name in small letters, to search in. The program makes it, as which
+    -- small letters the database knows depends on how it was set up.
+    small_name text COLLATE "C" NOT NULL,
+    -- The tags a proxy has to have to know it, as an object of texts.
+    tags jsonb NOT NULL,
+    created_at timestamptz NOT NULL,
+    CONSTRAINT integrations_organization_id_name_key UNIQUE (organization_id, name)
+);
+
+CREATE TABLE integration_apis (
+    integration_id uuid NOT NULL CONSTRAINT integration_apis_integration_id_fkey REFERENCES integrations ON DELETE CASCADE,
+    api_id uuid NOT NULL CONSTRAINT integration_apis_api_id_fkey REFERENCES apis,
+    CONSTRAINT integration_apis_pkey PRIMARY KEY (integration_id, api_id)
+);
+
+CREATE INDEX integration_apis_api_id_integration_id_idx ON integration_apis (api_id, integration_id);

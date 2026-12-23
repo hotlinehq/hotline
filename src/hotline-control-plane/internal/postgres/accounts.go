@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/specs"
 )
@@ -115,6 +116,10 @@ func inOurWords(err error) error {
 		return proxies.ErrNameTaken
 	case "specs_organization_id_name_key":
 		return specs.ErrNameTaken
+	case "apis_organization_id_name_key":
+		return integrations.ErrAPINameTaken
+	case "integration_apis_api_id_fkey":
+		return integrations.ErrAPIUsed
 	case "members_pkey":
 		return accounts.ErrAlreadyMember
 	case "members_organization_id_fkey", "members_user_id_fkey":

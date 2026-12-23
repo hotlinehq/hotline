@@ -286,6 +286,22 @@ model {
         path 'internal/specs'
       }
     }
+    integrations = package 'integrations' {
+      #domain
+      description 'The customers of each organization, and the apis of vendors they use'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/integrations'
+      }
+    }
+    naming = package 'naming' {
+      #domain
+      description 'What a name and a tag may be, for every part that has some'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/naming'
+      }
+    }
     speccheck = package 'speccheck' {
       #domain
       description 'Joins a spec of several files, converts an older one, and checks it as the proxy does, after it measured that it is not too large'
@@ -496,6 +512,7 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.accounts
   controlPlane.cmd -[imports]-> controlPlane.proxies
   controlPlane.cmd -[imports]-> controlPlane.specs
+  controlPlane.cmd -[imports]-> controlPlane.integrations
   controlPlane.cmd -[imports]-> controlPlane.speccheck
   controlPlane.cmd -[imports]-> controlPlane.specdiff
   controlPlane.cmd -[imports]-> controlPlane.specfetch
@@ -505,17 +522,24 @@ model {
   controlPlane.adminapi -[imports]-> controlPlane.accounts
   controlPlane.adminapi -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.specs
+  controlPlane.adminapi -[imports]-> controlPlane.integrations
   controlPlane.sampleapi -[imports]-> controlPlane.operation
   controlPlane.postgres -[imports]-> controlPlane.accounts
   controlPlane.postgres -[imports]-> controlPlane.proxies
   controlPlane.postgres -[imports]-> controlPlane.specs
+  controlPlane.postgres -[imports]-> controlPlane.integrations
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
   controlPlane.inmemory -[imports]-> controlPlane.accounts
   controlPlane.inmemory -[imports]-> controlPlane.proxies
   controlPlane.inmemory -[imports]-> controlPlane.specs
+  controlPlane.inmemory -[imports]-> controlPlane.integrations
   controlPlane.storetest -[imports]-> controlPlane.accounts
   controlPlane.storetest -[imports]-> controlPlane.proxies
   controlPlane.storetest -[imports]-> controlPlane.specs
+  controlPlane.storetest -[imports]-> controlPlane.integrations
+  controlPlane.accounts -[imports]-> controlPlane.naming
+  controlPlane.proxies -[imports]-> controlPlane.naming
+  controlPlane.integrations -[imports]-> controlPlane.naming
   controlPlane.speccheck -[imports]-> controlPlane.specs
   controlPlane.speccheck -[imports]-> controlPlane.openapi
   controlPlane.speccheck -[imports]-> controlPlane.asyncapi

@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -149,24 +150,36 @@ func (o fileOperation) InOrganization() bool { return strings.Contains(o.path, "
 // OfMembers says whether only members of the organization may call it.
 func (o fileOperation) OfMembers() bool { return o.Role() == "viewer" || o.Role() == "admin" }
 
-// Example is the example of the request's body, empty for none.
-func (o fileOperation) Example() string {
+// BodyWith is the example of the request's body, empty for none, with what the
+// organization has in the place of the example's ids.
+func (o fileOperation) BodyWith(ids map[string]string) string {
 	content, found := o.RequestBody.Content["application/json"]
 	if !found {
 		return ""
 	}
 	Expect(content.Example).NotTo(BeEmpty(), "the body of "+o.ID+" needs an example")
-	body, err := json.Marshal(content.Example)
+	example := maps.Clone(content.Example)
+	if _, has := example["specId"]; has {
+		example["specId"] = ids["specId"]
+	}
+	if _, has := example["apiIds"]; has {
+		example["apiIds"] = []string{ids["apiId"]}
+	}
+	body, err := json.Marshal(example)
 	Expect(err).NotTo(HaveOccurred())
 	return string(body)
 }
 
 // PathWith is the path with a value for each of its parameters. The query of the
-// one operation that needs one compares a version with itself.
+// one operation that needs one compares a version with itself. An api is
+// deleted that no integration has.
 func (o fileOperation) PathWith(ids map[string]string) string {
 	path := o.path
 	if o.ID == "listSpecDifferences" {
 		path = strings.ReplaceAll(path, "{specVersionId}", "{readySpecVersionId}") + "?from={readySpecVersionId}"
+	}
+	if o.ID == "deleteApi" {
+		path = strings.ReplaceAll(path, "{apiId}", "{unusedApiId}")
 	}
 	for name, id := range ids {
 		path = strings.ReplaceAll(path, "{"+name+"}", id)
@@ -176,7 +189,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token, a proxy and a spec, a third one with no members, and the
+// invitation, a proxy token, a proxy, a spec, an api and an integration, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -212,8 +225,11 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
+	api := admin.AddAPI(id, strings.ToLower(name), latest[0].Spec.String(), strings.ToLower(name)+".example")
 	s.within[id] = map[string]string{
-		"userId": admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
+		"apiId": api, "unusedApiId": admin.AddAPI(id, strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
+		"integrationId": admin.Register(id, strings.ToLower(name)+" shop", api),
+		"userId":        admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 		"readySpecVersionId": ready.String(),
@@ -244,7 +260,7 @@ func (s twoOrganizations) ids(organization string) map[string]string {
 }
 
 func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization string) *httptest.ResponseRecorder {
-	return caller.call(o.method, o.PathWith(s.ids(organization)), o.Example())
+	return caller.call(o.method, o.PathWith(s.ids(organization)), o.BodyWith(s.ids(organization)))
 }
 
 // CallThroughAcme calls as Acme's admin, for Acme, with the ids of what Bolt
@@ -252,7 +268,7 @@ func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization 
 func (s twoOrganizations) CallThroughAcme(o fileOperation) *httptest.ResponseRecorder {
 	ids := s.ids(s.bolt)
 	ids["organizationId"] = s.acme
-	return s.acmesAdmin.call(o.method, o.PathWith(ids), o.Example())
+	return s.acmesAdmin.call(o.method, o.PathWith(ids), o.BodyWith(ids))
 }
 
 // Rightful is who may call the operation with no more than its role, and an
@@ -292,7 +308,11 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		latest, err := s.specs.List(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		apis, err := s.customers.APIs(ctx, organization.ID)
+		Expect(err).NotTo(HaveOccurred())
+		shops, _, err := s.customers.List(ctx, organization.ID, integrations.Query{Limit: 100})
+		Expect(err).NotTo(HaveOccurred())
+		everything = append(everything, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }
