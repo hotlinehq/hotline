@@ -162,8 +162,8 @@ type browser struct {
 	log       *gbytes.Buffer
 	now       *time.Time // shared by the browsers of one test
 	cookie    *http.Cookie
-	// organizations are what the calls are for: one, none, or two by mistake. A login
-	// chooses the first one of the user, as the browser app does.
+	// organizations are what the calls are for: one, none, or two by mistake. Join
+	// chooses the first one of the user, and JoinEva the one it makes.
 	organizations []string
 	// authorization is the header of a program with an API key.
 	authorization string
