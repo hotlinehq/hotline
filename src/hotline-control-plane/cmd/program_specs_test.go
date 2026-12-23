@@ -49,7 +49,7 @@ var _ = Describe("Specs at the hotline-control-plane program", func() {
 
 		Expect(created).NotTo(HaveKey("uploadUrl"))
 		Eventually(func() map[string]any { return sut.Call(http.MethodGet, version, "") }).WithTimeout(20 * time.Second).
-			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("it is not at a public address")))))
+			Should(And(HaveKeyWithValue("state", "failed"), HaveKeyWithValue("problems", ConsistOf(ContainSubstring("no host with a public address")))))
 	})
 
 	It("fail when the proxies cannot use them", func() {

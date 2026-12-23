@@ -26,6 +26,10 @@ var _ = Describe("The check of a spec", func() {
 		Expect(problemsOf(`{"openapi":"3.2.0","paths":{}}`)).To(BeEmpty())
 	})
 
+	It("tells of a reference by a name that no schema has", func() {
+		Expect(problemsOf(withSchema("{ $ref: '#order' }"))).To(ConsistOf(ContainSubstring("#order")))
+	})
+
 	It("finds nothing in the largest of our catalog", func() {
 		Expect(problemsOf(stripe())).To(BeEmpty())
 	})

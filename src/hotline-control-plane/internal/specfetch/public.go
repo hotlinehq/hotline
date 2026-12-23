@@ -22,13 +22,7 @@ func PublicOnly() http.RoundTripper {
 		Timeout: 10 * time.Second,
 		// It is asked about the address that a name turned out to have, right before
 		// the connection to it, so a name cannot change in between.
-		ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error {
-			to, err := netip.ParseAddrPort(address)
-			if err != nil || !public(to.Addr()) {
-				return errNotPublic
-			}
-			return nil
-		},
+		ControlContext: func(_ context.Context, _, address string, _ syscall.RawConn) error { return checkPublic(address) },
 	}
 	return &http.Transport{
 		DialContext:            dialer.DialContext,
@@ -38,6 +32,15 @@ func PublicOnly() http.RoundTripper {
 		IdleConnTimeout:        10 * time.Second,
 		MaxResponseHeaderBytes: 64 << 10,
 	}
+}
+
+// checkPublic gives errNotPublic for an address with a port that is not public.
+func checkPublic(address string) error {
+	to, err := netip.ParseAddrPort(address)
+	if err != nil || !public(to.Addr()) {
+		return errNotPublic
+	}
+	return nil
 }
 
 // public says whether everyone on the internet reaches the same host at an address.

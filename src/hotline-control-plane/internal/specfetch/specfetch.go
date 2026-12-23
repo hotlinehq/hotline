@@ -65,9 +65,6 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 		if len(files) == specarchive.MaxFiles {
 			return nil, "", errTooMany
 		}
-		if specs.CheckAddress(address) != nil {
-			return nil, "", specs.ErrAddress
-		}
 		content, really, err := f.get(within, address, left)
 		if err != nil {
 			return nil, "", err
@@ -96,7 +93,7 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 // get gets a file, and says where it really is when the address leads on.
 func (f *Fetcher) get(ctx context.Context, address string, most int64) (content []byte, really string, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
+	if err != nil || specs.CheckAddress(address) != nil {
 		return nil, "", specs.ErrAddress
 	}
 	request.Header.Set("User-Agent", "hotline-control-plane")
