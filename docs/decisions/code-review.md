@@ -12,6 +12,8 @@ The code review of 2026-12-01 found nine bugs that our tests passed. Four came f
 7. **`make check` before every push (Peter, 2026-12-23).** It runs `make lint`, `make test`, `make test-postgres` and `make cover` in that order, so a push does not break a check the repository already has. `make lint` now also vets the code built with the `e2e` tag. CI runs more (the browser app's tests, and the checks that generated files are up to date), which the comment on `check` names.
 8. **Tricky number texts and schemas (Peter, 2026-12-23).** Most of Greptile's findings in the spec check and the spec comparison were unusual but valid numbers and JSON Schemas (`0e100`, an integer past 2^53, `type: [number, integer]`, a reference to `false`). They join the tricky host names in `src/hotline-testkit/tricky`, and the reviewer tries them.
 
+9. **Decomplect comes from its plugin (Peter, 2026-12-23).** A start-of-session hook used to copy the newest decomplect skill into each cloud session (Peter, 2026-11-18). Decomplect is now a plugin Peter installs into Claude Code, and the skill moved to `plugins/decomplect` in its repository, so the hook found nothing. The hook is removed. Cloud sessions get the skill only once the plugin is listed in `.claude/settings.json`, which is not decided yet.
+
 ## Tripwires (2026-12-02)
 
 - Confirmation: `CLAUDE.md` asks for the `code-reviewer` agent (`proxy-reviewer` until 2026-12-23), and `.claude/agents/code-reviewer.md` exists.
