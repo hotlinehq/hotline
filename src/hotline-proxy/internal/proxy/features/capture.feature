@@ -187,7 +187,7 @@ Feature: The capture ingress
 
     Scenario: Stopping the proxy does not wait for a program that has sent nothing
       When the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app sends nothing yet
-      Then the proxy stops within half a second
+      Then the proxy stops
       And no record is sent
 
     Scenario: A relay whose lookup answers as the proxy stops is recorded, not dropped

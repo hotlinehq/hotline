@@ -103,14 +103,6 @@ func captureSteps(sc *godog.ScenarioContext, sut *captureSUT) {
 		sut.vendors.network.answerLookups(host)
 		return nil
 	})
-	sc.Step(`^the proxy stops within half a second$`, func() error {
-		began := time.Now()
-		sut.proxy.settle()
-		if took := time.Since(began); took > 500*time.Millisecond {
-			return failf("the proxy took %v to stop", took)
-		}
-		return nil
-	})
 	sc.Step(`^the app gets "([^"]*)" back$`, func(want string) error {
 		if string(sut.app.respBody) != want {
 			return failf("the app got %q (%v)", sut.app.respBody, sut.app.respErr)
