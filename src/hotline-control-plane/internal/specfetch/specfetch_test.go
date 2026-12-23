@@ -55,7 +55,7 @@ var _ = Describe("Fetching a spec", func() {
 
 	It("follows a few redirects, to https alone", func() {
 		sut := forHost(map[string]string{
-			"/old": "to:/new", "/new": "openapi: 3.2.0", "/circle": "to:/circle", "/plain": "to:http://a.example/", "/login": "to:https://eva:secret@a.example/",
+			"/old": "to:/new", "/new": "openapi: 3.2.0", "/circle": "to:/circle", "/plain": "to:http://a.example/", "/login": "to:https://eva@a.example/",
 		})
 
 		Expect(sut.Fetch("/old")).To(BeEquivalentTo("openapi: 3.2.0"))
@@ -120,7 +120,10 @@ func TestAFetchEndsAfter90SecondsOrWhenTheControlPlaneStops(t *testing.T) {
 		g := NewWithT(t)
 		sut := forTransport(func(r *http.Request) (*http.Response, error) {
 			slow := answer("")
-			slow.Body = io.NopCloser(untilDone{r.Context()})
+			slow.Body = io.NopCloser(readerFunc(func([]byte) (int, error) {
+				<-r.Context().Done()
+				return 0, r.Context().Err()
+			}))
 			return slow, nil
 		})
 		begun := time.Now()
@@ -202,10 +205,6 @@ func answer(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-// untilDone is a body that never comes.
-type untilDone struct{ ctx context.Context }
+type readerFunc func([]byte) (int, error)
 
-func (u untilDone) Read([]byte) (int, error) {
-	<-u.ctx.Done()
-	return 0, u.ctx.Err()
-}
+func (f readerFunc) Read(into []byte) (int, error) { return f(into) }

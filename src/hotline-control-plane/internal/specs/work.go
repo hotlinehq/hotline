@@ -105,10 +105,10 @@ func (s *Specs) begin(ctx context.Context, w work, ended chan<- struct{}, logger
 	}
 	one := job{version, file, began, logger.With(
 		"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)}
+	// uncaught: it catches its own panic, so that the version can say so.
 	go func() {
 		defer func() { ended <- struct{}{} }()
 		defer func() {
-			// A file can so fail only its own version.
 			if cause := recover(); cause != nil {
 				one.logger.ErrorContext(ctx, "the work on a spec panicked", "cause", fmt.Sprint(cause), "stack", string(debug.Stack()))
 				s.fail(ctx, one, panicked)

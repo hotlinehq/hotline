@@ -3,7 +3,7 @@ package specarchive_test
 import (
 	"archive/zip"
 	"bytes"
-	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -81,7 +81,7 @@ func written(count int, method uint16, content []byte) []byte {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
 	for i := range count {
-		entry, err := writer.CreateHeader(&zip.FileHeader{Name: fmt.Sprint(i), Method: method})
+		entry, err := writer.CreateHeader(&zip.FileHeader{Name: strconv.Itoa(i), Method: method})
 		Expect(err).WithOffset(2).NotTo(HaveOccurred())
 		_, err = entry.Write(content)
 		Expect(err).WithOffset(2).NotTo(HaveOccurred())
