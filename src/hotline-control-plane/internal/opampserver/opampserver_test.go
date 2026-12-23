@@ -149,10 +149,16 @@ var _ = Describe("A proxy that connects", func() {
 		last := sut.Connect("ws", map[string]string{"env": "prod"})
 		Eventually(sut.States).Should(HaveLen(8))
 		Consistently(last.Configs).WithTimeout(200 * time.Millisecond).Should(BeEmpty())
-		asked, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-		defer cancel()
-		_, err := sut.post(asked, "Bearer "+sut.secret, someProxyWith("env", "prod"))
-		Expect(err).To(MatchError(context.DeadlineExceeded))
+		asking, hangUp := context.WithCancel(context.Background())
+		answered := make(chan error, 1)
+		go func() {
+			_, err := sut.post(asking, "Bearer "+sut.secret, someProxyWith("env", "prod"))
+			answered <- err
+		}()
+		Eventually(sut.States).Should(HaveLen(9))
+		Consistently(answered).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		hangUp()
+		Eventually(answered).Should(Receive(MatchError(context.Canceled)))
 
 		for _, reader := range readers {
 			Expect(reader.Close()).To(Succeed())
