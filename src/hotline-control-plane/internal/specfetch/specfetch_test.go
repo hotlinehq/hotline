@@ -46,11 +46,23 @@ var _ = Describe("Fetching a spec", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(specarchive.Read(archive)).To(HaveExactElements(
-			specarchive.File{Address: sut.server.URL + "/v1/openapi.yaml", Content: []byte(sut.files["/v1/openapi.yaml"])},
-			specarchive.File{Address: sut.server.URL + "/a.yaml", Content: []byte("b: {items: {$ref: c.json}}")},
-			specarchive.File{Address: sut.server.URL + "/c.json", Content: []byte("{}")},
+			specarchive.File{Address: sut.server.URL + "/v1/openapi.yaml", Really: sut.server.URL + "/v1/openapi.yaml", Content: []byte(sut.files["/v1/openapi.yaml"])},
+			specarchive.File{Address: sut.server.URL + "/a.yaml", Really: sut.server.URL + "/a.yaml", Content: []byte("b: {items: {$ref: c.json}}")},
+			specarchive.File{Address: sut.server.URL + "/c.json", Really: sut.server.URL + "/c.json", Content: []byte("{}")},
 		))
 		Expect(sut.Asked()).To(HaveLen(3), "each once")
+	})
+
+	It("looks for the other files where the first really is", func() {
+		sut := forHost(map[string]string{"/latest": "to:/v3/openapi.yaml", "/v3/openapi.yaml": "components: {schemas: {a: {$ref: a.yaml}}}", "/v3/a.yaml": "{}"})
+
+		archive, err := sut.Fetch("/latest")
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(specarchive.Read(archive)).To(HaveExactElements(
+			And(HaveField("Address", sut.server.URL+"/latest"), HaveField("Really", sut.server.URL+"/v3/openapi.yaml")),
+			HaveField("Address", sut.server.URL+"/v3/a.yaml"),
+		))
 	})
 
 	It("follows a few redirects, to https alone", func() {
@@ -97,7 +109,7 @@ var _ = Describe("Fetching a spec", func() {
 
 			Expect(err).To(MatchError("https://a.example/: " + problem))
 		},
-		Entry(nil, &net.DNSError{Err: "no such host", Name: "a.example", Server: "10.0.0.2:53"}, "no such host is known"),
+		Entry(nil, &net.DNSError{Err: "no such host", Name: "a.example", Server: "10.0.0.2:53"}, "no host with a public address is known by this name, and Hotline imports from no other"),
 		Entry(nil, &tls.CertificateVerificationError{Err: io.EOF}, "its certificate is not valid"),
 		Entry(nil, context.DeadlineExceeded, "it did not come in time"),
 		Entry(nil, errors.New("dial tcp 10.0.0.2: refused"), "it cannot be reached"), //nolint:err113 // any error will do
@@ -107,9 +119,9 @@ var _ = Describe("Fetching a spec", func() {
 		sut := forHost(map[string]string{"/a": "openapi: 3.2.0"})
 		sut.Fetcher = specfetch.New(specfetch.PublicOnly())
 
-		Expect(sut.Problem("/a")).To(Equal("/a: it is not at a public address, and Hotline imports from no other"))
+		Expect(sut.Problem("/a")).To(Equal("/a: no host with a public address is known by this name, and Hotline imports from no other"))
 		_, err := sut.Fetcher.Fetch(context.Background(), strings.Replace(sut.server.URL, "127.0.0.1", "localhost", 1))
-		Expect(err).To(MatchError(ContainSubstring("not at a public address")))
+		Expect(err).To(MatchError(ContainSubstring("no host with a public address")))
 		Expect(sut.Asked()).To(BeEmpty())
 	})
 })
@@ -134,8 +146,10 @@ func TestAFetchEndsAfter90SecondsOrWhenTheControlPlaneStops(t *testing.T) {
 
 		stopped, stop := context.WithTimeout(context.Background(), time.Second)
 		defer stop()
+		begun = time.Now()
 		_, err = sut.Fetcher.Fetch(stopped, "https://a.example/")
-		g.Expect(err).To(MatchError(ContainSubstring("the control plane stopped meanwhile")))
+		g.Expect(err).To(HaveOccurred())
+		g.Expect(time.Since(begun)).To(Equal(time.Second))
 	})
 }
 
@@ -199,7 +213,13 @@ func (s *fetchSUT) Asked() []string {
 
 type roundTrip func(*http.Request) (*http.Response, error)
 
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := f(r)
+	if response != nil {
+		response.Request = r
+	}
+	return response, err
+}
 
 func answer(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}

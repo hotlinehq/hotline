@@ -122,6 +122,12 @@ func (s *Specs) begin(ctx context.Context, w work, ended chan<- struct{}, logger
 // fetch gets the file of a version from its address, and has it checked.
 func (s *Specs) fetch(ctx context.Context, one job, fetch func(context.Context, string) ([]byte, error)) {
 	file, err := fetch(ctx, one.version.ImportedFrom)
+	if err != nil && ctx.Err() != nil {
+		if s.end(ctx, one, func(ctx context.Context) error { return s.store.ReturnSpecWork(ctx, one.version.ID, one.began) }) {
+			one.logger.InfoContext(ctx, "spec not imported, as the control plane stops: it is again after the next start, or by another copy")
+		}
+		return
+	}
 	if err != nil {
 		problem := OneLine(err.Error())
 		one.logger.InfoContext(ctx, "spec not imported", "problem", problem)

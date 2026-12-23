@@ -124,7 +124,7 @@ func (s *Store) AskSpecCheck(_ context.Context, by, organization, id uuid.UUID, 
 		return specs.Version{}, specs.ErrChecking
 	case version.State == specs.Ready:
 		return specs.Version{}, specs.ErrReady
-	case version.file == nil:
+	case version.Size == 0:
 		return specs.Version{}, specs.ErrNoFile
 	}
 	version.State, version.Problems, version.Changes, version.converted = specs.Checking, []string{}, []string{}, nil
@@ -166,6 +166,17 @@ func (s *Store) EndSpecFetch(_ context.Context, version uuid.UUID, began time.Ti
 	}
 	fetched.State, fetched.file, fetched.Size = specs.Checking, slices.Clone(file), len(file)
 	fetched.asked, fetched.began = now, time.Time{}
+	return nil
+}
+
+func (s *Store) ReturnSpecWork(_ context.Context, version uuid.UUID, began time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	returned := s.worked(version, began)
+	if returned == nil {
+		return specs.ErrNotFound
+	}
+	returned.began = time.Time{}
 	return nil
 }
 

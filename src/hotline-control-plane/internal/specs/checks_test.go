@@ -169,6 +169,21 @@ var _ = Describe("The import of a version", func() {
 		Eventually(sut.log).Should(gbytes.Say("ended too late and does not count.*spec.name=slow"))
 	})
 
+	It("begins again after a restart when the control plane is told to stop", func() {
+		sut := forChecks()
+		sut.Import("stripe", "https://a.example/endless")
+		Eventually(sut.slow).Should(Receive())
+
+		sut.stop()
+
+		Eventually(sut.ended).Should(BeClosed())
+		Expect(sut.log).To(gbytes.Say("spec not imported, as the control plane stops"))
+		Expect(sut.VersionOf("stripe")()).To(And(HaveField("State", specs.Fetching), HaveField("Problems", BeEmpty())))
+		again, _, err := sut.store.BeginSpecWork(context.Background(), specs.Fetching, sut.now)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(again.SpecName).To(Equal("stripe"))
+	})
+
 	DescribeTable("tells a problem in one short line, whatever the file says",
 		func(text, line string) { Expect(specs.OneLine(text)).To(Equal(line)) },
 		Entry(nil, "a\x00b\nc", "a b c"),
@@ -236,8 +251,8 @@ func (s checksSUT) check(file []byte) specs.Result {
 var errGone = errors.New("it answered with status 404")
 
 // fetch gives the last part of an address as the file there. The control plane waits
-// for finish at "slow", whose file is good.
-func (s checksSUT) fetch(_ context.Context, address string) ([]byte, error) {
+// for finish at "slow", whose file is good, and "endless" never comes.
+func (s checksSUT) fetch(ctx context.Context, address string) ([]byte, error) {
 	switch file := path.Base(address); file {
 	case "gone":
 		return nil, errGone
@@ -245,6 +260,10 @@ func (s checksSUT) fetch(_ context.Context, address string) ([]byte, error) {
 		s.slow <- struct{}{}
 		<-s.finish
 		return []byte("good"), nil
+	case "endless":
+		s.slow <- struct{}{}
+		<-ctx.Done()
+		return nil, ctx.Err()
 	default:
 		return []byte(file), nil
 	}

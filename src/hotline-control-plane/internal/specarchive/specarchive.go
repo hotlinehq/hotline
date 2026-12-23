@@ -5,6 +5,7 @@ package specarchive
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -21,10 +22,11 @@ const (
 // ErrUnreadable is returned for an archive that Read does not take.
 var ErrUnreadable = errors.New("the file is a zip archive that Hotline cannot read")
 
-// File is one file of a spec, with its web address.
+// File is one file of a spec, with the web address that others know it by, and the one
+// where it really is, which its own references start from.
 type File struct {
-	Address string
-	Content []byte
+	Address, Really string
+	Content         []byte
 }
 
 const scheme = "https://"
@@ -39,7 +41,11 @@ func Write(files []File) ([]byte, error) {
 	var archive bytes.Buffer
 	writer := zip.NewWriter(&archive)
 	for _, file := range files {
-		entry, err := writer.Create(strings.TrimPrefix(file.Address, scheme) + noFolder)
+		header := zip.FileHeader{Name: strings.TrimPrefix(file.Address, scheme) + noFolder, Method: zip.Deflate}
+		if file.Really != file.Address {
+			header.Comment = file.Really
+		}
+		entry, err := writer.CreateHeader(&header)
 		if err == nil {
 			_, err = entry.Write(file.Content)
 		}
@@ -71,7 +77,8 @@ func Read(archive []byte) ([]File, error) {
 			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		left -= int64(len(content))
-		files = append(files, File{scheme + strings.TrimSuffix(entry.Name, noFolder), content})
+		address := scheme + strings.TrimSuffix(entry.Name, noFolder)
+		files = append(files, File{address, cmp.Or(entry.Comment, address), content})
 	}
 	return files, nil
 }

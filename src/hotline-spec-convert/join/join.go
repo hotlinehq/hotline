@@ -5,11 +5,9 @@
 package join
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
-	"net/url"
-	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -22,8 +20,11 @@ var (
 	// ErrReference is returned for a reference to a place that is not there, or that
 	// Hotline does not follow.
 	ErrReference = errors.New("a reference leads nowhere")
-	// ErrTooLarge is returned for a spec that is too large once it is joined.
-	ErrTooLarge = errors.New("the files are too large once they are joined")
+	// ErrTwice is returned when a part and what it refers to say the same thing
+	// differently.
+	ErrTwice = errors.New("a part says something, and so does what it refers to")
+	// ErrTooLarge is returned for a spec with more than maxNodes.
+	ErrTooLarge = fmt.Errorf("the spec is too large: with what its files refer to, it has more than %d values, names and texts", maxNodes)
 )
 
 // maxNodes is the most values, names and texts that all files may have together, and
@@ -32,21 +33,22 @@ var (
 // 520,000.
 const maxNodes = 1_500_000
 
-// Files gives a spec as one file, in YAML, and says what changed. name is the address
-// of the file, which the references in it start from; get gives the file at another
-// address, and is asked once for each. Without a change there is no joined file: the
-// file points to no other, or it is no YAML or JSON.
-func Files(name string, file []byte, get func(name string) ([]byte, error)) (joined []byte, changes []string, err error) {
-	document := yamldoc.Read(file)
+// Files gives a spec as one file, in YAML, and says what changed. address is that of the
+// file, which the references in it start from. get gives the file at another address, and
+// the address where it really is when it was sent on to that. It is asked once for each.
+// Without a change there is no joined file: the file points to no other, or it is no
+// YAML or JSON.
+func Files(address string, file []byte, get func(address string) (file []byte, really string, err error)) (joined []byte, changes []string, err error) {
+	j := joiner{
+		first: address, get: get, files: map[string]*yaml.Node{}, really: map[string]string{address: address}, index: map[*yaml.Node]map[string]*yaml.Node{},
+		homes: map[place]string{}, seen: map[*yaml.Node]bool{}, taken: map[string]int{}, renamed: map[string]string{}, sections: map[string]*yaml.Node{},
+	}
+	document, err := j.read(address, file)
+	if err != nil {
+		return nil, nil, err
+	}
 	if document.Root() == nil || document.Root().Kind != yaml.MappingNode {
 		return nil, nil, nil
-	}
-	j := joiner{
-		first: name, get: get, files: map[string]*yaml.Node{}, homes: map[target]string{},
-		from: map[*yaml.Node]string{}, seen: map[*yaml.Node]bool{}, taken: map[string]bool{},
-	}
-	if err := j.add(name, document); err != nil {
-		return nil, nil, err
 	}
 	if err := j.join(document.Root()); err != nil {
 		return nil, nil, err
@@ -54,8 +56,8 @@ func Files(name string, file []byte, get func(name string) ([]byte, error)) (joi
 	if len(j.files) > 1 {
 		changes = append(changes, fmt.Sprintf("the spec was in %d files: it is one now", len(j.files)))
 	}
-	if j.paths > 0 {
-		changes = append(changes, yamldoc.Places("a path, a call or a list of shared parts that is a reference: written out", j.paths))
+	if j.inPlace > 0 {
+		changes = append(changes, yamldoc.Places("a path, a call or a list of shared parts that is a reference: written out", j.inPlace))
 	}
 	if len(changes) == 0 {
 		return nil, nil, nil
@@ -63,40 +65,67 @@ func Files(name string, file []byte, get func(name string) ([]byte, error)) (joi
 	if j.writtenOut > 0 {
 		changes = append(changes, yamldoc.Places(yamldoc.ToldWrittenOut, j.writtenOut))
 	}
+	if j.ids > 0 {
+		changes = append(changes, yamldoc.Places("$id of a schema in another file, which says where its references start: left out, as they are written anew", j.ids))
+	}
 	joined, err = document.Bytes()
 	return joined, changes, err
 }
 
-// target is a place that a reference points to: a file, and the way in it as in
-// /components/schemas/Order, empty for the whole file.
-type target struct{ file, way string }
-
 type joiner struct {
 	first string
-	get   func(name string) ([]byte, error)
+	get   func(address string) ([]byte, string, error)
 	files map[string]*yaml.Node
-	// homes say where in the first file a place of another file is now.
-	homes map[target]string
-	// from says which file a part came from, when it is another than what it is in.
-	from map[*yaml.Node]string
-	seen map[*yaml.Node]bool
-	// taken are the homes that are used, whoever uses them.
-	taken map[string]bool
-	// nodes are those of all files, and copied those that were copied.
-	nodes, copied int
-	// paths are the references written out in their place.
-	paths, writtenOut int
+	// really is where the file at an address is.
+	really map[string]string
+	// index has the values of the large maps by their keys. It does not have what moved
+	// there since, as no reference that is still to be followed names that.
+	index map[*yaml.Node]map[string]*yaml.Node
+	// homes say where in the first file a place of another file is now. What is in it
+	// is in the home too.
+	homes map[place]string
+	seen  map[*yaml.Node]bool
+	// taken are the homes that are used, whoever uses them, with how often that name
+	// was wanted.
+	taken map[string]int
+	// renamed are the homes whose name was taken, with the name wanted.
+	renamed map[string]string
+	// marks and nodes count what the files hold, and copied what was copied from them.
+	marks, nodes, copied int
+	// sections are the lists that parts moved to.
+	sections map[string]*yaml.Node
+	// inPlace are the references written out in their place.
+	inPlace, writtenOut, ids int
 }
 
-// add keeps a file that was read.
-func (j *joiner) add(name string, document yamldoc.Document) error {
+// read reads a file, and has each reference in it say the whole address. So a part of
+// it means the same wherever it moves to.
+func (j *joiner) read(address string, file []byte) (yamldoc.Document, error) {
+	// Each value has one of these before it. A file with too many needs a lot of memory
+	// before we could count its values.
+	for _, mark := range []string{",", ":", "\n", "[", "{", "- "} {
+		j.marks += bytes.Count(file, []byte(mark))
+	}
+	if j.marks > maxNodes {
+		return yamldoc.Document{}, ErrTooLarge
+	}
+	document := yamldoc.Read(file)
+	if document.Root() == nil {
+		return document, nil
+	}
 	places, err := document.WriteOut()
 	if err != nil {
-		return err
+		return document, err
 	}
 	j.writtenOut += places
-	j.files[name] = document.Root()
-	return tooMany(&j.nodes, document.Root())
+	j.files[address] = document.Root()
+	if err := tooMany(&j.nodes, document.Root()); err != nil {
+		return document, err
+	}
+	if address != j.first {
+		j.wholeReferences(address, document.Root())
+	}
+	return document, nil
 }
 
 func tooMany(count *int, node *yaml.Node) error {
@@ -111,23 +140,27 @@ func tooMany(count *int, node *yaml.Node) error {
 	return nil
 }
 
-// file gives another file by its address.
-func (j *joiner) file(name string) (*yaml.Node, error) {
-	if root, known := j.files[name]; known {
-		return root, nil
+// file gives another file by its address, and where it really is.
+func (j *joiner) file(address string) (*yaml.Node, string, error) {
+	if really, known := j.really[address]; known {
+		return j.files[really], really, nil
 	}
-	file, err := j.get(name)
+	file, really, err := j.get(address)
 	if err != nil {
-		return nil, fmt.Errorf("the spec points to %s: %w", name, err)
+		return nil, "", fmt.Errorf("the spec points to %s: %w", address, err)
 	}
-	document := yamldoc.Read(file)
+	j.really[address], j.really[really] = really, really
+	if root, known := j.files[really]; known {
+		return root, really, nil
+	}
+	document, err := j.read(really, file)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %w", address, err)
+	}
 	if document.Root() == nil {
-		return nil, fmt.Errorf("%w: %s is not YAML or JSON", ErrReference, name)
+		return nil, "", fmt.Errorf("%w: %s is not YAML or JSON", ErrReference, address)
 	}
-	if err := j.add(name, document); err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	return document.Root(), nil
+	return document.Root(), really, nil
 }
 
 // kind says what a part of a spec is, as far as joining has to know.
@@ -140,115 +173,214 @@ const (
 	named kind = 10
 )
 
-const (
-	sharedSchemas = "#/components/schemas/"
-	// sharedOthers is for what is no schema. The converters follow a reference
-	// anywhere, so it need not say what each is.
-	sharedOthers = "#/x-joined/"
-)
-
 // join joins the other files into the first.
 func (j *joiner) join(root *yaml.Node) error {
-	if err := j.shared(yamldoc.ValueOf(root, "components")); err != nil {
+	for name := range yamldoc.All(yamldoc.ValueOf(root, "x-joined")) {
+		j.taken[sharedOthers+name] = 1
+	}
+	if err := j.partsInPlace(root); err != nil {
 		return err
 	}
-	return j.walk(root, j.first, other)
+	return j.walk(root, other)
 }
 
-// shared has each shared part that is only a reference to another file become that
-// part, before anything else gives it another home: its name may say something, as
-// in a discriminator.
-func (j *joiner) shared(components *yaml.Node) error {
-	if components == nil {
-		return nil
-	}
-	if err := j.writeOut(components, j.first); err != nil {
+// partsInPlace writes out the parts of a spec that have to be where they are. Hotline
+// finds the calls of a spec without following a reference to a path or a call. OpenAPI
+// has no reference for a call, but vendors write it. An operation of AsyncAPI names its
+// channel by where that is. And the name of a shared part may say something, as in a
+// discriminator, so it moves there before anything else gives it another home.
+func (j *joiner) partsInPlace(root *yaml.Node) error {
+	if err := j.partInPlace(root, "#", "paths"); err != nil {
 		return err
 	}
-	for section, parts := range yamldoc.All(components) {
-		if _, leads := insideOf(other, section); !leads {
-			continue
+	if err := j.partInPlace(root, "#", "components"); err != nil {
+		return err
+	}
+	for section := range yamldoc.All(yamldoc.ValueOf(root, "components")) {
+		if _, leads := insideOf(other, section, nil); leads {
+			if err := j.listInPlace(yamldoc.ValueOf(root, "components"), "#/components", section); err != nil {
+				return err
+			}
 		}
-		file := j.fileOf(parts, j.fileOf(components, j.first))
-		if err := j.writeOut(parts, file); err != nil {
+	}
+	for _, list := range []string{"channels", "operations"} {
+		if err := j.listInPlace(root, "#", list); err != nil {
 			return err
 		}
-		for name, part := range yamldoc.All(parts) {
-			home := "#/components/" + section + "/" + escaped(name)
-			j.taken[home] = true
-			reference := referenceOf(part)
-			if reference == nil || len(part.Content) != 2 {
-				continue
-			}
-			to, err := j.targetOf(reference.Value, j.fileOf(part, file))
-			if err != nil {
-				return err
-			}
-			if _, has := j.homes[to]; has || to.file == j.first {
-				continue
-			}
-			moved, err := j.copyOf(to)
-			if err != nil {
-				return err
-			}
-			j.homes[to] = home
-			*part = *moved
-			j.from[part] = to.file
+	}
+	for path, item := range yamldoc.All(yamldoc.ValueOf(root, "paths")) {
+		if err := j.pathInPlace(item, "#/paths/"+escaped(path)); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// fileOf is the file a part came from: that of what it is in, if nothing else is
-// known.
-func (j *joiner) fileOf(part *yaml.Node, around string) string {
-	if file, known := j.from[part]; known {
-		return file
-	}
-	return around
+func (j *joiner) partInPlace(around *yaml.Node, way, name string) error {
+	return j.writeOut(yamldoc.ValueOf(around, name), way+"/"+escaped(name))
 }
 
-// walk changes the references in a part of a file, and moves what they point to.
-func (j *joiner) walk(node *yaml.Node, file string, here kind) error {
+// listInPlace writes out a list of parts, and each part in it that is a reference to
+// another file, but one that has another home already.
+func (j *joiner) listInPlace(around *yaml.Node, way, name string) error {
+	if err := j.partInPlace(around, way, name); err != nil {
+		return err
+	}
+	parts, way := yamldoc.ValueOf(around, name), way+"/"+escaped(name)
+	for name := range yamldoc.All(parts) {
+		j.taken[way+"/"+name] = 1
+	}
+	for name, part := range yamldoc.All(parts) {
+		reference := referenceOf(part)
+		if reference == nil || len(part.Content) != 2 {
+			continue
+		}
+		to, _, err := j.find(reference.Value)
+		if err != nil {
+			return err
+		}
+		if _, has := j.homeOf(to); has {
+			continue
+		}
+		if err := j.writeOut(part, way+"/"+escaped(name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (j *joiner) pathInPlace(item *yaml.Node, way string) error {
+	if err := j.writeOut(item, way); err != nil {
+		return err
+	}
+	if err := j.partInPlace(item, way, "additionalOperations"); err != nil {
+		return err
+	}
+	for method, call := range yamldoc.All(item) {
+		if err := j.writeOut(call, way+"/"+escaped(method)); err != nil {
+			return err
+		}
+	}
+	for method, call := range yamldoc.All(yamldoc.ValueOf(item, "additionalOperations")) {
+		if err := j.writeOut(call, way+"/additionalOperations/"+escaped(method)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// longestChain is how many references may follow each other, so that a circle of
+// them ends.
+const longestChain = 16
+
+// writeOut has a map that is a reference hold what is there. here is where the map is.
+func (j *joiner) writeOut(node *yaml.Node, here string) error {
+	for range longestChain {
+		reference := referenceOf(node)
+		if reference == nil {
+			return nil
+		}
+		to, there, err := j.find(reference.Value)
+		if err != nil {
+			return err
+		}
+		if there == nil {
+			return fmt.Errorf("%w: %s", ErrReference, reference.Value)
+		}
+		if there.Kind != yaml.MappingNode {
+			return fmt.Errorf("%w: %s is no map", ErrReference, reference.Value)
+		}
+		if there, err = j.copyOf(there); err != nil {
+			return err
+		}
+		if _, has := j.homeOf(to); !has {
+			j.homes[to] = here
+		}
+		j.inPlace++
+		yamldoc.Take(node, "$ref")
+		delete(j.index, node)
+		if err := j.merge(node, there, reference.Value); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: references go round in a circle", ErrReference)
+}
+
+// merge adds to a part what it refers to. OpenAPI does not say what counts when both
+// say something.
+func (j *joiner) merge(node, there *yaml.Node, reference string) error {
+	mines := map[string]*yaml.Node{}
+	for name, value := range yamldoc.All(node) {
+		mines[name] = value
+	}
+	for name, value := range yamldoc.All(there) {
+		mine := mines[name]
+		switch {
+		case mine == nil:
+			yamldoc.Add(node, name, value)
+		case name == "parameters" && mine.Kind == yaml.SequenceNode && value.Kind == yaml.SequenceNode:
+			names := map[string]bool{}
+			for _, one := range mine.Content {
+				names[j.parameterName(one)] = true
+			}
+			for _, one := range value.Content {
+				if name := j.parameterName(one); names[name] {
+					return fmt.Errorf("%w: the parameter %s, beside the reference to %s", ErrTwice, name, reference)
+				}
+			}
+			mine.Content = append(mine.Content, value.Content...)
+		case name != "summary" && name != "description":
+			return fmt.Errorf("%w: %s, beside the reference to %s", ErrTwice, name, reference)
+		}
+	}
+	return nil
+}
+
+// parameterName says which parameter a part is. A reference that leads nowhere is told
+// of when it is followed.
+func (j *joiner) parameterName(part *yaml.Node) string {
+	if reference := referenceOf(part); reference != nil {
+		if _, there, err := j.find(reference.Value); err == nil && there != nil {
+			part = there
+		}
+	}
+	name, in := yamldoc.ValueOf(part, "name"), yamldoc.ValueOf(part, "in")
+	if name == nil || in == nil {
+		return fmt.Sprintf("%p", part)
+	}
+	return name.Value + " in " + in.Value
+}
+
+// walk changes the references in a part of the first file, and moves what they point
+// to.
+func (j *joiner) walk(node *yaml.Node, here kind) error {
 	if j.seen[node] {
 		return nil
 	}
 	j.seen[node] = true
-	file = j.fileOf(node, file)
 	if node.Kind == yaml.SequenceNode {
 		for _, one := range node.Content {
-			if err := j.walk(one, file, here%named); err != nil {
+			if err := j.walk(one, here%named); err != nil {
 				return err
 			}
 		}
 	}
-	if here >= named {
-		if err := j.writeOut(node, file); err != nil {
-			return err
-		}
-	} else if reference := referenceOf(node); reference != nil {
-		if err := j.move(reference, file, here); err != nil {
+	if reference := referenceOf(node); reference != nil {
+		if err := j.move(reference, here); err != nil {
 			return err
 		}
 	}
 	for name, part := range yamldoc.All(node) {
-		inside, leads := insideOf(here, name)
+		inside, leads := insideOf(here, name, part)
 		if !leads {
 			continue
 		}
-		if here == other && name == "paths" {
-			if err := j.pathItems(part, file); err != nil {
-				return err
-			}
-		}
-		if here == schema && name == "discriminator" {
-			if err := j.mapping(part, file); err != nil {
-				return err
-			}
-		}
-		if err := j.walk(part, file, inside); err != nil {
+		if err := j.walk(part, inside); err != nil {
 			return err
 		}
+	}
+	if here == schema {
+		return j.discriminator(node)
 	}
 	return nil
 }
@@ -256,12 +388,12 @@ func (j *joiner) walk(node *yaml.Node, file string, here kind) error {
 // insideOf says what a key of a part holds, and whether it leads to references that
 // matter. What only tells a reader something is not followed: vendors keep thousands
 // of examples in files of their own.
-func insideOf(here kind, key string) (inside kind, leads bool) {
+func insideOf(here kind, key string, value *yaml.Node) (inside kind, leads bool) {
 	if here >= named {
 		return here - named, true
 	}
 	switch key {
-	case "example", "examples", "description", "externalDocs", "tags", "default", "const", "enum", "callbacks", "links", "webhooks":
+	case "example", "examples", "description", "externalDocs", "tags", "default", "const", "enum", "callbacks", "links", "webhooks", "discriminator":
 		return other, false
 	case "schemas", "properties", "patternProperties", "dependentSchemas", "$defs", "definitions":
 		return named + schema, true
@@ -273,6 +405,9 @@ func insideOf(here kind, key string) (inside kind, leads bool) {
 		return other, false
 	case here == schema:
 		return schema, true
+	case (key == "headers" || key == "query") && isSchema(value):
+		// In AsyncAPI all headers are one schema, and so is the query of a WebSocket.
+		return schema, true
 	case slices.Contains([]string{
 		"paths", "responses", "parameters", "requestBodies", "headers", "securitySchemes", "pathItems", "mediaTypes", "content", "encoding",
 		"additionalOperations", "variables", "channels", "messages", "operations", "servers", "correlationIds", "replies", "replyAddresses",
@@ -282,208 +417,87 @@ func insideOf(here kind, key string) (inside kind, leads bool) {
 	return other, true
 }
 
+// isSchema says whether a part is a schema and no map from names to headers: a header
+// is a map, also one of the name type.
+func isSchema(part *yaml.Node) bool {
+	kinds := yamldoc.ValueOf(part, "type")
+	return kinds != nil && kinds.Kind != yaml.MappingNode || referenceOf(part) != nil
+}
+
 // move gives a reference its place in the first file, and moves what is there if it
 // did not move yet.
-func (j *joiner) move(reference *yaml.Node, file string, here kind) error {
-	to, err := j.targetOf(reference.Value, file)
+func (j *joiner) move(reference *yaml.Node, here kind) error {
+	to, there, err := j.find(reference.Value)
 	if err != nil {
 		return err
 	}
-	if to.file == j.first {
-		if file != j.first {
-			reference.Value = "#" + to.way
+	home, has := j.homeOf(to)
+	if has {
+		reference.Value = home
+		if there == nil || to.file != j.first {
+			return nil
 		}
-		// It may be where no other part leads. The check tells of one to nowhere.
-		if at := yamldoc.At(j.files[j.first], reference.Value); at != nil {
-			return j.walk(at, j.first, here)
-		}
-		return nil
+		// It may be where no other part leads.
+		return j.walk(there, here)
 	}
-	home, has := j.homes[to]
-	if !has {
-		moved, err := j.copyOf(to)
-		if err != nil {
-			return err
-		}
-		home = j.newHome(to, here)
-		j.homes[to] = home
-		j.put(home, moved)
-		if err := j.walk(moved, to.file, here); err != nil {
-			return err
-		}
-	}
-	reference.Value = home
-	return nil
-}
-
-// newHome is a free place for what came from another file, with a name that tells
-// what it is.
-func (j *joiner) newHome(to target, here kind) string {
-	name := to.way[strings.LastIndex(to.way, "/")+1:]
-	if name == "" {
-		name = path.Base(to.file)
-		name = strings.TrimSuffix(name, path.Ext(name))
-	}
-	section := sharedOthers
-	if here == schema {
-		section = sharedSchemas
-	}
-	name = regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(unescaped(name), "_")
-	home := section + name
-	for count := 2; j.taken[home]; count++ {
-		home = fmt.Sprintf("%s%s-%d", section, name, count)
-	}
-	j.taken[home] = true
-	return home
-}
-
-// put puts a part at its new home in the first file.
-func (j *joiner) put(home string, part *yaml.Node) {
-	at := j.files[j.first]
-	way := strings.Split(strings.TrimPrefix(home, "#/"), "/")
-	for _, name := range way[:len(way)-1] {
-		inside := yamldoc.ValueOf(at, name)
-		if inside == nil {
-			inside = yamldoc.NewMap()
-			yamldoc.Add(at, name, inside)
-		}
-		at = inside
-	}
-	yamldoc.Add(at, way[len(way)-1], part)
-}
-
-// longestChain is how many references may follow each other, so that a circle of
-// them ends.
-const longestChain = 16
-
-// pathItems writes out each path that is a reference, and each call of one: Hotline
-// finds the calls of a spec without following any. OpenAPI has no reference for a
-// call, but vendors write it. What a path says itself stays.
-func (j *joiner) pathItems(paths *yaml.Node, file string) error {
-	file = j.fileOf(paths, file)
-	if err := j.writeOut(paths, file); err != nil {
+	if there, err = j.copyOf(there); err != nil {
 		return err
 	}
-	for _, item := range yamldoc.All(paths) {
-		if err := j.writeOut(item, file); err != nil {
-			return err
-		}
-		for _, call := range yamldoc.All(item) {
-			if err := j.writeOut(call, j.fileOf(item, file)); err != nil {
+	home = j.newHome(to, here)
+	j.homes[to] = home
+	reference.Value = home
+	j.put(home, there)
+	return j.walk(there, here)
+}
+
+// discriminator changes the references of a schema's discriminator, which names the
+// schema for each value of a field. Without such a name, a value is the name of a
+// schema, so one that moved to another name gets its old one here.
+func (j *joiner) discriminator(node *yaml.Node) error {
+	discriminator := yamldoc.ValueOf(node, "discriminator")
+	if discriminator == nil || discriminator.Kind != yaml.MappingNode {
+		return nil
+	}
+	mapping := yamldoc.ValueOf(discriminator, "mapping")
+	named := map[string]bool{}
+	for name, to := range yamldoc.All(mapping) {
+		named[name] = true
+		if isReference(to) {
+			if err := j.move(to, schema); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
-}
-
-// writeOut has a map that is a reference hold what is there.
-func (j *joiner) writeOut(node *yaml.Node, file string) error {
-	file = j.fileOf(node, file)
-	for range longestChain {
-		reference := referenceOf(node)
-		if reference == nil {
-			return nil
-		}
-		to, err := j.targetOf(reference.Value, file)
-		if err != nil {
-			return err
-		}
-		there, err := j.copyOf(to)
-		if err != nil {
-			return err
-		}
-		if there.Kind != yaml.MappingNode {
-			return fmt.Errorf("%w: %s is no map", ErrReference, reference.Value)
-		}
-		j.paths++
-		yamldoc.Take(node, "$ref")
-		for name, part := range yamldoc.All(node) {
-			j.from[part] = j.fileOf(part, file)
-			yamldoc.Take(there, name)
-		}
-		for _, part := range yamldoc.All(there) {
-			j.from[part] = to.file
-		}
-		node.Content = append(node.Content, there.Content...)
-		file = to.file
-	}
-	return fmt.Errorf("%w: references go round in a circle", ErrReference)
-}
-
-// mapping changes the references of a discriminator, which names the schema for each
-// value of a field. A name without a file or a way is one of the shared schemas.
-func (j *joiner) mapping(discriminator *yaml.Node, file string) error {
-	for _, to := range yamldoc.All(yamldoc.ValueOf(discriminator, "mapping")) {
-		if to.Kind != yaml.ScalarNode || !strings.ContainsAny(to.Value, "/#") && !slices.Contains([]string{".yaml", ".yml", ".json"}, path.Ext(to.Value)) {
+	for _, choice := range []string{"oneOf", "anyOf"} {
+		branches := yamldoc.ValueOf(node, choice)
+		if branches == nil {
 			continue
 		}
-		if err := j.move(to, j.fileOf(discriminator, file), schema); err != nil {
-			return err
+		for _, branch := range branches.Content {
+			reference := referenceOf(branch)
+			if reference == nil {
+				continue
+			}
+			old := j.renamed[reference.Value]
+			if old == "" || named[old] {
+				continue
+			}
+			named[old] = true
+			if mapping == nil {
+				mapping = yamldoc.NewMap()
+				yamldoc.Add(discriminator, "mapping", mapping)
+			}
+			yamldoc.Add(mapping, old, yamldoc.Text(reference.Value))
 		}
 	}
 	return nil
 }
 
-// targetOf says what a reference in a file points to.
-func (j *joiner) targetOf(reference, file string) (target, error) {
-	name, way, _ := strings.Cut(reference, "#")
-	plain, err := url.PathUnescape(way)
-	if err != nil {
-		return target{}, fmt.Errorf("%w: %s in %s is no reference", ErrReference, reference, called(file))
-	}
-	to := target{file: file, way: plain}
-	if name != "" {
-		if to.file, err = resolved(file, name); err != nil {
-			return target{}, fmt.Errorf("%w: %s in %s is no address", ErrReference, reference, called(file))
-		}
-	}
-	if to.file != j.first && way != "" && !strings.HasPrefix(way, "/") {
-		return target{}, fmt.Errorf("%w: %s in %s: Hotline follows #/ and names, not an anchor in another file", ErrReference, reference, called(file))
-	}
-	return to, nil
-}
-
-// resolved is an address that is written in a file, seen from there.
-func resolved(file, name string) (string, error) {
-	to, err := url.Parse(name)
-	if err != nil {
-		return "", err
-	}
-	if file == "" {
-		return to.String(), nil
-	}
-	from, err := url.Parse(file)
-	if err != nil {
-		return "", err
-	}
-	return from.ResolveReference(to).String(), nil
-}
-
-func called(file string) string {
-	if file == "" {
-		return "the file"
-	}
-	return file
-}
-
-// copyOf copies what is at a place, as it was.
-func (j *joiner) copyOf(to target) (*yaml.Node, error) {
-	root, err := j.file(to.file)
-	if err != nil {
+func (j *joiner) copyOf(node *yaml.Node) (*yaml.Node, error) {
+	if err := tooMany(&j.copied, node); err != nil {
 		return nil, err
 	}
-	at := root
-	if to.way != "" {
-		at = yamldoc.At(root, "#"+to.way)
-	}
-	if at == nil {
-		return nil, fmt.Errorf("%w: %s has no %s", ErrReference, called(to.file), to.way)
-	}
-	if err := tooMany(&j.copied, at); err != nil {
-		return nil, err
-	}
-	return copied(at), nil
+	return copied(node), nil
 }
 
 func copied(node *yaml.Node) *yaml.Node {
@@ -494,17 +508,3 @@ func copied(node *yaml.Node) *yaml.Node {
 	}
 	return &written
 }
-
-// referenceOf is the text of a part's $ref, nil without one. A field of a schema may
-// have that name too, and is no text then.
-func referenceOf(part *yaml.Node) *yaml.Node {
-	reference := yamldoc.ValueOf(part, "$ref")
-	if reference == nil || reference.Kind != yaml.ScalarNode {
-		return nil
-	}
-	return reference
-}
-
-func escaped(name string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(name) }
-
-func unescaped(name string) string { return strings.NewReplacer("~1", "/", "~0", "~").Replace(name) }

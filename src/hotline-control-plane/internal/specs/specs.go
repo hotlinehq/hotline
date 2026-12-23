@@ -108,9 +108,9 @@ type Source struct {
 // own error when they are no admin of the organization now: they may have been
 // removed since their call began.
 type Store interface {
-	// AddSpec adds the spec of its first version, with that version and its
-	// source, from which it is imported when that is an address. It gives ErrNameTaken when another spec of the organization has the
-	// name.
+	// AddSpec adds the spec of its first version, with that version and its source,
+	// from which it is imported when that is an address. It gives ErrNameTaken when
+	// another spec of the organization has the name.
 	AddSpec(ctx context.Context, by uuid.UUID, first Version, source Source) (Version, error)
 	// StartSpecVersion gives the latest version of a spec a new source, which
 	// takes the place of the one before. When that version is ready, it makes the
@@ -135,6 +135,10 @@ type Store interface {
 	// checked. It gives ErrNotFound when the work that began then is no longer the
 	// version's.
 	EndSpecFetch(ctx context.Context, version uuid.UUID, began time.Time, file []byte, now time.Time) error
+	// ReturnSpecWork has the work on a version begin again, here or in another copy of
+	// the control plane. It gives ErrNotFound when the work that began then is no longer
+	// the version's.
+	ReturnSpecWork(ctx context.Context, version uuid.UUID, began time.Time) error
 	// EndSpecCheck makes a version ready, or failed when it has problems, and keeps
 	// its converted file. A fetch that failed ends so too, as there is nothing to
 	// check. It gives ErrNotFound when the work that began then is no longer the
@@ -167,9 +171,9 @@ type Specs struct {
 	fetches, checks work
 }
 
-// New makes Specs over a store, with now as its clock. check converts a file when
-// it has to and checks it. fetch gets
-// the file at a web address, and its error tells the user why there is none.
+// New makes Specs over a store, with now as its clock. check converts a file when it
+// has to and checks it. fetch gets the file at a web address, and its error tells the
+// user why there is none.
 func New(store Store, now func() time.Time, check func(file []byte) Result, fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
 	s := &Specs{store: store, now: now}
 	s.fetches = work{

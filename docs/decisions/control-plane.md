@@ -115,7 +115,9 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The address is `https://` and public. The control plane checks the address a name turned out to have, right before it connects, so nobody can have it read what only its own network should see (package `specfetch`). It does so without the HTTP proxy of its environment, which would look up the name itself.
     - The state `fetching` comes before `checking`. A fetch takes 90 seconds at most, and four run at a time next to the one check, so a slow host holds up nobody's check.
     - Files that the spec points to with `$ref` come too, one after another: 1,000 at most, of 10 MiB together. Files with only examples or descriptions are left where they are. The check joins the files (package `join` of `hotline-spec-convert`), before it converts them.
-    - All files are kept as they came. A version keeps one file, so several are one zip archive (package `specarchive`), and each check starts from it again.
+    - What is joined says the same as before, or is refused. A schema whose name is taken gets a new one, and a discriminator still tells it by the old. A path that says something itself, beside its `$ref`, is refused when the other file says the same thing differently, as OpenAPI does not say which counts; only a summary, a description and more parameters may be added.
+    - When the control plane stops during a fetch, the fetch begins again after the next start, or in another copy.
+    - All files are kept as they came. A version keeps one file, so several are one zip archive (package `specarchive`), and each check starts from it again. The archive also says where a file really was when its address led on, as its references start from there.
     - An uploaded file that points to another is refused and names it. Before, a path in another file passed the check with none of its calls.
     - Revisit when a vendor's spec has more files than come in time: DigitalOcean's has 2,275. Then fetch several at once.
     - Revisit if users keep specs on a host that is not public, such as their own GitLab.

@@ -21,9 +21,9 @@ func TestSpecArchive(t *testing.T) {
 var _ = Describe("The archive of a spec's files", func() {
 	It("gives the files back as they were, in their order, whatever their addresses", func() {
 		files := []specarchive.File{
-			{Address: "https://b.example/spec/", Content: []byte("openapi: 3.2.0")},
-			{Address: "https://a.example:8443/a/b.yaml?of=c/", Content: []byte("\x00\xff\r\n")},
-			{Address: "https://a.example/%C5%BE", Content: []byte{}},
+			{Address: "https://b.example/spec/", Really: "https://b.example/spec/", Content: []byte("openapi: 3.2.0")},
+			{Address: "https://a.example:8443/a/b.yaml?of=c/", Really: "https://a.example/ž/", Content: []byte("\x00\xff\r\n")},
+			{Address: "https://a.example/%C5%BE", Really: "https://a.example/%C5%BE", Content: []byte{}},
 		}
 
 		archive, err := specarchive.Write(files)

@@ -2,7 +2,9 @@ package join_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -57,8 +59,7 @@ x-joined:
   Problem: {content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}}
 components:
   schemas:
-    order: {type: object, properties: {part: {$ref: '#/components/schemas/order'}, of: {$ref: '#/components/schemas/Shop'}, lines: {$ref: '#/components/schemas/lines'}}, $defs: {lines: {type: array}}}
-    lines: {type: array}
+    order: {type: object, properties: {part: {$ref: '#/components/schemas/order'}, of: {$ref: '#/components/schemas/Shop'}, lines: {$ref: '#/components/schemas/order/$defs/lines'}}, $defs: {lines: {type: array}}}
     Problem: {type: string}
 `))
 		Expect(sut.changes).To(Equal([]string{"the spec was in 5 files: it is one now"}))
@@ -88,7 +89,7 @@ paths:
 components: {pathItems: {b: {post: {}}}}
 x-joined: {ok: {}}
 `))
-		Expect(sut.changes).To(ContainElement(HavePrefix("a path, a call or a list of shared parts that is a reference: written out (3 places)")))
+		Expect(sut.changes).To(ContainElement(HavePrefix("a path, a call or a list of shared parts that is a reference: written out (4 places)")))
 	})
 
 	It("writes out a whole list of parts that is in another file", func() {
@@ -101,8 +102,8 @@ x-joined: {ok: {}}
 		})
 
 		Expect(sut.Joined()).To(MatchYAML(`
-paths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: '#/components/schemas/Order-2'}}}}}}}}
-components: {schemas: {Order: {type: object}, Shop: {type: string}, Order-2: {$ref: '#/components/schemas/Order'}}}
+paths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: '#/components/schemas/Order'}}}}}}}}
+components: {schemas: {Order: {type: object}, Shop: {type: string}}}
 `))
 	})
 
@@ -201,6 +202,8 @@ x-joined: {a: {payload: {$ref: '#/components/schemas/a'}}}
 				first:                           file,
 				"https://a.example/list.yaml":   "- a",
 				"https://a.example/text.yaml":   "# nothing",
+				"https://a.example/around.yaml": "a: {$ref: '#/a'}",
+				"https://a.example/twice.yaml":  "{get: {}, parameters: [{name: a, in: query}]}",
 				"https://a.example/circle.yaml": "a: &a {b: *a}",
 				"https://a.example/bad.yaml":    "properties: {a: {$ref: '%zz.yaml'}}",
 			})
@@ -219,39 +222,205 @@ x-joined: {a: {payload: {$ref: '#/components/schemas/a'}}}
 		Entry("behind one within the file", "{components: {schemas: {a: {$ref: '#/x-a'}}}, x-a: {items: {$ref: no.yaml}}}", "no.yaml: no such file"),
 		Entry("a place that is not in the file", "components: {schemas: {a: {$ref: 'list.yaml#/b'}}}", "https://a.example/list.yaml has no /b"),
 		Entry("the same, not alone", "components: {schemas: {a: {$ref: 'list.yaml#/b', title: a}}}", "https://a.example/list.yaml has no /b"),
-		Entry("a path that is not in the file", "paths: {/a: {$ref: '#/no'}}", "https://a.example/openapi.yaml has no /no"),
+		Entry("a path that is not in the file", "paths: {/a: {$ref: '#/no'}}", "a reference leads nowhere: #/no"),
 		Entry("a call", "paths: {/a: {get: {$ref: no.yaml}}}", "no.yaml: no such file"),
 		Entry("a path that is a list", "paths: {/a: {$ref: list.yaml}}", "list.yaml is no map"),
+		Entry("a shared part in a circle", "components: {schemas: {a: {$ref: 'around.yaml#/a'}}}", "round in a circle"),
+		Entry("parts in a circle", "components: {schemas: {a: {items: {$ref: 'around.yaml#/a/b'}}}}", "round in a circle"),
+		Entry("a way without an end", "components: {schemas: {a: {items: {$ref: '#"+strings.Repeat("/a", 101)+"'}}}}", "is no reference"),
+		Entry("a parameter that is there twice", "paths: {/a: {$ref: twice.yaml, parameters: [{name: a, in: query}]}}", "the parameter a in query, beside the reference to twice.yaml"),
+		Entry("a call that is there twice", "paths: {/a: {$ref: twice.yaml, get: {}}}", "get, beside the reference to twice.yaml"),
+		Entry("the other calls of a path", "paths: {/a: {additionalOperations: {$ref: no.yaml}}}", "no.yaml: no such file"),
+		Entry("another call of a path", "paths: {/a: {additionalOperations: {COPY: {$ref: no.yaml}}}}", "no.yaml: no such file"),
 		Entry("no YAML", "components: {schemas: {a: {$ref: text.yaml}}}", "https://a.example/text.yaml is not YAML or JSON"),
 		Entry("YAML without an end", "components: {schemas: {a: {$ref: circle.yaml}}}", "https://a.example/circle.yaml: "),
 		Entry("the first file without an end", "a: &a {b: *a}", "stands for something that it is in"),
 		Entry("paths in a circle", "paths: {/a: {$ref: '#/paths/~1b'}, /b: {$ref: '#/paths/~1a'}}", "round in a circle"),
 		Entry("an anchor", "components: {schemas: {a: {$ref: 'list.yaml#order'}}}", "not an anchor in another file"),
-		Entry("a way that is not written as in an address", "components: {schemas: {a: {items: {$ref: '#/%zz'}}}}", "#/%zz in https://a.example/openapi.yaml is no reference"),
+		Entry("a way that is not written as in an address", "components: {schemas: {a: {items: {$ref: '#/%zz'}}}}", "#/%zz is no reference"),
 		Entry("the same in a path", "paths: {/a: {$ref: '#/%zz'}}", "is no reference"),
-		Entry("no address", "components: {schemas: {a: {$ref: '%zz.yaml'}}}", "%zz.yaml in https://a.example/openapi.yaml is no address"),
-		Entry("the same in a schema that moved", "components: {schemas: {a: {items: {$ref: 'bad.yaml'}}}}", "%zz.yaml in https://a.example/bad.yaml is no address"),
-		Entry("no address in another file", "components: {schemas: {a: {$ref: 'bad.yaml'}}}", "%zz.yaml in https://a.example/bad.yaml is no address"),
+		Entry("no address", "components: {schemas: {a: {$ref: '%zz.yaml'}}}", "%zz.yaml is no address"),
+		Entry("the same in a schema that moved", "components: {schemas: {a: {items: {$ref: 'bad.yaml'}}}}", "%zz.yaml is no address"),
+		Entry("no address in another file", "components: {schemas: {a: {$ref: 'bad.yaml'}}}", "%zz.yaml is no address"),
 	)
 
 	It("names the first file so when it has no address, and says when that is no address", func() {
 		sut.forSpecCalled("", files{"": "components: {schemas: {a: {$ref: '%zz'}}}"})
-		Expect(sut.Problem()).To(ContainSubstring("%zz in the file is no address"))
+		Expect(sut.Problem()).To(ContainSubstring("%zz is no address"))
 
 		sut.forSpecCalled("%zz", files{"%zz": "components: {schemas: {a: {$ref: 'a'}}}"})
 		Expect(sut.Problem()).To(ContainSubstring("is no address"))
 	})
 
+	It("has a path and its calls mean what they said in their own file", func() {
+		sut.forSpec(files{
+			first: `
+paths: {/a: {$ref: '#/components/pathItems/a'}, /b: {$ref: '#/paths/~1a'}}
+components: {pathItems: {a: {$ref: 'b.yaml#/item'}}, schemas: {Order: {title: ours}}}
+`,
+			"https://a.example/b.yaml": "{item: {get: {requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/Order'}}}}}}, components: {schemas: {Order: {title: theirs}}}}",
+		})
+
+		call := "{get: {requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/Order-2'}}}}}}"
+		Expect(sut.Joined()).To(MatchYAML("{paths: {/a: " + call + ", /b: " + call + "}, components: {pathItems: {a: " + call + "}, schemas: {Order: {title: ours}, Order-2: {title: theirs}}}}"))
+	})
+
+	It("follows a way that leads over another reference", func() {
+		sut.forSpec(files{
+			first:                      "components: {schemas: {Big: {$ref: 'b.yaml#/Big'}, a: {$ref: '#/components/schemas/Big/properties/order'}, b: {$ref: 'b.yaml#/Far/properties/order'}}}",
+			"https://a.example/b.yaml": "{Big: {properties: {order: {items: {$ref: '#/Line'}}}}, Far: {$ref: '#/Big'}, Line: {type: string}}",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML(`
+components: {schemas: {
+  Big: {properties: {order: {items: {$ref: '#/components/schemas/Line'}}}},
+  a: {$ref: '#/components/schemas/Big/properties/order'}, b: {$ref: '#/components/schemas/Big/properties/order'}, Line: {type: string}}}
+`))
+	})
+
+	It("has a call of any method in its place", func() {
+		sut.forSpec(files{
+			first:                         "paths: {/a: {additionalOperations: {COPY: {$ref: copy.yaml}}}, /b: {additionalOperations: {$ref: 'copy.yaml#/more'}}}",
+			"https://a.example/copy.yaml": "{responses: {}, more: {MOVE: {responses: {}}}}",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML("paths: {/a: {additionalOperations: {COPY: {responses: {}, more: {MOVE: {responses: {}}}}}}, /b: {additionalOperations: {MOVE: {responses: {}}}}}"))
+	})
+
+	It("adds up the parameters of a path and of what it refers to", func() {
+		sut.forSpec(files{
+			first:                      "{paths: {/a: {$ref: a.yaml, summary: ours, parameters: [{name: x, in: query}, {$ref: '#/x-y'}]}}, x-y: {name: y, in: query}}",
+			"https://a.example/a.yaml": "{summary: theirs, parameters: [{name: x, in: header}, {$ref: '#/no'}, {$ref: 'b.yaml'}]}",
+			"https://a.example/b.yaml": "{name: b, in: query}",
+		})
+		Expect(sut.Problem()).To(ContainSubstring("a.yaml has no /no"))
+
+		sut.forSpec(files{
+			first:                      "{paths: {/a: {$ref: a.yaml, summary: ours, parameters: [{name: x, in: query}, {$ref: '#/x-y'}]}}, x-y: {name: y, in: query}}",
+			"https://a.example/a.yaml": "{summary: theirs, parameters: [{name: x, in: header}]}",
+		})
+		Expect(sut.Joined()).To(MatchYAML("{paths: {/a: {summary: ours, parameters: [{name: x, in: query}, {$ref: '#/x-y'}, {name: x, in: header}]}}, x-y: {name: y, in: query}}"))
+	})
+
+	It("keeps apart what only has the same name, and a discriminator tells by the old one", func() {
+		sut.forSpec(files{
+			first: `
+components: {schemas: {Cat: {title: ours}, Pet: {$ref: 'pets.yaml#/components/schemas/Pet'}, Other: {$ref: 'pets.yaml#/components/schemas/Other'}}}
+x-joined: {ok: {}}
+paths: {/a: {get: {responses: {'200': {$ref: ok.yaml}}}}}
+`,
+			"https://a.example/ok.yaml": "content: {}",
+			"https://a.example/pets.yaml": `
+components: {schemas: {
+  Cat: {title: theirs}, Dog: {}, Pet: {oneOf: [{$ref: '#/components/schemas/Cat'}, {$ref: '#/components/schemas/Dog'}, {}], discriminator: {propertyName: kind}},
+  Other: {anyOf: [{$ref: '#/components/schemas/Cat'}], discriminator: {propertyName: kind, mapping: {Cat: Cat, c: Cat, d: Elsewhere}}}}}
+`,
+		})
+
+		Expect(sut.Joined()).To(MatchYAML(`
+components: {schemas: {
+  Cat: {title: ours}, Cat-2: {title: theirs}, Dog: {},
+  Pet: {oneOf: [{$ref: '#/components/schemas/Cat-2'}, {$ref: '#/components/schemas/Dog'}, {}], discriminator: {propertyName: kind, mapping: {Cat: '#/components/schemas/Cat-2'}}},
+  Other: {anyOf: [{$ref: '#/components/schemas/Cat-2'}], discriminator: {propertyName: kind, mapping: {Cat: '#/components/schemas/Cat-2', c: '#/components/schemas/Cat-2', d: Elsewhere}}}}}
+x-joined: {ok: {}, ok-2: {content: {}}}
+paths: {/a: {get: {responses: {'200': {$ref: '#/x-joined/ok-2'}}}}}
+`))
+	})
+
+	It("has a channel of AsyncAPI where the operations look for it", func() {
+		sut.forSpec(files{
+			first: `
+asyncapi: 3.0.0
+channels: {$ref: channels.yaml}
+operations: {o: {channel: {$ref: 'channels.yaml#/live'}, messages: [{$ref: '#/channels/live/messages/hi'}]}}
+`,
+			"https://a.example/channels.yaml": "live: {$ref: live.yaml}",
+			"https://a.example/live.yaml":     "{address: /live, messages: {hi: {headers: {$ref: 'h.yaml'}}}, bindings: {ws: {headers: {type: object, properties: {x-token: {$ref: h.yaml}}}}}}",
+			"https://a.example/h.yaml":        "type: string",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML(`
+asyncapi: 3.0.0
+channels: {live: {address: /live, messages: {hi: {headers: {$ref: '#/components/schemas/h'}}}, bindings: {ws: {headers: {type: object, properties: {x-token: {$ref: '#/components/schemas/h'}}}}}}}
+operations: {o: {channel: {$ref: '#/channels/live'}, messages: [{$ref: '#/channels/live/messages/hi'}]}}
+components: {schemas: {h: {type: string}}}
+`))
+	})
+
+	It("starts the references of a file from where it really is", func() {
+		sut.forSpec(files{
+			first:                             "components: {schemas: {a: {$ref: latest/a.yaml}, b: {$ref: v3/b.yaml}}}",
+			"https://a.example/latest/a.yaml": "to:https://a.example/v3/a.yaml",
+			"https://a.example/v3/a.yaml":     "items: {$ref: b.yaml}",
+			"https://a.example/v3/b.yaml":     "items: {$ref: ../latest/a.yaml}",
+		})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {items: {$ref: '#/components/schemas/b'}}, b: {items: {$ref: '#/components/schemas/a'}}}}"))
+		Expect(sut.asked).To(HaveLen(2))
+
+		sut.forSpec(files{
+			first:                        "components: {schemas: {a: {$ref: new.yaml}, b: {$ref: old.yaml}}}",
+			"https://a.example/old.yaml": "to:https://a.example/new.yaml",
+			"https://a.example/new.yaml": "type: string",
+		})
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {type: string}, b: {$ref: '#/components/schemas/a'}}}"))
+	})
+
+	It("leaves a name within the first file as it is", func() {
+		sut.forSpec(files{first: "components: {schemas: {a: {items: {$ref: '#order'}}, b: {$ref: b.yaml}}}", "https://a.example/b.yaml": "{}"})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {items: {$ref: '#order'}}, b: {}}}"))
+	})
+
+	It("puts parts into a list that is written with nothing in it", func() {
+		for _, empty := range []string{"components:", "components: {schemas: }"} {
+			sut.forSpec(files{first: empty + "\npaths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: b.yaml}}}}}}}}", "https://a.example/b.yaml": "type: string"})
+
+			Expect(sut.Joined()).To(MatchYAML("{components: {schemas: {b: {type: string}}}, paths: {/a: {get: {responses: {'200': {content: {a/b: {schema: {$ref: '#/components/schemas/b'}}}}}}}}}"))
+		}
+	})
+
+	It("leaves out the $id of a schema that moves, as its references would start there", func() {
+		sut.forSpec(files{
+			first:                      "components: {schemas: {a: {$id: ours, items: {$ref: b.json}}}}",
+			"https://a.example/b.json": `{"$id": "https://b.example/b", "properties": {"$id": {"$ref": "c.json"}}}`,
+			"https://a.example/c.json": `{}`,
+		})
+
+		Expect(sut.Joined()).To(MatchYAML("components: {schemas: {a: {$id: ours, items: {$ref: '#/components/schemas/b'}}, b: {properties: {$id: {$ref: '#/components/schemas/c'}}}, c: {}}}"))
+		Expect(sut.changes).To(ContainElement(HavePrefix("$id of a schema in another file")))
+	})
+
+	It("takes no longer for many parts with one name, or in one list", func() {
+		var refs, others strings.Builder
+		for i := range 20_000 {
+			fmt.Fprintf(&refs, "a%d: {items: {$ref: 'b.yaml#/%d/x'}}\n", i, i)
+			fmt.Fprintf(&others, "%d: {x: {}}\n", i)
+		}
+		begun := time.Now()
+		sut.forSpec(files{first: refs.String(), "https://a.example/b.yaml": others.String()})
+
+		Expect(sut.Joined()).To(ContainSubstring("x-20000:"))
+		Expect(time.Since(begun)).To(BeNumerically("<", 10*time.Second), "it took a minute when each looked at all others")
+	})
+
 	It("stops at files that are endless once joined", func() {
-		large := "a: [" + strings.Repeat("0,", 800_000) + "]"
-		sut.forSpec(files{first: "components: {schemas: {a: {$ref: large.yaml}}}", "https://a.example/large.yaml": large})
+		list := "[" + strings.Repeat("0,", 400_000) + "]"
+		large := "{path: {get: " + list + "}, schema: {enum: " + list + "}}"
+		path := "{$ref: 'large.yaml#/path'}"
+		sut.forSpec(files{first: "{paths: {/a: " + path + ", /b: " + path + ", /c: " + path + "}}", "https://a.example/large.yaml": large})
 		Expect(sut.problem).NotTo(HaveOccurred())
 
-		sut.forSpec(files{first: "{components: {schemas: {a: {$ref: large.yaml}, b: {$ref: 'large.yaml#/a'}}}}", "https://a.example/large.yaml": large})
-		Expect(sut.problem).To(MatchError(join.ErrTooLarge))
-
-		sut.forSpec(files{first: "{components: {schemas: {a: {$ref: large.yaml}, b: {$ref: more.yaml}}}}", "https://a.example/large.yaml": large, "https://a.example/more.yaml": large})
-		Expect(sut.problem).To(MatchError(join.ErrTooLarge))
+		for name, all := range map[string]files{
+			"copied often":  {first: "{paths: {/a: " + path + ", /b: " + path + ", /c: " + path + ", /d: " + path + "}}", "https://a.example/large.yaml": large},
+			"one more part": {first: "{paths: {/a: " + path + ", /b: " + path + ", /c: " + path + "}, components: {schemas: {a: {items: {$ref: 'large.yaml#/schema'}}}}}", "https://a.example/large.yaml": large},
+			"many files":    {first: "{components: {schemas: {a: {$ref: large.yaml}, b: {$ref: more.yaml}}}}", "https://a.example/large.yaml": large, "https://a.example/more.yaml": large},
+			"with aliases":  {first: "{a: &a " + list + ", b: *a, items: {$ref: more.yaml}}", "https://a.example/more.yaml": "{a: &a " + list + ", b: *a}"},
+		} {
+			sut.forSpec(all)
+			Expect(sut.problem).To(HaveOccurred(), name)
+			Expect(sut.Problem()).To(ContainSubstring("too large"), name)
+		}
 	})
 })
 
@@ -272,13 +441,16 @@ func (s *joinSUT) forSpec(all files) { s.forSpecCalled(first, all) }
 
 func (s *joinSUT) forSpecCalled(name string, all files) {
 	s.asked = nil
-	s.joined, s.changes, s.problem = join.Files(name, []byte(all[name]), func(name string) ([]byte, error) {
+	s.joined, s.changes, s.problem = join.Files(name, []byte(all[name]), func(name string) ([]byte, string, error) {
 		s.asked = append(s.asked, name)
 		file, found := all[name]
 		if !found {
-			return nil, errNoFile
+			return nil, "", errNoFile
 		}
-		return []byte(file), nil
+		if to, on := strings.CutPrefix(file, "to:"); on {
+			return []byte(all[to]), to, nil
+		}
+		return []byte(file), name, nil
 	})
 }
 

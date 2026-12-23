@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var errNotPublic = errors.New("it is not at a public address, and Hotline imports from no other")
+var errNotPublic = errors.New("no host with a public address is known by this name, and Hotline imports from no other")
 
 // PublicOnly connects to public addresses alone, so that nobody can have the control
 // plane read what only its own network should see, such as the metadata service of a

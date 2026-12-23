@@ -1,8 +1,7 @@
-// Package speccheck joins and converts an API spec to what the proxies read, and checks it as
-// they do. The check runs in
-// this process and cannot be stopped, and a small file can be written so that it
-// takes minutes and gigabytes. So a file is measured first, and one that is far
-// from anything a vendor writes is refused.
+// Package speccheck joins and converts an API spec to what the proxies read, and
+// checks it as they do. The check runs in this process and cannot be stopped, and a
+// small file can be written so that it takes minutes and gigabytes. So a file is
+// measured first, and one that is far from anything a vendor writes is refused.
 package speccheck
 
 import (
@@ -32,10 +31,6 @@ func Check(file []byte) specs.Result {
 	if err != nil {
 		return specs.Result{Problems: []string{specs.OneLine(err.Error())}}
 	}
-	// Joining and converting take time for a large file too.
-	if tooMuch := measure(first); tooMuch != "" {
-		return specs.Result{Problems: []string{tooMuch}}
-	}
 	joined, changes, err := join.Files(name, first, others)
 	if err != nil {
 		return specs.Result{Problems: listed(err)}
@@ -43,9 +38,10 @@ func Check(file []byte) specs.Result {
 	whole := first
 	if joined != nil {
 		whole = joined
-		if tooMuch := measure(joined); tooMuch != "" {
-			return specs.Result{Problems: []string{tooMuch}}
-		}
+	}
+	// Converting takes time for a large file too.
+	if tooMuch := measure(whole); tooMuch != "" {
+		return specs.Result{Problems: []string{tooMuch}}
 	}
 	converted, more, err := openapi.Convert(whole)
 	if converted == nil && err == nil {
@@ -80,24 +76,24 @@ var (
 
 // filesOf gives the first file of a spec with its name, and what gives the others. An
 // upload is one file without a name, and an import of several is an archive.
-func filesOf(file []byte) (name string, first []byte, others func(string) ([]byte, error), err error) {
+func filesOf(file []byte) (name string, first []byte, others func(string) ([]byte, string, error), err error) {
 	if !specarchive.Is(file) {
-		return "", file, func(string) ([]byte, error) { return nil, errAlone }, nil
+		return "", file, func(string) ([]byte, string, error) { return nil, "", errAlone }, nil
 	}
 	files, err := specarchive.Read(file)
 	if err != nil {
 		return "", nil, nil, err
 	}
-	contents := make(map[string][]byte, len(files))
+	byAddress := make(map[string]specarchive.File, len(files))
 	for _, one := range files {
-		contents[one.Address] = one.Content
+		byAddress[one.Address] = one
 	}
-	return files[0].Address, files[0].Content, func(name string) ([]byte, error) {
-		content, has := contents[name]
+	return files[0].Really, files[0].Content, func(address string) ([]byte, string, error) {
+		file, has := byAddress[address]
 		if !has {
-			return nil, errNotHad
+			return nil, "", errNotHad
 		}
-		return content, nil
+		return file.Content, file.Really, nil
 	}, nil
 }
 

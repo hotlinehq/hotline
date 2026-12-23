@@ -178,6 +178,34 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(file).To(BeEquivalentTo("one"))
 	})
 
+	It("has the work on a version begin again when it is given back", func() {
+		sut := forSpecs(empty())
+		acme, eva := sut.Company("Acme")
+		first := specs.Version{Organization: acme.ID, Spec: uuid.NewV7(), SpecName: "stripe"}.Next(uuid.NewV7(), noon())
+		_, err := sut.AddSpec(context.Background(), eva.ID, first, at(address))
+		Expect(err).NotTo(HaveOccurred())
+		begun, _, err := sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(sut.ReturnSpecWork(context.Background(), first.ID, noon().Add(time.Second))).To(MatchError(specs.ErrNotFound))
+		Expect(sut.ReturnSpecWork(context.Background(), first.ID, noon())).To(Succeed())
+		Expect(sut.ReturnSpecWork(context.Background(), first.ID, noon())).To(MatchError(specs.ErrNotFound))
+
+		again, _, err := sut.BeginSpecWork(context.Background(), specs.Fetching, noon())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(again).To(Equal(begun))
+	})
+
+	It("checks no file with nothing in it", func() {
+		sut := forSpecs(empty())
+		acme, eva := sut.Company("Acme")
+		version := sut.Uploaded(acme, eva, "stripe", "")
+
+		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, version.ID, noon())
+
+		Expect(err).To(MatchError(specs.ErrNoFile))
+	})
+
 	It("starts a version that is being fetched again only when that ended", func() {
 		sut := forSpecs(empty())
 		acme, eva := sut.Company("Acme")

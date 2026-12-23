@@ -135,6 +135,14 @@ func (s *Store) EndSpecFetch(ctx context.Context, version uuid.UUID, began time.
 	return err
 }
 
+func (s *Store) ReturnSpecWork(ctx context.Context, version uuid.UUID, began time.Time) error {
+	returned, err := s.pool.Exec(ctx, "UPDATE spec_versions SET work_began_at = NULL WHERE id = $1 AND work_began_at = $2", version, began)
+	if err == nil && returned.RowsAffected() == 0 {
+		return specs.ErrNotFound
+	}
+	return err
+}
+
 func (s *Store) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
 	state := specs.Ready
 	if len(result.Problems) > 0 {

@@ -29,13 +29,11 @@ var (
 	errTooLarge   = errors.New("with it, the files are larger than 10 MiB")
 	errTooMany    = fmt.Errorf("it is one too many: a spec may have %d files", specarchive.MaxFiles)
 	errTooLate    = errors.New("it did not come in time")
-	errNoName     = errors.New("no such host is known")
 	errNoTrust    = errors.New("its certificate is not valid")
 	errNoAnswer   = errors.New("it cannot be reached")
 	errRedirects  = errors.New("it leads on to other addresses too often")
 	errNotWhole   = errors.New("it did not arrive whole")
 	errStatus     = errors.New("it answered with status")
-	errStopped    = errors.New("the control plane stopped meanwhile: import the spec again")
 	errNotAllowed = errors.New("it leads to an address that is not https")
 )
 
@@ -63,32 +61,30 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 	defer cancel()
 	var files []specarchive.File
 	left := int64(specarchive.MaxSize)
-	get := func(address string) ([]byte, error) {
+	get := func(address string) ([]byte, string, error) {
 		if len(files) == specarchive.MaxFiles {
-			return nil, errTooMany
+			return nil, "", errTooMany
 		}
 		if specs.CheckAddress(address) != nil {
-			return nil, specs.ErrAddress
+			return nil, "", specs.ErrAddress
 		}
-		content, err := f.get(within, address, left)
+		content, really, err := f.get(within, address, left)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		left -= int64(len(content))
-		files = append(files, specarchive.File{Address: address, Content: content})
-		return content, nil
+		files = append(files, specarchive.File{Address: address, Really: really, Content: content})
+		return content, really, nil
 	}
-	first, err := get(address)
+	first, really, err := get(address)
 	if err != nil {
 		err = fmt.Errorf("%s: %w", address, err)
 	} else {
 		// It is joined again for each check, from what is kept. Here it only finds
 		// the files.
-		_, _, err = join.Files(address, first, get)
+		_, _, err = join.Files(really, first, get)
 	}
 	switch {
-	case ctx.Err() != nil:
-		return nil, errStopped
 	case err != nil:
 		return nil, err
 	case len(files) == 1:
@@ -97,30 +93,31 @@ func (f *Fetcher) Fetch(ctx context.Context, address string) ([]byte, error) {
 	return specarchive.Write(files)
 }
 
-func (f *Fetcher) get(ctx context.Context, address string, most int64) ([]byte, error) {
+// get gets a file, and says where it really is when the address leads on.
+func (f *Fetcher) get(ctx context.Context, address string, most int64) (content []byte, really string, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, specs.ErrAddress
+		return nil, "", specs.ErrAddress
 	}
 	request.Header.Set("User-Agent", "hotline-control-plane")
 	response, err := f.client.Do(request)
 	if err != nil {
-		return nil, told(err)
+		return nil, "", told(err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w %d", errStatus, response.StatusCode)
+		return nil, "", fmt.Errorf("%w %d", errStatus, response.StatusCode)
 	}
-	content, err := io.ReadAll(io.LimitReader(response.Body, most+1))
+	content, err = io.ReadAll(io.LimitReader(response.Body, most+1))
 	switch {
 	case ctx.Err() != nil:
-		return nil, errTooLate
+		return nil, "", errTooLate
 	case err != nil:
-		return nil, errNotWhole
+		return nil, "", errNotWhole
 	case int64(len(content)) > most:
-		return nil, errTooLarge
+		return nil, "", errTooLarge
 	}
-	return content, nil
+	return content, response.Request.URL.String(), nil
 }
 
 // told says in words for the user why a call failed.
@@ -137,7 +134,8 @@ func told(err error) error {
 	case errors.As(err, &late) && late.Timeout():
 		return errTooLate
 	case errors.As(err, &name):
-		return errNoName
+		// Whether our own network knows the name is nothing for users.
+		return errNotPublic
 	case errors.As(err, &trust):
 		return errNoTrust
 	}

@@ -194,7 +194,7 @@ func check(file string) specs.Result { return speccheck.Check([]byte(file)) }
 // the second.
 func split(first, second string) string {
 	archive, err := specarchive.Write([]specarchive.File{
-		{Address: "https://a.example/v1/openapi.yaml", Content: []byte(first)}, {Address: "https://a.example/schemas.yaml", Content: []byte(second)},
+		{Address: "https://a.example/v1/openapi.yaml", Really: "https://a.example/v1/openapi.yaml", Content: []byte(first)}, {Address: "https://a.example/schemas.yaml", Really: "https://a.example/schemas.yaml", Content: []byte(second)},
 	})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return string(archive)
