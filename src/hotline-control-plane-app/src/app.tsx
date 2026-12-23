@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { getMe, isRefused, logOut, messageOf, whenLoggedOut } from './api.ts';
 import { Link, go, goInstead, usePath } from './address.tsx';
+import { AddApiKey } from './addapikey.tsx';
 import { AddProxy } from './addproxy.tsx';
 import { AddApi } from './apiform.tsx';
 import { ApiPage } from './apipage.tsx';
@@ -22,6 +23,7 @@ import { Spec } from './spec.tsx';
 import { SpecChanges } from './specchanges.tsx';
 import { SpecDocs } from './specdocs.tsx';
 import { Specs } from './specs.tsx';
+import { ApiKeys } from './apikeys.tsx';
 import { Tokens } from './tokens.tsx';
 import { Users } from './users.tsx';
 
@@ -123,6 +125,7 @@ const pages = [
   { path: 'tokens', title: 'Tokens', icon: 'token' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
+  { path: 'api-keys', title: 'API keys', icon: 'key' },
 ] as const;
 
 // organizationsPath is the server admin's page. It is about no one organization.
@@ -227,6 +230,11 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
       return <NoPage />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
+    case 'api-keys':
+      return <ApiKeys key={place.organization.id} place={place} />;
+    case 'api-keys/add':
+      if (place.isAdmin) return <AddApiKey key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'specs':
       return <Specs key={place.organization.id} place={place} />;
     case 'specs/add':

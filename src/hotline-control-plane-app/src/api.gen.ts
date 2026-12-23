@@ -445,6 +445,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the API keys */
+        get: operations["listApiKeys"];
+        put?: never;
+        /**
+         * Make an API key
+         * @description A program calls this API with the key, for this organization alone, and may do what its
+         *     capabilities say. None includes another. The key is shown only now. It goes on when the admin
+         *     who made it leaves. To change what a program may do, make another key and delete the first.
+         *     Another API key of the organization with the same name gives a `409`.
+         */
+        post: operations["createApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/api-keys/{apiKeyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an API key */
+        delete: operations["deleteApiKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/opamp-server": {
         parameters: {
             query?: never;
@@ -940,6 +981,47 @@ export interface components {
         ProxyTokenList: {
             /** @description In the order of their names. */
             proxyTokens: components["schemas"]["ProxyToken"][];
+        };
+        /**
+         * @description One thing that a program with an API key may do.
+         * @enum {string}
+         */
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read";
+        NewApiKey: {
+            name: string;
+            capabilities: components["schemas"]["Capability"][];
+            /**
+             * Format: date-time
+             * @description When it stops to work. Without it the key works until it is deleted.
+             */
+            endsAt?: string;
+        };
+        ApiKey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            capabilities: components["schemas"]["Capability"][];
+            /**
+             * Format: date-time
+             * @description Left out for a key without an end.
+             */
+            endsAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description To within a minute, and left out before the first call.
+             */
+            lastUsedAt?: string;
+        };
+        CreatedApiKey: {
+            apiKey: components["schemas"]["ApiKey"];
+            /** @description What a program calls with. It is shown only now. */
+            key: string;
+        };
+        ApiKeyList: {
+            /** @description In the order of their names. */
+            apiKeys: components["schemas"]["ApiKey"][];
         };
         /**
          * @description What became of the config the proxy was sent.
@@ -2179,6 +2261,120 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description No proxy can connect with it any more. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listApiKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The API keys, without what programs call with. Those that have ended are there until they are deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "apiKeys": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000b",
+                     *           "name": "Shop platform",
+                     *           "capabilities": [
+                     *             "integrations:read",
+                     *             "integrations:write"
+                     *           ],
+                     *           "endsAt": "2028-01-01T00:00:00Z",
+                     *           "createdAt": "2027-01-01T12:00:00Z",
+                     *           "lastUsedAt": "2027-01-02T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiKeyList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Shop platform",
+                 *       "capabilities": [
+                 *         "integrations:read",
+                 *         "integrations:write"
+                 *       ],
+                 *       "endsAt": "2028-01-01T00:00:00Z"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewApiKey"];
+            };
+        };
+        responses: {
+            /** @description The API key, with what a program calls with. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "apiKey": {
+                     *         "id": "0197f3a0-0000-7000-8000-00000000000b",
+                     *         "name": "Shop platform",
+                     *         "capabilities": [
+                     *           "integrations:read",
+                     *           "integrations:write"
+                     *         ],
+                     *         "endsAt": "2028-01-01T00:00:00Z",
+                     *         "createdAt": "2027-01-01T12:00:00Z"
+                     *       },
+                     *       "key": "hotline_api_the-key"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CreatedApiKey"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                apiKeyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No program can call with it any more. */
             204: {
                 headers: {
                     [name: string]: unknown;

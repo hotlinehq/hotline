@@ -17,6 +17,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
@@ -156,10 +157,13 @@ type browser struct {
 	proxies   *proxies.Proxies
 	specs     *specs.Specs
 	customers *integrations.Integrations
+	keys      *apikeys.Keys
 	store     *frailStore
 	log       *gbytes.Buffer
 	now       *time.Time // shared by the browsers of one test
 	cookie    *http.Cookie
+	// authorization is the header of a program with an API key.
+	authorization string
 }
 
 func forBrowser() browserSUT {
@@ -168,7 +172,8 @@ func forBrowser() browserSUT {
 	b.proxies = proxies.New(b.store, func() time.Time { return *b.now })
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, b.customers, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
+	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, b.customers, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
 
@@ -227,6 +232,9 @@ func (s browserSUT) send(method, path string, body io.Reader) *httptest.Response
 func (s browserSUT) sendAs(contentType, method, path string, body io.Reader) *httptest.ResponseRecorder {
 	r := httptest.NewRequestWithContext(context.Background(), method, path, body)
 	r.Header.Set("Content-Type", contentType)
+	if s.authorization != "" {
+		r.Header.Set("Authorization", s.authorization)
+	}
 	if s.cookie != nil {
 		r.AddCookie(s.cookie)
 	}
@@ -261,6 +269,13 @@ func (s *frailStore) Session(ctx context.Context, id uuid.UUID) (accounts.Sessio
 		return accounts.Session{}, errDown
 	}
 	return s.Store.Session(ctx, id)
+}
+
+func (s *frailStore) APIKeyBySecret(ctx context.Context, secret apikeys.Hash) (apikeys.Key, error) {
+	if s.down {
+		return apikeys.Key{}, errDown
+	}
+	return s.Store.APIKeyBySecret(ctx, secret)
 }
 
 func (s *frailStore) User(ctx context.Context, id uuid.UUID) (accounts.User, error) {

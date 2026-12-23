@@ -139,6 +139,19 @@ export class Hotline {
     return (await this.page.getByLabel('the integration ID', { exact: true }).textContent()) ?? '';
   }
 
+  // hasApiKey makes an API key that may do one thing, and stays where it is shown.
+  async hasApiKey(name: string, may: string): Promise<{ key: string; address: string }> {
+    await this.follow('API keys');
+    await this.follow('Add an API key');
+    await this.page.getByLabel('Name').fill(name);
+    await this.page.getByLabel(may).check();
+    await this.press('Make the API key');
+    return {
+      key: (await this.page.getByLabel('the key', { exact: true }).textContent()) ?? '',
+      address: (await this.page.getByLabel('the address', { exact: true }).textContent()) ?? '',
+    };
+  }
+
   // tagsOf are the tags of an integration as the control plane has them.
   async tagsOf(id: string): Promise<Tags> {
     const path = `/api/v1/organizations/${this.id}/integrations/${id}`;

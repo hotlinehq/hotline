@@ -195,6 +195,14 @@ _Avoid_: error response, fault
 The OpenTelemetry project's open protocol for a control plane to manage programs like collectors and proxies: it sends config files and gets status back. The proxy speaks it over WebSocket, and falls back to plain HTTP asked every 5 seconds.
 _Avoid_: agent protocol
 
+**API key**:
+What a program calls the admin API with, in place of a login. An admin makes it for one organization, says what it may do with capabilities, and may give it an end. The program sends it as `Authorization: Bearer KEY`. It is not a proxy token, which lets proxies connect, and not the ID of an integration, which apps give to a proxy.
+_Avoid_: access token, service account, personal access token
+
+**Capability**:
+One thing that an API key lets a program do, such as `integrations:write` or `proxies:read`. None includes another. In the code, a key's capabilities belong to an access policy, which the key points to; for now each key has one of its own and users do not see it.
+_Avoid_: scope, permission, right (a user has a role, not capabilities)
+
 **Proxy token**:
 What lets proxies connect to the control plane, as one organization's. An admin makes it and gives it to the proxies with `--opamp-token-env` or `--opamp-token-file`; many proxies may use the same one. It may name tags its proxies must have. It is not an API key, which is for programs that call the admin API.
 _Avoid_: agent token, registration token, enrollment key

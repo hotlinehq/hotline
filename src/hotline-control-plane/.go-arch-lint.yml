@@ -27,6 +27,7 @@ excludeFiles:
 components:
   accounts: { in: internal/accounts }
   adminapi: { in: internal/adminapi }
+  apikeys: { in: internal/apikeys }
   browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
   inmemory: { in: internal/inmemory }
@@ -52,14 +53,19 @@ deps:
   adminapi:
     mayDependOn:
       - accounts
+      - apikeys
       - integrations
       - operation
       - proxies
       - specs
+  apikeys:
+    mayDependOn:
+      - naming
   cmd:
     mayDependOn:
       - accounts
       - adminapi
+      - apikeys
       - browserapp
       - integrations
       - opampserver
@@ -72,6 +78,7 @@ deps:
   inmemory:
     mayDependOn:
       - accounts
+      - apikeys
       - integrations
       - proxies
       - specs
@@ -84,6 +91,7 @@ deps:
   postgres:
     mayDependOn:
       - accounts
+      - apikeys
       - integrations
       - proxies
       - specs
@@ -110,6 +118,7 @@ deps:
   storetest:
     mayDependOn:
       - accounts
+      - apikeys
       - integrations
       - proxies
       - specs

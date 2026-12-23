@@ -20,7 +20,7 @@ func (a api) ListSpecVersions(ctx context.Context, request ListSpecVersionsReque
 }
 
 func (a api) CreateSpec(ctx context.Context, request CreateSpecRequest) (StartedSpecVersion, error) {
-	upload, err := a.specs.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, addressIn(request.Body.From))
+	upload, err := a.specs.Create(ctx, byOf(ctx), request.OrganizationID, request.Body.Name, addressIn(request.Body.From))
 	if err != nil {
 		return StartedSpecVersion{}, refused(err)
 	}
@@ -33,7 +33,7 @@ func (a api) StartSpecVersion(ctx context.Context, request StartSpecVersionReque
 	if request.Body != nil {
 		from = request.Body.From
 	}
-	upload, err := a.specs.Start(ctx, callerOf(ctx).User, request.OrganizationID, request.SpecID, addressIn(from))
+	upload, err := a.specs.Start(ctx, byOf(ctx), request.OrganizationID, request.SpecID, addressIn(from))
 	if err != nil {
 		return StartedSpecVersion{}, refused(err)
 	}
@@ -86,7 +86,7 @@ func orNone(text string) *string {
 }
 
 func (a api) CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error) {
-	version, err := a.specs.StartCheck(ctx, callerOf(ctx).User, request.OrganizationID, request.SpecVersionID)
+	version, err := a.specs.StartCheck(ctx, byOf(ctx), request.OrganizationID, request.SpecVersionID)
 	if err != nil {
 		return SpecVersion{}, refused(err)
 	}
@@ -148,7 +148,7 @@ func (a api) downloadOf(ctx context.Context, token string) (linkedFile, error) {
 }
 
 func (a api) logSpec(ctx context.Context, change string, version specs.Version) {
-	a.logDone(ctx, change, callerOf(ctx).User,
+	a.logDone(ctx, change, byOf(ctx),
 		"organization.id", version.Organization.String(), "spec.id", version.Spec.String(), "spec.name", version.SpecName, "spec.version", version.Number)
 }
 

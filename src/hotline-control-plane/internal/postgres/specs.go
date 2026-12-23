@@ -13,7 +13,7 @@ import (
 
 func (s *Store) AddSpec(ctx context.Context, by uuid.UUID, first specs.Version, source specs.Source) (specs.Version, error) {
 	version := first
-	err := s.asAdmin(ctx, by, first.Organization, func(tx pgx.Tx) (err error) {
+	err := s.asEditor(ctx, by, first.Organization, func(tx pgx.Tx) (err error) {
 		err = do(ctx, tx, nil,
 			statement{"INSERT INTO specs (id, organization_id, name) VALUES ($1, $2, $3)", []any{first.Spec, first.Organization, first.SpecName}},
 			insertSpecVersion(first))
@@ -46,7 +46,7 @@ func startSpecVersion(ctx context.Context, tx pgx.Tx, v specs.Version, source sp
 
 func (s *Store) StartSpecVersion(ctx context.Context, by, organization, spec, next uuid.UUID, source specs.Source, now time.Time) (specs.Version, error) {
 	var version specs.Version
-	err := s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
+	err := s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
 		var err error
 		version, err = oneSpecVersion(tx.Query(ctx, selectSpecVersions+"WHERE organization_id = $1 AND spec_id = $2 ORDER BY number DESC LIMIT 1 FOR UPDATE OF spec_versions", organization, spec))
 		switch {
@@ -87,7 +87,7 @@ func (s *Store) PutSpecFile(ctx context.Context, upload specs.Hash, file []byte,
 
 func (s *Store) AskSpecCheck(ctx context.Context, by, organization, version uuid.UUID, now time.Time) (specs.Version, error) {
 	var checking specs.Version
-	err := s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
+	err := s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
 		found, err := oneSpecVersion(tx.Query(ctx, selectSpecVersions+"WHERE organization_id = $1 AND spec_versions.id = $2 FOR UPDATE OF spec_versions", organization, version))
 		switch {
 		case err != nil:

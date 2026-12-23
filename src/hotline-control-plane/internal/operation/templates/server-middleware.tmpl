@@ -21,10 +21,11 @@ rule of the file is left unchecked.
 {{- template "known-rules" . -}}
 {{- if and (or $schema.Enum $schema.Format) (or $schema.MinLength $schema.MaxLength $schema.Pattern)}}{{slice "an enum or a format in a request has no other rule" 999}}{{end -}}
 {{- if and $schema.Enum (not ($type.Is "string"))}}{{slice "an enum in a request is of texts" 999}}{{end -}}
-{{- if and $schema.Format (not ($type.Is "string"))}}{{slice "the only format in a request is uuid, of a text" 999}}{{end -}}
+{{- if and $schema.Format (not ($type.Is "string"))}}{{slice "a format in a request is of a text" 999}}{{end -}}
 {{- if and $schema.MaxProps (not ($type.Is "object"))}}{{slice "maxProperties in a request is for an object of any names" 999}}{{end -}}
 {{- if $type.Is "string"}}
 {{- if $schema.Enum}}operation.Enum[{{template "type" .}}]({{range $i, $value := $schema.Enum}}{{if $i}}, {{end}}{{toGoString $value}}{{end}})
+{{- else if eq $schema.Format "date-time"}}operation.DateTime()
 {{- else if $schema.Format}}operation.UUID()
 {{- else}}operation.Text(
 {{- if $schema.MinLength}}operation.MinLength({{$schema.MinLength}}),{{end}}
@@ -78,7 +79,8 @@ func Routes(api Operations) []operation.Route {
 {{- range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}
 {{- range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
-		{{if len $op.Spec.Security}}operation.WithSession(api.Session, {{$role := ""}}{{range $op.Spec.Security}}{{range .}}{{range .}}{{$role = .}}{{end}}{{end}}{{end}}{{toGoString $role}}, {{end -}}
+		{{if len $op.Spec.Security}}operation.WithSession{{$role := ""}}{{$capability := ""}}{{range $op.Spec.Security}}{{range $scheme, $scopes := .}}{{range $scopes}}{{if eq $scheme "apiKey"}}{{$capability = .}}{{else}}{{$role = .}}{{end}}{{end}}{{end}}{{end}}
+			{{- if $capability}}OrKey(api.APIKey, {{toGoString $capability}}, {{else}}({{end}}api.Session, {{toGoString $role}}, {{end -}}
 		{{if $file}}operation.WithFileTurn(api.FileTurn, {{end -}}
 		operation.{{if .Contents}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}File{{else}}Reply{{end}}{{end}}{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if $file}}){{end}}{{if len $op.Spec.Security}}){{end}},
 {{- end}}{{end}}

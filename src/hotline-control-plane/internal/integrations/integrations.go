@@ -84,9 +84,9 @@ type Query struct {
 }
 
 // Store keeps apis and integrations. Each method does all of its work or none.
-// A change takes the admin who makes it as by, and fails with the store's own
-// error when they are no admin of the organization now: they may have been
-// removed since their call began.
+// A change takes who makes it as by, an admin or an API key, and fails with the
+// store's own error when they are no admin, or no key, of the organization now:
+// they may have been removed since their call began.
 type Store interface {
 	// AddAPI gives ErrAPINameTaken when another api of the organization has its
 	// name, and ErrNoSpec when the organization has no such spec.

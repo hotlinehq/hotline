@@ -110,9 +110,10 @@ type Source struct {
 }
 
 // Store keeps the versions of specs, each with its file as it came. Each method
-// does all of its work or none. A change that takes by fails with the store's
-// own error when they are no admin of the organization now: they may have been
-// removed since their call began.
+// does all of its work or none. A change that takes who makes it as by, an
+// admin or an API key, fails with the store's own error when they are no admin,
+// or no key, of the organization now: they may have been removed since their call
+// began.
 type Store interface {
 	// AddSpec adds the spec of its first version, with that version and its source,
 	// from which it is imported when that is an address. It gives ErrNameTaken when

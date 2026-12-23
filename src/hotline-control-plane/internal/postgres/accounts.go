@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/specs"
@@ -114,6 +115,8 @@ func inOurWords(err error) error {
 		return accounts.ErrServerAdminExists
 	case "proxy_tokens_organization_id_name_key":
 		return proxies.ErrNameTaken
+	case "api_keys_organization_id_name_key":
+		return apikeys.ErrNameTaken
 	case "specs_organization_id_name_key":
 		return specs.ErrNameTaken
 	case "apis_organization_id_name_key":

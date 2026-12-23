@@ -18,6 +18,12 @@ export function startCommand(server: string, tags: Tags): string {
   ].join(' \\\n  ');
 }
 
+// callCommand calls the API with the key in the file "api-key". The key is no
+// part of the command, where other users of the machine could see it.
+export function callCommand(url: string): string {
+  return `printf 'Authorization: Bearer %s' "$(cat api-key)" |\n  curl -H @- ${quoted(url)}`;
+}
+
 const kept = 'hotline.opamp-server';
 
 // serverAddress is where proxies connect when the control plane was not told:

@@ -13,11 +13,11 @@ func (a api) ListApis(ctx context.Context, request ListApisRequest) (APIList, er
 }
 
 func (a api) CreateAPI(ctx context.Context, request CreateAPIRequest) (API, error) {
-	created, err := a.customers.AddAPI(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, request.Body.Hosts, request.Body.SpecID)
+	created, err := a.customers.AddAPI(ctx, byOf(ctx), request.OrganizationID, request.Body.Name, request.Body.Hosts, request.Body.SpecID)
 	if err != nil {
 		return API{}, refused(err)
 	}
-	a.logDone(ctx, "api added", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "api.id", created.ID.String())
+	a.logDone(ctx, "api added", byOf(ctx), "organization.id", request.OrganizationID.String(), "api.id", created.ID.String())
 	return apiOf(created), nil
 }
 
@@ -27,19 +27,19 @@ func (a api) GetAPI(ctx context.Context, request GetAPIRequest) (API, error) {
 }
 
 func (a api) ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error) {
-	changed, err := a.customers.ChangeAPI(ctx, callerOf(ctx).User, request.OrganizationID, request.APIID, request.Body.Name, request.Body.Hosts, request.Body.SpecID)
+	changed, err := a.customers.ChangeAPI(ctx, byOf(ctx), request.OrganizationID, request.APIID, request.Body.Name, request.Body.Hosts, request.Body.SpecID)
 	if err != nil {
 		return API{}, refused(err)
 	}
-	a.logDone(ctx, "api changed", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "api.id", changed.ID.String())
+	a.logDone(ctx, "api changed", byOf(ctx), "organization.id", request.OrganizationID.String(), "api.id", changed.ID.String())
 	return apiOf(changed), nil
 }
 
 func (a api) DeleteAPI(ctx context.Context, request DeleteAPIRequest) error {
-	if err := a.customers.DeleteAPI(ctx, callerOf(ctx).User, request.OrganizationID, request.APIID); err != nil {
+	if err := a.customers.DeleteAPI(ctx, byOf(ctx), request.OrganizationID, request.APIID); err != nil {
 		return refused(err)
 	}
-	a.logDone(ctx, "api deleted", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "api.id", request.APIID.String())
+	a.logDone(ctx, "api deleted", byOf(ctx), "organization.id", request.OrganizationID.String(), "api.id", request.APIID.String())
 	return nil
 }
 
@@ -63,11 +63,11 @@ func orZero[T any](sent *T) T {
 }
 
 func (a api) CreateIntegration(ctx context.Context, request CreateIntegrationRequest) (Integration, error) {
-	created, err := a.customers.Register(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, request.Body.APIIds, orZero(request.Body.Tags))
+	created, err := a.customers.Register(ctx, byOf(ctx), request.OrganizationID, request.Body.Name, request.Body.APIIds, orZero(request.Body.Tags))
 	if err != nil {
 		return Integration{}, refused(err)
 	}
-	a.logDone(ctx, "integration registered", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "hotline.integration.id", created.ID.String())
+	a.logDone(ctx, "integration registered", byOf(ctx), "organization.id", request.OrganizationID.String(), "hotline.integration.id", created.ID.String())
 	return integrationOf(created), nil
 }
 
@@ -77,19 +77,19 @@ func (a api) GetIntegration(ctx context.Context, request GetIntegrationRequest) 
 }
 
 func (a api) ChangeIntegration(ctx context.Context, request ChangeIntegrationRequest) (Integration, error) {
-	changed, err := a.customers.Change(ctx, callerOf(ctx).User, request.OrganizationID, request.IntegrationID, request.Body.Name, request.Body.APIIds, orZero(request.Body.Tags))
+	changed, err := a.customers.Change(ctx, byOf(ctx), request.OrganizationID, request.IntegrationID, request.Body.Name, request.Body.APIIds, orZero(request.Body.Tags))
 	if err != nil {
 		return Integration{}, refused(err)
 	}
-	a.logDone(ctx, "integration changed", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "hotline.integration.id", changed.ID.String())
+	a.logDone(ctx, "integration changed", byOf(ctx), "organization.id", request.OrganizationID.String(), "hotline.integration.id", changed.ID.String())
 	return integrationOf(changed), nil
 }
 
 func (a api) DeleteIntegration(ctx context.Context, request DeleteIntegrationRequest) error {
-	if err := a.customers.Delete(ctx, callerOf(ctx).User, request.OrganizationID, request.IntegrationID); err != nil {
+	if err := a.customers.Delete(ctx, byOf(ctx), request.OrganizationID, request.IntegrationID); err != nil {
 		return refused(err)
 	}
-	a.logDone(ctx, "integration deleted", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "hotline.integration.id", request.IntegrationID.String())
+	a.logDone(ctx, "integration deleted", byOf(ctx), "organization.id", request.OrganizationID.String(), "hotline.integration.id", request.IntegrationID.String())
 	return nil
 }
 

@@ -233,19 +233,25 @@ func checkChangeable(ctx context.Context, tx pgx.Tx, organization, user uuid.UUI
 // until it is over.
 func (s *Store) asAdmin(ctx context.Context, user, organization uuid.UUID, work func(tx pgx.Tx) error) error {
 	return s.together(ctx, func(tx pgx.Tx) error {
-		var role accounts.Role
 		err := lockOrganization(ctx, tx, organization)
 		if err == nil {
-			err = tx.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", organization, user).Scan(&role)
+			err = checkAdmin(ctx, tx, user, organization)
 		}
 		if err != nil {
-			return orNotFound(err)
-		}
-		if role != accounts.Admin {
-			return accounts.ErrNotAdmin
+			return err
 		}
 		return work(tx)
 	})
+}
+
+// checkAdmin says whether the user is an admin of the organization.
+func checkAdmin(ctx context.Context, tx pgx.Tx, user, organization uuid.UUID) error {
+	var role accounts.Role
+	err := tx.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", organization, user).Scan(&role)
+	if err == nil && role != accounts.Admin {
+		return accounts.ErrNotAdmin
+	}
+	return orNotFound(err)
 }
 
 // lockOrganization makes others that lock the organization wait until the
