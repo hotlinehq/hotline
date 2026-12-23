@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 	"uuid"
@@ -33,6 +34,8 @@ type askingSUT struct {
 	// lacking says the config has no api yet, and missing are those it lacks.
 	lacking bool
 	missing []namedAPI
+	// heap is the memory in use before the calls that wait.
+	heap uint64
 	// asked is how many times the control plane was asked.
 	asked int
 }
@@ -74,6 +77,21 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the app makes (\d+) calls? to an address inside the network$`, sut.refusedCalls)
 	sc.Step(`^(\d+) records? comes?, and (?:it says|they say) hotline\.integration\.id not-confirmed$`, func(n int) error { return sut.come(n, config.NotConfirmed) })
 	sc.Step(`^(\d+) records? comes?, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
+	sc.Step(`^the app makes (\d+) calls of (\d+) KiB that the proxy refuses$`, func(calls, kib int) error {
+		sut.heap = heapInUse()
+		for range calls {
+			if err := sut.app.call("GET", "ftp://a.example/"+strings.Repeat("a", kib<<10)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	sc.Step(`^they hold less than (\d+) MiB while they wait$`, func(mib uint64) error {
+		if now := heapInUse(); now >= sut.heap+mib<<20 {
+			return failf("the calls hold %d MiB", (now-sut.heap)>>20)
+		}
+		return nil
+	})
 	sc.Step(`^the app makes (\d+) calls with (\d+) KiB of headers$`, sut.callsWithHeaders)
 	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
 	sc.Step(`^the app has its answer, and no record is made yet$`, sut.notRecordedYet)
@@ -246,6 +264,10 @@ func (sut *askingSUT) callsWithBodies(calls, mib int) error {
 // refusedCalls makes calls that the proxy refuses, one after the other on one
 // connection.
 func (sut *askingSUT) refusedCalls(calls int) error {
+	if raceEnabled && calls >= 10_000 {
+		// Each waits in a goroutine, and the race detector takes about 8,000.
+		return godog.ErrSkip
+	}
 	app := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: sut.proxy.addr, User: url.UserPassword(sut.id(), "x")})}}
 	defer app.CloseIdleConnections()
 	for range calls {
@@ -263,6 +285,15 @@ func (sut *askingSUT) refusedCalls(calls int) error {
 		}
 	}
 	return nil
+}
+
+func heapInUse() uint64 {
+	// The first one leaves what a pool held.
+	runtime.GC()
+	runtime.GC()
+	var memory runtime.MemStats
+	runtime.ReadMemStats(&memory)
+	return memory.HeapAlloc
 }
 
 // come waits for this many records of one integration.

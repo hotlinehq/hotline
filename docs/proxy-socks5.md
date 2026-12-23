@@ -13,7 +13,7 @@ listeners:
     address: tcp://127.0.0.1:1080
     socks5:
       cert: shop                         # signs a certificate for each site, as connect does
-      integration: checkout              # when the user name names no known integration; not-passed when left out
+      integration: checkout              # when the user name names no integration, see below; not-passed when left out
       passthrough: [pinned.example.com]  # relayed untouched
       ports: [80, 443, 8443]             # read as calls; [80, 443] when left out
 ```
@@ -23,7 +23,7 @@ The `socks5` part needs a listener of its own, as `transparent` and `capture` do
 ## How the proxy handles a connection
 
 - **The greeting.** The proxy takes two ways to sign in: none, and a user name and password (RFC 1929). It picks the user name whenever the app offers it. The password is never read, and every sign-in succeeds: the user name only names the integration.
-- **The integration.** The user name, as the user name of `Proxy-Authorization` is on CONNECT, when the config knows it. Otherwise (no sign-in, or a name the config does not know) the part's `integration`, and not-passed when the part has none.
+- **The integration.** The user name, as the user name of `Proxy-Authorization` is on CONNECT, when the config knows it. Otherwise (no sign-in, or a name the config does not know) the part's `integration`, and not-passed when the part has none. A proxy that asks a control plane about integrations also takes a name that is a UUID of version 7, and the call is then not-passed when nobody knows it, also when the part has an `integration` ([decision 37](decisions/control-plane.md)).
 - **The request.** Only the command that reaches a host over TCP is served. The host may be a name (`socks5h`, the proxy looks it up), an IPv4 or an IPv6 address. Binding a port and relaying UDP get reply 7, command not supported; a whole request the proxy cannot serve (another version, an unknown kind of address, a host name that is not one, port 0) gets reply 1, general failure, so the app reports a refusal. The proxy grants the request before it connects anywhere, as CONNECT answers 200 first.
 - **The app's bytes**, as on the capture ingress, by the port asked for. On a port in `ports`, a TLS handshake is served as on the transparent ingress: the site comes from the handshake, with the host asked for when it names none, and a site in `passthrough` is relayed untouched. Plain HTTP is served like any other call, unless the host is in `passthrough`. When the app asked for an address (a `socks5://` URL, where the app looks the name up itself), each call's `Host` header names the site and the proxy dials that name; a call that names a site in `passthrough` gets 421. The proxy waits for a whole HTTP method before deciding. HTTP/2 without TLS is not served, as on every ingress. Bytes that are neither are closed and recorded with `error.type=not_http`. Every other port is relayed untouched at once, so a database or SSH connection keeps working.
 - **The internal address guard** applies, as on every ingress.

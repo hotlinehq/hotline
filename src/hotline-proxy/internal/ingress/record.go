@@ -162,7 +162,10 @@ func (h *Services) recordShort(ctx context.Context, s record.Short, header http.
 	end := h.Clock.Now()
 	s.SpanIDs = newSpanID
 	traced, parent, _ := traceOf(s.Config.Integration(s.ID), header, s.Start)
-	whose := func() *owner { return h.waitForOwner(s.Config, s.ID, s.Host, 0, 0, func() {}) }
+	// They may be pieces of a long request line, which must not stay in memory
+	// for as long as the record waits.
+	s.Host, s.Method = strings.Clone(s.Host), strings.Clone(s.Method)
+	whose := func() *owner { return h.waitForOwner(s.Config, s.ID, s.Host, 0, int64(len(s.Host)), func() {}) }
 	h.recordThen(ctx, whose, end, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
 		s.ID, s.SentID = o.id, o.sent
 		return record.Minimal(&s, traced, parent, end, h.Hashes), nil

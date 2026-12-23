@@ -97,7 +97,8 @@ func (h *Handler) greeted(conn net.Conn, li *Listening) {
 			_ = conn.Close()
 			return
 		}
-		// The user name names the integration when the config knows it;
+		// The user name names the integration when the config knows it, or
+		// the control plane may;
 		// otherwise, no name or an unknown one, the part's integration,
 		// not-passed when it has none (Peter, 2026-12-09, Q2 and Q6). It
 		// counts for the records of a greeting that fails after the

@@ -2,7 +2,7 @@ package ingress
 
 import (
 	"net/http"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"hotline-proxy/internal/clock"
@@ -111,16 +111,15 @@ func (h *Services) waitForOwner(cfg *config.Config, id, host string, bodies, res
 	if o.wait == nil {
 		return o
 	}
-	if !h.waiting.enter(rest) {
+	waits, keeps := h.waiting.enter(bodies, rest)
+	if !waits {
 		return o.waitsNoLonger(cfg, id)
 	}
-	defer h.waiting.leave(rest)
-	if h.waiting.bodies.Add(bodies) > mostHeld {
+	if !keeps {
 		letGo()
-		h.waiting.bodies.Add(-bodies)
 		bodies = 0
 	}
-	defer h.waiting.bodies.Add(-bodies)
+	defer h.waiting.leave(bodies, rest)
 	defer h.Own.Waits()()
 	late := make(chan struct{})
 	var lacking clock.Timer
@@ -133,19 +132,18 @@ func (h *Services) waitForOwner(cfg *config.Config, id, host string, bodies, res
 		case <-o.wait:
 			o = h.ownerOf(cfg, id, host)
 		case <-late:
-			o = h.ownerOf(cfg, id, host).waitsNoLonger(cfg, id)
+			if o = h.ownerOf(cfg, id, host); o.wait != nil {
+				o = o.waitsNoLonger(cfg, id)
+			}
 		}
 	}
 	return o
 }
 
-// waitsNoLonger is what is known of whose the call is when it cannot wait: a
+// waitsNoLonger is what is known of whose a waiting call is when it cannot wait: a
 // known integration with the apis that the config has, or nobody knows.
 func (o *owner) waitsNoLonger(cfg *config.Config, id string) *owner {
-	switch {
-	case o.wait == nil:
-		return o
-	case o.id == "":
+	if o.id == "" {
 		return notConfirmed(cfg, id)
 	}
 	o.wait, o.plan = nil, planFor(o.api)
@@ -154,21 +152,34 @@ func (o *owner) waitsNoLonger(cfg *config.Config, id string) *owner {
 
 // waitingCalls are the calls that wait to hear whose they are, with the memory
 // of the bodies kept for their checks, and of the rest that they hold.
-type waitingCalls struct{ calls, bodies, rest atomic.Int64 }
-
-// enter lets one more call wait, unless that is too much.
-func (w *waitingCalls) enter(rest int64) bool {
-	calls, all := w.calls.Add(1), w.rest.Add(rest)
-	if calls <= mostWaiting && all <= mostHeld {
-		return true
-	}
-	w.leave(rest)
-	return false
+type waitingCalls struct {
+	mu                  sync.Mutex
+	calls, bodies, rest int64
 }
 
-func (w *waitingCalls) leave(rest int64) {
-	w.calls.Add(-1)
-	w.rest.Add(-rest)
+// enter lets one more call wait, unless that is too much, and says whether it
+// may keep its bodies.
+func (w *waitingCalls) enter(bodies, rest int64) (waits, keeps bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.calls == mostWaiting || w.rest+rest > mostHeld {
+		return false, false
+	}
+	w.calls++
+	w.rest += rest
+	keeps = w.bodies+bodies <= mostHeld
+	if keeps {
+		w.bodies += bodies
+	}
+	return true, keeps
+}
+
+func (w *waitingCalls) leave(bodies, rest int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.calls--
+	w.bodies -= bodies
+	w.rest -= rest
 }
 
 // known is what the proxy knows now of whose the call is. It looks again when
