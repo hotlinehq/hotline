@@ -18,6 +18,7 @@ import (
 	"github.com/pressly/goose/v3/lock"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
 	"hotline-control-plane/internal/specs"
@@ -33,7 +34,19 @@ var _ = Describe("The store in PostgreSQL", func() {
 	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)
+	shops := func() storetest.AccountsAndIntegrations { return forDatabase(postgrestest.Database()).Store }
+	storetest.KeepsAPIs(shops)
+	storetest.KeepsIntegrations(shops)
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
+
+	It("finds nothing by letters that PostgreSQL does not take", func() {
+		sut := integrations.New(forDatabase(postgrestest.Database()), time.Now)
+
+		page, _, err := sut.List(context.Background(), uuid.NewV7(), integrations.Query{Search: "\x00", Limit: 9})
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(page).To(BeEmpty())
+	})
 
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
@@ -149,6 +162,27 @@ var _ = Describe("The store in PostgreSQL", func() {
 			sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), specs.Result{}), sut.FailSpecWork(ctx, specs.Checking, time.Now(), ""), sut.EndSpecFetch(ctx, id, time.Now(), nil, time.Now()),
 			sut.ReturnSpecWork(ctx, id, time.Now()),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while an organization looks after its integrations", func() {
+		sut := forEmptyDatabase()
+		ctx, id := context.Background(), uuid.NewV7()
+
+		_, noAPIs := sut.APIs(ctx, id)
+		_, noAPI := sut.API(ctx, id, id)
+		_, noIntegrations := sut.Integrations(ctx, id, integrations.Query{})
+		_, noIntegration := sut.Integration(ctx, id, id)
+		Expect([]error{noAPIs, noAPI, noIntegrations, noIntegration}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
+	})
+
+	It("tells when the database fails while it looks at an integration that is about to change", func() {
+		for _, table := range []string{"apis", "integrations"} {
+			sut := forDatabase(postgrestest.Database())
+			eva, acme := sut.HasAdmin()
+			sut.Loses(table)
+
+			Expect(sut.AddIntegration(context.Background(), eva, integrations.Integration{ID: uuid.NewV7(), Organization: acme, APIs: []uuid.UUID{}})).To(MatchError(ContainSubstring("does not exist")))
+		}
 	})
 
 	It("passes on an error of the database it has no word for", func() {
@@ -286,6 +320,20 @@ func forDatabase(url string) postgresSUT {
 	DeferCleanup(store.Close)
 	return postgresSUT{store, url}
 }
+
+// HasAdmin adds an organization with one admin.
+func (s postgresSUT) HasAdmin() (admin, organization uuid.UUID) {
+	ctx := context.Background()
+	eva := accounts.User{ID: uuid.NewV7(), Email: "eva@acme.example"}
+	acme := accounts.Organization{ID: uuid.NewV7(), Name: "Acme"}
+	Expect(s.AddOrganization(ctx, acme)).WithOffset(1).To(Succeed())
+	Expect(s.AddUser(ctx, eva)).WithOffset(1).To(Succeed())
+	Expect(s.AddMember(ctx, acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
+	return eva.ID, acme.ID
+}
+
+// Loses drops a table, and what refers to it.
+func (s postgresSUT) Loses(table string) { s.Run("DROP TABLE " + table + " CASCADE") }
 
 // MigrateFor gives up after a while.
 func (s postgresSUT) MigrateFor(while time.Duration) error {

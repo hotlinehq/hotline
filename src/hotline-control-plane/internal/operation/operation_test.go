@@ -354,6 +354,14 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.Log()).To(BeEmpty())
 		})
 
+		It("names what is there already", func() {
+			sut := forShop()
+			id := uuid.NewV7()
+			sut.FailWith(&operation.ProblemError{Status: http.StatusConflict, Existing: id})
+
+			Expect(sut.CreateOrder().Body.String()).To(MatchJSON(`{"title":"Conflict","status":409,"existingId":"` + id.String() + `"}`))
+		})
+
 		It("tells the caller nothing of another error, and the log all", func() {
 			sut := forShop()
 			sut.FailWith(errDatabase)

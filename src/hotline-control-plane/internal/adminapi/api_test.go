@@ -67,7 +67,7 @@ var _ = Describe("The admin API's file", func() {
 	It("shows a problem with the fields it is sent with", func() {
 		sut := forAPIFile()
 
-		Expect(sut.FieldsOf("Problem")).To(ConsistOf("title", "status", "detail", "errors"))
+		Expect(sut.FieldsOf("Problem")).To(ConsistOf("title", "status", "detail", "errors", "existingId"))
 		Expect(sut.FieldsOf("BrokenRule")).To(ConsistOf("place", "detail"))
 	})
 
@@ -132,7 +132,7 @@ func forAdminAPIThatIs(ready error) adminAPISUT {
 	log := gbytes.NewBuffer()
 	store := inmemory.New()
 	users, fleet := accounts.New(store, time.Now), proxies.New(store, time.Now)
-	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, fleet, nil, "", slog.New(slog.NewTextHandler(log, nil))), log}
+	return adminAPISUT{adminapi.Handler(func(context.Context) error { return ready }, users, fleet, nil, nil, "", slog.New(slog.NewTextHandler(log, nil))), log}
 }
 
 func (s adminAPISUT) Get(target string) *httptest.ResponseRecorder {

@@ -10,9 +10,10 @@ import (
 	"runtime"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 	"uuid"
+
+	"hotline-control-plane/internal/naming"
 )
 
 // What accounts refuses, and what a Store answers.
@@ -145,8 +146,8 @@ func New(store Store, now func() time.Time) *Accounts {
 
 // CreateOrganization makes an organization with no members.
 func (a *Accounts) CreateOrganization(ctx context.Context, name string) (Organization, error) {
-	name = strings.TrimSpace(name)
-	if !oneLine(name) || name == "" || utf8.RuneCountInString(name) > 100 {
+	name, fits := naming.Name(name)
+	if !fits {
 		return Organization{}, ErrName
 	}
 	organization := Organization{ID: uuid.NewV7(), Name: name, CreatedAt: a.time()}
@@ -268,7 +269,7 @@ func address(email string) (string, error) {
 	parsed, err := mail.ParseAddress(email)
 	// ParseAddress also takes a name with an address, such as
 	// "Eva <eva@acme.example>".
-	if err != nil || parsed.Address != email || len(email) > 254 || !oneLine(email) {
+	if err != nil || parsed.Address != email || len(email) > 254 || !naming.OneLine(email) {
 		return "", ErrEmail
 	}
 	return email, nil
@@ -281,10 +282,4 @@ func small(r rune) rune {
 		return r + 'a' - 'A'
 	}
 	return r
-}
-
-// oneLine says whether a text holds only characters a person can see, and
-// spaces.
-func oneLine(text string) bool {
-	return utf8.ValidString(text) && strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }

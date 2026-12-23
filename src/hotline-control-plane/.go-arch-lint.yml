@@ -30,6 +30,8 @@ components:
   browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
   inmemory: { in: internal/inmemory }
+  integrations: { in: internal/integrations }
+  naming: { in: internal/naming }
   opampserver: { in: internal/opampserver }
   operation: { in: internal/operation }
   postgres: { in: internal/postgres }
@@ -44,9 +46,13 @@ components:
   storetest: { in: internal/storetest }
 
 deps:
+  accounts:
+    mayDependOn:
+      - naming
   adminapi:
     mayDependOn:
       - accounts
+      - integrations
       - operation
       - proxies
       - specs
@@ -55,6 +61,7 @@ deps:
       - accounts
       - adminapi
       - browserapp
+      - integrations
       - opampserver
       - postgres
       - proxies
@@ -65,19 +72,27 @@ deps:
   inmemory:
     mayDependOn:
       - accounts
+      - integrations
       - proxies
       - specs
+  integrations:
+    mayDependOn:
+      - naming
   opampserver:
     mayDependOn:
       - proxies
   postgres:
     mayDependOn:
       - accounts
+      - integrations
       - proxies
       - specs
   postgrestest:
     mayDependOn:
       - postgres
+  proxies:
+    mayDependOn:
+      - naming
   sampleapi:
     mayDependOn:
       - operation
@@ -95,5 +110,6 @@ deps:
   storetest:
     mayDependOn:
       - accounts
+      - integrations
       - proxies
       - specs

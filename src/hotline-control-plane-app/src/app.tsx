@@ -3,6 +3,12 @@ import type { JSX } from 'react';
 import { getMe, isRefused, logOut, messageOf, whenLoggedOut } from './api.ts';
 import { Link, go, goInstead, usePath } from './address.tsx';
 import { AddProxy } from './addproxy.tsx';
+import { AddApi } from './apiform.tsx';
+import { ApiPage } from './apipage.tsx';
+import { Apis } from './apis.tsx';
+import { Integration } from './integration.tsx';
+import { AddIntegration } from './integrationform.tsx';
+import { Integrations } from './integrations.tsx';
 import { Invitations } from './invitations.tsx';
 import { Organizations } from './organizations.tsx';
 import { NoPage } from './nopage.tsx';
@@ -110,9 +116,11 @@ export function App(): JSX.Element | null {
 }
 
 const pages = [
+  { path: 'integrations', title: 'Integrations', icon: 'integration' },
+  { path: 'apis', title: 'Apis', icon: 'api' },
+  { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
-  { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
 ] as const;
@@ -141,7 +149,7 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
 
   useEffect(() => {
     if (path !== '/') return;
-    if (place !== undefined) goInstead(place.of('proxies'));
+    if (place !== undefined) goInstead(place.of(pages[0].path));
     else if (me.serverAdmin) goInstead(organizationsPath);
   }, [path, place, me.serverAdmin]);
 
@@ -157,7 +165,7 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
             value={place.organization.id}
             onChange={(event) => {
               const other = places.find((each) => each.organization.id === event.target.value);
-              if (other !== undefined) go(other.of('proxies'));
+              if (other !== undefined) go(other.of(pages[0].path));
             }}
           >
             {places.map(({ organization }) => (
@@ -202,6 +210,16 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
   switch (page) {
     case '':
       return null;
+    case 'integrations':
+      return <Integrations key={place.organization.id} place={place} />;
+    case 'integrations/add':
+      if (place.isAdmin) return <AddIntegration key={place.organization.id} place={place} />;
+      return <NoPage />;
+    case 'apis':
+      return <Apis key={place.organization.id} place={place} />;
+    case 'apis/add':
+      if (place.isAdmin) return <AddApi key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'proxies':
       return <Proxies key={place.organization.id} place={place} />;
     case 'proxies/add':
@@ -219,6 +237,10 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
     case 'invitations':
       return <Invitations key={place.organization.id} place={place} />;
     default: {
+      const [, integration] = /^integrations\/([^/]+)$/.exec(page) ?? [];
+      if (integration !== undefined) return <Integration key={integration} place={place} id={integration} />;
+      const [, api] = /^apis\/([^/]+)$/.exec(page) ?? [];
+      if (api !== undefined) return <ApiPage key={api} place={place} id={api} />;
       const [, changed, newer, older] = /^specs\/([^/]+)\/changes\/([^/]+)(?:\/([^/]+))?$/.exec(page) ?? [];
       if (changed !== undefined && newer !== undefined)
         return <SpecChanges key={newer} place={place} spec={changed} version={newer} from={older} />;

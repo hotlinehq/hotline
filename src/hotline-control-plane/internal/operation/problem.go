@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"uuid"
 )
 
 // ProblemError is an error reply as RFC 9457 has it. An operation gives one as its
@@ -19,6 +20,8 @@ type ProblemError struct {
 	Detail string
 	// Errors are the places of the request that break a rule of the file.
 	Errors []BrokenRule
+	// Existing is the ID of what is there already, if that is why.
+	Existing uuid.UUID
 }
 
 // BrokenRule is one place of a request that breaks a rule of the OpenAPI
@@ -48,10 +51,11 @@ func writeProblem(w http.ResponseWriter, p *ProblemError) {
 	// A text that is not UTF-8, such as a name out of a query, is written with
 	// replacement characters, so there is always a whole problem to send.
 	body, _ := json.Marshal(struct {
-		Title  string       `json:"title"`
-		Status int          `json:"status"`
-		Detail string       `json:"detail,omitzero"`
-		Errors []BrokenRule `json:"errors,omitempty"`
-	}{http.StatusText(p.Status), p.Status, p.Detail, p.Errors}, jsontext.AllowInvalidUTF8(true))
+		Title    string       `json:"title"`
+		Status   int          `json:"status"`
+		Detail   string       `json:"detail,omitzero"`
+		Errors   []BrokenRule `json:"errors,omitempty"`
+		Existing uuid.UUID    `json:"existingId,omitzero"`
+	}{http.StatusText(p.Status), p.Status, p.Detail, p.Errors, p.Existing}, jsontext.AllowInvalidUTF8(true))
 	write(w, p.Status, "application/problem+json", body)
 }

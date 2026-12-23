@@ -277,6 +277,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/apis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the apis */
+        get: operations["listApis"];
+        put?: never;
+        /**
+         * Add an api
+         * @description An api is one API of a vendor: the vendor's host names, and the spec that describes it.
+         *     All integrations that use the vendor share it. Another api of the organization with the same
+         *     name gives a `409`.
+         */
+        post: operations["createApi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/apis/{apiId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See an api */
+        get: operations["getApi"];
+        /**
+         * Change an api
+         * @description Gives the api this name, these hosts and this spec. It changes for all integrations that
+         *     have it. When one of those has another api with one of these hosts, the reply is a `409`.
+         */
+        put: operations["changeApi"];
+        post?: never;
+        /**
+         * Delete an api
+         * @description While integrations have the api, the reply is a `409`.
+         */
+        delete: operations["deleteApi"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the integrations
+         * @description The integrations in the order of their names, a page at a time. The reply has `next` when
+         *     there are more: call again with it as `after`, and with the same `search` and `apiId`.
+         */
+        get: operations["listIntegrations"];
+        put?: never;
+        /**
+         * Register an integration
+         * @description An integration is one customer of the organization who uses some apis. The reply has its
+         *     `id`, the integration ID. Keep it: the app sends it in its calls through a proxy, as the user
+         *     name of the proxy, and that is how a proxy knows whose call it is.
+         *
+         *     Each name is used once in an organization. When it is taken, the reply is a `409` with the ID
+         *     of the integration that has it, as `existingId`. So a call that got no answer can be sent again. Two of your customers may
+         *     have the same name: put something of your own in it, such as your customer number, so that
+         *     one never gets the ID of the other.
+         */
+        post: operations["createIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/integrations/{integrationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See an integration */
+        get: operations["getIntegration"];
+        /**
+         * Change an integration
+         * @description Gives the integration this name, these apis and these tags. It has no tags when they are left
+         *     out. Its ID stays.
+         */
+        put: operations["changeIntegration"];
+        post?: never;
+        /** Delete an integration */
+        delete: operations["deleteIntegration"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organizationId}/proxies": {
         parameters: {
             query?: never;
@@ -763,6 +867,62 @@ export interface components {
         Tags: {
             [key: string]: string;
         };
+        NewApi: {
+            /** @description Lower-case letters, digits, dots, dashes and underscores. */
+            name: string;
+            /** @description The vendor's host names, without `https://` and without a port. */
+            hosts: string[];
+            /**
+             * Format: uuid
+             * @description The spec that describes it.
+             */
+            specId: string;
+        };
+        /** @description One API of a vendor. */
+        Api: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description In lower-case letters. */
+            hosts: string[];
+            /** Format: uuid */
+            specId: string;
+            /** @description How many integrations have it. */
+            integrationCount: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ApiList: {
+            /** @description In the order of their names. */
+            apis: components["schemas"]["Api"][];
+        };
+        NewIntegration: {
+            /** @description For users to read, on one line. Spaces around it are dropped. */
+            name: string;
+            /** @description The apis it uses. No two of them have the same host. */
+            apiIds: string[];
+            /** @description Only proxies that have each of these, with this value, will know the integration. Without them every proxy of the organization will. */
+            tags?: components["schemas"]["Tags"];
+        };
+        /** @description One customer of the organization who uses some apis. */
+        Integration: {
+            /**
+             * Format: uuid
+             * @description The integration ID that the app sends in its calls.
+             */
+            id: string;
+            name: string;
+            apiIds: string[];
+            tags: components["schemas"]["Tags"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        IntegrationPage: {
+            /** @description In the order of their names. */
+            integrations: components["schemas"]["Integration"][];
+            /** @description What to send as `after` to get the next page. It is left out on the last one. */
+            next?: string;
+        };
         NewProxyToken: {
             /** @description On one line. Spaces around it are dropped. */
             name: string;
@@ -959,6 +1119,11 @@ export interface components {
             detail?: string;
             /** @description The places of the request that break a rule, at most 100. */
             errors?: components["schemas"]["BrokenRule"][];
+            /**
+             * Format: uuid
+             * @description The integration that has the name already, when a name is taken.
+             */
+            existingId?: string;
         };
         BrokenRule: {
             /** @description Where in the request, such as `body.name` or `query.limit`. */
@@ -1460,6 +1625,412 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description It no longer works. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listApis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The apis. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "apis": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-000000000009",
+                     *           "name": "adyen-checkout",
+                     *           "hosts": [
+                     *             "checkout-live.adyenpayments.com"
+                     *           ],
+                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *           "integrationCount": 2,
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "adyen-checkout",
+                 *       "hosts": [
+                 *         "checkout-live.adyenpayments.com"
+                 *       ],
+                 *       "specId": "0197f3a0-0000-7000-8000-000000000007"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewApi"];
+            };
+        };
+        responses: {
+            /** @description The api. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
+                     *       "name": "adyen-checkout",
+                     *       "hosts": [
+                     *         "checkout-live.adyenpayments.com"
+                     *       ],
+                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "integrationCount": 0,
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Api"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                apiId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The api. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
+                     *       "name": "adyen-checkout",
+                     *       "hosts": [
+                     *         "checkout-live.adyenpayments.com"
+                     *       ],
+                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "integrationCount": 2,
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Api"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                apiId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "adyen-checkout",
+                 *       "hosts": [
+                 *         "checkout-live.adyenpayments.com"
+                 *       ],
+                 *       "specId": "0197f3a0-0000-7000-8000-000000000007"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewApi"];
+            };
+        };
+        responses: {
+            /** @description The api as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
+                     *       "name": "adyen-checkout",
+                     *       "hosts": [
+                     *         "checkout-live.adyenpayments.com"
+                     *       ],
+                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "integrationCount": 2,
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Api"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                apiId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listIntegrations: {
+        parameters: {
+            query?: {
+                /** @description A part of the name, in any case of letters, or a whole integration ID. */
+                search?: string;
+                /** @description Only integrations that have this api. */
+                apiId?: string;
+                /** @description The `next` of the page before. */
+                after?: string;
+                /** @description How many to give at most, 100 when it is left out. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of integrations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "integrations": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000a",
+                     *           "name": "Local Hobby Inc, Adyen",
+                     *           "apiIds": [
+                     *             "0197f3a0-0000-7000-8000-000000000009"
+                     *           ],
+                     *           "tags": {
+                     *             "env": "prod"
+                     *           },
+                     *           "createdAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
+                     *       "next": "Local Hobby Inc, Adyen"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["IntegrationPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Local Hobby Inc, Adyen",
+                 *       "apiIds": [
+                 *         "0197f3a0-0000-7000-8000-000000000009"
+                 *       ],
+                 *       "tags": {
+                 *         "env": "prod"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewIntegration"];
+            };
+        };
+        responses: {
+            /** @description The integration. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+                     *       "name": "Local Hobby Inc, Adyen",
+                     *       "apiIds": [
+                     *         "0197f3a0-0000-7000-8000-000000000009"
+                     *       ],
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                integrationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The integration. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+                     *       "name": "Local Hobby Inc, Adyen",
+                     *       "apiIds": [
+                     *         "0197f3a0-0000-7000-8000-000000000009"
+                     *       ],
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                integrationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Local Hobby Inc, Adyen",
+                 *       "apiIds": [
+                 *         "0197f3a0-0000-7000-8000-000000000009"
+                 *       ],
+                 *       "tags": {
+                 *         "env": "prod"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewIntegration"];
+            };
+        };
+        responses: {
+            /** @description The integration as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+                     *       "name": "Local Hobby Inc, Adyen",
+                     *       "apiIds": [
+                     *         "0197f3a0-0000-7000-8000-000000000009"
+                     *       ],
+                     *       "tags": {
+                     *         "env": "prod"
+                     *       },
+                     *       "createdAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                integrationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
             204: {
                 headers: {
                     [name: string]: unknown;

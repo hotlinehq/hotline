@@ -2,6 +2,7 @@ import { expect, test } from './sut.ts';
 
 test('an admin adds a proxy with a new token', async ({ hotline }) => {
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Name of the token').fill('staging sidecars');
   await hotline.page.getByLabel('Tag name').fill('env');
@@ -27,6 +28,7 @@ test('an admin adds one more proxy with a token they have, and sees that its tag
   const token = await hotline.token('prod', { env: 'prod' });
   await hotline.proxyConnects(token, { env: 'prod' });
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
 
   await hotline.page.getByLabel('Use a token you have').check();
@@ -43,6 +45,7 @@ test('an admin adds one more proxy with a token they have, and sees that its tag
 test('a proxy that connected and stopped at once is not told as connected', async ({ hotline }) => {
   const token = await hotline.token('prod');
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^prod/ }).check();
@@ -64,6 +67,7 @@ test('a proxy that connected and stopped at once is not told as connected', asyn
 
 test('a tag named twice is told before the token is made', async ({ hotline }) => {
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Tag name').fill('env');
   await hotline.press('Add a tag');
@@ -77,6 +81,7 @@ test('a control plane that was not told where proxies connect asks, once', async
   await hotline.page.route('**/api/v1/opamp-server', (route) => route.fulfill({ json: { url: '' } }));
   await hotline.token('prod');
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Use a token you have').check();
   await hotline.page.getByRole('radio', { name: /^prod/ }).check();
@@ -95,6 +100,7 @@ test('a control plane that was not told where proxies connect asks, once', async
 
 test('existing tokens are listed only for an admin who wants to use one', async ({ hotline }) => {
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Name of the token').waitFor();
   await expect(hotline.page.getByRole('radio')).toHaveCount(0);
@@ -113,6 +119,7 @@ test('existing tokens are listed only for an admin who wants to use one', async 
 test('a name that is taken is told beside the name', async ({ hotline }) => {
   await hotline.token('prod');
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
 
   await hotline.page.getByLabel('Name of the token').fill('prod');
@@ -124,6 +131,7 @@ test('a name that is taken is told beside the name', async ({ hotline }) => {
 test('a tag that another admin wrote runs nothing in the shell', async ({ hotline }) => {
   await hotline.token('odd', { env: "$(reboot)' ; x" });
   await hotline.as('admin');
+  await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
 
   await hotline.page.getByLabel('Use a token you have').check();
@@ -139,6 +147,7 @@ test('an admin deletes a token after a second thought, and a viewer cannot', asy
   await hotline.token('old');
   await hotline.token('new');
   await hotline.as('viewer');
+  await hotline.follow('Proxies');
   await hotline.follow('Tokens');
   await expect(hotline.rows()).toHaveCount(2);
   await expect(hotline.page.getByRole('button', { name: /Delete/ })).toHaveCount(0);

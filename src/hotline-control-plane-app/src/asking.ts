@@ -5,6 +5,8 @@ export interface Asked<T> {
   error: unknown;
   // again asks now, such as after a change.
   again: () => void;
+  // got takes an answer that came another way, such as with a change.
+  got: (answer: T) => void;
 }
 
 // useAsked asks at once and then again and again, but not while nobody looks
@@ -54,7 +56,12 @@ export function useAsked<T>(ask: () => Promise<T>, everySeconds: number): Asked<
     };
   }, [once, everySeconds]);
 
-  return { ...state, again: () => void once() };
+  const got = (answer: T): void => {
+    // A question that is still open may be from before it.
+    latest.current += 1;
+    setState({ answer, error: undefined });
+  };
+  return { ...state, again: () => void once(), got };
 }
 
 // useAction runs one action at a time, and keeps why the last one failed.
@@ -75,3 +82,13 @@ export function useAction(): { busy: boolean; error: unknown; run: (action: () =
   };
   return { busy, error, run };
 }
+
+// useIsOld says whether something changed since a form with it opened, as
+// somebody else may change it too.
+export function useIsOld(now: string): boolean {
+  const [opened] = useState(now);
+  return now !== opened;
+}
+
+export const oldForm =
+  'Somebody changed this while the form was open. Saving puts back what the form shows. Close it and open it again to see the change.';

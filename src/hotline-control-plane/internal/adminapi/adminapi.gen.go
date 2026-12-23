@@ -60,6 +60,21 @@ type Acceptance struct {
 	Token    string `json:"token"`
 }
 
+// API One API of a vendor.
+type API struct {
+	CreatedAt        time.Time `json:"createdAt"`
+	Hosts            []string  `json:"hosts"`
+	ID               uuid.UUID `json:"id"`
+	IntegrationCount int       `json:"integrationCount"`
+	Name             string    `json:"name"`
+	SpecID           uuid.UUID `json:"specId"`
+}
+
+// APIList defines model for ApiList.
+type APIList struct {
+	Apis []API `json:"apis"`
+}
+
 // CreatedProxyToken defines model for CreatedProxyToken.
 type CreatedProxyToken struct {
 	ProxyToken ProxyToken `json:"proxyToken"`
@@ -78,6 +93,21 @@ type Health struct {
 
 // HealthStatus defines model for HealthStatus.
 type HealthStatus string
+
+// Integration One customer of the organization who uses some apis.
+type Integration struct {
+	APIIds    []uuid.UUID `json:"apiIds"`
+	CreatedAt time.Time   `json:"createdAt"`
+	ID        uuid.UUID   `json:"id"`
+	Name      string      `json:"name"`
+	Tags      Tags        `json:"tags"`
+}
+
+// IntegrationPage defines model for IntegrationPage.
+type IntegrationPage struct {
+	Integrations []Integration `json:"integrations"`
+	Next         *string       `json:"next,omitzero"`
+}
 
 // Invitation defines model for Invitation.
 type Invitation struct {
@@ -132,6 +162,20 @@ type MemberRole struct {
 type Membership struct {
 	Organization Organization `json:"organization"`
 	Role         Role         `json:"role"`
+}
+
+// NewAPI defines model for NewApi.
+type NewAPI struct {
+	Hosts  []string  `json:"hosts"`
+	Name   string    `json:"name"`
+	SpecID uuid.UUID `json:"specId"`
+}
+
+// NewIntegration defines model for NewIntegration.
+type NewIntegration struct {
+	APIIds []uuid.UUID `json:"apiIds"`
+	Name   string      `json:"name"`
+	Tags   *Tags       `json:"tags,omitzero"`
 }
 
 // NewInvitation defines model for NewInvitation.
@@ -339,10 +383,30 @@ type Operations interface {
 	ListOrganizations(ctx context.Context, request ListOrganizationsRequest) (OrganizationList, error)
 	// CreateOrganization answers POST /api/v1/organizations: Make an organization
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequest) (Organization, error)
+	// ListApis answers GET /api/v1/organizations/{organizationId}/apis: List the apis
+	ListApis(ctx context.Context, request ListApisRequest) (APIList, error)
+	// CreateAPI answers POST /api/v1/organizations/{organizationId}/apis: Add an api
+	CreateAPI(ctx context.Context, request CreateAPIRequest) (API, error)
+	// DeleteAPI answers DELETE /api/v1/organizations/{organizationId}/apis/{apiId}: Delete an api
+	DeleteAPI(ctx context.Context, request DeleteAPIRequest) error
+	// GetAPI answers GET /api/v1/organizations/{organizationId}/apis/{apiId}: See an api
+	GetAPI(ctx context.Context, request GetAPIRequest) (API, error)
+	// ChangeAPI answers PUT /api/v1/organizations/{organizationId}/apis/{apiId}: Change an api
+	ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error)
 	// InviteFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin: Invite the first admin
 	InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error)
 	// BecomeFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin/me: Become the first admin
 	BecomeFirstAdmin(ctx context.Context, request BecomeFirstAdminRequest) error
+	// ListIntegrations answers GET /api/v1/organizations/{organizationId}/integrations: List the integrations
+	ListIntegrations(ctx context.Context, request ListIntegrationsRequest) (IntegrationPage, error)
+	// CreateIntegration answers POST /api/v1/organizations/{organizationId}/integrations: Register an integration
+	CreateIntegration(ctx context.Context, request CreateIntegrationRequest) (Integration, error)
+	// DeleteIntegration answers DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId}: Delete an integration
+	DeleteIntegration(ctx context.Context, request DeleteIntegrationRequest) error
+	// GetIntegration answers GET /api/v1/organizations/{organizationId}/integrations/{integrationId}: See an integration
+	GetIntegration(ctx context.Context, request GetIntegrationRequest) (Integration, error)
+	// ChangeIntegration answers PUT /api/v1/organizations/{organizationId}/integrations/{integrationId}: Change an integration
+	ChangeIntegration(ctx context.Context, request ChangeIntegrationRequest) (Integration, error)
 	// ListInvitations answers GET /api/v1/organizations/{organizationId}/invitations: List the open invitations
 	ListInvitations(ctx context.Context, request ListInvitationsRequest) (InvitationList, error)
 	// InviteMember answers POST /api/v1/organizations/{organizationId}/invitations: Invite someone
@@ -431,6 +495,36 @@ type CreateOrganizationRequest struct {
 	Body NewOrganization
 }
 
+// ListApisRequest is what a call of GET /api/v1/organizations/{organizationId}/apis holds.
+type ListApisRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// CreateAPIRequest is what a call of POST /api/v1/organizations/{organizationId}/apis holds.
+type CreateAPIRequest struct {
+	OrganizationID uuid.UUID
+	Body           NewAPI
+}
+
+// DeleteAPIRequest is what a call of DELETE /api/v1/organizations/{organizationId}/apis/{apiId} holds.
+type DeleteAPIRequest struct {
+	OrganizationID uuid.UUID
+	APIID          uuid.UUID
+}
+
+// GetAPIRequest is what a call of GET /api/v1/organizations/{organizationId}/apis/{apiId} holds.
+type GetAPIRequest struct {
+	OrganizationID uuid.UUID
+	APIID          uuid.UUID
+}
+
+// ChangeAPIRequest is what a call of PUT /api/v1/organizations/{organizationId}/apis/{apiId} holds.
+type ChangeAPIRequest struct {
+	OrganizationID uuid.UUID
+	APIID          uuid.UUID
+	Body           NewAPI
+}
+
 // InviteFirstAdminRequest is what a call of POST /api/v1/organizations/{organizationId}/first-admin holds.
 type InviteFirstAdminRequest struct {
 	OrganizationID uuid.UUID
@@ -440,6 +534,40 @@ type InviteFirstAdminRequest struct {
 // BecomeFirstAdminRequest is what a call of POST /api/v1/organizations/{organizationId}/first-admin/me holds.
 type BecomeFirstAdminRequest struct {
 	OrganizationID uuid.UUID
+}
+
+// ListIntegrationsRequest is what a call of GET /api/v1/organizations/{organizationId}/integrations holds.
+type ListIntegrationsRequest struct {
+	OrganizationID uuid.UUID
+	Search         *string
+	APIID          *uuid.UUID
+	After          *string
+	Limit          *int
+}
+
+// CreateIntegrationRequest is what a call of POST /api/v1/organizations/{organizationId}/integrations holds.
+type CreateIntegrationRequest struct {
+	OrganizationID uuid.UUID
+	Body           NewIntegration
+}
+
+// DeleteIntegrationRequest is what a call of DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId} holds.
+type DeleteIntegrationRequest struct {
+	OrganizationID uuid.UUID
+	IntegrationID  uuid.UUID
+}
+
+// GetIntegrationRequest is what a call of GET /api/v1/organizations/{organizationId}/integrations/{integrationId} holds.
+type GetIntegrationRequest struct {
+	OrganizationID uuid.UUID
+	IntegrationID  uuid.UUID
+}
+
+// ChangeIntegrationRequest is what a call of PUT /api/v1/organizations/{organizationId}/integrations/{integrationId} holds.
+type ChangeIntegrationRequest struct {
+	OrganizationID uuid.UUID
+	IntegrationID  uuid.UUID
+	Body           NewIntegration
 }
 
 // ListInvitationsRequest is what a call of GET /api/v1/organizations/{organizationId}/invitations holds.
@@ -597,8 +725,18 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/opamp-server", 200, readGetOpampServer, api.GetOpampServer)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis", 200, readListApis, api.ListApis)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/apis", 201, readCreateAPI, api.CreateAPI)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
+		operation.WithSession(api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
 		operation.WithSession(api.Session, "serverAdmin", operation.NoContent("POST /api/v1/organizations/{organizationId}/first-admin/me", readBecomeFirstAdmin, api.BecomeFirstAdmin)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations", 200, readListIntegrations, api.ListIntegrations)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/integrations", 201, readCreateIntegration, api.CreateIntegration)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId}", readDeleteIntegration, api.DeleteIntegration)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readGetIntegration, api.GetIntegration)),
+		operation.WithSession(api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readChangeIntegration, api.ChangeIntegration)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/invitations", 200, readListInvitations, api.ListInvitations)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/invitations", 201, readInviteMember, api.InviteMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
@@ -666,6 +804,60 @@ var readCreateOrganization = operation.Request[CreateOrganizationRequest](
 		func(v *CreateOrganizationRequest, x NewOrganization) { v.Body = x }),
 )
 
+// readListApis reads and checks a call of GET /api/v1/organizations/{organizationId}/apis.
+var readListApis = operation.Request[ListApisRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListApisRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readCreateAPI reads and checks a call of POST /api/v1/organizations/{organizationId}/apis.
+var readCreateAPI = operation.Request[CreateAPIRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreateAPIRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("hosts", operation.List(operation.Text(operation.MaxLength(253)), operation.MinItems(1), operation.MaxItems(100)),
+			func(v *NewAPI, x []string) { v.Hosts = x }),
+		operation.Required("name", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
+			func(v *NewAPI, x string) { v.Name = x }),
+		operation.Required("specId", operation.UUID(),
+			func(v *NewAPI, x uuid.UUID) { v.SpecID = x }),
+	),
+		func(v *CreateAPIRequest, x NewAPI) { v.Body = x }),
+)
+
+// readDeleteAPI reads and checks a call of DELETE /api/v1/organizations/{organizationId}/apis/{apiId}.
+var readDeleteAPI = operation.Request[DeleteAPIRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *DeleteAPIRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("apiId", operation.UUID(),
+		func(v *DeleteAPIRequest, x uuid.UUID) { v.APIID = x }),
+)
+
+// readGetAPI reads and checks a call of GET /api/v1/organizations/{organizationId}/apis/{apiId}.
+var readGetAPI = operation.Request[GetAPIRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *GetAPIRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("apiId", operation.UUID(),
+		func(v *GetAPIRequest, x uuid.UUID) { v.APIID = x }),
+)
+
+// readChangeAPI reads and checks a call of PUT /api/v1/organizations/{organizationId}/apis/{apiId}.
+var readChangeAPI = operation.Request[ChangeAPIRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ChangeAPIRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("apiId", operation.UUID(),
+		func(v *ChangeAPIRequest, x uuid.UUID) { v.APIID = x }),
+	operation.Body(operation.Object(
+		operation.Required("hosts", operation.List(operation.Text(operation.MaxLength(253)), operation.MinItems(1), operation.MaxItems(100)),
+			func(v *NewAPI, x []string) { v.Hosts = x }),
+		operation.Required("name", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
+			func(v *NewAPI, x string) { v.Name = x }),
+		operation.Required("specId", operation.UUID(),
+			func(v *NewAPI, x uuid.UUID) { v.SpecID = x }),
+	),
+		func(v *ChangeAPIRequest, x NewAPI) { v.Body = x }),
+)
+
 // readInviteFirstAdmin reads and checks a call of POST /api/v1/organizations/{organizationId}/first-admin.
 var readInviteFirstAdmin = operation.Request[InviteFirstAdminRequest](
 	operation.RequiredPath("organizationId", operation.UUID(),
@@ -681,6 +873,68 @@ var readInviteFirstAdmin = operation.Request[InviteFirstAdminRequest](
 var readBecomeFirstAdmin = operation.Request[BecomeFirstAdminRequest](
 	operation.RequiredPath("organizationId", operation.UUID(),
 		func(v *BecomeFirstAdminRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readListIntegrations reads and checks a call of GET /api/v1/organizations/{organizationId}/integrations.
+var readListIntegrations = operation.Request[ListIntegrationsRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListIntegrationsRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.OptionalQuery("search", operation.Text(operation.MaxLength(100)),
+		func(v *ListIntegrationsRequest, x *string) { v.Search = x }),
+	operation.OptionalQuery("apiId", operation.UUID(),
+		func(v *ListIntegrationsRequest, x *uuid.UUID) { v.APIID = x }),
+	operation.OptionalQuery("after", operation.Text(operation.MaxLength(100)),
+		func(v *ListIntegrationsRequest, x *string) { v.After = x }),
+	operation.OptionalQuery("limit", operation.Integer(operation.Min(1), operation.Max(1000)),
+		func(v *ListIntegrationsRequest, x *int) { v.Limit = x }),
+)
+
+// readCreateIntegration reads and checks a call of POST /api/v1/organizations/{organizationId}/integrations.
+var readCreateIntegration = operation.Request[CreateIntegrationRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreateIntegrationRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("apiIds", operation.List(operation.UUID(), operation.MinItems(1), operation.MaxItems(100)),
+			func(v *NewIntegration, x []uuid.UUID) { v.APIIds = x }),
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewIntegration, x string) { v.Name = x }),
+		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
+			func(v *NewIntegration, x *Tags) { v.Tags = x }),
+	),
+		func(v *CreateIntegrationRequest, x NewIntegration) { v.Body = x }),
+)
+
+// readDeleteIntegration reads and checks a call of DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId}.
+var readDeleteIntegration = operation.Request[DeleteIntegrationRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *DeleteIntegrationRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("integrationId", operation.UUID(),
+		func(v *DeleteIntegrationRequest, x uuid.UUID) { v.IntegrationID = x }),
+)
+
+// readGetIntegration reads and checks a call of GET /api/v1/organizations/{organizationId}/integrations/{integrationId}.
+var readGetIntegration = operation.Request[GetIntegrationRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *GetIntegrationRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("integrationId", operation.UUID(),
+		func(v *GetIntegrationRequest, x uuid.UUID) { v.IntegrationID = x }),
+)
+
+// readChangeIntegration reads and checks a call of PUT /api/v1/organizations/{organizationId}/integrations/{integrationId}.
+var readChangeIntegration = operation.Request[ChangeIntegrationRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ChangeIntegrationRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("integrationId", operation.UUID(),
+		func(v *ChangeIntegrationRequest, x uuid.UUID) { v.IntegrationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("apiIds", operation.List(operation.UUID(), operation.MinItems(1), operation.MaxItems(100)),
+			func(v *NewIntegration, x []uuid.UUID) { v.APIIds = x }),
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewIntegration, x string) { v.Name = x }),
+		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
+			func(v *NewIntegration, x *Tags) { v.Tags = x }),
+	),
+		func(v *ChangeIntegrationRequest, x NewIntegration) { v.Body = x }),
 )
 
 // readListInvitations reads and checks a call of GET /api/v1/organizations/{organizationId}/invitations.

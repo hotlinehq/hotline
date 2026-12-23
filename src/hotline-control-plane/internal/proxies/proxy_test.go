@@ -3,6 +3,7 @@ package proxies_test
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -125,7 +126,7 @@ var _ = Describe("A proxy", func() {
 		},
 		Entry("another value", map[string]string{"env": "staging"}, "the proxy token asks for the tag env=prod, and the proxy has env=staging"),
 		Entry("none", map[string]string{}, "the proxy token asks for the tag env=prod, and the proxy has no tag env"),
-		Entry("too many", tagsOf(20, "env", "prod"), "the proxy has more than 20 tags"),
+		Entry("too many", tooManyTags(), "the proxy has more than 20 tags"),
 		Entry("one with no name", map[string]string{"env": "prod", "": "eu"}, `the proxy's tag "" is not a name of 1 to 100 characters with a value of at most 200, on one line`),
 		Entry("one nobody can read", map[string]string{"env": "prod", "a\x00": "eu"}, `the proxy's tag "a " is not a name of 1 to 100 characters with a value of at most 200, on one line`),
 		Entry("a value too long", map[string]string{"env": strings.Repeat("a", 201)}, `the proxy's tag "env" is not a name of 1 to 100 characters with a value of at most 200, on one line`),
@@ -261,3 +262,11 @@ func (s proxiesSUT) Try(secret string, from netip.Addr) error {
 }
 
 func (s proxiesSUT) Pass(time time.Duration) { *s.now = s.now.Add(time) }
+
+func tooManyTags() map[string]string {
+	tags := map[string]string{}
+	for i := range 21 {
+		tags[fmt.Sprintf("tag%d", i)] = ""
+	}
+	return tags
+}

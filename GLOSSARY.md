@@ -17,15 +17,15 @@ The person who writes the config and the vendor specs, and runs the proxy.
 _Avoid_: admin, user
 
 **Api**:
-One vendor API as the config knows it: a name under `apis`, the vendor host names it covers, and the spec that describes it. Written once and shared by every integration that uses it.
+One vendor API as the config knows it: a name under `apis`, the vendor host names it covers, and the spec that describes it. Written once and shared by every integration that uses it. An organization keeps its apis on the control plane too, with the same meaning.
 _Avoid_: vendor api (in prose it is fine; in the config the word is `api`), endpoint, service
 
 **Integration**:
-One app's entry in the config: its integration ID, the apis it may call, and its own settings.
+One app's entry in the config: its integration ID, the apis it may call, and its own settings. On the control plane it is one customer of the organization with the apis it uses, such as a shop that takes payments with Adyen, a name for users, and tags that say which proxies know it.
 _Avoid_: tenant, client, app (the app is the program; the integration is its entry)
 
 **Integration ID**:
-The name an app sends in the user name part of `Proxy-Authorization: Basic`, which tells the proxy which integration a call belongs to.
+The name an app sends in the user name part of `Proxy-Authorization: Basic`, which tells the proxy which integration a call belongs to. In a config file you choose it; the control plane makes it, a UUID of version 7.
 _Avoid_: app ID, client ID, fingerprint key
 
 **not-passed**:
@@ -200,7 +200,7 @@ What lets proxies connect to the control plane, as one organization's. An admin 
 _Avoid_: agent token, registration token, enrollment key
 
 **Tags**:
-Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels.
+Name and value pairs a proxy tells the control plane about itself, given with `--opamp-tag name=value`, such as `env=prod` or `region=eu`. The control plane picks which config a proxy gets by its tags, much as a build runner is picked by its labels. A config, a proxy token and an integration name the tags a proxy has to have; none means any proxy. An environment, such as production, is a tag and nothing more.
 _Avoid_: labels (those are the `records.transform` labels on records), selectors
 
 **Disk queue**:

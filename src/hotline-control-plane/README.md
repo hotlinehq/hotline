@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs, the apis of vendors and the integrations that use them; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -71,6 +71,21 @@ To download one, ask for a link: `POST .../spec-versions/{specVersionId}/downloa
 To see what changed since an older version, ask `GET .../spec-versions/{specVersionId}/differences?from={olderVersionId}`. The reply has every change once, those that may break a program first, with the calls it touches. The page has a button for it, What changed.
 
 The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
+
+## Apis and integrations
+
+An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and a spec. Proxies do not get integrations yet.
+
+The browser app has a page for each. Your platform can register its customers from a program, as an admin:
+
+1. Add the api once: `POST /api/v1/organizations/{organizationId}/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specId":"..."}`.
+2. Register each customer: `POST /api/v1/organizations/{organizationId}/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
+
+`tags` may be left out. With them, only proxies that have all of these tags will know the integration.
+
+A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again. Two of your customers may have the same name, so put something of your own in it, such as your customer number: else one gets the ID of the other.
+
+`GET .../integrations` lists them by name, 100 at a time. `search` finds a part of a name or a whole ID, `apiId` those that use one api. The reply has `next` when there are more: give it as `after` for the next ones.
 
 ## Flags
 

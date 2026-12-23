@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/specs"
@@ -18,8 +19,8 @@ import (
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, newFileTurns(), opampURL, logger}), logger)
+func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, customers, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -40,28 +41,39 @@ func addressOf(ctx context.Context) netip.Addr {
 // into our own domain's types and back: no generated type leaves this
 // package (Peter, 2026-12-21).
 type api struct {
-	ready    func(context.Context) error
-	users    *accounts.Accounts
-	proxies  *proxies.Proxies
-	specs    *specs.Specs
-	files    *fileTurns
-	opampURL string
-	logger   *slog.Logger
+	ready   func(context.Context) error
+	users   *accounts.Accounts
+	proxies *proxies.Proxies
+	specs   *specs.Specs
+	// customers has the apis of vendors too.
+	customers *integrations.Integrations
+	files     *fileTurns
+	opampURL  string
+	logger    *slog.Logger
 }
 
 // refused is the reply to what the domain refuses. Any other error stays as
 // it is.
 func refused(err error) error {
+	if taken, is := errors.AsType[*integrations.NameTakenError](err); is {
+		return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error(), Existing: taken.ID}
+	}
 	switch {
-	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName):
+	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName), errors.Is(err, integrations.ErrName):
 		return brokenRule("body.name", err)
 	case errors.Is(err, specs.ErrAddress):
 		return brokenRule("body.from.url", err)
 	case errors.Is(err, accounts.ErrEmail):
 		return brokenRule("body.email", err)
-	case errors.Is(err, proxies.ErrTags):
+	case errors.Is(err, proxies.ErrTags), errors.Is(err, integrations.ErrTags):
 		return brokenRule("body.tags", err)
-	case errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload):
+	case errors.Is(err, integrations.ErrHosts):
+		return brokenRule("body.hosts", err)
+	case errors.Is(err, integrations.ErrNoSpec):
+		return brokenRule("body.specId", err)
+	case errors.Is(err, integrations.ErrNoAPI), errors.Is(err, integrations.ErrSharedHost):
+		return brokenRule("body.apiIds", err)
+	case errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrAPINotFound), errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNotAdmin):
 		return errNotAllowed
@@ -69,6 +81,7 @@ func refused(err error) error {
 	for _, conflict := range []error{
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
 		proxies.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrNotConverted, specs.ErrNotJoined, specs.ErrNotCompared, specs.ErrOtherSpec, specs.ErrNotReady, specs.ErrChecking, specs.ErrReady,
+		integrations.ErrAPINameTaken, integrations.ErrAPIUsed, integrations.ErrHostUsed,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}

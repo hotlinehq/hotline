@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { createdProxyToken } from '../src/read.ts';
+import { apis, createdProxyToken, integration } from '../src/read.ts';
+import type { Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
 const serverAdmin = { email: 'eva@acme.example', password };
@@ -112,6 +113,49 @@ export class Hotline {
     await expect(this.rows().first()).toContainText(/Ready|Failed/);
   }
 
+  // hasApi makes an api with a spec that shows by the name of its own.
+  async hasApi(name: string, spec: string, hosts: string): Promise<void> {
+    await this.follow('Apis');
+    await this.follow('Add an api');
+    await this.page.getByLabel('Name', { exact: true }).fill(name);
+    await this.page.getByLabel('Host names').fill(hosts);
+    await this.page.getByLabel('Spec').selectOption(spec);
+    await this.press('Add the api');
+    await this.sees(name);
+  }
+
+  // hasIntegration makes an integration that uses an api, and gives its ID.
+  async hasIntegration(name: string, api: string, tag?: readonly [string, string]): Promise<string> {
+    await this.follow('Integrations');
+    await this.follow('Add an integration');
+    await this.page.getByLabel('Name', { exact: true }).fill(name);
+    await this.page.getByRole('checkbox', { name: new RegExp(`^${api}`) }).check();
+    if (tag !== undefined) {
+      await this.page.getByLabel('Tag name').fill(tag[0]);
+      await this.page.getByLabel('Tag value').fill(tag[1]);
+    }
+    await this.press('Add the integration');
+    await this.sees(name);
+    return (await this.page.getByLabel('the integration ID', { exact: true }).textContent()) ?? '';
+  }
+
+  // tagsOf are the tags of an integration as the control plane has them.
+  async tagsOf(id: string): Promise<Tags> {
+    const path = `/api/v1/organizations/${this.id}/integrations/${id}`;
+    return integration(await (await this.api.get(path, { headers: { Cookie: this.cookie } })).json()).tags;
+  }
+
+  // hasIntegrations makes many at once that use an api, as another program does.
+  async hasIntegrations(count: number, api: string, tags: Tags = {}): Promise<void> {
+    const answer = await this.api.get(`/api/v1/organizations/${this.id}/apis`, { headers: { Cookie: this.cookie } });
+    const { id } = apis(await answer.json()).find((each) => each.name === api) ?? { id: '' };
+    await Promise.all(
+      Array.from({ length: count }, (_, n) =>
+        this.call(`/api/v1/organizations/${this.id}/integrations`, { name: `Customer ${n + 1}`, apiIds: [id], tags }),
+      ),
+    );
+  }
+
   // hasNextVersion does the same for the next version of the spec that shows.
   async hasNextVersion(content: string, number: number): Promise<void> {
     await this.press('New version');
@@ -157,14 +201,14 @@ export class Hotline {
     const user = await this.member(role);
     await this.open();
     await this.logIn(user);
-    await this.sees('Proxies');
+    await this.sees('Integrations');
     return user;
   }
 
   async asServerAdmin(): Promise<void> {
     await this.open();
     await this.logIn(serverAdmin);
-    await this.sees('Proxies');
+    await this.sees('Integrations');
   }
 
   // link is the one-time link the page shows, which is shown only once.

@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"uuid"
+
+	"hotline-control-plane/internal/naming"
 )
 
 var (
@@ -233,11 +235,11 @@ func (p *Proxy) takeConfig(token Token, report Report) {
 
 // unfitTags says why tags cannot be a proxy's, empty when they can.
 func unfitTags(tags map[string]string) string {
-	if len(tags) > mostTags {
+	if len(tags) > naming.MostTags {
 		return "the proxy has more than 20 tags"
 	}
 	for _, name := range slices.Sorted(maps.Keys(tags)) {
-		if name == "" || !fits(name, 100) || !fits(tags[name], 200) {
+		if name == "" || !naming.Fits(name, 100) || !naming.Fits(tags[name], 200) {
 			return fmt.Sprintf("the proxy's tag %q is not a name of 1 to 100 characters with a value of at most 200, on one line", cut(name, 100))
 		}
 	}

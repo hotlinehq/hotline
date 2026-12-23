@@ -5,6 +5,8 @@ import type { Proxy, Tags } from './read.ts';
 
 const drawings = {
   hotline: 'M3 12h4l3-7 4 14 3-7h4',
+  integration: 'M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4',
+  api: 'M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 5l-3 14',
   proxy:
     'M4.5 4h15A1.5 1.5 0 0 1 21 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 9.5v-4A1.5 1.5 0 0 1 4.5 4zM4.5 13h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-4A1.5 1.5 0 0 1 4.5 13zM7 7.5h.01M7 16.5h.01',
   token: 'M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11 12l8-8M16 7l3 3',
@@ -40,6 +42,26 @@ export function focusHere(element: HTMLElement | null): void {
 // focusTitle is for when the part the user just used is gone from the page.
 export function focusTitle(): void {
   document.querySelector('h1')?.focus();
+}
+
+interface ChangeCardProps {
+  close: () => void;
+  children: ReactNode;
+}
+
+// ChangeCard takes the place of what it changes, until it closes.
+export function ChangeCard({ close, children }: ChangeCardProps): JSX.Element {
+  return (
+    <div className="card" tabIndex={-1} ref={focusHere}>
+      <div className="head">
+        <h2>Change it</h2>
+        <button type="button" className="flat" onClick={close}>
+          Close
+        </button>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 // Title is the page's heading, and what the browser's tab says.

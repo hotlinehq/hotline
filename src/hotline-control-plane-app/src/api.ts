@@ -2,11 +2,16 @@
 // control plane, so whatever a page does, a script can do too.
 import * as read from './read.ts';
 import type {
+  Api,
   BrokenRule,
   CreatedProxyToken,
+  Integration,
+  IntegrationPage,
   Invitation,
   Me,
   Member,
+  NewApi,
+  NewIntegration,
   NewInvitation,
   OpampServer,
   OpenInvitation,
@@ -36,9 +41,11 @@ export class Refused extends Error {
     this.errors = errors;
   }
 
-  // of says what is wrong at a place of the request, such as body.name.
+  // of says what is wrong at a place of the request, such as body.name,
+  // or inside it.
   of(place: string): string {
-    return this.errors.find((error) => error.place === place || error.place.startsWith(`${place}.`))?.detail ?? '';
+    const isThere = (at: string): boolean => at === place || at.startsWith(`${place}.`) || at.startsWith(`${place}[`);
+    return this.errors.find((error) => isThere(error.place))?.detail ?? '';
   }
 }
 
@@ -117,8 +124,8 @@ function get<T>(path: string, reader: Read<T>): Promise<T> {
   return counted(send('GET', path).then(async (response) => reader(await response.json())));
 }
 
-function ask<T>(path: string, body: object, reader: Read<T>): Promise<T> {
-  return counted(send('POST', path, body).then(async (response) => reader(await response.json())));
+function ask<T>(path: string, body: object, reader: Read<T>, method: Method = 'POST'): Promise<T> {
+  return counted(send(method, path, body).then(async (response) => reader(await response.json())));
 }
 
 async function act(method: Method, path: string, body?: object): Promise<void> {
@@ -147,6 +154,52 @@ export async function logOut(): Promise<void> {
     open = new AbortController();
   }
 }
+
+const apiPath = (organization: string, id: string): string =>
+  `${organizationPath(organization)}/apis/${encodeURIComponent(id)}`;
+
+export const listApis = (organization: string): Promise<Api[]> =>
+  get(`${organizationPath(organization)}/apis`, read.apis);
+
+export const getApi = (organization: string, id: string): Promise<Api> => get(apiPath(organization, id), read.api);
+
+export const createApi = (organization: string, api: NewApi): Promise<Api> =>
+  ask(`${organizationPath(organization)}/apis`, api, read.api);
+
+export const changeApi = (organization: string, id: string, api: NewApi): Promise<Api> =>
+  ask(apiPath(organization, id), api, read.api, 'PUT');
+
+export const deleteApi = (organization: string, id: string): Promise<void> => act('DELETE', apiPath(organization, id));
+
+const integrationPath = (organization: string, id: string): string =>
+  `${organizationPath(organization)}/integrations/${encodeURIComponent(id)}`;
+
+// listIntegrations gives the first ones that fit. An empty search or api is
+// none.
+export function listIntegrations(
+  organization: string,
+  { search, apiId, limit }: { search: string; apiId: string; limit: number },
+): Promise<IntegrationPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (search !== '') query.set('search', search);
+  if (apiId !== '') query.set('apiId', apiId);
+  return get(`${organizationPath(organization)}/integrations?${query.toString()}`, read.integrationPage);
+}
+
+export const getIntegration = (organization: string, id: string): Promise<Integration> =>
+  get(integrationPath(organization, id), read.integration);
+
+export const createIntegration = (organization: string, integration: NewIntegration): Promise<Integration> =>
+  ask(`${organizationPath(organization)}/integrations`, integration, read.integration);
+
+export const changeIntegration = (
+  organization: string,
+  id: string,
+  integration: NewIntegration,
+): Promise<Integration> => ask(integrationPath(organization, id), integration, read.integration, 'PUT');
+
+export const deleteIntegration = (organization: string, id: string): Promise<void> =>
+  act('DELETE', integrationPath(organization, id));
 
 export const listProxies = (organization: string): Promise<Proxy[]> =>
   get(`${organizationPath(organization)}/proxies`, read.proxies);

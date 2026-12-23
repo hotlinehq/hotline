@@ -3,7 +3,6 @@ package proxies_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 	"uuid"
 
@@ -55,54 +54,16 @@ var _ = Describe("A proxy token", func() {
 		Expect(err).To(MatchError(proxies.ErrNameTaken))
 	})
 
-	DescribeTable("has a name of 1 to 100 characters on one line",
-		func(name string, why error) {
-			_, secret, err := forAcme().CreateToken(name, nil)
+	It("is not made with a name or a tag that is none", func() {
+		_, secret, err := forAcme().CreateToken(" ", nil)
+		Expect(err).To(MatchError(proxies.ErrName))
+		Expect(secret).To(BeEmpty())
 
-			if why == nil {
-				Expect(err).NotTo(HaveOccurred())
-			} else {
-				Expect(err).To(MatchError(why))
-				Expect(secret).To(BeEmpty())
-			}
-		},
-		Entry("the longest", strings.Repeat("ž", 100), nil),
-		Entry("too long", strings.Repeat("ž", 101), proxies.ErrName),
-		Entry("spaces alone", "  ", proxies.ErrName),
-		Entry("two lines", "prod\nstaging", proxies.ErrName),
-		Entry("not UTF-8", "prod\xff", proxies.ErrName),
-	)
-
-	DescribeTable("has tags a proxy can be started with",
-		func(tags map[string]string, why error) {
-			_, _, err := forAcme().CreateToken("prod", tags)
-
-			if why == nil {
-				Expect(err).NotTo(HaveOccurred())
-			} else {
-				Expect(err).To(MatchError(why))
-			}
-		},
-		Entry("the most and the longest", tagsOf(19, strings.Repeat("ž", 100), strings.Repeat("ž", 200)), nil),
-		Entry("a value with a =, and one that is empty", map[string]string{"filter": "a=b", "canary": ""}, nil),
-		Entry("too many", tagsOf(20, "env", "prod"), proxies.ErrTags),
-		Entry("no name", map[string]string{"": "prod"}, proxies.ErrTags),
-		Entry("a name with a =", map[string]string{"env=prod": ""}, proxies.ErrTags),
-		Entry("a name too long", map[string]string{strings.Repeat("ž", 101): ""}, proxies.ErrTags),
-		Entry("a name of two lines", map[string]string{"env\n": ""}, proxies.ErrTags),
-		Entry("a value too long", map[string]string{"env": strings.Repeat("ž", 201)}, proxies.ErrTags),
-		Entry("a value of two lines", map[string]string{"env": "prod\n"}, proxies.ErrTags),
-	)
+		_, secret, err = forAcme().CreateToken("prod", map[string]string{"env=prod": ""})
+		Expect(err).To(MatchError(proxies.ErrTags))
+		Expect(secret).To(BeEmpty())
+	})
 })
-
-// tagsOf are so many tags, and one more.
-func tagsOf(more int, name, value string) map[string]string {
-	tags := map[string]string{name: value}
-	for i := range more {
-		tags[fmt.Sprintf("tag%d", i)] = ""
-	}
-	return tags
-}
 
 // proxiesSUT are the proxies of Acme, whose admin is Eva.
 type proxiesSUT struct {
