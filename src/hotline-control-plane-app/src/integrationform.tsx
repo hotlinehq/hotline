@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
 import { Refused, createIntegration, isRefused, listApis, messageOf } from './api.ts';
 import { Link, go } from './address.tsx';
-import { useAction, useAsked } from './asking.ts';
+import { oldForm, useAction, useAsked, useIsOld } from './asking.ts';
 import { Field, Note, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { NewIntegration } from './read.ts';
@@ -40,6 +40,9 @@ interface IntegrationFormProps {
   save: (integration: NewIntegration) => Promise<void>;
 }
 
+// sentOf is the part of an integration that the form changes.
+const sentOf = ({ name, apiIds, tags }: NewIntegration): string => JSON.stringify([name, apiIds, tags]);
+
 const nothing: NewIntegration = { name: '', apiIds: [] };
 
 export function IntegrationForm({ place, before = nothing, label, save }: IntegrationFormProps): JSX.Element {
@@ -47,8 +50,11 @@ export function IntegrationForm({ place, before = nothing, label, save }: Integr
     useCallback(() => listApis(place.organization.id), [place.organization.id]),
     30,
   );
+  const isOld = useIsOld(sentOf(before));
   const [name, setName] = useState(before.name);
-  const [chosen, setChosen] = useState<readonly string[]>(before.apiIds);
+  const [picked, setPicked] = useState<readonly string[]>(before.apiIds);
+  // One that is gone in the meantime has no box any more to take it out.
+  const chosen = apis === undefined ? picked : picked.filter((id) => apis.some((api) => api.id === id));
   const [lines, setLines] = useState(() => linesOf(before.tags ?? {}));
   const { busy, error, run } = useAction();
 
@@ -98,7 +104,7 @@ export function IntegrationForm({ place, before = nothing, label, save }: Integr
                   type="checkbox"
                   checked={chosen.includes(api.id)}
                   onChange={(event) => {
-                    setChosen(event.target.checked ? [...chosen, api.id] : chosen.filter((id) => id !== api.id));
+                    setPicked(event.target.checked ? [...chosen, api.id] : chosen.filter((id) => id !== api.id));
                   }}
                 />
                 <b>{api.name}</b>
@@ -120,6 +126,7 @@ export function IntegrationForm({ place, before = nothing, label, save }: Integr
         lines={lines}
         setLines={setLines}
       />
+      {isOld && <Note kind="info">{oldForm}</Note>}
       {error !== undefined && wrongName === '' && wrongApis === '' && wrongTags === '' && (
         <Note kind="failed">{messageOf(error)}</Note>
       )}

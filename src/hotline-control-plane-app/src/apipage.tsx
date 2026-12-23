@@ -7,7 +7,7 @@ import { ApiForm } from './apiform.tsx';
 import { useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
 import { NoPage } from './nopage.tsx';
-import { Note, Title, focusHere, focusTitle } from './parts.tsx';
+import { ChangeCard, Note, Title, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 
 export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Element | null {
@@ -15,7 +15,7 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
   const {
     answer: api,
     error,
-    again,
+    got,
   } = useAsked(
     useCallback(() => getApi(organization, id), [organization, id]),
     30,
@@ -25,6 +25,10 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
     30,
   );
   const [changing, setChanging] = useState(false);
+  const close = (): void => {
+    setChanging(false);
+    focusTitle();
+  };
   // It may have been deleted in the meantime.
   if (isRefused(error, 404) || isRefused(error, 400)) return <NoPage />;
   if (api === undefined) {
@@ -53,20 +57,7 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {changing ? (
-        <div className="card" tabIndex={-1} ref={focusHere}>
-          <div className="head">
-            <h2>Change it</h2>
-            <button
-              type="button"
-              className="flat"
-              onClick={() => {
-                setChanging(false);
-                focusTitle();
-              }}
-            >
-              Close
-            </button>
-          </div>
+        <ChangeCard close={close}>
           {api.integrationCount > 0 && (
             <Note kind="info">
               It changes for all integrations that use it: {api.integrationCount.toLocaleString()}.
@@ -77,13 +68,11 @@ export function ApiPage({ place, id }: { place: Place; id: string }): JSX.Elemen
             before={api}
             label="Save"
             save={async (changed) => {
-              await changeApi(organization, id, changed);
-              setChanging(false);
-              again();
-              focusTitle();
+              got(await changeApi(organization, id, changed));
+              close();
             }}
           />
-        </div>
+        </ChangeCard>
       ) : (
         <>
           <div className="card">

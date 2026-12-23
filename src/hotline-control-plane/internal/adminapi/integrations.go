@@ -45,7 +45,7 @@ func (a api) DeleteAPI(ctx context.Context, request DeleteAPIRequest) error {
 
 func (a api) ListIntegrations(ctx context.Context, request ListIntegrationsRequest) (IntegrationPage, error) {
 	page, more, err := a.customers.List(ctx, request.OrganizationID, integrations.Query{
-		Search: orZero(request.Search), API: orZero(request.APIID), After: orZero(request.After), Limit: cmp.Or(orZero(request.Limit), 100),
+		Search: orZero(request.Search), API: request.APIID, After: orZero(request.After), Limit: cmp.Or(orZero(request.Limit), 100),
 	})
 	reply := IntegrationPage{Integrations: each(page, integrationOf)}
 	if more {

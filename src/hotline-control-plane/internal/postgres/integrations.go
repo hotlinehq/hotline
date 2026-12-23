@@ -184,7 +184,7 @@ func oneIntegration(rows pgx.Rows, _ error) (integrations.Integration, error) {
 func (s *Store) Integrations(ctx context.Context, organization uuid.UUID, query integrations.Query) ([]integrations.Integration, error) {
 	rows, _ := s.pool.Query(ctx, selectIntegrations+`AND name > $2
 		AND (position($3 IN small_name) > 0 OR id::text = $3)
-		AND ($4 = '00000000-0000-0000-0000-000000000000'::uuid OR EXISTS (SELECT FROM integration_apis WHERE integration_id = integrations.id AND api_id = $4))
+		AND ($4::uuid IS NULL OR EXISTS (SELECT FROM integration_apis WHERE integration_id = integrations.id AND api_id = $4))
 		ORDER BY name LIMIT $5`, organization, query.After, strings.ToLower(query.Search), query.API, query.Limit)
 	return pgx.CollectRows(rows, scanIntegration)
 }

@@ -83,7 +83,7 @@ The browser app has a page for each. Your platform can register its customers fr
 
 `tags` may be left out. With them, only proxies that have all of these tags will know the integration.
 
-A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again.
+A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again. Two of your customers may have the same name, so put something of your own in it, such as your customer number: else one gets the ID of the other.
 
 `GET .../integrations` lists them by name, 100 at a time. `search` finds a part of a name or a whole ID, `apiId` those that use one api. The reply has `next` when there are more: give it as `after` for the next ones.
 

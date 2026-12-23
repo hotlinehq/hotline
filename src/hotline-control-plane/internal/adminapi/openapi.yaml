@@ -488,7 +488,9 @@ paths:
         name of the proxy, and that is how a proxy knows whose call it is.
 
         Each name is used once in an organization. When it is taken, the reply is a `409` with the ID
-        of the integration that has it, as `existingId`. So a call that got no answer can be sent again.
+        of the integration that has it, as `existingId`. So a call that got no answer can be sent again. Two of your customers may
+        have the same name: put something of your own in it, such as your customer number, so that
+        one never gets the ID of the other.
       security: [{ session: [admin] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }

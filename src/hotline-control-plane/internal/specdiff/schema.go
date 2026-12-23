@@ -2,8 +2,10 @@ package specdiff
 
 import (
 	"cmp"
+	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"hotline-control-plane/internal/specs"
@@ -27,14 +29,13 @@ func (c *comparer) schema(at where, old, now *value) {
 func isTwice(choices *value) bool {
 	types := map[string]int{}
 	var takesAll []string
-	wholeNumbers := 0 // choices of numbers that surely take whole ones too
+	wholeNumbers := 0 // choices of numbers that take whole ones too
 	for _, choice := range choices.all() {
 		// Each type counts once for a choice, and a number is an integer too.
 		mine := slices.Compact(slices.Sorted(slices.Values(typesOf(choice.at("type")))))
 		says := choice.without("type", "title", "description", "example", "examples", "deprecated")
 		if slices.Contains(mine, "number") {
-			// One with limits, such as between 0 and 1, may have room for none.
-			if len(says.names) == 0 || slices.Contains(mine, "integer") {
+			if slices.Contains(mine, "integer") || takesWholeNumbers(says) {
 				wholeNumbers++
 			}
 			mine = slices.DeleteFunc(mine, func(one string) bool { return one == "integer" })
@@ -49,6 +50,24 @@ func isTwice(choices *value) bool {
 	return slices.ContainsFunc(takesAll, func(one string) bool {
 		return types[one] > 1 || one == "number" && types["integer"] > 0 || one == "integer" && wholeNumbers > 0
 	})
+}
+
+// takesWholeNumbers says whether a choice of numbers surely takes some whole ones. One
+// between 0 and 1 may have room for none. says is what it says next to its type.
+func takesWholeNumbers(says *value) bool {
+	more := says.without("format", "default", "minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum")
+	least := max(bound(says.at("minimum"), math.Inf(-1)), bound(says.at("exclusiveMinimum"), math.Inf(-1)))
+	most := min(bound(says.at("maximum"), math.Inf(1)), bound(says.at("exclusiveMaximum"), math.Inf(1)))
+	return most-least > 1 && !slices.ContainsFunc(more.names, func(name string) bool { return !strings.HasPrefix(name, "x-") })
+}
+
+// bound is a limit as a number, or none when the choice does not have it.
+func bound(written *value, none float64) float64 {
+	number, err := strconv.ParseFloat(written.string(), 64)
+	if err != nil {
+		return none
+	}
+	return number
 }
 
 // types compares the types that a value may have. Without one it may have any.

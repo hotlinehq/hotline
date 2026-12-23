@@ -75,8 +75,8 @@ type Query struct {
 	// Search is a part of the name, in any case of letters, or the whole ID. An
 	// empty one finds all.
 	Search string
-	// API is one they have, uuid.Nil() for any.
-	API uuid.UUID
+	// API is one they have, nil for any.
+	API *uuid.UUID
 	// After is the name that the ones before end with, empty for the first ones.
 	After string
 	// Limit is how many to give at most.

@@ -39,6 +39,15 @@ var _ = Describe("The store in PostgreSQL", func() {
 	storetest.KeepsIntegrations(shops)
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
+	It("finds nothing by letters that PostgreSQL does not take", func() {
+		sut := integrations.New(forDatabase(postgrestest.Database()), time.Now)
+
+		page, _, err := sut.List(context.Background(), uuid.NewV7(), integrations.Query{Search: "\x00", Limit: 9})
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(page).To(BeEmpty())
+	})
+
 	It("tells when the database fails, not that something is taken or missing", func() {
 		sut := forEmptyDatabase()
 

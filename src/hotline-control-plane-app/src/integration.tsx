@@ -7,7 +7,7 @@ import { useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
 import { IntegrationForm } from './integrationform.tsx';
 import { NoPage } from './nopage.tsx';
-import { Copied, Note, Table, TagList, Title, focusHere, focusTitle } from './parts.tsx';
+import { ChangeCard, Copied, Note, Table, TagList, Title, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 
 export function Integration({ place, id }: { place: Place; id: string }): JSX.Element | null {
@@ -15,16 +15,20 @@ export function Integration({ place, id }: { place: Place; id: string }): JSX.El
   const {
     answer: integration,
     error,
-    again,
+    got,
   } = useAsked(
     useCallback(() => getIntegration(organization, id), [organization, id]),
     30,
   );
-  const { answer: apis } = useAsked(
+  const { answer: apis, error: noApis } = useAsked(
     useCallback(() => listApis(organization), [organization]),
     30,
   );
   const [changing, setChanging] = useState(false);
+  const close = (): void => {
+    setChanging(false);
+    focusTitle();
+  };
   // It may have been deleted in the meantime.
   if (isRefused(error, 404) || isRefused(error, 400)) return <NoPage />;
   if (integration === undefined) {
@@ -53,32 +57,17 @@ export function Integration({ place, id }: { place: Place; id: string }): JSX.El
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {changing ? (
-        <div className="card" tabIndex={-1} ref={focusHere}>
-          <div className="head">
-            <h2>Change it</h2>
-            <button
-              type="button"
-              className="flat"
-              onClick={() => {
-                setChanging(false);
-                focusTitle();
-              }}
-            >
-              Close
-            </button>
-          </div>
+        <ChangeCard close={close}>
           <IntegrationForm
             place={place}
             before={integration}
             label="Save"
             save={async (changed) => {
-              await changeIntegration(organization, id, changed);
-              setChanging(false);
-              again();
-              focusTitle();
+              got(await changeIntegration(organization, id, changed));
+              close();
             }}
           />
-        </div>
+        </ChangeCard>
       ) : (
         <>
           <div className="card">
@@ -91,6 +80,7 @@ export function Integration({ place, id }: { place: Place; id: string }): JSX.El
             </p>
             <Copied label="the proxy setting" text={`HTTPS_PROXY=http://${integration.id}:x@localhost:8080`} />
           </div>
+          {noApis !== undefined && <Note kind="failed">{messageOf(noApis)}</Note>}
           <Table of="apis" names={{ Api: '', Hosts: '' }}>
             {apis
               ?.filter((api) => integration.apiIds.includes(api.id))

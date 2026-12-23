@@ -41,9 +41,11 @@ export class Refused extends Error {
     this.errors = errors;
   }
 
-  // of says what is wrong at a place of the request, such as body.name.
+  // of says what is wrong at a place of the request, such as body.name,
+  // or inside it.
   of(place: string): string {
-    return this.errors.find((error) => error.place === place || error.place.startsWith(`${place}.`))?.detail ?? '';
+    const isThere = (at: string): boolean => at === place || at.startsWith(`${place}.`) || at.startsWith(`${place}[`);
+    return this.errors.find((error) => isThere(error.place))?.detail ?? '';
   }
 }
 

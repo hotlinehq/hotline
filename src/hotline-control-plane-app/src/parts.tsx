@@ -44,6 +44,26 @@ export function focusTitle(): void {
   document.querySelector('h1')?.focus();
 }
 
+interface ChangeCardProps {
+  close: () => void;
+  children: ReactNode;
+}
+
+// ChangeCard takes the place of what it changes, until it closes.
+export function ChangeCard({ close, children }: ChangeCardProps): JSX.Element {
+  return (
+    <div className="card" tabIndex={-1} ref={focusHere}>
+      <div className="head">
+        <h2>Change it</h2>
+        <button type="button" className="flat" onClick={close}>
+          Close
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 // Title is the page's heading, and what the browser's tab says.
 export function Title({ children }: { children: string }): JSX.Element {
   useEffect(() => {

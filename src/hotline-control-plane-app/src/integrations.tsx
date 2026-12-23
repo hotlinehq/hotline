@@ -33,18 +33,20 @@ function useSettled(value: string): string {
 export function Integrations({ place }: { place: Place }): JSX.Element {
   const { organization } = place;
   const [find, setFind] = useState('');
-  const [api, setApi] = useState('');
+  const [picked, setApi] = useState('');
   const [limit, setLimit] = useState(atOnce);
   const search = useSettled(find.trim());
+  const { answer: apis, error: noApis } = useAsked(
+    useCallback(() => listApis(organization.id), [organization.id]),
+    30,
+  );
+  // An api that is gone in the meantime is not picked any more.
+  const api = apis === undefined || apis.some((each) => each.id === picked) ? picked : '';
   const { answer: page, error } = useAsked(
     useCallback(
       () => listIntegrations(organization.id, { search, apiId: api, limit }),
       [organization.id, search, api, limit],
     ),
-    30,
-  );
-  const { answer: apis } = useAsked(
-    useCallback(() => listApis(organization.id), [organization.id]),
     30,
   );
   const isSearch = search !== '' || api !== '';
@@ -93,6 +95,7 @@ export function Integrations({ place }: { place: Place }): JSX.Element {
         </label>
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {error === undefined && noApis !== undefined && <Note kind="failed">{messageOf(noApis)}</Note>}
       {page !== undefined && (
         <Table of="integrations" names={{ Name: '', Apis: '', Tags: 'below', 'Integration ID': 'wide' }}>
           {page.integrations.map((each) => (

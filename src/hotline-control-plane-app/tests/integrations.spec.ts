@@ -57,6 +57,10 @@ test('a form says what is wrong with it, at its place', async ({ hotline }) => {
   await hotline.page.getByLabel('Spec').selectOption('adyen');
   await hotline.press('Add the api');
   await expect(hotline.page.getByLabel('Host names')).toHaveAttribute('aria-invalid', 'true');
+  await hotline.page.getByLabel('Host names').fill('a.example\n' + 'a'.repeat(254));
+  await hotline.press('Add the api');
+  await hotline.reads('must be at most 253 characters long');
+  await expect(hotline.page.getByLabel('Host names')).toHaveAttribute('aria-invalid', 'true');
 
   await hotline.hasIntegration('Local Hobby', 'adyen-live');
   await hotline.follow('Integrations');
@@ -90,6 +94,57 @@ test('integrations are found by name, by ID and by api, and more of them show wh
   await search.fill('');
   await hotline.page.getByRole('combobox', { name: 'Api' }).selectOption('adyen-test');
   await expect(hotline.rows()).toContainText(['Zoo, Adyen']);
+});
+
+test('a form opened right after a save has what was saved', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('adyen', spec);
+  await hotline.hasApi('adyen-live', 'adyen', 'live.adyen.example');
+  await hotline.hasIntegration('Old', 'adyen-live');
+  await hotline.page.route(/\/(apis|integrations)\/[^/]+$/, async (route) =>
+    route.request().method() === 'GET' ? route.abort() : route.fallback(),
+  );
+
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Name', { exact: true }).fill('New');
+  await hotline.press('Save');
+  await hotline.sees('New');
+  await hotline.press('Change');
+
+  await expect(hotline.page.getByLabel('Name', { exact: true })).toHaveValue('New');
+});
+
+test('a form tells that somebody else changed the same, and leaves out an api that is gone', async ({
+  hotline,
+  context,
+}) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('adyen', spec);
+  await hotline.hasApi('adyen-live', 'adyen', 'live.adyen.example');
+  await hotline.hasApi('adyen-test', 'adyen', 'test.adyen.example');
+  await hotline.hasIntegration('Hobby', 'adyen-live');
+  await hotline.page.clock.install();
+  await hotline.page.reload();
+  await hotline.press('Change');
+  await hotline.page.getByRole('checkbox', { name: /^adyen-test/ }).check();
+
+  const other = await context.newPage();
+  await other.goto(hotline.page.url());
+  await other.getByRole('button', { name: 'Change' }).click();
+  await other.getByRole('textbox', { name: 'Name', exact: true }).fill('Hobby Inc');
+  await other.getByRole('button', { name: 'Save' }).click();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('Hobby Inc');
+  await other.getByRole('link', { name: 'Apis' }).click();
+  await other.getByRole('link', { name: /^adyen-test/ }).click();
+  await other.getByRole('button', { name: 'Delete' }).click();
+  await other.getByRole('button', { name: 'Delete the api' }).click();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('Apis');
+  await hotline.page.clock.runFor(31_000);
+
+  await hotline.reads(/Somebody changed this while the form was open/);
+  await expect(hotline.page.getByRole('checkbox')).toHaveCount(1);
+  await hotline.press('Save');
+  await hotline.sees('Hobby');
 });
 
 test('a viewer sees integrations and apis, and changes none', async ({ hotline }) => {

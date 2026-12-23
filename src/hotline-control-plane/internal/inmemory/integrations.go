@@ -176,7 +176,7 @@ func (s *Store) Integrations(_ context.Context, organization uuid.UUID, query in
 
 func fits(integration integrations.Integration, query integrations.Query) bool {
 	search := strings.ToLower(query.Search)
-	return (query.API == uuid.Nil() || slices.Contains(integration.APIs, query.API)) &&
+	return (query.API == nil || slices.Contains(integration.APIs, *query.API)) &&
 		(strings.Contains(strings.ToLower(integration.Name), search) || integration.ID.String() == search)
 }
 

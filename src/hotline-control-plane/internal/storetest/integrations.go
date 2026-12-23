@@ -136,8 +136,8 @@ func KeepsIntegrations(empty func() AccountsAndIntegrations) {
 		Expect(sut.Found(acme, integrations.Query{Search: "%"})).To(Equal([]string{hobby.Name}))
 		Expect(sut.Found(acme, integrations.Query{Search: "žir"})).To(Equal([]string{zoo.Name}))
 		Expect(sut.Found(acme, integrations.Query{Search: zoo.ID.String()})).To(Equal([]string{zoo.Name}))
-		Expect(sut.Found(acme, integrations.Query{API: adyen.ID})).To(Equal([]string{hobby.Name, "bakery"}))
-		Expect(sut.Found(acme, integrations.Query{API: adyen.ID, Search: "a", After: "a"})).To(Equal([]string{"bakery"}))
+		Expect(sut.Found(acme, integrations.Query{API: &adyen.ID})).To(Equal([]string{hobby.Name, "bakery"}))
+		Expect(sut.Found(acme, integrations.Query{API: &adyen.ID, Search: "a", After: "a"})).To(Equal([]string{"bakery"}))
 		Expect(sut.Found(acme, integrations.Query{Search: "nobody"})).To(BeEmpty())
 	})
 
@@ -195,6 +195,7 @@ func KeepsIntegrations(empty func() AccountsAndIntegrations) {
 		hobby.Name = "Hobby Inc"
 		Expect(sut.ChangeIntegration(context.Background(), acme.Admin, hobby)).To(Equal(hobby))
 		Expect(sut.Store.Integration(context.Background(), acme.ID, hobby.ID)).To(Equal(hobby))
+		Expect(sut.Store.Integrations(context.Background(), acme.ID, integrations.Query{Search: "hobby inc", Limit: 9})).To(ConsistOf(hobby))
 
 		foreign := hobby
 		foreign.Organization = bolt.ID

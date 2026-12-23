@@ -3,7 +3,7 @@ import { useCallback, useId, useState } from 'react';
 import type { JSX } from 'react';
 import { Refused, createApi, listSpecs, messageOf } from './api.ts';
 import { Link, go } from './address.tsx';
-import { useAction, useAsked } from './asking.ts';
+import { oldForm, useAction, useAsked, useIsOld } from './asking.ts';
 import { Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { NewApi } from './read.ts';
@@ -41,6 +41,9 @@ interface ApiFormProps {
   save: (api: NewApi) => Promise<void>;
 }
 
+// sentOf is the part of an api that the form changes.
+const sentOf = ({ name, hosts, specId }: NewApi): string => JSON.stringify([name, hosts, specId]);
+
 const nothing: NewApi = { name: '', hosts: [], specId: '' };
 
 export function ApiForm({ place, before = nothing, label, save }: ApiFormProps): JSX.Element {
@@ -48,6 +51,7 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
     useCallback(() => listSpecs(place.organization.id), [place.organization.id]),
     30,
   );
+  const isOld = useIsOld(sentOf(before));
   const [name, setName] = useState(before.name);
   const [hosts, setHosts] = useState(before.hosts.join('\n'));
   const [spec, setSpec] = useState(before.specId);
@@ -129,6 +133,7 @@ export function ApiForm({ place, before = nothing, label, save }: ApiFormProps):
           ))}
         </select>
       </label>
+      {isOld && <Note kind="info">{oldForm}</Note>}
       {error !== undefined && wrongName === '' && wrongHosts === '' && <Note kind="failed">{messageOf(error)}</Note>}
       <div className="acts end">
         <button type="submit" className="go" disabled={busy}>
