@@ -260,7 +260,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 	})
 
 	Context("an operation that answers with a file", func() {
-		It("sends it as it is", func() {
+		It("sends it as it is, to save under its name", func() {
 			sut := forShop()
 			sut.HangSign("\x89PNG")
 
@@ -268,6 +268,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 
 			Expect(reply.Code).To(Equal(http.StatusOK))
 			Expect(reply.Header().Get("Content-Type")).To(Equal("application/octet-stream"))
+			Expect(reply.Header().Get("Content-Disposition")).To(Equal(`attachment; filename="sign \"1\".png"`))
 			Expect(reply.Body.String()).To(Equal("\x89PNG"))
 		})
 
@@ -708,8 +709,8 @@ func (s *shop) HangSign(_ context.Context, request sampleapi.HangSignRequest) er
 	return s.err
 }
 
-func (s *shop) SeeSign(context.Context, sampleapi.SeeSignRequest) ([]byte, error) {
-	return s.sign, s.err
+func (s *shop) SeeSign(context.Context, sampleapi.SeeSignRequest) (operation.NamedFile, error) {
+	return operation.NamedFile{Name: "sign \"1\".png", Content: s.sign}, s.err
 }
 
 func (s *shop) OpenShop(_ context.Context, request sampleapi.OpenShopRequest) error {

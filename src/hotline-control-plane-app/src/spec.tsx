@@ -1,12 +1,12 @@
 // The page of one spec, with every version of it.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { checkSpecVersion, getSpecFile, isRefused, listSpecVersions, messageOf } from './api.ts';
+import { checkSpecVersion, createSpecDownloadLink, isRefused, listSpecVersions, messageOf } from './api.ts';
 import { useAction } from './asking.ts';
 import { NoPage } from './nopage.tsx';
 import { Icon, Note, Table, Title, focusHere, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { SpecVersion } from './read.ts';
+import type { SpecFile, SpecVersion } from './read.ts';
 import { SpecForm } from './specform.tsx';
 import { StateOfSpec, dateOf, isWorking, sourceOf, useVersions, wordsOf } from './specstate.tsx';
 
@@ -229,7 +229,15 @@ function sizeOf(bytes: number): string {
 
 function Downloads({ organization, version }: { organization: string; version: SpecVersion }): JSX.Element {
   const { busy, error, run } = useAction();
-  const name = `${version.specName}-${version.number}`;
+  const download = (file: SpecFile): void => {
+    run(async () => {
+      const link = document.createElement('a');
+      link.href = (await createSpecDownloadLink(organization, version.id, file)).url;
+      // The reply names the file.
+      link.download = '';
+      link.click();
+    });
+  };
   return (
     <>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
@@ -238,10 +246,7 @@ function Downloads({ organization, version }: { organization: string; version: S
           type="button"
           disabled={busy}
           onClick={() => {
-            run(async () => {
-              const file = await getSpecFile(organization, version.id, 'file');
-              save(file, `${name}.${await endingOf(file)}`);
-            });
+            download('original');
           }}
         >
           Download the original
@@ -251,9 +256,7 @@ function Downloads({ organization, version }: { organization: string; version: S
             type="button"
             disabled={busy}
             onClick={() => {
-              run(async () => {
-                save(await getSpecFile(organization, version.id, 'converted-file'), `${name}-converted.yaml`);
-              });
+              download('converted');
             }}
           >
             Download the converted one
@@ -262,23 +265,4 @@ function Downloads({ organization, version }: { organization: string; version: S
       </div>
     </>
   );
-}
-
-// endingOf looks into a file, as the control plane keeps no name of it. A spec that is
-// split over several files is a zip archive.
-async function endingOf(file: Blob): Promise<string> {
-  const start = await file.slice(0, 100).text();
-  if (start.startsWith('PK')) return 'zip';
-  return start.trimStart().startsWith('{') ? 'json' : 'yaml';
-}
-
-function save(file: Blob, name: string): void {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  // The browser begins the download on its own time.
-  window.setTimeout(() => {
-    URL.revokeObjectURL(link.href);
-  }, 60_000);
 }

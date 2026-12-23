@@ -16,6 +16,8 @@ import type {
   ProxyToken,
   Read,
   Role,
+  SpecDownloadLink,
+  SpecFile,
   SpecVersion,
   StartedSpecVersion,
   Tags,
@@ -227,9 +229,14 @@ export const uploadSpecFile = (uploadUrl: string, file: Blob): Promise<void> => 
 export const checkSpecVersion = (organization: string, version: string): Promise<void> =>
   act('POST', `${versionPath(organization, version)}/check`);
 
-// getSpecFile gives the file of a version as it came, or as the proxies get it.
-export const getSpecFile = (organization: string, version: string, which: 'file' | 'converted-file'): Promise<Blob> =>
-  counted(send('GET', `${versionPath(organization, version)}/${which}`).then((response) => response.blob()));
+// createSpecDownloadLink gives a link to a file of a version, as it came or as the
+// proxies get it. It works without a login for a few minutes.
+export const createSpecDownloadLink = (
+  organization: string,
+  version: string,
+  file: SpecFile,
+): Promise<SpecDownloadLink> =>
+  ask(`${versionPath(organization, version)}/download-link`, { file }, read.specDownloadLink);
 
 export const openInvitation = (token: string): Promise<OpenInvitation> =>
   ask('/api/v1/invitation', { token }, read.openInvitation);

@@ -4,11 +4,13 @@
 package specs
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -294,23 +296,50 @@ func (s *Specs) Version(ctx context.Context, organization, version uuid.UUID) (V
 	return s.store.SpecVersion(ctx, organization, version)
 }
 
+// Download is a file of a version, and what to call it.
+type Download struct {
+	Name string
+	File []byte
+}
+
 // File is the file of a version, as it came.
-func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
-	file, err := s.store.SpecFile(ctx, organization, version)
-	if err == nil && file == nil {
-		return nil, ErrNoFile
-	}
-	return file, err
+func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) (Download, error) {
+	return s.download(ctx, organization, version, s.store.SpecFile, "", ErrNoFile)
 }
 
 // ConvertedFile is the file of a version as the proxies get it, when that is not as
 // it came.
-func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
-	file, err := s.store.ConvertedSpecFile(ctx, organization, version)
-	if err == nil && file == nil {
-		return nil, ErrNotConverted
+func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UUID) (Download, error) {
+	return s.download(ctx, organization, version, s.store.ConvertedSpecFile, "-converted", ErrNotConverted)
+}
+
+type fileOf func(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
+
+func (s *Specs) download(ctx context.Context, organization, version uuid.UUID, read fileOf, addition string, none error) (Download, error) {
+	of, err := s.store.SpecVersion(ctx, organization, version)
+	if err != nil {
+		return Download{}, err
 	}
-	return file, err
+	file, err := read(ctx, organization, version)
+	if err == nil && file == nil {
+		err = none
+	}
+	if err != nil {
+		return Download{}, err
+	}
+	return Download{Name: fmt.Sprintf("%s-%d%s.%s", of.SpecName, of.Number, addition, endingOf(file)), File: file}, nil
+}
+
+// endingOf looks into a file, as nobody says what it is called. A spec of several files
+// is a zip archive.
+func endingOf(file []byte) string {
+	switch {
+	case bytes.HasPrefix(file, []byte("PK\x03\x04")):
+		return "zip"
+	case bytes.HasPrefix(bytes.TrimSpace(file), []byte("{")):
+		return "json"
+	}
+	return "yaml"
 }
 
 // moment is now, no finer than a store keeps it.

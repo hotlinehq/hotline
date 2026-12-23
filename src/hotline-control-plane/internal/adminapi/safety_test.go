@@ -31,7 +31,7 @@ var _ = Describe("Every operation of the admin API", func() {
 				public = append(public, o.ID)
 			}
 		}
-		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile"))
+		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile", "downloadSpecFile"))
 	})
 
 	It("needs a role, but for those about nobody but the caller", func() {
@@ -48,7 +48,8 @@ var _ = Describe("Every operation of the admin API", func() {
 		for _, o := range operationsOfFile() {
 			Expect(o.Role()).To(BeElementOf("", "viewer", "admin", "serverAdmin"), o.ID)
 			Expect(o.InOrganization()).To(Or(Equal(o.OfMembers()), Equal(o.Role() == "serverAdmin")), o.ID)
-			if o.Role() == "viewer" {
+			// A download link is signed and not stored, so making one changes nothing.
+			if o.Role() == "viewer" && o.ID != "createSpecDownloadLink" {
 				Expect(o.method).To(Equal(http.MethodGet), "a viewer changes nothing: "+o.ID)
 			}
 		}

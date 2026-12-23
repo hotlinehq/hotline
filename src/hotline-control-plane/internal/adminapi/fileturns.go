@@ -74,15 +74,21 @@ func (t *fileTurns) take(ctx context.Context, turn fileTurn) (done func(), err e
 }
 
 // FileTurn waits for the turn of a call with a file. The organization is the one
-// of the path, which the session was checked for before, or the one the upload
-// link is for. So nobody without a link gets a turn.
+// that the link is for, to upload or to download. So nobody without a link gets a turn.
 func (a api) FileTurn(r *http.Request) (done func(), err error) {
-	organization, _ := uuid.Parse(r.PathValue("organizationId"))
+	var organization uuid.UUID
 	if token := r.PathValue("uploadToken"); token != "" {
 		organization, err = a.specs.UploadOrganization(r.Context(), token)
 		if err != nil {
 			return nil, refused(err)
 		}
+	}
+	if token := r.PathValue("downloadToken"); token != "" {
+		of, err := a.downloadOf(r.Context(), token)
+		if err != nil {
+			return nil, err
+		}
+		organization = of.Organization
 	}
 	return a.files.take(r.Context(), fileTurn{organization, r.Method})
 }

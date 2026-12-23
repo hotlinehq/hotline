@@ -23,7 +23,7 @@ var _ = Describe("Specs at the hotline-control-plane program", func() {
 
 		Expect(sut.Call(http.MethodPost, version+"/check", "")).To(HaveKeyWithValue("state", "checking"))
 		Expect(sut.Checked(version)).To(And(HaveKeyWithValue("state", "ready"), HaveKeyWithValue("size", BeEquivalentTo(len(stripe)))))
-		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
+		Expect(sut.Download("original", version)).To(Equal(stripe))
 	})
 
 	It("are converted when a vendor writes them in an older version", func() {
@@ -35,8 +35,8 @@ var _ = Describe("Specs at the hotline-control-plane program", func() {
 		sut.Call(http.MethodPost, version+"/check", "")
 
 		Expect(sut.Checked(version)).To(And(HaveKeyWithValue("state", "ready"), HaveKeyWithValue("changes", ContainElement("the version is 3.2.0, and was 3.0.0"))))
-		Expect(string(sut.FileAt(version + "/converted-file"))).To(HavePrefix("components:"))
-		Expect(sut.FileAt(version + "/file")).To(Equal(stripe))
+		Expect(string(sut.Download("converted", version))).To(HavePrefix("components:"))
+		Expect(sut.Download("original", version)).To(Equal(stripe))
 	})
 
 	It("are not imported from where only the control plane's own network leads", func() {
@@ -92,8 +92,9 @@ func (s *controlPlaneSUT) Checked(version string) (checked map[string]any) {
 	return checked
 }
 
-func (s *controlPlaneSUT) FileAt(path string) []byte {
-	status, file := s.send(http.MethodGet, path, s.session, nil)
+func (s *controlPlaneSUT) Download(which, version string) []byte {
+	link := s.Call(http.MethodPost, version+"/download-link", `{"file":"`+which+`"}`)
+	status, file := s.send(http.MethodGet, link["url"].(string), "", nil)
 	Expect(status).WithOffset(1).To(Equal(http.StatusOK))
 	return file
 }

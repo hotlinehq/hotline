@@ -37,8 +37,8 @@ var _ = Describe("The check of a version", func() {
 		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Ready), HaveField("Changes", []string{"the version"})))
 		version, err := sut.VersionOf("stripe")()
 		Expect(err).NotTo(HaveOccurred())
-		Expect(sut.File(context.Background(), sut.acme, version.ID)).To(BeEquivalentTo("old"))
-		Expect(sut.ConvertedFile(context.Background(), sut.acme, version.ID)).To(BeEquivalentTo("new"))
+		Expect(sut.File(context.Background(), sut.acme, version.ID)).To(Equal(specs.Download{Name: "stripe-1.yaml", File: []byte("old")}))
+		Expect(sut.ConvertedFile(context.Background(), sut.acme, version.ID)).To(Equal(specs.Download{Name: "stripe-1-converted.yaml", File: []byte("new")}))
 	})
 
 	It("makes it failed, with every problem, when they cannot", func() {

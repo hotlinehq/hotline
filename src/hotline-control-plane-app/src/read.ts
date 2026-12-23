@@ -18,6 +18,8 @@ export type NewInvitation = Schemas['NewInvitation'];
 export type PasswordLink = Schemas['PasswordLink'];
 export type OpampServer = Schemas['OpampServer'];
 export type Tags = Schemas['Tags'];
+export type SpecFile = Schemas['SpecFile'];
+export type SpecDownloadLink = Schemas['SpecDownloadLink'];
 export type SpecVersion = Schemas['SpecVersion'];
 export type StartedSpecVersion = Schemas['StartedSpecVersion'];
 export type BrokenRule = Schemas['BrokenRule'];
@@ -169,6 +171,11 @@ export function startedSpecVersion(value: unknown): StartedSpecVersion {
     version: specVersion(o['version']),
     ...(o['uploadUrl'] === undefined ? {} : { uploadUrl: text(o['uploadUrl']) }),
   };
+}
+
+export function specDownloadLink(value: unknown): SpecDownloadLink {
+  const o = record(value);
+  return { url: text(o['url']), endsAt: text(o['endsAt']) };
 }
 
 export function openInvitation(value: unknown): OpenInvitation {

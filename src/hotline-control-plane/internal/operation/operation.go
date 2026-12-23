@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -48,8 +49,15 @@ func Reply[Q, R any](pattern string, status int, read func(*http.Request) (Q, er
 	}}
 }
 
-// File is the route of an operation that answers with a file, as it is.
-func File[Q any](pattern string, status int, read func(*http.Request) (Q, error), run func(context.Context, Q) ([]byte, error)) Route {
+// NamedFile is a file to save under a name.
+type NamedFile struct {
+	Name    string
+	Content []byte
+}
+
+// File is the route of an operation that answers with a file, as it is. A browser
+// saves it and never shows it.
+func File[Q any](pattern string, status int, read func(*http.Request) (Q, error), run func(context.Context, Q) (NamedFile, error)) Route {
 	return Route{pattern, func(w http.ResponseWriter, r *http.Request) error {
 		request, err := read(r)
 		if err != nil {
@@ -59,7 +67,8 @@ func File[Q any](pattern string, status int, read func(*http.Request) (Q, error)
 		if err != nil {
 			return err
 		}
-		write(w, status, "application/octet-stream", file)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
+		write(w, status, "application/octet-stream", file.Content)
 		return nil
 	}}
 }

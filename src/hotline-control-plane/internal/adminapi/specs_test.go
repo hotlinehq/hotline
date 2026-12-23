@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 
+	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -31,7 +32,7 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(created.Code).To(Equal(http.StatusCreated))
 		Expect(created.Body).To(MatchJSON(`{"version":` + version("waiting", "0") + `,"uploadUrl":"` + link + `","uploadEndsAt":"2026-12-22T12:15:00Z"}`))
 		Expect(link).To(MatchRegexp(`^/api/v1/spec-uploads/[\w-]{43}$`))
-		Expect(jan.call(http.MethodGet, at+"/file", "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
+		Expect(jan.LinkTo("original", at)).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
 
 		Expect(sut.Browser().Put(link, "a first try").Code).To(Equal(http.StatusNoContent), "with no login")
 		Expect(sut.Browser().Put(link, "\xffone\r\n").Code).To(Equal(http.StatusNoContent))
@@ -43,7 +44,7 @@ var _ = Describe("Specs through the admin API", func() {
 		Eventually(jan.Reading(at)).Should(MatchJSON(version("ready", "6")))
 		Expect(jan.call(http.MethodGet, within(acme, "/specs/"+spec+"/versions"), "").Body).To(MatchJSON(`{"versions":[` + version("ready", "6") + `]}`))
 		Expect(jan.call(http.MethodGet, within(acme, "/specs"), "").Body).To(MatchJSON(`{"specs":[` + version("ready", "6") + `]}`))
-		Expect(jan.call(http.MethodGet, at+"/file", "").Body.String()).To(Equal("\xffone\r\n"))
+		Expect(jan.Downloaded("original", at)).To(Equal("\xffone\r\n"))
 		Expect(jan.call(http.MethodPost, at+"/check", "")).To(refuse(http.StatusConflict, specs.ErrReady.Error()))
 		next := jan.call(http.MethodPost, within(acme, "/specs/"+spec+"/versions"), "")
 		Expect(next.Code).To(Equal(http.StatusOK))
@@ -64,7 +65,7 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(jan.call(http.MethodPost, versions, "{"+from+"}")).To(refuse(http.StatusConflict, specs.ErrChecking.Error()))
 		jan.RunChecks()
 		Eventually(jan.Reading(at)).Should(ContainSubstring(`"state":"ready"`))
-		Expect(jan.Reading(at + "/file")()).To(Equal("the file at https://a.example/openapi.yaml"))
+		Expect(jan.Downloaded("original", at)).To(Equal("the file at https://a.example/openapi.yaml"))
 
 		next := jan.call(http.MethodPost, versions, "{"+from+"}")
 		Expect(next.Code).To(Equal(http.StatusOK))
@@ -109,12 +110,36 @@ var _ = Describe("Specs through the admin API", func() {
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		jan.RunChecks()
 		stripe := jan.UploadSpec(acme, "stripe", "old")
-		Expect(jan.call(http.MethodGet, stripe.version+"/converted-file", "")).To(refuse(http.StatusConflict, specs.ErrNotConverted.Error()))
+		Expect(jan.LinkTo("converted", stripe.version)).To(refuse(http.StatusConflict, specs.ErrNotConverted.Error()))
 		jan.call(http.MethodPost, stripe.version+"/check", "")
 
 		Eventually(jan.Reading(stripe.version)).Should(And(ContainSubstring(`"state":"ready"`), ContainSubstring(`"changes":["the version is 3.2.0"]`)))
-		Expect(jan.Reading(stripe.version + "/converted-file")()).To(Equal("new"))
-		Expect(jan.Reading(stripe.version + "/file")()).To(Equal("old"))
+		Expect(jan.Downloaded("converted", stripe.version)).To(Equal("new"))
+		Expect(jan.Downloaded("original", stripe.version)).To(Equal("old"))
+	})
+
+	It("are downloaded with a link that needs no login and works for 15 minutes", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec(acme, "stripe", "one")
+
+		made := jan.LinkTo("original", stripe.version)
+		link := partOf(made, "url")
+		Expect(made.Code).To(Equal(http.StatusOK))
+		Expect(made.Body).To(MatchJSON(`{"url":"` + link + `","endsAt":"2026-12-22T12:15:00Z"}`))
+		Expect(link).To(HavePrefix("/api/v1/spec-downloads/"))
+		Expect(string(sut.log.Contents())).To(ContainSubstring(`msg="spec download link asked for"`))
+		Expect(string(sut.log.Contents())).NotTo(ContainSubstring(strings.TrimPrefix(link, "/api/v1/spec-downloads/")))
+
+		anybody := sut.Browser()
+		for range 2 {
+			file := anybody.call(http.MethodGet, link, "")
+			Expect(file.Body.String()).To(Equal("one"))
+			Expect(file.Header().Get("Content-Disposition")).To(Equal("attachment; filename=stripe-1.yaml"))
+		}
+		Expect(anybody.call(http.MethodGet, link+"A", "")).To(refuse(http.StatusNotFound, accounts.ErrLink.Error()))
+		sut.After(15 * time.Minute)
+		Expect(anybody.call(http.MethodGet, link, "")).To(refuse(http.StatusNotFound, accounts.ErrLink.Error()))
 	})
 
 	It("are not checked without a file, nor started again during a check", func() {
@@ -167,9 +192,10 @@ var _ = Describe("Specs through the admin API", func() {
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		nobodys := uuid.NewV7().String()
 
-		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys, "/spec-versions/" + nobodys + "/file", "/spec-versions/" + nobodys + "/converted-file"} {
+		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys} {
 			Expect(jan.call(http.MethodGet, within(acme, path), "")).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 		}
+		Expect(jan.LinkTo("original", within(acme, "/spec-versions/"+nobodys))).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 	})
 
 	DescribeTable("have a name that is easy to write",
@@ -194,7 +220,7 @@ var _ = Describe("Specs through the admin API", func() {
 		jan.UploadSpec(acme, "stripe", "Acme's")
 
 		Expect(jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe"}`)).To(refuse(http.StatusConflict, specs.ErrNameTaken.Error()))
-		Expect(bob.call(http.MethodGet, bobs.version+"/file", "").Body.String()).To(Equal("Bolt's"))
+		Expect(bob.Downloaded("original", bobs.version)).To(Equal("Bolt's"))
 	})
 })
 
@@ -252,6 +278,16 @@ func (s browserSUT) UploadSpec(organization, name, file string) uploadedSpec {
 // Reading reads an address, again each time it is called.
 func (s browserSUT) Reading(address string) func() string {
 	return func() string { return s.call(http.MethodGet, address, "").Body.String() }
+}
+
+// LinkTo asks for a link to download a file of a version.
+func (s browserSUT) LinkTo(file, version string) *httptest.ResponseRecorder {
+	return s.call(http.MethodPost, version+"/download-link", `{"file":"`+file+`"}`)
+}
+
+// Downloaded is a file of a version, got with a link to it.
+func (s browserSUT) Downloaded(file, version string) string {
+	return s.call(http.MethodGet, partOf(s.LinkTo(file, version), "url"), "").Body.String()
 }
 
 // Put sends a file as curl -T does, which says no type.
