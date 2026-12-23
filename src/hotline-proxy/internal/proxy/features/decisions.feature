@@ -168,9 +168,12 @@ Feature: The code still follows the decision log
       Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.7.0"
       And the file .github/workflows/fuzz.yml holds ".github/scripts/mutation.sh"
 
-    Scenario: code-review. An independent reviewer checks every change to proxy code
-      Then the file CLAUDE.md holds "proxy-reviewer"
-      And the file .claude/agents/proxy-reviewer.md exists
+    Scenario: code-review. An independent reviewer checks every change, on each push
+      Then the file CLAUDE.md holds "code-reviewer"
+      And the file .claude/agents/code-reviewer.md exists
+      And the file CLAUDE.md holds "make check"
+      And the file Makefile holds "check: lint test cover"
+      And the file src/hotline-testkit/tricky/tricky.go holds "func NumberTexts()"
 
     Scenario: setting-values. Every allowed setting value is in some scenario
       Then the proxy code in ../hotline-proxy-config/choices.go holds "func Choices()"

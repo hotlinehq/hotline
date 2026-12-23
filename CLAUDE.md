@@ -16,11 +16,18 @@ Whenever you ask Peter to decide something (requirements, design, which option),
 
 ## Code review
 
-Every pull request that changes proxy code outside tests (Go files under `src/hotline-proxy` and `src/hotline-spec` other than `*_test.go`) gets an independent code review before it merges, next to the decomplect review (Peter, 2026-12-02). Run the [`proxy-reviewer` agent](.claude/agents/proxy-reviewer.md): it reviews in a fresh context, so it does not share the assumptions of the session that wrote the code. Fix or answer each finding before pushing, and say in the pull request what it found. Docs, diagrams and test-only changes skip it. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
+Every pull request that changes code gets an independent code review, next to the decomplect review (Peter, 2026-12-02, widened 2026-12-23). Code means the proxy, the spec rules and converter, the control plane and its browser app, `tools/`, and the CI scripts and workflows in `.github/`. Run the [`code-reviewer` agent](.claude/agents/code-reviewer.md): it reviews in a fresh context, so it does not share the assumptions of the session that wrote the code.
+
+- Review the whole branch before opening the pull request. After that, run it again on each push that changes code, on the commits since the last review, with the earlier findings: most later commits fix a finding, and a quick fix tends to break the cases next to it.
+- A change to docs or the docs site gets the same agent, to check each fact it states against the code.
+- A change to tests alone gets it too, to check that the tests would fail if the code were wrong.
+- Fix or answer each finding before pushing, and say in the pull request what each round found. Only diagram changes skip it.
+
+Before every push, run `make check` (lint, tests and coverage, the checks CI runs), so a push never breaks a check the repository already has. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
 
 ## Security check before a pull request
 
-Before opening a pull request that changes proxy code (as defined above), run a security check on the branch, next to the code review (Peter, 2026-12-04):
+Before opening a pull request that changes proxy code (Go files under `src/hotline-proxy` and `src/hotline-spec` other than `*_test.go`), run a security check on the branch, next to the code review (Peter, 2026-12-04):
 
 - Always run `/security-review`. It is built into Claude Code and reads the branch's changes once.
 - When the change touches how calls come in or are read, also run `/claude-security scan my branch` from the Claude Security plugin. That covers listeners and ingresses, TLS, the internal-address guard, config and its validation, the spec check, `verify`, and the ledger. The plugin's agents read the changes and the code around them, and an independent agent checks each finding. It costs more, so run it only for these areas.

@@ -52,6 +52,12 @@ app-demo: app
 app-test: app
 	cd src/hotline-control-plane-app && npm run check && npm test
 
+# check runs what CI runs on a pull request, so a push does not break a
+# check the repository already has (code-review decision 7). The tests
+# that need a database are apart: "make test-postgres" after "make postgres".
+.PHONY: check
+check: lint test cover
+
 # test needs no database; "make test-postgres" has the tests that do.
 test:
 	rm -f cover.out metrics-cover.out .metrics/received.jsonl
