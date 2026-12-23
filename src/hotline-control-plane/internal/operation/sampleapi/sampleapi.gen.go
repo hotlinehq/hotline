@@ -60,6 +60,8 @@ type Operations interface {
 	DeleteShop(ctx context.Context, request DeleteShopRequest) error
 	// OpenShop answers PUT /shops/{shopId}: Opens a shop.
 	OpenShop(ctx context.Context, request OpenShopRequest) error
+	// CloseShop answers POST /shops/{shopId}/closing: Closes a shop until a moment.
+	CloseShop(ctx context.Context, request CloseShopRequest) error
 	// ListOrders answers GET /shops/{shopId}/orders: Lists a shop's orders.
 	ListOrders(ctx context.Context, request ListOrdersRequest) (OrderList, error)
 	// CreateOrder answers POST /shops/{shopId}/orders: Makes an order in a shop.
@@ -76,6 +78,10 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// APIKey finds the API key that a call was made with in place of a session, and
+	// checks that it has the capability the file states. It gives the context the
+	// operation runs in, or the problem to answer with.
+	APIKey(r *http.Request, key, capability string) (context.Context, error)
 	// FileTurn waits until a call may hold a whole file in memory, one it sends
 	// or one it gets. It gives what ends the turn, or the problem to answer with.
 	FileTurn(r *http.Request) (done func(), err error)
@@ -92,6 +98,12 @@ type DeleteShopRequest struct {
 type OpenShopRequest struct {
 	ShopID uuid.UUID
 	Body   *Item
+}
+
+// CloseShopRequest is what a call of POST /shops/{shopId}/closing holds.
+type CloseShopRequest struct {
+	ShopID uuid.UUID
+	Until  time.Time
 }
 
 // ListOrdersRequest is what a call of GET /shops/{shopId}/orders holds.
@@ -133,6 +145,7 @@ func Routes(api Operations) []operation.Route {
 	return []operation.Route{
 		operation.WithSession(api.Session, "owner", operation.NoContent("DELETE /shops/{shopId}", readDeleteShop, api.DeleteShop)),
 		operation.NoContent("PUT /shops/{shopId}", readOpenShop, api.OpenShop),
+		operation.WithSessionOrKey(api.APIKey, "shops:write", api.Session, "clerk", operation.NoContent("POST /shops/{shopId}/closing", readCloseShop, api.CloseShop)),
 		operation.Reply("GET /shops/{shopId}/orders", 200, readListOrders, api.ListOrders),
 		operation.Reply("POST /shops/{shopId}/orders", 201, readCreateOrder, api.CreateOrder),
 		operation.WithFileTurn(api.FileTurn, operation.File("GET /shops/{shopId}/sign", 200, readSeeSign, api.SeeSign)),
@@ -163,6 +176,14 @@ var readOpenShop = operation.Request[OpenShopRequest](
 			func(v *Item, x string) { v.Sku = x }),
 	),
 		func(v *OpenShopRequest, x *Item) { v.Body = x }),
+)
+
+// readCloseShop reads and checks a call of POST /shops/{shopId}/closing.
+var readCloseShop = operation.Request[CloseShopRequest](
+	operation.RequiredPath("shopId", operation.UUID(),
+		func(v *CloseShopRequest, x uuid.UUID) { v.ShopID = x }),
+	operation.RequiredQuery("until", operation.DateTime(),
+		func(v *CloseShopRequest, x time.Time) { v.Until = x }),
 )
 
 // readListOrders reads and checks a call of GET /shops/{shopId}/orders.

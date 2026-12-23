@@ -11,12 +11,14 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/specs"
 )
@@ -56,6 +58,39 @@ var _ = Describe("Every operation of the admin API", func() {
 		}
 	})
 
+	It("needs, of an API key, the capability to read, to write or to delete one kind of thing", func() {
+		verbs := map[string]string{http.MethodGet: "read", http.MethodPost: "write", http.MethodPut: "write", http.MethodDelete: "delete"}
+		for _, o := range operationsOfFile() {
+			if o.Capability() == "" {
+				continue
+			}
+			verb := verbs[o.method]
+			// It gives a link to read a file with.
+			if o.ID == "createSpecDownloadLink" {
+				verb = "read"
+			}
+			thing := strings.Split(o.path, "/")[5]
+			if thing == "spec-versions" {
+				thing = "specs"
+			}
+			Expect(o.Capability()).To(Equal(thing+":"+verb), o.ID)
+		}
+	})
+
+	It("has nothing for an API key about users, proxy tokens, API keys and organizations", func() {
+		var usersAlone []string
+		for _, o := range operationsOfFile() {
+			if len(o.Security) > 0 && o.Capability() == "" {
+				usersAlone = append(usersAlone, o.ID)
+			}
+		}
+		Expect(usersAlone).To(ConsistOf(
+			"logOut", "getMe", "getOpampServer", "listOrganizations", "createOrganization", "inviteFirstAdmin", "becomeFirstAdmin",
+			"listMembers", "changeRole", "removeMember", "createPasswordLink", "listInvitations", "inviteMember", "withdrawInvitation",
+			"listProxyTokens", "createProxyToken", "deleteProxyToken", "listApiKeys", "createApiKey", "deleteApiKey",
+		))
+	})
+
 	for _, o := range operationsOfFile() {
 		if len(o.Security) == 0 {
 			continue
@@ -79,8 +114,10 @@ var _ = Describe("Every operation of the admin API", func() {
 			// organizations takes long.
 			It("refuses everybody else, and changes nothing", func() {
 				sut := forTwoOrganizations()
+				unable := sut.ProgramWithout(o.Capability())
 				before := sut.Everything()
 
+				Expect(sut.Call(unable, o, sut.acme).Code).To(Equal(http.StatusForbidden), "with an API key that has every capability but the right one")
 				Expect(sut.Call(sut.nobody, o, sut.acme).Code).To(Equal(http.StatusUnauthorized), "without a session")
 				for _, caller := range sut.TooSmall(o) {
 					Expect(sut.Call(caller, o, sut.acme).Code).To(Equal(http.StatusForbidden), "with too small a role")
@@ -94,9 +131,40 @@ var _ = Describe("Every operation of the admin API", func() {
 					}
 				}
 				if o.OfMembers() && strings.Count(o.path, "{") > 1 {
-					Expect(sut.CallThroughAcme(o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
+					Expect(sut.CallThroughAcme(sut.acmesAdmin, o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
 				}
 
+				Expect(sut.Everything()).To(Equal(before))
+			})
+
+			if o.Capability() == "" {
+				return
+			}
+
+			It("works for an API key with its capability alone", func() {
+				sut := forTwoOrganizations()
+				_, program := sut.acmesAdmin.ProgramOf(sut.acme, time.Time{}, o.Capability())
+
+				reply := sut.Call(program, o, sut.acme)
+
+				Expect(reply.Code).To(BeNumerically("<", 300), reply.Body.String())
+				Expect(reply.Body.String()).NotTo(ContainSubstring("bolt"))
+			})
+
+			It("refuses an API key that is wrong or of another organization, and changes nothing", func() {
+				sut := forTwoOrganizations()
+				_, able := sut.acmesAdmin.ProgramOf(sut.acme, time.Time{}, o.Capability())
+				_, foreign := sut.boltsAdmin.ProgramOf(sut.bolt, time.Time{}, o.Capability())
+				before := sut.Everything()
+
+				Expect(sut.Call(sut.nobody.Program("hotline_api_wrong"), o, sut.acme).Code).To(Equal(http.StatusUnauthorized), "with a wrong key")
+				there, nowhere := sut.Call(foreign, o, sut.acme), sut.Call(foreign, o, uuid.NewV7().String())
+				Expect(there.Code).To(Equal(http.StatusNotFound), "with a key of another organization")
+				Expect(there.Body.String()).To(Equal(nowhere.Body.String()), "tells that the organization exists")
+				Expect(sut.Call(foreign, o, "no-id").Body.String()).To(Equal(nowhere.Body.String()))
+				if strings.Count(o.path, "{") > 1 {
+					Expect(sut.CallThroughAcme(able, o).Code).To(Equal(http.StatusNotFound), "for what another organization has")
+				}
 				Expect(sut.Everything()).To(Equal(before))
 			})
 		})
@@ -145,6 +213,14 @@ func (o fileOperation) Role() string {
 	return strings.Join(o.Security[0]["session"], " and ")
 }
 
+// Capability is what an API key needs, empty when none may call it.
+func (o fileOperation) Capability() string {
+	if len(o.Security) < 2 {
+		return ""
+	}
+	return strings.Join(o.Security[1]["apiKey"], " and ")
+}
+
 func (o fileOperation) InOrganization() bool { return strings.Contains(o.path, "{organizationId}") }
 
 // OfMembers says whether only members of the organization may call it.
@@ -189,7 +265,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token, a proxy, a spec, an api and an integration, a third one with no members, and the
+// invitation, a proxy token, a proxy, a spec, an api, an integration and an API key, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -226,8 +302,10 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	latest, err := s.specs.List(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	api := admin.AddAPI(id, strings.ToLower(name), latest[0].Spec.String(), strings.ToLower(name)+".example")
+	key, _ := admin.ProgramOf(id, time.Time{}, "proxies:read", "specs:read")
 	s.within[id] = map[string]string{
-		"apiId": api, "unusedApiId": admin.AddAPI(id, strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
+		"apiKeyId": key,
+		"apiId":    api, "unusedApiId": admin.AddAPI(id, strings.ToLower(name)+"-unused", latest[0].Spec.String(), "unused.example"),
 		"integrationId": admin.Register(id, strings.ToLower(name)+" shop", api),
 		"userId":        admin.IDOf("viewer" + domain), "invitationId": invitations[0].ID.String(),
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
@@ -263,12 +341,31 @@ func (s twoOrganizations) Call(caller browserSUT, o fileOperation, organization 
 	return caller.call(o.method, o.PathWith(s.ids(organization)), o.BodyWith(s.ids(organization)))
 }
 
-// CallThroughAcme calls as Acme's admin, for Acme, with the ids of what Bolt
+// ProgramWithout calls with an API key of Acme that has every capability but
+// one.
+func (s twoOrganizations) ProgramWithout(capability string) browserSUT {
+	var others []string
+	for _, o := range operationsOfFile() {
+		if other := o.Capability(); other != "" && other != capability && !slices.Contains(others, other) {
+			others = append(others, other)
+		}
+	}
+	_, program := s.acmesAdmin.ProgramOf(s.acme, time.Time{}, others...)
+	return program
+}
+
+func (s twoOrganizations) keysOf(organization string) []apikeys.Key {
+	keys, err := s.keys.List(context.Background(), idFrom(organization))
+	Expect(err).NotTo(HaveOccurred())
+	return keys
+}
+
+// CallThroughAcme calls as one of Acme's, for Acme, with the ids of what Bolt
 // has.
-func (s twoOrganizations) CallThroughAcme(o fileOperation) *httptest.ResponseRecorder {
+func (s twoOrganizations) CallThroughAcme(caller browserSUT, o fileOperation) *httptest.ResponseRecorder {
 	ids := s.ids(s.bolt)
 	ids["organizationId"] = s.acme
-	return s.acmesAdmin.call(o.method, o.PathWith(ids), o.BodyWith(ids))
+	return caller.call(o.method, o.PathWith(ids), o.BodyWith(ids))
 }
 
 // Rightful is who may call the operation with no more than its role, and an
@@ -312,7 +409,11 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		shops, _, err := s.customers.List(ctx, organization.ID, integrations.Query{Limit: 100})
 		Expect(err).NotTo(HaveOccurred())
-		everything = append(everything, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		keys := []string{}
+		for _, key := range s.keysOf(organization.ID.String()) {
+			keys = append(keys, key.Name)
+		}
+		everything = append(everything, keys, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }

@@ -120,6 +120,35 @@ func WithSession(find func(w http.ResponseWriter, r *http.Request, role string) 
 	}}
 }
 
+// WithSessionOrKey is a route for callers with a session, as WithSession has it, and
+// for programs with an API key that has the capability. With a key no session
+// counts. findKey does with the key what find does with a session.
+func WithSessionOrKey(
+	findKey func(r *http.Request, key, capability string) (context.Context, error), capability string,
+	find func(w http.ResponseWriter, r *http.Request, role string) (context.Context, error), role string, route Route,
+) Route {
+	withSession := WithSession(find, role, route)
+	return Route{route.pattern, func(w http.ResponseWriter, r *http.Request) error {
+		key, sent := BearerKey(r)
+		if !sent {
+			return withSession.serve(w, r)
+		}
+		ctx, err := findKey(r, key, capability)
+		if err != nil {
+			return err
+		}
+		return route.serve(w, r.WithContext(ctx))
+	}}
+}
+
+// BearerKey gives the API key of a call, sent as "Authorization: Bearer KEY".
+// Another kind of Authorization is not for us: a browser sends one to a proxy in
+// front that asks for a password.
+func BearerKey(r *http.Request) (key string, sent bool) {
+	scheme, key, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	return strings.TrimSpace(key), strings.EqualFold(scheme, "Bearer")
+}
+
 // longestFile is how long a file may be on its way. The largest of 10 MiB then
 // needs a line of 300 kbit/s.
 const longestFile = 5 * time.Minute

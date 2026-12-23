@@ -80,9 +80,9 @@ refuses "or a misspelt one" "$text" "sku: { type: string, maxlength: 3 }"
 refuses "an enum or a format in a request has no other rule" "shopId, in: path, required: true, schema: { type: string, format: uuid" \
   "shopId, in: path, required: true, schema: { type: string, format: uuid, maxLength: 9"
 
-format="the only format in a request is uuid"
+format="the formats in a request are uuid and date-time"
 refuses "$format" "sku: { type: string }" "sku: { type: string, format: email }"
-refuses "$format" "quantity: { type: integer" "quantity: { type: integer, format: int32"
+refuses "a format in a request is of a text" "quantity: { type: integer" "quantity: { type: integer, format: int32"
 
 kind="a request holds text, integers, booleans, arrays and named objects only"
 refuses "$kind" "sku: { type: string }" "sku: { type: number }"
@@ -111,9 +111,16 @@ refuses "$rule" "$file" "{ type: string, format: binary, maxLength: 10, contentM
 refuses "or a misspelt one" "$file" "{ type: string, format: binary, maxLength: 10, minlength: 1 }"
 refuses "a request has one kind of body" "$file" "$file"$'\n          application/json:\n            schema: { $ref: \'#/components/schemas/NewOrder\' }'
 for more in "{ token: [] }" "{ session: [], token: [] }" "{ session: [] }, { token: [] }" "{}, { session: [] }" "{}"; do
-  refuses "security is [] or the session alone" "security: [{ session: [] }]" "security: [$more]"
+  refuses "security is [], the session, or the session and then the apiKey" "security: [{ session: [] }]" "security: [$more]"
 done
 refuses "a session needs one role at most" "session: [owner]" "session: [owner, clerk]"
+both="security: [{ session: [clerk] }, { apiKey: ['shops:write'] }]"
+for more in "{ apiKey: ['shops:write'] }" "{ apiKey: ['shops:write'] }, { session: [clerk] }" "{ session: [clerk] }, {}" \
+  "{ session: [clerk], apiKey: ['shops:write'] }" "{ session: [clerk] }, { apiKey: ['shops:write'] }, { apiKey: ['shops:read'] }"; do
+  refuses "security is [], the session, or the session and then the apiKey" "$both" "security: [$more]"
+done
+refuses "an API key needs one capability" "$both" "security: [{ session: [clerk] }, { apiKey: [] }]"
+refuses "an API key needs one capability" "$both" "security: [{ session: [clerk] }, { apiKey: ['shops:read', 'shops:write'] }]"
 refuses "every operation has a security of its own" "      security: []" ""
 refuses "a parameter is in the path, the query or a header" "name: dryRun, in: query" "name: dryRun, in: querystring"
 refuses "allowEmptyValue is not generated" "name: dryRun, in: query" "name: dryRun, in: query, allowEmptyValue: true"

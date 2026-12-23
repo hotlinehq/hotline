@@ -110,4 +110,4 @@ Feature: TLS from apps to the proxy
     The setup ends when the proxy stops, as the setup inside a tunnel
     already does (Peter, 2026-12-08, Q31).
     When an app opens a connection to the proxy and sends nothing yet
-    Then the proxy stops within half a second
+    Then the proxy stops

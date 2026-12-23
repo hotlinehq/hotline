@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing/iotest"
 	"time"
@@ -165,6 +166,18 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Entry("no number", "?limit=", "query.limit must be a whole number in plain digits"),
 			Entry("a number past 64 bits", "?limit=99999999999999999999", "query.limit is outside the numbers of 64 bits"),
 			Entry("a text that is not UTF-8", "?status=%ff", "query.status must be written in UTF-8"),
+		)
+
+		DescribeTable("names a value that is no moment in time",
+			func(until string) {
+				Expect(forShop().CloseShop("", until)).To(refuseWith("query.until must be a date and time with its offset from UTC, such as 2027-01-31T12:00:00Z"))
+			},
+			Entry("a date alone", "2027-01-31"),
+			Entry("without an offset", "2027-01-31T12:00:00"),
+			Entry("past the year 9999 in UTC, which JSON cannot hold", "9999-12-31T23:59:59-08:00"),
+			Entry("before the year 0 in UTC", "0000-01-01T00:00:00+08:00"),
+			Entry("a day there is not", "2027-02-30T12:00:00Z"),
+			Entry("nothing", ""),
 		)
 
 		DescribeTable("takes a UUID in its usual form alone",
@@ -432,6 +445,31 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 		})
 	})
 
+	Context("an API key", func() {
+		It("reaches an operation that states its capability, in place of a session", func() {
+			sut := forShop()
+
+			Expect(sut.CloseShop("Bearer shops:write", "2027-01-31T13:00:00+01:00").Code).To(Equal(http.StatusNoContent))
+			Expect(sut.LastClosing().Until).To(BeTemporally("==", time.Date(2027, 1, 31, 12, 0, 0, 0, time.UTC)))
+			Expect(sut.shop.visitor).To(Equal("the program with shops:write"))
+			Expect(sut.CloseShop("bearer  shops:write", "2027-01-31T12:00:00Z").Code).To(Equal(http.StatusNoContent), "written another way")
+		})
+
+		It("is refused before the request is looked at", func() {
+			sut := forShop()
+
+			Expect(sut.CloseShop("Bearer shops:read", "never")).To(beProblem(http.StatusForbidden, "Forbidden", "shops:write is needed"))
+			Expect(sut.shop.visitor).To(BeEmpty())
+		})
+
+		It("is not looked for in another kind of Authorization, such as that of a proxy in front", func() {
+			sut := forShop()
+
+			Expect(sut.CloseShop("Basic shops:write", "2027-01-31T12:00:00Z")).To(beProblem(http.StatusUnauthorized, "Unauthorized", "no visit"))
+			Expect(sut.shop.role).To(Equal("clerk"))
+		})
+	})
+
 	Context("a call another website makes", func() {
 		It("changes nothing", func() {
 			sut := forShop()
@@ -640,6 +678,19 @@ func (s *shopSUT) OpenShop(with string) *httptest.ResponseRecorder {
 	return s.Call(http.MethodPut, shopPath, with)
 }
 
+// CloseShop closes the shop for who the Authorization header says.
+func (s *shopSUT) CloseShop(authorization, until string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, shopPath+"/closing?until="+url.QueryEscape(until), nil)
+	if authorization != "" {
+		r.Header.Set("Authorization", authorization)
+	} else {
+		r.Header.Set("Cookie", "visit=eva")
+	}
+	return s.send(r)
+}
+
+func (s *shopSUT) LastClosing() sampleapi.CloseShopRequest { return s.shop.closing }
+
 func (s *shopSUT) LastOpening() sampleapi.OpenShopRequest { return s.shop.opening }
 
 func (s *shopSUT) Orders() []sampleapi.CreateOrderRequest { return s.shop.orders }
@@ -660,6 +711,7 @@ type shop struct {
 	orders  []sampleapi.CreateOrderRequest
 	removal sampleapi.DeleteShopRequest
 	opening sampleapi.OpenShopRequest
+	closing sampleapi.CloseShopRequest
 	sign    []byte
 	// turns are what became of the turns of calls with a file.
 	turns []string
@@ -681,6 +733,20 @@ func (s *shop) Session(_ http.ResponseWriter, r *http.Request, role string) (con
 		return nil, &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "no visit"}
 	}
 	return context.WithValue(r.Context(), visitorKey{}, cookie.Value), nil
+}
+
+// APIKey takes a key whose text is its one capability.
+func (s *shop) APIKey(r *http.Request, key, capability string) (context.Context, error) {
+	if key != capability {
+		return nil, &operation.ProblemError{Status: http.StatusForbidden, Detail: capability + " is needed"}
+	}
+	return context.WithValue(r.Context(), visitorKey{}, "the program with "+key), nil
+}
+
+func (s *shop) CloseShop(ctx context.Context, request sampleapi.CloseShopRequest) error {
+	s.visitor, _ = ctx.Value(visitorKey{}).(string)
+	s.closing = request
+	return s.err
 }
 
 func (s *shop) StartVisit(context.Context, sampleapi.StartVisitRequest) (*http.Cookie, error) {

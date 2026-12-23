@@ -1,6 +1,6 @@
 # The hotline-control-plane program
 
-The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs, the apis of vendors and the integrations that use them; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
+The control plane hands Hotline proxies their configs. It is being built: for now it manages who uses it, the organizations, their members and the tokens for their proxies, and keeps their API specs, the apis of vendors and the integrations that use them, and the API keys of programs; proxies connect to it and are listed. They all get the idle config, with no listeners. Its users work with it in a browser, or through its API. Why it is built this way: [docs/decisions/control-plane.md](../../docs/decisions/control-plane.md).
 
 ## Running it
 
@@ -76,7 +76,7 @@ The checks run inside the server, one at a time. The check of the largest spec o
 
 An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and a spec. Proxies do not get integrations yet.
 
-The browser app has a page for each. Your platform can register its customers from a program, as an admin:
+The browser app has a page for each. Your platform can register its customers from a program with an [API key](#api-keys) that may do `apis:write` and `integrations:write`:
 
 1. Add the api once: `POST /api/v1/organizations/{organizationId}/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specId":"..."}`.
 2. Register each customer: `POST /api/v1/organizations/{organizationId}/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
@@ -86,6 +86,27 @@ The browser app has a page for each. Your platform can register its customers fr
 A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again. Two of your customers may have the same name, so put something of your own in it, such as your customer number: else one gets the ID of the other.
 
 `GET .../integrations` lists them by name, 100 at a time. `search` finds a part of a name or a whole ID, `apiId` those that use one api. The reply has `next` when there are more: give it as `after` for the next ones.
+
+## API keys
+
+A program calls the API with an API key, in place of a login. An admin makes it on the page API keys, for one organization. They choose what it may do, and a last day if it should end. The key is shown once. The program sends it with each call:
+
+```
+Authorization: Bearer hotline_api_...
+```
+
+What a key may do is a list of capabilities, and none includes another:
+
+| | Read | Write | Delete |
+| --- | --- | --- | --- |
+| Integrations | `integrations:read` | `integrations:write` | `integrations:delete` |
+| Apis | `apis:read` | `apis:write` | `apis:delete` |
+| Specs | `specs:read` | `specs:write` | |
+| Proxies | `proxies:read` | | |
+
+Only users can manage users, proxy tokens and API keys. The [API's documentation](https://hotlinehq.github.io/hotline/reference/control-plane-api/) names the capability of each call. A call without it gets a 403 that names the capability. A key that is wrong, deleted or has ended gets a 401.
+
+To swap a key, make a second one, move the program to it, and delete the first. The page shows when each was used last, to within a minute.
 
 ## Flags
 

@@ -13,7 +13,8 @@ and its message shows the text.
 {{- else if $schema.Type.Is "string"}}
 {{- if $schema.Enum}}{{slice "an enum in a request needs a name of its own under components.schemas" 999}}
 {{- else if eq $schema.Format "uuid"}}uuid.UUID
-{{- else if $schema.Format}}{{slice "the only format in a request is uuid" 999}}
+{{- else if eq $schema.Format "date-time"}}time.Time
+{{- else if $schema.Format}}{{slice "the formats in a request are uuid and date-time" 999}}
 {{- else}}string{{end}}
 {{- else if $schema.Type.Is "integer"}}int
 {{- else if $schema.Type.Is "boolean"}}bool
@@ -23,13 +24,15 @@ and its message shows the text.
 {{- end -}}
 {{- end -}}
 
+{{define "security-rule"}}{{slice "security is [], the session, or the session and then the apiKey" 999}}{{end -}}
+
 {{define "parameters"}}
 {{- range .}}
 	{{.GoName}} {{if not .Required}}*{{end}}{{template "type" .Spec.Schema}}
 {{- end}}
 {{- end -}}
 
-{{$session := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{end}}{{end -}}
+{{$session := false}}{{$key := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{range .Spec.Security}}{{range $scheme, $scopes := .}}{{if eq $scheme "apiKey"}}{{$key = true}}{{end}}{{end}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
@@ -41,6 +44,12 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+{{- end}}
+{{- if $key}}
+	// APIKey finds the API key that a call was made with in place of a session, and
+	// checks that it has the capability the file states. It gives the context the
+	// operation runs in, or the problem to answer with.
+	APIKey(r *http.Request, key, capability string) (context.Context, error)
 {{- end}}
 {{- if $file}}
 	// FileTurn waits until a call may hold a whole file in memory, one it sends
@@ -77,9 +86,13 @@ type {{.OperationId}}Request struct {
 {{- /* Each operation says it itself: the generator drops a security of the
 whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- if not .Spec.Security}}{{slice "every operation has a security of its own, [] for none" 999}}{{end}}
-{{- range $way := .Spec.Security}}
-{{- if or (ne (len $op.Spec.Security) 1) (ne (len $way) 1)}}{{slice "security is [] or the session alone" 999}}{{end}}
-{{- range $scheme, $scopes := $way}}{{if ne $scheme "session"}}{{slice "security is [] or the session alone" 999}}{{end}}{{if gt (len $scopes) 1}}{{slice "a session needs one role at most" 999}}{{end}}{{end}}
+{{- range $i, $way := .Spec.Security}}
+{{- if or (gt $i 1) (ne (len $way) 1)}}{{template "security-rule"}}{{end}}
+{{- range $scheme, $scopes := $way}}
+{{- if and (eq $i 0) (eq $scheme "session")}}{{if gt (len $scopes) 1}}{{slice "a session needs one role at most" 999}}{{end}}
+{{- else if and (eq $i 1) (eq $scheme "apiKey")}}{{if ne (len $scopes) 1}}{{slice "an API key needs one capability" 999}}{{end}}
+{{- else}}{{template "security-rule"}}{{end}}
+{{- end}}
 {{- end}}
 {{- range .Spec.Parameters}}
 {{- if not (eq .Value.In "path" "query" "header" "cookie")}}{{slice "a parameter is in the path, the query or a header" 999}}{{end}}

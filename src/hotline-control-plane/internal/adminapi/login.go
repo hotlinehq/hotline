@@ -51,6 +51,9 @@ func callerOf(ctx context.Context) accounts.Caller {
 // operation needs. A new token goes out with the reply, whatever the
 // operation answers.
 func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
+	if _, sent := operation.BearerKey(r); sent {
+		return nil, errNoKeyMay
+	}
 	cookie, err := r.Cookie(SessionCookie)
 	if err != nil {
 		return nil, errNotLoggedIn
@@ -101,6 +104,10 @@ func (a api) checkRole(r *http.Request, caller accounts.Caller, role string) err
 }
 
 var errNotAllowed = &operation.ProblemError{Status: http.StatusForbidden, Detail: "your role does not allow this"}
+
+// errNoKeyMay is for a program with an API key where only a user may call. Whether
+// the key works is not looked at.
+var errNoKeyMay = &operation.ProblemError{Status: http.StatusForbidden, Detail: "no API key may make this call: it needs a user who is logged in"}
 
 var errNotLoggedIn = &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "log in first"}
 

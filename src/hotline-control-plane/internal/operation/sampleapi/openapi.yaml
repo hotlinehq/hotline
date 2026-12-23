@@ -65,6 +65,17 @@ paths:
       responses:
         '204': { description: It is gone. }
         default: { $ref: '#/components/responses/Problem' }
+  /shops/{shopId}/closing:
+    post:
+      operationId: closeShop
+      security: [{ session: [clerk] }, { apiKey: ['shops:write'] }]
+      summary: Closes a shop until a moment.
+      parameters:
+        - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: until, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        '204': { description: It is closed. }
+        default: { $ref: '#/components/responses/Problem' }
   /shops/{shopId}/sign:
     post:
       operationId: hangSign
@@ -114,6 +125,7 @@ paths:
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: visit }
+    apiKey: { type: http, scheme: bearer }
   responses:
     Problem:
       description: What went wrong, as RFC 9457 has it.

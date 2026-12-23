@@ -94,6 +94,33 @@ CREATE TABLE proxy_tokens (
     CONSTRAINT proxy_tokens_organization_id_name_key UNIQUE (organization_id, name)
 );
 
+-- What may be done with the API keys that point to it. For now each key has one
+-- of its own.
+CREATE TABLE access_policies (
+    id uuid CONSTRAINT access_policies_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT access_policies_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    capabilities text[] NOT NULL
+);
+
+CREATE INDEX access_policies_organization_id_idx ON access_policies (organization_id);
+
+-- What programs call the admin API with.
+CREATE TABLE api_keys (
+    id uuid CONSTRAINT api_keys_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT api_keys_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    access_policy_id uuid NOT NULL CONSTRAINT api_keys_access_policy_id_fkey REFERENCES access_policies,
+    -- Null for a key that works until it is deleted.
+    ends_at timestamptz,
+    created_at timestamptz NOT NULL,
+    -- Within a minute. Null before the first call.
+    last_used_at timestamptz,
+    secret_hash bytea NOT NULL CONSTRAINT api_keys_secret_hash_key UNIQUE,
+    CONSTRAINT api_keys_organization_id_name_key UNIQUE (organization_id, name)
+);
+
+CREATE INDEX api_keys_access_policy_id_idx ON api_keys (access_policy_id);
+
 -- What the proxies said last. Each start of a proxy is a row, deleted when it
 -- was not seen for 7 days.
 CREATE TABLE proxies (

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"uuid"
 )
@@ -138,6 +139,19 @@ func UUID() Scalar[uuid.UUID] {
 			return id, must
 		}
 		return id, ""
+	}, nil}
+}
+
+// DateTime reads a moment as RFC 3339 has it, such as 2027-01-31T12:00:00Z.
+func DateTime() Scalar[time.Time] {
+	const must = "must be a date and time with its offset from UTC, such as 2027-01-31T12:00:00Z"
+	return Scalar[time.Time]{`"`, must, func(s string) (time.Time, string) {
+		at, err := time.Parse(time.RFC3339, s)
+		// JSON has years of four digits alone, so another could not be given back.
+		if year := at.UTC().Year(); err != nil || year < 0 || year > 9999 {
+			return at, must
+		}
+		return at, ""
 	}, nil}
 }
 

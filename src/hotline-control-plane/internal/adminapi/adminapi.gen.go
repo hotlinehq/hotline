@@ -12,6 +12,19 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
+// The values of Capability.
+const (
+	ApisDelete         Capability = "apis:delete"
+	ApisRead           Capability = "apis:read"
+	ApisWrite          Capability = "apis:write"
+	IntegrationsDelete Capability = "integrations:delete"
+	IntegrationsRead   Capability = "integrations:read"
+	IntegrationsWrite  Capability = "integrations:write"
+	ProxiesRead        Capability = "proxies:read"
+	SpecsRead          Capability = "specs:read"
+	SpecsWrite         Capability = "specs:write"
+)
+
 // The values of HealthStatus.
 const (
 	Ok HealthStatus = "ok"
@@ -70,9 +83,33 @@ type API struct {
 	SpecID           uuid.UUID `json:"specId"`
 }
 
+// APIKey defines model for ApiKey.
+type APIKey struct {
+	Capabilities []Capability `json:"capabilities"`
+	CreatedAt    time.Time    `json:"createdAt"`
+	EndsAt       *time.Time   `json:"endsAt,omitzero"`
+	ID           uuid.UUID    `json:"id"`
+	LastUsedAt   *time.Time   `json:"lastUsedAt,omitzero"`
+	Name         string       `json:"name"`
+}
+
+// APIKeyList defines model for ApiKeyList.
+type APIKeyList struct {
+	APIKeys []APIKey `json:"apiKeys"`
+}
+
 // APIList defines model for ApiList.
 type APIList struct {
 	Apis []API `json:"apis"`
+}
+
+// Capability One thing that a program with an API key may do.
+type Capability string
+
+// CreatedAPIKey defines model for CreatedApiKey.
+type CreatedAPIKey struct {
+	APIKey APIKey `json:"apiKey"`
+	Key    string `json:"key"`
 }
 
 // CreatedProxyToken defines model for CreatedProxyToken.
@@ -169,6 +206,13 @@ type NewAPI struct {
 	Hosts  []string  `json:"hosts"`
 	Name   string    `json:"name"`
 	SpecID uuid.UUID `json:"specId"`
+}
+
+// NewAPIKey defines model for NewApiKey.
+type NewAPIKey struct {
+	Capabilities []Capability `json:"capabilities"`
+	EndsAt       *time.Time   `json:"endsAt,omitzero"`
+	Name         string       `json:"name"`
 }
 
 // NewIntegration defines model for NewIntegration.
@@ -383,6 +427,12 @@ type Operations interface {
 	ListOrganizations(ctx context.Context, request ListOrganizationsRequest) (OrganizationList, error)
 	// CreateOrganization answers POST /api/v1/organizations: Make an organization
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequest) (Organization, error)
+	// ListAPIKeys answers GET /api/v1/organizations/{organizationId}/api-keys: List the API keys
+	ListAPIKeys(ctx context.Context, request ListAPIKeysRequest) (APIKeyList, error)
+	// CreateAPIKey answers POST /api/v1/organizations/{organizationId}/api-keys: Make an API key
+	CreateAPIKey(ctx context.Context, request CreateAPIKeyRequest) (CreatedAPIKey, error)
+	// DeleteAPIKey answers DELETE /api/v1/organizations/{organizationId}/api-keys/{apiKeyId}: Delete an API key
+	DeleteAPIKey(ctx context.Context, request DeleteAPIKeyRequest) error
 	// ListApis answers GET /api/v1/organizations/{organizationId}/apis: List the apis
 	ListApis(ctx context.Context, request ListApisRequest) (APIList, error)
 	// CreateAPI answers POST /api/v1/organizations/{organizationId}/apis: Add an api
@@ -463,6 +513,10 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+	// APIKey finds the API key that a call was made with in place of a session, and
+	// checks that it has the capability the file states. It gives the context the
+	// operation runs in, or the problem to answer with.
+	APIKey(r *http.Request, key, capability string) (context.Context, error)
 	// FileTurn waits until a call may hold a whole file in memory, one it sends
 	// or one it gets. It gives what ends the turn, or the problem to answer with.
 	FileTurn(r *http.Request) (done func(), err error)
@@ -493,6 +547,23 @@ type ListOrganizationsRequest struct {
 // CreateOrganizationRequest is what a call of POST /api/v1/organizations holds.
 type CreateOrganizationRequest struct {
 	Body NewOrganization
+}
+
+// ListAPIKeysRequest is what a call of GET /api/v1/organizations/{organizationId}/api-keys holds.
+type ListAPIKeysRequest struct {
+	OrganizationID uuid.UUID
+}
+
+// CreateAPIKeyRequest is what a call of POST /api/v1/organizations/{organizationId}/api-keys holds.
+type CreateAPIKeyRequest struct {
+	OrganizationID uuid.UUID
+	Body           NewAPIKey
+}
+
+// DeleteAPIKeyRequest is what a call of DELETE /api/v1/organizations/{organizationId}/api-keys/{apiKeyId} holds.
+type DeleteAPIKeyRequest struct {
+	OrganizationID uuid.UUID
+	APIKeyID       uuid.UUID
 }
 
 // ListApisRequest is what a call of GET /api/v1/organizations/{organizationId}/apis holds.
@@ -725,18 +796,21 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/opamp-server", 200, readGetOpampServer, api.GetOpampServer)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis", 200, readListApis, api.ListApis)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/apis", 201, readCreateAPI, api.CreateAPI)),
-		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
-		operation.WithSession(api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
+		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/api-keys", 200, readListAPIKeys, api.ListAPIKeys)),
+		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/api-keys", 201, readCreateAPIKey, api.CreateAPIKey)),
+		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/api-keys/{apiKeyId}", readDeleteAPIKey, api.DeleteAPIKey)),
+		operation.WithSessionOrKey(api.APIKey, "apis:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis", 200, readListApis, api.ListApis)),
+		operation.WithSessionOrKey(api.APIKey, "apis:write", api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/apis", 201, readCreateAPI, api.CreateAPI)),
+		operation.WithSessionOrKey(api.APIKey, "apis:delete", api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
+		operation.WithSessionOrKey(api.APIKey, "apis:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
+		operation.WithSessionOrKey(api.APIKey, "apis:write", api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
 		operation.WithSession(api.Session, "serverAdmin", operation.NoContent("POST /api/v1/organizations/{organizationId}/first-admin/me", readBecomeFirstAdmin, api.BecomeFirstAdmin)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations", 200, readListIntegrations, api.ListIntegrations)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/integrations", 201, readCreateIntegration, api.CreateIntegration)),
-		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId}", readDeleteIntegration, api.DeleteIntegration)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readGetIntegration, api.GetIntegration)),
-		operation.WithSession(api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readChangeIntegration, api.ChangeIntegration)),
+		operation.WithSessionOrKey(api.APIKey, "integrations:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations", 200, readListIntegrations, api.ListIntegrations)),
+		operation.WithSessionOrKey(api.APIKey, "integrations:write", api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/integrations", 201, readCreateIntegration, api.CreateIntegration)),
+		operation.WithSessionOrKey(api.APIKey, "integrations:delete", api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/integrations/{integrationId}", readDeleteIntegration, api.DeleteIntegration)),
+		operation.WithSessionOrKey(api.APIKey, "integrations:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readGetIntegration, api.GetIntegration)),
+		operation.WithSessionOrKey(api.APIKey, "integrations:write", api.Session, "admin", operation.Reply("PUT /api/v1/organizations/{organizationId}/integrations/{integrationId}", 200, readChangeIntegration, api.ChangeIntegration)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/invitations", 200, readListInvitations, api.ListInvitations)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/invitations", 201, readInviteMember, api.InviteMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
@@ -744,18 +818,18 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/members/{userId}", readRemoveMember, api.RemoveMember)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("PUT /api/v1/organizations/{organizationId}/members/{userId}", readChangeRole, api.ChangeRole)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxies", 200, readListProxies, api.ListProxies)),
+		operation.WithSessionOrKey(api.APIKey, "proxies:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxies", 200, readListProxies, api.ListProxies)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}", 200, readGetSpecVersion, api.GetSpecVersion)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check", 202, readCheckSpecVersion, api.CheckSpecVersion)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences", 200, readListSpecDifferences, api.ListSpecDifferences)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link", 200, readCreateSpecDownloadLink, api.CreateSpecDownloadLink)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs", 201, readCreateSpec, api.CreateSpec)),
-		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs/{specId}/versions", 200, readListSpecVersions, api.ListSpecVersions)),
-		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs/{specId}/versions", 200, readStartSpecVersion, api.StartSpecVersion)),
+		operation.WithSessionOrKey(api.APIKey, "specs:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}", 200, readGetSpecVersion, api.GetSpecVersion)),
+		operation.WithSessionOrKey(api.APIKey, "specs:write", api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check", 202, readCheckSpecVersion, api.CheckSpecVersion)),
+		operation.WithSessionOrKey(api.APIKey, "specs:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences", 200, readListSpecDifferences, api.ListSpecDifferences)),
+		operation.WithSessionOrKey(api.APIKey, "specs:read", api.Session, "viewer", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link", 200, readCreateSpecDownloadLink, api.CreateSpecDownloadLink)),
+		operation.WithSessionOrKey(api.APIKey, "specs:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
+		operation.WithSessionOrKey(api.APIKey, "specs:write", api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs", 201, readCreateSpec, api.CreateSpec)),
+		operation.WithSessionOrKey(api.APIKey, "specs:read", api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs/{specId}/versions", 200, readListSpecVersions, api.ListSpecVersions)),
+		operation.WithSessionOrKey(api.APIKey, "specs:write", api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs/{specId}/versions", 200, readStartSpecVersion, api.StartSpecVersion)),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
@@ -802,6 +876,35 @@ var readCreateOrganization = operation.Request[CreateOrganizationRequest](
 			func(v *NewOrganization, x string) { v.Name = x }),
 	),
 		func(v *CreateOrganizationRequest, x NewOrganization) { v.Body = x }),
+)
+
+// readListAPIKeys reads and checks a call of GET /api/v1/organizations/{organizationId}/api-keys.
+var readListAPIKeys = operation.Request[ListAPIKeysRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *ListAPIKeysRequest, x uuid.UUID) { v.OrganizationID = x }),
+)
+
+// readCreateAPIKey reads and checks a call of POST /api/v1/organizations/{organizationId}/api-keys.
+var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *CreateAPIKeyRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.Body(operation.Object(
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read"), operation.MinItems(1), operation.MaxItems(100)),
+			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
+		operation.Optional("endsAt", operation.DateTime(),
+			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewAPIKey, x string) { v.Name = x }),
+	),
+		func(v *CreateAPIKeyRequest, x NewAPIKey) { v.Body = x }),
+)
+
+// readDeleteAPIKey reads and checks a call of DELETE /api/v1/organizations/{organizationId}/api-keys/{apiKeyId}.
+var readDeleteAPIKey = operation.Request[DeleteAPIKeyRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *DeleteAPIKeyRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("apiKeyId", operation.UUID(),
+		func(v *DeleteAPIKeyRequest, x uuid.UUID) { v.APIKeyID = x }),
 )
 
 // readListApis reads and checks a call of GET /api/v1/organizations/{organizationId}/apis.

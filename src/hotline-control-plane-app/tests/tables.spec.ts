@@ -41,6 +41,16 @@ test('every table says what its columns are, and where there is little room what
   await hotline.press('Make the invitation');
   expect(await hotline.columns()).toEqual(isMobile ? ['Email', 'Role'] : ['Email', 'Role', 'Works until']);
 
+  await hotline.follow('API keys');
+  await hotline.follow('Add an API key');
+  expect(await hotline.columns()).toEqual(['In this organization', 'Read', 'Write', 'Delete']);
+  await hotline.hasApiKey('Shop', 'Read specs');
+  await hotline.follow('I saved it');
+  await hotline.sees('API keys');
+  expect(await hotline.columns()).toEqual(
+    isMobile ? ['Name'] : ['Name', 'What it may do', 'Ends', 'Last used', 'Made'],
+  );
+
   await hotline.follow('Proxies');
   await hotline.follow('Add a proxy');
   await hotline.page.getByLabel('Use a token you have').check();

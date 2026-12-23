@@ -298,7 +298,7 @@ type network struct {
 	// lookupTime is how long each answered lookup takes.
 	lookupTime time.Duration
 	// heldLookups are names whose lookups wait until their channel closes,
-	// then answer, however long the proxy has waited.
+	// and the proxy no longer waits, then answer.
 	heldLookups map[string]chan struct{}
 	// stuck runs when a lookup or a connection hangs.
 	stuck func()
@@ -435,6 +435,9 @@ func (n *network) LookupNetIP(ctx context.Context, _, host string) ([]netip.Addr
 	n.waitAt("lookup")
 	if held != nil {
 		<-held
+		// The proxy closes its ports a moment before it ends its waits, so
+		// a scenario that saw the ports closed may still be too early.
+		<-ctx.Done()
 	}
 	if hang {
 		n.stuck()
@@ -527,7 +530,8 @@ func (n *network) holdLookups(host string) {
 	n.heldLookups[host] = make(chan struct{})
 }
 
-// answerLookups lets the held lookups of host answer.
+// answerLookups lets the held lookups of host answer, each once the proxy
+// no longer waits for it.
 func (n *network) answerLookups(host string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

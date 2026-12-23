@@ -13,6 +13,9 @@ export type Integration = Schemas['Integration'];
 export type NewIntegration = Schemas['NewIntegration'];
 export type IntegrationPage = Schemas['IntegrationPage'];
 export type Proxy = Schemas['Proxy'];
+export type ApiKey = Schemas['ApiKey'];
+export type Capability = Schemas['Capability'];
+export type CreatedApiKey = Schemas['CreatedApiKey'];
 export type ProxyToken = Schemas['ProxyToken'];
 export type CreatedProxyToken = Schemas['CreatedProxyToken'];
 export type OpenInvitation = Schemas['OpenInvitation'];
@@ -181,6 +184,39 @@ export const proxyTokens: Read<ProxyToken[]> = (value) => each(record(value)['pr
 export function createdProxyToken(value: unknown): CreatedProxyToken {
   const o = record(value);
   return { proxyToken: proxyToken(o['proxyToken']), token: text(o['token']) };
+}
+
+function capability(value: unknown): Capability {
+  return oneOf(value, [
+    'integrations:read',
+    'integrations:write',
+    'integrations:delete',
+    'apis:read',
+    'apis:write',
+    'apis:delete',
+    'specs:read',
+    'specs:write',
+    'proxies:read',
+  ]);
+}
+
+function apiKey(value: unknown): ApiKey {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    capabilities: each(o['capabilities'], capability),
+    ...(o['endsAt'] === undefined ? {} : { endsAt: text(o['endsAt']) }),
+    createdAt: text(o['createdAt']),
+    ...(o['lastUsedAt'] === undefined ? {} : { lastUsedAt: text(o['lastUsedAt']) }),
+  };
+}
+
+export const apiKeys: Read<ApiKey[]> = (value) => each(record(value)['apiKeys'], apiKey);
+
+export function createdApiKey(value: unknown): CreatedApiKey {
+  const o = record(value);
+  return { apiKey: apiKey(o['apiKey']), key: text(o['key']) };
 }
 
 export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });

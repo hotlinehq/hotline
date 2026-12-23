@@ -18,6 +18,7 @@ import (
 	"github.com/pressly/goose/v3/lock"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
@@ -37,6 +38,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	shops := func() storetest.AccountsAndIntegrations { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsAPIs(shops)
 	storetest.KeepsIntegrations(shops)
+	storetest.KeepsAPIKeys(func() storetest.AccountsAndAPIKeys { return forDatabase(postgrestest.Database()).Store })
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
 	It("finds nothing by letters that PostgreSQL does not take", func() {
@@ -183,6 +185,18 @@ var _ = Describe("The store in PostgreSQL", func() {
 
 			Expect(sut.AddIntegration(context.Background(), eva, integrations.Integration{ID: uuid.NewV7(), Organization: acme, APIs: []uuid.UUID{}})).To(MatchError(ContainSubstring("does not exist")))
 		}
+	})
+
+	It("tells when the database fails while a program calls with an API key", func() {
+		sut := forEmptyDatabase()
+		ctx, id := context.Background(), uuid.NewV7()
+
+		_, noKeys := sut.APIKeys(ctx, id)
+		_, noKey := sut.APIKeyBySecret(ctx, apikeys.Hash{})
+		Expect([]error{
+			noKeys, noKey, sut.AddAPIKey(ctx, id, apikeys.Key{}, apikeys.Hash{}), sut.DeleteAPIKey(ctx, id, id, id), sut.UseAPIKey(ctx, apikeys.Key{}, time.Now()),
+			sut.DeleteAPI(ctx, id, id, id),
+		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 
 	It("passes on an error of the database it has no word for", func() {

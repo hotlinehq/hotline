@@ -15,7 +15,7 @@ import (
 // stays true until it is done.
 
 func (s *Store) AddAPI(ctx context.Context, by uuid.UUID, api integrations.API) error {
-	return s.asAdmin(ctx, by, api.Organization, func(tx pgx.Tx) error {
+	return s.asEditor(ctx, by, api.Organization, func(tx pgx.Tx) error {
 		return do(ctx, tx, checkSpec(ctx, tx, api), statement{
 			"INSERT INTO apis (id, organization_id, name, hosts, spec_id, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
 			[]any{api.ID, api.Organization, api.Name, api.Hosts, api.Spec, api.CreatedAt},
@@ -40,7 +40,7 @@ func unless(ctx context.Context, tx pgx.Tx, refused error, condition string, val
 
 func (s *Store) ChangeAPI(ctx context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
 	var changed integrations.API
-	err := s.asAdmin(ctx, by, api.Organization, func(tx pgx.Tx) error {
+	err := s.asEditor(ctx, by, api.Organization, func(tx pgx.Tx) error {
 		var err error
 		changed, err = oneAPI(tx.Query(ctx, selectAPIs+"AND id = $2", api.Organization, api.ID))
 		if err == nil {
@@ -90,7 +90,7 @@ func (s *Store) API(ctx context.Context, organization, id uuid.UUID) (integratio
 }
 
 func (s *Store) DeleteAPI(ctx context.Context, by, organization, id uuid.UUID) error {
-	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
+	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
 		return deleteOne(ctx, tx, integrations.ErrAPINotFound, "DELETE FROM apis WHERE organization_id = $1 AND id = $2", organization, id)
 	})
 }
@@ -105,7 +105,7 @@ func deleteOne(ctx context.Context, tx pgx.Tx, notFound error, sql string, value
 }
 
 func (s *Store) AddIntegration(ctx context.Context, by uuid.UUID, integration integrations.Integration) error {
-	return s.asAdmin(ctx, by, integration.Organization, func(tx pgx.Tx) error {
+	return s.asEditor(ctx, by, integration.Organization, func(tx pgx.Tx) error {
 		return do(ctx, tx, checkIntegration(ctx, tx, integration), statement{
 			"INSERT INTO integrations (id, organization_id, name, small_name, tags, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
 			[]any{integration.ID, integration.Organization, integration.Name, strings.ToLower(integration.Name), integration.Tags, integration.CreatedAt},
@@ -143,7 +143,7 @@ func checkIntegration(ctx context.Context, tx pgx.Tx, integration integrations.I
 
 func (s *Store) ChangeIntegration(ctx context.Context, by uuid.UUID, integration integrations.Integration) (integrations.Integration, error) {
 	var changed integrations.Integration
-	err := s.asAdmin(ctx, by, integration.Organization, func(tx pgx.Tx) error {
+	err := s.asEditor(ctx, by, integration.Organization, func(tx pgx.Tx) error {
 		var err error
 		changed, err = oneIntegration(tx.Query(ctx, selectIntegrations+"AND id = $2", integration.Organization, integration.ID))
 		if err == nil {
@@ -194,7 +194,7 @@ func (s *Store) Integration(ctx context.Context, organization, id uuid.UUID) (in
 }
 
 func (s *Store) DeleteIntegration(ctx context.Context, by, organization, id uuid.UUID) error {
-	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
+	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
 		return deleteOne(ctx, tx, integrations.ErrNotFound, "DELETE FROM integrations WHERE organization_id = $1 AND id = $2", organization, id)
 	})
 }

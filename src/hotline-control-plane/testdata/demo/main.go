@@ -22,6 +22,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/browserapp"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
@@ -56,6 +57,7 @@ func run(address, opampAddress string) error {
 		fleet: proxies.New(store, time.Now),
 		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
 		shops: integrations.New(store, time.Now),
+		keys:  apikeys.New(store, time.Now),
 	}
 	users := accounts.New(store, time.Now)
 	if err := d.fill(ctx, users); err != nil {
@@ -69,7 +71,7 @@ func run(address, opampAddress string) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -93,6 +95,7 @@ type demo struct {
 	fleet *proxies.Proxies
 	specs *specs.Specs
 	shops *integrations.Integrations
+	keys  *apikeys.Keys
 
 	mu    sync.Mutex
 	added []sample
@@ -105,7 +108,7 @@ type sample struct {
 
 // fill makes an organization with its first admin, who is the server admin
 // too, sample proxies in every state, a spec in two versions and one that is not fine,
-// and two customers.
+// two customers, and an API key.
 func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
@@ -156,6 +159,9 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 		return err
 	}
 	if err := d.addShops(ctx, eva.ID, acme.ID, orders); err != nil {
+		return err
+	}
+	if _, _, err := d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil); err != nil {
 		return err
 	}
 	// uncaught: a panic ends the demo.

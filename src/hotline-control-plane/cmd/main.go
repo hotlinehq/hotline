@@ -23,6 +23,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
+	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/browserapp"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
@@ -216,7 +217,7 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	}
 	fleet := proxies.New(proxies.Store(store), time.Now)
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), opampURL, logger)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)

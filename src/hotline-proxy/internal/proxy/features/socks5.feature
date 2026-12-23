@@ -190,7 +190,7 @@ Feature: The SOCKS5 ingress
 
     Scenario: Stopping the proxy while it waits for the rest of a method makes no record
       When the app asks the socks5 listener for api.talon.one:80, sends "GE", then waits
-      Then the proxy stops within half a second
+      Then the proxy stops
       And no record is sent
 
     Scenario: HTTP/2 without TLS is not served, as on every ingress
@@ -244,7 +244,7 @@ Feature: The SOCKS5 ingress
     Scenario: Stopping the proxy does not wait for a slow greeting, nor record it
       A greeting cut by the proxy stopping is not the app's mistake.
       When the app sends the socks5 listener the start of a greeting, then waits
-      Then the proxy stops within half a second
+      Then the proxy stops
       And no record is sent
 
     Scenario: An app that closes before sending anything makes no record

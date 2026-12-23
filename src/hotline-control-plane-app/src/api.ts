@@ -3,7 +3,10 @@
 import * as read from './read.ts';
 import type {
   Api,
+  ApiKey,
   BrokenRule,
+  Capability,
+  CreatedApiKey,
   CreatedProxyToken,
   Integration,
   IntegrationPage,
@@ -132,7 +135,7 @@ async function act(method: Method, path: string, body?: object): Promise<void> {
   await counted(send(method, path, body));
 }
 
-const organizationPath = (id: string): string => `/api/v1/organizations/${encodeURIComponent(id)}`;
+export const organizationPath = (id: string): string => `/api/v1/organizations/${encodeURIComponent(id)}`;
 
 export const getMe = (): Promise<Me> => get('/api/v1/me', read.me);
 
@@ -203,6 +206,20 @@ export const deleteIntegration = (organization: string, id: string): Promise<voi
 
 export const listProxies = (organization: string): Promise<Proxy[]> =>
   get(`${organizationPath(organization)}/proxies`, read.proxies);
+
+export const listApiKeys = (organization: string): Promise<ApiKey[]> =>
+  get(`${organizationPath(organization)}/api-keys`, read.apiKeys);
+
+export const createApiKey = (
+  organization: string,
+  name: string,
+  capabilities: readonly Capability[],
+  endsAt: string | undefined,
+): Promise<CreatedApiKey> =>
+  ask(`${organizationPath(organization)}/api-keys`, { name, capabilities, endsAt }, read.createdApiKey);
+
+export const deleteApiKey = (organization: string, id: string): Promise<void> =>
+  act('DELETE', `${organizationPath(organization)}/api-keys/${encodeURIComponent(id)}`);
 
 export const listProxyTokens = (organization: string): Promise<ProxyToken[]> =>
   get(`${organizationPath(organization)}/proxy-tokens`, read.proxyTokens);
