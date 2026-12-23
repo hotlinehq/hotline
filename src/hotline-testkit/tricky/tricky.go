@@ -77,3 +77,54 @@ func IPv6Forms(v4 netip.Addr) []netip.Prefix {
 		netip.PrefixFrom(netip.AddrFrom16(sixToFour), 48),
 	}
 }
+
+// JSONNumbers are JSON number texts written in the ways that broke Hotline's
+// number checks (Peter, 2026-12-23): zero with a large exponent, which is
+// still zero; a fraction that is a whole number; integers at 2^53 and past
+// it, where a float64 stops holding every integer exactly; and exponents past what a float64 can reach.
+func JSONNumbers() []string {
+	return []string{
+		"0", "-0", "0e100", "0.0e-5", "0E+0",
+		"1.0", "1.5e1", "1e+1", "1E-1", "-1e-1",
+		"9007199254740992", "9007199254740993", "-9007199254740993",
+		"18446744073709551616", "123456789012345678901234567890",
+		"1e308", "1e400", "-1e400", "1e-400",
+	}
+}
+
+// JSONSchemas are JSON Schemas, written as JSON text, whose meaning is easy to
+// get wrong when a check or a comparison reads them (Peter, 2026-12-23).
+func JSONSchemas() []string {
+	return []string{
+		// Booleans: true lets every value in, false none.
+		`true`,
+		`false`,
+		`{}`,
+		// A reference to a schema that lets nothing in.
+		`{"$ref":"#/$defs/never","$defs":{"never":false}}`,
+		// A list of types, which takes more than any one of them.
+		`{"type":["number","integer"]}`,
+		`{"type":["string","integer"]}`,
+		// A range with integers in it, though it spans only 1.
+		`{"type":"number","minimum":0,"maximum":1}`,
+		// A range with no integer in it.
+		`{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}`,
+		// Ends past 2^53 that become the same float64.
+		`{"type":"number","exclusiveMinimum":100000000000000000000,"exclusiveMaximum":100000000000000000001}`,
+		// A limit past 2^53.
+		`{"type":"integer","maximum":9007199254740993}`,
+		// Choices that overlap: every integer is also a number.
+		`{"oneOf":[{"type":"integer"},{"type":"number"}]}`,
+		// A choice with no type, whose enum lets text in.
+		`{"anyOf":[{"type":"array"},{"enum":["x"]}]}`,
+		// OpenAPI 3.0's nullable, on a schema with no type.
+		`{"enum":["a"],"nullable":true}`,
+		// An open object: a new optional field still limits old values.
+		`{"properties":{"code":{"type":"string"}}}`,
+		// A rule that applies only when a field is there.
+		`{"dependentSchemas":{"a":{"required":["b"]}}}`,
+		// Data that only looks like a reference.
+		`{"const":{"$ref":"literal.yaml"}}`,
+		`{"enum":[{"$ref":"#/x"}]}`,
+	}
+}

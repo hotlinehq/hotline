@@ -68,7 +68,7 @@ jobs:
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
       - name: fuzz tests build
         working-directory: src/hotline-proxy
-        run: go vet -tags fuzz ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
+        run: go vet -tags fuzz,e2e ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
       # The workspace lets a module import another one its go.mod does not
       # require. The spec rules are shared, so they must build without it.
       - name: spec rules build on their own

@@ -16,11 +16,20 @@ Whenever you ask Peter to decide something (requirements, design, which option),
 
 ## Code review
 
-Every pull request that changes proxy code outside tests (Go files under `src/hotline-proxy` and `src/hotline-spec` other than `*_test.go`) gets an independent code review before it merges, next to the decomplect review (Peter, 2026-12-02). Run the [`proxy-reviewer` agent](.claude/agents/proxy-reviewer.md): it reviews in a fresh context, so it does not share the assumptions of the session that wrote the code. Fix or answer each finding before pushing, and say in the pull request what it found. Docs, diagrams and test-only changes skip it. See [docs/decisions/code-review.md](docs/decisions/code-review.md).
+Every pull request gets an independent review by the [`code-reviewer` agent](.claude/agents/code-reviewer.md), next to the decomplect review, except one that changes only diagrams (Peter, 2026-12-02, widened 2026-12-23). The agent reviews in a fresh context, so it does not share the assumptions of the session that wrote the change.
+
+- Review the whole branch before opening the pull request. After that, run it again on each push, on the commits since the last review, with the earlier findings: most later commits fix a finding, and a quick fix tends to break the cases next to it.
+- Fix or answer each finding before pushing, and say in the pull request what each round found.
+
+See [docs/decisions/code-review.md](docs/decisions/code-review.md).
+
+## Before every push
+
+Run `make check`, with `make postgres` running: lint, the Go tests, the database tests and coverage, in that order. CI runs more (the browser app's tests and the checks that generated files are up to date); run those too when the change touches them.
 
 ## Security check before a pull request
 
-Before opening a pull request that changes proxy code (as defined above), run a security check on the branch, next to the code review (Peter, 2026-12-04):
+Before opening a pull request that changes proxy code (Go files under `src/hotline-proxy`, `src/hotline-proxy-config` and `src/hotline-spec` other than `*_test.go`), run a security check on the branch, next to the code review (Peter, 2026-12-04):
 
 - Always run `/security-review`. It is built into Claude Code and reads the branch's changes once.
 - When the change touches how calls come in or are read, also run `/claude-security scan my branch` from the Claude Security plugin. That covers listeners and ingresses, TLS, the internal-address guard, config and its validation, the spec check, `verify`, and the ledger. The plugin's agents read the changes and the code around them, and an independent agent checks each finding. It costs more, so run it only for these areas.

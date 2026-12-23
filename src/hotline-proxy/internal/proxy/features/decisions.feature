@@ -168,9 +168,14 @@ Feature: The code still follows the decision log
       Then the file .github/workflows/fuzz.yml holds "gremlins/cmd/gremlins@v0.7.0"
       And the file .github/workflows/fuzz.yml holds ".github/scripts/mutation.sh"
 
-    Scenario: code-review. An independent reviewer checks every change to proxy code
-      Then the file CLAUDE.md holds "proxy-reviewer"
-      And the file .claude/agents/proxy-reviewer.md exists
+    Scenario: code-review. An independent reviewer checks every change, on each push
+      Then the file CLAUDE.md holds "code-reviewer"
+      And the file .claude/agents/code-reviewer.md exists
+      And the file CLAUDE.md holds "run it again on each push, on the commits since the last review, with the earlier findings"
+      And the file CLAUDE.md holds "make check"
+      And the file Makefile holds "$(MAKE) test-postgres"
+      And the file src/hotline-testkit/tricky/tricky.go holds "func JSONNumbers()"
+      And the file src/hotline-testkit/tricky/tricky.go holds "func JSONSchemas()"
 
     Scenario: setting-values. Every allowed setting value is in some scenario
       Then the proxy code in ../hotline-proxy-config/choices.go holds "func Choices()"
