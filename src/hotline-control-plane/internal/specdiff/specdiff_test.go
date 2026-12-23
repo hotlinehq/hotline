@@ -93,6 +93,18 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("values of which one has parts", "{enum: [{a: 1}, b]}", "{enum: [b, {a: 2}]}", "BREAKING values are not allowed any more; more values are allowed", "BREAKING more values are allowed; values are not allowed any more"),
 		Entry("fields that are no map and names that are no list", "{properties: 1, required: 1}", "{properties: 2, required: 2}", "properties changed; required changed", "properties changed; required changed"),
 
+		Entry("null beside values", "{enum: [a], nullable: true}", "{enum: [a]}", "BREAKING values are not allowed any more", "values are not allowed any more"),
+		Entry("null beside a shared part", "{allOf: [{title: a}], nullable: true}", "{allOf: [{title: a}]}", "BREAKING nullable changed", "nullable changed"),
+		Entry("null as a choice", "{anyOf: [{type: string}], nullable: true}", "{anyOf: [{type: string}, {type: 'null'}]}", "", ""),
+		Entry("a choice that takes what another takes", "{oneOf: [{type: integer}]}", "{oneOf: [{type: integer}, {type: number}]}",
+			"BREAKING a value can fit two choices of oneOf now, and is refused; choice 2 was added", "BREAKING choice 2 was added; a value can fit two choices of oneOf now, and is refused"),
+		Entry("a choice that now takes what another takes", "{oneOf: [{type: integer, minimum: 1}, {type: string}]}", "{oneOf: [{type: integer, minimum: 1}, {type: [string, integer]}]}",
+			"BREAKING a value can fit two choices of oneOf now, and is refused; › choice 2 the type changed", "BREAKING › choice 2 the type changed; a value can fit two choices of oneOf now, and is refused"),
+		Entry("a large limit", "{maximum: 9007199254740993}", "{maximum: 9007199254740992}", "BREAKING maximum changed", "maximum changed"),
+		Entry("a limit that is no number", "{maximum: a}", "{maximum: 1}", "maximum changed", "BREAKING maximum changed"),
+		Entry("a new field that had to be another type before", "{additionalProperties: {type: string}}", "{additionalProperties: {type: string}, properties: {b: {type: integer}}}",
+			"BREAKING › b the type changed; › b the field was added", "BREAKING › b the type changed; › b the field was added"),
+
 		Entry("a description", "{description: a}", "{description: b}", "description changed", "description changed"),
 		Entry("an example", "{example: {a: {b: 1, c: 2}}}", "{example: {a: {b: 1, c: 3}}}", "example changed, first at a.c", "example changed, first at a.c"),
 		Entry("a word nobody knows", "{}", "{x-new: {a: 1}}", "x-new was added", "x-new was added"),
@@ -211,6 +223,9 @@ var _ = Describe("Comparing two versions of a spec", func() {
 		Entry("a shared path that nothing uses", "components: {pathItems: {a: {get: {summary: b}}}}", "components: {pathItems: {a: {get: {summary: c}}}}", "path a GET summary changed []"),
 		Entry("a shared path that is used", "paths: {/b: {$ref: '#/components/pathItems/a'}}\ncomponents: {pathItems: {a: {get: {summary: b}}}}", "paths: {/b: {$ref: '#/components/pathItems/a'}}\ncomponents: {pathItems: {a: {get: {summary: c}}}}", "summary changed [GET /b]"),
 		Entry("shared parts that are no map at all", "components: 1", "components: 2", "components changed []"),
+		Entry("a reference to a schema that allows nothing", "paths: {/a: {put: {requestBody: {content: {b: {schema: {}}}}}}}\ncomponents: {schemas: {no: false}}", "paths: {/a: {put: {requestBody: {content: {b: {schema: {$ref: '#/components/schemas/no'}}}}}}}\ncomponents: {schemas: {no: false}}",
+			"BREAKING request body › content type b it is not allowed now [PUT /a]", "request body › content type b it is a shared part now [PUT /a]"),
+		Entry("a reference to a schema that allows everything", "components: {schemas: {yes: true, a: {type: string}}}", "components: {schemas: {yes: true, a: {$ref: '#/components/schemas/yes', type: string}}}", "schema a it is a shared part now []"),
 		Entry("null that is not allowed", "components: {schemas: {a: {type: string, nullable: false}}}", "components: {schemas: {a: {type: string}}}"),
 	)
 
@@ -287,15 +302,8 @@ components: {channels: {C: {messages: {m: {payload: {type: string}}}}, D: {$ref:
 
 	DescribeTable("ends soon with a file made to take long",
 		func(ctx SpecContext, head string, line func(n int) string, count int, tail string) {
-			var file strings.Builder
-			file.WriteString(head)
-			for n := range count {
-				file.WriteString(line(n))
-			}
-			file.WriteString(tail)
-			other := strings.ReplaceAll(file.String(), "old", "new")
-			_, err := specdiff.Compare([]byte(file.String()), []byte(other))
-			Expect(err).To(Or(BeNil(), MatchError(ContainSubstring("too much"))))
+			file := sut.Long(head, line, count, tail)
+			Expect(sut.Refusal(file, strings.ReplaceAll(file, "old", "new"))).To(Or(BeNil(), MatchError(ContainSubstring("too much"))))
 		},
 		Entry("calls that all use the same shared parts", "openapi: 3.1.0\ncomponents: {schemas: {", func(n int) string {
 			return fmt.Sprintf("s%d: {properties: {n: {$ref: '#/components/schemas/s%d'}}, title: old}, ", n, (n+1)%6000)
@@ -338,8 +346,7 @@ components: {channels: {C: {messages: {m: {payload: {type: string}}}}, D: {$ref:
 
 	DescribeTable("refuses what it cannot compare",
 		func(old, now, problem string) {
-			_, err := specdiff.Compare([]byte(old), []byte(now))
-			Expect(err).To(MatchError(ContainSubstring(problem)))
+			Expect(sut.Refusal(old, now)).To(MatchError(ContainSubstring(problem)))
 		},
 		Entry("no YAML", "a: [", "a: 1", "no YAML"),
 		Entry("a new one that is no YAML", "a: 1", "a: [", "no YAML"),
@@ -350,25 +357,12 @@ components: {channels: {C: {messages: {m: {payload: {type: string}}}}, D: {$ref:
 	)
 
 	It("stops when small files get endless", func() {
-		var many strings.Builder
-		many.WriteString("a0: &a0 [1, 1]\n")
-		for i := range 40 {
-			fmt.Fprintf(&many, "a%d: &a%d [*a%d, *a%d]\n", i+1, i+1, i, i)
-		}
-		_, err := specdiff.Compare([]byte(many.String()), []byte(many.String()))
-		Expect(err).To(MatchError(ContainSubstring("too much")))
-
-		many.WriteString("example: {z: {}, a: *a40}\n")
-		_, err = specdiff.Compare([]byte(many.String()), []byte(many.String()))
-		Expect(err).To(MatchError(ContainSubstring("too much")))
-
-		many.Reset()
-		many.WriteString("components:\n  schemas:\n    a0: &a0 {type: string}\n")
-		for i := range 40 {
-			fmt.Fprintf(&many, "    a%d: &a%d {properties: {b: *a%d, c: *a%d}}\n", i+1, i+1, i, i)
-		}
-		_, err = specdiff.Compare([]byte(many.String()), []byte(many.String()))
-		Expect(err).To(MatchError(ContainSubstring("too much")))
+		lists := sut.Doubling("a0: &a0 [1, 1]\n", "a%d: &a%d [*a%d, *a%d]\n")
+		Expect(sut.Refusal(lists, lists)).To(MatchError(ContainSubstring("too much")))
+		example := lists + "example: {z: {}, a: *a40}\n"
+		Expect(sut.Refusal(example, example)).To(MatchError(ContainSubstring("too much")))
+		schemas := sut.Doubling("components:\n  schemas:\n    a0: &a0 {type: string}\n", "    a%d: &a%d {properties: {b: *a%d, c: *a%d}}\n")
+		Expect(sut.Refusal(schemas, schemas)).To(MatchError(ContainSubstring("too much")))
 	})
 })
 
@@ -476,6 +470,27 @@ func (s *diffSUT) forFiles(old, now string) {
 	all, err := specdiff.Compare([]byte(old), []byte(now))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	s.all = all
+}
+
+// Refusal is why two files cannot be compared, nil when they can.
+func (s *diffSUT) Refusal(old, now string) error {
+	_, err := specdiff.Compare([]byte(old), []byte(now))
+	return err
+}
+
+// Doubling is a file of 40 lines, each of which has the one before twice.
+func (s *diffSUT) Doubling(head, line string) string {
+	return s.Long(head, func(n int) string { return fmt.Sprintf(line, n+1, n+1, n, n) }, 40, "")
+}
+
+func (s *diffSUT) Long(head string, line func(n int) string, count int, tail string) string {
+	var file strings.Builder
+	file.WriteString(head)
+	for n := range count {
+		file.WriteString(line(n))
+	}
+	file.WriteString(tail)
+	return file.String()
 }
 
 // forSchemas has a call that sends a schema, and one that answers with it.

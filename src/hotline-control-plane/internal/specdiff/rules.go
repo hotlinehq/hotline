@@ -127,6 +127,7 @@ func rules() map[place]map[string]rule {
 		"$defs":       {inside: inSchema, as: named, noun: "schema"},
 		"definitions": {inside: inSchema, as: named, noun: "schema"},
 
+		"nullable": {as: turned, added: wider, removed: narrower},
 		"readOnly": {as: turned, added: senders}, "writeOnly": {as: turned, added: readers}, "uniqueItems": {as: turned, added: narrower, removed: wider},
 	}
 	for _, name := range []string{"pattern", "format", "multipleOf", "contentEncoding", "contentMediaType", "dependentRequired"} {

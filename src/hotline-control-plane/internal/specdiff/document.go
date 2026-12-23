@@ -67,9 +67,6 @@ type document struct {
 	*budget
 
 	root *value
-	// isOld says that it is OpenAPI 3.0, which writes some rules of a schema in its own
-	// way.
-	isOld bool
 }
 
 func read(file []byte, budget *budget) (*document, error) {
@@ -84,7 +81,7 @@ func read(file []byte, budget *budget) (*document, error) {
 	if root.kind != names {
 		return nil, errNoMap
 	}
-	return &document{budget: budget, root: root, isOld: strings.HasPrefix(root.at("openapi").string(), "3.0")}, nil
+	return &document{budget: budget, root: root}, nil
 }
 
 func valueOf(node *yaml.Node, known map[*yaml.Node]*value, depth int) (*value, error) {
@@ -253,6 +250,13 @@ func (d *document) whole(part *value) *value {
 	for range longestChain {
 		d.spend(part, part.at("$ref"))
 		to := d.find(part.reference())
+		if to != nil && to.kind == truth {
+			// It is a schema that allows nothing, or everything.
+			if to.isTrue() {
+				return part.without("$ref")
+			}
+			return to
+		}
 		if to == nil || to.kind != names {
 			break
 		}
@@ -288,16 +292,12 @@ func (v *value) without(left ...string) *value {
 
 // schema is a schema as OpenAPI 3.1 and later write it, so that a vendor who moves to
 // those changes nothing.
-func (d *document) schema(part *value) *value {
-	if !d.isOld || part.kind != names {
+func schema(part *value) *value {
+	if part.kind != names {
 		return part
 	}
-	if may := part.at("nullable"); may != nil && !may.isTrue() {
-		part = part.without("nullable")
-	}
-	if part.at("nullable").isTrue() && part.at("type") != nil {
-		part = part.without("nullable")
-		part.set("type", &value{kind: list, items: []*value{part.at("type"), {kind: text, text: "null"}}})
+	if may := part.at("nullable"); may != nil {
+		part = withNull(part, may.isTrue())
 	}
 	for exclusive, limit := range map[string]string{"exclusiveMinimum": "minimum", "exclusiveMaximum": "maximum"} {
 		is := part.at(exclusive)
@@ -310,6 +310,32 @@ func (d *document) schema(part *value) *value {
 			part = part.without(limit)
 			part.set(exclusive, amount)
 		}
+	}
+	return part
+}
+
+// withNull is a schema with nullable written as null among what it allows. nullable stays
+// beside what else can refuse null, such as a reference: a rule judges it there.
+func withNull(part *value, isAllowed bool) *value {
+	rest := part.without("nullable")
+	if !isAllowed {
+		return rest
+	}
+	kinds, values, choices := rest.at("type"), rest.at("enum"), rest.at("anyOf")
+	if kinds != nil && !slices.Contains(typesOf(kinds), "null") {
+		rest.set("type", &value{kind: list, items: []*value{kinds, {kind: text, text: "null"}}})
+	}
+	if values != nil && !slices.ContainsFunc(values.items, func(one *value) bool { return one.kind == null }) {
+		rest.set("enum", &value{kind: list, items: append(slices.Clone(values.items), &value{kind: null, text: "null"}), size: values.size})
+	}
+	if kinds != nil || values != nil {
+		return rest
+	}
+	if choices != nil && rest.at("$ref") == nil {
+		nothing := &value{kind: names, parts: map[string]*value{}}
+		nothing.set("type", &value{kind: text, text: "null"})
+		rest.set("anyOf", &value{kind: list, items: append(slices.Clone(choices.items), nothing), size: choices.size})
+		return rest
 	}
 	return part
 }

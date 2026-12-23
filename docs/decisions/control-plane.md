@@ -140,6 +140,8 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The rule behind the table: whoever sends a value is broken when less is allowed than before, and whoever reads one when more is. For a callback or a message that the vendor sends, it is the other way round.
     - A key that the table does not know is compared as a value, so nothing is left out. A test changes each value of a sample file, one after another, and each change has to be told.
     - What a request sends leaves out fields marked `readOnly`, and what an answer has those marked `writeOnly`. When that mark changes, both count.
+    - A new field that is not required is not breaking in a request, though a program may have sent something else under that name before: vendors add such fields all the time, and each would be a false warning. When the older version said what other fields may hold, the new field is compared with that.
+    - A choice of `oneOf` that takes what another takes breaks a request, as a value has to fit exactly one. We see that only for choices that say no more than a type.
     - An operation of AsyncAPI that lists no messages has all of its channel, as AsyncAPI says.
     - A call, field or parameter that was `deprecated` before may go: that is told, and is not breaking.
     - A shared part is compared once, and its change is told once, with the calls that use it.

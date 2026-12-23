@@ -160,7 +160,7 @@ func (c *comparer) part(place place, at where, old, now *value) {
 		return
 	}
 	if place == inSchema {
-		old, now = c.older.schema(old), c.newer.schema(now)
+		old, now = schema(old), schema(now)
 		if c.allOrNothing(at, old, now) {
 			return
 		}

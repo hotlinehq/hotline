@@ -2,8 +2,8 @@ package specdiff
 
 import (
 	"cmp"
+	"math/big"
 	"slices"
-	"strconv"
 	"strings"
 
 	"hotline-control-plane/internal/specs"
@@ -17,6 +17,29 @@ func (c *comparer) schema(at where, old, now *value) {
 	c.types(at, old.at("type"), now.at("type"))
 	c.allowed(at, old, now)
 	c.fields(at, old, now)
+	if isTwice(now.at("oneOf")) && !isTwice(old.at("oneOf")) && old.at("oneOf") != nil {
+		at.tell(specs.Changed, narrower, "a value can fit two choices of oneOf now, and is refused", "", "")
+	}
+}
+
+// isTwice says whether one choice of oneOf takes all values of a type that another takes
+// too: a value has to fit exactly one. It sees only choices that say no more than a type.
+func isTwice(choices *value) bool {
+	types := map[string]int{}
+	var takesAll []string
+	for _, choice := range choices.all() {
+		mine := typesOf(choice.at("type"))
+		for _, one := range mine {
+			types[one]++
+		}
+		says := choice.without("type", "title", "description", "example", "examples", "deprecated")
+		if len(says.names) == 0 {
+			takesAll = append(takesAll, mine...)
+		}
+	}
+	return slices.ContainsFunc(takesAll, func(one string) bool {
+		return types[one] > 1 || one == "number" && types["integer"] > 0
+	})
 }
 
 // types compares the types that a value may have. Without one it may have any.
@@ -159,6 +182,10 @@ func (c *comparer) fields(at where, old, now *value) {
 			field.tell(specs.Added, narrower, "the field was added, and is required", "", "")
 		case was == nil && is != nil:
 			field.tell(specs.Added, nobody, "the field was added", "", "")
+			// It was allowed before as any other field, whose rules may have been others.
+			if other := old.at("additionalProperties"); other != nil && other.kind == names && len(other.names) > 0 {
+				c.part(inSchema, field, other, is)
+			}
 		case is == nil && was != nil:
 			gone(field, "the field was removed", seenBefore)
 		case needed:
@@ -217,13 +244,13 @@ func limit(as shape, at where, name string, old, now *value) {
 	}
 	var breaks who
 	switch {
-	case (name == "minLength" || name == "minItems" || name == "minProperties") && before == 0 && after == 0:
+	case (name == "minLength" || name == "minItems" || name == "minProperties") && before.Sign() == 0 && after.Sign() == 0:
 		// None is 0.
 	case old == nil:
 		breaks = narrower
 	case now == nil:
 		breaks = wider
-	case (after < before) == (as == highest):
+	case (after.Cmp(before) < 0) == (as == highest):
 		breaks = narrower
 	default:
 		breaks = wider
@@ -231,8 +258,12 @@ func limit(as shape, at where, name string, old, now *value) {
 	at.tell(specs.Changed, breaks, name+" changed", cmp.Or(shown(old), "none"), cmp.Or(shown(now), "none"))
 }
 
-func amountOf(limit *value) float64 {
+// amountOf is a limit as it is written: 64 bits would round a large one.
+func amountOf(limit *value) *big.Float {
 	// A limit that is no number is a mistake in the spec, and counts as 0.
-	amount, _ := strconv.ParseFloat(limit.string(), 64)
+	amount, _, err := big.ParseFloat(beginningOf(limit.string()), 0, 2048, big.ToNearestEven)
+	if err != nil {
+		return new(big.Float)
+	}
 	return amount
 }
