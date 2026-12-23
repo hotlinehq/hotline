@@ -164,7 +164,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/members": {
+    "/api/v1/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -181,7 +181,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/members/{userId}": {
+    "/api/v1/members/{userId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -209,7 +209,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/members/{userId}/password-link": {
+    "/api/v1/members/{userId}/password-link": {
         parameters: {
             query?: never;
             header?: never;
@@ -236,7 +236,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/invitations": {
+    "/api/v1/invitations": {
         parameters: {
             query?: never;
             header?: never;
@@ -260,7 +260,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/invitations/{invitationId}": {
+    "/api/v1/invitations/{invitationId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -277,7 +277,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/apis": {
+    "/api/v1/apis": {
         parameters: {
             query?: never;
             header?: never;
@@ -300,7 +300,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/apis/{apiId}": {
+    "/api/v1/apis/{apiId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -326,7 +326,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/integrations": {
+    "/api/v1/integrations": {
         parameters: {
             query?: never;
             header?: never;
@@ -358,7 +358,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/integrations/{integrationId}": {
+    "/api/v1/integrations/{integrationId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -381,7 +381,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/proxies": {
+    "/api/v1/proxies": {
         parameters: {
             query?: never;
             header?: never;
@@ -404,7 +404,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/proxy-tokens": {
+    "/api/v1/proxy-tokens": {
         parameters: {
             query?: never;
             header?: never;
@@ -428,7 +428,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}": {
+    "/api/v1/proxy-tokens/{proxyTokenId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -445,7 +445,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/api-keys": {
+    "/api/v1/api-keys": {
         parameters: {
             query?: never;
             header?: never;
@@ -469,7 +469,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/api-keys/{apiKeyId}": {
+    "/api/v1/api-keys/{apiKeyId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -507,7 +507,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/specs": {
+    "/api/v1/specs": {
         parameters: {
             query?: never;
             header?: never;
@@ -549,7 +549,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/specs/{specId}/versions": {
+    "/api/v1/specs/{specId}/versions": {
         parameters: {
             query?: never;
             header?: never;
@@ -576,7 +576,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}": {
+    "/api/v1/spec-versions/{specVersionId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -596,7 +596,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/differences": {
+    "/api/v1/spec-versions/{specVersionId}/differences": {
         parameters: {
             query?: never;
             header?: never;
@@ -630,7 +630,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check": {
+    "/api/v1/spec-versions/{specVersionId}/check": {
         parameters: {
             query?: never;
             header?: never;
@@ -667,7 +667,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link": {
+    "/api/v1/spec-versions/{specVersionId}/download-link": {
         parameters: {
             query?: never;
             header?: never;
@@ -1502,9 +1502,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -1537,7 +1535,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 userId: string;
             };
             cookie?: never;
@@ -1568,7 +1565,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 userId: string;
             };
             cookie?: never;
@@ -1590,7 +1586,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 userId: string;
             };
             cookie?: never;
@@ -1619,9 +1614,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -1654,9 +1647,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -1699,7 +1690,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 invitationId: string;
             };
             cookie?: never;
@@ -1720,9 +1710,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -1759,9 +1747,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -1808,7 +1794,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 apiId: string;
             };
             cookie?: never;
@@ -1844,7 +1829,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 apiId: string;
             };
             cookie?: never;
@@ -1893,7 +1877,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 apiId: string;
             };
             cookie?: never;
@@ -1923,9 +1906,7 @@ export interface operations {
                 limit?: number;
             };
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -1964,9 +1945,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -2016,7 +1995,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 integrationId: string;
             };
             cookie?: never;
@@ -2053,7 +2031,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 integrationId: string;
             };
             cookie?: never;
@@ -2105,7 +2082,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 integrationId: string;
             };
             cookie?: never;
@@ -2126,9 +2102,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -2167,9 +2141,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -2204,9 +2176,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -2253,7 +2223,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 proxyTokenId: string;
             };
             cookie?: never;
@@ -2274,9 +2243,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -2314,9 +2281,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -2367,7 +2332,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 apiKeyId: string;
             };
             cookie?: never;
@@ -2414,9 +2378,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -2455,9 +2417,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                organizationId: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -2508,7 +2468,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 specId: string;
             };
             cookie?: never;
@@ -2550,7 +2509,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 specId: string;
             };
             cookie?: never;
@@ -2602,7 +2560,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 specVersionId: string;
             };
             cookie?: never;
@@ -2643,7 +2600,6 @@ export interface operations {
             };
             header?: never;
             path: {
-                organizationId: string;
                 specVersionId: string;
             };
             cookie?: never;
@@ -2687,7 +2643,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 specVersionId: string;
             };
             cookie?: never;
@@ -2725,7 +2680,6 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                organizationId: string;
                 specVersionId: string;
             };
             cookie?: never;

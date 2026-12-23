@@ -24,7 +24,7 @@ and its message shows the text.
 {{- end -}}
 {{- end -}}
 
-{{define "security-rule"}}{{slice "security is [], the session, or the session and then the apiKey" 999}}{{end -}}
+{{define "security-rule"}}{{slice "security is [], the session, alone or with the organization, or that and then the apiKey" 999}}{{end -}}
 
 {{define "parameters"}}
 {{- range .}}
@@ -32,7 +32,7 @@ and its message shows the text.
 {{- end}}
 {{- end -}}
 
-{{$session := false}}{{$key := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{if len .Spec.Security}}{{$session = true}}{{end}}{{range .Spec.Security}}{{range $scheme, $scopes := .}}{{if eq $scheme "apiKey"}}{{$key = true}}{{end}}{{end}}{{end}}{{end}}{{end -}}
+{{$session := false}}{{$member := false}}{{$key := false}}{{$file := false}}{{range .}}{{range .Bodies}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}{{end}}{{range .}}{{if .Spec.Security}}{{range .Spec.Security}}{{if index . "apiKey"}}{{$key = true}}{{else if eq (len .) 2}}{{$member = true}}{{else}}{{$session = true}}{{end}}{{end}}{{end}}{{end -}}
 // Operations are the operations of the OpenAPI file.
 type Operations interface {
 {{- range .}}
@@ -44,6 +44,11 @@ type Operations interface {
 	// user has the role the file states, empty for any user. It gives the
 	// context the operation runs in, or the problem to answer with.
 	Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
+{{- end}}
+{{- if $member}}
+	// Member does the same for a call inside the organization that it names, whose
+	// role is that of the user there.
+	Member(w http.ResponseWriter, r *http.Request, role string) (context.Context, error)
 {{- end}}
 {{- if $key}}
 	// APIKey finds the API key that a call was made with in place of a session, and
@@ -87,9 +92,10 @@ type {{.OperationId}}Request struct {
 whole file that names no scheme the file has, and tells nobody. */ -}}
 {{- if not .Spec.Security}}{{slice "every operation has a security of its own, [] for none" 999}}{{end}}
 {{- range $i, $way := .Spec.Security}}
-{{- if or (gt $i 1) (ne (len $way) 1)}}{{template "security-rule"}}{{end}}
+{{- if or (gt $i 1) (gt (len $way) 2) (eq (len $way) 0)}}{{template "security-rule"}}{{end}}
 {{- range $scheme, $scopes := $way}}
 {{- if and (eq $i 0) (eq $scheme "session")}}{{if gt (len $scopes) 1}}{{slice "a session needs one role at most" 999}}{{end}}
+{{- else if and (eq $i 0) (eq $scheme "organization")}}{{if or $scopes (not (index $way "session"))}}{{slice "an organization needs a session with a role, and has no role of its own" 999}}{{end}}
 {{- else if and (eq $i 1) (eq $scheme "apiKey")}}{{if ne (len $scopes) 1}}{{slice "an API key needs one capability" 999}}{{end}}
 {{- else}}{{template "security-rule"}}{{end}}
 {{- end}}

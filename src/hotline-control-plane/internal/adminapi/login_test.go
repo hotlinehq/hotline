@@ -124,10 +124,10 @@ var _ = Describe("Logging in through the admin API", func() {
 
 	It("answers 500 when the store fails, and tells only the log why", func() {
 		sut := forBrowserOfEva()
-		acme := sut.JoinEva("Acme", accounts.Admin)
+		sut.JoinEva("Acme", accounts.Admin)
 		sut.store.down = true
 
-		members := sut.call(http.MethodGet, "/api/v1/organizations/"+acme+"/members", "")
+		members := sut.call(http.MethodGet, "/api/v1/members", "")
 		for _, reply := range []*httptest.ResponseRecorder{members, sut.LogIn("eva@acme.example", evasPassword), sut.Me(), sut.LogOut()} {
 			Expect(reply.Code).To(Equal(http.StatusInternalServerError))
 			Expect(reply.Body).NotTo(ContainSubstring("down"))
@@ -162,6 +162,9 @@ type browser struct {
 	log       *gbytes.Buffer
 	now       *time.Time // shared by the browsers of one test
 	cookie    *http.Cookie
+	// organization is what the calls are for, empty for none. A login chooses the
+	// first one of the user, as the browser app does.
+	organization string
 	// authorization is the header of a program with an API key.
 	authorization string
 }
@@ -199,14 +202,15 @@ func (s browserSUT) IDOf(email string) string {
 	return user.ID.String()
 }
 
-// JoinEva makes Eva a member of a new organization, and gives its id.
+// JoinEva makes Eva a member of a new organization, chooses it, and gives its id.
 func (s browserSUT) JoinEva(organization string, role accounts.Role) string {
 	made, err := s.users.CreateOrganization(context.Background(), organization)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	eva, err := s.users.UserByEmail(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(s.users.AddMember(context.Background(), made.ID, eva.ID, role)).WithOffset(1).To(Succeed())
-	return made.ID.String()
+	s.organization = made.ID.String()
+	return s.organization
 }
 
 func (s browserSUT) LogIn(email, password string) *httptest.ResponseRecorder {
@@ -219,6 +223,13 @@ func (s browserSUT) LogOut() *httptest.ResponseRecorder {
 
 func (s browserSUT) Me() *httptest.ResponseRecorder {
 	return s.call(http.MethodGet, "/api/v1/me", "")
+}
+
+// In is the browser with an organization chosen.
+func (s browserSUT) In(organization string) browserSUT {
+	other := *s.browser
+	other.organization = organization
+	return browserSUT{&other}
 }
 
 func (s browserSUT) call(method, path, body string) *httptest.ResponseRecorder {
@@ -234,6 +245,9 @@ func (s browserSUT) sendAs(contentType, method, path string, body io.Reader) *ht
 	r.Header.Set("Content-Type", contentType)
 	if s.authorization != "" {
 		r.Header.Set("Authorization", s.authorization)
+	}
+	if s.organization != "" {
+		r.Header.Set("X-Org", s.organization)
 	}
 	if s.cookie != nil {
 		r.AddCookie(s.cookie)

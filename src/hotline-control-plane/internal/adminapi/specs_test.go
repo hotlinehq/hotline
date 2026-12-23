@@ -24,14 +24,14 @@ import (
 var _ = Describe("Specs through the admin API", func() {
 	It("are created, uploaded to a link, checked and read back", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		jan.RunChecks()
-		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe-2026.09"}`)
+		created := jan.call(http.MethodPost, "/api/v1/specs", `{"name":"stripe-2026.09"}`)
 		link, id, spec := partOf(created, "uploadUrl"), partOf(created, "version", "id"), partOf(created, "version", "specId")
 		version := func(state string, size string) string {
 			return `{"id":"` + id + `","specId":"` + spec + `","specName":"stripe-2026.09","number":1,"state":"` + state + `","problems":[],"changes":[],"size":` + size + `,"createdAt":"2026-12-22T12:00:00Z"}`
 		}
-		at := within(acme, "/spec-versions/"+id)
+		at := "/api/v1/spec-versions/" + id
 
 		Expect(created.Code).To(Equal(http.StatusCreated))
 		Expect(created.Body).To(MatchJSON(`{"version":` + version("waiting", "0") + `,"uploadUrl":"` + link + `","uploadEndsAt":"2026-12-22T12:15:00Z"}`))
@@ -46,22 +46,22 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(sut.Browser().Put(link, "late")).To(refuse(http.StatusNotFound, specs.ErrNoUpload.Error()))
 
 		Eventually(jan.Reading(at)).Should(MatchJSON(version("ready", "6")))
-		Expect(jan.call(http.MethodGet, within(acme, "/specs/"+spec+"/versions"), "").Body).To(MatchJSON(`{"versions":[` + version("ready", "6") + `]}`))
-		Expect(jan.call(http.MethodGet, within(acme, "/specs"), "").Body).To(MatchJSON(`{"specs":[` + version("ready", "6") + `]}`))
+		Expect(jan.call(http.MethodGet, "/api/v1/specs/"+spec+"/versions", "").Body).To(MatchJSON(`{"versions":[` + version("ready", "6") + `]}`))
+		Expect(jan.call(http.MethodGet, "/api/v1/specs", "").Body).To(MatchJSON(`{"specs":[` + version("ready", "6") + `]}`))
 		Expect(jan.Downloaded("original", at)).To(Equal("\xffone\r\n"))
 		Expect(jan.call(http.MethodPost, at+"/check", "")).To(refuse(http.StatusConflict, specs.ErrReady.Error()))
-		next := jan.call(http.MethodPost, within(acme, "/specs/"+spec+"/versions"), "")
+		next := jan.call(http.MethodPost, "/api/v1/specs/"+spec+"/versions", "")
 		Expect(next.Code).To(Equal(http.StatusOK))
 		Expect(next.Body.String()).To(And(ContainSubstring(`"number":2`), Not(ContainSubstring(id))))
 	})
 
 	It("are imported from a web address, the next version too", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		const from = `"from":{"url":"https://a.example/openapi.yaml"}`
-		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe",`+from+`}`)
+		created := jan.call(http.MethodPost, "/api/v1/specs", `{"name":"stripe",`+from+`}`)
 		id, spec := partOf(created, "version", "id"), partOf(created, "version", "specId")
-		at, versions := within(acme, "/spec-versions/"+id), within(acme, "/specs/"+spec+"/versions")
+		at, versions := "/api/v1/spec-versions/"+id, "/api/v1/specs/"+spec+"/versions"
 
 		Expect(created.Code).To(Equal(http.StatusCreated))
 		Expect(created.Body).To(MatchJSON(`{"version":{"id":"` + id + `","specId":"` + spec + `","specName":"stripe","number":1,"state":"fetching",
@@ -78,18 +78,18 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are uploaded when the next version says nothing of an address", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec("stripe", "one")
 
 		Expect(jan.call(http.MethodPost, stripe.versions, "{}").Body.String()).To(ContainSubstring("uploadUrl"))
 	})
 
 	It("are not imported from an address that is none of a spec", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 
 		for _, address := range []string{"https://eva:secret@a.example/a", "http://a.example/a"} {
-			reply := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe","from":{"url":"`+address+`"}}`)
+			reply := jan.call(http.MethodPost, "/api/v1/specs", `{"name":"stripe","from":{"url":"`+address+`"}}`)
 			Expect(reply.Code).To(Equal(http.StatusUnprocessableEntity))
 			Expect(reply.Body.String()).To(ContainSubstring(`"body.from.url"`))
 		}
@@ -97,9 +97,9 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("tell every problem of a file the proxies cannot use, and take another", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		jan.RunChecks()
-		stripe := jan.UploadSpec(acme, "stripe", "broken")
+		stripe := jan.UploadSpec("stripe", "broken")
 		jan.call(http.MethodPost, stripe.version+"/check", "")
 
 		Eventually(jan.Reading(stripe.version)).Should(And(ContainSubstring(`"state":"failed"`), ContainSubstring(`"problems":["no openapi line","a $ref points nowhere"]`)))
@@ -111,9 +111,9 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are converted when they are old, and the file that came stays", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		jan.RunChecks()
-		stripe := jan.UploadSpec(acme, "stripe", "old")
+		stripe := jan.UploadSpec("stripe", "old")
 		Expect(jan.LinkTo("converted", stripe.version)).To(refuse(http.StatusConflict, specs.ErrNotConverted.Error()))
 		jan.call(http.MethodPost, stripe.version+"/check", "")
 
@@ -124,8 +124,8 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are downloaded with a link that needs no login and works for 15 minutes", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec("stripe", "one")
 
 		made := jan.LinkTo("original", stripe.version)
 		link := partOf(made, "url")
@@ -148,19 +148,19 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are downloaded with a link to the end of it, also when its maker is out", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
-		link := partOf(zoe.LinkTo("original", jan.UploadSpec(acme, "stripe", "one").version), "url")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		link := partOf(zoe.LinkTo("original", jan.UploadSpec("stripe", "one").version), "url")
 
-		Expect(jan.call(http.MethodDelete, within(acme, "/members/"+jan.IDOf("zoe@acme.example")), "").Code).To(Equal(http.StatusNoContent))
+		Expect(jan.call(http.MethodDelete, "/api/v1/members/"+jan.IDOf("zoe@acme.example"), "").Code).To(Equal(http.StatusNoContent))
 
 		Expect(sut.Browser().call(http.MethodGet, link, "").Body.String()).To(Equal("one"))
 	})
 
 	It("are downloaded as they are then, when a version that is not ready gets another file", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec("stripe", "one")
 		link := partOf(jan.LinkTo("original", stripe.version), "url")
 
 		jan.call(http.MethodPost, stripe.versions, `{"from":{"url":"https://a.example/openapi.yaml"}}`)
@@ -172,8 +172,8 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are downloaded as one file when they came as several", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		stripe := jan.UploadSpec(acme, "stripe", "split")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stripe := jan.UploadSpec("stripe", "split")
 
 		Expect(jan.Downloaded("joined", stripe.version)).To(Equal("whole"))
 		Expect(jan.Downloaded("original", stripe.version)).To(Equal("split"))
@@ -181,15 +181,15 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("tell what changed since an older version, the first of a long list", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, within(acme, "/invitations"), `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
 		jan.RunChecks()
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		stripe := jan.UploadSpec("stripe", "one")
 		jan.CheckSpec(stripe.version)
 		since := func(newer, older string) *httptest.ResponseRecorder {
 			return zoe.call(http.MethodGet, newer+"/differences?from="+path.Base(older), "")
 		}
-		next := jan.NextSpec(acme, stripe, "two")
+		next := jan.NextSpec(stripe, "two")
 
 		told := since(next, stripe.version)
 		Expect(told.Code).To(Equal(http.StatusOK))
@@ -197,32 +197,32 @@ var _ = Describe("Specs through the admin API", func() {
 			{"kind":"changed","breaking":true,"place":"all of it","text":"it changed","before":"one","after":"two","calls":["GET /a"],"callCount":1},
 			{"kind":"added","breaking":false,"text":"more","calls":[],"callCount":0}]}`))
 		Expect(since(next, uuid.NewV7().String())).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
-		Expect(since(next, jan.UploadSpec(acme, "adyen", "one").version)).To(refuse(http.StatusConflict, specs.ErrNotReady.Error()))
+		Expect(since(next, jan.UploadSpec("adyen", "one").version)).To(refuse(http.StatusConflict, specs.ErrNotReady.Error()))
 
-		many := since(jan.NextSpec(acme, stripe, "many"), next).Body.String()
+		many := since(jan.NextSpec(stripe, "many"), next).Body.String()
 		Expect(many).To(And(ContainSubstring(`"total":2001`), ContainSubstring(`"breaking":2001`)))
 		Expect(strings.Count(many, `"callCount":51`)).To(Equal(2000))
 		Expect(strings.Count(many, "GET /a")).To(Equal(2000 * 50))
 
-		Expect(since(jan.NextSpec(acme, stripe, "endless"), next)).To(refuse(http.StatusConflict, "the versions cannot be compared: it never ends"))
+		Expect(since(jan.NextSpec(stripe, "endless"), next)).To(refuse(http.StatusConflict, "the versions cannot be compared: it never ends"))
 	})
 
 	It("give no link to another organization", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		stripe := jan.UploadSpec("stripe", "one")
 
-		Expect(bob.LinkTo("original", strings.Replace(stripe.version, acme, bolt, 1))).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		Expect(bob.LinkTo("original", stripe.version)).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 	})
 
 	It("are not checked without a file, nor started again during a check", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"s3"}`)
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		created := jan.call(http.MethodPost, "/api/v1/specs", `{"name":"s3"}`)
+		stripe := jan.UploadSpec("stripe", "one")
 
-		Expect(jan.call(http.MethodPost, within(acme, "/spec-versions/"+partOf(created, "version", "id")+"/check"), "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
+		Expect(jan.call(http.MethodPost, "/api/v1/spec-versions/"+partOf(created, "version", "id")+"/check", "")).To(refuse(http.StatusConflict, specs.ErrNoFile.Error()))
 		jan.call(http.MethodPost, stripe.version+"/check", "")
 		Expect(jan.call(http.MethodPost, stripe.versions, "")).To(refuse(http.StatusConflict, specs.ErrChecking.Error()))
 	})
@@ -230,7 +230,7 @@ var _ = Describe("Specs through the admin API", func() {
 	It("are logged with who did what, and never with the link", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		stripe := jan.UploadSpec(acme, "stripe", "one")
+		stripe := jan.UploadSpec("stripe", "one")
 		sut.Browser().Put(stripe.link+"x", "one")
 		jan.call(http.MethodPost, stripe.versions, "")
 		jan.call(http.MethodPost, stripe.version+"/check", "")
@@ -244,12 +244,12 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("wait for the file that their organization is sending, and those of another do not", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
-		link := jan.UploadSpec(acme, "stripe", "one").link
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		link := jan.UploadSpec("stripe", "one").link
 		finish := sut.PutSlowly(link)
 
-		bob.UploadSpec(bolt, "stripe", "one")
+		bob.UploadSpec("stripe", "one")
 		waiting := make(chan int, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -263,21 +263,21 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("are not found under an id nobody has", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		nobodys := uuid.NewV7().String()
 
 		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys} {
-			Expect(jan.call(http.MethodGet, within(acme, path), "")).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+			Expect(jan.call(http.MethodGet, "/api/v1"+path, "")).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 		}
-		Expect(jan.LinkTo("original", within(acme, "/spec-versions/"+nobodys))).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
+		Expect(jan.LinkTo("original", "/api/v1/spec-versions/"+nobodys)).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 	})
 
 	DescribeTable("have a name that is easy to write",
 		func(name string, status int) {
 			sut := forCompany()
-			acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+			_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 
-			Expect(jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"`+name+`"}`).Code).To(Equal(status))
+			Expect(jan.call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`"}`).Code).To(Equal(status))
 		},
 		Entry("with every kind of character", "3-stripe_api.v1", http.StatusCreated),
 		Entry("with an upper-case letter", "Stripe", http.StatusUnprocessableEntity),
@@ -288,20 +288,15 @@ var _ = Describe("Specs through the admin API", func() {
 
 	It("have a name no other spec of the organization has", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
-		bobs := bob.UploadSpec(bolt, "stripe", "Bolt's")
-		jan.UploadSpec(acme, "stripe", "Acme's")
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		_, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		bobs := bob.UploadSpec("stripe", "Bolt's")
+		jan.UploadSpec("stripe", "Acme's")
 
-		Expect(jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe"}`)).To(refuse(http.StatusConflict, specs.ErrNameTaken.Error()))
+		Expect(jan.call(http.MethodPost, "/api/v1/specs", `{"name":"stripe"}`)).To(refuse(http.StatusConflict, specs.ErrNameTaken.Error()))
 		Expect(bob.Downloaded("original", bobs.version)).To(Equal("Bolt's"))
 	})
 })
-
-// within is an address within an organization.
-func within(organization, path string) string {
-	return "/api/v1/organizations/" + organization + path
-}
 
 // checkBySample finds problems in one file alone, and converts one. Package speccheck does the
 // real check.
@@ -348,10 +343,10 @@ func (s browserSUT) CheckSpec(version string) {
 }
 
 // NextSpec makes the next version of a spec ready, and gives its address.
-func (s browserSUT) NextSpec(organization string, spec uploadedSpec, file string) string {
+func (s browserSUT) NextSpec(spec uploadedSpec, file string) string {
 	started := s.call(http.MethodPost, spec.versions, "")
 	Expect(s.Put(partOf(started, "uploadUrl"), file).Code).WithOffset(1).To(Equal(http.StatusNoContent))
-	version := within(organization, "/spec-versions/"+partOf(started, "version", "id"))
+	version := "/api/v1/spec-versions/" + partOf(started, "version", "id")
 	s.CheckSpec(version)
 	return version
 }
@@ -374,14 +369,14 @@ func (s browserSUT) RunChecks() {
 type uploadedSpec struct{ link, versions, version string }
 
 // UploadSpec makes a spec and uploads its file.
-func (s browserSUT) UploadSpec(organization, name, file string) uploadedSpec {
-	created := s.call(http.MethodPost, within(organization, "/specs"), `{"name":"`+name+`"}`)
+func (s browserSUT) UploadSpec(name, file string) uploadedSpec {
+	created := s.call(http.MethodPost, "/api/v1/specs", `{"name":"`+name+`"}`)
 	link := partOf(created, "uploadUrl")
 	Expect(s.Put(link, file).Code).WithOffset(1).To(Equal(http.StatusNoContent))
 	return uploadedSpec{
 		link:     link,
-		versions: within(organization, "/specs/"+partOf(created, "version", "specId")+"/versions"),
-		version:  within(organization, "/spec-versions/"+partOf(created, "version", "id")),
+		versions: "/api/v1/specs/" + partOf(created, "version", "specId") + "/versions",
+		version:  "/api/v1/spec-versions/" + partOf(created, "version", "id"),
 	}
 }
 

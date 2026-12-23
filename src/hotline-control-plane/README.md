@@ -35,19 +35,23 @@ They then log in on the page, or with `POST /api/v1/session`, which takes `{"ema
 
 The browser app has pages for all of this: Organizations, for the server admin, and Users and Invitations. By hand, or from a script:
 
-The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin, or becomes it with `POST .../first-admin/me`. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
+The server admin makes an organization with `POST /api/v1/organizations`, and invites its first admin, or becomes it with `POST /api/v1/organizations/{organizationId}/first-admin/me`. From then on the organization's own admins invite others, change roles and remove members; a viewer only looks. [`openapi.yaml`](internal/adminapi/openapi.yaml) has every call and says which role it needs. The same is on the docs site: [Control plane API](https://hotlinehq.github.io/hotline/reference/control-plane-api/).
 
 The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. As a link it is `https://HOST/invitation#TOKEN`, where `HOST` is the control plane's own. What follows the `#` stays in the browser, so no server on the way writes it down. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 
-A member who forgot their password gets a one-time token from their admin (`POST .../members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
+A member who forgot their password gets a one-time token from their admin (`POST /api/v1/members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
 
 ```
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
 ```
 
+## Which organization a call is for
+
+A user may be in several organizations, so each call inside one names it in a header, `X-Org: ID`. `GET /api/v1/me` lists the organizations of a user with their IDs. A call with an [API key](#api-keys) needs no such header, as a key belongs to one organization.
+
 ## Proxies
 
-A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. The page "Add a proxy" leads through them. An admin makes a token there, or with `POST /api/v1/organizations/{organizationId}/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/organizations/{organizationId}/proxies` lists the proxies.
+A proxy connects to the control plane with a proxy token, on port 4320. [Connecting a proxy](../../docs/connect-a-proxy.md) has the steps. The page "Add a proxy" leads through them. An admin makes a token there, or with `POST /api/v1/proxy-tokens`, which takes `{"name":"prod sidecars","tags":{"env":"prod"}}`, and gets it once. `tags` may be left out; with them, only a proxy that has these tags may use the token. Many proxies may use the same one. Deleting it is the only way to end it, and closes its connections within 10 seconds. `GET /api/v1/proxies` lists the proxies.
 
 ## Specs
 
@@ -55,20 +59,20 @@ An admin gives an API spec to the control plane from its web address, or uploads
 
 The browser app has a page for this, Specs. From a script:
 
-To import one, create the spec with its address, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe","from":{"url":"https://example.com/openapi.yaml"}}`, and ask how it went as in step 4 below. The `state` is `fetching` first. `POST .../specs/{specId}/versions` with the same `from` imports the next version. The address has to be public and begin with `https://`. The control plane connects to it directly, not through an HTTP proxy. When the spec points to other files, those come too, 1,000 at most and 10 MiB together, and are joined into one.
+To import one, create the spec with its address, `POST /api/v1/specs` with `{"name":"stripe","from":{"url":"https://example.com/openapi.yaml"}}`, and ask how it went as in step 4 below. The `state` is `fetching` first. `POST /api/v1/specs/{specId}/versions` with the same `from` imports the next version. The address has to be public and begin with `https://`. The control plane connects to it directly, not through an HTTP proxy. When the spec points to other files, those come too, 1,000 at most and 10 MiB together, and are joined into one.
 
 An upload has four steps:
 
-1. Create the spec, `POST /api/v1/organizations/{organizationId}/specs` with `{"name":"stripe"}`. The reply has version 1 and an `uploadUrl`. `POST .../specs/{specId}/versions` gives the same for the next version.
+1. Create the spec, `POST /api/v1/specs` with `{"name":"stripe"}`. The reply has version 1 and an `uploadUrl`. `POST /api/v1/specs/{specId}/versions` gives the same for the next version.
 2. Upload the file: `curl -T openapi.yaml URL`, or a `PUT` from a browser. The link needs no login, as an upload link of S3, so keep it to yourself. It works for 15 minutes, as often as you like. Use it exactly as it is given: one that starts with `/` belongs to this server, and later it may be a full address.
-3. Say that the file is complete: `POST .../spec-versions/{specVersionId}/check`. It ends the link and replies at once.
-4. Ask how it went: `GET .../spec-versions/{specVersionId}`. The `state` goes from `checking` to `ready`, or to `failed` with a list of what has to change. A version that failed takes another file: start it again as in step 1.
+3. Say that the file is complete: `POST /api/v1/spec-versions/{specVersionId}/check`. It ends the link and replies at once.
+4. Ask how it went: `GET /api/v1/spec-versions/{specVersionId}`. The `state` goes from `checking` to `ready`, or to `failed` with a list of what has to change. A version that failed takes another file: start it again as in step 1.
 
 The file is YAML or JSON in OpenAPI 3.0, 3.1 or 3.2, or in AsyncAPI 3 for WebSockets, of 10 MiB at most. It is converted to what the proxies read: OpenAPI 3.2 without comments, descriptions, examples and the like. `changes` says what is different. A version that is ready never changes.
 
-To download one, ask for a link: `POST .../spec-versions/{specVersionId}/download-link` with `{"file":"original"}` for the file as it came, `{"file":"converted"}` for what the proxies read, or `{"file":"joined"}` for the original as one file when it was imported in several. `curl -fOJ URL` then saves it. A link that starts with `/` belongs to this server, so put its address in front. The link needs no login and works for 15 minutes, so keep it to yourself. The original is a zip archive when the spec was imported in several files, or in one that names itself by its address.
+To download one, ask for a link: `POST /api/v1/spec-versions/{specVersionId}/download-link` with `{"file":"original"}` for the file as it came, `{"file":"converted"}` for what the proxies read, or `{"file":"joined"}` for the original as one file when it was imported in several. `curl -fOJ URL` then saves it. A link that starts with `/` belongs to this server, so put its address in front. The link needs no login and works for 15 minutes, so keep it to yourself. The original is a zip archive when the spec was imported in several files, or in one that names itself by its address.
 
-To see what changed since an older version, ask `GET .../spec-versions/{specVersionId}/differences?from={olderVersionId}`. The reply has every change once, those that may break a program first, with the calls it touches. The page has a button for it, What changed.
+To see what changed since an older version, ask `GET /api/v1/spec-versions/{specVersionId}/differences?from={olderVersionId}`. The reply has every change once, those that may break a program first, with the calls it touches. The page has a button for it, What changed.
 
 The checks run inside the server, one at a time. The check of the largest spec of our catalog, Stripe's, takes 2 seconds and 270 MB of memory. A file that is far larger than those of vendors is refused before its check. That does not stop every file made to do harm, so for now make admins only of users you trust.
 
@@ -78,14 +82,14 @@ An integration is one of your customers with the APIs of vendors it uses, such a
 
 The browser app has a page for each. Your platform can register its customers from a program with an [API key](#api-keys) that may do `apis:write` and `integrations:write`:
 
-1. Add the api once: `POST /api/v1/organizations/{organizationId}/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specId":"..."}`.
-2. Register each customer: `POST /api/v1/organizations/{organizationId}/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
+1. Add the api once: `POST /api/v1/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specId":"..."}`.
+2. Register each customer: `POST /api/v1/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
 
 `tags` may be left out. With them, only proxies that have all of these tags will know the integration.
 
 A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again. Two of your customers may have the same name, so put something of your own in it, such as your customer number: else one gets the ID of the other.
 
-`GET .../integrations` lists them by name, 100 at a time. `search` finds a part of a name or a whole ID, `apiId` those that use one api. The reply has `next` when there are more: give it as `after` for the next ones.
+`GET /api/v1/integrations` lists them by name, 100 at a time. `search` finds a part of a name or a whole ID, `apiId` those that use one api. The reply has `next` when there are more: give it as `after` for the next ones.
 
 ## API keys
 
@@ -147,7 +151,7 @@ A run of `make test-postgres` makes a database with a random name and migrates i
 
 ## Adding an operation to the admin API
 
-1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in, or with a role: `[{ session: [viewer] }]` or `[admin]` in the organization of the path, or `[serverAdmin]`), one reply and `default: { $ref: '#/components/responses/Problem' }`.
+1. Write it in [`internal/adminapi/openapi.yaml`](internal/adminapi/openapi.yaml). Give it an `operationId`, a `summary`, its `security` (`[]` for none, `[{ session: [] }]` for users who are logged in, or `[{ session: [serverAdmin] }]`; for a call inside an organization, `[{ session: [viewer], organization: [] }]` or `[admin]` there), one reply and `default: { $ref: '#/components/responses/Problem' }`.
 2. Run `make api-code` at the top of the repository. When the file holds a rule the templates do not know, it stops and the message says which.
    The tests in `internal/adminapi/safety_test.go` are made from the file, so the new operation is tried at once with no session, with too small a role and from another organization. For that a request body needs an `example`, but for a file.
 3. Write a failing test in `internal/adminapi`, then the method the generated `Operations` interface asks for. To answer with an error the caller should read, return an `*operation.ProblemError`. Any other error becomes a 500 that tells the caller nothing, and goes to the log.

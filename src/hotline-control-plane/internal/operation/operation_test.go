@@ -422,6 +422,8 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			Expect(sut.shop.role).To(BeEmpty())
 			sut.DeleteShop()
 			Expect(sut.shop.role).To(Equal("owner"))
+			sut.CloseShop("", "2027-01-31T12:00:00Z")
+			Expect(sut.shop.role).To(Equal("clerk of a chain"), "with the organization, when the file has that")
 		})
 
 		It("starts with a cookie", func() {
@@ -466,7 +468,7 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			sut := forShop()
 
 			Expect(sut.CloseShop("Basic shops:write", "2027-01-31T12:00:00Z")).To(beProblem(http.StatusUnauthorized, "Unauthorized", "no visit"))
-			Expect(sut.shop.role).To(Equal("clerk"))
+			Expect(sut.shop.role).To(Equal("clerk of a chain"))
 		})
 	})
 
@@ -733,6 +735,10 @@ func (s *shop) Session(_ http.ResponseWriter, r *http.Request, role string) (con
 		return nil, &operation.ProblemError{Status: http.StatusUnauthorized, Detail: "no visit"}
 	}
 	return context.WithValue(r.Context(), visitorKey{}, cookie.Value), nil
+}
+
+func (s *shop) Member(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
+	return s.Session(w, r, role+" of a chain")
 }
 
 // APIKey takes a key whose text is its one capability.

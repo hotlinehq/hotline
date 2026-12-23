@@ -68,7 +68,7 @@ paths:
   /shops/{shopId}/closing:
     post:
       operationId: closeShop
-      security: [{ session: [clerk] }, { apiKey: ['shops:write'] }]
+      security: [{ session: [clerk], organization: [] }, { apiKey: ['shops:write'] }]
       summary: Closes a shop until a moment.
       parameters:
         - { name: shopId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -125,6 +125,7 @@ paths:
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: visit }
+    organization: { type: apiKey, in: header, name: Chain }
     apiKey: { type: http, scheme: bearer }
   responses:
     Problem:

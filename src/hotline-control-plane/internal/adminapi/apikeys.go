@@ -12,26 +12,26 @@ import (
 	"hotline-control-plane/internal/operation"
 )
 
-func (a api) ListAPIKeys(ctx context.Context, request ListAPIKeysRequest) (APIKeyList, error) {
-	keys, err := a.keys.List(ctx, request.OrganizationID)
+func (a api) ListAPIKeys(ctx context.Context, _ ListAPIKeysRequest) (APIKeyList, error) {
+	keys, err := a.keys.List(ctx, organizationIn(ctx))
 	return APIKeyList{APIKeys: each(keys, apiKeyOf)}, err
 }
 
 func (a api) CreateAPIKey(ctx context.Context, request CreateAPIKeyRequest) (CreatedAPIKey, error) {
 	capabilities := each(request.Body.Capabilities, func(c Capability) apikeys.Capability { return apikeys.Capability(c) })
-	key, secret, err := a.keys.Create(ctx, callerOf(ctx).User, request.OrganizationID, request.Body.Name, capabilities, request.Body.EndsAt)
+	key, secret, err := a.keys.Create(ctx, callerOf(ctx).User, organizationIn(ctx), request.Body.Name, capabilities, request.Body.EndsAt)
 	if err != nil {
 		return CreatedAPIKey{}, refused(err)
 	}
-	a.logDone(ctx, "API key made", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "api_key.id", key.ID.String(), "capabilities", key.Policy.Capabilities)
+	a.logDone(ctx, "API key made", callerOf(ctx).User, "api_key.id", key.ID.String(), "capabilities", key.Policy.Capabilities)
 	return CreatedAPIKey{APIKey: apiKeyOf(key), Key: secret}, nil
 }
 
 func (a api) DeleteAPIKey(ctx context.Context, request DeleteAPIKeyRequest) error {
-	if err := a.keys.Delete(ctx, callerOf(ctx).User, request.OrganizationID, request.APIKeyID); err != nil {
+	if err := a.keys.Delete(ctx, callerOf(ctx).User, organizationIn(ctx), request.APIKeyID); err != nil {
 		return refused(err)
 	}
-	a.logDone(ctx, "API key deleted", callerOf(ctx).User, "organization.id", request.OrganizationID.String(), "api_key.id", request.APIKeyID.String())
+	a.logDone(ctx, "API key deleted", callerOf(ctx).User, "api_key.id", request.APIKeyID.String())
 	return nil
 }
 
@@ -61,9 +61,9 @@ func byOf(ctx context.Context) uuid.UUID {
 	return callerOf(ctx).User
 }
 
-// APIKey tells which API key a call is made with, and checks that it is for the
-// organization of the path and has the capability. Another organization gets the
-// same answer as one that does not exist.
+// APIKey tells which API key a call is made with, and checks that it has the
+// capability. The call is for the key's organization. When its header names
+// another, it gets the same answer as for one that does not exist.
 func (a api) APIKey(r *http.Request, secret, capability string) (context.Context, error) {
 	key, err := a.keys.Use(r.Context(), secret)
 	if errors.Is(err, apikeys.ErrRefused) {
@@ -73,11 +73,15 @@ func (a api) APIKey(r *http.Request, secret, capability string) (context.Context
 	if err != nil {
 		return nil, err
 	}
-	if organization, err := uuid.Parse(r.PathValue("organizationId")); err != nil || organization != key.Organization {
+	organization, err := readOrganizationIfSent(r)
+	if err != nil {
+		return nil, err
+	}
+	if organization != nil && *organization != key.Organization {
 		return nil, refused(accounts.ErrNotFound)
 	}
 	if !key.Can(apikeys.Capability(capability)) {
 		return nil, &operation.ProblemError{Status: http.StatusForbidden, Detail: "the API key does not have the capability " + capability}
 	}
-	return context.WithValue(r.Context(), keyKey{}, key.ID), nil
+	return context.WithValue(inOrganization(r.Context(), key.Organization), keyKey{}, key.ID), nil
 }

@@ -38,23 +38,35 @@ var _ = Describe("Organizations through the admin API", func() {
 		sut := forCompany()
 		acme := sut.CreateOrganization("Acme")
 		bolt, _ := sut.OrganizationOf("Bolt", "bob@bolt.example")
-		members := "/api/v1/organizations/" + acme + "/members"
-		Expect(sut.eva.call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound))
+		members := "/api/v1/members"
+		Expect(sut.eva.In(acme).call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound))
 
 		Expect(sut.eva.call(http.MethodPost, "/api/v1/organizations/"+acme+"/first-admin/me", "").Code).To(Equal(http.StatusNoContent))
 
 		Expect(sut.log).To(gbytes.Say(`msg="first admin joined".* organization.id=` + acme))
 		Expect(sut.eva.Me().Body).To(ContainSubstring(`"role":"admin"`))
-		Expect(sut.eva.call(http.MethodGet, members, "").Code).To(Equal(http.StatusOK), "with the same session, at once")
+		Expect(sut.eva.In(acme).call(http.MethodGet, members, "").Code).To(Equal(http.StatusOK), "with the same session, at once")
 		Expect(sut.eva.call(http.MethodPost, "/api/v1/organizations/"+bolt+"/first-admin/me", "")).
 			To(refuse(http.StatusConflict, accounts.ErrHasAdmin.Error()))
-		Expect(sut.eva.call(http.MethodGet, "/api/v1/organizations/"+bolt+"/members", "").Code).To(Equal(http.StatusNotFound))
+		Expect(sut.eva.In(bolt).call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound))
+	})
+
+	It("are named by each call inside one, in its header", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		sut.Accept(tokenIn(bob.call(http.MethodPost, "/api/v1/invitations", `{"email":"jan@acme.example","role":"viewer"}`)), jansPassword)
+
+		Expect(jan.call(http.MethodGet, "/api/v1/members", "").Body).NotTo(ContainSubstring("bob@bolt.example"))
+		Expect(jan.In(bolt).call(http.MethodGet, "/api/v1/members", "").Body).To(ContainSubstring("bob@bolt.example"))
+		Expect(jan.In("").call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"is required"`))
+		Expect(jan.In("Acme").call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"header.X-Org","detail":"must be a UUID"`))
 	})
 
 	It("invite, list and remove their members", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		members, invitations := "/api/v1/organizations/"+acme+"/members", "/api/v1/organizations/"+acme+"/invitations"
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		members, invitations := "/api/v1/members", "/api/v1/invitations"
 
 		invited := jan.call(http.MethodPost, invitations, `{"email":"Zoe@acme.example","role":"viewer"}`)
 		Expect(invited.Code).To(Equal(http.StatusCreated))
@@ -83,23 +95,23 @@ var _ = Describe("Organizations through the admin API", func() {
 	It("show an invitation to who has its token, until it is withdrawn", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		invited := jan.call(http.MethodPost, "/api/v1/organizations/"+acme+"/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
+		invited := jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
 		zoe, token := sut.Browser(), `{"token":"`+tokenIn(invited)+`"}`
 
 		Expect(zoe.call(http.MethodPost, "/api/v1/invitation", token).Body).To(MatchJSON(
 			`{"organization":{"id":"` + acme + `","name":"Acme"},"email":"zoe@acme.example","role":"viewer","hasAccount":false}`))
 		id := partOf(invited, "invitation", "id")
-		Expect(jan.call(http.MethodDelete, "/api/v1/organizations/"+acme+"/invitations/"+id, "").Code).To(Equal(http.StatusNoContent))
+		Expect(jan.call(http.MethodDelete, "/api/v1/invitations/"+id, "").Code).To(Equal(http.StatusNoContent))
 
 		Expect(zoe.call(http.MethodPost, "/api/v1/invitation", token)).To(refuse(http.StatusNotFound, accounts.ErrLink.Error()))
-		Expect(jan.call(http.MethodDelete, "/api/v1/organizations/"+acme+"/invitations/"+id, "")).To(refuse(http.StatusNotFound, accounts.ErrNotFound.Error()))
+		Expect(jan.call(http.MethodDelete, "/api/v1/invitations/"+id, "")).To(refuse(http.StatusNotFound, accounts.ErrNotFound.Error()))
 	})
 
 	It("take a user who has an account only with their password", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
-		token := tokenIn(bob.call(http.MethodPost, "/api/v1/organizations/"+bolt+"/invitations", `{"email":"jan@acme.example","role":"viewer"}`))
+		_, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
+		token := tokenIn(bob.call(http.MethodPost, "/api/v1/invitations", `{"email":"jan@acme.example","role":"viewer"}`))
 
 		Expect(sut.Accept(token, evasPassword)).To(refuse(http.StatusUnauthorized, accounts.ErrLogin.Error()))
 		Expect(sut.log).To(gbytes.Say(`msg="login refused".* user.id=` + jan.IDOf("jan@acme.example")))
@@ -110,9 +122,9 @@ var _ = Describe("Organizations through the admin API", func() {
 
 	It("make a password link for a member who is in no other", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, "/api/v1/organizations/"+acme+"/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
-		link := "/api/v1/organizations/" + acme + "/members/" + jan.IDOf("zoe@acme.example") + "/password-link"
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		zoe := sut.Join(tokenIn(jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)), "zoe@acme.example")
+		link := "/api/v1/members/" + jan.IDOf("zoe@acme.example") + "/password-link"
 		made := jan.call(http.MethodPost, link, "")
 		Expect(made.Code).To(Equal(http.StatusCreated))
 		Expect(made.Body).To(ContainSubstring(`"endsAt":"2026-12-23T12:00:00Z"`))
@@ -134,13 +146,13 @@ var _ = Describe("Organizations through the admin API", func() {
 
 	It("take nothing from an admin who is removed while their call arrives", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		invitations := "/api/v1/organizations/" + acme + "/invitations"
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		invitations := "/api/v1/invitations"
 		mal := sut.Join(tokenIn(jan.call(http.MethodPost, invitations, `{"email":"mal@acme.example","role":"admin"}`)), "mal@acme.example")
 		malID := jan.IDOf("mal@acme.example")
 
 		reply := mal.send(http.MethodPost, invitations, readerFunc(func(into []byte) (int, error) {
-			jan.call(http.MethodDelete, "/api/v1/organizations/"+acme+"/members/"+malID, "")
+			jan.call(http.MethodDelete, "/api/v1/members/"+malID, "")
 			return copy(into, `{"email":"mal@acme.example","role":"admin"}`), io.EOF
 		}))
 
@@ -150,10 +162,10 @@ var _ = Describe("Organizations through the admin API", func() {
 
 	It("take nothing from an admin who becomes a viewer while their call arrives", func() {
 		sut := forCompany()
-		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		invitations := "/api/v1/organizations/" + acme + "/invitations"
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		invitations := "/api/v1/invitations"
 		mal := sut.Join(tokenIn(jan.call(http.MethodPost, invitations, `{"email":"mal@acme.example","role":"admin"}`)), "mal@acme.example")
-		member := "/api/v1/organizations/" + acme + "/members/" + jan.IDOf("mal@acme.example")
+		member := "/api/v1/members/" + jan.IDOf("mal@acme.example")
 
 		reply := mal.send(http.MethodPut, member, readerFunc(func(into []byte) (int, error) {
 			jan.call(http.MethodPut, member, `{"role":"viewer"}`)
@@ -166,17 +178,17 @@ var _ = Describe("Organizations through the admin API", func() {
 	It("log every change with who made it, and no secret", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
-		invited := jan.call(http.MethodPost, "/api/v1/organizations/"+acme+"/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
+		invited := jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
 		sut.Join(tokenIn(invited), "zoe@acme.example")
 		eva, janID, zoe := jan.IDOf("eva@acme.example"), jan.IDOf("jan@acme.example"), jan.IDOf("zoe@acme.example")
-		member := "/api/v1/organizations/" + acme + "/members/" + zoe
+		member := "/api/v1/members/" + zoe
 		link := jan.call(http.MethodPost, member+"/password-link", "")
 		sut.Browser().call(http.MethodPost, "/api/v1/password", `{"token":"`+tokenIn(link)+`","password":"`+evasPassword+`"}`)
 		jan.call(http.MethodPut, member, `{"role":"viewer"}`)
 		jan.call(http.MethodDelete, member, "")
-		again := jan.call(http.MethodPost, "/api/v1/organizations/"+acme+"/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
+		again := jan.call(http.MethodPost, "/api/v1/invitations", `{"email":"zoe@acme.example","role":"viewer"}`)
 		id := partOf(again, "invitation", "id")
-		jan.call(http.MethodDelete, "/api/v1/organizations/"+acme+"/invitations/"+id, "")
+		jan.call(http.MethodDelete, "/api/v1/invitations/"+id, "")
 
 		by := func(user string) string { return ` user.id=` + user + ` client.address=192.0.2.1` }
 		in := ` organization.id=` + acme
@@ -216,7 +228,7 @@ func forCompany() companySUT {
 // Browser is another browser, where nobody is logged in.
 func (s browserSUT) Browser() browserSUT {
 	other := *s.browser
-	other.cookie = nil
+	other.cookie, other.organization = nil, ""
 	return browserSUT{&other}
 }
 
@@ -243,7 +255,13 @@ func (s companySUT) Join(token, email string) browserSUT {
 	Expect(s.Accept(token, jansPassword).Code).WithOffset(1).To(Equal(http.StatusNoContent))
 	browser := s.Browser()
 	Expect(browser.LogIn(email, jansPassword).Code).WithOffset(1).To(Equal(http.StatusNoContent))
-	return browser
+	return browser.In(s.firstOf(email))
+}
+
+func (s companySUT) firstOf(email string) string {
+	memberships, err := s.users.Memberships(context.Background(), idFrom(s.IDOf(email)))
+	Expect(err).NotTo(HaveOccurred())
+	return memberships[0].Organization.ID.String()
 }
 
 func tokenIn(reply *httptest.ResponseRecorder) string { return partOf(reply, "token") }

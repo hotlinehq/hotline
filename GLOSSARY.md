@@ -145,8 +145,8 @@ The control plane's HTTP API, for the people who run proxies and for their progr
 _Avoid_: management API, REST API (say what it is for, not its style)
 
 **Organization**:
-A company or a team on the control plane, with its own users, proxies, specs and configs. Nothing of one organization is shown to another.
-_Avoid_: tenant, account, workspace, org
+A company or a team on the control plane, with its own users, proxies, specs and configs. Nothing of one organization is shown to another. A call of the admin API names it in the header `X-Org`.
+_Avoid_: tenant, account, workspace, org (but for that header)
 
 **User**:
 Someone with an account on the control plane: one email address, and one account for all their organizations.

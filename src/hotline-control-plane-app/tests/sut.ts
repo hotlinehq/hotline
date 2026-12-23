@@ -37,9 +37,11 @@ export class Hotline {
     this.api = api;
   }
 
+  private readonly headers = (): Record<string, string> => ({ Cookie: this.cookie, 'X-Org': this.id });
+
   // call makes a call of the admin API as the server admin or as an admin.
   private async call(path: string, data: object): Promise<unknown> {
-    const response = await this.api.post(path, { data, headers: { Cookie: this.cookie } });
+    const response = await this.api.post(path, { data, headers: this.headers() });
     expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
     this.cookie = response.headers()['set-cookie']?.split(';')[0] ?? this.cookie;
     const text = await response.text();
@@ -58,7 +60,7 @@ export class Hotline {
   }
 
   async invited(role: Role, email = this.newUser().email): Promise<{ token: string; email: string }> {
-    const made = await this.call(`/api/v1/organizations/${this.id}/invitations`, { email, role });
+    const made = await this.call('/api/v1/invitations', { email, role });
     return { token: textAt(made, 'token'), email };
   }
 
@@ -74,19 +76,19 @@ export class Hotline {
   }
 
   async passwordLinkFor(user: User): Promise<string> {
-    const answer = await this.api.get(`/api/v1/organizations/${this.id}/members`, {
-      headers: { Cookie: this.cookie },
+    const answer = await this.api.get('/api/v1/members', {
+      headers: this.headers(),
     });
     const list: unknown = await answer.json();
     const members: unknown = typeof list === 'object' && list !== null ? Reflect.get(list, 'members') : undefined;
     if (!Array.isArray(members)) throw new TypeError('no members in the answer');
     const member: unknown = members.find((each: unknown) => textAt(each, 'email') === user.email);
-    const path = `/api/v1/organizations/${this.id}/members/${textAt(member, 'id')}/password-link`;
+    const path = `/api/v1/members/${textAt(member, 'id')}/password-link`;
     return textAt(await this.call(path, {}), 'token');
   }
 
   async token(name: string, tags: Record<string, string> = {}): Promise<string> {
-    return createdProxyToken(await this.call(`/api/v1/organizations/${this.id}/proxy-tokens`, { name, tags })).token;
+    return createdProxyToken(await this.call('/api/v1/proxy-tokens', { name, tags })).token;
   }
 
   // proxyConnects makes the control plane believe that a proxy connected.
@@ -154,17 +156,17 @@ export class Hotline {
 
   // tagsOf are the tags of an integration as the control plane has them.
   async tagsOf(id: string): Promise<Tags> {
-    const path = `/api/v1/organizations/${this.id}/integrations/${id}`;
-    return integration(await (await this.api.get(path, { headers: { Cookie: this.cookie } })).json()).tags;
+    const path = `/api/v1/integrations/${id}`;
+    return integration(await (await this.api.get(path, { headers: this.headers() })).json()).tags;
   }
 
   // hasIntegrations makes many at once that use an api, as another program does.
   async hasIntegrations(count: number, api: string, tags: Tags = {}): Promise<void> {
-    const answer = await this.api.get(`/api/v1/organizations/${this.id}/apis`, { headers: { Cookie: this.cookie } });
+    const answer = await this.api.get('/api/v1/apis', { headers: this.headers() });
     const { id } = apis(await answer.json()).find((each) => each.name === api) ?? { id: '' };
     await Promise.all(
       Array.from({ length: count }, (_, n) =>
-        this.call(`/api/v1/organizations/${this.id}/integrations`, { name: `Customer ${n + 1}`, apiIds: [id], tags }),
+        this.call('/api/v1/integrations', { name: `Customer ${n + 1}`, apiIds: [id], tags }),
       ),
     );
   }

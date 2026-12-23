@@ -101,13 +101,18 @@ func brokenRule(place string, err error) error {
 	}
 }
 
-// logDone logs what a user did, or a program with an API key, and from where.
+// logDone logs what a user did, or a program with an API key, from where and, for a
+// call inside an organization, in which.
 func (a api) logDone(ctx context.Context, change string, by uuid.UUID, more ...any) {
 	who := "user.id"
 	if ctx.Value(keyKey{}) != nil {
 		who = "caller.api_key.id"
 	}
-	a.logger.InfoContext(ctx, change, append([]any{who, by.String(), "client.address", addressOf(ctx).String()}, more...)...)
+	attributes := []any{who, by.String(), "client.address", addressOf(ctx).String()}
+	if organization := organizationIn(ctx); organization != uuid.Nil() {
+		attributes = append(attributes, "organization.id", organization.String())
+	}
+	a.logger.InfoContext(ctx, change, append(attributes, more...)...)
 }
 
 func (api) GetLiveness(context.Context, GetLivenessRequest) (Health, error) {

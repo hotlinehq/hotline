@@ -80,7 +80,7 @@ func Routes(api Operations) []operation.Route {
 {{- range .Responses}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}{{$file = true}}{{end}}{{end}}{{end}}
 {{- range .Responses}}{{if ne .StatusCode "default"}}
 		{{if len $op.Spec.Security}}operation.WithSession{{$role := ""}}{{$capability := ""}}{{range $op.Spec.Security}}{{range $scheme, $scopes := .}}{{range $scopes}}{{if eq $scheme "apiKey"}}{{$capability = .}}{{else}}{{$role = .}}{{end}}{{end}}{{end}}{{end}}
-			{{- if $capability}}OrKey(api.APIKey, {{toGoString $capability}}, {{else}}({{end}}api.Session, {{toGoString $role}}, {{end -}}
+			{{- if $capability}}OrKey(api.APIKey, {{toGoString $capability}}, {{else}}({{end}}api.{{if eq (len (index $op.Spec.Security 0)) 2}}Member{{else}}Session{{end}}, {{toGoString $role}}, {{end -}}
 		{{if $file}}operation.WithFileTurn(api.FileTurn, {{end -}}
 		operation.{{if .Contents}}{{range .Contents}}{{if eq .ContentType "application/octet-stream"}}File{{else}}Reply{{end}}{{end}}{{else if .Headers}}Cookie{{else}}NoContent{{end}}({{printf "%s %s" $op.Method $op.Path | toGoString}}, {{if .Contents}}{{.StatusCode}}, {{end}}read{{$op.OperationId}}, api.{{$op.OperationId}}){{if $file}}){{end}}{{if len $op.Spec.Security}}){{end}},
 {{- end}}{{end}}

@@ -1,7 +1,7 @@
 // Adding an API key: say what it may do, and then copy it, as it is shown once.
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { Refused, createApiKey, messageOf, organizationPath } from './api.ts';
+import { Refused, createApiKey, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAction } from './asking.ts';
 import { callCommand } from './command.ts';
@@ -130,7 +130,7 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
 }
 
 function Made({ place, made }: { place: Place; made: CreatedApiKey }): JSX.Element {
-  const address = window.location.origin + organizationPath(place.organization.id);
+  const address = `${window.location.origin}/api/v1`;
   const readable = things.find(({ can: [read] }) => read !== undefined && made.apiKey.capabilities.includes(read));
   return (
     <>
