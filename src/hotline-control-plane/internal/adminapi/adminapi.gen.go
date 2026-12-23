@@ -31,6 +31,12 @@ const (
 	Viewer Role = "viewer"
 )
 
+// The values of SpecFile.
+const (
+	Converted SpecFile = "converted"
+	Original  SpecFile = "original"
+)
+
 // The values of SpecState.
 const (
 	SpecStateChecking SpecState = "checking"
@@ -230,6 +236,20 @@ type ProxyTokenList struct {
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
+// SpecDownload defines model for SpecDownload.
+type SpecDownload struct {
+	File SpecFile `json:"file"`
+}
+
+// SpecDownloadLink defines model for SpecDownloadLink.
+type SpecDownloadLink struct {
+	EndsAt time.Time `json:"endsAt"`
+	URL    string    `json:"url"`
+}
+
+// SpecFile The file of a version as it came, or as the proxies get it.
+type SpecFile string
+
 // SpecList defines model for SpecList.
 type SpecList struct {
 	Specs []SpecVersion `json:"specs"`
@@ -318,10 +338,8 @@ type Operations interface {
 	GetSpecVersion(ctx context.Context, request GetSpecVersionRequest) (SpecVersion, error)
 	// CheckSpecVersion answers POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check: Check a version
 	CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error)
-	// GetConvertedSpecFile answers GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file: Get the converted file of a version
-	GetConvertedSpecFile(ctx context.Context, request GetConvertedSpecFileRequest) ([]byte, error)
-	// GetSpecFile answers GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file: Get the file of a version
-	GetSpecFile(ctx context.Context, request GetSpecFileRequest) ([]byte, error)
+	// CreateSpecDownloadLink answers POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link: Get a link to download a version
+	CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownloadLinkRequest) (SpecDownloadLink, error)
 	// ListSpecs answers GET /api/v1/organizations/{organizationId}/specs: List the specs
 	ListSpecs(ctx context.Context, request ListSpecsRequest) (SpecList, error)
 	// CreateSpec answers POST /api/v1/organizations/{organizationId}/specs: Create a spec
@@ -336,6 +354,8 @@ type Operations interface {
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
 	// LogIn answers POST /api/v1/session: Log in
 	LogIn(ctx context.Context, request LogInRequest) (*http.Cookie, error)
+	// DownloadSpecFile answers GET /api/v1/spec-downloads/{downloadToken}: Download a file of a version
+	DownloadSpecFile(ctx context.Context, request DownloadSpecFileRequest) (operation.NamedFile, error)
 	// UploadSpecFile answers PUT /api/v1/spec-uploads/{uploadToken}: Upload the file of a version
 	UploadSpecFile(ctx context.Context, request UploadSpecFileRequest) error
 	// GetLiveness answers GET /livez: Check that it runs
@@ -464,16 +484,11 @@ type CheckSpecVersionRequest struct {
 	SpecVersionID  uuid.UUID
 }
 
-// GetConvertedSpecFileRequest is what a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file holds.
-type GetConvertedSpecFileRequest struct {
+// CreateSpecDownloadLinkRequest is what a call of POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link holds.
+type CreateSpecDownloadLinkRequest struct {
 	OrganizationID uuid.UUID
 	SpecVersionID  uuid.UUID
-}
-
-// GetSpecFileRequest is what a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file holds.
-type GetSpecFileRequest struct {
-	OrganizationID uuid.UUID
-	SpecVersionID  uuid.UUID
+	Body           SpecDownload
 }
 
 // ListSpecsRequest is what a call of GET /api/v1/organizations/{organizationId}/specs holds.
@@ -514,6 +529,11 @@ type LogInRequest struct {
 	Body Login
 }
 
+// DownloadSpecFileRequest is what a call of GET /api/v1/spec-downloads/{downloadToken} holds.
+type DownloadSpecFileRequest struct {
+	DownloadToken string
+}
+
 // UploadSpecFileRequest is what a call of PUT /api/v1/spec-uploads/{uploadToken} holds.
 type UploadSpecFileRequest struct {
 	UploadToken string
@@ -552,8 +572,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}", 200, readGetSpecVersion, api.GetSpecVersion)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check", 202, readCheckSpecVersion, api.CheckSpecVersion)),
-		operation.WithSession(api.Session, "viewer", operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file", 200, readGetConvertedSpecFile, api.GetConvertedSpecFile))),
-		operation.WithSession(api.Session, "viewer", operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file", 200, readGetSpecFile, api.GetSpecFile))),
+		operation.WithSession(api.Session, "viewer", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link", 200, readCreateSpecDownloadLink, api.CreateSpecDownloadLink)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs", 201, readCreateSpec, api.CreateSpec)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs/{specId}/versions", 200, readListSpecVersions, api.ListSpecVersions)),
@@ -561,6 +580,7 @@ func Routes(api Operations) []operation.Route {
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
+		operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/spec-downloads/{downloadToken}", 200, readDownloadSpecFile, api.DownloadSpecFile)),
 		operation.WithFileTurn(api.FileTurn, operation.NoContent("PUT /api/v1/spec-uploads/{uploadToken}", readUploadSpecFile, api.UploadSpecFile)),
 		operation.Reply("GET /livez", 200, readGetLiveness, api.GetLiveness),
 		operation.Reply("GET /readyz", 200, readGetReadiness, api.GetReadiness),
@@ -733,20 +753,17 @@ var readCheckSpecVersion = operation.Request[CheckSpecVersionRequest](
 		func(v *CheckSpecVersionRequest, x uuid.UUID) { v.SpecVersionID = x }),
 )
 
-// readGetConvertedSpecFile reads and checks a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file.
-var readGetConvertedSpecFile = operation.Request[GetConvertedSpecFileRequest](
+// readCreateSpecDownloadLink reads and checks a call of POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link.
+var readCreateSpecDownloadLink = operation.Request[CreateSpecDownloadLinkRequest](
 	operation.RequiredPath("organizationId", operation.UUID(),
-		func(v *GetConvertedSpecFileRequest, x uuid.UUID) { v.OrganizationID = x }),
+		func(v *CreateSpecDownloadLinkRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("specVersionId", operation.UUID(),
-		func(v *GetConvertedSpecFileRequest, x uuid.UUID) { v.SpecVersionID = x }),
-)
-
-// readGetSpecFile reads and checks a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file.
-var readGetSpecFile = operation.Request[GetSpecFileRequest](
-	operation.RequiredPath("organizationId", operation.UUID(),
-		func(v *GetSpecFileRequest, x uuid.UUID) { v.OrganizationID = x }),
-	operation.RequiredPath("specVersionId", operation.UUID(),
-		func(v *GetSpecFileRequest, x uuid.UUID) { v.SpecVersionID = x }),
+		func(v *CreateSpecDownloadLinkRequest, x uuid.UUID) { v.SpecVersionID = x }),
+	operation.Body(operation.Object(
+		operation.Required("file", operation.Enum[SpecFile]("original", "converted"),
+			func(v *SpecDownload, x SpecFile) { v.File = x }),
+	),
+		func(v *CreateSpecDownloadLinkRequest, x SpecDownload) { v.Body = x }),
 )
 
 // readListSpecs reads and checks a call of GET /api/v1/organizations/{organizationId}/specs.
@@ -818,6 +835,12 @@ var readLogIn = operation.Request[LogInRequest](
 			func(v *Login, x string) { v.Password = x }),
 	),
 		func(v *LogInRequest, x Login) { v.Body = x }),
+)
+
+// readDownloadSpecFile reads and checks a call of GET /api/v1/spec-downloads/{downloadToken}.
+var readDownloadSpecFile = operation.Request[DownloadSpecFileRequest](
+	operation.RequiredPath("downloadToken", operation.Text(operation.MaxLength(200)),
+		func(v *DownloadSpecFileRequest, x string) { v.DownloadToken = x }),
 )
 
 // readUploadSpecFile reads and checks a call of PUT /api/v1/spec-uploads/{uploadToken}.

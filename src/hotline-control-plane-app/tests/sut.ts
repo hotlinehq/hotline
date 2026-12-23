@@ -1,6 +1,7 @@
 // The app under test, driven in the words of its users. Each test
 // has an organization of its own, so they can run side by side.
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { createdProxyToken } from '../src/read.ts';
@@ -90,6 +91,42 @@ export class Hotline {
   // proxyConnects makes the control plane believe that a proxy connected.
   async proxyConnects(token: string, tags: Record<string, string> = {}, problem = ''): Promise<void> {
     await this.call('/demo/proxies', { token, tags, problem });
+  }
+
+  // gives is a spec's file chosen in the form.
+  async gives(content: string): Promise<void> {
+    await this.page.getByLabel('On this computer').check();
+    await this.page
+      .getByLabel('File', { exact: true })
+      .setInputFiles({ name: 'openapi.yaml', mimeType: 'application/yaml', buffer: Buffer.from(content) });
+  }
+
+  // hasSpec makes a spec with a file and waits until it is checked.
+  async hasSpec(name: string, content: string): Promise<void> {
+    await this.follow('Specs');
+    await this.follow('Add a spec');
+    await this.page.getByLabel('Name').fill(name);
+    await this.gives(content);
+    await this.press('Add the spec');
+    await this.sees(name);
+    await expect(this.rows().first()).toContainText(/Ready|Failed/);
+  }
+
+  // losesAnswer has the next call reach the control plane and its answer get lost.
+  async losesAnswer(method: string, path: string): Promise<void> {
+    let isLost = false;
+    await this.page.route(path, async (route) => {
+      if (isLost || route.request().method() !== method) return route.fallback();
+      isLost = true;
+      await route.fetch();
+      return route.abort();
+    });
+  }
+
+  // downloads gives the name and the content of the file that a button gives.
+  async downloads(button: string): Promise<{ name: string; content: string }> {
+    const [download] = await Promise.all([this.page.waitForEvent('download'), this.press(button)]);
+    return { name: download.suggestedFilename(), content: await readFile(await download.path(), 'utf8') };
   }
 
   async open(path = '/'): Promise<void> {

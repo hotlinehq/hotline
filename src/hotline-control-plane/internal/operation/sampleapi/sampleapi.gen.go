@@ -65,7 +65,7 @@ type Operations interface {
 	// CreateOrder answers POST /shops/{shopId}/orders: Makes an order in a shop.
 	CreateOrder(ctx context.Context, request CreateOrderRequest) (Order, error)
 	// SeeSign answers GET /shops/{shopId}/sign: Gives the picture.
-	SeeSign(ctx context.Context, request SeeSignRequest) ([]byte, error)
+	SeeSign(ctx context.Context, request SeeSignRequest) (operation.NamedFile, error)
 	// HangSign answers POST /shops/{shopId}/sign: Puts a picture above the door.
 	HangSign(ctx context.Context, request HangSignRequest) error
 	// EndVisit answers DELETE /visit: Ends the visit.

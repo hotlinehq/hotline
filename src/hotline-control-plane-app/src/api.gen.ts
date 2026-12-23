@@ -488,27 +488,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file": {
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get the file of a version
-         * @description The file exactly as it was uploaded, or a `409` when there is none yet.
-         */
-        get: operations["getSpecFile"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Get a link to download a version
+         * @description The link needs no login: whoever has it can download the file with it, as
+         *     `curl -fOJ URL` does, so keep it to yourself. It works for 15 minutes, as often
+         *     as you like, and cannot be taken back. It gives the file that the version has
+         *     then: one that is not ready may get another.
+         *
+         *     `original` is the file exactly as it came: as a zip archive when the spec was
+         *     imported in several files, or in one that names itself by its address. A
+         *     version without a file gives a `409`.
+         *
+         *     `converted` is the file as the proxies get it, in the place of the original: in
+         *     OpenAPI 3.2 and YAML, with only what they read. When `changes` is empty this
+         *     gives a `409`: then they use the original. A version that failed has it too, as
+         *     its `problems` are those of this file.
+         *
+         *     Use the link exactly as it is given. It is a full address, or one that
+         *     starts with `/` and belongs to this server; which of them may change.
+         */
+        post: operations["createSpecDownloadLink"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file": {
+    "/api/v1/spec-downloads/{downloadToken}": {
         parameters: {
             query?: never;
             header?: never;
@@ -516,13 +531,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get the converted file of a version
-         * @description The file as the proxies get it, in the place of the one that was uploaded: in
-         *     OpenAPI 3.2 and YAML, with only what they read. A `409` when `changes` is
-         *     empty: then they use the file as it was uploaded. A version that failed has
-         *     it too, as its `problems` are those of this file.
+         * Download a file of a version
+         * @description The link that `createSpecDownloadLink` gives, which stands in for a login. The
+         *     reply names the file, such as `stripe-2.yaml`. A link that is wrong or older
+         *     than 15 minutes gets a `404`. A version that lost its file since, as it was
+         *     started again, gives a `409`. Four files at a time go to one organization: one
+         *     more waits, and gets a `503` after 5 seconds.
          */
-        get: operations["getConvertedSpecFile"];
+        get: operations["downloadSpecFile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -807,7 +823,7 @@ export interface components {
             importedFrom?: string;
             /** @description Why a version failed: what has to change in its file, or why it was not imported. At most 100. */
             problems: string[];
-            /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `getConvertedSpecFile` gives the changed one. */
+            /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `createSpecDownloadLink` leads to the changed one. */
             changes: string[];
             /** @description How many bytes the file has, 0 without one. */
             size: number;
@@ -827,6 +843,20 @@ export interface components {
             uploadUrl?: string;
             /** Format: date-time */
             uploadEndsAt?: string;
+        };
+        SpecDownload: {
+            file: components["schemas"]["SpecFile"];
+        };
+        /**
+         * @description The file of a version as it came, or as the proxies get it.
+         * @enum {string}
+         */
+        SpecFile: "original" | "converted";
+        SpecDownloadLink: {
+            /** @description Where to `GET` the file, a full address or one that starts with `/`. */
+            url: string;
+            /** Format: date-time */
+            endsAt: string;
         };
         PasswordLink: {
             /** @description What the member sets a new password with. */
@@ -1809,43 +1839,57 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    getSpecFile: {
+    createSpecDownloadLink: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 organizationId: string;
                 specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "file": "original"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SpecDownload"];
+            };
+        };
+        responses: {
+            /** @description The link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "/api/v1/spec-downloads/the-token",
+                     *       "endsAt": "2027-01-01T12:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SpecDownloadLink"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadSpecFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                downloadToken: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
             /** @description The file. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/octet-stream": string;
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getConvertedSpecFile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                organizationId: string;
-                specVersionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The converted file. */
             200: {
                 headers: {
                     [name: string]: unknown;

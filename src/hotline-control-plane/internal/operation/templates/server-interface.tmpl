@@ -63,7 +63,7 @@ type Operations interface {
 {{- if and .Headers .Contents}}{{slice "a reply with a cookie is a 204" 999}}{{end}}
 {{- if .Contents}}{{if not (eq .StatusCode "200" "201" "202")}}{{slice "a reply with a body is a 200, 201 or 202" 999}}{{end}}
 {{- else if ne .StatusCode "204"}}{{slice "a reply without a body is a 204" 999}}{{end}}
-{{- range .Contents}}{{if eq .ContentType "application/octet-stream"}}([]byte, error)
+{{- range .Contents}}{{if eq .ContentType "application/octet-stream"}}(operation.NamedFile, error)
 {{- else if ne .ContentType "application/json"}}{{slice "a body is application/json, or a file: application/octet-stream" 999}}
 {{- else}}({{.Schema.TypeDecl}}, error){{end}}{{else}}{{if .Headers}}(*http.Cookie, error){{else}}error{{end}}{{end}}
 {{- end -}}

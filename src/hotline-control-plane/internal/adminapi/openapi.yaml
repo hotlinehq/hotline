@@ -610,41 +610,63 @@ paths:
               schema: { $ref: '#/components/schemas/SpecVersion' }
               example: { id: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: stripe, number: 2, state: checking, importedFrom: 'https://example.com/openapi.yaml', problems: [], changes: [], size: 6215543, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file:
-    get:
-      operationId: getSpecFile
+  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/download-link:
+    post:
+      operationId: createSpecDownloadLink
       tags: [Specs]
-      summary: Get the file of a version
+      summary: Get a link to download a version
       description: |-
-        The file exactly as it was uploaded, or a `409` when there is none yet.
+        The link needs no login: whoever has it can download the file with it, as
+        `curl -fOJ URL` does, so keep it to yourself. It works for 15 minutes, as often
+        as you like, and cannot be taken back. It gives the file that the version has
+        then: one that is not ready may get another.
+        
+        `original` is the file exactly as it came: as a zip archive when the spec was
+        imported in several files, or in one that names itself by its address. A
+        version without a file gives a `409`.
+        
+        `converted` is the file as the proxies get it, in the place of the original: in
+        OpenAPI 3.2 and YAML, with only what they read. When `changes` is empty this
+        gives a `409`: then they use the original. A version that failed has it too, as
+        its `problems` are those of this file.
+        
+        Use the link exactly as it is given. It is a full address, or one that
+        starts with `/` and belongs to this server; which of them may change.
       security: [{ session: [viewer] }]
       parameters:
         - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SpecDownload' }
+            example: { file: original }
+      responses:
+        '200':
+          description: The link.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SpecDownloadLink' }
+              example: { url: /api/v1/spec-downloads/the-token, endsAt: '2027-01-01T12:15:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/spec-downloads/{downloadToken}:
+    get:
+      operationId: downloadSpecFile
+      tags: [Specs]
+      summary: Download a file of a version
+      description: |-
+        The link that `createSpecDownloadLink` gives, which stands in for a login. The
+        reply names the file, such as `stripe-2.yaml`. A link that is wrong or older
+        than 15 minutes gets a `404`. A version that lost its file since, as it was
+        started again, gives a `409`. Four files at a time go to one organization: one
+        more waits, and gets a `503` after 5 seconds.
+      security: []
+      parameters:
+        - { name: downloadToken, in: path, required: true, schema: { type: string, maxLength: 200 } }
       responses:
         '200':
           description: The file.
-          content:
-            application/octet-stream:
-              schema: { type: string, format: binary }
-        default: { $ref: '#/components/responses/Problem' }
-  /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file:
-    get:
-      operationId: getConvertedSpecFile
-      tags: [Specs]
-      summary: Get the converted file of a version
-      description: |-
-        The file as the proxies get it, in the place of the one that was uploaded: in
-        OpenAPI 3.2 and YAML, with only what they read. A `409` when `changes` is
-        empty: then they use the file as it was uploaded. A version that failed has
-        it too, as its `problems` are those of this file.
-      security: [{ session: [viewer] }]
-      parameters:
-        - { name: organizationId, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: specVersionId, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        '200':
-          description: The converted file.
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
@@ -968,7 +990,7 @@ components:
         state: { $ref: '#/components/schemas/SpecState' }
         importedFrom: { type: string, description: 'The web address its file comes from. It is left out for an upload.' }
         problems: { type: array, items: { type: string }, description: 'Why a version failed: what has to change in its file, or why it was not imported. At most 100.' }
-        changes: { type: array, items: { type: string }, description: 'What the control plane changed in the file to make it what the proxies read, empty when nothing. `getConvertedSpecFile` gives the changed one.' }
+        changes: { type: array, items: { type: string }, description: 'What the control plane changed in the file to make it what the proxies read, empty when nothing. `createSpecDownloadLink` leads to the changed one.' }
         size: { type: integer, description: 'How many bytes the file has, 0 without one.' }
         createdAt: { type: string, format: date-time }
     SpecList:
@@ -989,6 +1011,21 @@ components:
         version: { $ref: '#/components/schemas/SpecVersion' }
         uploadUrl: { type: string, description: 'Where to `PUT` the file, a full address or one that starts with `/`.' }
         uploadEndsAt: { type: string, format: date-time }
+    SpecDownload:
+      type: object
+      required: [file]
+      properties:
+        file: { $ref: '#/components/schemas/SpecFile' }
+    SpecFile:
+      type: string
+      enum: [original, converted]
+      description: The file of a version as it came, or as the proxies get it.
+    SpecDownloadLink:
+      type: object
+      required: [url, endsAt]
+      properties:
+        url: { type: string, description: 'Where to `GET` the file, a full address or one that starts with `/`.' }
+        endsAt: { type: string, format: date-time }
     PasswordLink:
       type: object
       required: [token, endsAt]

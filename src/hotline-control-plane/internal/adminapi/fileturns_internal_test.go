@@ -37,6 +37,20 @@ func TestAnOrganizationSendsOneFileAtATimeAndGetsAnother(t *testing.T) {
 	})
 }
 
+func TestAnOrganizationGetsAFewFilesAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g, sut, acme := NewWithT(t), newFileTurns(), fileTurn{uuid.NewV7(), http.MethodGet}
+		for range downloadsAtOnce {
+			_, err := sut.take(t.Context(), acme)
+			g.Expect(err).NotTo(HaveOccurred())
+		}
+
+		_, err := sut.take(t.Context(), acme)
+
+		g.Expect(err).To(MatchError(errTooManyFiles))
+	})
+}
+
 func TestAllOrganizationsTogetherHoldSoManyFiles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g, sut := NewWithT(t), newFileTurns()

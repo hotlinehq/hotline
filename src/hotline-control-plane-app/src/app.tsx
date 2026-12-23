@@ -5,11 +5,15 @@ import { Link, go, goInstead, usePath } from './address.tsx';
 import { AddProxy } from './addproxy.tsx';
 import { Invitations } from './invitations.tsx';
 import { Organizations } from './organizations.tsx';
+import { NoPage } from './nopage.tsx';
 import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
 import type { Place } from './place.ts';
 import { Proxies } from './proxies.tsx';
 import type { Me } from './read.ts';
+import { AddSpec } from './specform.tsx';
+import { Spec } from './spec.tsx';
+import { Specs } from './specs.tsx';
 import { Tokens } from './tokens.tsx';
 import { Users } from './users.tsx';
 
@@ -106,6 +110,7 @@ export function App(): JSX.Element | null {
 const pages = [
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
+  { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
 ] as const;
@@ -202,12 +207,19 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
       return <NoPage />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
+    case 'specs':
+      return <Specs key={place.organization.id} place={place} />;
+    case 'specs/add':
+      if (place.isAdmin) return <AddSpec key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'users':
       return <Users key={place.organization.id} place={place} me={me} />;
     case 'invitations':
       return <Invitations key={place.organization.id} place={place} />;
-    default:
-      return <NoPage />;
+    default: {
+      const [, spec] = /^specs\/([^/]+)$/.exec(page) ?? [];
+      return spec === undefined ? <NoPage /> : <Spec key={spec} place={place} id={spec} />;
+    }
   }
 }
 
@@ -219,17 +231,6 @@ function Nowhere({ me, path }: { me: Me; path: string }): JSX.Element | null {
     <>
       <Title>No organization yet</Title>
       <p>You are in no organization any more. An admin can invite you again.</p>
-    </>
-  );
-}
-
-function NoPage(): JSX.Element {
-  return (
-    <>
-      <Title>No such page</Title>
-      <p>
-        It is not here, or not for you. <Link to="/">Go to the first page</Link>
-      </p>
     </>
   );
 }

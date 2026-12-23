@@ -33,7 +33,28 @@ var _ = Describe("A version of a spec", func() {
 		sut.now = first.EndsAt
 		Expect(sut.StoreFile(context.Background(), first.Token, []byte("two"))).To(MatchError(specs.ErrNoUpload))
 
-		Expect(sut.File(context.Background(), sut.acme, first.Version.ID)).To(BeEquivalentTo("one"))
+		Expect(sut.File(context.Background(), sut.acme, first.Version.ID)).To(Equal(specs.Download{Name: "stripe-1.yaml", File: []byte("one")}))
+	})
+
+	DescribeTable("has a file that is called by what is in it",
+		func(file, name string) {
+			sut := forAcme()
+			first := sut.Spec("stripe")
+			Expect(sut.StoreFile(context.Background(), first.Token, []byte(file))).To(Succeed())
+
+			Expect(sut.File(context.Background(), sut.acme, first.Version.ID)).To(HaveField("Name", name))
+		},
+		Entry("YAML", "openapi: 3.2.0", "stripe-1.yaml"),
+		Entry("JSON", "\n { }", "stripe-1.json"),
+		Entry("an archive of several files", "PK\x03\x04", "stripe-1.zip"),
+	)
+
+	It("has no file when there is no such version", func() {
+		sut := forAcme()
+
+		_, err := sut.File(context.Background(), sut.acme, uuid.NewV7())
+
+		Expect(err).To(MatchError(specs.ErrNotFound))
 	})
 
 	It("has a link of its own each time it is started", func() {
