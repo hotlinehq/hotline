@@ -5,11 +5,18 @@
         "source": "github",
         "repo": "JetBrains/go-modern-guidelines"
       }
+    },
+    "decomplect": {
+      "source": {
+        "source": "github",
+        "repo": "hotlinehq/decomplect"
+      }
     }
   },
   "enabledPlugins": {
     "modern-go-guidelines@goland-claude-marketplace": true,
-    "claude-security@claude-plugins-official": true
+    "claude-security@claude-plugins-official": true,
+    "decomplect@decomplect": true
   },
   "enableWorkflows": true
 }
