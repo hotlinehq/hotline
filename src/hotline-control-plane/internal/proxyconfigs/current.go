@@ -29,8 +29,14 @@ const (
 
 // current is what the proxies of one organization get now.
 type current struct {
+	// reads has room for one, who reads the store. The others need not wait for
+	// it, as that takes a while with many integrations.
+	reads chan struct{}
+
+	// mu guards what follows, and is never held while the store is read.
 	mu sync.Mutex
-	// checkedAt is when revision was the newest.
+	// checkedAt is when revision was the newest. It is zero before the first
+	// time.
 	checkedAt time.Time
 	revision  int64
 	configs   []ProxyConfig
@@ -39,7 +45,10 @@ type current struct {
 	// the same configs, so that proxies with other tags share one.
 	byTags map[string]*proxies.Config
 	byHash map[proxies.Hash]*proxies.Config
-	// files are the spec files that proxies were sent, by version.
+
+	// filesMu guards the spec files that proxies were sent, by version. It is
+	// held while one is read, so that all who need it get the same one.
+	filesMu   sync.Mutex
 	files     map[uuid.UUID][]byte
 	filesUsed time.Time
 }
@@ -47,14 +56,15 @@ type current struct {
 // ConfigFor gives the config for the proxies of an organization that have these
 // tags: the proxy config with the most of them, and the apis of the
 // integrations that such proxies know. It is nil when there is none. A change is
-// in it after 2 seconds at most.
+// in it 2 seconds later at most, and the time it takes to read it.
 func (p *ProxyConfigs) ConfigFor(ctx context.Context, organization uuid.UUID, tags map[string]string) (*proxies.Config, error) {
 	c := p.currentOf(organization)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.refresh(ctx, p.store, organization, p.now()); err != nil {
+	c.forgetFiles(p.now())
+	if err := c.refresh(ctx, p.store, organization, p.now); err != nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	key := string(text(tags))
 	config, known := c.byTags[key]
 	if !known {
@@ -72,17 +82,35 @@ func (p *ProxyConfigs) currentOf(organization uuid.UUID) *current {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.current[organization] == nil {
-		p.current[organization] = &current{revision: -1, files: map[uuid.UUID][]byte{}}
+		p.current[organization] = &current{reads: make(chan struct{}, 1), files: map[uuid.UUID][]byte{}}
 	}
 	return p.current[organization]
 }
 
 // refresh reads the proxy configs and apis again when they may have changed.
-func (c *current) refresh(ctx context.Context, store Store, organization uuid.UUID, now time.Time) error {
-	if now.Sub(c.filesUsed) > filesKeptFor {
-		clear(c.files)
+// While somebody else does, it is content with what was read before.
+func (c *current) refresh(ctx context.Context, store Store, organization uuid.UUID, now func() time.Time) error {
+	_, checkedAt := c.read()
+	if now().Sub(checkedAt) < freshFor {
+		return nil
 	}
-	if now.Sub(c.checkedAt) < freshFor {
+	select {
+	case c.reads <- struct{}{}:
+	default:
+		if !checkedAt.IsZero() {
+			return nil
+		}
+		select {
+		case c.reads <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	defer func() { <-c.reads }()
+	// Somebody else may have read it in the meantime.
+	startedAt := now()
+	before, checkedAt := c.read()
+	if startedAt.Sub(checkedAt) < freshFor {
 		return nil
 	}
 	// It is asked first: what changes from here on has another one.
@@ -90,20 +118,44 @@ func (c *current) refresh(ctx context.Context, store Store, organization uuid.UU
 	if err != nil {
 		return err
 	}
-	if revision != c.revision {
-		configs, err := store.ProxyConfigs(ctx, organization)
-		if err != nil {
-			return err
-		}
-		apis, err := store.UsedAPIs(ctx, organization)
-		if err != nil {
-			return err
-		}
-		c.revision, c.configs, c.apis = revision, configs, apis
-		c.byTags, c.byHash = map[string]*proxies.Config{}, map[proxies.Hash]*proxies.Config{}
+	if !checkedAt.IsZero() && revision == before {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.checkedAt = startedAt
+		return nil
 	}
-	c.checkedAt = now
+	configs, err := store.ProxyConfigs(ctx, organization)
+	if err != nil {
+		return err
+	}
+	apis, err := store.UsedAPIs(ctx, organization)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.checkedAt, c.revision, c.configs, c.apis = startedAt, revision, configs, apis
+	c.byTags, c.byHash = map[string]*proxies.Config{}, map[proxies.Hash]*proxies.Config{}
 	return nil
+}
+
+// read says which revision was read last, and when that was the newest.
+func (c *current) read() (int64, time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.revision, c.checkedAt
+}
+
+// forgetFiles frees the memory of the spec files when no proxy was sent one for
+// a while. Who reads one now needs them.
+func (c *current) forgetFiles(now time.Time) {
+	if !c.filesMu.TryLock() {
+		return
+	}
+	defer c.filesMu.Unlock()
+	if now.Sub(c.filesUsed) > filesKeptFor {
+		clear(c.files)
+	}
 }
 
 // make makes the config for proxies with some tags, nil when no proxy config is
@@ -153,8 +205,8 @@ func specName(version uuid.UUID) string { return "specs/" + version.String() + "
 // it.
 func (p *ProxyConfigs) SpecFiles(ctx context.Context, organization uuid.UUID, config *proxies.Config) (map[string][]byte, error) {
 	c := p.currentOf(organization)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.filesMu.Lock()
+	defer c.filesMu.Unlock()
 	c.filesUsed = p.now()
 	files := map[string][]byte{}
 	for _, version := range config.SpecVersions {

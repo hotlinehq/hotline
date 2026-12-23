@@ -264,28 +264,44 @@ func (p *Proxies) Forget(ctx context.Context, organization uuid.UUID) error {
 	return p.store.KeepLatestProxies(ctx, organization, mostKept)
 }
 
-// HasNews says whether the config for a proxy is another one than when it
-// said something last, which gave it as it is here. Then Report has what to send
-// it. One that said nothing yet, the zero Proxy, has none.
-func (p *Proxies) HasNews(ctx context.Context, proxy Proxy) (bool, error) {
+// Follow finds out whether another config is for a proxy than when it said
+// something last, which gave it as it is here. If so, it gives the proxy as it
+// is now, which has to be sent its config when its state is Sent. A proxy that
+// said nothing yet, the zero Proxy, has no config to follow, and one with a
+// newer connection is followed there.
+func (p *Proxies) Follow(ctx context.Context, proxy Proxy) (Proxy, bool, error) {
 	if proxy.ID == uuid.Nil() || proxy.State == Refused {
-		return false, nil
+		return Proxy{}, false, nil
 	}
 	want, err := p.configs.ConfigFor(ctx, proxy.Organization, proxy.Tags)
+	if err != nil {
+		return Proxy{}, false, err
+	}
 	now := proxy
 	now.follow(want)
-	return err == nil && !reflect.DeepEqual(now, proxy), err
+	if reflect.DeepEqual(now, proxy) {
+		return Proxy{}, false, nil
+	}
+	stored, err := p.store.Proxy(ctx, proxy.Organization, proxy.ID)
+	if err == nil && stored.Connection == proxy.Connection {
+		return now, true, p.store.PutProxy(ctx, now)
+	}
+	if errors.Is(err, ErrNoProxy) {
+		err = nil
+	}
+	return Proxy{}, false, err
 }
 
 // Files gives the config that a proxy in state Sent has to be sent, and the
-// files of the specs that it names, by their names in it.
+// files of the specs that it names, by their names in it. It gives none when
+// another config is for the proxy by now: Follow or its next Report tells.
 func (p *Proxies) Files(ctx context.Context, proxy Proxy) (*Config, map[string][]byte, error) {
-	config, err := p.configs.ConfigFor(ctx, proxy.Organization, proxy.Tags)
-	if err != nil {
-		return nil, nil, err
+	if idle := idleConfig(); proxy.Config == idle.Hash {
+		return idle, nil, nil
 	}
-	if config == nil {
-		return idleConfig(), nil, nil
+	config, err := p.configs.ConfigFor(ctx, proxy.Organization, proxy.Tags)
+	if err != nil || config == nil || config.Hash != proxy.Config {
+		return nil, nil, err
 	}
 	specs, err := p.configs.SpecFiles(ctx, proxy.Organization, config)
 	return config, specs, err
@@ -322,8 +338,10 @@ func (p *Proxy) follow(want *Config) {
 		}
 		want = idle
 	}
-	// It failed if it said so of this very config, and not of one before.
-	hasFailed := p.State == Failed && p.Config == want.Hash
+	// It failed if it said so of this very version, and not of one before. A new
+	// one with the same settings is tried again, as what was missing on the
+	// proxy's machine may be there now.
+	hasFailed := p.State == Failed && p.Config == want.Hash && p.ProxyConfig == want.ProxyConfig && p.ProxyConfigVersion == want.Version
 	p.Config, p.ProxyConfig, p.ProxyConfigVersion = want.Hash, want.ProxyConfig, want.Version
 	switch {
 	case want.Problem != "":

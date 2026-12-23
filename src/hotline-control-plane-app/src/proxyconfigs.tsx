@@ -7,6 +7,7 @@ import { useAsked } from './asking.ts';
 import { Note, Table, TagList, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { Proxy, ProxyConfig } from './read.ts';
+import { followersOf } from './settings.ts';
 
 export function ProxyConfigs({ place }: { place: Place }): JSX.Element {
   const organization = place.organization.id;
@@ -55,7 +56,7 @@ export function ProxyConfigs({ place }: { place: Place }): JSX.Element {
 }
 
 function Tally({ config, proxies }: { config: ProxyConfig; proxies: Proxy[] }): JSX.Element {
-  const its = proxies.filter(({ connected, proxyConfigId }) => connected && proxyConfigId === config.id);
+  const its = followersOf(config.id, proxies);
   const failed = its.filter(({ state }) => state === 'failed').length;
   const running = its.filter(
     ({ state, proxyConfigVersion }) => state === 'applied' && proxyConfigVersion === config.version,

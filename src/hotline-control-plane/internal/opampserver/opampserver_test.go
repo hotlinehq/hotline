@@ -2,6 +2,7 @@ package opampserver_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -118,11 +119,73 @@ var _ = Describe("A proxy that connects", func() {
 		Expect(proxy.Configs()).To(HaveLen(1))
 	})
 
+	It("is sent its config over WebSocket once the file of a spec can be read again", func() {
+		sut := forAcme()
+		sut.HasAPI("adyen", "the spec of adyen")
+		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		sut.store.LoseFiles(true)
+		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.log).Should(gbytes.Say(`a proxy cannot be sent its config.*proxy.id=` + proxy.id.String() + `.*broken`))
+		Expect(sut.States()).To(Equal([]proxies.State{proxies.Sent}))
+
+		sut.store.LoseFiles(false)
+
+		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
+	})
+
+	It("waits for its config while 16 others are sent theirs, over WebSocket and HTTP alike", func() {
+		sut := forAcme()
+		sut.HasAPI("adyen", strings.Repeat("the spec of adyen\n", 1<<20))
+		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		described := func() *protobufs.AgentToServer {
+			message := someProxy()
+			message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
+			return message
+		}
+		readers := make([]socketSUT, 16)
+		for i := range readers {
+			readers[i] = sut.Dial()
+			readers[i].Say(described())
+			// None reads on, so each keeps its turn.
+			readers[i].HearStartOfConfig()
+		}
+
+		last := sut.Connect("ws", map[string]string{"env": "prod"})
+		Eventually(sut.States).Should(HaveLen(17))
+		Consistently(last.Configs).WithTimeout(200 * time.Millisecond).Should(BeEmpty())
+		asked, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		_, err := sut.post(asked, "Bearer "+sut.secret, described())
+		Expect(err).To(MatchError(context.DeadlineExceeded))
+
+		for _, reader := range readers {
+			Expect(reader.Close()).To(Succeed())
+		}
+		Eventually(last.Configs).WithTimeout(10 * time.Second).Should(HaveLen(1))
+		Expect(sut.Ask(described()).GetRemoteConfig()).NotTo(BeNil())
+	})
+
+	It("is cut off when it does not read a change of its config in time", func() {
+		sut := forAcme()
+		reader := sut.Dial()
+		described := someProxy()
+		described.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
+		reader.Say(described)
+		reader.HearConfig()
+		sut.HasAPI("adyen", strings.Repeat("the spec of adyen\n", 1<<20))
+		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		reader.HearStartOfConfig()
+
+		sut.Unfollow()
+
+		Eventually(func() uuid.UUID { return sut.Listed().Connection }).Should(Equal(uuid.Nil()))
+	})
+
 	It("is asked to come back when the file of a spec cannot be read", func() {
 		sut := forAcme()
 		sut.HasAPI("adyen", "the spec of adyen")
 		sut.HasProxyConfig(map[string]string{"env": "prod"})
-		sut.store.LoseFiles()
+		sut.store.LoseFiles(true)
 		message := someProxy()
 		message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
 
@@ -317,7 +380,7 @@ var _ = Describe("The place where proxies connect", func() {
 		described := someProxy()
 		described.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
 		conn.Say(described)
-		Expect(conn.Hear().GetRemoteConfig()).NotTo(BeNil())
+		Expect(conn.HearConfig()).NotTo(BeNil())
 
 		conn.Say(someProxy())
 		Expect(conn.Hear().GetErrorResponse().GetErrorMessage()).To(ContainSubstring("one proxy"))
@@ -330,7 +393,7 @@ var _ = Describe("The place where proxies connect", func() {
 		described := someProxy()
 		described.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
 		conn.Say(described)
-		conn.Hear()
+		conn.HearConfig()
 
 		sut.store.Break()
 		conn.Say(described)
@@ -363,7 +426,7 @@ type store struct {
 	// noRevision says that nobody can tell whether an organization changed.
 	noRevision atomic.Bool
 	// noFiles says that no file of a spec can be read.
-	noFiles bool
+	noFiles atomic.Bool
 	// lost says which proxies cannot be stored, none when it is nil.
 	lost func(proxies.Proxy) bool
 }
@@ -398,10 +461,10 @@ func (s *store) DeleteProxies(ctx context.Context, seenBy time.Time) error {
 
 func (s *store) LoseRevision() { s.noRevision.Store(true) }
 
-func (s *store) LoseFiles() { s.noFiles = true }
+func (s *store) LoseFiles(all bool) { s.noFiles.Store(all) }
 
 func (s *store) ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
-	if s.noFiles {
+	if s.noFiles.Load() {
 		return nil, errBroken
 	}
 	return s.Store.ReadySpecFile(ctx, organization, version)
@@ -486,6 +549,8 @@ type serverSUT struct {
 	reason string
 	server *httptest.Server
 	opamp  *opampserver.Server
+	// Unfollow ends FollowEvery.
+	Unfollow context.CancelFunc
 }
 
 func forAcme() *serverSUT {
@@ -569,6 +634,7 @@ func (s *serverSUT) start(address string) {
 	s.URL = s.server.URL
 	ctx, cancel := context.WithCancel(context.Background())
 	server, opamp := s.server, s.opamp
+	s.Unfollow = cancel
 	go opamp.FollowEvery(ctx, 10*time.Millisecond)
 	DeferCleanup(func() {
 		cancel()
@@ -616,16 +682,20 @@ func (s *serverSUT) Listed() proxies.Proxy {
 
 // Post sends one message over plain HTTP.
 func (s *serverSUT) Post(authorization string, message *protobufs.AgentToServer) *http.Response {
-	body, err := proto.Marshal(message)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.URL+"/v1/opamp", bytes.NewReader(body))
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	request.Header.Set("Content-Type", "application/x-protobuf")
-	request.Header.Set("Authorization", authorization)
-	reply, err := http.DefaultClient.Do(request)
+	reply, err := s.post(context.Background(), authorization, message)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(reply.Body.Close)
 	return reply
+}
+
+func (s *serverSUT) post(ctx context.Context, authorization string, message *protobufs.AgentToServer) (*http.Response, error) {
+	body, err := proto.Marshal(message)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/v1/opamp", bytes.NewReader(body))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	request.Header.Set("Content-Type", "application/x-protobuf")
+	request.Header.Set("Authorization", authorization)
+	return http.DefaultClient.Do(request)
 }
 
 // Ask sends one message over plain HTTP, and gives the answer.
@@ -664,6 +734,24 @@ func (s socketSUT) Hear() *protobufs.ServerToAgent {
 	answer := &protobufs.ServerToAgent{}
 	Expect(proto.Unmarshal(body[1:], answer)).WithOffset(1).To(Succeed())
 	return answer
+}
+
+// HearStartOfConfig reads the first bytes of a config, and leaves the others.
+func (s socketSUT) HearStartOfConfig() {
+	for {
+		_, message, err := s.NextReader()
+		Expect(err).WithOffset(1).NotTo(HaveOccurred())
+		if _, err = io.CopyN(io.Discard, message, 1<<10); err == nil {
+			return
+		}
+	}
+}
+
+// HearConfig hears the reply to a message and the config that comes with it,
+// one of them first, and gives the config.
+func (s socketSUT) HearConfig() *protobufs.AgentRemoteConfig {
+	one, other := s.Hear(), s.Hear()
+	return cmp.Or(one.GetRemoteConfig(), other.GetRemoteConfig())
 }
 
 func someProxy() *protobufs.AgentToServer {

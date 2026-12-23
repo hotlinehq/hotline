@@ -75,7 +75,7 @@ func isExpected(warning string) bool {
 }
 
 // secretsIn finds the headers whose value is written out, as it may be a
-// secret. A proxy config holds none: the proxy reads them on its own machine
+// secret, and the endpoints with a user name or password. A proxy config holds none: the proxy reads them on its own machine
 // (Peter, 2026-12-23).
 func secretsIn(place string, value any) []string {
 	var found []string
@@ -83,6 +83,11 @@ func secretsIn(place string, value any) []string {
 	case map[string]any:
 		for _, name := range inOrder(value) {
 			at := place + "." + name
+			// The rules of the proxy refuse it too, but not next to a setting that
+			// only the proxy can read. An address that cannot be read counts too.
+			if address, _ := value[name].(string); name == "endpoint" && strings.Contains(address, "@") {
+				found = append(found, at+": a user name or password in it may be a secret, so use headers")
+			}
 			headers, isObject := value[name].(map[string]any)
 			if name != "headers" || !isObject {
 				found = append(found, secretsIn(at, value[name])...)

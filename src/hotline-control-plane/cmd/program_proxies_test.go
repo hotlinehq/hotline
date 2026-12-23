@@ -200,7 +200,11 @@ func freePort() string {
 // answer, as the host of the call does not exist.
 func callThrough(address string) error {
 	client := http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: address})}}
-	reply, err := client.Get("http://nobody.example.invalid/") //nolint:noctx // it has a timeout
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "http://nobody.example.invalid/", http.NoBody)
+	if err != nil {
+		return err
+	}
+	reply, err := client.Do(request)
 	if err != nil {
 		return err
 	}

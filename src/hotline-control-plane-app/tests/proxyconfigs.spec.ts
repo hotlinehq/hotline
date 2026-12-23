@@ -93,7 +93,8 @@ test('the form says all that a proxy could not use, and what it cannot read itse
   await hotline.press('Remove: Listener apps', 1);
   await hotline.press('Review');
   await hotline.reads('Nothing changes.');
-  await expect(page.getByRole('button', { name: 'Send to proxies' })).toBeDisabled();
+  await hotline.press('Send again');
+  await hotline.reads(/^2, saved/);
 });
 
 test('settings without a field stay when another one changes', async ({ hotline }) => {
@@ -127,6 +128,44 @@ test('settings without a field stay when another one changes', async ({ hotline 
   await hotline.press('Review');
 
   await expect(hotline.rows()).toHaveText('exporters[1].otlp.queueDisk1GiB2GiB');
+});
+
+test('what a proxy reads from a variable stays, and nothing is there twice', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: { env: 'ADDRESS' }, connect: { cert: 'ours' } } },
+      certs: { ours: { cert: { env: 'CA_FILE' }, key: '/ca-key.pem' } },
+      exporters: [{ otlp: { endpoint: { env: 'COLLECTOR' }, queueFolder: '/queue', queueDisk: '1GiB' } }],
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Name', { exact: true }).fill('main');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('nameprodmain');
+
+  await hotline.press('Edit');
+  await hotline.page.getByLabel('Address', { exact: true }).fill('tcp://:8080');
+  await hotline.press('Review');
+  await hotline.reads(/The setting “address” of the listener “apps” is there twice/);
+});
+
+test('a proxy that a proxy config is not for any more is not among its proxies', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod', { env: 'prod' });
+  await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await expect(hotline.row('env=prod')).toContainText('Running', { timeout: 15_000 });
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Tag value').fill('live');
+  await hotline.press('Review');
+  await hotline.reads(/1 connected proxy will not get it any more/);
+  await hotline.press('Send to proxies');
+
+  await expect(hotline.page.locator('.followers')).toContainText('None now.', { timeout: 15_000 });
 });
 
 test('nobody saves over a version they have not seen', async ({ hotline }) => {

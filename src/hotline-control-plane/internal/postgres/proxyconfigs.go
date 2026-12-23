@@ -72,13 +72,16 @@ func (s *Store) Revision(ctx context.Context, organization uuid.UUID) (int64, er
 
 func (s *Store) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.UsedAPI, error) {
 	// Hundreds of thousands of integrations may have an api, with few sets of
-	// tags.
+	// tags. Each set is found once first, as putting them all together takes
+	// four times as long.
 	rows, _ := s.pool.Query(ctx, `
 		SELECT apis.name, hosts, spec_version_id, coalesce(octet_length(converted_file), size), used.tags
 		FROM apis JOIN spec_versions ON spec_versions.id = spec_version_id
 		JOIN (
-			SELECT api_id, jsonb_agg(DISTINCT integrations.tags) AS tags FROM integration_apis JOIN integrations ON integrations.id = integration_id
-			WHERE organization_id = $1 GROUP BY api_id
+			SELECT api_id, jsonb_agg(tags ORDER BY tags) AS tags FROM (
+				SELECT DISTINCT api_id, integrations.tags FROM integration_apis JOIN integrations ON integrations.id = integration_id
+				WHERE organization_id = $1
+			) AS sets GROUP BY api_id
 		) AS used ON used.api_id = apis.id
 		WHERE organization_id = $1 ORDER BY apis.name`, organization)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxyconfigs.UsedAPI, error) {

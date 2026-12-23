@@ -40,6 +40,12 @@ const (
 	// pingEvery finds connections that broke with no word: one that does not
 	// answer two pings is closed.
 	pingEvery = 30 * time.Second
+	// mostSends is how many configs are sent at once, as each is in memory with
+	// its specs until the proxy has read it, and a change goes to many proxies.
+	mostSends = 16
+	// sendTimeout is how long a proxy has to read one, so that a stuck one does
+	// not keep others waiting for theirs.
+	sendTimeout = time.Minute
 	// configName is the name the proxy knows its config by.
 	configName = "hotline-proxy.yaml"
 	// configVersion is what the proxy says of its config among its tags.
@@ -57,6 +63,9 @@ type Server struct {
 	logger *slog.Logger
 	opamp  server.OpAMPServer
 
+	// sends has one for each config that is being sent.
+	sends chan struct{}
+
 	// mu guards open, the WebSocket connections.
 	mu   sync.Mutex
 	open map[types.Connection]*connection
@@ -65,7 +74,7 @@ type Server struct {
 // New makes a Server. What matters for security goes to the log, with no
 // secret in it.
 func New(fleet *proxies.Proxies, logger *slog.Logger) *Server {
-	s := &Server{fleet: fleet, logger: logger, opamp: server.New(libraryLogger{logger}), open: map[types.Connection]*connection{}}
+	s := &Server{fleet: fleet, logger: logger, opamp: server.New(libraryLogger{logger}), sends: make(chan struct{}, mostSends), open: map[types.Connection]*connection{}}
 	// It fails only for settings we do not use.
 	handle, connContext, _ := s.opamp.Attach(server.Settings{
 		Callbacks:             types.Callbacks{OnConnecting: s.connecting},
@@ -96,9 +105,13 @@ func (s *Server) FollowEvery(ctx context.Context, interval time.Duration) {
 			open := maps.Clone(s.open)
 			s.mu.Unlock()
 			s.closeDeleted(ctx, open)
+			// When the store fails, one line for all proxies is enough.
+			var warn sync.Once
 			for conn, c := range open {
+				// A change is not asked for by all of them in the same moment.
+				wait := rand.N(interval)
 				// uncaught: what it sends was checked when it was saved.
-				go c.sendNews(ctx, conn, rand.N(interval))
+				go c.sendNews(ctx, conn, wait, &warn)
 			}
 		}
 	}
@@ -168,13 +181,17 @@ type connection struct {
 	// id is uuid.Nil() over plain HTTP.
 	id uuid.UUID
 
-	// mu guards proxy, what was stored of it last. Its ID is uuid.Nil() until the
-	// first message that says it.
+	// mu guards what follows. proxy is what was stored of it last. Its ID is uuid.Nil()
+	// until the first message that says it.
 	mu    sync.Mutex
 	proxy proxies.Proxy
-	// sends is held while news are looked for and sent, which takes as long as the
-	// proxy needs to read them.
-	sends sync.Mutex
+	// owed says that the proxy has to be sent its config over WebSocket. sent is
+	// the proxy when it was sent one last, at sentAt.
+	owed   bool
+	sent   proxies.Proxy
+	sentAt time.Time
+	// sending is held while that is done.
+	sending sync.Mutex
 }
 
 func (c *connection) opened(_ context.Context, conn types.Connection) {
@@ -198,51 +215,99 @@ func (c *connection) closed(conn types.Connection) {
 		c.server.logger.WarnContext(ctx, "a proxy that is gone may show as connected for a while", "proxy.id", c.proxy.ID.String(), "error", err.Error())
 	}
 	// So that no news makes it look connected again.
-	c.proxy = proxies.Proxy{}
+	c.proxy, c.owed = proxies.Proxy{}, false
 }
 
 // sendNews sends a proxy the config that is for it, when that is another one than
-// it was told last. It waits first, so that a change that many proxies get is
-// not in memory for all of them at once.
-func (c *connection) sendNews(ctx context.Context, conn types.Connection, wait time.Duration) {
-	if !c.sends.TryLock() {
-		return
-	}
-	defer c.sends.Unlock()
+// it was told last, or when it is still owed one. It waits first.
+func (c *connection) sendNews(ctx context.Context, conn types.Connection, wait time.Duration, warn *sync.Once) {
 	select {
 	case <-ctx.Done():
 		return
 	case <-time.After(wait):
 	}
-	news := c.news(ctx)
-	if news.GetRemoteConfig() == nil {
-		return
+	if err := c.follow(ctx); err != nil {
+		warn.Do(func() {
+			c.server.logger.WarnContext(ctx, "cannot tell which config is for a proxy", "organization.id", c.token.Organization.String(), "error", err.Error())
+		})
 	}
-	// The connection may have closed by itself. The proxy gets it when it is back.
-	_ = conn.Send(ctx, news)
+	c.sendOwed(ctx, conn)
 }
 
-// news is what a proxy has to be told that it did not ask for, nil for nothing.
-func (c *connection) news(ctx context.Context) *protobufs.ServerToAgent {
+// follow finds out which config is for the proxy now.
+func (c *connection) follow(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
-	has, err := c.server.fleet.HasNews(ctx, c.proxy)
+	before := c.proxy.State
+	proxy, changed, err := c.server.fleet.Follow(ctx, c.proxy)
+	if err != nil || !changed {
+		return err
+	}
+	c.proxy, c.owed = proxy, proxy.State == proxies.Sent
+	c.logState(ctx, before)
+	return nil
+}
+
+// sendOwed sends the proxy its config if it is owed one, and the next one if
+// that changed meanwhile. Only one is sent at a time.
+func (c *connection) sendOwed(ctx context.Context, conn types.Connection) {
+	if !c.sending.TryLock() {
+		return
+	}
+	defer c.sending.Unlock()
+	for {
+		c.mu.Lock()
+		proxy, owed := c.proxy, c.owed
+		c.mu.Unlock()
+		if !owed {
+			return
+		}
+		hasGone := c.send(ctx, conn, proxy)
+		c.mu.Lock()
+		if hasGone {
+			c.sent, c.sentAt = proxy, time.Now()
+		}
+		if isToldTheSame(c.proxy, proxy) {
+			c.owed = false
+		}
+		c.mu.Unlock()
+	}
+}
+
+// isToldTheSame says whether a proxy is to run the same version at two times.
+func isToldTheSame(a, b proxies.Proxy) bool {
+	return a.Config == b.Config && a.ProxyConfig == b.ProxyConfig && a.ProxyConfigVersion == b.ProxyConfigVersion
+}
+
+// send sends a proxy its config once it is its turn, and says whether it went
+// out. If not, the proxy is owed it again with its next message.
+func (c *connection) send(ctx context.Context, conn types.Connection, proxy proxies.Proxy) bool {
+	// Each turn ends, at the latest when Stop closes the connections.
+	c.server.sends <- struct{}{}
+	defer func() { <-c.server.sends }()
+	within, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
+	config, err := c.config(within, proxy)
 	if err != nil {
-		c.server.logger.WarnContext(ctx, "cannot tell which config is for a proxy", "proxy.id", c.proxy.ID.String(), "error", err.Error())
+		c.server.logger.ErrorContext(ctx, "a proxy cannot be sent its config", "proxy.id", proxy.ID.String(), "error", err.Error())
 	}
-	if !has {
-		return nil
+	if config == nil {
+		return false
 	}
-	news := &protobufs.ServerToAgent{InstanceUid: c.proxy.ID[:]}
-	c.answer(ctx, proxies.Report{Proxy: c.proxy.ID, Connection: c.id}, news)
-	return news
+	// The library waits for as long as the proxy takes, whatever ctx says.
+	reading, end := context.WithTimeout(ctx, sendTimeout)
+	defer end()
+	stopWatching := context.AfterFunc(reading, func() { _ = conn.Disconnect() })
+	defer stopWatching()
+	// The connection may have closed by itself. The proxy gets it when it is back.
+	return conn.Send(ctx, &protobufs.ServerToAgent{InstanceUid: proxy.ID[:], RemoteConfig: config}) == nil
 }
 
 // message answers what a proxy says. What we could not store the proxy tells
 // again once it is asked who it is, or is sent its config again.
-func (c *connection) message(ctx context.Context, _ types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+func (c *connection) message(ctx context.Context, conn types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 	reply := &protobufs.ServerToAgent{Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
 		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig)}
 	c.mu.Lock()
@@ -258,40 +323,56 @@ func (c *connection) message(ctx context.Context, _ types.Connection, message *p
 	if c.id == uuid.Nil() {
 		report.Connection = id
 	}
-	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	within, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
-	c.answer(ctx, report, reply)
-	if message.GetRemoteConfigStatus().GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING {
-		// It has the config, and is about to say more.
-		reply.RemoteConfig = nil
+	// One that is about to run its config has it, and will say more.
+	isOwed := c.answer(within, report, reply) && message.GetRemoteConfigStatus().GetStatus() != protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING
+	switch {
+	case c.id != uuid.Nil():
+		// One that says nothing of what it was sent may be reading it still. It is
+		// sent it again later, as its answer may have been lost.
+		c.owed = isOwed && (!isToldTheSame(c.sent, c.proxy) || time.Since(c.sentAt) >= retryAfter)
+		if c.owed {
+			// uncaught: what it sends was checked when it was saved.
+			go c.sendOwed(ctx, conn)
+		}
+	case isOwed:
+		c.reply(ctx, within, reply)
 	}
 	return reply
 }
 
+// reply puts its config into the reply for a proxy over plain HTTP, once it is
+// its turn.
+func (c *connection) reply(call, within context.Context, reply *protobufs.ServerToAgent) {
+	select {
+	case <-within.Done():
+		c.cannotAnswer(call, c.proxy.ID, within.Err(), reply)
+		return
+	case c.server.sends <- struct{}{}:
+	}
+	// The call ends when the proxy has read the reply, or after 30 seconds.
+	context.AfterFunc(call, func() { <-c.server.sends })
+	config, err := c.config(within, c.proxy)
+	if err != nil {
+		c.cannotAnswer(call, c.proxy.ID, err, reply)
+	}
+	reply.RemoteConfig = config
+}
+
 // answer stores what a proxy says, and puts into the reply what it has to be
-// told.
-func (c *connection) answer(ctx context.Context, report proxies.Report, reply *protobufs.ServerToAgent) {
+// told. It says whether the proxy has to be sent its config too.
+func (c *connection) answer(ctx context.Context, report proxies.Report, reply *protobufs.ServerToAgent) bool {
 	proxy, before, err := c.server.fleet.Report(ctx, c.token, report)
 	if errors.Is(err, proxies.ErrNotDescribed) {
 		reply.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
-		return
-	}
-	var config *protobufs.AgentRemoteConfig
-	if err == nil && proxy.State == proxies.Sent {
-		config, err = c.config(ctx, proxy)
+		return false
 	}
 	if err != nil {
-		c.server.logger.ErrorContext(ctx, "what a proxy said cannot be answered", "proxy.id", report.Proxy.String(), "error", err.Error())
-		// Over plain HTTP the proxy would answer a flag at once, again and
-		// again.
-		reply.ErrorResponse = &protobufs.ServerErrorResponse{
-			Type:         protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
-			ErrorMessage: "the control plane cannot answer now",
-			Details:      &protobufs.ServerErrorResponse_RetryInfo{RetryInfo: &protobufs.RetryInfo{RetryAfterNanoseconds: uint64(retryAfter)}},
-		}
-		return
+		c.cannotAnswer(ctx, report.Proxy, err, reply)
+		return false
 	}
-	c.proxy, reply.RemoteConfig = proxy, config
+	c.proxy = proxy
 	if before == "" {
 		c.log(ctx, slog.LevelInfo, "proxy connected for the first time")
 		if err := c.server.fleet.Forget(ctx, c.token.Organization); err != nil {
@@ -301,24 +382,42 @@ func (c *connection) answer(ctx context.Context, report proxies.Report, reply *p
 	if proxy.State == proxies.Refused {
 		reply.ErrorResponse = badRequest(proxy.Problem)
 	}
-	if proxy.State == before {
+	c.logState(ctx, before)
+	return proxy.State == proxies.Sent
+}
+
+func (c *connection) cannotAnswer(ctx context.Context, proxy uuid.UUID, err error, reply *protobufs.ServerToAgent) {
+	c.server.logger.ErrorContext(ctx, "what a proxy said cannot be answered", "proxy.id", proxy.String(), "error", err.Error())
+	// Over plain HTTP the proxy would answer a flag at once, again and again.
+	reply.ErrorResponse = &protobufs.ServerErrorResponse{
+		Type:         protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
+		ErrorMessage: "the control plane cannot answer now",
+		Details:      &protobufs.ServerErrorResponse_RetryInfo{RetryInfo: &protobufs.RetryInfo{RetryAfterNanoseconds: uint64(retryAfter)}},
+	}
+}
+
+// logState logs the state of the proxy when it is a bad one and was another
+// before.
+func (c *connection) logState(ctx context.Context, before proxies.State) {
+	if c.proxy.State == before {
 		return
 	}
-	switch proxy.State {
+	switch c.proxy.State {
 	case proxies.Refused:
-		c.log(ctx, slog.LevelWarn, "proxy refused for its tags", "reason", proxy.Problem)
+		c.log(ctx, slog.LevelWarn, "proxy refused for its tags", "reason", c.proxy.Problem)
 	case proxies.Failed:
-		c.log(ctx, slog.LevelWarn, "proxy does not use its config", "reason", proxy.Problem)
+		c.log(ctx, slog.LevelWarn, "proxy does not use its config", "reason", c.proxy.Problem)
 	case proxies.Orphaned:
 		c.log(ctx, slog.LevelWarn, "proxy keeps its last config, as none is for its tags any more")
 	case proxies.Sent, proxies.Applied, proxies.Idle:
 	}
 }
 
-// config is what a proxy in state Sent is sent.
+// config is what a proxy in state Sent is sent, nil when that is another one by
+// now.
 func (c *connection) config(ctx context.Context, proxy proxies.Proxy) (*protobufs.AgentRemoteConfig, error) {
 	config, specs, err := c.server.fleet.Files(ctx, proxy)
-	if err != nil {
+	if err != nil || config == nil {
 		return nil, err
 	}
 	files := map[string]*protobufs.AgentConfigObject{configName: {Body: config.Text, ContentType: "text/yaml", Role: "config"}}

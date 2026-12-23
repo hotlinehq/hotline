@@ -16,8 +16,8 @@ import { NoPage } from './nopage.tsx';
 import { Icon, Note, StateOf, Table, TagList, Title, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 import { Differences, ProxyConfigEditor } from './proxyconfigform.tsx';
-import type { Proxy, ProxyConfig } from './read.ts';
-import { differencesOf, placesOf } from './settings.ts';
+import type { ProxyConfig } from './read.ts';
+import { differencesOf, followersOf, placesOf } from './settings.ts';
 
 // Changing is the version that changes, as it was when the form opened, and the older
 // one that comes back, if it is about that.
@@ -174,9 +174,7 @@ function ProxiesWith({ place, config }: { place: Place; config: ProxyConfig }): 
     5,
   );
   if (proxies === undefined) return error === undefined ? null : <Note kind="failed">{messageOf(error)}</Note>;
-  const its = proxies
-    .filter(({ connected, proxyConfigId }: Proxy) => connected && proxyConfigId === config.id)
-    .toSorted((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+  const its = followersOf(config.id, proxies).toSorted((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
   return (
     <>
       <h2>Connected proxies it is for</h2>

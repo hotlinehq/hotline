@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -51,6 +52,20 @@ var _ = Describe("A proxy config", func() {
 		Expect(err).To(MatchError(proxyconfigs.ErrOldVersion))
 		_, err = sut.Change(first.ID, 7, "stage", first.Tags, first.Settings)
 		Expect(err).To(MatchError(proxyconfigs.ErrOldVersion))
+	})
+
+	It("is one of 100 at most", func() {
+		sut := forAcme()
+		var last proxyconfigs.ProxyConfig
+		for n := range 100 {
+			last = sut.Has(strconv.Itoa(n), map[string]string{"n": strconv.Itoa(n)})
+		}
+
+		_, err := sut.Create("one more", map[string]string{"n": "100"}, settings("tcp://:8080"))
+		Expect(err).To(MatchError(proxyconfigs.ErrTooMany))
+
+		_, err = sut.Change(last.ID, 1, "last", last.Tags, last.Settings)
+		Expect(err).NotTo(HaveOccurred(), "those that are there can be changed")
 	})
 
 	It("is gone with all its versions when it is deleted", func() {
@@ -121,8 +136,12 @@ var _ = Describe("A proxy config", func() {
 			"admin and listener apps both use the address tcp://:8081"),
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].otlp.endpoint: a user name or password in it may be a secret, so use headers",
 			"exporters[0].otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }",
 			"exporter https://eva:secret@collector.example: the endpoint may not hold a user name or password; use headers"),
+		Entry("a password in an endpoint, next to a setting that only the proxy can read", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"otlp":{"endpoint":"https://eva:secret@collector.example","tls":{"ca":{"env":"CA"}},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].otlp.endpoint: a user name or password in it may be a secret, so use headers"),
 	)
 
 	It("may say where the proxy finds secrets and certificates, on its own machine", func() {
@@ -207,6 +226,44 @@ var _ = Describe("The config of a proxy", func() {
 		Expect(sut.ConfigOf(nil)).To(BeIdenticalTo(after))
 	})
 
+	It("is known at once while a change of it is read, which may take long", func() {
+		sut := forAcme()
+		stage := sut.Has("stage", nil)
+		before := sut.ConfigOf(nil)
+		_, err := sut.Change(stage.ID, 1, "stage", nil, settings("tcp://:9090"))
+		Expect(err).NotTo(HaveOccurred())
+		sut.Pass(2 * time.Second)
+		changes := sut.store.SlowDown()
+
+		reader := sut.Asks(context.Background())
+		Eventually(sut.store.IsRead).Should(BeTrue())
+
+		Expect(sut.ConfigOf(nil)).To(BeIdenticalTo(before))
+		Expect(reader).NotTo(Receive())
+		close(changes)
+		Eventually(reader).Should(Receive(BeNil()))
+	})
+
+	It("is read once for all who need it first", func() {
+		sut := forAcme()
+		sut.Has("stage", nil)
+		first := sut.store.SlowDown()
+		reader := sut.Asks(context.Background())
+		Eventually(sut.store.IsRead).Should(BeTrue())
+
+		second := sut.Asks(context.Background())
+		impatient, leave := context.WithCancel(context.Background())
+		leaves := sut.Asks(impatient)
+		leave()
+
+		Eventually(leaves).Should(Receive(MatchError(context.Canceled)))
+		Expect(second).NotTo(Receive())
+		close(first)
+		Eventually(reader).Should(Receive(BeNil()))
+		Eventually(second).Should(Receive(BeNil()))
+		Expect(sut.store.apisRead.Load()).To(Equal(int32(1)))
+	})
+
 	It("cannot be sent when it is larger with its specs than a proxy takes", func() {
 		sut := forAcme()
 		sut.Has("all", nil)
@@ -275,7 +332,20 @@ type frailStore struct {
 
 	broken    string
 	filesRead int
+	// slow holds up who reads the apis until it is closed, nil for nobody.
+	slow     chan struct{}
+	apisRead atomic.Int32
 }
+
+// SlowDown holds up who reads the apis until the channel is closed.
+func (s *frailStore) SlowDown() chan struct{} {
+	s.apisRead.Store(0)
+	s.slow = make(chan struct{})
+	return s.slow
+}
+
+// IsRead says whether somebody began to read the apis since SlowDown.
+func (s *frailStore) IsRead() bool { return s.apisRead.Load() > 0 }
 
 func (s *frailStore) fails(at string) error {
 	if s.broken == at {
@@ -295,6 +365,10 @@ func (s *frailStore) ProxyConfigs(ctx context.Context, organization uuid.UUID) (
 }
 
 func (s *frailStore) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.UsedAPI, error) {
+	s.apisRead.Add(1)
+	if s.slow != nil {
+		<-s.slow
+	}
 	apis, err := s.Store.UsedAPIs(ctx, organization)
 	return apis, errors.Join(err, s.fails("apis"))
 }
@@ -368,6 +442,17 @@ func (s *proxyConfigsSUT) ConfigOf(tags map[string]string) *proxies.Config {
 }
 
 // ReadySpec makes a spec with a ready version, and gives the ID of that.
+// Asks asks for the config of proxies without tags in the background, and gives
+// the error of it, nil when it worked.
+func (s *proxyConfigsSUT) Asks(ctx context.Context) <-chan error {
+	answered := make(chan error, 1)
+	go func() {
+		_, err := s.ConfigFor(ctx, s.acme, nil)
+		answered <- err
+	}()
+	return answered
+}
+
 func (s *proxyConfigsSUT) ReadySpec(name string) uuid.UUID {
 	return s.SpecOf(name, []byte("the 3.2 of "+name))
 }

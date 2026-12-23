@@ -25,6 +25,7 @@ var (
 	ErrTags       = errors.New("a proxy config has at most 20 tags: each name is 1 to 100 characters without a =, each value at most 200, all on one line")
 	ErrNameTaken  = errors.New("another proxy config of the organization has this name")
 	ErrNotFound   = errors.New("no such proxy config")
+	ErrTooMany    = errors.New("an organization has at most 100 proxy configs: delete one that no proxy needs")
 	ErrOldVersion = errors.New("somebody saved a newer version of this proxy config: look at it, and change that one")
 )
 
@@ -157,6 +158,10 @@ func (p *ProxyConfigs) save(ctx context.Context, by uuid.UUID, config ProxyConfi
 	return config, nil
 }
 
+// mostConfigs is how many proxy configs an organization has. All of them are
+// read when one of them changes.
+const mostConfigs = 100
+
 // Check says why a version cannot be saved next to the newest versions of all
 // proxy configs of its organization.
 func (c ProxyConfig) Check(all []ProxyConfig) error {
@@ -171,6 +176,8 @@ func (c ProxyConfig) Check(all []ProxyConfig) error {
 		return ErrNotFound
 	case before != c.Version-1:
 		return ErrOldVersion
+	case before == 0 && len(all) >= mostConfigs:
+		return ErrTooMany
 	}
 	for _, other := range all {
 		switch {

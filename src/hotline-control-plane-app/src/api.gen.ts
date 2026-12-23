@@ -313,8 +313,10 @@ export interface paths {
         /**
          * Change an api
          * @description Gives the api this name, these hosts and this version of a spec. It changes at once for all
-         *     integrations that have it, and in the proxies that know them. To try a new version of a spec
-         *     with some proxies first, add another api with it. When one of those has another api with one of these hosts, the reply is a `409`.
+         *     integrations that have it, and in the proxies that know them. When one of the integrations has
+         *     another api with one of these hosts, the reply is a `409`.
+         *
+         *     To try a new version of a spec with some proxies first, add another api with it.
          */
         put: operations["changeApi"];
         post?: never;
@@ -431,7 +433,8 @@ export interface paths {
          *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
          *
          *     When a proxy could have the tags of another proxy config too, and that has as many, the
-         *     reply is a `409`. So it is when another one has the name.
+         *     reply is a `409`. So it is when another one has the name, and when the organization has 100
+         *     proxy configs already.
          */
         post: operations["createProxyConfig"];
         delete?: never;

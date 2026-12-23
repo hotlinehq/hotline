@@ -20,6 +20,7 @@ export interface CertLine {
   name: string;
   cert: string;
   keyFile: string;
+  more: string;
 }
 
 export interface HeaderLine {
@@ -94,8 +95,8 @@ export function settingLinesOf({ listeners, certs = {}, exporters }: Settings): 
       return { key, name, address: textOf(texts['address']), authority, more: jsonOf(rest) };
     }),
     certs: Object.entries(certs).map(([name, pair], key) => {
-      const { texts } = taken(pair, ['cert', 'key']);
-      return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']) };
+      const { texts, rest } = taken(pair, ['cert', 'key']);
+      return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
     }),
     exporters: exporters.map(exporterLineOf),
   };
@@ -147,6 +148,26 @@ function valuesIn(more: string, of: string): Values {
   return values;
 }
 
+// isAmongOthers says whether a setting that has a field is among the other settings, as
+// one that the proxy reads from a variable is.
+export function isAmongOthers(name: string, more: string): boolean {
+  try {
+    return name in valuesIn(more, '');
+  } catch {
+    return false;
+  }
+}
+
+// joined adds what has a field to the other settings, and refuses a setting that stands in
+// both, as one of the two would be lost.
+function joined(rest: Values, fields: Values, of: string): Values {
+  const typed = Object.entries(fields).filter(([, value]) => value !== '');
+  const twice = typed.find(([name]) => name in rest);
+  if (twice !== undefined)
+    throw new WrongLine(`The setting “${twice[0]}” of ${of} is there twice: in its field and in the other settings.`);
+  return { ...rest, ...Object.fromEntries(typed) };
+}
+
 // named gives an object with each line under its name, and refuses a name that is there
 // twice, as one of the two would be lost.
 function named<T extends { name: string }>(lines: readonly T[], what: string, read: (line: T) => Values): Values {
@@ -158,12 +179,19 @@ function named<T extends { name: string }>(lines: readonly T[], what: string, re
 
 // settingsIn gives what the lines say, or throws a WrongLine.
 export function settingsIn({ listeners, certs, exporters }: SettingLines): Settings {
-  const pairs = named(certs, 'certificates', ({ cert, keyFile }) => ({ cert: cert.trim(), key: keyFile.trim() }));
+  const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
+    const of = `the certificate “${name}”`;
+    return joined(valuesIn(more, of), { cert: cert.trim(), key: keyFile.trim() }, of);
+  });
   return {
     listeners: named(listeners, 'listeners', ({ name, address, authority, more }) => {
-      const { connect, ...rest } = valuesIn(more, `the listener “${name}”`);
-      const opened = authority === '' ? connect : { ...(isValues(connect) ? connect : {}), cert: authority };
-      return { ...rest, address: address.trim(), ...(opened === undefined ? {} : { connect: opened }) };
+      const of = `the listener “${name}”`;
+      const others = joined(valuesIn(more, of), { address: address.trim() }, of);
+      if (authority === '') return others;
+      return {
+        ...others,
+        connect: joined(isValues(others['connect']) ? others['connect'] : {}, { cert: authority }, of),
+      };
     }),
     ...(certs.length === 0 ? {} : { certs: pairs }),
     exporters: exporters.map((line, at) => exporterIn(line, `the place for records ${at + 1}`)),
@@ -174,15 +202,9 @@ function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: E
   const rest = valuesIn(more, of);
   if (kind === 'other') return rest;
   if (kind === 'console') return { console: rest };
-  const typed = Object.entries({ endpoint, queueFolder, queueDisk }).map(([name, text]) => [name, text.trim()]);
   const sent = named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
-  return {
-    otlp: {
-      ...rest,
-      ...Object.fromEntries(typed.filter(([, text]) => text !== '')),
-      ...(headers.length === 0 ? {} : { headers: sent }),
-    },
-  };
+  const typed = { endpoint: endpoint.trim(), queueFolder: queueFolder.trim(), queueDisk: queueDisk.trim() };
+  return { otlp: joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: sent }) }, of) };
 }
 
 type Content = Settings & { name: string; tags?: Tags };
@@ -230,6 +252,11 @@ function configFor<T extends { tags: Tags }>(tags: Tags, configs: readonly T[]):
     .toSorted((a, b) => Object.keys(b.tags).length - Object.keys(a.tags).length)[0];
 }
 
+// followersOf gives the connected proxies that a proxy config is for. An orphaned one still
+// runs it, and none is for it.
+export const followersOf = (id: string, proxies: readonly Proxy[]): Proxy[] =>
+  proxies.filter(({ connected, proxyConfigId, state }) => connected && proxyConfigId === id && state !== 'orphaned');
+
 // reachOf counts the connected proxies that get a proxy config once it is saved, and those
 // that have it now and do not get it then. id is empty for a new one.
 export function reachOf(
@@ -242,6 +269,6 @@ export function reachOf(
   const isFor = (proxy: Proxy): boolean => configFor(proxy.tags, then)?.id === id;
   return {
     get: fit.filter(isFor).length,
-    lose: fit.filter((proxy) => proxy.proxyConfigId === id && !isFor(proxy)).length,
+    lose: followersOf(id, fit).filter((proxy) => !isFor(proxy)).length,
   };
 }

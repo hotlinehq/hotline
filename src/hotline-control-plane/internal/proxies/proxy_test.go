@@ -133,21 +133,88 @@ var _ = Describe("A proxy", func() {
 		first := sut.HasConfig(1)
 		sut.Says(proxies.Report{Tags: map[string]string{}})
 		took := sut.Says(proxies.Report{Config: first.Hash})
-		Expect(sut.HasNews(context.Background(), took)).To(BeFalse())
-		Expect(sut.HasNews(context.Background(), proxies.Proxy{})).To(BeFalse())
+		Expect(sut.HasNews(took)).To(BeFalse())
+		Expect(sut.HasNews(proxies.Proxy{})).To(BeFalse())
 
 		second := sut.HasConfig(2)
-		Expect(sut.HasNews(context.Background(), took)).To(BeTrue())
+		Expect(sut.HasNews(took)).To(BeTrue())
 		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Sent), HaveField("ProxyConfigVersion", 2)))
 		failed := sut.Says(proxies.Report{Config: second.Hash, Problem: "port 8080 is taken"})
 		Expect(failed).To(And(HaveField("State", proxies.Failed), HaveField("Problem", "port 8080 is taken"), HaveField("Took", first.Hash)))
-		Expect(sut.HasNews(context.Background(), failed)).To(BeFalse())
+		Expect(sut.HasNews(failed)).To(BeFalse())
 		Expect(sut.Says(proxies.Report{}).State).To(Equal(proxies.Failed), "it is not sent again")
 
 		sut.configs.config = nil
 		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Orphaned), HaveField("Config", first.Hash), HaveField("ProxyConfigVersion", 0)), "it runs the first one")
 		sut.configs.config = first
 		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Applied), HaveField("Problem", ""), HaveField("ProxyConfigVersion", 1)), "it has it still")
+	})
+
+	It("is sent a new version with the same settings, though it could not use them before", func() {
+		sut := forConnected(nil)
+		config := sut.HasConfig(1)
+		sut.Says(proxies.Report{Tags: map[string]string{}})
+		sut.Says(proxies.Report{Config: config.Hash, Problem: "no such file: site.pem"})
+
+		sut.configs.config = &proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: config.ProxyConfig, Version: 2}
+
+		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Sent), HaveField("Problem", ""), HaveField("ProxyConfigVersion", 2)))
+	})
+
+	It("is sent nothing when its config was deleted or changed since it was asked for", func() {
+		sut := forConnected(nil)
+		first := sut.HasConfig(1)
+		sut.Says(proxies.Report{Tags: map[string]string{}, Config: first.Hash})
+		sut.HasConfig(2)
+		sent := sut.Says(proxies.Report{})
+		Expect(sent.State).To(Equal(proxies.Sent))
+
+		for _, now := range []*proxies.Config{nil, first} {
+			sut.configs.config = now
+			config, files, err := sut.Files(context.Background(), sent)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(config).To(BeNil(), "above all not the idle config, which would stop its calls")
+			Expect(files).To(BeNil())
+		}
+	})
+
+	It("is given its next config without having said anything", func() {
+		sut := forConnected(nil)
+		sut.HasConfig(1)
+		before := sut.Says(proxies.Report{Tags: map[string]string{}})
+		second := sut.HasConfig(2)
+		sut.Pass(time.Minute)
+
+		now, changed, err := sut.Follow(context.Background(), before)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(changed).To(BeTrue())
+		Expect(now).To(And(HaveField("State", proxies.Sent), HaveField("Config", second.Hash), HaveField("LastSeenAt", before.LastSeenAt)))
+		Expect(sut.Listed()).To(Equal(now))
+	})
+
+	It("is followed on its newest connection alone", func() {
+		sut := forConnected(nil)
+		old := sut.Says(proxies.Report{Tags: map[string]string{}})
+		sut.connection = uuid.NewV7()
+		now := sut.Says(proxies.Report{})
+		sut.HasConfig(1)
+
+		_, changed, err := sut.Follow(context.Background(), old)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(changed).To(BeFalse())
+		Expect(sut.Listed()).To(Equal(now))
+	})
+
+	It("is not followed once it is forgotten", func() {
+		sut := forConnected(nil)
+		gone := sut.Says(proxies.Report{Tags: map[string]string{}})
+		sut.HasConfig(1)
+		sut.Pass(8 * 24 * time.Hour)
+		Expect(sut.Forget(context.Background(), sut.acme)).To(Succeed())
+
+		Expect(sut.HasNews(gone)).To(BeFalse())
 	})
 
 	It("is sent its config again when it lost the one it took", func() {
@@ -166,10 +233,10 @@ var _ = Describe("A proxy", func() {
 		took := sut.Says(proxies.Report{Tags: map[string]string{}, Config: config.Hash})
 		sut.configs.config = nil
 
-		Expect(sut.HasNews(context.Background(), took)).To(BeTrue())
+		Expect(sut.HasNews(took)).To(BeTrue())
 		orphaned := sut.Says(proxies.Report{})
 		Expect(orphaned).To(And(HaveField("State", proxies.Orphaned), HaveField("Config", config.Hash), HaveField("ProxyConfigVersion", 1)))
-		Expect(sut.HasNews(context.Background(), orphaned)).To(BeFalse())
+		Expect(sut.HasNews(orphaned)).To(BeFalse())
 
 		sut.configs.config = config
 		Expect(sut.Says(proxies.Report{}).State).To(Equal(proxies.Applied))
@@ -184,12 +251,13 @@ var _ = Describe("A proxy", func() {
 
 	It("is not changed while nobody can tell which config is for it", func() {
 		sut := forConnected(nil)
+		sut.HasConfig(1)
 		proxy := sut.Says(proxies.Report{Tags: map[string]string{}})
 		sut.configs.broken = errBroken
 
 		_, _, err := sut.Report(proxies.Report{Config: idle()})
 		Expect(err).To(MatchError(errBroken))
-		_, err = sut.HasNews(context.Background(), proxy)
+		_, _, err = sut.Follow(context.Background(), proxy)
 		Expect(err).To(MatchError(errBroken))
 		_, _, err = sut.Files(context.Background(), proxy)
 		Expect(err).To(MatchError(errBroken))
@@ -212,7 +280,7 @@ var _ = Describe("A proxy", func() {
 			Expect(sut.Says(proxies.Report{Tags: tags, Config: idle()})).To(And(HaveField("State", proxies.Refused), HaveField("Problem", why)))
 			Expect(sut.Listed().Problem).To(Equal(why))
 			sut.HasConfig(1)
-			Expect(sut.HasNews(context.Background(), sut.Listed())).To(BeFalse())
+			Expect(sut.HasNews(sut.Listed())).To(BeFalse())
 		},
 		Entry("another value", map[string]string{"env": "staging"}, "the proxy token asks for the tag env=prod, and the proxy has env=staging"),
 		Entry("none", map[string]string{}, "the proxy token asks for the tag env=prod, and the proxy has no tag env"),
@@ -337,6 +405,13 @@ func (s *connectedSUT) Says(report proxies.Report) proxies.Proxy {
 	proxy, _, err := s.Report(report)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return proxy
+}
+
+// HasNews says whether another config is for a proxy than it was told.
+func (s *connectedSUT) HasNews(proxy proxies.Proxy) bool {
+	_, changed, err := s.Follow(context.Background(), proxy)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return changed
 }
 
 // HasConfig makes a version of a proxy config that is for the proxy.

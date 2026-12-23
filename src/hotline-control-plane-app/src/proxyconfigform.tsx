@@ -11,6 +11,7 @@ import type { NewProxyConfig, ProxyConfig, Tags } from './read.ts';
 import {
   WrongLine,
   differencesOf,
+  isAmongOthers,
   newExporter,
   newListener,
   newSettings,
@@ -218,7 +219,7 @@ function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { cert
                 label="Address"
                 value={line.address}
                 placeholder="tcp://:8080"
-                required
+                required={!isAmongOthers('address', line.more)}
                 onChange={(event) => {
                   change({ address: event.target.value });
                 }}
@@ -265,7 +266,7 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
       hint="The files stay on the machine of the proxy. Here is only where it finds them."
       add="Add a certificate"
       onAdd={() => {
-        setLines([...lines, { key: nextKey(lines), name: '', cert: '', keyFile: '' }]);
+        setLines([...lines, { key: nextKey(lines), name: '', cert: '', keyFile: '', more: '' }]);
       }}
     >
       {lines.map((line) => {
@@ -294,7 +295,7 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
                 label="File of the certificate"
                 value={line.cert}
                 placeholder="/etc/hotline/ca.pem"
-                required
+                required={!isAmongOthers('cert', line.more)}
                 onChange={(event) => {
                   change({ cert: event.target.value });
                 }}
@@ -303,12 +304,19 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
                 label="File of its key"
                 value={line.keyFile}
                 placeholder="/etc/hotline/ca-key.pem"
-                required
+                required={!isAmongOthers('key', line.more)}
                 onChange={(event) => {
                   change({ keyFile: event.target.value });
                 }}
               />
             </div>
+            <More
+              of={line.more}
+              example='{ "key": { "env": "KEY_FILE" } }'
+              change={(more) => {
+                change({ more });
+              }}
+            />
           </Block>
         );
       })}
@@ -398,7 +406,7 @@ function Collector({
         label="Address of the collector"
         value={line.endpoint}
         placeholder="https://collector.acme.example:4318"
-        required
+        required={!isAmongOthers('endpoint', line.more)}
         onChange={(event) => {
           change({ endpoint: event.target.value });
         }}
@@ -529,10 +537,12 @@ function Block({ label, remove, children }: { label: string; remove: () => void;
 // More is for the settings that have no field, as they stand in a proxy's config file.
 function More({
   of,
+  example = '{ "socks5": {} }',
   open = false,
   change,
 }: {
   of: string;
+  example?: string;
   open?: boolean;
   change: (more: string) => void;
 }): JSX.Element {
@@ -544,7 +554,7 @@ function More({
         aria-label="Other settings, as JSON"
         rows={4}
         spellCheck={false}
-        placeholder='{ "socks5": {} }'
+        placeholder={example}
         value={of}
         onChange={(event) => {
           change(event.target.value);
@@ -570,7 +580,7 @@ function Review({ place, before, now, busy, edit, send }: ReviewProps): JSX.Elem
     <div className="card" tabIndex={-1} ref={focusHere}>
       <h2>{before === undefined ? 'What proxies get' : 'What changes'}</h2>
       {differences.length === 0 ? (
-        <p>Nothing changes.</p>
+        <p>Nothing changes. Proxies that could not use it try it again.</p>
       ) : (
         <>
           <Differences of={differences} />
@@ -581,8 +591,8 @@ function Review({ place, before, now, busy, edit, send }: ReviewProps): JSX.Elem
         <button type="button" disabled={busy} onClick={edit}>
           Edit
         </button>
-        <button type="button" className="go" disabled={busy || differences.length === 0} onClick={send}>
-          Send to proxies
+        <button type="button" className="go" disabled={busy} onClick={send}>
+          {differences.length === 0 ? 'Send again' : 'Send to proxies'}
         </button>
       </div>
     </div>
