@@ -51,11 +51,11 @@ func callerOf(ctx context.Context) accounts.Caller {
 // operation needs. A new token goes out with the reply, whatever the
 // operation answers.
 func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
+	if _, sent := operation.BearerKey(r); sent {
+		return nil, errNoKeyMay
+	}
 	cookie, err := r.Cookie(SessionCookie)
 	if err != nil {
-		if _, sent := operation.BearerKey(r); sent {
-			return nil, errNoKeyMay
-		}
 		return nil, errNotLoggedIn
 	}
 	caller, newer, err := a.users.Caller(r.Context(), cookie.Value)

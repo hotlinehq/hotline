@@ -112,6 +112,8 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
         hint="Leave it empty for a key that works until you delete it."
         wrong={wrongDay}
         type="date"
+        // The API has no year of five digits, not even where it is a day later.
+        max="9998-12-31"
         value={day}
         onChange={(event) => {
           setDay(event.target.value);

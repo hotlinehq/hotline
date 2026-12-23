@@ -174,6 +174,8 @@ var _ = Describe("The operations of an OpenAPI file", func() {
 			},
 			Entry("a date alone", "2027-01-31"),
 			Entry("without an offset", "2027-01-31T12:00:00"),
+			Entry("past the year 9999 in UTC, which JSON cannot hold", "9999-12-31T23:59:59-08:00"),
+			Entry("before the year 0 in UTC", "0000-01-01T00:00:00+08:00"),
 			Entry("a day there is not", "2027-02-30T12:00:00Z"),
 			Entry("nothing", ""),
 		)

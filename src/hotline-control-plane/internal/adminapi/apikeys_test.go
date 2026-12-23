@@ -91,6 +91,7 @@ var _ = Describe("API keys over HTTP", func() {
 		both.cookie = sut.cookie
 
 		Expect(both.call(http.MethodGet, sut.path+"/apis", "").Code).To(Equal(http.StatusForbidden))
+		Expect(both.call(http.MethodGet, sut.path+"/members", "").Code).To(Equal(http.StatusForbidden))
 	})
 
 	It("log who made one, what a program changed with it and who was refused, and never the key", func() {

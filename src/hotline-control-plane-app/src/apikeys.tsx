@@ -47,6 +47,9 @@ export function ApiKeys({ place }: { place: Place }): JSX.Element {
   );
 }
 
+const minute = (at: string): string =>
+  new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
 const day = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
 function ends(key: ApiKey): string {
@@ -70,7 +73,7 @@ function Key({ apiKey, place, deleted }: { apiKey: ApiKey; place: Place; deleted
           {ends(apiKey)}
         </span>
         <span className="below" data-name="Last used">
-          {apiKey.lastUsedAt === undefined ? 'Never' : day(apiKey.lastUsedAt)}
+          {apiKey.lastUsedAt === undefined ? 'Never' : minute(apiKey.lastUsedAt)}
         </span>
         <span className="below" data-name="Made">
           {day(apiKey.createdAt)}

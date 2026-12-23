@@ -163,7 +163,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **What a key may do belongs to an access policy, and the key points to it** (Peter: "we can adopt notion of policy but only internally for now"). Each key has one of its own, and neither the API nor the pages tell of it. Revisit if many keys need the same capabilities: then show policies.
     - A key cannot be changed, only deleted. To swap one, make a second, move the program, and delete the first.
     - The key is shown once and stored as a hash. A plain SHA-256 is enough, as it is 32 random bytes and no password. It begins with `hotline_api_`, so that a search for leaked secrets can find it.
-    - **Each call looks the key up in the database**, so one that is deleted stops at once. A session does not, as a page makes many calls. Revisit if programs make so many calls that this shows.
+    - **Each call looks the key up in the database**, so one that is deleted stops at once. Only a link to upload or download a spec's file that it asked for works to its end, 15 minutes at most, as it needs no login. A session does not stop at once, as a page makes many calls. Revisit if programs make so many calls that this shows.
     - When a key was used last is written at most once a minute.
     - The key stays when the admin who made it leaves, as programs would stop otherwise. The log says who made it, and each change in the log names the key that made it.
     - A key counts only when it is sent as `Bearer`. Another kind of `Authorization` is ignored, as a proxy in front of the control plane may ask browsers for a password that way. With a key and a cookie, the key counts alone.

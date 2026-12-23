@@ -26,6 +26,7 @@ test('an admin makes an API key, and a program calls with it', async ({ hotline,
 
   await hotline.follow('I saved it');
   await expect(hotline.row('Shop platform')).toContainText(/integrations:read\s*integrations:write.*2099/);
+  await expect(hotline.row('Shop platform')).toContainText(/\d:\d\d/);
   await expect(hotline.row('Shop platform')).not.toContainText('Never');
   await expect(hotline.page.getByText(key)).toHaveCount(0);
 });
@@ -56,6 +57,10 @@ test('a name that is taken and a day that is over are told beside their fields',
   await expect(hotline.page.getByLabel('Name')).toHaveAccessibleDescription(/has this name/);
 
   await hotline.page.getByLabel('Name').fill('Another');
+  await hotline.page.getByLabel('Last day it works').fill('20277-01-31');
+  await hotline.press('Make the API key');
+  await expect(hotline.page.getByLabel('Last day it works')).toBeFocused();
+  await expect(hotline.page.getByRole('alert')).toHaveCount(0);
   await hotline.page.getByLabel('Last day it works').fill('2001-01-01');
   await hotline.press('Make the API key');
 

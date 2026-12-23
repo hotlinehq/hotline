@@ -532,7 +532,7 @@ a.row:hover {
 }
 
 .keys {
-  --columns: minmax(0, 1fr) minmax(0, 1.6fr) 130px 100px 100px 90px;
+  --columns: minmax(0, 1fr) minmax(0, 1.6fr) 130px 160px 100px 90px;
 }
 
 .capabilities {
