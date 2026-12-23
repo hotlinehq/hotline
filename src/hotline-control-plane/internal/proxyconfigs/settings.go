@@ -83,10 +83,10 @@ func secretsIn(place string, value any) []string {
 	case map[string]any:
 		for _, name := range inOrder(value) {
 			at := place + "." + name
-			// The rules of the proxy refuse it too, but not next to a setting that
-			// only the proxy can read. An address that cannot be read counts too.
+			// The rules of the proxy refuse a password too, but not next to a
+			// setting that only the proxy can read.
 			if address, _ := value[name].(string); name == "endpoint" && strings.Contains(address, "@") {
-				found = append(found, at+": a user name or password in it may be a secret, so use headers")
+				found = append(found, at+": it may have no @, as what stands before one may be a password: use headers")
 			}
 			headers, isObject := value[name].(map[string]any)
 			if name != "headers" || !isObject {

@@ -150,17 +150,6 @@ var _ = Describe("A proxy", func() {
 		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Applied), HaveField("Problem", ""), HaveField("ProxyConfigVersion", 1)), "it has it still")
 	})
 
-	It("is sent a new version with the same settings, though it could not use them before", func() {
-		sut := forConnected(nil)
-		config := sut.HasConfig(1)
-		sut.Says(proxies.Report{Tags: map[string]string{}})
-		sut.Says(proxies.Report{Config: config.Hash, Problem: "no such file: site.pem"})
-
-		sut.configs.config = &proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: config.ProxyConfig, Version: 2}
-
-		Expect(sut.Says(proxies.Report{})).To(And(HaveField("State", proxies.Sent), HaveField("Problem", ""), HaveField("ProxyConfigVersion", 2)))
-	})
-
 	It("is sent nothing when its config was deleted or changed since it was asked for", func() {
 		sut := forConnected(nil)
 		first := sut.HasConfig(1)

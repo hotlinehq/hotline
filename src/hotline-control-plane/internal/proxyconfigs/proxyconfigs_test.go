@@ -136,12 +136,12 @@ var _ = Describe("A proxy config", func() {
 			"admin and listener apps both use the address tcp://:8081"),
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
-			"exporters[0].otlp.endpoint: a user name or password in it may be a secret, so use headers",
+			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers",
 			"exporters[0].otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }",
 			"exporter https://eva:secret@collector.example: the endpoint may not hold a user name or password; use headers"),
 		Entry("a password in an endpoint, next to a setting that only the proxy can read", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","tls":{"ca":{"env":"CA"}},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
-			"exporters[0].otlp.endpoint: a user name or password in it may be a secret, so use headers"),
+			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers"),
 	)
 
 	It("may say where the proxy finds secrets and certificates, on its own machine", func() {
@@ -176,7 +176,7 @@ var _ = Describe("The config of a proxy", func() {
 		config := sut.ConfigOf(map[string]string{"env": "stage", "zone": "eu"})
 
 		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`))
-		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: sha256.Sum256(config.Text), ProxyConfig: stage.ID, Version: 1}))
+		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: stage.ID, Version: 1}))
 		Expect(sut.ConfigOf(map[string]string{"env": "stage"})).To(BeIdenticalTo(config))
 		Expect(sut.ConfigOf(map[string]string{"env": "prod"}).ProxyConfig).NotTo(Equal(stage.ID))
 	})
@@ -224,6 +224,17 @@ var _ = Describe("The config of a proxy", func() {
 		Expect(after).To(And(HaveField("Version", 2), HaveField("Hash", Not(Equal(before.Hash)))))
 		sut.Pass(2 * time.Second)
 		Expect(sut.ConfigOf(nil)).To(BeIdenticalTo(after))
+	})
+
+	It("is another one for each version, though it says the same, so that a proxy tries it again", func() {
+		sut := forAcme()
+		stage := sut.Has("stage", nil)
+		before := sut.ConfigOf(nil)
+		_, err := sut.Change(stage.ID, 1, "stage", nil, stage.Settings)
+		Expect(err).NotTo(HaveOccurred())
+		sut.Pass(2 * time.Second)
+
+		Expect(sut.ConfigOf(nil)).To(And(HaveField("Text", before.Text), HaveField("Hash", Not(Equal(before.Hash)))))
 	})
 
 	It("is known at once while a change of it is read, which may take long", func() {
@@ -441,7 +452,6 @@ func (s *proxyConfigsSUT) ConfigOf(tags map[string]string) *proxies.Config {
 	return config
 }
 
-// ReadySpec makes a spec with a ready version, and gives the ID of that.
 // Asks asks for the config of proxies without tags in the background, and gives
 // the error of it, nil when it worked.
 func (s *proxyConfigsSUT) Asks(ctx context.Context) <-chan error {
@@ -453,6 +463,7 @@ func (s *proxyConfigsSUT) Asks(ctx context.Context) <-chan error {
 	return answered
 }
 
+// ReadySpec makes a spec with a ready version, and gives the ID of that.
 func (s *proxyConfigsSUT) ReadySpec(name string) uuid.UUID {
 	return s.SpecOf(name, []byte("the 3.2 of "+name))
 }

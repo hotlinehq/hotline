@@ -186,11 +186,11 @@ func (c *current) make(tags map[string]string) *proxies.Config {
 		}
 	}
 	config.Text = text(written)
-	config.Hash = sha256.Sum256(config.Text)
+	config.Hash = sha256.Sum256(fmt.Appendf(nil, "%s\n%s %d", config.Text, config.ProxyConfig, config.Version))
 	if size += len(config.Text); size > mostSent {
 		config.Problem = fmt.Sprintf("the config and its specs have %d MiB together, and a proxy takes at most %d: give some integrations tags that this proxy does not have", size>>20, mostSent>>20)
 	}
-	if same := c.byHash[config.Hash]; same != nil && same.ProxyConfig == config.ProxyConfig && same.Version == config.Version {
+	if same := c.byHash[config.Hash]; same != nil {
 		return same
 	}
 	c.byHash[config.Hash] = config

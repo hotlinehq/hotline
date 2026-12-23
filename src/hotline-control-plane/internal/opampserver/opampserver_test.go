@@ -133,52 +133,61 @@ var _ = Describe("A proxy that connects", func() {
 		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
 	})
 
-	It("waits for its config while 16 others are sent theirs, over WebSocket and HTTP alike", func() {
+	It("waits for its config while many are sent to others of its organization, over WebSocket and HTTP alike", func() {
 		sut := forAcme()
+		// Seven of them are as much as one organization may be sent at once.
 		sut.HasAPI("adyen", strings.Repeat("the spec of adyen\n", 1<<20))
 		sut.HasProxyConfig(map[string]string{"env": "prod"})
-		described := func() *protobufs.AgentToServer {
-			message := someProxy()
-			message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
-			return message
-		}
-		readers := make([]socketSUT, 16)
+		readers := make([]socketSUT, 7)
 		for i := range readers {
 			readers[i] = sut.Dial()
-			readers[i].Say(described())
+			readers[i].Say(someProxyWith("env", "prod"))
 			// None reads on, so each keeps its turn.
 			readers[i].HearStartOfConfig()
 		}
 
 		last := sut.Connect("ws", map[string]string{"env": "prod"})
-		Eventually(sut.States).Should(HaveLen(17))
+		Eventually(sut.States).Should(HaveLen(8))
 		Consistently(last.Configs).WithTimeout(200 * time.Millisecond).Should(BeEmpty())
 		asked, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
-		_, err := sut.post(asked, "Bearer "+sut.secret, described())
+		_, err := sut.post(asked, "Bearer "+sut.secret, someProxyWith("env", "prod"))
 		Expect(err).To(MatchError(context.DeadlineExceeded))
 
 		for _, reader := range readers {
 			Expect(reader.Close()).To(Succeed())
 		}
 		Eventually(last.Configs).WithTimeout(10 * time.Second).Should(HaveLen(1))
-		Expect(sut.Ask(described()).GetRemoteConfig()).NotTo(BeNil())
+		Expect(sut.Ask(someProxyWith("env", "prod")).GetRemoteConfig()).NotTo(BeNil())
 	})
 
-	It("is cut off when it does not read a change of its config in time", func() {
+	It("is cut off when it does not read its config in time, and the log says so", func() {
 		sut := forAcme()
-		reader := sut.Dial()
-		described := someProxy()
-		described.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text("env", "prod")}}
-		reader.Say(described)
-		reader.HearConfig()
+		sut.opamp.Hurry(300*time.Millisecond, time.Minute)
 		sut.HasAPI("adyen", strings.Repeat("the spec of adyen\n", 1<<20))
 		sut.HasProxyConfig(map[string]string{"env": "prod"})
+		reader := sut.Dial()
+		reader.Say(someProxyWith("env", "prod"))
 		reader.HearStartOfConfig()
 
-		sut.Unfollow()
-
+		Eventually(sut.log).Should(gbytes.Say("a proxy did not read its config in time, and is cut off.*timeout=300ms"))
 		Eventually(func() uuid.UUID { return sut.Listed().Connection }).Should(Equal(uuid.Nil()))
+	})
+
+	It("is sent its config again over WebSocket when it says nothing of it for a while, and not before", func() {
+		sut := forAcme()
+		sut.opamp.Hurry(time.Minute, 300*time.Millisecond)
+		reader := sut.Dial()
+		described := someProxyWith("env", "prod")
+		reader.Say(described)
+		Expect(reader.HearConfig()).NotTo(BeNil())
+		reader.Say(described)
+		Expect(reader.Hear().GetRemoteConfig()).To(BeNil(), "it may be reading it still")
+
+		Eventually(func() *protobufs.AgentRemoteConfig {
+			reader.Say(described)
+			return reader.Hear().GetRemoteConfig()
+		}).WithPolling(50 * time.Millisecond).ShouldNot(BeNil())
 	})
 
 	It("is asked to come back when the file of a spec cannot be read", func() {
@@ -549,8 +558,6 @@ type serverSUT struct {
 	reason string
 	server *httptest.Server
 	opamp  *opampserver.Server
-	// Unfollow ends FollowEvery.
-	Unfollow context.CancelFunc
 }
 
 func forAcme() *serverSUT {
@@ -634,7 +641,6 @@ func (s *serverSUT) start(address string) {
 	s.URL = s.server.URL
 	ctx, cancel := context.WithCancel(context.Background())
 	server, opamp := s.server, s.opamp
-	s.Unfollow = cancel
 	go opamp.FollowEvery(ctx, 10*time.Millisecond)
 	DeferCleanup(func() {
 		cancel()
@@ -756,6 +762,12 @@ func (s socketSUT) HearConfig() *protobufs.AgentRemoteConfig {
 
 func someProxy() *protobufs.AgentToServer {
 	return &protobufs.AgentToServer{InstanceUid: idBytes(uuid.NewV7())}
+}
+
+func someProxyWith(tag, value string) *protobufs.AgentToServer {
+	message := someProxy()
+	message.AgentDescription = &protobufs.AgentDescription{NonIdentifyingAttributes: []*protobufs.KeyValue{text(tag, value)}}
+	return message
 }
 
 func idBytes(id uuid.UUID) []byte { return id[:] }

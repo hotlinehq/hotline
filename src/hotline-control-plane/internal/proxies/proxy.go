@@ -38,8 +38,10 @@ listeners: {}
 
 // Config is the config of all proxies with some tags.
 type Config struct {
-	// Text is the config file. The files of the specs it names never change, so
-	// Hash, which is of the text alone, stands for them too.
+	// Text is the config file. Hash is another one for each text and each version
+	// of a proxy config, also when both say the same: a proxy that could not use
+	// one tries the next. The files of the specs in the text never change, so the
+	// hash stands for them too.
 	Text []byte
 	Hash Hash
 	// SpecVersions are the versions of specs that it names.
@@ -338,10 +340,8 @@ func (p *Proxy) follow(want *Config) {
 		}
 		want = idle
 	}
-	// It failed if it said so of this very version, and not of one before. A new
-	// one with the same settings is tried again, as what was missing on the
-	// proxy's machine may be there now.
-	hasFailed := p.State == Failed && p.Config == want.Hash && p.ProxyConfig == want.ProxyConfig && p.ProxyConfigVersion == want.Version
+	// It failed if it said so of this very config, and not of one before.
+	hasFailed := p.State == Failed && p.Config == want.Hash
 	p.Config, p.ProxyConfig, p.ProxyConfigVersion = want.Hash, want.ProxyConfig, want.Version
 	switch {
 	case want.Problem != "":
