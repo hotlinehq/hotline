@@ -1,5 +1,5 @@
-// Package speccheck checks an API spec as the proxy does, after it converted one
-// in an older OpenAPI version. The check runs in
+// Package speccheck converts an API spec to what the proxies read, and checks it as
+// they do. The check runs in
 // this process and cannot be stopped, and a small file can be written so that it
 // takes minutes and gigabytes. So a file is measured first, and one that is far
 // from anything a vendor writes is refused.
@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"hotline-control-plane/internal/specs"
+	"hotline-spec-convert/asyncapi"
 	"hotline-spec-convert/openapi"
 	"hotline-spec/santhosh"
 	"hotline-spec/spec"
@@ -29,8 +30,8 @@ const (
 
 var errPanic = errors.New("the check of a spec panicked")
 
-// Check converts a file to OpenAPI 3.2 when it is older, and says what the proxies
-// cannot use in it. A panic becomes an error, so that a file can fail only its own
+// Check converts a file to OpenAPI 3.2 with only what the proxies read, from an older
+// OpenAPI or AsyncAPI 3, and says what they cannot use in it. A panic becomes an error, so that a file can fail only its own
 // check.
 func Check(file []byte) (specs.Result, error) {
 	return caught(func() specs.Result { return resultOf(file) })
@@ -46,23 +47,33 @@ func caught(check func() specs.Result) (result specs.Result, err error) {
 }
 
 func resultOf(file []byte) specs.Result {
+	// The converters take time for a large file too.
+	if tooMuch := measure(file); tooMuch != "" {
+		return specs.Result{Problems: []string{tooMuch}}
+	}
 	converted, changes, err := openapi.Convert(file)
+	if converted == nil && err == nil {
+		converted, changes, err = asyncapi.Convert(file)
+	}
 	if err != nil {
 		return specs.Result{Problems: listed(err)}
 	}
-	if converted != nil {
-		file = converted
+	if converted == nil {
+		return specs.Result{Problems: problemsOf(file)}
 	}
 	for i := range changes {
 		changes[i] = tidy(changes[i])
 	}
-	return specs.Result{Problems: problemsOf(file), Converted: converted, Changes: changes}
+	result := specs.Result{Converted: converted, Changes: changes}
+	if tooMuch := measure(converted); tooMuch != "" {
+		result.Problems = []string{tooMuch}
+	} else {
+		result.Problems = problemsOf(converted)
+	}
+	return result
 }
 
 func problemsOf(file []byte) []string {
-	if tooMuch := measure(file); tooMuch != "" {
-		return []string{tooMuch}
-	}
 	_, err := spec.Parse("the file", file, santhosh.NewEngine)
 	return listed(err)
 }

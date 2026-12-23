@@ -20,7 +20,7 @@ var (
 	ErrNameTaken    = errors.New("another spec of the organization has this name")
 	ErrNoUpload     = errors.New("no such upload link, or it has ended: start the version again to get a new one")
 	ErrNoFile       = errors.New("the version has no file yet: upload it first")
-	ErrNotConverted = errors.New("the file of the version was not converted: it is OpenAPI 3.2 already, or is not checked yet")
+	ErrNotConverted = errors.New("the file of the version was not converted: the proxies can use it as it is, or it is not checked yet")
 	ErrChecking     = errors.New("the version is being checked: wait for the result")
 	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
 )
@@ -72,8 +72,8 @@ func (v Version) Next(id uuid.UUID, now time.Time) Version {
 type Result struct {
 	// Problems are why the proxies cannot use the file, none when they can.
 	Problems []string
-	// Converted is the file as OpenAPI 3.2, which was checked in the place of the
-	// one that came. It is nil when nothing had to change.
+	// Converted is the file as OpenAPI 3.2 with only what the proxies read, which
+	// was checked in the place of the one that came. It is nil when nothing had to change.
 	Converted []byte
 	// Changes say what is different in it.
 	Changes []string
@@ -242,8 +242,8 @@ func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) ([]by
 	return file, err
 }
 
-// ConvertedFile is the file of a version as OpenAPI 3.2, when it came as
-// something older.
+// ConvertedFile is the file of a version as the proxies get it, when that is not as
+// it came.
 func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
 	file, err := s.store.ConvertedSpecFile(ctx, organization, version)
 	if err == nil && file == nil {

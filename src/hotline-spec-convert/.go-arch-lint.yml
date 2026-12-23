@@ -25,6 +25,20 @@ excludeFiles:
   - "^.*/testdata/.*\\.go$"
 
 components:
+  asyncapi: { in: asyncapi }
   openapi: { in: openapi }
+  trim: { in: internal/trim }
+  yamldoc: { in: internal/yamldoc }
 
-deps: {}
+deps:
+  asyncapi:
+    mayDependOn:
+      - trim
+      - yamldoc
+  openapi:
+    mayDependOn:
+      - trim
+      - yamldoc
+  trim:
+    mayDependOn:
+      - yamldoc

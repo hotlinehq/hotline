@@ -2,9 +2,10 @@
 // to the OpenAPI 3.2 the proxy reads (Peter, 2026-11-23, webhooks Q1).
 //
 // The spec is taken as Stripe wrote it. Only what 3.0 and 3.2 say
-// differently is rewritten, by hotline-spec-convert, and Stripe's own x-
-// fields are dropped, so nothing in them changes what is checked (Q3):
-// every list of allowed values is checked as given. An x- field the tool
+// differently is rewritten, and only what the proxy reads is kept, both by
+// hotline-spec-convert. Stripe's own x- fields go too, so nothing in them
+// changes what is checked (Q3): every list of allowed values is checked as
+// given. An x- field the tool
 // does not know stops it, rather than being dropped unseen.
 package stripe
 
@@ -62,22 +63,22 @@ func namesKeys(key string) bool {
 
 // Convert returns the 3.2 spec for Stripe's 3.0 spec in data.
 func Convert(data []byte, options Options) ([]byte, error) {
-	converted, changes, err := openapi.Convert(data)
-	if err != nil {
+	var given yaml.Node
+	if yaml.Unmarshal(data, &given) != nil || len(given.Content) == 0 || !isOlder(valueOf(given.Content[0], "openapi")) {
+		return nil, ErrNotOlder
+	}
+	if err := checkExtensions(&given, false); err != nil {
 		return nil, err
 	}
-	if len(changes) == 0 {
-		return nil, ErrNotOlder
+	converted, _, err := openapi.Convert(data)
+	if err != nil {
+		return nil, err
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(converted, &doc); err != nil {
 		return nil, fmt.Errorf("read the converted spec: %w", err)
 	}
-	root := doc.Content[0]
-	if err := dropExtensions(root, false); err != nil {
-		return nil, err
-	}
-	paths := valueOf(root, "paths")
+	paths := valueOf(doc.Content[0], "paths")
 	if err := markPathValues(paths, options.SafePathValues, "false"); err != nil {
 		return nil, err
 	}
@@ -93,33 +94,33 @@ func Convert(data []byte, options Options) ([]byte, error) {
 	return out.Bytes(), encoder.Close()
 }
 
-// dropExtensions drops Stripe's x- fields from one node and everything
-// inside it. keysAreNames is true for a map whose keys are names (see
-// namesKeys), where a key called x-id is a name and not a keyword.
-func dropExtensions(node *yaml.Node, keysAreNames bool) error {
-	switch node.Kind {
-	case yaml.SequenceNode:
+func isOlder(version *yaml.Node) bool {
+	return version != nil && (strings.HasPrefix(version.Value, "3.0.") || strings.HasPrefix(version.Value, "3.1."))
+}
+
+// checkExtensions stops at an x- field the tool does not know, in one node or
+// in anything inside it. keysAreNames is true for a map whose keys are names
+// (see namesKeys), where a key called x-id is a name and not a keyword.
+func checkExtensions(node *yaml.Node, keysAreNames bool) error {
+	if node.Kind != yaml.MappingNode {
 		for _, item := range node.Content {
-			if err := dropExtensions(item, false); err != nil {
+			if err := checkExtensions(item, false); err != nil {
 				return err
 			}
 		}
-	case yaml.MappingNode:
-		kept := node.Content[:0]
-		for i := 0; i < len(node.Content); i += 2 {
-			key, value := node.Content[i], node.Content[i+1]
-			if !keysAreNames && stripeExtension(key.Value) {
-				continue
-			}
-			if !keysAreNames && strings.HasPrefix(key.Value, "x-") {
-				return fmt.Errorf("%w: line %d of the converted spec: %s", ErrUnknownExtension, key.Line, key.Value)
-			}
-			if err := dropExtensions(value, !keysAreNames && namesKeys(key.Value)); err != nil {
-				return err
-			}
-			kept = append(kept, key, value)
+		return nil
+	}
+	for i := 0; i < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if !keysAreNames && stripeExtension(key.Value) {
+			continue
 		}
-		node.Content = kept
+		if !keysAreNames && strings.HasPrefix(key.Value, "x-") {
+			return fmt.Errorf("%w: line %d: %s", ErrUnknownExtension, key.Line, key.Value)
+		}
+		if err := checkExtensions(value, !keysAreNames && namesKeys(key.Value)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

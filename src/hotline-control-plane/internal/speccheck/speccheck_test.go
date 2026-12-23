@@ -30,14 +30,40 @@ var _ = Describe("The check of a spec", func() {
 	})
 
 	It("converts an older file first, and checks what comes out", func() {
-		older := strings.Replace(withSchema("{ type: string, nullable: true, x-hotline-colour: red }"), "3.2.0", "3.0.3", 1)
+		older := strings.Replace(withSchema("{ type: string, nullable: true, description: d, x-hotline-colour: red }"), "3.2.0", "3.0.3", 1)
 
 		result := check(older)
 
 		Expect(string(result.Converted)).To(And(HavePrefix("openapi: 3.2.0"), ContainSubstring("type: [string, \"null\"]")))
-		Expect(result.Changes).To(HaveExactElements("the version is 3.2.0, and was 3.0.3", HavePrefix("nullable: true: null is one of the types")))
+		Expect(result.Changes).To(HaveExactElements("the version is 3.2.0, and was 3.0.3", HavePrefix("nullable: true: null is one of the types"), HavePrefix("what the proxies do not read")))
 		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour")))
 		Expect(check(small)).To(Equal(specs.Result{}))
+	})
+
+	It("converts an AsyncAPI file of a WebSocket, and checks what comes out", func() {
+		messages := `asyncapi: 3.0.0
+info: { title: Shop, version: '1' }
+servers: { live: { host: ws.shop.example, protocol: wss } }
+channels: { orders: { address: /orders, messages: { ask: { $ref: '#/components/messages/ask' }, told: { $ref: '#/components/messages/told' } } } }
+operations: { follow: { action: receive, channel: { $ref: '#/channels/orders' }, messages: [ { $ref: '#/channels/orders/messages/ask' } ], reply: { messages: [ { $ref: '#/channels/orders/messages/told' } ] } } }
+components:
+  messages:
+    ask: { payload: { type: object, properties: { kind: { const: ask } } } }
+    told: { payload: { type: object, properties: { kind: { const: told }, id: { type: string, x-hotline-colour: red } } } }
+`
+
+		Expect(check(strings.Replace(messages, ", x-hotline-colour: red", "", 1)).Problems).To(BeEmpty())
+		result := check(messages)
+		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour")))
+		Expect(result.Converted).To(HavePrefix("openapi: 3.2.0"))
+		Expect(result.Changes).To(ContainElement(HavePrefix("the file is OpenAPI 3.2.0, and was AsyncAPI 3.0.0")))
+		Expect(check(strings.Replace(messages, "const: told", "type: string", 1)).Problems).To(ConsistOf(ContainSubstring("the message told has no field with a fixed value")))
+	})
+
+	It("measures what comes out too, as an AsyncAPI file has no calls to count", func() {
+		file := "asyncapi: 3.0.0\nservers: { a: { host: a.example, protocol: wss } }\nchannels: { " + many(2_001, "c%d: { address: /%[1]d }") + " }\n"
+
+		Expect(check(file).Problems).To(ConsistOf(HavePrefix("the file has 2001 calls")))
 	})
 
 	It("keeps a mark of ours usable beside a schema that takes null", func() {
@@ -130,7 +156,7 @@ info: { title: Small, version: '1' }
 paths:
   /a:
     get:
-      responses: { '200': { description: Fine., content: { application/json: { schema: { type: string } } } } }
+      responses: { '200': { content: { application/json: { schema: { type: string } } } } }
 `
 
 func problemsOf(file string) []string {

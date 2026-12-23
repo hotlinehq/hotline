@@ -1,4 +1,4 @@
-package openapi
+package yamldoc
 
 import (
 	"fmt"
@@ -22,6 +22,11 @@ type writtenOut struct {
 
 func (w *writtenOut) write(node *yaml.Node) error {
 	node.Anchor = ""
+	if node.Tag == "!!timestamp" {
+		// YAML has dates, and JSON, which is what a spec tells of, has them as texts.
+		*node = *Text(node.Value)
+		node.Style = yaml.DoubleQuotedStyle
+	}
 	w.open[node] = true
 	defer delete(w.open, node)
 	for i, one := range node.Content {
