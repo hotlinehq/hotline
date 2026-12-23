@@ -374,14 +374,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiList' }
-              example: { apis: [{ id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }] }
+              example: { apis: [{ id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: adyen-checkout, specVersionNumber: 3, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createApi
       tags: [Integrations]
       summary: Add an api
       description: |-
-        An api is one API of a vendor: the vendor's host names, and the spec that describes it.
+        An api is one API of a vendor: the vendor's host names, and the one version of a spec that
+        describes it. A version that is not ready gives a `422`.
         All integrations that use the vendor share it. Another api of the organization with the same
         name gives a `409`.
       security: [{ session: [admin], organization: [] }, { apiKey: ['apis:write'] }]
@@ -390,14 +391,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewApi' }
-            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007 }
+            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008 }
       responses:
         '201':
           description: The api.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Api' }
-              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 0, createdAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: adyen-checkout, specVersionNumber: 3, integrationCount: 0, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/apis/{apiId}:
     get:
@@ -413,15 +414,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Api' }
-              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: adyen-checkout, specVersionNumber: 3, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeApi
       tags: [Integrations]
       summary: Change an api
       description: |-
-        Gives the api this name, these hosts and this spec. It changes for all integrations that
-        have it. When one of those has another api with one of these hosts, the reply is a `409`.
+        Gives the api this name, these hosts and this version of a spec. It changes at once for all
+        integrations that have it, and in the proxies that know them. To try a new version of a spec
+        with some proxies first, add another api with it. When one of those has another api with one of these hosts, the reply is a `409`.
       security: [{ session: [admin], organization: [] }, { apiKey: ['apis:write'] }]
       parameters:
         - { name: apiId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -430,14 +432,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewApi' }
-            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007 }
+            example: { name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008 }
       responses:
         '200':
           description: The api as it is now.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Api' }
-              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specId: 0197f3a0-0000-7000-8000-000000000007, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-000000000009, name: adyen-checkout, hosts: [checkout-live.adyenpayments.com], specVersionId: 0197f3a0-0000-7000-8000-000000000008, specId: 0197f3a0-0000-7000-8000-000000000007, specName: adyen-checkout, specVersionNumber: 3, integrationCount: 2, createdAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteApi
@@ -1170,7 +1172,7 @@ components:
       additionalProperties: { type: string, maxLength: 200 }
     NewApi:
       type: object
-      required: [name, hosts, specId]
+      required: [name, hosts, specVersionId]
       properties:
         name: { type: string, maxLength: 100, pattern: '^[a-z0-9][a-z0-9._-]*$', description: 'Lower-case letters, digits, dots, dashes and underscores.' }
         hosts:
@@ -1179,16 +1181,19 @@ components:
           maxItems: 100
           description: The vendor's host names, without `https://` and without a port.
           items: { type: string, maxLength: 253 }
-        specId: { type: string, format: uuid, description: The spec that describes it. }
+        specVersionId: { type: string, format: uuid, description: The version of a spec that describes it. }
     Api:
       type: object
       description: One API of a vendor.
-      required: [id, name, hosts, specId, integrationCount, createdAt]
+      required: [id, name, hosts, specVersionId, specId, specName, specVersionNumber, integrationCount, createdAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         hosts: { type: array, items: { type: string }, description: In lower-case letters. }
-        specId: { type: string, format: uuid }
+        specVersionId: { type: string, format: uuid }
+        specId: { type: string, format: uuid, description: The spec that the version is of. }
+        specName: { type: string }
+        specVersionNumber: { type: integer }
         integrationCount: { type: integer, description: How many integrations have it. }
         createdAt: { type: string, format: date-time }
     ApiList:

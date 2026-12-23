@@ -60,14 +60,13 @@ func run(address, opampAddress string) error {
 		keys:  apikeys.New(store, time.Now),
 	}
 	users := accounts.New(store, time.Now)
+	// uncaught: a panic ends the demo, which holds nothing worth keeping.
+	go d.specs.Run(ctx, 5*time.Second, logger)
 	if err := d.fill(ctx, users); err != nil {
 		return err
 	}
-	// uncaught: a panic ends the demo, which holds nothing worth keeping.
-	go d.keepConnected(ctx)
-
 	// uncaught: a panic ends the demo.
-	go d.specs.Run(ctx, 5*time.Second, logger)
+	go d.keepConnected(ctx)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
@@ -158,23 +157,26 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	if _, err := d.addSpec(ctx, eva.ID, acme.ID, "orders-next", strings.ReplaceAll(ordersSpec, "schemas/Order'", "schemas/Orders'")); err != nil {
 		return err
 	}
-	if err := d.addShops(ctx, eva.ID, acme.ID, orders); err != nil {
+	first, err := d.ready(ctx, acme.ID, orders)
+	if err != nil {
 		return err
 	}
-	if _, _, err := d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil); err != nil {
+	if err := d.addShops(ctx, eva.ID, acme.ID, first.ID); err != nil {
 		return err
 	}
-	// uncaught: a panic ends the demo.
-	go func() {
-		if err := d.addNextVersion(ctx, eva.ID, acme.ID, orders, nextOrdersSpec()); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-	}()
-	return nil
+	next, err := d.specs.Start(ctx, eva.ID, acme.ID, orders, "")
+	if err == nil {
+		err = d.check(ctx, eva.ID, acme.ID, next, nextOrdersSpec())
+	}
+	if err != nil {
+		return err
+	}
+	_, _, err = d.keys.Create(ctx, eva.ID, acme.ID, "Shop platform", []apikeys.Capability{apikeys.ReadIntegrations, apikeys.WriteIntegrations}, nil)
+	return err
 }
 
-func (d *demo) addShops(ctx context.Context, by, organization, spec uuid.UUID) error {
-	api, err := d.shops.AddAPI(ctx, by, organization, "orders-live", []string{"api.orders.example"}, spec)
+func (d *demo) addShops(ctx context.Context, by, organization, specVersion uuid.UUID) error {
+	api, err := d.shops.AddAPI(ctx, by, organization, "orders-live", []string{"api.orders.example"}, specVersion)
 	if err != nil {
 		return err
 	}
@@ -244,22 +246,15 @@ func (d *demo) addSpec(ctx context.Context, by, organization uuid.UUID, name, fi
 	return upload.Version.Spec, d.check(ctx, by, organization, upload, file)
 }
 
-// addNextVersion waits until the version before is ready.
-func (d *demo) addNextVersion(ctx context.Context, by, organization, spec uuid.UUID, file string) error {
-	for range time.Tick(time.Second) {
+// ready waits until the latest version of a spec is ready.
+func (d *demo) ready(ctx context.Context, organization, spec uuid.UUID) (specs.Version, error) {
+	for {
 		versions, err := d.specs.Versions(ctx, organization, spec)
-		if err != nil {
-			return err
+		if err != nil || versions[0].State == specs.Ready {
+			return versions[0], err
 		}
-		if versions[0].State == specs.Ready {
-			break
-		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	upload, err := d.specs.Start(ctx, by, organization, spec, "")
-	if err != nil {
-		return err
-	}
-	return d.check(ctx, by, organization, upload, file)
 }
 
 // nextOrdersSpec differs from ordersSpec in what breaks a program, and in what does not.

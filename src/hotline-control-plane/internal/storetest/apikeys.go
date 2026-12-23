@@ -100,9 +100,9 @@ func KeepsAPIKeys(empty func() AccountsAndAPIKeys) {
 		key, foreign := sut.APIKey(acme, "shop", apikeys.Hash{1}), sut.APIKey(bolt, "shop", apikeys.Hash{2})
 		change := func(by uuid.UUID, name string) []error {
 			_, err := sut.specs.AddSpec(context.Background(), by, newSpec(acme.Organization, name), linkTo(name))
-			api := newAPI(acme, name, "example.com")
+			_, apiErr := sut.AddAPI(context.Background(), by, newAPI(acme, name, "example.com"))
 			integration := newIntegration(acme, name)
-			return []error{err, sut.AddAPI(context.Background(), by, api), sut.AddIntegration(context.Background(), by, integration)}
+			return []error{err, apiErr, sut.AddIntegration(context.Background(), by, integration)}
 		}
 
 		Expect(change(key.ID, "one")).To(HaveEach(Succeed()))

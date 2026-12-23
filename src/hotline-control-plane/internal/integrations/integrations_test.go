@@ -25,7 +25,7 @@ var _ = Describe("An api of a vendor", func() {
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(api).To(Equal(integrations.API{
-			ID: api.ID, Organization: sut.acme, Name: "adyen", Hosts: []string{"checkout.adyen.com", "pal.adyen.com"}, Spec: sut.spec, CreatedAt: noon(),
+			ID: api.ID, Organization: sut.acme, Name: "adyen", Hosts: []string{"checkout.adyen.com", "pal.adyen.com"}, SpecVersion: sut.spec.ID, Spec: sut.spec.Spec, SpecName: "payments", SpecNumber: 1, CreatedAt: noon(),
 		}))
 		Expect(sut.APIs(context.Background(), sut.acme)).To(Equal([]integrations.API{api}))
 		Expect(sut.API(context.Background(), sut.acme, api.ID)).To(Equal(api))
@@ -35,7 +35,7 @@ var _ = Describe("An api of a vendor", func() {
 		func(isOne bool, hosts ...string) {
 			sut := forShops()
 			_, added := sut.AddAPI("adyen", hosts...)
-			_, changed := sut.ChangeAPI(context.Background(), sut.eva, sut.acme, sut.HasAPI("stripe", "api.stripe.com"), "adyen-new", hosts, sut.spec)
+			_, changed := sut.ChangeAPI(context.Background(), sut.eva, sut.acme, sut.HasAPI("stripe", "api.stripe.com"), "adyen-new", hosts, sut.spec.ID)
 			if isOne {
 				Expect([]error{added, changed}).To(HaveEach(Succeed()))
 			} else {
@@ -62,7 +62,7 @@ var _ = Describe("An api of a vendor", func() {
 		id := sut.HasAPI("adyen", "checkout.adyen.com")
 		shop := sut.HasIntegration("Local Hobby", id)
 
-		changed, err := sut.ChangeAPI(context.Background(), sut.eva, sut.acme, id, "adyen-live", []string{"live.adyen.com"}, sut.spec)
+		changed, err := sut.ChangeAPI(context.Background(), sut.eva, sut.acme, id, "adyen-live", []string{"live.adyen.com"}, sut.spec.ID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(changed).To(And(HaveField("Name", "adyen-live"), HaveField("Hosts", []string{"live.adyen.com"}), HaveField("Integrations", 1)))
 		Expect(sut.DeleteAPI(context.Background(), sut.eva, sut.acme, id)).To(MatchError(integrations.ErrAPIUsed))
@@ -187,11 +187,12 @@ func hosts(many int) []any {
 func noon() time.Time { return time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC) }
 
 // shopsSUT are the integrations of Acme, whose admin is Eva and who has one
-// spec.
+// spec, whose version is ready.
 type shopsSUT struct {
 	*integrations.Integrations
 
-	acme, eva, spec uuid.UUID
+	acme, eva uuid.UUID
+	spec      specs.Version
 }
 
 func forShops() shopsSUT {
@@ -202,14 +203,14 @@ func forShops() shopsSUT {
 	eva, err := users.CreateUser(ctx, "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(ctx, acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	spec := specs.Version{ID: uuid.NewV7(), Spec: uuid.NewV7(), Organization: acme.ID, SpecName: "payments"}
+	spec := specs.Version{ID: uuid.NewV7(), Spec: uuid.NewV7(), Organization: acme.ID, SpecName: "payments", Number: 1, State: specs.Ready}
 	_, err = store.AddSpec(ctx, eva.ID, spec, specs.Source{})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return shopsSUT{integrations.New(store, noon), acme.ID, eva.ID, spec.Spec}
+	return shopsSUT{integrations.New(store, noon), acme.ID, eva.ID, spec}
 }
 
 func (s shopsSUT) AddAPI(name string, hosts ...string) (integrations.API, error) {
-	return s.Integrations.AddAPI(context.Background(), s.eva, s.acme, name, hosts, s.spec)
+	return s.Integrations.AddAPI(context.Background(), s.eva, s.acme, name, hosts, s.spec.ID)
 }
 
 // HasAPI adds an api the test only needs to be there, and gives its ID.

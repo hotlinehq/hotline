@@ -289,7 +289,8 @@ export interface paths {
         put?: never;
         /**
          * Add an api
-         * @description An api is one API of a vendor: the vendor's host names, and the spec that describes it.
+         * @description An api is one API of a vendor: the vendor's host names, and the one version of a spec that
+         *     describes it. A version that is not ready gives a `422`.
          *     All integrations that use the vendor share it. Another api of the organization with the same
          *     name gives a `409`.
          */
@@ -311,8 +312,9 @@ export interface paths {
         get: operations["getApi"];
         /**
          * Change an api
-         * @description Gives the api this name, these hosts and this spec. It changes for all integrations that
-         *     have it. When one of those has another api with one of these hosts, the reply is a `409`.
+         * @description Gives the api this name, these hosts and this version of a spec. It changes at once for all
+         *     integrations that have it, and in the proxies that know them. To try a new version of a spec
+         *     with some proxies first, add another api with it. When one of those has another api with one of these hosts, the reply is a `409`.
          */
         put: operations["changeApi"];
         post?: never;
@@ -915,9 +917,9 @@ export interface components {
             hosts: string[];
             /**
              * Format: uuid
-             * @description The spec that describes it.
+             * @description The version of a spec that describes it.
              */
-            specId: string;
+            specVersionId: string;
         };
         /** @description One API of a vendor. */
         Api: {
@@ -927,7 +929,14 @@ export interface components {
             /** @description In lower-case letters. */
             hosts: string[];
             /** Format: uuid */
+            specVersionId: string;
+            /**
+             * Format: uuid
+             * @description The spec that the version is of.
+             */
             specId: string;
+            specName: string;
+            specVersionNumber: number;
             /** @description How many integrations have it. */
             integrationCount: number;
             /** Format: date-time */
@@ -1730,7 +1739,10 @@ export interface operations {
                      *           "hosts": [
                      *             "checkout-live.adyenpayments.com"
                      *           ],
+                     *           "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
                      *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *           "specName": "adyen-checkout",
+                     *           "specVersionNumber": 3,
                      *           "integrationCount": 2,
                      *           "createdAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -1758,7 +1770,7 @@ export interface operations {
                  *       "hosts": [
                  *         "checkout-live.adyenpayments.com"
                  *       ],
-                 *       "specId": "0197f3a0-0000-7000-8000-000000000007"
+                 *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
                  *     }
                  */
                 "application/json": components["schemas"]["NewApi"];
@@ -1778,7 +1790,10 @@ export interface operations {
                      *       "hosts": [
                      *         "checkout-live.adyenpayments.com"
                      *       ],
+                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
                      *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "specName": "adyen-checkout",
+                     *       "specVersionNumber": 3,
                      *       "integrationCount": 0,
                      *       "createdAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -1813,7 +1828,10 @@ export interface operations {
                      *       "hosts": [
                      *         "checkout-live.adyenpayments.com"
                      *       ],
+                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
                      *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "specName": "adyen-checkout",
+                     *       "specVersionNumber": 3,
                      *       "integrationCount": 2,
                      *       "createdAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -1841,7 +1859,7 @@ export interface operations {
                  *       "hosts": [
                  *         "checkout-live.adyenpayments.com"
                  *       ],
-                 *       "specId": "0197f3a0-0000-7000-8000-000000000007"
+                 *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
                  *     }
                  */
                 "application/json": components["schemas"]["NewApi"];
@@ -1861,7 +1879,10 @@ export interface operations {
                      *       "hosts": [
                      *         "checkout-live.adyenpayments.com"
                      *       ],
+                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
                      *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+                     *       "specName": "adyen-checkout",
+                     *       "specVersionNumber": 3,
                      *       "integrationCount": 2,
                      *       "createdAt": "2027-01-01T12:00:00Z"
                      *     }

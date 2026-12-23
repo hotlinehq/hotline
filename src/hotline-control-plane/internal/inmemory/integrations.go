@@ -8,21 +8,22 @@ import (
 	"uuid"
 
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/specs"
 )
 
-func (s *Store) AddAPI(_ context.Context, by uuid.UUID, api integrations.API) error {
+func (s *Store) AddAPI(_ context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := cmp.Or(s.checkEditor(by, api.Organization), s.checkAPI(api)); err != nil {
-		return err
+		return integrations.API{}, err
 	}
 	s.apis[api.ID] = api
-	return nil
+	return s.api(api.Organization, api.ID)
 }
 
 // checkAPI says why an api cannot be stored as it is.
 func (s *Store) checkAPI(api integrations.API) error {
-	if s.latestSpec(api.Organization, api.Spec) == nil {
+	if version := s.specVersion(api.Organization, api.SpecVersion); version == nil || version.State != specs.Ready {
 		return integrations.ErrNoSpec
 	}
 	for _, other := range s.apis {
@@ -43,7 +44,7 @@ func (s *Store) ChangeAPI(_ context.Context, by uuid.UUID, api integrations.API)
 	if err != nil {
 		return integrations.API{}, err
 	}
-	changed.Name, changed.Hosts, changed.Spec = api.Name, api.Hosts, api.Spec
+	changed.Name, changed.Hosts, changed.SpecVersion = api.Name, api.Hosts, api.SpecVersion
 	if err := s.checkAPI(changed); err != nil {
 		return integrations.API{}, err
 	}
@@ -55,7 +56,7 @@ func (s *Store) ChangeAPI(_ context.Context, by uuid.UUID, api integrations.API)
 		}
 	}
 	s.apis[api.ID] = changed
-	return changed, nil
+	return s.api(api.Organization, api.ID)
 }
 
 func haveSameHost(a, b integrations.API) bool {
@@ -86,7 +87,8 @@ func (s *Store) api(organization, id uuid.UUID) (integrations.API, error) {
 	if api.Organization != organization {
 		return integrations.API{}, integrations.ErrAPINotFound
 	}
-	api.Integrations = 0
+	version := s.specVersion(organization, api.SpecVersion)
+	api.Spec, api.SpecName, api.SpecNumber, api.Integrations = version.Spec, version.SpecName, version.Number, 0
 	for _, integration := range s.integrations {
 		if slices.Contains(integration.APIs, id) {
 			api.Integrations++

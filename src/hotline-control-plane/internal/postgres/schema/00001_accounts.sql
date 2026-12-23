@@ -188,12 +188,12 @@ CREATE TABLE apis (
     organization_id uuid NOT NULL CONSTRAINT apis_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
     name text COLLATE "C" NOT NULL,
     hosts text[] NOT NULL,
-    spec_id uuid NOT NULL CONSTRAINT apis_spec_id_fkey REFERENCES specs,
+    spec_version_id uuid NOT NULL CONSTRAINT apis_spec_version_id_fkey REFERENCES spec_versions,
     created_at timestamptz NOT NULL,
     CONSTRAINT apis_organization_id_name_key UNIQUE (organization_id, name)
 );
 
-CREATE INDEX apis_spec_id_idx ON apis (spec_id);
+CREATE INDEX apis_spec_version_id_idx ON apis (spec_version_id);
 
 -- The customers of an organization, each with the apis it uses. There may be
 -- hundreds of thousands.

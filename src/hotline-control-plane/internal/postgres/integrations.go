@@ -9,23 +9,38 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/specs"
 )
 
 // Every change locks the organization first, so what one of them looks up
 // stays true until it is done.
 
-func (s *Store) AddAPI(ctx context.Context, by uuid.UUID, api integrations.API) error {
-	return s.asEditor(ctx, by, api.Organization, func(tx pgx.Tx) error {
+func (s *Store) AddAPI(ctx context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
+	return s.putAPI(ctx, by, api, func(tx pgx.Tx) error {
 		return do(ctx, tx, checkSpec(ctx, tx, api), statement{
-			"INSERT INTO apis (id, organization_id, name, hosts, spec_id, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
-			[]any{api.ID, api.Organization, api.Name, api.Hosts, api.Spec, api.CreatedAt},
+			"INSERT INTO apis (id, organization_id, name, hosts, spec_version_id, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
+			[]any{api.ID, api.Organization, api.Name, api.Hosts, api.SpecVersion, api.CreatedAt},
 		})
 	})
 }
 
-// checkSpec says when the organization of an api does not have its spec.
+// putAPI stores an api, and gives it back.
+func (s *Store) putAPI(ctx context.Context, by uuid.UUID, api integrations.API, store func(tx pgx.Tx) error) (integrations.API, error) {
+	var stored integrations.API
+	err := s.asEditor(ctx, by, api.Organization, func(tx pgx.Tx) error {
+		err := store(tx)
+		if err == nil {
+			stored, err = oneAPI(tx.Query(ctx, selectAPIs+"AND apis.id = $2", api.Organization, api.ID))
+		}
+		return err
+	})
+	return stored, err
+}
+
+// checkSpec says when the organization of an api does not have its version of a
+// spec, or it is not ready.
 func checkSpec(ctx context.Context, tx pgx.Tx, api integrations.API) error {
-	return unless(ctx, tx, integrations.ErrNoSpec, "EXISTS (SELECT FROM specs WHERE organization_id = $1 AND id = $2)", api.Organization, api.Spec)
+	return unless(ctx, tx, integrations.ErrNoSpec, "EXISTS (SELECT FROM "+specVersionTables+" WHERE organization_id = $1 AND spec_versions.id = $2 AND state = $3)", api.Organization, api.SpecVersion, specs.Ready)
 }
 
 // unless gives an error of the domain when a condition is not true.
@@ -39,10 +54,8 @@ func unless(ctx context.Context, tx pgx.Tx, refused error, condition string, val
 }
 
 func (s *Store) ChangeAPI(ctx context.Context, by uuid.UUID, api integrations.API) (integrations.API, error) {
-	var changed integrations.API
-	err := s.asEditor(ctx, by, api.Organization, func(tx pgx.Tx) error {
-		var err error
-		changed, err = oneAPI(tx.Query(ctx, selectAPIs+"AND id = $2", api.Organization, api.ID))
+	return s.putAPI(ctx, by, api, func(tx pgx.Tx) error {
+		_, err := oneAPI(tx.Query(ctx, selectAPIs+"AND apis.id = $2", api.Organization, api.ID))
 		if err == nil {
 			err = checkSpec(ctx, tx, api)
 		}
@@ -51,22 +64,18 @@ func (s *Store) ChangeAPI(ctx context.Context, by uuid.UUID, api integrations.AP
 				SELECT FROM integration_apis AS its JOIN integration_apis AS other USING (integration_id) JOIN apis ON apis.id = other.api_id
 				WHERE its.api_id = $1 AND other.api_id <> $1 AND apis.hosts && $2)`, api.ID, api.Hosts)
 		}
-		changed.Name, changed.Hosts, changed.Spec = api.Name, api.Hosts, api.Spec
-		return do(ctx, tx, err, statement{"UPDATE apis SET name = $2, hosts = $3, spec_id = $4 WHERE id = $1", []any{api.ID, api.Name, api.Hosts, api.Spec}})
+		return do(ctx, tx, err, statement{"UPDATE apis SET name = $2, hosts = $3, spec_version_id = $4 WHERE id = $1", []any{api.ID, api.Name, api.Hosts, api.SpecVersion}})
 	})
-	if err != nil {
-		return integrations.API{}, err
-	}
-	return changed, nil
 }
 
 const selectAPIs = `
-	SELECT id, organization_id, name, hosts, spec_id, created_at, (SELECT count(*) FROM integration_apis WHERE api_id = apis.id)
-	FROM apis WHERE organization_id = $1 `
+	SELECT apis.id, apis.organization_id, apis.name, hosts, spec_version_id, spec_id, specs.name, number, apis.created_at,
+		(SELECT count(*) FROM integration_apis WHERE api_id = apis.id)
+	FROM apis JOIN spec_versions ON spec_versions.id = spec_version_id JOIN specs ON specs.id = spec_id WHERE apis.organization_id = $1 `
 
 func scanAPI(row pgx.CollectableRow) (integrations.API, error) {
 	var api integrations.API
-	err := row.Scan(&api.ID, &api.Organization, &api.Name, &api.Hosts, &api.Spec, &api.CreatedAt, &api.Integrations)
+	err := row.Scan(&api.ID, &api.Organization, &api.Name, &api.Hosts, &api.SpecVersion, &api.Spec, &api.SpecName, &api.SpecNumber, &api.CreatedAt, &api.Integrations)
 	api.CreatedAt = api.CreatedAt.UTC()
 	return api, err
 }
@@ -81,12 +90,12 @@ func oneAPI(rows pgx.Rows, _ error) (integrations.API, error) {
 }
 
 func (s *Store) APIs(ctx context.Context, organization uuid.UUID) ([]integrations.API, error) {
-	rows, _ := s.pool.Query(ctx, selectAPIs+"ORDER BY name", organization)
+	rows, _ := s.pool.Query(ctx, selectAPIs+"ORDER BY apis.name", organization)
 	return pgx.CollectRows(rows, scanAPI)
 }
 
 func (s *Store) API(ctx context.Context, organization, id uuid.UUID) (integrations.API, error) {
-	return oneAPI(s.pool.Query(ctx, selectAPIs+"AND id = $2", organization, id))
+	return oneAPI(s.pool.Query(ctx, selectAPIs+"AND apis.id = $2", organization, id))
 }
 
 func (s *Store) DeleteAPI(ctx context.Context, by, organization, id uuid.UUID) error {

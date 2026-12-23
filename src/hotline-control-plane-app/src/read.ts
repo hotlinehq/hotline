@@ -131,7 +131,10 @@ export function api(value: unknown): Api {
     id: text(o['id']),
     name: text(o['name']),
     hosts: each(o['hosts'], text),
+    specVersionId: text(o['specVersionId']),
     specId: text(o['specId']),
+    specName: text(o['specName']),
+    specVersionNumber: count(o['specVersionNumber']),
     integrationCount: count(o['integrationCount']),
     createdAt: text(o['createdAt']),
   };

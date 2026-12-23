@@ -17,7 +17,7 @@ import (
 // What integrations refuses, and what a Store answers.
 var (
 	ErrHosts        = errors.New("an api has 1 to 100 host names, such as api.example.com, without https:// and without a port")
-	ErrNoSpec       = errors.New("no such spec")
+	ErrNoSpec       = errors.New("no such version of a spec, or it is not ready")
 	ErrAPINameTaken = errors.New("another api of the organization has this name")
 	ErrAPINotFound  = errors.New("no such api")
 	ErrAPIUsed      = errors.New("integrations have this api: take it out of them first")
@@ -47,9 +47,13 @@ type API struct {
 	Name string
 	// Hosts are the vendor's host names, in small letters.
 	Hosts []string
-	// Spec describes it. Which version of it counts is no matter of the api.
-	Spec      uuid.UUID
-	CreatedAt time.Time
+	// SpecVersion is the ID of the one version of a spec that describes it. A
+	// store fills in which spec that is, its name, and the version's number.
+	SpecVersion uuid.UUID
+	Spec        uuid.UUID
+	SpecName    string
+	SpecNumber  int
+	CreatedAt   time.Time
 	// Integrations is how many have it. A store counts them.
 	Integrations int
 }
@@ -88,11 +92,12 @@ type Query struct {
 // store's own error when they are no admin, or no key, of the organization now:
 // they may have been removed since their call began.
 type Store interface {
-	// AddAPI gives ErrAPINameTaken when another api of the organization has its
-	// name, and ErrNoSpec when the organization has no such spec.
-	AddAPI(ctx context.Context, by uuid.UUID, api API) error
+	// AddAPI gives back the api, or ErrAPINameTaken when another api of the
+	// organization has its name, or ErrNoSpec when the organization has no such
+	// version of a spec that is ready.
+	AddAPI(ctx context.Context, by uuid.UUID, api API) (API, error)
 	// ChangeAPI gives the api with its ID another name, other hosts and another
-	// spec, and gives it back. Next to the errors of AddAPI it gives
+	// version of a spec, and gives it back. Next to the errors of AddAPI it gives
 	// ErrAPINotFound, and ErrHostUsed when an integration would have two apis
 	// with one host.
 	ChangeAPI(ctx context.Context, by uuid.UUID, api API) (API, error)
@@ -133,25 +138,21 @@ func New(store Store, now func() time.Time) *Integrations {
 }
 
 // AddAPI adds an API of a vendor to an organization.
-func (i *Integrations) AddAPI(ctx context.Context, by, organization uuid.UUID, name string, hosts []string, spec uuid.UUID) (API, error) {
+func (i *Integrations) AddAPI(ctx context.Context, by, organization uuid.UUID, name string, hosts []string, specVersion uuid.UUID) (API, error) {
 	hosts, err := hostNames(hosts)
 	if err != nil {
 		return API{}, err
 	}
-	api := API{ID: uuid.NewV7(), Organization: organization, Name: name, Hosts: hosts, Spec: spec, CreatedAt: i.moment()}
-	if err := i.store.AddAPI(ctx, by, api); err != nil {
-		return API{}, err
-	}
-	return api, nil
+	return i.store.AddAPI(ctx, by, API{ID: uuid.NewV7(), Organization: organization, Name: name, Hosts: hosts, SpecVersion: specVersion, CreatedAt: i.moment()})
 }
 
-// ChangeAPI gives an api another name, other hosts and another spec.
-func (i *Integrations) ChangeAPI(ctx context.Context, by, organization, id uuid.UUID, name string, hosts []string, spec uuid.UUID) (API, error) {
+// ChangeAPI gives an api another name, other hosts and another version of a spec.
+func (i *Integrations) ChangeAPI(ctx context.Context, by, organization, id uuid.UUID, name string, hosts []string, specVersion uuid.UUID) (API, error) {
 	hosts, err := hostNames(hosts)
 	if err != nil {
 		return API{}, err
 	}
-	return i.store.ChangeAPI(ctx, by, API{ID: id, Organization: organization, Name: name, Hosts: hosts, Spec: spec})
+	return i.store.ChangeAPI(ctx, by, API{ID: id, Organization: organization, Name: name, Hosts: hosts, SpecVersion: specVersion})
 }
 
 // APIs are those of an organization, in the order of their names.

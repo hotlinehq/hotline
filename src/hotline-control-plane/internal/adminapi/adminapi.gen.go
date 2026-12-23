@@ -75,12 +75,15 @@ type Acceptance struct {
 
 // API One API of a vendor.
 type API struct {
-	CreatedAt        time.Time `json:"createdAt"`
-	Hosts            []string  `json:"hosts"`
-	ID               uuid.UUID `json:"id"`
-	IntegrationCount int       `json:"integrationCount"`
-	Name             string    `json:"name"`
-	SpecID           uuid.UUID `json:"specId"`
+	CreatedAt         time.Time `json:"createdAt"`
+	Hosts             []string  `json:"hosts"`
+	ID                uuid.UUID `json:"id"`
+	IntegrationCount  int       `json:"integrationCount"`
+	Name              string    `json:"name"`
+	SpecID            uuid.UUID `json:"specId"`
+	SpecName          string    `json:"specName"`
+	SpecVersionID     uuid.UUID `json:"specVersionId"`
+	SpecVersionNumber int       `json:"specVersionNumber"`
 }
 
 // APIKey defines model for ApiKey.
@@ -203,9 +206,9 @@ type Membership struct {
 
 // NewAPI defines model for NewApi.
 type NewAPI struct {
-	Hosts  []string  `json:"hosts"`
-	Name   string    `json:"name"`
-	SpecID uuid.UUID `json:"specId"`
+	Hosts         []string  `json:"hosts"`
+	Name          string    `json:"name"`
+	SpecVersionID uuid.UUID `json:"specVersionId"`
 }
 
 // NewAPIKey defines model for NewApiKey.
@@ -843,8 +846,8 @@ var readCreateAPI = operation.Request[CreateAPIRequest](
 			func(v *NewAPI, x []string) { v.Hosts = x }),
 		operation.Required("name", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
 			func(v *NewAPI, x string) { v.Name = x }),
-		operation.Required("specId", operation.UUID(),
-			func(v *NewAPI, x uuid.UUID) { v.SpecID = x }),
+		operation.Required("specVersionId", operation.UUID(),
+			func(v *NewAPI, x uuid.UUID) { v.SpecVersionID = x }),
 	),
 		func(v *CreateAPIRequest, x NewAPI) { v.Body = x }),
 )
@@ -870,8 +873,8 @@ var readChangeAPI = operation.Request[ChangeAPIRequest](
 			func(v *NewAPI, x []string) { v.Hosts = x }),
 		operation.Required("name", operation.Text(operation.MaxLength(100), operation.Pattern("^[a-z0-9][a-z0-9._-]*$")),
 			func(v *NewAPI, x string) { v.Name = x }),
-		operation.Required("specId", operation.UUID(),
-			func(v *NewAPI, x uuid.UUID) { v.SpecID = x }),
+		operation.Required("specVersionId", operation.UUID(),
+			func(v *NewAPI, x uuid.UUID) { v.SpecVersionID = x }),
 	),
 		func(v *ChangeAPIRequest, x NewAPI) { v.Body = x }),
 )

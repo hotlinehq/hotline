@@ -74,7 +74,7 @@ func refused(err error) error {
 	case errors.Is(err, integrations.ErrHosts):
 		return brokenRule("body.hosts", err)
 	case errors.Is(err, integrations.ErrNoSpec):
-		return brokenRule("body.specId", err)
+		return brokenRule("body.specVersionId", err)
 	case errors.Is(err, integrations.ErrNoAPI), errors.Is(err, integrations.ErrSharedHost):
 		return brokenRule("body.apiIds", err)
 	case errors.Is(err, apikeys.ErrNotFound), errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrAPINotFound), errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload):
