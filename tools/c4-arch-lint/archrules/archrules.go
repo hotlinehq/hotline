@@ -231,6 +231,11 @@ func render(paths map[string]string, deps map[string][]string) []byte {
 	for _, name := range sortedKeys(paths) {
 		fmt.Fprintf(&b, "  %s: { in: %s }\n", name, paths[name])
 	}
+	if len(deps) == 0 {
+		// go-arch-lint does not take a key with nothing after it.
+		b.WriteString("\ndeps: {}\n")
+		return []byte(b.String())
+	}
 	b.WriteString("\ndeps:\n")
 	for _, name := range sortedKeys(deps) {
 		allowed := slices.Sorted(slices.Values(deps[name]))

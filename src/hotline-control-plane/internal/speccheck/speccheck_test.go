@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"hotline-control-plane/internal/speccheck"
+	"hotline-control-plane/internal/specs"
 )
 
 func TestSpecCheck(t *testing.T) {
@@ -26,6 +27,57 @@ var _ = Describe("The check of a spec", func() {
 
 	It("finds nothing in the largest of our catalog", func() {
 		Expect(problemsOf(stripe())).To(BeEmpty())
+	})
+
+	It("converts an older file first, and checks what comes out", func() {
+		older := strings.Replace(withSchema("{ type: string, nullable: true, description: d, x-hotline-colour: red }"), "3.2.0", "3.0.3", 1)
+
+		result := check(older)
+
+		Expect(string(result.Converted)).To(And(HavePrefix("openapi: 3.2.0"), ContainSubstring("type: [string, \"null\"]")))
+		Expect(result.Changes).To(HaveExactElements("the version is 3.2.0, and was 3.0.3", HavePrefix("nullable: true: null is one of the types"), HavePrefix("what the proxies do not read")))
+		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour")))
+		Expect(check(small)).To(Equal(specs.Result{}))
+	})
+
+	It("converts an AsyncAPI file of a WebSocket, and checks what comes out", func() {
+		messages := `asyncapi: 3.0.0
+info: { title: Shop, version: '1' }
+servers: { live: { host: ws.shop.example, protocol: wss } }
+channels: { orders: { address: /orders, messages: { ask: { $ref: '#/components/messages/ask' }, told: { $ref: '#/components/messages/told' } } } }
+operations: { follow: { action: receive, channel: { $ref: '#/channels/orders' }, messages: [ { $ref: '#/channels/orders/messages/ask' } ], reply: { messages: [ { $ref: '#/channels/orders/messages/told' } ] } } }
+components:
+  messages:
+    ask: { payload: { type: object, properties: { kind: { const: ask } } } }
+    told: { payload: { type: object, properties: { kind: { const: told }, id: { type: string, x-hotline-colour: red } } } }
+`
+
+		Expect(check(strings.Replace(messages, ", x-hotline-colour: red", "", 1)).Problems).To(BeEmpty())
+		result := check(messages)
+		Expect(result.Problems).To(ConsistOf(ContainSubstring("x-hotline-colour")))
+		Expect(result.Converted).To(HavePrefix("openapi: 3.2.0"))
+		Expect(result.Changes).To(ContainElement(HavePrefix("the file is OpenAPI 3.2.0, and was AsyncAPI 3.0.0")))
+		Expect(check(strings.Replace(messages, "const: told", "type: string", 1)).Problems).To(ConsistOf(ContainSubstring("the message told has no field with a fixed value")))
+	})
+
+	It("measures what comes out too, as an AsyncAPI file has no calls to count", func() {
+		file := "asyncapi: 3.0.0\nservers: { a: { host: a.example, protocol: wss } }\nchannels: { " + many(2_001, "c%d: { address: /%[1]d }") + " }\n"
+
+		Expect(check(file).Problems).To(ConsistOf(HavePrefix("the file has 2001 calls")))
+	})
+
+	It("keeps a mark of ours usable beside a schema that takes null", func() {
+		older := strings.Replace(withSchema("{ type: object, properties: { b: { $ref: '#/components/schemas/s', nullable: true, x-hotline-record: my.b } } }"), "3.2.0", "3.0.3", 1) +
+			"components: { schemas: { s: { type: string } } }\n"
+
+		Expect(check(older).Problems).To(BeEmpty())
+	})
+
+	It("tells what it cannot convert, and gives no half of it", func() {
+		result := check(strings.Replace(withSchema("{ type: string, nullable: perhaps }"), "3.2.0", "3.0.3", 1))
+
+		Expect(result.Problems).To(ConsistOf(And(ContainSubstring("without a guess"), ContainSubstring("line 6"), ContainSubstring("perhaps"))))
+		Expect(result.Converted).To(BeNil())
 	})
 
 	It("tells every problem, each time in the same order", func() {
@@ -56,13 +108,15 @@ var _ = Describe("The check of a spec", func() {
 		Expect(problemsOf(withSchema("{ $ref: 'other.yaml#/a' }"))).To(ConsistOf(ContainSubstring("other.yaml")))
 	})
 
-	It("tells what a file is that is no spec, or an older one", func() {
+	It("tells what a file is that is no spec, or of a version it does not know", func() {
 		Expect(problemsOf("a: [")).To(ConsistOf(HavePrefix("the file is not YAML or JSON: ")))
-		Expect(problemsOf("openapi: 3.1.0")).To(Equal([]string{"the file says openapi 3.1.0, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0"}))
+		Expect(problemsOf("openapi: 4.0.0")).To(Equal([]string{"the file says openapi 4.0.0, but Hotline reads OpenAPI 3.2 only: change the line to openapi: 3.2.0"}))
+		Expect(problemsOf("swagger: '2.0'")).To(ConsistOf(HavePrefix("the file is Swagger 2.0")))
 	})
 
 	It("leaves out characters of the file that a database does not take", func() {
-		Expect(problemsOf(`openapi: "3.1\0\n"`)).To(ConsistOf(HavePrefix("the file says openapi 3.1  , but")))
+		Expect(problemsOf(`openapi: "4.1\0\n"`)).To(ConsistOf(HavePrefix("the file says openapi 4.1  , but")))
+		Expect(check(`openapi: "3.1.\0"`).Changes).To(Equal([]string{"the version is 3.2.0, and was 3.1. "}))
 	})
 
 	It("tells at most 100 problems, each in 500 characters", func() {
@@ -102,13 +156,17 @@ info: { title: Small, version: '1' }
 paths:
   /a:
     get:
-      responses: { '200': { description: Fine., content: { application/json: { schema: { type: string } } } } }
+      responses: { '200': { content: { application/json: { schema: { type: string } } } } }
 `
 
 func problemsOf(file string) []string {
-	problems, err := speccheck.Problems([]byte(file))
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return problems
+	return check(file).Problems
+}
+
+func check(file string) specs.Result {
+	result, err := speccheck.Check([]byte(file))
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
+	return result
 }
 
 func withSchema(schema string) string {

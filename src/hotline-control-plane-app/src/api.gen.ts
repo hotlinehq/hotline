@@ -454,7 +454,13 @@ export interface paths {
         /**
          * Check a version
          * @description Ends the upload link and has the file checked, by the rules the Hotline
-         *     proxies use: it is OpenAPI 3.2, every `$ref` points to a place in the same
+         *     proxies use. First it is converted to what they read: OpenAPI 3.2 without
+         *     comments, descriptions, examples and the like. OpenAPI 3.0 and 3.1 can be
+         *     converted, and AsyncAPI 3 with channels on WebSockets, seen from the vendor:
+         *     `send` is what the vendor sends. `changes` says what is different, and the
+         *     file that was uploaded stays. The rest of the rules: a message of a WebSocket
+         *     has a field with a fixed value, or one marked `x-hotline-match`, that tells
+         *     which message it is, every `$ref` points to a place in the same
          *     file, every schema can be used, and every `x-hotline-` mark is one the proxy
          *     knows. The check runs after the reply, one file after another. A version that
          *     failed can be checked again, or started again for another file. Without a
@@ -493,6 +499,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the converted file of a version
+         * @description The file as the proxies get it, in the place of the one that was uploaded: in
+         *     OpenAPI 3.2 and YAML, with only what they read. A `409` when `changes` is
+         *     empty: then they use the file as it was uploaded. A version that failed has
+         *     it too, as its `problems` are those of this file.
+         */
+        get: operations["getConvertedSpecFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spec-uploads/{uploadToken}": {
         parameters: {
             query?: never;
@@ -504,7 +533,7 @@ export interface paths {
         /**
          * Upload the file of a version
          * @description The link that `createSpec` and `startSpecVersion` give, which stands in for a login. The file
-         *     is YAML or JSON of 10 MiB at most, and takes the place of the one before.
+         *     is OpenAPI 3.0, 3.1 or 3.2, or AsyncAPI 3, in YAML or JSON, of 10 MiB at most, and takes the place of the one before.
          *     Its `Content-Type` does not matter. A link that is wrong, older than 15
          *     minutes, or whose version is being checked gets a `404`.
          */
@@ -758,6 +787,8 @@ export interface components {
             state: components["schemas"]["SpecState"];
             /** @description What has to change in the file of a version that failed, at most 100. */
             problems: string[];
+            /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `getConvertedSpecFile` gives the changed one. */
+            changes: string[];
             /** @description How many bytes the file has, 0 without one. */
             size: number;
             /** Format: date-time */
@@ -1521,6 +1552,7 @@ export interface operations {
                      *           "number": 2,
                      *           "state": "ready",
                      *           "problems": [],
+                     *           "changes": [],
                      *           "size": 6215543,
                      *           "createdAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -1568,6 +1600,7 @@ export interface operations {
                      *         "number": 1,
                      *         "state": "waiting",
                      *         "problems": [],
+                     *         "changes": [],
                      *         "size": 0,
                      *         "createdAt": "2027-01-01T12:00:00Z"
                      *       },
@@ -1609,6 +1642,7 @@ export interface operations {
                      *           "number": 2,
                      *           "state": "ready",
                      *           "problems": [],
+                     *           "changes": [],
                      *           "size": 6215543,
                      *           "createdAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -1648,6 +1682,7 @@ export interface operations {
                      *         "number": 2,
                      *         "state": "waiting",
                      *         "problems": [],
+                     *         "changes": [],
                      *         "size": 0,
                      *         "createdAt": "2027-01-01T12:00:00Z"
                      *       },
@@ -1687,6 +1722,7 @@ export interface operations {
                      *       "number": 2,
                      *       "state": "ready",
                      *       "problems": [],
+                     *       "changes": [],
                      *       "size": 6215543,
                      *       "createdAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -1723,6 +1759,7 @@ export interface operations {
                      *       "number": 2,
                      *       "state": "checking",
                      *       "problems": [],
+                     *       "changes": [],
                      *       "size": 6215543,
                      *       "createdAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -1746,6 +1783,30 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getConvertedSpecFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                specVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The converted file. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1,4 +1,5 @@
-// Package speccheck checks an API spec as the proxy does. The check runs in
+// Package speccheck converts an API spec to what the proxies read, and checks it as
+// they do. The check runs in
 // this process and cannot be stopped, and a small file can be written so that it
 // takes minutes and gigabytes. So a file is measured first, and one that is far
 // from anything a vendor writes is refused.
@@ -14,6 +15,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/specs"
+	"hotline-spec-convert/asyncapi"
+	"hotline-spec-convert/openapi"
 	"hotline-spec/santhosh"
 	"hotline-spec/spec"
 )
@@ -26,28 +30,58 @@ const (
 
 var errPanic = errors.New("the check of a spec panicked")
 
-// Problems are what the proxies cannot use in a file, none when they can use
-// it. A panic becomes an error, so that a file can fail only its own check.
-func Problems(file []byte) ([]string, error) {
-	return caught(func() []string { return problemsOf(file) })
+// Check converts a file to OpenAPI 3.2 with only what the proxies read, from an older
+// OpenAPI or AsyncAPI 3, and says what they cannot use in it. A panic becomes an error, so that a file can fail only its own
+// check.
+func Check(file []byte) (specs.Result, error) {
+	return caught(func() specs.Result { return resultOf(file) })
 }
 
-func caught(check func() []string) (problems []string, err error) {
+func caught(check func() specs.Result) (result specs.Result, err error) {
 	defer func() {
 		if cause := recover(); cause != nil {
-			problems, err = nil, fmt.Errorf("%w: %v\n%s", errPanic, cause, debug.Stack())
+			result, err = specs.Result{}, fmt.Errorf("%w: %v\n%s", errPanic, cause, debug.Stack())
 		}
 	}()
 	return check(), nil
 }
 
-func problemsOf(file []byte) []string {
+func resultOf(file []byte) specs.Result {
+	// The converters take time for a large file too.
 	if tooMuch := measure(file); tooMuch != "" {
-		return []string{tooMuch}
+		return specs.Result{Problems: []string{tooMuch}}
 	}
+	converted, changes, err := openapi.Convert(file)
+	if converted == nil && err == nil {
+		converted, changes, err = asyncapi.Convert(file)
+	}
+	if err != nil {
+		return specs.Result{Problems: listed(err)}
+	}
+	if converted == nil {
+		return specs.Result{Problems: problemsOf(file)}
+	}
+	for i := range changes {
+		changes[i] = tidy(changes[i])
+	}
+	result := specs.Result{Converted: converted, Changes: changes}
+	if tooMuch := measure(converted); tooMuch != "" {
+		result.Problems = []string{tooMuch}
+	} else {
+		result.Problems = problemsOf(converted)
+	}
+	return result
+}
+
+func problemsOf(file []byte) []string {
 	_, err := spec.Parse("the file", file, santhosh.NewEngine)
+	return listed(err)
+}
+
+// listed gives the problems of an error in an order that stays the same: the
+// proxy's reader goes through maps.
+func listed(err error) []string {
 	problems := split(err)
-	// The proxy's reader goes through maps, so its order changes each time.
 	slices.Sort(problems)
 	return problems[:min(len(problems), maxProblems)]
 }
@@ -64,18 +98,23 @@ func split(err error) []string {
 		}
 		return problems
 	}
-	// A problem may quote the file, and a database does not take every character.
+	return []string{tidy(strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))}
+}
+
+// tidy has a text that may quote the file in one line that is not too long, and
+// without the characters a database does not take.
+func tidy(long string) string {
 	plain := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, strings.TrimPrefix(err.Error(), spec.ErrInvalid.Error()+": "))
+	}, long)
 	text := []rune(plain)
 	if len(text) > maxProblemLength {
 		text = append(text[:maxProblemLength-1], '…')
 	}
-	return []string{string(text)}
+	return string(text)
 }
 
 // The largest a spec may be, next to the most that a spec of our catalog has: 27

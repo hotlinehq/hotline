@@ -146,7 +146,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 		_, noFile := sut.SpecFile(ctx, id, id)
 		Expect([]error{
 			notStarted, noUpload, notAsked, notBegun, noSpecs, noVersions, noVersion, noFile,
-			sut.AddSpec(ctx, id, specs.Version{}, specs.Hash{}, time.Now()), sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), nil), sut.FailSpecChecks(ctx, time.Now(), ""),
+			sut.AddSpec(ctx, id, specs.Version{}, specs.Hash{}, time.Now()), sut.PutSpecFile(ctx, specs.Hash{}, nil, time.Now()), sut.EndSpecCheck(ctx, id, time.Now(), specs.Result{}), sut.FailSpecChecks(ctx, time.Now(), ""),
 		}).To(HaveEach(MatchError(ContainSubstring("does not exist"))))
 	})
 

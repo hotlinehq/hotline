@@ -44,54 +44,25 @@ var _ = Describe("Converting Stripe's OpenAPI 3.0 spec to 3.2", func() {
 		Expect(at(doc, "info", "version")).To(Equal("2026-09-30.endive"))
 	})
 
-	It("refuses a spec that is not OpenAPI 3.0", func() {
-		_, err := stripe.Convert([]byte("openapi: 3.1.0\ninfo: {title: x, version: '1'}\npaths: {}\n"), stripe.Options{})
-		Expect(err).To(MatchError(stripe.ErrNotOpenAPI30))
+	It("refuses a spec that is 3.2 already", func() {
+		_, err := stripe.Convert([]byte("openapi: 3.2.0\ninfo: {title: x, version: '1'}\npaths: {}\n"), stripe.Options{})
+		Expect(err).To(MatchError(stripe.ErrNotOlder))
 	})
 
 	It("refuses text that is not YAML", func() {
 		_, err := stripe.Convert([]byte("openapi: [3.0.0"), stripe.Options{})
-		Expect(err).To(HaveOccurred())
+		Expect(err).To(MatchError(stripe.ErrNotOlder))
 	})
 
 	It("refuses YAML that is not a map", func() {
 		_, err := stripe.Convert([]byte("- openapi\n"), stripe.Options{})
-		Expect(err).To(MatchError(stripe.ErrNotOpenAPI30))
+		Expect(err).To(MatchError(stripe.ErrNotOlder))
 	})
 
-	DescribeTable("writes a value that may be null as 3.2 does",
-		func(schema string, want map[string]any) {
-			Expect(at(convert(schemaSpec(schema), stripe.Options{}), "components", "schemas", "thing")).To(Equal(want))
-		},
-		Entry("a type gets null in its list of types",
-			"      type: string\n      nullable: true\n",
-			map[string]any{"type": []any{"string", "null"}}),
-		Entry("a list of values gets null too, or null would fail it",
-			"      type: string\n      enum: [a, b]\n      nullable: true\n",
-			map[string]any{"type": []any{"string", "null"}, "enum": []any{"a", "b", nil}}),
-		Entry("a choice gets a null branch",
-			"      anyOf:\n        - $ref: '#/components/schemas/other'\n      nullable: true\n",
-			map[string]any{"anyOf": []any{map[string]any{"$ref": "#/components/schemas/other"}, map[string]any{"type": "null"}}}),
-		Entry("nullable false is simply dropped",
-			"      type: string\n      nullable: false\n",
-			map[string]any{"type": "string"}),
-		Entry("a property called nullable is a property, not the keyword",
-			"      type: object\n      properties:\n        nullable: {type: boolean}\n",
-			map[string]any{"type": "object", "properties": map[string]any{"nullable": map[string]any{"type": "boolean"}}}),
-	)
-
-	DescribeTable("refuses a nullable it cannot rewrite, rather than guess",
-		func(schema string) {
-			_, err := stripe.Convert([]byte(schemaSpec(schema)), stripe.Options{})
-			Expect(err).To(MatchError(stripe.ErrNullableShape))
-		},
-		Entry("beside a $ref", "      $ref: '#/components/schemas/other'\n      nullable: true\n"),
-		Entry("beside oneOf", "      oneOf: [{type: string}]\n      nullable: true\n"),
-		Entry("beside allOf", "      allOf: [{type: string}]\n      nullable: true\n"),
-		Entry("with no type at all", "      description: anything\n      nullable: true\n"),
-		Entry("with a list of types already", "      type: [string]\n      nullable: true\n"),
-		Entry("that is not true or false", "      type: string\n      nullable: maybe\n"),
-	)
+	It("rewrites what 3.2 says differently", func() {
+		doc := convert(schemaSpec("      type: string\n      nullable: true\n"), stripe.Options{})
+		Expect(at(doc, "components", "schemas", "thing")).To(Equal(map[string]any{"type": []any{"string", "null"}}))
+	})
 
 	It("drops Stripe's own x- fields everywhere, so the spec is taken as written", func() {
 		doc := convert(schemaSpec("      type: string\n      enum: [a]\n      x-stripeBypassValidation: true\n      x-resourceId: thing\n"), stripe.Options{})
@@ -109,13 +80,8 @@ var _ = Describe("Converting Stripe's OpenAPI 3.0 spec to 3.2", func() {
 		},
 		Entry("a property called x-id", schemaSpec("      type: object\n      properties:\n        x-id: {type: string}\n"), "components", "schemas", "thing", "properties", "x-id"),
 		Entry("a schema called x-thing", "openapi: 3.0.0\ninfo: {title: Stripe API, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    x-thing: {type: string}\n", "components", "schemas", "x-thing"),
-		Entry("an encoding for a form field called nullable", "openapi: 3.0.0\ninfo: {title: Stripe API, version: '1'}\npaths:\n  /v1/x:\n    post:\n      requestBody:\n        content:\n          application/x-www-form-urlencoded:\n            encoding:\n              nullable: {style: deepObject}\n", "paths", "/v1/x", "post", "requestBody", "content", "application/x-www-form-urlencoded", "encoding", "nullable"),
+		Entry("an encoding for a form field called x-field", "openapi: 3.0.0\ninfo: {title: Stripe API, version: '1'}\npaths:\n  /v1/x:\n    post:\n      requestBody:\n        content:\n          application/x-www-form-urlencoded:\n            encoding:\n              x-field: {style: deepObject}\n", "paths", "/v1/x", "post", "requestBody", "content", "application/x-www-form-urlencoded", "encoding", "x-field"),
 	)
-
-	It("refuses 3.0's true or false exclusiveMinimum, which 3.2 writes as a number", func() {
-		_, err := stripe.Convert([]byte(schemaSpec("      type: integer\n      minimum: 0\n      exclusiveMinimum: true\n")), stripe.Options{})
-		Expect(err).To(MatchError(stripe.ErrBooleanBound))
-	})
 
 	Describe("path values", func() {
 		const paths = `openapi: 3.0.0

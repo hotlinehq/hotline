@@ -82,7 +82,7 @@ type specsSUT struct {
 }
 
 func forAcme() *specsSUT {
-	return forAcmeWith(inmemory.New(), func([]byte) ([]string, error) { return nil, nil })
+	return forAcmeWith(inmemory.New(), func([]byte) (specs.Result, error) { return specs.Result{}, nil })
 }
 
 // store is one store of accounts and specs.
@@ -91,7 +91,7 @@ type store interface {
 	specs.Store
 }
 
-func forAcmeWith(store store, check func([]byte) ([]string, error)) *specsSUT {
+func forAcmeWith(store store, check func([]byte) (specs.Result, error)) *specsSUT {
 	s := &specsSUT{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
 	clock := func() time.Time { return s.now }
 	users := accounts.New(store, clock)

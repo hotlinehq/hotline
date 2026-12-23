@@ -38,7 +38,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 
 		Expect(ready).To(And(HaveField("ID", first.ID), HaveField("Number", 1)))
 		Expect(second).To(Equal(specs.Version{
-			ID: next, Organization: acme.ID, Spec: first.Spec, SpecName: "stripe", Number: 2, State: specs.Waiting, Problems: []string{}, CreatedAt: noon(),
+			ID: next, Organization: acme.ID, Spec: first.Spec, SpecName: "stripe", Number: 2, State: specs.Waiting, Problems: []string{}, Changes: []string{}, CreatedAt: noon(),
 		}))
 		Expect(sut.Specs(context.Background(), acme.ID)).To(Equal([]specs.Version{other, second}))
 		Expect(sut.SpecVersions(context.Background(), acme.ID, first.Spec)).To(Equal([]specs.Version{second, ready}))
@@ -112,16 +112,41 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		acme, eva := sut.Company("Acme")
 		sut.Uploaded(acme, eva, "stripe", "one")
 		version := sut.Check(acme, eva, "stripe")
-		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), []string{"no openapi line", `"quoted" ž`})).To(Succeed())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), problems("no openapi line", `"quoted" ž`))).To(Succeed())
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(
 			HaveField("State", specs.Failed), HaveField("Problems", []string{"no openapi line", `"quoted" ž`})))
 
 		sut.Check(acme, eva, "stripe")
-		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), []string{"no openapi line"})).To(Succeed())
-		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), nil)).To(MatchError(specs.ErrNotFound))
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), problems("no openapi line"))).To(Succeed())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), specs.Result{})).To(MatchError(specs.ErrNotFound))
 		sut.Uploaded(acme, eva, "stripe", "two")
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(HaveField("State", specs.Waiting), HaveField("Problems", BeEmpty())))
+	})
+
+	It("keeps a converted file until the version gets another file or check", func() {
+		sut := forSpecs(empty())
+		acme, eva := sut.Company("Acme")
+		converted := func(version uuid.UUID) []byte {
+			file, err := sut.ConvertedSpecFile(context.Background(), acme.ID, version)
+			Expect(err).WithOffset(1).NotTo(HaveOccurred())
+			return file
+		}
+		sut.Uploaded(acme, eva, "stripe", "old")
+		version := sut.Check(acme, eva, "stripe")
+		Expect(converted(version.ID)).To(BeNil())
+		half := specs.Result{Problems: []string{"no paths"}, Converted: []byte("new\x00"), Changes: []string{"the version", "nullable"}}
+
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), half)).To(Succeed())
+		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(HaveField("State", specs.Failed), HaveField("Changes", half.Changes)))
+		Expect(converted(version.ID)).To(BeEquivalentTo("new\x00"))
+		Expect(sut.SpecFile(context.Background(), acme.ID, version.ID)).To(BeEquivalentTo("old"))
+
+		Expect(sut.Check(acme, eva, "stripe").Changes).To(BeEmpty())
+		Expect(converted(version.ID)).To(BeNil())
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), half)).To(Succeed())
+		Expect(sut.Uploaded(acme, eva, "stripe", "another").Changes).To(BeEmpty())
+		Expect(converted(version.ID)).To(BeNil())
 	})
 
 	It("never changes a version that is ready", func() {
@@ -132,7 +157,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		sut.TakesNoFile("one", noon())
 		_, err := sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, ready.ID, noon())
 		Expect(err).To(MatchError(specs.ErrReady))
-		Expect(sut.EndSpecCheck(context.Background(), ready.ID, noon(), []string{"too late"})).To(MatchError(specs.ErrNotFound))
+		Expect(sut.EndSpecCheck(context.Background(), ready.ID, noon(), problems("too late"))).To(MatchError(specs.ErrNotFound))
 		Expect(sut.FailSpecChecks(context.Background(), noon().Add(time.Hour), "too late")).To(Succeed())
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, ready.ID)).To(Equal(ready))
@@ -150,7 +175,7 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		Expect(sut.FailSpecChecks(context.Background(), noon().Add(-time.Second), "never ended")).To(Succeed())
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(HaveField("State", specs.Checking))
 		Expect(sut.FailSpecChecks(context.Background(), noon(), "never ended")).To(Succeed())
-		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), nil)).To(MatchError(specs.ErrNotFound))
+		Expect(sut.EndSpecCheck(context.Background(), version.ID, noon(), specs.Result{})).To(MatchError(specs.ErrNotFound))
 
 		Expect(sut.SpecVersion(context.Background(), acme.ID, version.ID)).To(And(
 			HaveField("State", specs.Failed), HaveField("Problems", []string{"never ended"})))
@@ -189,6 +214,8 @@ func KeepsSpecs(empty func() AccountsAndSpecs) {
 		for _, id := range []uuid.UUID{uuid.NewV7(), bolts.ID} {
 			_, err := sut.SpecFile(context.Background(), acme.ID, id)
 			Expect(err).To(MatchError(specs.ErrNotFound))
+			_, err = sut.ConvertedSpecFile(context.Background(), acme.ID, id)
+			Expect(err).To(MatchError(specs.ErrNotFound))
 			_, err = sut.SpecVersion(context.Background(), acme.ID, id)
 			Expect(err).To(MatchError(specs.ErrNotFound))
 			_, err = sut.AskSpecCheck(context.Background(), eva.ID, acme.ID, id, noon())
@@ -222,6 +249,8 @@ type specsSUT struct {
 }
 
 func forSpecs(store AccountsAndSpecs) specsSUT { return specsSUT{forStore(store), store} }
+
+func problems(all ...string) specs.Result { return specs.Result{Problems: all} }
 
 func uploadOf(link string) specs.Hash { return specs.Hash(hash(link)) }
 
@@ -279,7 +308,7 @@ func (s specsSUT) Check(organization accounts.Organization, by accounts.User, sp
 func (s specsSUT) Ready(organization accounts.Organization, by accounts.User, spec, file string) specs.Version {
 	s.Uploaded(organization, by, spec, file)
 	version := s.Check(organization, by, spec)
-	Expect(s.EndSpecCheck(context.Background(), version.ID, noon(), nil)).WithOffset(1).To(Succeed())
+	Expect(s.EndSpecCheck(context.Background(), version.ID, noon(), specs.Result{})).WithOffset(1).To(Succeed())
 	version, err := s.SpecVersion(context.Background(), organization.ID, version.ID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(version.State).WithOffset(1).To(Equal(specs.Ready))

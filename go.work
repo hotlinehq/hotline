@@ -8,6 +8,7 @@ use (
 	./src/hotline-proxy
 	./src/hotline-proxy-config
 	./src/hotline-spec
+	./src/hotline-spec-convert
 	./src/hotline-testkit
 	./tools/aws-openapi
 	./tools/c4-arch-lint

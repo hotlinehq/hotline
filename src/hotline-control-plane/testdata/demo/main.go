@@ -56,7 +56,7 @@ func run(address, opampAddress string) error {
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
 	go d.keepConnected(ctx)
 
-	apiSpecs := specs.New(store, time.Now, speccheck.Problems)
+	apiSpecs := specs.New(store, time.Now, speccheck.Check)
 	// uncaught: a panic ends the demo.
 	go apiSpecs.RunChecks(ctx, 5*time.Second, logger)
 

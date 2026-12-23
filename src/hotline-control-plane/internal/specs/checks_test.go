@@ -24,7 +24,19 @@ var _ = Describe("The check of a version", func() {
 		sut.Check("stripe", "good")
 
 		Eventually(sut.VersionOf("stripe")).Should(HaveField("State", specs.Ready))
-		Eventually(sut.log).Should(gbytes.Say("spec version checked.*spec.name=stripe spec.version=1 problems=0"))
+		Eventually(sut.log).Should(gbytes.Say("spec version checked.*spec.name=stripe spec.version=1 problems=0 converted=false"))
+	})
+
+	It("keeps the converted file beside the one that came", func() {
+		sut := forChecks()
+
+		sut.Check("stripe", "old")
+
+		Eventually(sut.VersionOf("stripe")).Should(And(HaveField("State", specs.Ready), HaveField("Changes", []string{"the version"})))
+		version, err := sut.VersionOf("stripe")()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.File(context.Background(), sut.acme, version.ID)).To(BeEquivalentTo("old"))
+		Expect(sut.ConvertedFile(context.Background(), sut.acme, version.ID)).To(BeEquivalentTo("new"))
 	})
 
 	It("makes it failed, with every problem, when they cannot", func() {
@@ -151,17 +163,19 @@ func forChecks() checksSUT {
 	return s
 }
 
-func (s checksSUT) check(file []byte) ([]string, error) {
+func (s checksSUT) check(file []byte) (specs.Result, error) {
 	switch string(file) {
 	case "bad":
-		return []string{"no openapi line", "a $ref points nowhere"}, nil
+		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}, nil
+	case "old":
+		return specs.Result{Converted: []byte("new"), Changes: []string{"the version"}}, nil
 	case "panic":
-		return nil, errors.New("index out of range") //nolint:err113 // any error will do
+		return specs.Result{}, errors.New("index out of range") //nolint:err113 // any error will do
 	case "slow":
 		s.slow <- struct{}{}
 		<-s.finish
 	}
-	return nil, nil
+	return specs.Result{}, nil
 }
 
 func (s checksSUT) Pass(time time.Duration) { s.passed.Add(int64(time)) }
@@ -202,11 +216,11 @@ func (s *frailStore) BeginSpecCheck(ctx context.Context, now time.Time) (specs.V
 	return s.Store.BeginSpecCheck(ctx, now)
 }
 
-func (s *frailStore) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, problems []string) error {
+func (s *frailStore) EndSpecCheck(ctx context.Context, version uuid.UUID, began time.Time, result specs.Result) error {
 	if s.down.Load() {
 		return errStoreDown
 	}
-	return s.Store.EndSpecCheck(ctx, version, began, problems)
+	return s.Store.EndSpecCheck(ctx, version, began, result)
 }
 
 func (s *frailStore) FailSpecChecks(ctx context.Context, began time.Time, problem string) error {

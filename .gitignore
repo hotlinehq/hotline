@@ -2,6 +2,7 @@
 cover.out
 metrics-cover.out
 control-plane-cover.out
+spec-convert-cover.out
 cover.func.txt
 .DS_Store
 e2e-cover/

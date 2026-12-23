@@ -24,7 +24,7 @@ var _ = Describe("Specs through the admin API", func() {
 		created := jan.call(http.MethodPost, within(acme, "/specs"), `{"name":"stripe-2026.09"}`)
 		link, id, spec := partOf(created, "uploadUrl"), partOf(created, "version", "id"), partOf(created, "version", "specId")
 		version := func(state string, size string) string {
-			return `{"id":"` + id + `","specId":"` + spec + `","specName":"stripe-2026.09","number":1,"state":"` + state + `","problems":[],"size":` + size + `,"createdAt":"2026-12-22T12:00:00Z"}`
+			return `{"id":"` + id + `","specId":"` + spec + `","specName":"stripe-2026.09","number":1,"state":"` + state + `","problems":[],"changes":[],"size":` + size + `,"createdAt":"2026-12-22T12:00:00Z"}`
 		}
 		at := within(acme, "/spec-versions/"+id)
 
@@ -62,6 +62,19 @@ var _ = Describe("Specs through the admin API", func() {
 		Expect(jan.Put(link, "one").Code).To(Equal(http.StatusNoContent))
 
 		Expect(jan.Reading(stripe.version)()).To(And(ContainSubstring(`"state":"waiting"`), ContainSubstring(`"problems":[]`)))
+	})
+
+	It("are converted when they are old, and the file that came stays", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.RunChecks()
+		stripe := jan.UploadSpec(acme, "stripe", "old")
+		Expect(jan.call(http.MethodGet, stripe.version+"/converted-file", "")).To(refuse(http.StatusConflict, specs.ErrNotConverted.Error()))
+		jan.call(http.MethodPost, stripe.version+"/check", "")
+
+		Eventually(jan.Reading(stripe.version)).Should(And(ContainSubstring(`"state":"ready"`), ContainSubstring(`"changes":["the version is 3.2.0"]`)))
+		Expect(jan.Reading(stripe.version + "/converted-file")()).To(Equal("new"))
+		Expect(jan.Reading(stripe.version + "/file")()).To(Equal("old"))
 	})
 
 	It("are not checked without a file, nor started again during a check", func() {
@@ -114,7 +127,7 @@ var _ = Describe("Specs through the admin API", func() {
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		nobodys := uuid.NewV7().String()
 
-		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys, "/spec-versions/" + nobodys + "/file"} {
+		for _, path := range []string{"/specs/" + nobodys + "/versions", "/spec-versions/" + nobodys, "/spec-versions/" + nobodys + "/file", "/spec-versions/" + nobodys + "/converted-file"} {
 			Expect(jan.call(http.MethodGet, within(acme, path), "")).To(refuse(http.StatusNotFound, specs.ErrNotFound.Error()))
 		}
 	})
@@ -150,13 +163,16 @@ func within(organization, path string) string {
 	return "/api/v1/organizations/" + organization + path
 }
 
-// checkBySample finds problems in one file alone. Package speccheck does the
+// checkBySample finds problems in one file alone, and converts one. Package speccheck does the
 // real check.
-func checkBySample(file []byte) ([]string, error) {
+func checkBySample(file []byte) (specs.Result, error) {
 	if string(file) == "broken" {
-		return []string{"no openapi line", "a $ref points nowhere"}, nil
+		return specs.Result{Problems: []string{"no openapi line", "a $ref points nowhere"}}, nil
 	}
-	return nil, nil
+	if string(file) == "old" {
+		return specs.Result{Converted: []byte("new"), Changes: []string{"the version is 3.2.0"}}, nil
+	}
+	return specs.Result{}, nil
 }
 
 // RunChecks runs the checks until the test ends.

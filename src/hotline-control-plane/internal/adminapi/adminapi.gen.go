@@ -242,6 +242,7 @@ type SpecUpload struct {
 
 // SpecVersion One version of a spec.
 type SpecVersion struct {
+	Changes   []string  `json:"changes"`
 	CreatedAt time.Time `json:"createdAt"`
 	ID        uuid.UUID `json:"id"`
 	Number    int       `json:"number"`
@@ -304,6 +305,8 @@ type Operations interface {
 	GetSpecVersion(ctx context.Context, request GetSpecVersionRequest) (SpecVersion, error)
 	// CheckSpecVersion answers POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check: Check a version
 	CheckSpecVersion(ctx context.Context, request CheckSpecVersionRequest) (SpecVersion, error)
+	// GetConvertedSpecFile answers GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file: Get the converted file of a version
+	GetConvertedSpecFile(ctx context.Context, request GetConvertedSpecFileRequest) ([]byte, error)
 	// GetSpecFile answers GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file: Get the file of a version
 	GetSpecFile(ctx context.Context, request GetSpecFileRequest) ([]byte, error)
 	// ListSpecs answers GET /api/v1/organizations/{organizationId}/specs: List the specs
@@ -448,6 +451,12 @@ type CheckSpecVersionRequest struct {
 	SpecVersionID  uuid.UUID
 }
 
+// GetConvertedSpecFileRequest is what a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file holds.
+type GetConvertedSpecFileRequest struct {
+	OrganizationID uuid.UUID
+	SpecVersionID  uuid.UUID
+}
+
 // GetSpecFileRequest is what a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file holds.
 type GetSpecFileRequest struct {
 	OrganizationID uuid.UUID
@@ -529,6 +538,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "admin", operation.NoContent("DELETE /api/v1/organizations/{organizationId}/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}", 200, readGetSpecVersion, api.GetSpecVersion)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/check", 202, readCheckSpecVersion, api.CheckSpecVersion)),
+		operation.WithSession(api.Session, "viewer", operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file", 200, readGetConvertedSpecFile, api.GetConvertedSpecFile))),
 		operation.WithSession(api.Session, "viewer", operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file", 200, readGetSpecFile, api.GetSpecFile))),
 		operation.WithSession(api.Session, "viewer", operation.Reply("GET /api/v1/organizations/{organizationId}/specs", 200, readListSpecs, api.ListSpecs)),
 		operation.WithSession(api.Session, "admin", operation.Reply("POST /api/v1/organizations/{organizationId}/specs", 201, readCreateSpec, api.CreateSpec)),
@@ -707,6 +717,14 @@ var readCheckSpecVersion = operation.Request[CheckSpecVersionRequest](
 		func(v *CheckSpecVersionRequest, x uuid.UUID) { v.OrganizationID = x }),
 	operation.RequiredPath("specVersionId", operation.UUID(),
 		func(v *CheckSpecVersionRequest, x uuid.UUID) { v.SpecVersionID = x }),
+)
+
+// readGetConvertedSpecFile reads and checks a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/converted-file.
+var readGetConvertedSpecFile = operation.Request[GetConvertedSpecFileRequest](
+	operation.RequiredPath("organizationId", operation.UUID(),
+		func(v *GetConvertedSpecFileRequest, x uuid.UUID) { v.OrganizationID = x }),
+	operation.RequiredPath("specVersionId", operation.UUID(),
+		func(v *GetConvertedSpecFileRequest, x uuid.UUID) { v.SpecVersionID = x }),
 )
 
 // readGetSpecFile reads and checks a call of GET /api/v1/organizations/{organizationId}/spec-versions/{specVersionId}/file.

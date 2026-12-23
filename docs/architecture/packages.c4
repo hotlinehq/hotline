@@ -3,7 +3,8 @@
 // CI fails when one is out of date (Peter, 2026-12-15). A package names its
 // module in its metadata when it is not hotline-proxy's own: the spec rules
 // are in hotline-spec, which the control plane uses too, and the
-// control plane is in hotline-control-plane (Peter, 2026-12-21). A new package or a new import arrow needs Peter's agreement,
+// control plane is in hotline-control-plane (Peter, 2026-12-21), with its
+// converter in hotline-spec-convert (Peter, 2026-12-23). A new package or a new import arrow needs Peter's agreement,
 // then a line here.
 //
 // Each package sits inside the part of Hotline it belongs to, carries one
@@ -287,10 +288,42 @@ model {
     }
     speccheck = package 'speccheck' {
       #domain
-      description 'Checks a spec as the proxy does, after it measured that it is not too large'
+      description 'Converts an older spec, and checks it as the proxy does, after it measured that it is not too large'
       metadata {
         module 'hotline-control-plane'
         path 'internal/speccheck'
+      }
+    }
+    openapi = package 'openapi' {
+      #domain
+      description 'Rewrites an older OpenAPI file to 3.2 with only what the proxy reads, and says what changed; the Stripe tool uses it too'
+      metadata {
+        module 'hotline-spec-convert'
+        path 'openapi'
+      }
+    }
+    asyncapi = package 'asyncapi' {
+      #domain
+      description 'Writes an AsyncAPI 3 file of WebSockets as OpenAPI 3.2 with only what the proxy reads, and says what changed'
+      metadata {
+        module 'hotline-spec-convert'
+        path 'asyncapi'
+      }
+    }
+    trim = package 'trim' {
+      #domain
+      description 'Leaves in an OpenAPI 3.2 file only what the proxy reads'
+      metadata {
+        module 'hotline-spec-convert'
+        path 'internal/trim'
+      }
+    }
+    yamldoc = package 'yamldoc' {
+      #domain
+      description 'Reads, changes and writes the YAML or JSON file of a spec'
+      metadata {
+        module 'hotline-spec-convert'
+        path 'internal/yamldoc'
       }
     }
     opampserver = package 'opampserver' {
@@ -449,6 +482,14 @@ model {
   controlPlane.storetest -[imports]-> controlPlane.accounts
   controlPlane.storetest -[imports]-> controlPlane.proxies
   controlPlane.storetest -[imports]-> controlPlane.specs
+  controlPlane.speccheck -[imports]-> controlPlane.specs
+  controlPlane.speccheck -[imports]-> controlPlane.openapi
+  controlPlane.speccheck -[imports]-> controlPlane.asyncapi
+  controlPlane.openapi -[imports]-> controlPlane.trim
+  controlPlane.openapi -[imports]-> controlPlane.yamldoc
+  controlPlane.asyncapi -[imports]-> controlPlane.trim
+  controlPlane.asyncapi -[imports]-> controlPlane.yamldoc
+  controlPlane.trim -[imports]-> controlPlane.yamldoc
   controlPlane.speccheck -[imports]-> hotline.proxy.checker.spec
   controlPlane.speccheck -[imports]-> hotline.proxy.checker.santhosh
 }
