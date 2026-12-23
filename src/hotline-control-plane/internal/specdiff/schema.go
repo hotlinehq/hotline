@@ -28,7 +28,11 @@ func isTwice(choices *value) bool {
 	types := map[string]int{}
 	var takesAll []string
 	for _, choice := range choices.all() {
-		mine := typesOf(choice.at("type"))
+		// Each type counts once for a choice, and a number is an integer too.
+		mine := slices.Compact(slices.Sorted(slices.Values(typesOf(choice.at("type")))))
+		if slices.Contains(mine, "number") {
+			mine = slices.DeleteFunc(mine, func(one string) bool { return one == "integer" })
+		}
 		for _, one := range mine {
 			types[one]++
 		}
