@@ -24,6 +24,7 @@ var (
 	ErrNoUpload     = errors.New("no such upload link, or it has ended: start the version again to get a new one")
 	ErrNoFile       = errors.New("the version has no file yet: upload it first")
 	ErrNotConverted = errors.New("the file of the version was not converted: the proxies can use it as it is, or it is not checked yet")
+	ErrNotJoined    = errors.New("the files of the version cannot be joined into one: its problems say why")
 	ErrChecking     = errors.New("the version is being checked: wait for the result")
 	ErrAddress      = errors.New("the address of a spec begins with https:// and a host, holds no login and no #, and has 2000 characters at most")
 	ErrReady        = errors.New("the version is ready, and never changes: start the next one")
@@ -168,16 +169,20 @@ type Store interface {
 // Specs keeps the specs, fetches those of a web address, and checks that the proxies
 // can use them.
 type Specs struct {
-	store           Store
-	now             func() time.Time
+	store Store
+	now   func() time.Time
+	join  func(file []byte) ([]byte, error)
+	// joining has a value while a file is joined, which takes a lot of memory.
+	joining         chan struct{}
 	fetches, checks work
 }
 
 // New makes Specs over a store, with now as its clock. check converts a file when it
-// has to and checks it. fetch gets the file at a web address, and its error tells the
+// has to and checks it. join gives a spec of several files as one, with all that is in
+// them, and any other as it is. fetch gets the file at a web address, and its error tells the
 // user why there is none.
-func New(store Store, now func() time.Time, check func(file []byte) Result, fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
-	s := &Specs{store: store, now: now}
+func New(store Store, now func() time.Time, check func(file []byte) Result, join func(file []byte) ([]byte, error), fetch func(ctx context.Context, address string) ([]byte, error)) *Specs {
+	s := &Specs{store: store, now: now, join: join, joining: make(chan struct{}, 1)}
 	s.fetches = work{
 		state: Fetching, atOnce: fetchesAtOnce, asked: make(chan struct{}, 1),
 		neverEnded: "the import did not end within 2 minutes: import the spec again",
@@ -311,6 +316,27 @@ func (s *Specs) File(ctx context.Context, organization, version uuid.UUID) (Down
 // it came.
 func (s *Specs) ConvertedFile(ctx context.Context, organization, version uuid.UUID) (Download, error) {
 	return s.download(ctx, organization, version, s.store.ConvertedSpecFile, "-converted", ErrNotConverted)
+}
+
+// JoinedFile is the file of a version as it came, and as one when it came as several.
+// One at a time is read and joined.
+func (s *Specs) JoinedFile(ctx context.Context, organization, version uuid.UUID) (Download, error) {
+	return s.download(ctx, organization, version, func(ctx context.Context, organization, version uuid.UUID) ([]byte, error) {
+		select {
+		case s.joining <- struct{}{}:
+			defer func() { <-s.joining }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		file, err := s.store.SpecFile(ctx, organization, version)
+		if err != nil || file == nil {
+			return nil, err
+		}
+		if file, err = s.join(file); err != nil {
+			return nil, ErrNotJoined
+		}
+		return file, nil
+	}, "-joined", ErrNoFile)
 }
 
 type fileOf func(ctx context.Context, organization, version uuid.UUID) ([]byte, error)

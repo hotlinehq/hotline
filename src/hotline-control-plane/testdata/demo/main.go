@@ -52,7 +52,7 @@ func run(address, opampAddress string) error {
 	store := inmemory.New()
 	d := demo{
 		fleet: proxies.New(store, time.Now),
-		specs: specs.New(store, time.Now, speccheck.Check, specfetch.New(specfetch.PublicOnly()).Fetch),
+		specs: specs.New(store, time.Now, speccheck.Check, speccheck.Join, specfetch.New(specfetch.PublicOnly()).Fetch),
 	}
 	users := accounts.New(store, time.Now)
 	if err := d.fill(ctx, users); err != nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"slices"
 	"strconv"
@@ -80,12 +81,17 @@ func dropComments(node *yaml.Node) bool {
 
 // Bytes gives the file as YAML.
 func (d Document) Bytes() ([]byte, error) {
-	restyle(d.node, d.json)
 	var out bytes.Buffer
-	encoder := yaml.NewEncoder(&out)
-	encoder.SetIndent(2)
-	err := errors.Join(encoder.Encode(d.node), encoder.Close())
+	err := d.Write(&out)
 	return out.Bytes(), err
+}
+
+// Write writes the file as YAML, piece by piece.
+func (d Document) Write(to io.Writer) error {
+	restyle(d.node, d.json)
+	encoder := yaml.NewEncoder(to)
+	encoder.SetIndent(2)
+	return errors.Join(encoder.Encode(d.node), encoder.Close())
 }
 
 // restyle has the file written so that it stays the same text for a reader:

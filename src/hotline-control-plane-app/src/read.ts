@@ -145,7 +145,7 @@ export function createdProxyToken(value: unknown): CreatedProxyToken {
 
 export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });
 
-function specVersion(value: unknown): SpecVersion {
+export function specVersion(value: unknown): SpecVersion {
   const o = record(value);
   return {
     id: text(o['id']),

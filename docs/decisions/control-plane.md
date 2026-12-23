@@ -83,7 +83,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - Revisit the own port if most people run it where only one port or address can be opened.
 26. **The browser app is written in React and TypeScript, and built into the program** (Peter, 2026-12-21: "ok react then", A36). It uses the admin API and nothing else.
     - **TypeScript has every strict check on** (Peter, 2026-12-22: "maximum strict mode to prevent classic issues"), and the linter refuses `any` and claimed types. The types of the API's answers are made from its OpenAPI file, and each answer is read before a page uses it.
-    - **Its small components are our own**, with the look of OpenBridge (A39) and none of its code, so React is its only library. Revisit when it needs a component that is hard to get right, such as an editor or a long table: then take a library for that one.
+    - **Its small components are our own**, with the look of OpenBridge (A39) and none of its code, so React is its only library, next to Redoc for the documentation of a spec (decision 31). Revisit when it needs a component that is hard to get right, such as an editor or a long table: then take a library for that one.
     - **It is compact, as Ubiquiti's UniFi pages are** (Peter, 2026-12-22): small text, buttons and fields 32 pixels high, rows of 40. On a touch screen they are higher, for a finger. Revisit if users zoom in to read it.
     - **The login, an invitation and a new password are a small app of their own, without React** (Peter, 2026-12-22: "login should be minimal without react"): plain HTML and one script, 4 KB compressed where the whole app is 77 KB. A browser without the cookie of a session gets that page at every address, and is led back to the page it asked for. The program only looks whether the cookie is there; what it lets in is checked by the API. Keycloak's login is a plain page too; Auth0 advises a login apart from the app. Revisit if these pages grow, such as with a second step at login: then a small library may be worth it.
     - **What is built is not committed.** `make app` puts it into package `browserapp`, which embeds it. A program built without it has the API and says so on every page, so nobody needs Node.js to work on the Go code.
@@ -127,6 +127,14 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The browser uploads a file as any script does: it creates the spec, sends the file to the link, and asks for the check. When the file does not arrive, the form keeps the new spec and gives it another link at the next try.
     - The page asks every second while a file is fetched or checked, and every 30 seconds otherwise.
     - A version that failed is tried again under the same number, as the API does it, so its button says "Try again" and not "New version".
+31. **The documentation of a spec is made in the browser, each time somebody opens it** (Peter, 2026-12-23: "it should generate on fly in the browser"), by Redoc 3, as our own documentation site looks. It shows the original file, as the converted one has no descriptions left.
+    - **It runs in a frame that is closed off from the app.** The spec is a vendor's, and Redoc is not our code. The frame's page has no session, cannot call the API and loads nothing from elsewhere: the app gets the file and hands its text over. So Redoc's logo, which comes from its makers' server, does not show; their name does. Redoc's reports to its makers are off, and could not leave anyway.
+    - Its links may open a new tab, as a vendor's documentation is full of them. One without a host leads nowhere, as the spec does not say which site it means.
+    - **Redoc and what it needs load only with that frame**, 660 KB compressed, so no other page gets slower.
+    - **The page says what it waits for**: "Getting the file", then "Generating the preview" with a bar that moves (Peter: "make it evident"). Stripe's spec, the largest of our catalog, takes 1.4 seconds in all.
+    - **A spec of several files is given as one**, which is all Redoc can read here: the download link has a third value, `joined`. It is joined when it is asked for and not stored, one at a time in a program, as it takes memory. A spec that is over 50 MiB once joined is refused, here and at its check: a small file can be written so that it gets endless. Revisit if users wait for each other.
+    - The colours are ours and follow the system's light or dark, so Redoc's own button for that is hidden.
+    - Revisit if a new Redoc breaks the look or the frame often: then make the pages on our own, or pin the version for good.
 
 ## Tripwires
 

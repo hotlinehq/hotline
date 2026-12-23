@@ -34,6 +34,7 @@ const (
 // The values of SpecFile.
 const (
 	Converted SpecFile = "converted"
+	Joined    SpecFile = "joined"
 	Original  SpecFile = "original"
 )
 
@@ -247,7 +248,8 @@ type SpecDownloadLink struct {
 	URL    string    `json:"url"`
 }
 
-// SpecFile The file of a version as it came, or as the proxies get it.
+// SpecFile The file of a version as it came, as the proxies get it, or as it came but as
+// one file when it was imported in several.
 type SpecFile string
 
 // SpecList defines model for SpecList.
@@ -760,7 +762,7 @@ var readCreateSpecDownloadLink = operation.Request[CreateSpecDownloadLinkRequest
 	operation.RequiredPath("specVersionId", operation.UUID(),
 		func(v *CreateSpecDownloadLinkRequest, x uuid.UUID) { v.SpecVersionID = x }),
 	operation.Body(operation.Object(
-		operation.Required("file", operation.Enum[SpecFile]("original", "converted"),
+		operation.Required("file", operation.Enum[SpecFile]("original", "converted", "joined"),
 			func(v *SpecDownload, x SpecFile) { v.File = x }),
 	),
 		func(v *CreateSpecDownloadLinkRequest, x SpecDownload) { v.Body = x }),

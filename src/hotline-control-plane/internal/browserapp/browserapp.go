@@ -25,8 +25,18 @@ func Files() fs.FS {
 
 // policy lets the page load nothing from elsewhere, and no other page show
 // it inside itself.
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; " +
+const policy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// framePath is the page with the documentation of a spec. The app shows it in a frame,
+// and sends it the spec.
+const framePath = "/documentation.html"
+
+// framePolicy closes that page off from the app, although it comes from the same
+// address: it has no session and no way to the API. What it shows is a vendor's, and
+// Redoc, which shows it, is not our code. Redoc writes styles into the page.
+const framePolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
 
 // Handler serves the app's files, and leaves the calls of the admin API to
 // api. An address that is no file is one of the app's own: it gets the app's
@@ -51,6 +61,8 @@ func Handler(files fs.FS, api http.Handler, sessionCookie string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			// The frame is a stranger to this address, and the scripts are no secret.
+			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			assets.ServeHTTP(w, r)
 			return
@@ -58,6 +70,10 @@ func Handler(files fs.FS, api http.Handler, sessionCookie string) http.Handler {
 		name = "index.html"
 		if _, err := r.Cookie(sessionCookie); err != nil || slices.Contains([]string{"/login", "/invitation", "/password"}, r.URL.Path) {
 			name = "login.html"
+		}
+		if r.URL.Path == framePath {
+			name = "documentation.html"
+			w.Header().Set("Content-Security-Policy", framePolicy)
 		}
 		if !isFile(files, name) {
 			http.Error(w, `This program was built without the browser app. "make app" builds it.`, http.StatusNotFound)

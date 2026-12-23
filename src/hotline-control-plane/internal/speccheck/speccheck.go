@@ -69,6 +69,23 @@ func Check(file []byte) specs.Result {
 	return result
 }
 
+// Join gives a spec of several files as one, with all that is in them, and any other as
+// it is.
+func Join(file []byte) ([]byte, error) {
+	name, first, others, err := filesOf(file)
+	if err != nil {
+		return nil, err
+	}
+	joined, _, err := join.Files(name, first, others)
+	if err != nil {
+		return nil, err
+	}
+	if joined == nil {
+		return first, nil
+	}
+	return joined, nil
+}
+
 var (
 	errAlone  = errors.New("only one file was uploaded: import the spec from its web address, or join its files into one first")
 	errNotHad = errors.New("the archive does not have it")

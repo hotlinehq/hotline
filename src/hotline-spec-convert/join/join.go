@@ -23,8 +23,8 @@ var (
 	// ErrTwice is returned when a part and what it refers to say the same thing
 	// differently.
 	ErrTwice = errors.New("a part says something, and so does what it refers to")
-	// ErrTooLarge is returned for a spec with more than maxNodes.
-	ErrTooLarge = fmt.Errorf("the spec is too large: with what its files refer to, it has more than %d values, names and texts", maxNodes)
+	// ErrTooLarge is returned for a spec with more than maxNodes or maxBytes.
+	ErrTooLarge = fmt.Errorf("the spec is too large: with what its files refer to, it has more than %d values, names and texts, or more than %d MiB", maxNodes, maxBytes>>20)
 )
 
 // maxNodes is the most values, names and texts that all files may have together, and
@@ -32,6 +32,10 @@ var (
 // written so that they are endless once joined. GitHub's spec, the largest we know, has
 // 520,000.
 const maxNodes = 1_500_000
+
+// maxBytes is the most that the joined file may have. A long text that many places refer
+// to is few values. All files of a spec that is imported have 10 MiB at most.
+const maxBytes = 50 << 20
 
 // Files gives a spec as one file, in YAML, and says what changed. address is that of the
 // file, which the references in it start from. get gives the file at another address, and
@@ -71,8 +75,22 @@ func Files(address string, file []byte, get func(address string) (file []byte, r
 	if j.ids > 0 {
 		changes = append(changes, yamldoc.Places("$id of a schema in another file, which says where its references start: left out, as they are written anew", j.ids))
 	}
-	joined, err = document.Bytes()
-	return joined, changes, err
+	var written atMost
+	if err := document.Write(&written); err != nil {
+		return nil, nil, err
+	}
+	return written.file, changes, nil
+}
+
+// atMost takes the joined file as it is written, and stops when it gets too large.
+type atMost struct{ file []byte }
+
+func (a *atMost) Write(more []byte) (int, error) {
+	if len(a.file)+len(more) > maxBytes {
+		return 0, ErrTooLarge
+	}
+	a.file = append(a.file, more...)
+	return len(more), nil
 }
 
 type joiner struct {

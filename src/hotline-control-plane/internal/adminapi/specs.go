@@ -2,7 +2,7 @@ package adminapi
 
 import (
 	"context"
-	"encoding/binary"
+	"slices"
 	"uuid"
 
 	"hotline-control-plane/internal/operation"
@@ -62,51 +62,54 @@ func (a api) CheckSpecVersion(ctx context.Context, request CheckSpecVersionReque
 // linkedFile is what a download link is for, as it is signed.
 type linkedFile struct {
 	Organization, Version uuid.UUID
-	Converted             bool
+	File                  SpecFile
+}
+
+func (f linkedFile) signed() []byte {
+	return slices.Concat(f.Organization[:], f.Version[:], []byte(f.File))
+}
+
+// linkedFileOf reads what was signed.
+func linkedFileOf(signed []byte) linkedFile {
+	return linkedFile{uuid.UUID(signed[:16]), uuid.UUID(signed[16:32]), SpecFile(signed[32:])}
 }
 
 func (a api) CreateSpecDownloadLink(ctx context.Context, request CreateSpecDownloadLinkRequest) (SpecDownloadLink, error) {
 	version, err := a.specs.Version(ctx, request.OrganizationID, request.SpecVersionID)
-	converted := request.Body.File == Converted
 	switch {
 	case err != nil:
 	case version.Size == 0:
 		err = specs.ErrNoFile
-	case converted && len(version.Changes) == 0:
+	case request.Body.File == Converted && len(version.Changes) == 0:
 		err = specs.ErrNotConverted
 	}
 	if err != nil {
 		return SpecDownloadLink{}, refused(err)
 	}
-	// It fails only for a type whose size is not fixed.
-	what, _ := binary.Append(nil, binary.BigEndian, linkedFile{version.Organization, version.ID, converted})
 	a.logSpec(ctx, "spec download link asked for", version)
-	token, ends, err := a.users.SignLink(ctx, what)
+	token, ends, err := a.users.SignLink(ctx, linkedFile{version.Organization, version.ID, request.Body.File}.signed())
 	return SpecDownloadLink{URL: "/api/v1/spec-downloads/" + token, EndsAt: ends}, err
 }
 
 func (a api) DownloadSpecFile(ctx context.Context, request DownloadSpecFileRequest) (operation.NamedFile, error) {
 	of, err := a.downloadOf(ctx, request.DownloadToken)
-	read := a.specs.File
-	if of.Converted {
-		read = a.specs.ConvertedFile
-	}
 	var download specs.Download
 	if err == nil {
+		read := map[SpecFile]func(ctx context.Context, organization, version uuid.UUID) (specs.Download, error){
+			Original: a.specs.File, Converted: a.specs.ConvertedFile, Joined: a.specs.JoinedFile,
+		}[of.File]
 		download, err = read(ctx, of.Organization, of.Version)
 	}
 	return operation.NamedFile{Name: download.Name, Content: download.File}, refused(err)
 }
 
 // downloadOf is what a download link is for.
-func (a api) downloadOf(ctx context.Context, token string) (of linkedFile, err error) {
+func (a api) downloadOf(ctx context.Context, token string) (linkedFile, error) {
 	what, err := a.users.ReadLink(ctx, token)
 	if err != nil {
-		return of, refused(err)
+		return linkedFile{}, refused(err)
 	}
-	// We signed it, so it is one.
-	_, _ = binary.Decode(what, binary.BigEndian, &of)
-	return of, nil
+	return linkedFileOf(what), nil
 }
 
 func (a api) logSpec(ctx context.Context, change string, version specs.Version) {
