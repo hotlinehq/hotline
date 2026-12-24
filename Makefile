@@ -5,7 +5,7 @@
 image:
 	for arch in amd64 arm64; do \
 		mkdir -p dist/image/linux_$$arch; \
-		(cd src/hotline-proxy && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o ../../dist/image/linux_$$arch/hotline-proxy ./cmd); \
+		(cd src/hotline-proxy && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o ../../dist/image/linux_$$arch/hotline-proxy ./cmd) || exit 1; \
 	done
 	docker buildx build -f src/hotline-proxy/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-proxy .
 
