@@ -57,7 +57,7 @@ func (s *Store) APIKeys(ctx context.Context, organization uuid.UUID) ([]apikeys.
 
 func (s *Store) DeleteAPIKey(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
-		return deleteOne(ctx, tx, apikeys.ErrNotFound, `
+		return changeOne(ctx, tx, apikeys.ErrNotFound, `
 			WITH deleted AS (DELETE FROM api_keys WHERE organization_id = $1 AND id = $2 RETURNING access_policy_id)
 			DELETE FROM access_policies WHERE id IN (SELECT access_policy_id FROM deleted)`, organization, id)
 	})

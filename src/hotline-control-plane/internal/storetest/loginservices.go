@@ -23,7 +23,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(sut.LoginServices(context.Background(), sut.acme.ID)).To(Equal([]accounts.LoginService{first, second}))
 		Expect(sut.LoginServiceNamed(context.Background(), "acme")).To(Equal(first))
 
-		Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, second.ID, nil)).To(Succeed())
+		Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, second.ID, "1", nil)).To(Succeed())
 		second.IsOn = true
 		Expect(sut.LoginServices(context.Background(), sut.acme.ID)).To(Equal([]accounts.LoginService{second}))
 	})
@@ -57,7 +57,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		other := sut.Saved(bolt, jan, "bolt")
 
 		for _, id := range []uuid.UUID{old.ID, on.ID, other.ID} {
-			Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, id, nil)).To(MatchError(accounts.ErrNotConfirmed))
+			Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, id, "1", nil)).To(MatchError(accounts.ErrNotConfirmed))
 		}
 
 		Expect(sut.LoginServiceNamed(context.Background(), "acme")).To(Equal(on))
@@ -72,7 +72,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, jan.ID: accounts.ErrNotFound} {
 			Expect(sut.SaveLoginService(context.Background(), by, newLoginService(sut.acme, "acme"))).To(MatchError(why))
-			Expect(sut.SwitchOnLoginService(context.Background(), by, sut.acme.ID, on.ID, nil)).To(MatchError(why))
+			Expect(sut.SwitchOnLoginService(context.Background(), by, sut.acme.ID, on.ID, "1", nil)).To(MatchError(why))
 			Expect(sut.ReplaceRecoveryCodes(context.Background(), by, sut.acme.ID, nil)).To(MatchError(why))
 		}
 	})
@@ -80,6 +80,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 	It("knows a member by the one account they have at the service", func() {
 		sut := forLoginServices(empty())
 		service, jan := sut.On(sut.acme, sut.eva, "acme"), sut.User("jan@acme.example")
+		service.ClientID = "new"
 		sut.Join(sut.acme, jan, accounts.Viewer)
 		connect := func(user accounts.User, account string) error {
 			return sut.ConnectToService(context.Background(), service, user.ID, account)
@@ -100,18 +101,80 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(connect(sut.eva, "2")).To(Succeed())
 	})
 
+	It("connects the admin who switches it on to the account they tested it with", func() {
+		sut := forLoginServices(empty())
+		service, jan := sut.On(sut.acme, sut.eva, "acme"), sut.User("jan@acme.example")
+		sut.Join(sut.acme, jan, accounts.Viewer)
+		Expect(sut.ConnectToService(context.Background(), service, jan.ID, "jan's")).To(Succeed())
+		again := sut.Saved(sut.acme, sut.eva, "acme")
+
+		Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, again.ID, "jan's", nil)).To(MatchError(accounts.ErrOtherAccount))
+		Expect(sut.LoginServiceNamed(context.Background(), "acme")).To(Equal(service))
+		Expect(sut.SwitchOnLoginService(context.Background(), sut.eva.ID, sut.acme.ID, again.ID, "new", nil)).To(Succeed())
+
+		Expect(sut.UserOfService(context.Background(), service, "new")).To(Equal(sut.eva))
+		_, err := sut.UserOfService(context.Background(), service, "admin's")
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+		Expect(sut.UserOfService(context.Background(), service, "jan's")).To(Equal(jan))
+	})
+
+	It("gives its admins no power over the password and the other sessions of a member", func() {
+		sut := forLoginServices(empty())
+		bolt, jan := sut.Company("Bolt")
+		zoe := sut.User("zoe@acme.example")
+		sut.Join(bolt, zoe, accounts.Viewer)
+		service := sut.On(sut.acme, sut.eva, "acme")
+		boltsLink := func(token string) error {
+			return sut.KeepPasswordLink(context.Background(), jan.ID, bolt.ID, zoe.ID, hash(token), noon().Add(time.Hour))
+		}
+		Expect(boltsLink("before")).To(Succeed())
+		sut.Invitation(sut.acme, sut.eva, zoe.Email, "invitation")
+		Expect(sut.AcceptInvitation(context.Background(), hash("invitation"), zoe, "", false, noon())).To(Succeed())
+		Expect(sut.CheckPasswordLink(context.Background(), hash("before"), noon())).To(Succeed())
+		sut.Session(zoe, "everywhere")
+		sut.SessionHere(service, zoe, "here")
+
+		Expect(sut.KeepPasswordLink(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID, hash("acme's"), noon())).To(MatchError(accounts.ErrOwnLogin))
+		Expect(sut.ChangeRole(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID, accounts.Admin)).To(Succeed())
+		Expect(sut.LoggedIn("here", "everywhere")).To(Equal([]string{"everywhere"}))
+		sut.SessionHere(service, zoe, "again")
+		Expect(boltsLink("after")).To(Succeed(), "no password opens Acme")
+		Expect(sut.RemoveMember(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID)).To(Succeed())
+
+		Expect(sut.LoggedIn("again", "everywhere")).To(Equal([]string{"everywhere"}))
+		Expect(sut.CheckPasswordLink(context.Background(), hash("after"), noon())).To(Succeed())
+	})
+
+	It("lets a user who has no login yet choose a password with an invitation, once", func() {
+		sut := forLoginServices(empty())
+		bolt, jan := sut.Company("Bolt")
+		third, lea := sut.Company("Third")
+		zoe := sut.User("zoe@acme.example")
+		Expect(sut.HasLogin(context.Background(), zoe.Email)).To(BeFalse())
+		Expect(sut.HasLogin(context.Background(), "nobody@acme.example")).To(BeFalse())
+		sut.Invitation(bolt, jan, zoe.Email, "bolt's")
+		sut.Invitation(third, lea, zoe.Email, "third's")
+
+		Expect(sut.AcceptInvitation(context.Background(), hash("bolt's"), zoe, "a hash", true, noon())).To(Succeed())
+		Expect(sut.AcceptInvitation(context.Background(), hash("third's"), zoe, "another", true, noon())).To(MatchError(accounts.ErrEmailTaken))
+
+		Expect(sut.HasLogin(context.Background(), zoe.Email)).To(BeTrue())
+		_, kept, err := sut.PasswordHash(context.Background(), zoe.Email)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(kept).To(Equal("a hash"))
+	})
+
 	It("forgets the account of a member who is removed", func() {
 		sut := forLoginServices(empty())
 		service, jan := sut.On(sut.acme, sut.eva, "acme"), sut.User("jan@acme.example")
 		sut.Join(sut.acme, jan, accounts.Viewer)
 		Expect(sut.ConnectToService(context.Background(), service, jan.ID, "1")).To(Succeed())
-		Expect(sut.ConnectToService(context.Background(), service, sut.eva.ID, "2")).To(Succeed())
 
 		Expect(sut.RemoveMember(context.Background(), sut.eva.ID, sut.acme.ID, jan.ID)).To(Succeed())
 
 		_, err := sut.UserOfService(context.Background(), service, "1")
 		Expect(err).To(MatchError(accounts.ErrNotFound))
-		Expect(sut.UserOfService(context.Background(), service, "2")).To(Equal(sut.eva))
+		Expect(sut.UserOfService(context.Background(), service, "admin's")).To(Equal(sut.eva))
 	})
 
 	It("finds the invitation of an email to the organization until it ends", func() {
@@ -258,7 +321,7 @@ func (s loginServicesSUT) Saved(of accounts.Organization, by accounts.User, name
 // On stores a service and switches it on.
 func (s loginServicesSUT) On(of accounts.Organization, by accounts.User, name string, codes ...string) accounts.LoginService {
 	service := s.Saved(of, by, name)
-	Expect(s.SwitchOnLoginService(context.Background(), by.ID, of.ID, service.ID, hashes(codes))).WithOffset(1).To(Succeed())
+	Expect(s.SwitchOnLoginService(context.Background(), by.ID, of.ID, service.ID, "admin's", hashes(codes))).WithOffset(1).To(Succeed())
 	service.IsOn = true
 	return service
 }

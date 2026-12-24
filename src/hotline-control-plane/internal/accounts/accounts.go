@@ -98,6 +98,10 @@ type Store interface {
 	User(ctx context.Context, id uuid.UUID) (User, error)
 	// UserByEmail gives ErrNotFound when nobody has the email.
 	UserByEmail(ctx context.Context, email string) (User, error)
+	// HasLogin says whether the user with the email has a password or a Google
+	// account. Somebody who joined through the login service of an organization has
+	// neither.
+	HasLogin(ctx context.Context, email string) (bool, error)
 	// AddMember gives ErrNotFound when there is no such organization or
 	// user, and ErrAlreadyMember when the user is a member.
 	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
@@ -107,7 +111,8 @@ type Store interface {
 	// another one alone. It gives ErrOwnLogin when the organization has its own
 	// login service and the session was not made for it.
 	Role(ctx context.Context, organization, session uuid.UUID) (Role, error)
-	// ChangeRole gives a member another role and ends their sessions. One who
+	// ChangeRole gives a member another role and ends their sessions that open
+	// the organization: with its own login service those are its own alone. One who
 	// is no admin any more also loses the invitations and password links they
 	// made in the organization. It gives ErrNotFound when they are no member,
 	// and ErrLastAdmin when no admin would be left.
@@ -117,8 +122,8 @@ type Store interface {
 	// ErrNotAdmin when they are a viewer: they may have been removed since
 	// their call began.
 	ChangeRole(ctx context.Context, by, organization, user uuid.UUID, role Role) error
-	// RemoveMember ends a membership, the user's sessions, their password
-	// link, and the invitations and password links they made in the
+	// RemoveMember ends a membership, the same sessions as ChangeRole, the user's
+	// password link when a password opens the organization, and the invitations and password links they made in the
 	// organization. It fails as ChangeRole does.
 	RemoveMember(ctx context.Context, by, organization, user uuid.UUID) error
 	// Members are those of one organization, in the order of their email.

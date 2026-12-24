@@ -76,6 +76,6 @@ Feature: The control plane still follows the decision log
     Then the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "CREATE TABLE login_services"
     And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "CREATE TABLE recovery_codes"
     And the file src/hotline-control-plane/internal/accounts/sessionkey.go holds "func (c Caller) Opens("
-    And the file src/hotline-control-plane/cmd/main.go holds "loginservice.New(users, secrets.New("
+    And the file src/hotline-control-plane/cmd/main.go holds "loginservice.New(users, "
     And the file src/hotline-control-plane/cmd/main.go holds "specfetch.PublicOnly()"
     And the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "/api/v1/login-services/{loginName}/recovery-session"

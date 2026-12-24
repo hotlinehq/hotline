@@ -57,14 +57,22 @@ func (s *Store) LoginServiceNamed(ctx context.Context, name string) (accounts.Lo
 	return service, err
 }
 
-func (s *Store) SwitchOnLoginService(ctx context.Context, by, organization, id uuid.UUID, codes []accounts.Hash) error {
+func (s *Store) SwitchOnLoginService(ctx context.Context, by, organization, id uuid.UUID, account string, codes []accounts.Hash) error {
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
 		err := do(ctx, tx, nil, statement{"DELETE FROM login_services WHERE organization_id = $1 AND is_on", []any{organization}})
 		if err == nil {
-			err = deleteOne(ctx, tx, accounts.ErrNotConfirmed, "UPDATE login_services SET is_on = true WHERE organization_id = $1 AND id = $2 AND NOT is_on", organization, id)
+			err = changeOne(ctx, tx, accounts.ErrNotConfirmed, "UPDATE login_services SET is_on = true WHERE organization_id = $1 AND id = $2 AND NOT is_on", organization, id)
 		}
 		return do(ctx, tx, err, append(replaceRecoveryCodes(organization, codes),
-			statement{"DELETE FROM sessions WHERE organization_id = $1", []any{organization}})...)
+			statement{"DELETE FROM sessions WHERE organization_id = $1", []any{organization}},
+			statement{`
+				DELETE FROM login_service_accounts USING login_services WHERE login_services.id = $1 AND user_id = $2
+				AND login_service_accounts.organization_id = login_services.organization_id
+				AND login_service_accounts.issuer = login_services.issuer AND login_service_accounts.client_id = login_services.client_id`,
+				[]any{id, by}},
+			statement{`
+				INSERT INTO login_service_accounts (organization_id, user_id, issuer, client_id, account)
+				SELECT organization_id, $2, issuer, client_id, $3 FROM login_services WHERE id = $1`, []any{id, by, account}})...)
 	})
 }
 
@@ -160,7 +168,7 @@ func (s *Store) RecoveryCodes(ctx context.Context, organization uuid.UUID) (int,
 
 func (s *Store) AddSessionByCode(ctx context.Context, session accounts.Session, code accounts.Hash) error {
 	err := s.asAdmin(ctx, session.Caller.User, session.Caller.Organization, func(tx pgx.Tx) error {
-		return do(ctx, tx, deleteOne(ctx, tx, accounts.ErrRecovery, "DELETE FROM recovery_codes WHERE organization_id = $1 AND code_hash = $2", session.Caller.Organization, code[:]),
+		return do(ctx, tx, changeOne(ctx, tx, accounts.ErrRecovery, "DELETE FROM recovery_codes WHERE organization_id = $1 AND code_hash = $2", session.Caller.Organization, code[:]),
 			addSessionHere(session))
 	})
 	if errors.Is(err, accounts.ErrNotFound) || errors.Is(err, accounts.ErrNotAdmin) {

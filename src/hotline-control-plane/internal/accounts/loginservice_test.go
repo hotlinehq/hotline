@@ -175,11 +175,44 @@ var _ = Describe("Logging in with the organization's own service", func() {
 		_, _, err := sut.LogInWithService("1", "boss@acme.example")
 		Expect(err).NotTo(HaveOccurred())
 
-		_, _, err = sut.LogInWithService("2", "boss@acme.example")
+		_, _, err = sut.LogInWithService("another", "boss@acme.example")
 		Expect(err).To(MatchError(accounts.ErrOtherAccount))
 		user, _, err := sut.LogInWithService("1", "renamed@acme.example")
 		Expect(err).NotTo(HaveOccurred())
 		Expect(user).To(Equal(sut.boss))
+	})
+
+	It("lets the admin in with the account they switched it on with, also when the service gave out new ones", func() {
+		sut := forLoginService()
+		_, _, err := sut.LogInWithService("1", "boss@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = sut.accounts.SwitchOnLoginService(context.Background(), sut.boss.ID, sut.SavedService(), accounts.ServiceAccount{ID: "new", Email: sut.boss.Email})
+		Expect(err).NotTo(HaveOccurred())
+		sut.service, err = sut.accounts.LoginServiceNamed(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+
+		_, _, err = sut.LogInWithService("new", "boss@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("leaves the user a way to choose a password for another organization", func() {
+		sut := forLoginService()
+		sut.Invited("jan@acme.example")
+		jan, _, err := sut.LogInWithService("2", "jan@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		other, admin := sut.Organization("Other")
+		_, token, err := sut.accounts.Invite(context.Background(), admin.ID, other.ID, "jan@acme.example", accounts.Viewer)
+		Expect(err).NotTo(HaveOccurred())
+
+		_, hasLogin, err := sut.accounts.InvitationOf(context.Background(), token)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(hasLogin).To(BeFalse())
+		Expect(sut.Accept(token, jansPassword)).To(Equal(jan))
+
+		Expect(sut.RoleOf(jan, other)).To(Equal(accounts.Viewer))
+		_, _, err = sut.LogIn(home, "jan@acme.example", jansPassword)
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	It("can be tried again when the user joins in another way at the same time", func() {

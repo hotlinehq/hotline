@@ -58,7 +58,7 @@ func (s *Store) ProxyConfigVersions(ctx context.Context, organization, id uuid.U
 
 func (s *Store) DeleteProxyConfig(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
-		return deleteOne(ctx, tx, proxyconfigs.ErrNotFound, "DELETE FROM proxy_configs WHERE organization_id = $1 AND id = $2", organization, id)
+		return changeOne(ctx, tx, proxyconfigs.ErrNotFound, "DELETE FROM proxy_configs WHERE organization_id = $1 AND id = $2", organization, id)
 	})
 }
 

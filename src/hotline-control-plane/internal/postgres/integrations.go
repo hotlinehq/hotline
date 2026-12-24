@@ -104,12 +104,13 @@ func (s *Store) API(ctx context.Context, organization, id uuid.UUID) (integratio
 
 func (s *Store) DeleteAPI(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
-		return deleteOne(ctx, tx, integrations.ErrAPINotFound, "DELETE FROM apis WHERE organization_id = $1 AND id = $2", organization, id)
+		return changeOne(ctx, tx, integrations.ErrAPINotFound, "DELETE FROM apis WHERE organization_id = $1 AND id = $2", organization, id)
 	})
 }
 
-// deleteOne gives an error of the domain when nothing was deleted.
-func deleteOne(ctx context.Context, tx pgx.Tx, notFound error, sql string, values ...any) error {
+// changeOne runs a statement about one row, and gives an error of the domain
+// when it found none to change.
+func changeOne(ctx context.Context, tx pgx.Tx, notFound error, sql string, values ...any) error {
 	deleted, err := tx.Exec(ctx, sql, values...)
 	if err == nil && deleted.RowsAffected() == 0 {
 		return notFound
@@ -211,7 +212,7 @@ func (s *Store) Integration(ctx context.Context, organization, id uuid.UUID) (in
 
 func (s *Store) DeleteIntegration(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
-		err := deleteOne(ctx, tx, integrations.ErrNotFound, "DELETE FROM integrations WHERE organization_id = $1 AND id = $2", organization, id)
+		err := changeOne(ctx, tx, integrations.ErrNotFound, "DELETE FROM integrations WHERE organization_id = $1 AND id = $2", organization, id)
 		if err == nil {
 			err = noteChange(ctx, tx, organization, &id)
 		}

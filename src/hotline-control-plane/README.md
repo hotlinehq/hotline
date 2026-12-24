@@ -107,7 +107,7 @@ The server admin makes an organization with `POST /api/v1/organizations`, and in
 
 The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. As a link it is `https://HOST/invitation#TOKEN`, where `HOST` is the control plane's own. What follows the `#` stays in the browser, so no server on the way writes it down. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 
-A member who forgot their password gets a one-time token from their admin (`POST /api/v1/members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
+A member who forgot their password gets a one-time token from their admin (`POST /api/v1/members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization that a password opens, nor for the server admin, as it would let the admin in there. In an organization with its own login service nobody can make one. Whoever runs the control plane makes theirs, printed to standard output:
 
 ```
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL

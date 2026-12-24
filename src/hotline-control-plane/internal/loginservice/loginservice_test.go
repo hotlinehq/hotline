@@ -42,6 +42,13 @@ var _ = Describe("Setting up a login service", func() {
 		Expect(token).NotTo(BeEmpty())
 	})
 
+	It("works with a service that takes our secret in the form alone", func() {
+		sut := forServices()
+		sut.provider.OnlyForm = true
+
+		sut.SwitchedOn()
+	})
+
 	It("stays off when the test shows another user, or fails", func() {
 		sut := forServices()
 		Expect(sut.Save(sut.Service())).To(Succeed())
@@ -139,6 +146,40 @@ var _ = Describe("Setting up a login service", func() {
 		Expect(err).To(MatchError(errDown))
 	})
 
+	It("keeps the secret of a service that another admin switches on during a save", func() {
+		sut := forServices()
+		Expect(sut.Save(sut.Service())).To(Succeed())
+		sut.store.beforeSave = func() {
+			_, err := sut.TestAs("eva@acme.example")
+			Expect(err).NotTo(HaveOccurred())
+		}
+
+		Expect(sut.Save(sut.Service())).To(Succeed())
+
+		_, _, _, err := sut.LogInAs("eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("tells when it cannot look which secrets are old", func() {
+		sut := forServices()
+		sut.store.beforeSave = func() { sut.store.down = "LoginServices" }
+
+		Expect(sut.Save(sut.Service())).To(MatchError(errDown))
+	})
+
+	It("logs no more than the start of what a service answers", func() {
+		sut := forServices()
+		sut.provider.Token = func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, strings.Repeat("a", 1<<20), http.StatusInternalServerError)
+		}
+		Expect(sut.Save(sut.Service())).To(Succeed())
+
+		_, err := sut.TestAs("eva@acme.example")
+
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
+		Expect(len(err.Error())).To(BeNumerically("<", 500))
+	})
+
 	It("goes on when an old secret cannot be deleted, and logs it", func() {
 		sut := forServices()
 		Expect(sut.Save(sut.Service())).To(Succeed())
@@ -197,6 +238,8 @@ var _ = Describe("A login through the organization's service", func() {
 		Entry("another service's", "iss", "https://login.mallory.example", accounts.ErrNotConfirmed),
 		Entry("an old one", "exp", 1, accounts.ErrNotConfirmed),
 		Entry("about nobody", "sub", "", accounts.ErrNotConfirmed),
+		Entry("about an ID that is too long", "sub", strings.Repeat("a", 256), accounts.ErrNotConfirmed),
+		Entry("about the longest ID", "sub", strings.Repeat("a", 255), accounts.ErrOtherAccount),
 		Entry("without an email", "email", nil, accounts.ErrNoEmail),
 		Entry("with an email that is not verified", "email_verified", false, accounts.ErrNoEmail),
 		Entry("the same as a text", "email_verified", "false", accounts.ErrNoEmail),
@@ -212,6 +255,28 @@ var _ = Describe("A login through the organization's service", func() {
 		_, _, _, err := sut.LogInAs("eva@acme.example")
 
 		Expect(err).To(MatchError(errDown))
+	})
+
+	It("has to start again when an admin switched to another service meanwhile", func() {
+		sut := forServices()
+		sut.SwitchedOn()
+		_, secret, err := sut.Start(context.Background(), "acme")
+		Expect(err).NotTo(HaveOccurred())
+		sut.store.beforeSecret = sut.SwitchedOn
+
+		_, _, _, err = sut.LogIn(context.Background(), home(), "acme", secret, "", "")
+
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
+	})
+
+	It("says that the key is missing when the control plane was started without it", func() {
+		sut := forServices()
+		sut.SwitchedOn()
+		sut.StartsAgainWithoutKey()
+
+		_, _, _, err := sut.LogInAs("eva@acme.example")
+
+		Expect(err).To(MatchError(loginservice.ErrNoKey))
 	})
 
 	It("follows the service nowhere else with the secret, and reads only so much", func() {
@@ -241,6 +306,7 @@ func home() netip.Addr { return netip.MustParseAddr("192.0.2.1") }
 type servicesSUT struct {
 	*loginservice.Services
 
+	again    func(keys ...secrets.Key) *loginservice.Services
 	store    *frailStore
 	provider *pretendgoogle.Google
 	log      *gbytes.Buffer
@@ -267,7 +333,10 @@ func forServicesThat(connect http.RoundTripper, keys ...secrets.Key) servicesSUT
 	sut := servicesSUT{store: &frailStore{Store: inmemory.New()}, provider: pretendgoogle.NewHTTPS(), log: gbytes.NewBuffer()}
 	DeferCleanup(sut.provider.Close)
 	users := accounts.New(sut.store, time.Now)
-	sut.Services = loginservice.New(users, secrets.New(sut.store, time.Now, keys...), cmp.Or(connect, sut.provider.Client().Transport), time.Now, slog.New(slog.NewTextHandler(sut.log, nil)))
+	sut.again = func(keys ...secrets.Key) *loginservice.Services {
+		return loginservice.New(users, secrets.New(sut.store, time.Now, keys...), cmp.Or(connect, sut.provider.Client().Transport), time.Now, slog.New(slog.NewTextHandler(sut.log, nil)))
+	}
+	sut.Services = sut.again(keys...)
 	var err error
 	sut.acme, err = users.CreateOrganization(context.Background(), "Acme")
 	Expect(err).NotTo(HaveOccurred())
@@ -276,6 +345,8 @@ func forServicesThat(connect http.RoundTripper, keys ...secrets.Key) servicesSUT
 	Expect(users.AddMember(context.Background(), sut.acme.ID, sut.eva.ID, accounts.Admin)).To(Succeed())
 	return sut
 }
+
+func (s *servicesSUT) StartsAgainWithoutKey() { s.Services = s.again() }
 
 // Service is one that works, for Acme.
 func (s servicesSUT) Service() accounts.LoginService {
@@ -327,6 +398,21 @@ type frailStore struct {
 	*inmemory.Store
 
 	down string
+	// beforeSave and beforeSecret run once, before a service is saved and a
+	// secret is read.
+	beforeSave, beforeSecret func()
+}
+
+func once(run *func()) {
+	if do := *run; do != nil {
+		*run = nil
+		do()
+	}
+}
+
+func (s *frailStore) SaveLoginService(ctx context.Context, by uuid.UUID, service accounts.LoginService) error {
+	once(&s.beforeSave)
+	return s.Store.SaveLoginService(ctx, by, service)
 }
 
 var errDown = errors.New("the store is down")
@@ -348,6 +434,7 @@ func (s *frailStore) SaveSecret(ctx context.Context, secret secrets.Secret) erro
 }
 
 func (s *frailStore) Secret(ctx context.Context, organization uuid.UUID, name string) (secrets.Secret, error) {
+	once(&s.beforeSecret)
 	secret, err := s.Store.Secret(ctx, organization, name)
 	return secret, cmp.Or(s.fails("Secret"), err)
 }

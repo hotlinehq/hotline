@@ -49,9 +49,11 @@ type invitationStore interface {
 	// invitation.
 	DeleteInvitation(ctx context.Context, by, organization, id uuid.UUID) error
 	// AcceptInvitation uses an invitation up: it makes the user a member with
-	// its role, and deletes the user's password link, which an admin of their
-	// earlier organization may hold. A user who is new is added first, with
-	// the passwordHash. One who has an account must still have it, or it gives
+	// its role. It deletes the user's password link, which an admin of their
+	// earlier organization may hold, unless the organization has its own login
+	// service, as no password opens it. A user who is new is added first, with
+	// the passwordHash, and so is the password of one who had no login, as
+	// HasLogin says. One who has an account must still have it, or it gives
 	// ErrLogin: an admin of theirs may have just set another password. It gives
 	// ErrLink as InvitationByToken does, ErrEmailTaken, and ErrAlreadyMember.
 	AcceptInvitation(ctx context.Context, token Hash, user User, passwordHash string, isNew bool, now time.Time) error
@@ -119,28 +121,26 @@ func (a *Accounts) WithdrawInvitation(ctx context.Context, by, organization, id 
 	return a.store.DeleteInvitation(ctx, by, organization, id)
 }
 
-// InvitationOf gives the invitation of a token, and whether its email has an
-// account already.
-func (a *Accounts) InvitationOf(ctx context.Context, token string) (invitation Invitation, hasAccount bool, err error) {
+// InvitationOf gives the invitation of a token, and whether its email has a
+// login already, as HasLogin says.
+func (a *Accounts) InvitationOf(ctx context.Context, token string) (invitation Invitation, hasLogin bool, err error) {
 	invitation, err = a.store.InvitationByToken(ctx, hashOf(token), a.time())
 	if err != nil {
 		return Invitation{}, false, err
 	}
-	_, err = a.store.UserByEmail(ctx, invitation.Email)
-	if errors.Is(err, ErrNotFound) {
-		return invitation, false, nil
-	}
-	return invitation, err == nil, err
+	hasLogin, err = a.store.HasLogin(ctx, invitation.Email)
+	return invitation, hasLogin, err
 }
 
 // AcceptInvitation makes whoever holds the token a member. Someone new
-// chooses their password. A user who has an account gives the one they have,
+// chooses their password, and so does a user who only ever came through the
+// login service of an organization. Any other gives the one they have,
 // checked as LogIn does: nobody proved that the account's email is theirs, so
 // an admin elsewhere may have made it, and must not get in with it. It gives
 // the user and the organization they joined. For an organization with its own
 // login service it gives ErrOwnLogin: a login there accepts the invitation.
 func (a *Accounts) AcceptInvitation(ctx context.Context, from netip.Addr, token, password string) (User, Organization, error) {
-	invitation, hasAccount, err := a.InvitationOf(ctx, token)
+	invitation, hasLogin, err := a.InvitationOf(ctx, token)
 	if err != nil {
 		return User{}, Organization{}, err
 	}
@@ -150,14 +150,25 @@ func (a *Accounts) AcceptInvitation(ctx context.Context, from netip.Addr, token,
 	now := a.time()
 	var user User
 	var hash string
-	if hasAccount {
+	if hasLogin {
 		user, hash, err = a.checkLogin(ctx, from, invitation.Email, password, now)
 	} else {
-		user = User{ID: uuid.NewV7(), Email: invitation.Email, CreatedAt: now}
-		hash, err = a.hashPassword(ctx, password)
+		user, _, err = a.userOrNew(ctx, invitation.Email, now)
+		if err == nil {
+			hash, err = a.hashPassword(ctx, password)
+		}
 	}
 	if err != nil {
 		return user, Organization{}, err
 	}
-	return user, invitation.Organization, a.store.AcceptInvitation(ctx, hashOf(token), user, hash, !hasAccount, now)
+	return user, invitation.Organization, a.store.AcceptInvitation(ctx, hashOf(token), user, hash, !hasLogin, now)
+}
+
+// userOrNew gives the user with the email, or a new one that is not stored yet.
+func (a *Accounts) userOrNew(ctx context.Context, email string, now time.Time) (user User, isNew bool, err error) {
+	user, err = a.store.UserByEmail(ctx, email)
+	if errors.Is(err, ErrNotFound) {
+		return User{ID: uuid.NewV7(), Email: email, CreatedAt: now}, true, nil
+	}
+	return user, false, err
 }

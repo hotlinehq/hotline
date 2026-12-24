@@ -72,7 +72,7 @@ func (s *Store) LoginServiceNamed(_ context.Context, name string) (accounts.Logi
 	return accounts.LoginService{}, accounts.ErrNoLoginService
 }
 
-func (s *Store) SwitchOnLoginService(_ context.Context, by, organization, id uuid.UUID, codes []accounts.Hash) error {
+func (s *Store) SwitchOnLoginService(_ context.Context, by, organization, id uuid.UUID, account string, codes []accounts.Hash) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkAdmin(by, organization); err != nil {
@@ -81,9 +81,19 @@ func (s *Store) SwitchOnLoginService(_ context.Context, by, organization, id uui
 	isIt := func(service accounts.LoginService) bool {
 		return service.Organization == organization && service.ID == id && !service.IsOn
 	}
-	if !slices.ContainsFunc(s.loginServices, isIt) {
+	place := slices.IndexFunc(s.loginServices, isIt)
+	if place < 0 {
 		return accounts.ErrNotConfirmed
 	}
+	is := serviceAccount{organization, s.loginServices[place].Issuer, s.loginServices[place].ClientID, account}
+	if has, found := s.serviceAccounts[is]; found && has != by {
+		return accounts.ErrOtherAccount
+	}
+	maps.DeleteFunc(s.serviceAccounts, func(old serviceAccount, of uuid.UUID) bool {
+		old.account = account
+		return of == by && old == is
+	})
+	s.serviceAccounts[is] = by
 	s.loginServices = slices.DeleteFunc(s.loginServices, func(service accounts.LoginService) bool {
 		return service.Organization == organization && service.IsOn
 	})

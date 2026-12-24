@@ -113,7 +113,9 @@ func (s *Store) AcceptInvitation(ctx context.Context, token accounts.Hash, user 
 			return orLinkError(err)
 		}
 		if isNew {
-			_, err = tx.Exec(ctx, "INSERT INTO users (id, email, created_at, password_hash) VALUES ($1, $2, $3, $4)",
+			err = changeOne(ctx, tx, accounts.ErrEmailTaken, `
+				INSERT INTO users (id, email, created_at, password_hash) VALUES ($1, $2, $3, $4)
+				ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash WHERE NOT `+hasLogin,
 				user.ID, user.Email, user.CreatedAt, passwordHash)
 		} else {
 			var kept string
@@ -124,24 +126,44 @@ func (s *Store) AcceptInvitation(ctx context.Context, token accounts.Hash, user 
 		}
 		return do(ctx, tx, err,
 			statement{"INSERT INTO members (organization_id, user_id, role) VALUES ($1, $2, $3)", []any{organization, user.ID, role}},
-			statement{"DELETE FROM password_links WHERE user_id = $1", []any{user.ID}})
+			deletePasswordLink(organization, user.ID))
 	})
+}
+
+// opensWithPassword is whether an organization has no login service of its own.
+// It is put into a statement, with the organization's ID in the brackets.
+func opensWithPassword(organization string) string {
+	return "NOT EXISTS (SELECT FROM login_services WHERE login_services.organization_id = " + organization + " AND is_on)"
+}
+
+// deletePasswordLink deletes the link of a user who joins or leaves an
+// organization that a password opens.
+func deletePasswordLink(organization, user uuid.UUID) statement {
+	return statement{"DELETE FROM password_links WHERE user_id = $1 AND " + opensWithPassword("$2"), []any{user, organization}}
+}
+
+// endSessions ends those of a user that open the organization. When it has its
+// own login service, its admins must not end the others.
+func endSessions(organization, user uuid.UUID) statement {
+	return statement{"DELETE FROM sessions WHERE user_id = $1 AND (organization_id = $2 OR organization_id IS NULL AND " + opensWithPassword("$2") + ")", []any{user, organization}}
 }
 
 func (s *Store) KeepPasswordLink(ctx context.Context, by, organization, user uuid.UUID, token accounts.Hash, end time.Time) error {
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
-		var member, alone bool
+		var member, alone, opens bool
 		_, err := lockUser(ctx, tx, user)
 		if err == nil {
 			err = tx.QueryRow(ctx, `
 				SELECT EXISTS (SELECT FROM members WHERE user_id = $1 AND organization_id = $2),
-					NOT EXISTS (SELECT FROM members WHERE user_id = $1 AND organization_id <> $2)
-					AND NOT EXISTS (SELECT FROM users WHERE id = $1 AND server_admin)`, user, organization).Scan(&member, &alone)
+					NOT EXISTS (SELECT FROM members WHERE user_id = $1 AND organization_id <> $2 AND `+opensWithPassword("members.organization_id")+`)
+					AND NOT EXISTS (SELECT FROM users WHERE id = $1 AND server_admin), `+opensWithPassword("$2"), user, organization).Scan(&member, &alone, &opens)
 		}
 		switch {
 		case err != nil:
 		case !member:
 			return accounts.ErrNotFound
+		case !opens:
+			return accounts.ErrOwnLogin
 		case !alone:
 			return accounts.ErrNotAlone
 		}
@@ -187,7 +209,7 @@ func (s *Store) ChangeRole(ctx context.Context, by, organization, user uuid.UUID
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
 		statements := []statement{
 			{"UPDATE members SET role = $3 WHERE organization_id = $1 AND user_id = $2", []any{organization, user, role}},
-			{"DELETE FROM sessions WHERE user_id = $1", []any{user}},
+			endSessions(organization, user),
 		}
 		if role != accounts.Admin {
 			statements = append(deleteMadeBy(organization, user), statements...)
@@ -199,9 +221,9 @@ func (s *Store) ChangeRole(ctx context.Context, by, organization, user uuid.UUID
 func (s *Store) RemoveMember(ctx context.Context, by, organization, user uuid.UUID) error {
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
 		return do(ctx, tx, checkChangeable(ctx, tx, organization, user, ""), append(deleteMadeBy(organization, user),
-			statement{"DELETE FROM password_links WHERE user_id = $1", []any{user}},
+			deletePasswordLink(organization, user),
 			statement{"DELETE FROM members WHERE organization_id = $1 AND user_id = $2", []any{organization, user}},
-			statement{"DELETE FROM sessions WHERE user_id = $1", []any{user}})...)
+			endSessions(organization, user))...)
 	})
 }
 

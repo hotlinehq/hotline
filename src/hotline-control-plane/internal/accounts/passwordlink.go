@@ -9,7 +9,9 @@ import (
 type passwordLinkStore interface {
 	// KeepPasswordLink keeps a member's link in place of the one before. It
 	// gives ErrNotFound for a user who is no member of the organization, and
-	// ErrNotAlone for one who is also a member of another or the server admin.
+	// ErrNotAlone for one who is also a member of another that a password
+	// opens, or the server admin. It gives ErrOwnLogin when the organization
+	// has its own login service: a password opens nothing there, only elsewhere.
 	// by has to be an admin, as ChangeRole says.
 	KeepPasswordLink(ctx context.Context, by, organization, user uuid.UUID, token Hash, end time.Time) error
 	// KeepPasswordLinkOfAnyone does the same for any user, made by nobody.
@@ -25,7 +27,8 @@ type passwordLinkStore interface {
 // NewPasswordLink makes the token with which a member can set a new password,
 // once, within a day. The one before stops working. Whoever makes it could
 // use it themselves, so an organization's admin gets one only for a user who
-// is in no other organization: otherwise they could get into that one.
+// is in no other organization that a password opens: otherwise they could get
+// into that one.
 func (a *Accounts) NewPasswordLink(ctx context.Context, by, organization, user uuid.UUID) (token string, end time.Time, err error) {
 	token, end = newToken(), a.time().Add(linkLife)
 	if err := a.store.KeepPasswordLink(ctx, by, organization, user, hashOf(token), end); err != nil {

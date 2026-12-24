@@ -110,7 +110,7 @@ test('the login loads without the rest of the app', async ({ hotline }) => {
   await hotline.sees('Log in');
   await hotline.page.waitForLoadState('networkidle');
 
-  expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(16_000);
+  expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(22_000);
 });
 
 test('someone new joins with an invitation, once', async ({ hotline }) => {

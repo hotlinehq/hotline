@@ -51,7 +51,7 @@ func Discover(ctx context.Context, client *http.Client, address string) (Address
 		found, err = oidc.NewProvider(ctx, address)
 	}
 	if err != nil {
-		return Addresses{}, err
+		return Addresses{}, short(err)
 	}
 	var more struct {
 		Keys string `json:"jwks_uri"`
@@ -69,6 +69,9 @@ func Discover(ctx context.Context, client *http.Client, address string) (Address
 
 // secretLength is that of 32 random bytes in base64. openapi.yaml has it too.
 const secretLength = 43
+
+// longestID is how long OpenID Connect allows the ID of an account to be.
+const longestID = 255
 
 // Login is one login service as we use it.
 type Login struct {
@@ -125,26 +128,38 @@ func (l *Login) Finish(ctx context.Context, secret, state, code string, says any
 	ctx = oidc.ClientContext(ctx, l.client)
 	answer, err := l.settings.Exchange(ctx, code, oauth2.VerifierOption(secret))
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", accounts.ErrNotConfirmed, err)
+		return "", notConfirmed(err)
 	}
 	text, _ := answer.Extra("id_token").(string)
 	note, err := l.verifier.Verify(ctx, text)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", accounts.ErrNotConfirmed, err)
+		return "", notConfirmed(err)
 	}
 	if note.Nonce != madeOf("nonce", secret) {
 		return "", fmt.Errorf("%w: its note is for another login", accounts.ErrNotConfirmed)
 	}
-	if note.Subject == "" || strings.Contains(note.Subject, "\x00") {
+	if note.Subject == "" || len(note.Subject) > longestID || strings.Contains(note.Subject, "\x00") {
 		return "", fmt.Errorf("%w: its note does not say who the user is", accounts.ErrNotConfirmed)
 	}
 	var claims jsontext.Value
 	// It never fails, as Verify read the same text.
 	_ = note.Claims(&claims)
 	if err := json.Unmarshal(claims, says); err != nil {
-		return "", fmt.Errorf("%w: %w", accounts.ErrNotConfirmed, err)
+		return "", notConfirmed(err)
 	}
 	return note.Subject, nil
+}
+
+func notConfirmed(err error) error { return fmt.Errorf("%w: %w", accounts.ErrNotConfirmed, short(err)) }
+
+// short cuts off an error for the log: the libraries put the whole answer of the
+// service into it, which anybody may have made large.
+func short(err error) error {
+	text := err.Error()
+	if len(text) > 300 {
+		text = strings.ToValidUTF8(text[:300], "") + "…"
+	}
+	return errors.New(text)
 }
 
 // madeOf gives a value for one use that does not tell the secret it is made of.

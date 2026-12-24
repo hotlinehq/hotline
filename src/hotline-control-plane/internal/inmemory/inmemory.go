@@ -149,6 +149,17 @@ func (s *Store) User(_ context.Context, id uuid.UUID) (accounts.User, error) {
 	return user, nil
 }
 
+func (s *Store) HasLogin(_ context.Context, email string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, found := s.userByEmail(email)
+	return found && s.hasLogin(user.ID), nil
+}
+
+func (s *Store) hasLogin(user uuid.UUID) bool {
+	return s.passwords[user] != "" || s.googles[user] != ""
+}
+
 func (s *Store) UserByEmail(_ context.Context, email string) (accounts.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -221,7 +232,7 @@ func (s *Store) ChangeRole(_ context.Context, by, organization, user uuid.UUID, 
 		s.deleteMadeBy(organization, user)
 	}
 	s.members[place].role = role
-	s.endSessions(user)
+	s.endSessionsOf(organization, user)
 	return nil
 }
 
@@ -237,8 +248,10 @@ func (s *Store) RemoveMember(_ context.Context, by, organization, user uuid.UUID
 	maps.DeleteFunc(s.serviceAccounts, func(account serviceAccount, of uuid.UUID) bool {
 		return account.organization == organization && of == user
 	})
-	s.endSessions(user)
-	s.deletePasswordLink(user)
+	s.endSessionsOf(organization, user)
+	if s.opensWithPassword(organization) {
+		s.deletePasswordLink(user)
+	}
 	return nil
 }
 
@@ -282,6 +295,22 @@ func (s *Store) changeable(by, organization, user uuid.UUID, role accounts.Role)
 		return 0, accounts.ErrLastAdmin
 	}
 	return place, nil
+}
+
+// opensWithPassword is whether an organization has no login service of its own.
+func (s *Store) opensWithPassword(organization uuid.UUID) bool {
+	_, own := s.loginServiceOn(organization)
+	return !own
+}
+
+// endSessionsOf ends those of a user that open the organization. When it has
+// its own login service, its admins must not end the others.
+func (s *Store) endSessionsOf(organization, user uuid.UUID) {
+	everywhere := s.opensWithPassword(organization)
+	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool {
+		to := session.Caller.Organization
+		return session.Caller.User == user && (to == organization || to == uuid.Nil() && everywhere)
+	})
 }
 
 func (s *Store) endSessions(user uuid.UUID) {
@@ -585,7 +614,7 @@ func (s *Store) AcceptInvitation(_ context.Context, token accounts.Hash, user ac
 		return err
 	}
 	if isNew {
-		if _, taken := s.userByEmail(user.Email); taken {
+		if other, taken := s.userByEmail(user.Email); taken && (other.ID != user.ID || s.hasLogin(user.ID)) {
 			return accounts.ErrEmailTaken
 		}
 		s.users[user.ID], s.passwords[user.ID] = user, passwordHash
@@ -595,7 +624,9 @@ func (s *Store) AcceptInvitation(_ context.Context, token accounts.Hash, user ac
 	if err := s.addMember(invitation.Organization.ID, user.ID, invitation.Role); err != nil {
 		return err
 	}
-	s.deletePasswordLink(user.ID)
+	if s.opensWithPassword(invitation.Organization.ID) {
+		s.deletePasswordLink(user.ID)
+	}
 	delete(s.invitations, token)
 	return nil
 }
@@ -609,7 +640,12 @@ func (s *Store) KeepPasswordLink(_ context.Context, by, organization, user uuid.
 	if s.member(organization, user) < 0 {
 		return accounts.ErrNotFound
 	}
-	elsewhere := func(m member) bool { return m.user == user && m.organization != organization }
+	if !s.opensWithPassword(organization) {
+		return accounts.ErrOwnLogin
+	}
+	elsewhere := func(m member) bool {
+		return m.user == user && m.organization != organization && s.opensWithPassword(m.organization)
+	}
 	if s.users[user].ServerAdmin || slices.ContainsFunc(s.members, elsewhere) {
 		return accounts.ErrNotAlone
 	}

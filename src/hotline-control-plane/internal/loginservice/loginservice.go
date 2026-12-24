@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 	"uuid"
 
@@ -112,8 +113,13 @@ func (s *Services) Save(ctx context.Context, by uuid.UUID, service accounts.Logi
 	if err := s.secrets.Save(ctx, by, service.Organization, secretOf(service), clientSecret); err != nil {
 		return err
 	}
+	// Another admin may have switched one on since, which stays then.
+	left, err := s.users.LoginServices(ctx, service.Organization)
+	if err != nil {
+		return err
+	}
 	for _, old := range before {
-		if !old.IsOn {
+		if !slices.ContainsFunc(left, func(one accounts.LoginService) bool { return one.ID == old.ID }) {
 			s.forget(ctx, by, old)
 		}
 	}
@@ -192,6 +198,9 @@ func (s *Services) LogIn(ctx context.Context, from netip.Addr, name, secret, sta
 		if service, err = s.users.LoginServiceNamed(ctx, name); err == nil {
 			account, err = s.finish(ctx, service, secret, state, code)
 		}
+		if err != nil && s.isGone(ctx, service) {
+			return accounts.ErrNotConfirmed
+		}
 		return err
 	})
 	if err != nil {
@@ -201,12 +210,22 @@ func (s *Services) LogIn(ctx context.Context, from netip.Addr, name, secret, sta
 	return user, service.Organization, token, err
 }
 
+// isGone says whether an admin switched to another service while a login went
+// through this one, whose secret is gone then too.
+func (s *Services) isGone(ctx context.Context, service accounts.LoginService) bool {
+	now, err := s.users.LoginServiceNamed(ctx, service.Name)
+	return err == nil && now.ID != service.ID
+}
+
 func (s *Services) login(service accounts.LoginService, clientSecret string) *openid.Login {
 	at := openid.Addresses{Issuer: service.Issuer, LogIn: service.LogIn, Notes: service.Notes, Keys: service.Keys}
 	return openid.New(at, service.ClientID, clientSecret, service.ReturnAddress, s.client, s.now)
 }
 
 func (s *Services) finish(ctx context.Context, service accounts.LoginService, secret, state, code string) (accounts.ServiceAccount, error) {
+	if !s.CanSave() {
+		return accounts.ServiceAccount{}, ErrNoKey
+	}
 	clientSecret, err := s.secrets.Read(ctx, service.Organization, secretOf(service))
 	if err != nil {
 		return accounts.ServiceAccount{}, fmt.Errorf("the secret of the login service: %w", err)

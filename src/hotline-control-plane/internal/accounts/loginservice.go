@@ -72,9 +72,11 @@ type loginServiceStore interface {
 	LoginServiceNamed(ctx context.Context, name string) (LoginService, error)
 	// SwitchOnLoginService lets users in through a service that was tried out,
 	// and no more through the one before. The codes take the place of all
-	// recovery codes. Sessions that opened the organization alone end. It gives
-	// ErrNotConfirmed when the service was saved again since.
-	SwitchOnLoginService(ctx context.Context, by, organization, id uuid.UUID, codes []Hash) error
+	// recovery codes. Sessions that opened the organization alone end. account
+	// is the one of by at the service, in place of the one they had there, so
+	// that they get in. It gives ErrNotConfirmed when the service was saved again
+	// since, and ErrOtherAccount when another member has the account.
+	SwitchOnLoginService(ctx context.Context, by, organization, id uuid.UUID, account string, codes []Hash) error
 
 	// UserOfService is the user who logged in before with an account of the
 	// service, and ErrNotFound when nobody did.
@@ -152,7 +154,7 @@ func (a *Accounts) SwitchOnLoginService(ctx context.Context, by uuid.UUID, servi
 		return nil, ErrOtherEmail
 	}
 	codes, hashes := newRecoveryCodes()
-	if err := a.store.SwitchOnLoginService(ctx, by, service.Organization, service.ID, hashes); err != nil {
+	if err := a.store.SwitchOnLoginService(ctx, by, service.Organization, service.ID, account.ID, hashes); err != nil {
 		return nil, err
 	}
 	return codes, nil

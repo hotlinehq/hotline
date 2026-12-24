@@ -43,6 +43,8 @@ type Google struct {
 	Change func(note map[string]any)
 	// ForgedKey signs notes with a key that is not in its list of keys.
 	ForgedKey bool
+	// OnlyForm takes the client's secret in the form alone, as some services do.
+	OnlyForm bool
 	// Token, when it is set, answers in place of a note.
 	Token http.HandlerFunc
 
@@ -125,16 +127,18 @@ func (g *Google) giveNote(w http.ResponseWriter, r *http.Request) {
 		g.Token(w, r)
 		return
 	}
+	// The code still works then, as the program may try the other way.
+	if !g.isOurs(r) {
+		refuse(w, "invalid_client")
+		return
+	}
 	g.mu.Lock()
 	login, found := g.logins[r.FormValue("code")]
 	delete(g.logins, r.FormValue("code"))
 	g.mu.Unlock()
 	challenge := sha256.Sum256([]byte(r.FormValue("code_verifier")))
-	if !found || login.challenge != encoded(challenge[:]) || login.redirect != r.FormValue("redirect_uri") ||
-		!isOurs(r) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+	if !found || login.challenge != encoded(challenge[:]) || login.redirect != r.FormValue("redirect_uri") {
+		refuse(w, "invalid_grant")
 		return
 	}
 	now := g.Now()
@@ -148,11 +152,17 @@ func (g *Google) giveNote(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, map[string]any{"access_token": "unused", "token_type": "Bearer", "expires_in": 3599, "id_token": g.signed(note)})
 }
 
+func refuse(w http.ResponseWriter, why string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_, _ = io.WriteString(w, `{"error":"`+why+`"}`)
+}
+
 // isOurs says whether a program shows the client's secret, in one of the two
 // ways there are.
-func isOurs(r *http.Request) bool {
-	id, secret, sent := r.BasicAuth()
-	if !sent {
+func (g *Google) isOurs(r *http.Request) bool {
+	id, secret, _ := r.BasicAuth()
+	if g.OnlyForm {
 		id, secret = r.FormValue("client_id"), r.FormValue("client_secret")
 	}
 	return id == ClientID && secret == ClientSecret
