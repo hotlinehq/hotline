@@ -40,9 +40,9 @@ func (a api) ListProxies(ctx context.Context, request ListProxiesRequest) (Proxy
 	page, more, listed := a.proxies.List(ctx, organization, proxies.Query{
 		View: proxies.View(orZero(request.View)), Search: orZero(request.Search), After: orZero(request.After), Limit: cmp.Or(orZero(request.Limit), 50),
 	})
-	views, counted := a.proxies.Views(ctx, organization)
+	counts, counted := a.proxies.CountViews(ctx, organization)
 	reply := ProxyPage{Counts: ProxyCounts{
-		All: views[proxies.All], Attention: views[proxies.NeedAttention], Connected: views[proxies.Connected], NotConnected: views[proxies.NotConnected],
+		All: counts.All, Attention: counts.Attention, Connected: counts.Connected, NotConnected: counts.NotConnected,
 	}, Proxies: each(page, func(p proxies.Proxy) Proxy {
 		reply := Proxy{
 			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, Connected: p.Connection != uuid.Nil(),

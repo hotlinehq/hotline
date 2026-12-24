@@ -319,13 +319,15 @@ var _ = Describe("A proxy", func() {
 	It("is counted in its views, and found by its tags", func() {
 		sut := forConnected(nil)
 		sut.Says(proxies.Report{Tags: map[string]string{"env": "prod"}})
-		Expect(sut.Views(context.Background(), sut.acme)).To(Equal(map[proxies.View]int{
-			proxies.All: 1, proxies.NeedAttention: 0, proxies.Connected: 1, proxies.NotConnected: 0,
-		}))
+		Expect(sut.Counts()).To(Equal(proxies.Counts{All: 1, Connected: 1}))
+		Expect(sut.InView(proxies.Connected)).To(HaveLen(1))
+		Expect(sut.InView(proxies.Attention)).To(BeEmpty())
 
 		sut.Pass(90 * time.Second)
-		Expect(sut.Views(context.Background(), sut.acme)).To(HaveKeyWithValue(proxies.NotConnected, 1))
+		Expect(sut.Counts()).To(Equal(proxies.Counts{All: 1, NotConnected: 1}))
+		Expect(sut.InView(proxies.NotConnected)).To(HaveLen(1))
 		Expect(sut.Find("ENV=prod")).To(HaveLen(1))
+		Expect(sut.Find("env=prod\t"+sut.id.String())).To(HaveLen(1), "any space between words")
 		Expect(sut.Find("env=prod\x00")).To(BeEmpty(), "no tag has such letters")
 	})
 
@@ -466,6 +468,20 @@ func (s proxiesSUT) All() []proxies.Proxy {
 	list, more, err := s.List(context.Background(), s.acme, proxies.Query{Limit: 20_000})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(more).WithOffset(1).To(BeFalse())
+	return list
+}
+
+// Counts are how many proxies of Acme each view has.
+func (s proxiesSUT) Counts() proxies.Counts {
+	counts, err := s.CountViews(context.Background(), s.acme)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return counts
+}
+
+// InView are the proxies of Acme in a view.
+func (s proxiesSUT) InView(view proxies.View) []proxies.Proxy {
+	list, _, err := s.List(context.Background(), s.acme, proxies.Query{View: view, Limit: 10})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return list
 }
 

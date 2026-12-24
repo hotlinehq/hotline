@@ -10,17 +10,20 @@ import type { Proxy, ProxyConfig, ProxyPage, ProxyToken, ProxyView } from './rea
 interface View {
   name: string;
   view: ProxyView | '';
-  count: keyof ProxyPage['counts'];
 }
 
-const all: View = { name: 'All', view: '', count: 'all' };
+const all: View = { name: 'All', view: '' };
 
 const views: View[] = [
   all,
-  { name: 'Need attention', view: 'attention', count: 'attention' },
-  { name: 'Connected', view: 'connected', count: 'connected' },
-  { name: 'Not connected', view: 'notConnected', count: 'notConnected' },
+  { name: 'Need attention', view: 'attention' },
+  { name: 'Connected', view: 'connected' },
+  { name: 'Not connected', view: 'notConnected' },
 ];
+
+function countOf(counts: ProxyPage['counts'], { view }: View): number {
+  return counts[view === '' ? 'all' : view];
+}
 
 // An organization may have 10,000 proxies, too many for one page: the control
 // plane gives them a page at a time.
@@ -33,13 +36,23 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
   // before holds the after of each page before this one, to go back to.
   const [before, setBefore] = useState<string[]>([]);
   const after = before.at(-1) ?? '';
-  const { answer: page, error } = useAsked(
+  // asked tells the questions apart, so that an answer to another one is not
+  // shown.
+  const asked = JSON.stringify([view.view, find, after]);
+  const { answer, error } = useAsked(
     useCallback(
-      () => listProxies(organization.id, { view: view.view, search: find, after, limit: pageSize }),
-      [organization.id, view, find, after],
+      async () => ({
+        asked,
+        page: await listProxies(organization.id, { view: view.view, search: find, after, limit: pageSize }),
+      }),
+      [organization.id, view, find, after, asked],
     ),
     5,
   );
+  // The counts of any answer are shown, but not the proxies of an answer to
+  // another view, search or page: its next would skip proxies of this one.
+  const counts = answer?.page.counts;
+  const page = answer?.asked === asked ? answer.page : undefined;
   const { answer: tokens } = useAsked(
     useCallback(() => listProxyTokens(organization.id), [organization.id]),
     5,
@@ -61,7 +74,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
         )}
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
-      {page !== undefined && page.counts.all === 0 && (
+      {counts !== undefined && counts.all === 0 && (
         <div className="card">
           <h2>No proxies yet</h2>
           <p className="soft">
@@ -69,11 +82,11 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
           </p>
         </div>
       )}
-      {page !== undefined && page.counts.all > 0 && (
+      {counts !== undefined && counts.all > 0 && (
         <>
           <fieldset className="tally" aria-label="Which proxies to show">
             {views.map((each) => {
-              const count = page.counts[each.count];
+              const count = countOf(counts, each);
               return (
                 <button
                   key={each.name}
@@ -95,6 +108,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
             Find by tag or ID
             <input
               type="search"
+              maxLength={200}
               placeholder="env=prod"
               value={find}
               onChange={(event) => {
@@ -103,43 +117,47 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
               }}
             />
           </label>
-          <Table of="proxies" names={{ Tags: '', ID: 'wide', State: '' }}>
-            {page.proxies.map((proxy) => (
-              <Row
-                key={proxy.id}
-                proxy={proxy}
-                token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
-                tokenName={tokenName(proxy, tokens)}
-                config={<ConfigOf place={place} proxy={proxy} configs={configs} />}
-                isOpen={open === proxy.id}
-                turn={() => {
-                  setOpen(open === proxy.id ? '' : proxy.id);
-                }}
-              />
-            ))}
-            {page.proxies.length === 0 && <li className="none">No proxy fits.</li>}
-          </Table>
-          {(before.length > 0 || page.next !== undefined) && (
-            <fieldset className="pages" aria-label="Pages of proxies">
-              <button
-                type="button"
-                disabled={before.length === 0}
-                onClick={() => {
-                  setBefore(before.slice(0, -1));
-                }}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page.next === undefined}
-                onClick={() => {
-                  if (page.next !== undefined) setBefore([...before, page.next]);
-                }}
-              >
-                Next
-              </button>
-            </fieldset>
+          {page !== undefined && (
+            <>
+              <Table of="proxies" names={{ Tags: '', ID: 'wide', State: '' }}>
+                {page.proxies.map((proxy) => (
+                  <Row
+                    key={proxy.id}
+                    proxy={proxy}
+                    token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
+                    tokenName={tokenName(proxy, tokens)}
+                    config={<ConfigOf place={place} proxy={proxy} configs={configs} />}
+                    isOpen={open === proxy.id}
+                    turn={() => {
+                      setOpen(open === proxy.id ? '' : proxy.id);
+                    }}
+                  />
+                ))}
+                {page.proxies.length === 0 && <li className="none">No proxy fits.</li>}
+              </Table>
+              {(before.length > 0 || page.next !== undefined) && (
+                <fieldset className="pages" aria-label="Pages of proxies">
+                  <button
+                    type="button"
+                    disabled={before.length === 0}
+                    onClick={() => {
+                      setBefore(before.slice(0, -1));
+                    }}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page.next === undefined}
+                    onClick={() => {
+                      if (page.next !== undefined) setBefore([...before, page.next]);
+                    }}
+                  >
+                    Next
+                  </button>
+                </fieldset>
+              )}
+            </>
           )}
         </>
       )}

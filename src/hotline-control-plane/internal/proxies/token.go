@@ -64,16 +64,17 @@ type Store interface {
 	// PutProxy stores a proxy, in the place of the one with its ID in its
 	// organization if there is one.
 	PutProxy(ctx context.Context, proxy Proxy) error
-	// Proxies are a page of those of one organization that were seen after a
-	// time, in the order of their IDs. A proxy is connected when it has a
-	// Connection and was heard after the other time.
-	Proxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time, query Query) ([]Proxy, error)
-	// CountViews counts the proxies of one organization in each view, as
-	// Proxies would give them.
-	CountViews(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (map[View]int, error)
+	// Proxies are those of one organization that the filter keeps, in the
+	// order of their IDs.
+	Proxies(ctx context.Context, organization uuid.UUID, filter Filter) ([]Proxy, error)
+	// CountOrganizationProxies counts the proxies of one organization seen
+	// after a time: those connected in each state, as Filter says, leaving out
+	// what is 0, and the others.
+	CountOrganizationProxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (connected map[State]int, notConnected int, err error)
 	// CountProxies counts the proxies of each organization in each state that
-	// have a connection and were seen after a time. It leaves out what is 0.
-	CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[State]int64, error)
+	// have a connection and were heard of after a time. It leaves out what is
+	// 0.
+	CountProxies(ctx context.Context, heardAfter time.Time) (map[uuid.UUID]map[State]int64, error)
 	// CloseProxyConnection leaves the proxy without a connection, if it still
 	// has this one.
 	CloseProxyConnection(ctx context.Context, organization, id, connection uuid.UUID) error
