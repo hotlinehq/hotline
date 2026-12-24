@@ -33,8 +33,10 @@ components:
   googlelogin: { in: internal/googlelogin }
   inmemory: { in: internal/inmemory }
   integrations: { in: internal/integrations }
+  loginservice: { in: internal/loginservice }
   naming: { in: internal/naming }
   opampserver: { in: internal/opampserver }
+  openid: { in: internal/openid }
   operation: { in: internal/operation }
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
@@ -59,6 +61,7 @@ deps:
       - accounts
       - apikeys
       - integrations
+      - loginservice
       - operation
       - proxies
       - proxyconfigs
@@ -74,6 +77,7 @@ deps:
       - browserapp
       - googlelogin
       - integrations
+      - loginservice
       - opampserver
       - postgres
       - proxies
@@ -86,6 +90,7 @@ deps:
   googlelogin:
     mayDependOn:
       - accounts
+      - openid
   inmemory:
     mayDependOn:
       - accounts
@@ -98,9 +103,16 @@ deps:
   integrations:
     mayDependOn:
       - naming
+  loginservice:
+    mayDependOn:
+      - accounts
+      - openid
   opampserver:
     mayDependOn:
       - proxies
+  openid:
+    mayDependOn:
+      - accounts
   postgres:
     mayDependOn:
       - accounts
@@ -115,7 +127,7 @@ deps:
       - postgres
   pretendgoogle:
     mayDependOn:
-      - googlelogin
+      - openid
   proxies:
     mayDependOn:
       - naming

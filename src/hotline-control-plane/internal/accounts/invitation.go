@@ -49,8 +49,9 @@ type invitationStore interface {
 	// invitation.
 	DeleteInvitation(ctx context.Context, by, organization, id uuid.UUID) error
 	// AcceptInvitation uses an invitation up: it makes the user a member with
-	// its role, and deletes the user's password link, which an admin of their
-	// earlier organization may hold. A user who is new is added first, with
+	// its role. It deletes the user's password link, which an admin of their
+	// earlier organization may hold, unless the organization has its own login
+	// service, as no password opens it. A user who is new is added first, with
 	// the passwordHash. One who has an account must still have it, or it gives
 	// ErrLogin: an admin of theirs may have just set another password. It gives
 	// ErrLink as InvitationByToken does, ErrEmailTaken, and ErrAlreadyMember.
@@ -137,10 +138,14 @@ func (a *Accounts) InvitationOf(ctx context.Context, token string) (invitation I
 // chooses their password. A user who has an account gives the one they have,
 // checked as LogIn does: nobody proved that the account's email is theirs, so
 // an admin elsewhere may have made it, and must not get in with it. It gives
-// the user and the organization they joined.
+// the user and the organization they joined. For an organization with its own
+// login service it gives ErrOwnLogin: a login there accepts the invitation.
 func (a *Accounts) AcceptInvitation(ctx context.Context, from netip.Addr, token, password string) (User, Organization, error) {
 	invitation, hasAccount, err := a.InvitationOf(ctx, token)
 	if err != nil {
+		return User{}, Organization{}, err
+	}
+	if err := a.checkNoOwnLogin(ctx, invitation.Organization.ID); err != nil {
 		return User{}, Organization{}, err
 	}
 	now := a.time()

@@ -94,16 +94,20 @@ func (s *Store) AddSession(ctx context.Context, session accounts.Session, passwo
 
 func (s *Store) Session(ctx context.Context, id uuid.UUID) (accounts.Session, error) {
 	session := accounts.Session{Caller: accounts.Caller{Session: id}}
+	var organization *uuid.UUID
 	var token, previous []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT users.id, users.server_admin, sessions.created_at, sessions.used_at,
+		SELECT users.id, users.server_admin AND sessions.organization_id IS NULL, sessions.organization_id, sessions.created_at, sessions.used_at,
 			sessions.token_hash, sessions.previous_token_hash, sessions.replaced_at
 		FROM sessions JOIN users ON users.id = sessions.user_id
 		WHERE sessions.id = $1`, id).
-		Scan(&session.Caller.User, &session.Caller.ServerAdmin, &session.CreatedAt, &session.UsedAt,
+		Scan(&session.Caller.User, &session.Caller.ServerAdmin, &organization, &session.CreatedAt, &session.UsedAt,
 			&token, &previous, &session.ReplacedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return accounts.Session{}, accounts.ErrNoSession
+	}
+	if organization != nil {
+		session.Caller.Organization = *organization
 	}
 	copy(session.Token[:], token)
 	copy(session.PreviousToken[:], previous)

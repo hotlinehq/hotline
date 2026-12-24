@@ -20,8 +20,10 @@ import (
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/loginservice"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/secrets"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -37,7 +39,7 @@ var _ = Describe("Logging in through the admin API", func() {
 
 		me := sut.Me()
 		Expect(me.Code).To(Equal(http.StatusOK))
-		Expect(me.Body).To(MatchJSON(`{"id":"` + sut.IDOf("eva@acme.example") + `","email":"eva@acme.example","serverAdmin":true,"memberships":[]}`))
+		Expect(me.Body).To(MatchJSON(`{"id":"` + sut.IDOf("eva@acme.example") + `","email":"eva@acme.example","serverAdmin":true,"memberships":[],"elsewhere":[]}`))
 
 		Expect(sut.LogOut().Code).To(Equal(http.StatusNoContent))
 		Expect(sut.cookie).To(BeNil())
@@ -54,7 +56,7 @@ var _ = Describe("Logging in through the admin API", func() {
 	It("gives a cookie that stays with this host, over HTTPS, away from scripts", func() {
 		reply := forBrowserOfEva().LogIn("eva@acme.example", evasPassword)
 
-		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{108}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
+		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{130}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
 	})
 
 	It("changes the cookie while the user goes on", func() {
@@ -141,7 +143,7 @@ var _ = Describe("Logging in through the admin API", func() {
 	It("refuses a made-up cookie without the store", func() {
 		sut := forBrowserOfEva()
 		sut.store.down = true
-		sut.cookie.Value = strings.Repeat("A", 108)
+		sut.cookie.Value = strings.Repeat("A", 130)
 
 		Expect(sut.Me().Code).To(Equal(http.StatusUnauthorized))
 	})
@@ -174,7 +176,11 @@ type browser struct {
 func forBrowser() browserSUT { return forBrowserWith(nil) }
 
 // forBrowserWith is where users can also log in with this Google.
-func forBrowserWith(google adminapi.Google) browserSUT {
+func forBrowserWith(google adminapi.Google) browserSUT { return forBrowserAnd(google, nil) }
+
+// forBrowserAnd is where login services of organizations are reached with
+// transport too, and secrets can be kept with the keys.
+func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...secrets.Key) browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now })
@@ -182,7 +188,9 @@ func forBrowserWith(google adminapi.Google) browserSUT {
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
 	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, google, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
+	logger := slog.New(slog.NewTextHandler(b.log, nil))
+	services := loginservice.New(b.users, secrets.New(b.store, func() time.Time { return *b.now }, keys...), transport, time.Now, logger)
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", logger)
 	return browserSUT{b}
 }
 
@@ -279,6 +287,8 @@ type frailStore struct {
 	addsNoSession bool
 	// joinsElsewhere makes the user just before they accept an invitation.
 	joinsElsewhere bool
+	// noLoginServices fails the look for those.
+	noLoginServices bool
 }
 
 func (s *frailStore) AcceptInvitation(ctx context.Context, token accounts.Hash, user accounts.User, passwordHash string, isNew bool, now time.Time) error {

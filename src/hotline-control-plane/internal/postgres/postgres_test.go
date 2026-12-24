@@ -32,6 +32,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	storetest.KeepsLogins(empty)
 	storetest.KeepsMembers(empty)
 	storetest.KeepsLinks(empty)
+	storetest.KeepsLoginServices(empty)
 	both := func() storetest.AccountsAndProxies { return forDatabase(postgrestest.Database()).Store }
 	storetest.KeepsProxyTokens(both)
 	storetest.KeepsProxies(both)

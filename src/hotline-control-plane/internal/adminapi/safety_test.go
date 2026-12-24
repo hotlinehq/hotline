@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"go.yaml.in/yaml/v3"
 
+	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/specs"
@@ -34,7 +35,7 @@ var _ = Describe("Every operation of the admin API", func() {
 				public = append(public, o.ID)
 			}
 		}
-		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "getLoginOptions", "startGoogleLogin", "logInWithGoogle", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile", "downloadSpecFile"))
+		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "getLoginOptions", "startGoogleLogin", "logInWithGoogle", "startServiceLogin", "logInWithService", "logInWithRecoveryCode", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile", "downloadSpecFile"))
 	})
 
 	It("needs a role, but for those about nobody but the caller", func() {
@@ -93,6 +94,7 @@ var _ = Describe("Every operation of the admin API", func() {
 			"logOut", "getMe", "getOpampServer", "listOrganizations", "createOrganization", "inviteFirstAdmin", "becomeFirstAdmin",
 			"listMembers", "changeRole", "removeMember", "createPasswordLink", "listInvitations", "inviteMember", "withdrawInvitation",
 			"listProxyTokens", "createProxyToken", "deleteProxyToken", "listApiKeys", "createApiKey", "deleteApiKey",
+			"getLoginService", "saveLoginService", "testLoginService", "switchOnLoginService", "createRecoveryCodes",
 		))
 	})
 
@@ -101,7 +103,8 @@ var _ = Describe("Every operation of the admin API", func() {
 			continue
 		}
 		Context(o.ID, func() {
-			if o.Role() != "" {
+			// Those three need a login service on the other side: they are tested in loginservice_test.go.
+			if o.Role() != "" && !slices.Contains([]string{"saveLoginService", "switchOnLoginService", "createRecoveryCodes"}, o.ID) {
 				It("works for who has the role, and tells nothing of another organization", func() {
 					sut := forTwoOrganizations()
 					caller, organization := sut.Rightful(o)
@@ -269,7 +272,7 @@ func (o fileOperation) PathWith(ids map[string]string) string {
 }
 
 // twoOrganizations are Acme and Bolt, each with an admin, a viewer, an
-// invitation, a proxy token, a proxy, a spec, an api, an integration, a proxy config and an API key, a third one with no members, and the
+// invitation, a login service that is not tested yet, a proxy token, a proxy, a spec, an api, an integration, a proxy config and an API key, a third one with no members, and the
 // server admin, who is in none.
 type twoOrganizations struct {
 	companySUT
@@ -301,6 +304,11 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
 	s.checkedSpec(id, admin, strings.ToLower(name), "broken")
 	ready := s.checkedSpec(id, admin, strings.ToLower(name)+"-ready")
+	_, _, err := s.users.SaveLoginService(context.Background(), idFrom(admin.IDOf("admin"+domain)), accounts.LoginService{
+		Organization: idFrom(id), Name: strings.ToLower(name), ReturnAddress: "https://hotline.example/login/" + strings.ToLower(name) + "/callback",
+		Provider: "https://login" + domain[1:], ClientID: "hotline",
+	})
+	Expect(err).NotTo(HaveOccurred())
 	invitations, err := s.users.Invitations(context.Background(), idFrom(id))
 	Expect(err).NotTo(HaveOccurred())
 	latest, err := s.specs.List(context.Background(), idFrom(id))
@@ -423,6 +431,8 @@ func (s twoOrganizations) Everything() []any {
 		Expect(err).NotTo(HaveOccurred())
 		invitations, err := s.users.Invitations(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
+		services, err := s.users.LoginServices(ctx, organization.ID)
+		Expect(err).NotTo(HaveOccurred())
 		latest, err := s.specs.List(ctx, organization.ID)
 		Expect(err).NotTo(HaveOccurred())
 		apis, err := s.customers.APIs(ctx, organization.ID)
@@ -435,7 +445,7 @@ func (s twoOrganizations) Everything() []any {
 		for _, key := range s.keysOf(organization.ID.String()) {
 			keys = append(keys, key.Name)
 		}
-		everything = append(everything, keys, configs, apis, shops, members, invitations, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
+		everything = append(everything, keys, configs, apis, shops, members, invitations, services, latest, s.ProxyTokens(organization.ID.String()), s.Proxies(organization.ID.String()))
 	}
 	return everything
 }

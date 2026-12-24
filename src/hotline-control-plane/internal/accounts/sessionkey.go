@@ -139,7 +139,19 @@ func (k *sessionKeys) read(ctx context.Context, now time.Time) error {
 // Caller is who makes a call, as the token of their session says.
 type Caller struct {
 	Session, User uuid.UUID
-	ServerAdmin   bool
+	// ServerAdmin is never set for a session of one organization.
+	ServerAdmin bool
+	// Organization is the only one that the session opens, uuid.Nil() for one
+	// that opens all without their own login service.
+	Organization uuid.UUID
+}
+
+// Opens says whether the session is for one of the user's organizations.
+func (c Caller) Opens(membership Membership) bool {
+	if c.Organization != uuid.Nil() {
+		return c.Organization == membership.Organization.ID
+	}
+	return membership.LoginName == ""
 }
 
 // signedToken is what the token of a session holds, before its signature.

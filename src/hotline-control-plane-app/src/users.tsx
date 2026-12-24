@@ -112,7 +112,7 @@ function User({ user, isMe, place, isOpen, turn, changed, made }: UserProps): JS
       {isOpen && (
         <div className="more">
           <p className="soft">{roles[user.role].does}</p>
-          <PasswordLink user={user} place={place} made={made} />
+          {!place.hasOwnLogin && <PasswordLink user={user} place={place} made={made} />}
           <div className="acts start">
             <Confirm
               // Once the role is another, it is another question.

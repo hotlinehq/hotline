@@ -80,8 +80,10 @@ var _ = Describe("The secrets of an organization", func() {
 		sut := forAcme(keyOf("a"))
 		sut.HasSaved("login", "from Microsoft")
 
+		Expect(sut.HasKey()).To(BeTrue())
 		sut.StartsAgainWith()
 
+		Expect(sut.HasKey()).To(BeFalse())
 		Expect(sut.Save(context.Background(), sut.eva, sut.acme, "login", "new")).To(MatchError(secrets.ErrNoKey))
 		_, err := sut.Get("login")
 		Expect(err).To(MatchError(secrets.ErrNoKey))

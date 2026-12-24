@@ -82,6 +82,34 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 		Expect(nobody.Err).To(gbytes.Say("no such"))
 	})
 
+	It("prints new recovery codes for an organization with its own login service, and lets an admin in with one", func() {
+		sut := forSecrets()
+		sut.HasLoginService("acme")
+		program := forProgramWith(sut.database, "run", "--address", "127.0.0.1:0")
+
+		made := forProgramWith(sut.database, "recovery-codes", "--login-name", "acme")
+
+		Eventually(made.Session).Should(gexec.Exit(0))
+		codes := strings.Fields(string(made.Out.Contents()))
+		Expect(codes).To(HaveLen(10))
+		Expect(string(made.Err.Contents())).NotTo(ContainSubstring(codes[0]))
+		Expect(program.Post("/api/v1/login-services/acme/recovery-session", `{"email":"eva@acme.example","code":"`+codes[0]+`"}`)).To(HaveHTTPStatus(http.StatusNoContent))
+
+		nobody := forProgramWith(sut.database, "recovery-codes", "--login-name", "other")
+		Eventually(nobody.Session).Should(gexec.Exit(1))
+		Expect(nobody.Err).To(gbytes.Say("no organization has its own login service"))
+	})
+
+	It("does not connect to a login service on its own machine", func() {
+		sut := forSecrets()
+		program := forProgramWith(sut.database, "run", "--address", "127.0.0.1:0", "--secrets-key-file", keyFile("a"))
+
+		reply := program.SaveLoginService(sut.organization, "https://127.0.0.1:1")
+
+		Expect(reply).To(HaveHTTPStatus(http.StatusUnprocessableEntity))
+		Eventually(program.Err).Should(gbytes.Say("no host with a public address"))
+	})
+
 	It("encrypts the secrets of organizations with a new key", func() {
 		sut := forSecrets()
 		sut.Save("from Microsoft", "old")
@@ -134,7 +162,7 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 })
 
 // savedSecretsSUT is a secret of an organization in a database, as the program
-// keeps it. Nothing a user can do saves one yet, so the test does.
+// keeps it.
 type savedSecretsSUT struct {
 	database            string
 	store               *postgres.Store
@@ -176,6 +204,31 @@ func (s programSUT) Post(path, body string) *http.Response {
 	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, "http://"+s.Address()+path, strings.NewReader(body))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	request.Header.Set("Content-Type", "application/json")
+	reply, err := http.DefaultClient.Do(request)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(reply.Body.Close)
+	return reply
+}
+
+// HasLoginService gives the organization one that is on. No service is behind it.
+func (s savedSecretsSUT) HasLoginService(name string) {
+	ctx, users := context.Background(), accounts.New(s.store, time.Now)
+	saved, _, err := users.SaveLoginService(ctx, s.admin, accounts.LoginService{Organization: s.organization, Name: name})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, err = users.SwitchOnLoginService(ctx, s.admin, saved, accounts.ServiceAccount{ID: "1", Email: "eva@acme.example"})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
+// SaveLoginService logs Eva in, and saves a login service at an address.
+func (s programSUT) SaveLoginService(organization uuid.UUID, provider string) *http.Response {
+	login := s.Post("/api/v1/session", `{"email":"eva@acme.example","password":"correct horse battery"}`)
+	Expect(login).WithOffset(1).To(HaveHTTPStatus(http.StatusNoContent))
+	body := `{"name":"acme","returnAddress":"https://hotline.example/login/acme/callback","provider":"` + provider + `","clientId":"a","clientSecret":"b"}`
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPut, "http://"+s.Address()+"/api/v1/login-service", strings.NewReader(body))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-Org", organization.String())
+	request.AddCookie(login.Cookies()[0])
 	reply, err := http.DefaultClient.Do(request)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	DeferCleanup(reply.Body.Close)

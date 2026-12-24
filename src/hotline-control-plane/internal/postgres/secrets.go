@@ -41,7 +41,7 @@ func (s *Store) Secret(ctx context.Context, organization uuid.UUID, name string)
 
 func (s *Store) DeleteSecret(ctx context.Context, by, organization uuid.UUID, name string) error {
 	return s.asAdmin(ctx, by, organization, func(tx pgx.Tx) error {
-		return deleteOne(ctx, tx, secrets.ErrNotFound, "DELETE FROM secrets WHERE organization_id = $1 AND name = $2", organization, name)
+		return changeOne(ctx, tx, secrets.ErrNotFound, "DELETE FROM secrets WHERE organization_id = $1 AND name = $2", organization, name)
 	})
 }
 

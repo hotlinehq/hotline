@@ -6,11 +6,11 @@ import (
 	"uuid"
 )
 
-// What a login with Google is refused with. ErrOtherLogin, ErrGoogleSaysNo,
+// What a login with Google is refused with. ErrOtherLogin, ErrNotConfirmed,
 // ErrPasswordSet and ErrJustJoined are gone with another try.
 var (
 	ErrOtherLogin    = errors.New("this login was not started here: start it again")
-	ErrGoogleSaysNo  = errors.New("the login was not confirmed by Google: start it again")
+	ErrNotConfirmed  = errors.New("the login was not confirmed: start it again")
 	ErrNotGoogles    = errors.New("the email of this account is not run by Google, so it cannot be used to log in")
 	ErrNoUser        = errors.New("there is no user with this email: ask an admin to invite you")
 	ErrOtherGoogle   = errors.New("the user with this email logs in with another Google account")
@@ -51,7 +51,7 @@ func (a *Accounts) LogInWithGoogle(ctx context.Context, account GoogleAccount) (
 	if err != nil {
 		return User{}, "", err
 	}
-	token, err := a.startSession(ctx, user, "", a.time())
+	token, err := a.startSessionEverywhere(ctx, user, "")
 	if errors.Is(err, ErrLogin) {
 		err = ErrPasswordSet
 	}
@@ -79,6 +79,9 @@ func (a *Accounts) connectGoogle(ctx context.Context, account GoogleAccount) (Us
 func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string, account GoogleAccount) (User, Organization, error) {
 	invitation, hasAccount, err := a.InvitationOf(ctx, token)
 	if err != nil {
+		return User{}, Organization{}, err
+	}
+	if err := a.checkNoOwnLogin(ctx, invitation.Organization.ID); err != nil {
 		return User{}, Organization{}, err
 	}
 	email, err := address(account.Email)

@@ -350,9 +350,25 @@ model {
         path 'internal/specfetch'
       }
     }
+    openid = package 'openid' {
+      #network
+      description 'Asks a login service who a user is, with OpenID Connect'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/openid'
+      }
+    }
+    loginservice = package 'loginservice' {
+      #network
+      description 'Lets the users of an organization log in with a service of their own'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/loginservice'
+      }
+    }
     googlelogin = package 'googlelogin' {
       #network
-      description 'Asks Google who a user is, with OpenID Connect'
+      description 'Asks Google who a user is, and believes it only for emails it runs itself'
       metadata {
         module 'hotline-control-plane'
         path 'internal/googlelogin'
@@ -360,7 +376,7 @@ model {
     }
     pretendgoogle = package 'pretendgoogle' {
       #network #test-only
-      description 'Stands in for Google in the tests and the demo'
+      description 'Stands in for Google and any other login service in the tests and the demo'
       metadata {
         module 'hotline-control-plane'
         path 'internal/googlelogin/pretendgoogle'
@@ -560,12 +576,18 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.specdiff
   controlPlane.cmd -[imports]-> controlPlane.specfetch
   controlPlane.cmd -[imports]-> controlPlane.googlelogin
+  controlPlane.cmd -[imports]-> controlPlane.loginservice
   controlPlane.cmd -[imports]-> controlPlane.opampserver
   controlPlane.opampserver -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
   controlPlane.adminapi -[imports]-> controlPlane.accounts
   controlPlane.googlelogin -[imports]-> controlPlane.accounts
-  controlPlane.pretendgoogle -[imports]-> controlPlane.googlelogin
+  controlPlane.googlelogin -[imports]-> controlPlane.openid
+  controlPlane.pretendgoogle -[imports]-> controlPlane.openid
+  controlPlane.openid -[imports]-> controlPlane.accounts
+  controlPlane.loginservice -[imports]-> controlPlane.openid
+  controlPlane.loginservice -[imports]-> controlPlane.accounts
+  controlPlane.adminapi -[imports]-> controlPlane.loginservice
   controlPlane.adminapi -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.specs
   controlPlane.adminapi -[imports]-> controlPlane.integrations

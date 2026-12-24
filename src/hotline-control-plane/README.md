@@ -47,9 +47,30 @@ A login with Google takes the user's password away, and logs them out elsewhere 
 
 To try it with the demo, use the redirect address `http://127.0.0.1:8090/login/callback`, and run `make app-demo GOOGLE_FILE=~/google.json GOOGLE_EMAIL=you@gmail.com`. You are then an admin of the sample organization.
 
+## An organization's own login service
+
+An organization can let its users log in with a service of its own, such as Google, Microsoft Entra ID, Okta or Keycloak. It has to speak OpenID Connect and answer on the internet, and has to put the user's email into what it signs (the ID token). The control plane needs [a key for secrets](#a-key-for-the-secrets-of-organizations) for it. An admin of the organization does the rest in the browser app, on the page "Login service":
+
+1. Pick a short name, such as `acme`. Users will log in at `https://HOST/login/acme`.
+2. At the login service, make a client for a web application, with the return address that the page shows: `https://HOST/login/acme/callback`.
+3. Enter the service's address, and the ID and the secret of the client. For Google the address is `https://accounts.google.com`.
+4. Log in through it once, as a test, with an account that has the same email as you have here. Then switch it on, and save the ten recovery codes. They are shown only once.
+
+From then on the organization opens only this way. Everybody logs in again, and an old password or Google login does not open it any more. Users still have to be invited first: they join by logging in with the email they were invited with. A login through the service opens this organization alone, so a user of two organizations logs in for each.
+
+When the service is broken, an admin gets in with a recovery code and their email, from the link "Use a recovery code" on the login page. Each code works once. When no code is left, whoever runs the control plane prints ten new ones:
+
+```
+go run ./cmd recovery-codes --login-name acme --database-url-env DATABASE_URL
+```
+
+An organization can change to another login service on the same page, but not yet go back to passwords.
+
+To try it with Google, run the demo [with your Google account](#logging-in-with-google), and add the return address that the page shows to the same client at Google.
+
 ## A key for the secrets of organizations
 
-An organization will soon be able to connect its own login service, which needs a secret that the service gave out. The control plane keeps such a secret in the database, encrypted with a key that you give it and that is never in the database. No page can store one yet, so for now you need no key.
+An organization's own login service needs a secret that the service gave out. The control plane keeps such a secret in the database, encrypted with a key that you give it and that is never in the database. Without a key everything else works, and the page "Login service" says what is missing.
 
 Make the key once, and give it at every start. The first command refuses to overwrite a key:
 
@@ -86,7 +107,7 @@ The server admin makes an organization with `POST /api/v1/organizations`, and in
 
 The control plane sends no email. An invitation is a token, shown once, that the admin passes on by hand and that works once, within 24 hours. As a link it is `https://HOST/invitation#TOKEN`, where `HOST` is the control plane's own. What follows the `#` stays in the browser, so no server on the way writes it down. With `POST /api/v1/invitation/accept` someone new chooses a password, and a user who has an account already gives the one they have.
 
-A member who forgot their password gets a one-time token from their admin (`POST /api/v1/members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization, nor for the server admin, as it would let the admin in there. Whoever runs the control plane makes theirs, printed to standard output:
+A member who forgot their password gets a one-time token from their admin (`POST /api/v1/members/{userId}/password-link`), and sets a new one at `https://HOST/password#TOKEN`, or with `POST /api/v1/password`. An admin cannot make one for a member who is also in another organization that a password opens, nor for the server admin, as it would let the admin in there. In an organization with its own login service nobody can make one. Whoever runs the control plane makes theirs, printed to standard output:
 
 ```
 go run ./cmd password-link --email eva@acme.example --database-url-env DATABASE_URL
@@ -198,6 +219,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--database-url-env` | | the environment variable that holds the database's URL |
 | `--database-url-file` | | the file that holds the database's URL |
 | `--email` | | `create-server-admin`, `password-link`: the user's email address |
+| `--login-name` | | `recovery-codes`: the short name of the organization, from its login address |
 | `--password-env` | | `create-server-admin`: the environment variable that holds their password |
 | `--password-file` | | `create-server-admin`: the file that holds their password |
 | `--address` | `127.0.0.1:8090` | `run`: where the browser app and the admin API listen |

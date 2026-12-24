@@ -42,6 +42,11 @@ type Store struct {
 	// apiSecrets has the key of each secret, also of a deleted key.
 	apiSecrets map[apikeys.Hash]uuid.UUID
 	secrets    map[secretPlace]secrets.Secret
+	// loginNames has the short name of each organization that has one.
+	loginNames      map[uuid.UUID]string
+	loginServices   []accounts.LoginService
+	serviceAccounts map[serviceAccount]uuid.UUID
+	recoveryCodes   map[uuid.UUID][]accounts.Hash
 	// specs has the versions of all specs, the oldest first.
 	specs        []*specVersion
 	apis         map[uuid.UUID]integrations.API
@@ -81,23 +86,26 @@ type member struct {
 // New makes an empty store.
 func New() *Store {
 	return &Store{
-		organizations: map[uuid.UUID]accounts.Organization{},
-		users:         map[uuid.UUID]accounts.User{},
-		passwords:     map[uuid.UUID]string{},
-		googles:       map[uuid.UUID]string{},
-		logins:        map[accounts.Hash]loginCount{},
-		sessions:      map[uuid.UUID]accounts.Session{},
-		invitations:   map[accounts.Hash]accounts.Invitation{},
-		passwordLinks: map[accounts.Hash]passwordLink{},
-		proxyTokens:   map[uuid.UUID]proxies.Token{},
-		proxySecrets:  map[proxies.Hash]uuid.UUID{},
-		proxies:       map[proxyKey]proxies.Proxy{},
-		apiKeys:       map[uuid.UUID]apikeys.Key{},
-		apiSecrets:    map[apikeys.Hash]uuid.UUID{},
-		secrets:       map[secretPlace]secrets.Secret{},
-		apis:          map[uuid.UUID]integrations.API{},
-		integrations:  map[uuid.UUID]integrations.Integration{},
-		revisions:     map[uuid.UUID]int64{},
+		organizations:   map[uuid.UUID]accounts.Organization{},
+		users:           map[uuid.UUID]accounts.User{},
+		passwords:       map[uuid.UUID]string{},
+		googles:         map[uuid.UUID]string{},
+		logins:          map[accounts.Hash]loginCount{},
+		sessions:        map[uuid.UUID]accounts.Session{},
+		invitations:     map[accounts.Hash]accounts.Invitation{},
+		passwordLinks:   map[accounts.Hash]passwordLink{},
+		proxyTokens:     map[uuid.UUID]proxies.Token{},
+		proxySecrets:    map[proxies.Hash]uuid.UUID{},
+		proxies:         map[proxyKey]proxies.Proxy{},
+		apiKeys:         map[uuid.UUID]apikeys.Key{},
+		apiSecrets:      map[apikeys.Hash]uuid.UUID{},
+		secrets:         map[secretPlace]secrets.Secret{},
+		loginNames:      map[uuid.UUID]string{},
+		serviceAccounts: map[serviceAccount]uuid.UUID{},
+		recoveryCodes:   map[uuid.UUID][]accounts.Hash{},
+		apis:            map[uuid.UUID]integrations.API{},
+		integrations:    map[uuid.UUID]integrations.Integration{},
+		revisions:       map[uuid.UUID]int64{},
 	}
 }
 
@@ -191,9 +199,13 @@ func (s *Store) Role(_ context.Context, organization, session uuid.UUID) (accoun
 	if !found {
 		return "", accounts.ErrNoSession
 	}
+	here := kept.Caller.Organization == organization
 	place := s.member(organization, kept.Caller.User)
-	if place < 0 {
+	if place < 0 || !here && kept.Caller.Organization != uuid.Nil() {
 		return "", accounts.ErrNotFound
+	}
+	if _, ownLogin := s.loginServiceOn(organization); ownLogin && !here {
+		return "", accounts.ErrOwnLogin
 	}
 	return s.members[place].role, nil
 }
@@ -209,7 +221,7 @@ func (s *Store) ChangeRole(_ context.Context, by, organization, user uuid.UUID, 
 		s.deleteMadeBy(organization, user)
 	}
 	s.members[place].role = role
-	s.endSessions(user)
+	s.endSessionsOf(organization, user)
 	return nil
 }
 
@@ -222,8 +234,13 @@ func (s *Store) RemoveMember(_ context.Context, by, organization, user uuid.UUID
 	}
 	s.deleteMadeBy(organization, user)
 	s.members = slices.Delete(s.members, place, place+1)
-	s.endSessions(user)
-	s.deletePasswordLink(user)
+	maps.DeleteFunc(s.serviceAccounts, func(account serviceAccount, of uuid.UUID) bool {
+		return account.organization == organization && of == user
+	})
+	s.endSessionsOf(organization, user)
+	if s.opensWithPassword(organization) {
+		s.deletePasswordLink(user)
+	}
 	return nil
 }
 
@@ -269,6 +286,30 @@ func (s *Store) changeable(by, organization, user uuid.UUID, role accounts.Role)
 	return place, nil
 }
 
+// opensWithPassword is whether an organization has no login service of its own.
+func (s *Store) opensWithPassword(organization uuid.UUID) bool {
+	_, own := s.loginServiceOn(organization)
+	return !own
+}
+
+// hasPasswordElsewhere is whether a password opens another organization for
+// the user too.
+func (s *Store) hasPasswordElsewhere(organization, user uuid.UUID) bool {
+	return slices.ContainsFunc(s.members, func(m member) bool {
+		return m.user == user && m.organization != organization && s.opensWithPassword(m.organization)
+	})
+}
+
+// endSessionsOf ends those of a user that open the organization. When it has
+// its own login service, its admins must not end the others.
+func (s *Store) endSessionsOf(organization, user uuid.UUID) {
+	everywhere := s.opensWithPassword(organization)
+	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool {
+		to := session.Caller.Organization
+		return session.Caller.User == user && (to == organization || to == uuid.Nil() && everywhere)
+	})
+}
+
 func (s *Store) endSessions(user uuid.UUID) {
 	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool { return session.Caller.User == user })
 }
@@ -296,7 +337,8 @@ func (s *Store) Memberships(_ context.Context, user uuid.UUID) ([]accounts.Membe
 	memberships := []accounts.Membership{}
 	for _, m := range s.members {
 		if m.user == user {
-			memberships = append(memberships, accounts.Membership{Organization: s.organizations[m.organization], Role: m.role})
+			service, _ := s.loginServiceOn(m.organization)
+			memberships = append(memberships, accounts.Membership{Organization: s.organizations[m.organization], Role: m.role, LoginName: service.Name})
 		}
 	}
 	slices.SortFunc(memberships, func(a, b accounts.Membership) int { return cmp.Compare(a.Organization.Name, b.Organization.Name) })
@@ -579,7 +621,9 @@ func (s *Store) AcceptInvitation(_ context.Context, token accounts.Hash, user ac
 	if err := s.addMember(invitation.Organization.ID, user.ID, invitation.Role); err != nil {
 		return err
 	}
-	s.deletePasswordLink(user.ID)
+	if s.opensWithPassword(invitation.Organization.ID) {
+		s.deletePasswordLink(user.ID)
+	}
 	delete(s.invitations, token)
 	return nil
 }
@@ -593,8 +637,10 @@ func (s *Store) KeepPasswordLink(_ context.Context, by, organization, user uuid.
 	if s.member(organization, user) < 0 {
 		return accounts.ErrNotFound
 	}
-	elsewhere := func(m member) bool { return m.user == user && m.organization != organization }
-	if s.users[user].ServerAdmin || slices.ContainsFunc(s.members, elsewhere) {
+	if !s.opensWithPassword(organization) {
+		return accounts.ErrOwnLogin
+	}
+	if s.users[user].ServerAdmin || s.hasPasswordElsewhere(organization, user) {
 		return accounts.ErrNotAlone
 	}
 	s.deletePasswordLink(user)

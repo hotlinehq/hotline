@@ -21,11 +21,24 @@
           <div id="why"></div>
         </div>
         <form id="form" hidden>
+          <div class="field" id="organization-field" hidden>
+            <label for="organization">Short name of your organization</label>
+            <input
+              id="organization"
+              name="organization"
+              autocomplete="organization"
+              autocapitalize="none"
+              pattern="[a-z0-9\-]+"
+              title="Small letters, digits and dashes"
+              required
+              disabled
+            />
+          </div>
           <div class="field" id="email-field">
             <label for="email">Email</label>
             <input id="email" type="email" autocomplete="username" required />
           </div>
-          <div class="field">
+          <div class="field" id="password-field">
             <label for="password" id="password-label"></label>
             <input id="password" type="password" required aria-describedby="password-hint" />
             <small id="password-hint" class="soft"></small>
@@ -54,6 +67,7 @@
           Sign in with Google
         </button>
         <a id="next" href="/login" class="button go" hidden>Log in</a>
+        <a id="other" href="/login?organization" class="button" hidden>Log in with your organization</a>
       </div>
     </main>
     <script type="module" src="/src/login.ts"></script>

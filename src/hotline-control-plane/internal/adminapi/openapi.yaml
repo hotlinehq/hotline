@@ -14,7 +14,9 @@ info:
     a `422` that names each place, such as `body.name`. A field or
     a query parameter this file does not have is ignored.
 
-    A user logs in with `POST /api/v1/session`, or with Google where that is set up, and gets a cookie. The control
+    A user logs in with `POST /api/v1/session`, or with Google where that is set up, and gets a cookie. An
+    organization can have its own login service. Then its users log in there, and no other login opens it: a
+    call gets a `403`. That login opens no other organization. The control
     plane gives the cookie a new value every 10 minutes, with the reply to a call
     that needs a session. A call inside an organization looks up the session and the user's
     role, so a logout or another role takes effect there at once. Elsewhere the control plane
@@ -54,6 +56,8 @@ tags:
     description: The organizations, for the server admin.
   - name: Members
     description: Who is in an organization, and what they may do there.
+  - name: Login service
+    description: The organization's own service that its users log in with, such as that of their company.
   - name: Integrations
     description: The apis of vendors, and which customers of the organization use them.
   - name: Proxies
@@ -173,7 +177,7 @@ paths:
           description: The login that was started.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/StartedGoogleLogin' }
+              schema: { $ref: '#/components/schemas/StartedLogin' }
               example: { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=…', secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/google-session:
@@ -212,6 +216,186 @@ paths:
               description: The session.
               schema: { type: string }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-services/{loginName}/login:
+    post:
+      operationId: startServiceLogin
+      tags: [Login]
+      summary: Start a login with an organization's own service
+      description: |-
+        Keep the secret in the browser tab, and send the browser to the address.
+        The service sends it back to `/login/NAME/callback` with a `state` and a
+        `code`. `logInWithService` takes all three. It gets a `404` when no
+        organization has its own login service under the short name.
+      security: []
+      parameters:
+        - { name: loginName, in: path, required: true, description: The short name of the organization., schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: The login that was started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartedLogin' }
+              example: { url: 'https://login.acme.example/authorize?client_id=…', secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-services/{loginName}/session:
+    post:
+      operationId: logInWithService
+      tags: [Login]
+      summary: Log in with an organization's own service
+      description: |-
+        The session opens this organization alone, whatever else the user is a member
+        of. The user has to be a member with the email that the service tells, or
+        be invited with it: this call accepts the invitation. After the first time the user
+        is known by the ID of their account at the service, also when its email is another one.
+
+        An email that no user or invitation has, that the service says is not
+        verified, or that came with another account before gets a `403`. A
+        login that was started elsewhere, or that the service does not
+        confirm, gets a `400` and has to be started again. Failures count as in
+        `logIn`, for the network address.
+      security: []
+      parameters:
+        - { name: loginName, in: path, required: true, description: The short name of the organization., schema: { type: string, maxLength: 100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinishedLogin' }
+            example: { secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs, state: the-state, code: the-code }
+      responses:
+        '204':
+          description: The user is logged in, as after `logIn`.
+          headers:
+            Set-Cookie:
+              description: The session.
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-services/{loginName}/recovery-session:
+    post:
+      operationId: logInWithRecoveryCode
+      tags: [Login]
+      summary: Log in with a recovery code
+      description: |-
+        For an admin whose organization's login service is broken. The code is
+        used up. The session opens this organization alone. A short name, email or
+        code that is wrong gets a `401`, and so does a user who is no admin
+        now. Failures count as in `logIn`, for the network address.
+      security: []
+      parameters:
+        - { name: loginName, in: path, required: true, description: The short name of the organization., schema: { type: string, maxLength: 100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryLogin' }
+            example: { email: eva@acme.example, code: k7wq-2fnd-xr4m-tz6a }
+      responses:
+        '204':
+          description: The user is logged in, as after `logIn`.
+          headers:
+            Set-Cookie:
+              description: The session.
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-service:
+    get:
+      operationId: getLoginService
+      tags: [Login service]
+      summary: See the login service
+      security: [{ session: [admin], organization: [] }]
+      responses:
+        '200':
+          description: The service that users log in with, and the one that waits for its test. No secret is ever shown.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginServiceState' }
+              example:
+                canSave: true
+                recoveryCodesLeft: 9
+                current: { name: acme, returnAddress: 'https://hotline.example/login/acme/callback', provider: 'https://login.acme.example', clientId: hotline, savedAt: '2026-12-24T09:00:00Z' }
+                untested: { name: acme, returnAddress: 'https://hotline.example/login/acme/callback', provider: 'https://accounts.google.com', clientId: 123.apps.googleusercontent.com, savedAt: '2026-12-24T10:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: saveLoginService
+      tags: [Login service]
+      summary: Save a login service to test it
+      description: |-
+        It takes the place of the one that waits for its test. Users log in as before
+        until `switchOnLoginService`. The service has to speak OpenID Connect
+        and answer on the internet. A short name that another organization has gets a
+        `409`, and so does another short name once users log in with it. It gets a `503` when the control plane was started
+        without a key for secrets.
+      security: [{ session: [admin], organization: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewLoginService' }
+            example: { name: acme, returnAddress: 'https://hotline.example/login/acme/callback', provider: 'https://login.acme.example', clientId: hotline, clientSecret: the-secret }
+      responses:
+        '204':
+          description: It is saved, and waits for its test.
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-service/test:
+    post:
+      operationId: testLoginService
+      tags: [Login service]
+      summary: Start the test of the login service
+      description: |-
+        It is a login through the service that was saved last, started as with
+        `startServiceLogin`. `switchOnLoginService` takes what comes back.
+      security: [{ session: [admin], organization: [] }]
+      responses:
+        '200':
+          description: The test that was started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartedLogin' }
+              example: { url: 'https://login.acme.example/authorize?client_id=…', secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-service/switch-on:
+    post:
+      operationId: switchOnLoginService
+      tags: [Login service]
+      summary: Switch the login service on
+      description: |-
+        It finishes the test. The service has to say that the user is the admin who
+        makes this call, by their email. From then on the organization opens
+        only with a login through the service, for this admin too, or with
+        a recovery code. The codes are shown only here.
+      security: [{ session: [admin], organization: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinishedLogin' }
+            example: { secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs, state: the-state, code: the-code }
+      responses:
+        '200':
+          description: The service is on.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+              example: { codes: [k7wq-2fnd-xr4m-tz6a, 5hcy-qp3v-m2kd-ue7r] }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/recovery-codes:
+    post:
+      operationId: createRecoveryCodes
+      tags: [Login service]
+      summary: Make new recovery codes
+      description: |-
+        Those before stop working. Each lets an admin in once with
+        `logInWithRecoveryCode`. They are shown only here. It gets a `404` when the organization has no
+        login service that is on.
+      security: [{ session: [admin], organization: [] }]
+      responses:
+        '201':
+          description: The new codes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+              example: { codes: [k7wq-2fnd-xr4m-tz6a, 5hcy-qp3v-m2kd-ue7r] }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/me:
     get:
       operationId: getMe
@@ -225,7 +409,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Me' }
-              example: { id: 0197f3a0-0000-7000-8000-000000000002, email: eva@acme.example, serverAdmin: false, memberships: [{ organization: { id: 0197f3a0-0000-7000-8000-000000000001, name: Acme }, role: admin }] }
+              example: { id: 0197f3a0-0000-7000-8000-000000000002, email: eva@acme.example, serverAdmin: false, memberships: [{ organization: { id: 0197f3a0-0000-7000-8000-000000000001, name: Acme }, role: admin }], elsewhere: [] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/organizations:
     get:
@@ -366,10 +550,11 @@ paths:
 
         The admin passes it on by hand: the control plane sends no email. The
         member uses it with `setPassword` within 24 hours. The one before stops
-        working. A member who is also in another organization, or is the server
-        admin, gets a `409`, as the link would open that too: whoever runs the
-        control plane makes their link with `hotline-control-plane
-        password-link`.
+        working. A member who is also in another organization that a password
+        opens, or is the server admin, gets a `409`, as the link would open that
+        too: whoever runs the control plane makes their link with
+        `hotline-control-plane password-link`. An organization with its own
+        login service gets a `403`, as no password opens it.
       security: [{ session: [admin], organization: [] }]
       parameters:
         - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1177,7 +1362,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OpenInvitation' }
-              example: { organization: { id: 0197f3a0-0000-7000-8000-000000000001, name: Acme }, email: jan@acme.example, role: viewer, hasAccount: false }
+              example: { organization: { id: 0197f3a0-0000-7000-8000-000000000001, name: Acme }, email: jan@acme.example, role: viewer, hasAccount: false, loginName: acme }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/invitation/accept:
     post:
@@ -1187,7 +1372,8 @@ paths:
       description: |-
         Someone new chooses their password. A user who has an account gives the
         one they have, and a wrong one counts as a failed login: `logIn` says how
-        many there can be.
+        many there can be. An organization with its own login service gets a `403`: there
+        `logInWithService` accepts the invitation.
       security: []
       requestBody:
         required: true
@@ -1265,11 +1451,11 @@ components:
       required: [google]
       properties:
         google: { type: boolean, description: Whether users can log in with Google. }
-    StartedGoogleLogin:
+    StartedLogin:
       type: object
       required: [url, secret]
       properties:
-        url: { type: string, description: The page of Google to send the browser to. }
+        url: { type: string, description: The page to send the browser to. }
         secret: { type: string, description: What shows later that the same browser tab came back. }
     GoogleLogin:
       type: object
@@ -1279,10 +1465,55 @@ components:
         state: { type: string, maxLength: 100 }
         code: { type: string, maxLength: 2000 }
         invitation: { type: string, maxLength: 100, description: 'The token of an invitation to accept, if there is one.' }
+    FinishedLogin:
+      type: object
+      description: What came back from the login service, and the secret of the login.
+      required: [secret, state, code]
+      properties:
+        secret: { type: string, minLength: 43, maxLength: 100, description: The one that came when the login was started. }
+        state: { type: string, maxLength: 100 }
+        code: { type: string, maxLength: 5000 }
+    RecoveryLogin:
+      type: object
+      required: [email, code]
+      properties:
+        email: { type: string, maxLength: 254, description: In any case of letters. }
+        code: { type: string, maxLength: 100, description: 'With or without its dashes, in any case of letters.' }
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes: { type: array, description: Each works once., items: { type: string } }
+    NewLoginService:
+      type: object
+      required: [name, returnAddress, provider, clientId, clientSecret]
+      properties:
+        name: { type: string, maxLength: 100, description: 'The short name in the address where users log in, `/login/NAME`. It has 2 to 40 small letters, digits and dashes.' }
+        returnAddress: { type: string, maxLength: 1000, description: 'The full address of the page `/login/NAME/callback`, as users reach this control plane. The login service has to know it.' }
+        provider: { type: string, maxLength: 1000, description: 'The address of the login service, such as `https://accounts.google.com`.' }
+        clientId: { type: string, maxLength: 300, description: What the login service knows us by. }
+        clientSecret: { type: string, maxLength: 1000, description: It is kept encrypted and never shown. }
+    LoginService:
+      type: object
+      required: [name, returnAddress, provider, clientId, savedAt]
+      properties:
+        name: { type: string, description: The short name in the address where users log in. }
+        returnAddress: { type: string }
+        provider: { type: string }
+        clientId: { type: string }
+        savedAt: { type: string, format: date-time }
+    LoginServiceState:
+      type: object
+      required: [canSave, recoveryCodesLeft]
+      properties:
+        canSave: { type: boolean, description: Whether the control plane has a key to keep the secret of a login service with. }
+        recoveryCodesLeft: { type: integer, description: How many recovery codes still work. }
+        current: { $ref: '#/components/schemas/LoginService', description: 'The one that users log in with, when there is one.' }
+        untested: { $ref: '#/components/schemas/LoginService', description: 'The one that waits for its test, when there is one.' }
     Me:
       type: object
       description: The user who is logged in.
-      required: [id, email, serverAdmin, memberships]
+      required: [id, email, serverAdmin, memberships, elsewhere]
       properties:
         id: { type: string, format: uuid }
         email: { type: string }
@@ -1291,7 +1522,11 @@ components:
           description: Whether they are the server admin, who creates organizations.
         memberships:
           type: array
-          description: The organizations they are a member of, in the order of their names.
+          description: The organizations that this login opens, in the order of their names.
+          items: { $ref: '#/components/schemas/Membership' }
+        elsewhere:
+          type: array
+          description: The others they are a member of, which open only with their own login service. A login through such a service does not tell of them.
           items: { $ref: '#/components/schemas/Membership' }
     Membership:
       type: object
@@ -1299,6 +1534,7 @@ components:
       properties:
         organization: { $ref: '#/components/schemas/Organization' }
         role: { $ref: '#/components/schemas/Role' }
+        loginName: { type: string, description: 'The short name of an organization that has its own login service. Its users log in at `/login/` and this name.' }
     Organization:
       type: object
       required: [id, name]
@@ -1730,6 +1966,7 @@ components:
         email: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         hasAccount: { type: boolean, description: Whether they join with the password they have. Otherwise they choose one. }
+        loginName: { type: string, description: 'The short name of an organization that has its own login service. A login at `/login/` and this name accepts the invitation, without a password.' }
     Acceptance:
       type: object
       required: [token, password]

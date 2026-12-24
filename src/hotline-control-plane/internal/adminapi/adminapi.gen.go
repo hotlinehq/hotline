@@ -136,6 +136,13 @@ type CreatedProxyToken struct {
 	Token      string     `json:"token"`
 }
 
+// FinishedLogin What came back from the login service, and the secret of the login.
+type FinishedLogin struct {
+	Code   string `json:"code"`
+	Secret string `json:"secret"`
+	State  string `json:"state"`
+}
+
 // FirstAdmin defines model for FirstAdmin.
 type FirstAdmin struct {
 	Email string `json:"email"`
@@ -201,8 +208,26 @@ type LoginOptions struct {
 	Google bool `json:"google"`
 }
 
+// LoginService defines model for LoginService.
+type LoginService struct {
+	ClientID      string    `json:"clientId"`
+	Name          string    `json:"name"`
+	Provider      string    `json:"provider"`
+	ReturnAddress string    `json:"returnAddress"`
+	SavedAt       time.Time `json:"savedAt"`
+}
+
+// LoginServiceState defines model for LoginServiceState.
+type LoginServiceState struct {
+	CanSave           bool          `json:"canSave"`
+	Current           *LoginService `json:"current,omitzero"`
+	RecoveryCodesLeft int           `json:"recoveryCodesLeft"`
+	Untested          *LoginService `json:"untested,omitzero"`
+}
+
 // Me The user who is logged in.
 type Me struct {
+	Elsewhere   []Membership `json:"elsewhere"`
 	Email       string       `json:"email"`
 	ID          uuid.UUID    `json:"id"`
 	Memberships []Membership `json:"memberships"`
@@ -228,6 +253,7 @@ type MemberRole struct {
 
 // Membership defines model for Membership.
 type Membership struct {
+	LoginName    *string      `json:"loginName,omitzero"`
 	Organization Organization `json:"organization"`
 	Role         Role         `json:"role"`
 }
@@ -257,6 +283,15 @@ type NewIntegration struct {
 type NewInvitation struct {
 	Invitation Invitation `json:"invitation"`
 	Token      string     `json:"token"`
+}
+
+// NewLoginService defines model for NewLoginService.
+type NewLoginService struct {
+	ClientID      string `json:"clientId"`
+	ClientSecret  string `json:"clientSecret"`
+	Name          string `json:"name"`
+	Provider      string `json:"provider"`
+	ReturnAddress string `json:"returnAddress"`
 }
 
 // NewMember defines model for NewMember.
@@ -311,6 +346,7 @@ type OpampServer struct {
 type OpenInvitation struct {
 	Email        string       `json:"email"`
 	HasAccount   bool         `json:"hasAccount"`
+	LoginName    *string      `json:"loginName,omitzero"`
 	Organization Organization `json:"organization"`
 	Role         Role         `json:"role"`
 }
@@ -404,6 +440,17 @@ type ProxyTokenList struct {
 	ProxyTokens []ProxyToken `json:"proxyTokens"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	Codes []string `json:"codes"`
+}
+
+// RecoveryLogin defines model for RecoveryLogin.
+type RecoveryLogin struct {
+	Code  string `json:"code"`
+	Email string `json:"email"`
+}
+
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
 
@@ -478,8 +525,8 @@ type SpecVersionList struct {
 	Versions []SpecVersion `json:"versions"`
 }
 
-// StartedGoogleLogin defines model for StartedGoogleLogin.
-type StartedGoogleLogin struct {
+// StartedLogin defines model for StartedLogin.
+type StartedLogin struct {
 	Secret string `json:"secret"`
 	URL    string `json:"url"`
 }
@@ -513,7 +560,7 @@ type Operations interface {
 	// ChangeAPI answers PUT /api/v1/apis/{apiId}: Change an api
 	ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error)
 	// StartGoogleLogin answers POST /api/v1/google-login: Start a login with Google
-	StartGoogleLogin(ctx context.Context, request StartGoogleLoginRequest) (StartedGoogleLogin, error)
+	StartGoogleLogin(ctx context.Context, request StartGoogleLoginRequest) (StartedLogin, error)
 	// LogInWithGoogle answers POST /api/v1/google-session: Log in with Google
 	LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest) (*http.Cookie, error)
 	// ListIntegrations answers GET /api/v1/integrations: List the integrations
@@ -538,6 +585,20 @@ type Operations interface {
 	WithdrawInvitation(ctx context.Context, request WithdrawInvitationRequest) error
 	// GetLoginOptions answers GET /api/v1/login-options: See how users can log in
 	GetLoginOptions(ctx context.Context, request GetLoginOptionsRequest) (LoginOptions, error)
+	// GetLoginService answers GET /api/v1/login-service: See the login service
+	GetLoginService(ctx context.Context, request GetLoginServiceRequest) (LoginServiceState, error)
+	// SaveLoginService answers PUT /api/v1/login-service: Save a login service to test it
+	SaveLoginService(ctx context.Context, request SaveLoginServiceRequest) error
+	// SwitchOnLoginService answers POST /api/v1/login-service/switch-on: Switch the login service on
+	SwitchOnLoginService(ctx context.Context, request SwitchOnLoginServiceRequest) (RecoveryCodes, error)
+	// TestLoginService answers POST /api/v1/login-service/test: Start the test of the login service
+	TestLoginService(ctx context.Context, request TestLoginServiceRequest) (StartedLogin, error)
+	// StartServiceLogin answers POST /api/v1/login-services/{loginName}/login: Start a login with an organization's own service
+	StartServiceLogin(ctx context.Context, request StartServiceLoginRequest) (StartedLogin, error)
+	// LogInWithRecoveryCode answers POST /api/v1/login-services/{loginName}/recovery-session: Log in with a recovery code
+	LogInWithRecoveryCode(ctx context.Context, request LogInWithRecoveryCodeRequest) (*http.Cookie, error)
+	// LogInWithService answers POST /api/v1/login-services/{loginName}/session: Log in with an organization's own service
+	LogInWithService(ctx context.Context, request LogInWithServiceRequest) (*http.Cookie, error)
 	// GetMe answers GET /api/v1/me: See who is logged in
 	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
 	// ListMembers answers GET /api/v1/members: List the members
@@ -580,6 +641,8 @@ type Operations interface {
 	CreateProxyToken(ctx context.Context, request CreateProxyTokenRequest) (CreatedProxyToken, error)
 	// DeleteProxyToken answers DELETE /api/v1/proxy-tokens/{proxyTokenId}: Delete a proxy token
 	DeleteProxyToken(ctx context.Context, request DeleteProxyTokenRequest) error
+	// CreateRecoveryCodes answers POST /api/v1/recovery-codes: Make new recovery codes
+	CreateRecoveryCodes(ctx context.Context, request CreateRecoveryCodesRequest) (RecoveryCodes, error)
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
 	// LogIn answers POST /api/v1/session: Log in
@@ -729,6 +792,41 @@ type WithdrawInvitationRequest struct {
 type GetLoginOptionsRequest struct {
 }
 
+// GetLoginServiceRequest is what a call of GET /api/v1/login-service holds.
+type GetLoginServiceRequest struct {
+}
+
+// SaveLoginServiceRequest is what a call of PUT /api/v1/login-service holds.
+type SaveLoginServiceRequest struct {
+	Body NewLoginService
+}
+
+// SwitchOnLoginServiceRequest is what a call of POST /api/v1/login-service/switch-on holds.
+type SwitchOnLoginServiceRequest struct {
+	Body FinishedLogin
+}
+
+// TestLoginServiceRequest is what a call of POST /api/v1/login-service/test holds.
+type TestLoginServiceRequest struct {
+}
+
+// StartServiceLoginRequest is what a call of POST /api/v1/login-services/{loginName}/login holds.
+type StartServiceLoginRequest struct {
+	LoginName string
+}
+
+// LogInWithRecoveryCodeRequest is what a call of POST /api/v1/login-services/{loginName}/recovery-session holds.
+type LogInWithRecoveryCodeRequest struct {
+	LoginName string
+	Body      RecoveryLogin
+}
+
+// LogInWithServiceRequest is what a call of POST /api/v1/login-services/{loginName}/session holds.
+type LogInWithServiceRequest struct {
+	LoginName string
+	Body      FinishedLogin
+}
+
 // GetMeRequest is what a call of GET /api/v1/me holds.
 type GetMeRequest struct {
 }
@@ -830,6 +928,10 @@ type DeleteProxyTokenRequest struct {
 	ProxyTokenID uuid.UUID
 }
 
+// CreateRecoveryCodesRequest is what a call of POST /api/v1/recovery-codes holds.
+type CreateRecoveryCodesRequest struct {
+}
+
 // LogOutRequest is what a call of DELETE /api/v1/session holds.
 type LogOutRequest struct {
 }
@@ -924,6 +1026,13 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/invitations", 201, readInviteMember, api.InviteMember)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
 		operation.Reply("GET /api/v1/login-options", 200, readGetLoginOptions, api.GetLoginOptions),
+		operation.WithSession(api.Member, "admin", operation.Reply("GET /api/v1/login-service", 200, readGetLoginService, api.GetLoginService)),
+		operation.WithSession(api.Member, "admin", operation.NoContent("PUT /api/v1/login-service", readSaveLoginService, api.SaveLoginService)),
+		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/login-service/switch-on", 200, readSwitchOnLoginService, api.SwitchOnLoginService)),
+		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/login-service/test", 200, readTestLoginService, api.TestLoginService)),
+		operation.Reply("POST /api/v1/login-services/{loginName}/login", 200, readStartServiceLogin, api.StartServiceLogin),
+		operation.Cookie("POST /api/v1/login-services/{loginName}/recovery-session", readLogInWithRecoveryCode, api.LogInWithRecoveryCode),
+		operation.Cookie("POST /api/v1/login-services/{loginName}/session", readLogInWithService, api.LogInWithService),
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/members", 200, readListMembers, api.ListMembers)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/members/{userId}", readRemoveMember, api.RemoveMember)),
@@ -945,6 +1054,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
+		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/recovery-codes", 201, readCreateRecoveryCodes, api.CreateRecoveryCodes)),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
 		operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/spec-downloads/{downloadToken}", 200, readDownloadSpecFile, api.DownloadSpecFile)),
@@ -1140,6 +1250,76 @@ var readWithdrawInvitation = operation.Request[WithdrawInvitationRequest](
 // readGetLoginOptions reads and checks a call of GET /api/v1/login-options.
 var readGetLoginOptions = operation.Request[GetLoginOptionsRequest]()
 
+// readGetLoginService reads and checks a call of GET /api/v1/login-service.
+var readGetLoginService = operation.Request[GetLoginServiceRequest]()
+
+// readSaveLoginService reads and checks a call of PUT /api/v1/login-service.
+var readSaveLoginService = operation.Request[SaveLoginServiceRequest](
+	operation.Body(operation.Object(
+		operation.Required("clientId", operation.Text(operation.MaxLength(300)),
+			func(v *NewLoginService, x string) { v.ClientID = x }),
+		operation.Required("clientSecret", operation.Text(operation.MaxLength(1000)),
+			func(v *NewLoginService, x string) { v.ClientSecret = x }),
+		operation.Required("name", operation.Text(operation.MaxLength(100)),
+			func(v *NewLoginService, x string) { v.Name = x }),
+		operation.Required("provider", operation.Text(operation.MaxLength(1000)),
+			func(v *NewLoginService, x string) { v.Provider = x }),
+		operation.Required("returnAddress", operation.Text(operation.MaxLength(1000)),
+			func(v *NewLoginService, x string) { v.ReturnAddress = x }),
+	),
+		func(v *SaveLoginServiceRequest, x NewLoginService) { v.Body = x }),
+)
+
+// readSwitchOnLoginService reads and checks a call of POST /api/v1/login-service/switch-on.
+var readSwitchOnLoginService = operation.Request[SwitchOnLoginServiceRequest](
+	operation.Body(operation.Object(
+		operation.Required("code", operation.Text(operation.MaxLength(5000)),
+			func(v *FinishedLogin, x string) { v.Code = x }),
+		operation.Required("secret", operation.Text(operation.MinLength(43), operation.MaxLength(100)),
+			func(v *FinishedLogin, x string) { v.Secret = x }),
+		operation.Required("state", operation.Text(operation.MaxLength(100)),
+			func(v *FinishedLogin, x string) { v.State = x }),
+	),
+		func(v *SwitchOnLoginServiceRequest, x FinishedLogin) { v.Body = x }),
+)
+
+// readTestLoginService reads and checks a call of POST /api/v1/login-service/test.
+var readTestLoginService = operation.Request[TestLoginServiceRequest]()
+
+// readStartServiceLogin reads and checks a call of POST /api/v1/login-services/{loginName}/login.
+var readStartServiceLogin = operation.Request[StartServiceLoginRequest](
+	operation.RequiredPath("loginName", operation.Text(operation.MaxLength(100)),
+		func(v *StartServiceLoginRequest, x string) { v.LoginName = x }),
+)
+
+// readLogInWithRecoveryCode reads and checks a call of POST /api/v1/login-services/{loginName}/recovery-session.
+var readLogInWithRecoveryCode = operation.Request[LogInWithRecoveryCodeRequest](
+	operation.RequiredPath("loginName", operation.Text(operation.MaxLength(100)),
+		func(v *LogInWithRecoveryCodeRequest, x string) { v.LoginName = x }),
+	operation.Body(operation.Object(
+		operation.Required("code", operation.Text(operation.MaxLength(100)),
+			func(v *RecoveryLogin, x string) { v.Code = x }),
+		operation.Required("email", operation.Text(operation.MaxLength(254)),
+			func(v *RecoveryLogin, x string) { v.Email = x }),
+	),
+		func(v *LogInWithRecoveryCodeRequest, x RecoveryLogin) { v.Body = x }),
+)
+
+// readLogInWithService reads and checks a call of POST /api/v1/login-services/{loginName}/session.
+var readLogInWithService = operation.Request[LogInWithServiceRequest](
+	operation.RequiredPath("loginName", operation.Text(operation.MaxLength(100)),
+		func(v *LogInWithServiceRequest, x string) { v.LoginName = x }),
+	operation.Body(operation.Object(
+		operation.Required("code", operation.Text(operation.MaxLength(5000)),
+			func(v *FinishedLogin, x string) { v.Code = x }),
+		operation.Required("secret", operation.Text(operation.MinLength(43), operation.MaxLength(100)),
+			func(v *FinishedLogin, x string) { v.Secret = x }),
+		operation.Required("state", operation.Text(operation.MaxLength(100)),
+			func(v *FinishedLogin, x string) { v.State = x }),
+	),
+		func(v *LogInWithServiceRequest, x FinishedLogin) { v.Body = x }),
+)
+
 // readGetMe reads and checks a call of GET /api/v1/me.
 var readGetMe = operation.Request[GetMeRequest]()
 
@@ -1293,6 +1473,9 @@ var readDeleteProxyToken = operation.Request[DeleteProxyTokenRequest](
 	operation.RequiredPath("proxyTokenId", operation.UUID(),
 		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.ProxyTokenID = x }),
 )
+
+// readCreateRecoveryCodes reads and checks a call of POST /api/v1/recovery-codes.
+var readCreateRecoveryCodes = operation.Request[CreateRecoveryCodesRequest]()
 
 // readLogOut reads and checks a call of DELETE /api/v1/session.
 var readLogOut = operation.Request[LogOutRequest]()

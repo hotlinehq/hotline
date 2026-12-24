@@ -12,6 +12,8 @@ import { AddIntegration } from './integrationform.tsx';
 import { Integrations } from './integrations.tsx';
 import { Invitations } from './invitations.tsx';
 import { Organizations } from './organizations.tsx';
+import { LoginServicePage, NewCodes } from './loginservice.tsx';
+import type { SwitchedOn } from './loginservice.tsx';
 import { NoPage } from './nopage.tsx';
 import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
@@ -20,7 +22,7 @@ import { Proxies } from './proxies.tsx';
 import { ProxyConfigPage } from './proxyconfig.tsx';
 import { AddProxyConfig } from './proxyconfigform.tsx';
 import { ProxyConfigs } from './proxyconfigs.tsx';
-import type { Me } from './read.ts';
+import type { Me, Membership } from './read.ts';
 import { AddSpec } from './specform.tsx';
 import { Spec } from './spec.tsx';
 import { SpecChanges } from './specchanges.tsx';
@@ -30,7 +32,19 @@ import { ApiKeys } from './apikeys.tsx';
 import { Tokens } from './tokens.tsx';
 import { Users } from './users.tsx';
 
-type User = { is: 'unknown' } | { is: 'in'; me: Me } | { is: 'leaving' } | { is: 'broken'; error: unknown };
+type User =
+  | { is: 'unknown' }
+  | { is: 'in'; me: Me }
+  | { is: 'leaving' }
+  | { is: 'broken'; error: unknown }
+  | { is: 'switchedOn'; done: SwitchedOn };
+
+// loginOf is the page to log in again at: that of the organization when the session
+// came from its own login service, and so opens it alone.
+function loginOf(me?: Me): string {
+  const loginName = me?.memberships[0]?.loginName;
+  return loginName === undefined ? '/login' : `/login/${loginName}`;
+}
 
 export function App(): JSX.Element | null {
   const path = usePath();
@@ -68,14 +82,16 @@ export function App(): JSX.Element | null {
       document.removeEventListener('visibilitychange', seen);
     };
   }, [lookAgain]);
-  useEffect(
-    () =>
-      whenLoggedOut(() => {
-        // The login leads back to the page after the #.
-        window.location.replace(`/login?ended#${window.location.pathname}`);
-      }),
-    [],
-  );
+  const login = loginOf(user.is === 'in' ? user.me : undefined);
+  const isShowingCodes = user.is === 'switchedOn';
+  useEffect(() => {
+    // A late call must not take the codes away, which are shown only once.
+    if (isShowingCodes) return undefined;
+    return whenLoggedOut(() => {
+      // The login leads back to the page after the #.
+      window.location.replace(`${login}?ended#${window.location.pathname}`);
+    });
+  }, [login, isShowingCodes]);
 
   switch (user.is) {
     case 'unknown':
@@ -97,18 +113,23 @@ export function App(): JSX.Element | null {
           </div>
         </main>
       );
+    case 'switchedOn':
+      return <NewCodes done={user.done} />;
     case 'in':
       return (
         <Inside
           me={user.me}
           path={path}
           joined={lookAgain}
+          switchedOn={(done) => {
+            setUser({ is: 'switchedOn', done });
+          }}
           leave={() => {
             // The pages go first, so that they make no more calls.
             setUser({ is: 'leaving' });
             logOut().then(
               () => {
-                window.location.replace('/login?left');
+                window.location.replace(`${login}?left`);
               },
               (error: unknown) => {
                 if (!isRefused(error, 401)) setUser({ is: 'broken', error });
@@ -130,6 +151,7 @@ const pages = [
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
   { path: 'api-keys', title: 'API keys', icon: 'key' },
+  { path: 'login-service', title: 'Login service', icon: 'login' },
 ] as const;
 
 // organizationsPath is the server admin's page. It is about no one organization.
@@ -139,10 +161,11 @@ interface InsideProps {
   me: Me;
   path: string;
   joined: () => void;
+  switchedOn: (done: SwitchedOn) => void;
   leave: () => void;
 }
 
-function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
+function Inside({ me, path, joined, switchedOn, leave }: InsideProps): JSX.Element {
   const places = me.memberships.map(placeOf);
   // last is the organization the user looked at, to go back to.
   const [last, setLast] = useState('');
@@ -165,14 +188,16 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
       <header className="top">
         <Icon of="hotline" />
         <b>Hotline</b>
-        {place !== undefined && places.length === 1 && <span>{place.organization.name}</span>}
-        {place !== undefined && places.length > 1 && (
+        {place !== undefined && places.length + me.elsewhere.length === 1 && <span>{place.organization.name}</span>}
+        {place !== undefined && places.length + me.elsewhere.length > 1 && (
           <select
             aria-label="Organization"
             value={place.organization.id}
             onChange={(event) => {
               const other = places.find((each) => each.organization.id === event.target.value);
               if (other !== undefined) go(other.of(pages[0].path));
+              const locked = me.elsewhere.find((each) => each.organization.id === event.target.value);
+              if (locked !== undefined) window.location.assign(`/login/${locked.loginName}`);
             }}
           >
             {places.map(({ organization }) => (
@@ -180,6 +205,15 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
                 {organization.name}
               </option>
             ))}
+            {me.elsewhere.length > 0 && (
+              <optgroup label="With a login of their own">
+                {me.elsewhere.map(({ organization }) => (
+                  <option key={organization.id} value={organization.id}>
+                    {organization.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         )}
         <small className="soft who">{me.email}</small>
@@ -190,12 +224,14 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
       {(place !== undefined || me.serverAdmin) && (
         <nav aria-label="Pages">
           {place !== undefined &&
-            pages.map((each) => (
-              <Link key={each.path} to={place.of(each.path)} current={page.split('/')[0] === each.path}>
-                <Icon of={each.icon} />
-                {each.title}
-              </Link>
-            ))}
+            pages
+              .filter((each) => place.isAdmin || each.path !== 'login-service')
+              .map((each) => (
+                <Link key={each.path} to={place.of(each.path)} current={page.split('/')[0] === each.path}>
+                  <Icon of={each.icon} />
+                  {each.title}
+                </Link>
+              ))}
           {me.serverAdmin && (
             <Link to={organizationsPath} current={atOrganizations}>
               <Icon of="organization" />
@@ -206,14 +242,27 @@ function Inside({ me, path, joined, leave }: InsideProps): JSX.Element {
       )}
       <main>
         {atOrganizations && <Organizations me={me} joined={joined} />}
-        {!atOrganizations && place !== undefined && <Page me={me} place={place} page={page} />}
-        {!atOrganizations && place === undefined && <Nowhere me={me} path={path} />}
+        {!atOrganizations && place !== undefined && <Page me={me} place={place} page={page} switchedOn={switchedOn} />}
+        {!atOrganizations && place === undefined && (
+          <Nowhere
+            me={me}
+            path={path}
+            locked={me.elsewhere.filter((each) => path === '/' || each.organization.id === id)}
+          />
+        )}
       </main>
     </div>
   );
 }
 
-function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.Element | null {
+interface PageProps {
+  me: Me;
+  place: Place;
+  page: string;
+  switchedOn: (done: SwitchedOn) => void;
+}
+
+function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
   switch (page) {
     case '':
       return null;
@@ -251,6 +300,9 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
       return <NoPage />;
     case 'users':
       return <Users key={place.organization.id} place={place} me={me} />;
+    case 'login-service':
+      if (place.isAdmin) return <LoginServicePage key={place.organization.id} place={place} switchedOn={switchedOn} />;
+      return <NoPage />;
     case 'invitations':
       return <Invitations key={place.organization.id} place={place} />;
     default: {
@@ -270,10 +322,32 @@ function Page({ me, place, page }: { me: Me; place: Place; page: string }): JSX.
   }
 }
 
-function Nowhere({ me, path }: { me: Me; path: string }): JSX.Element | null {
-  if (path !== '/') return <NoPage />;
+interface NowhereProps {
+  me: Me;
+  path: string;
+  // locked are the organizations for this address that need another login.
+  locked: Membership[];
+}
+
+function Nowhere({ me, path, locked }: NowhereProps): JSX.Element | null {
   // The server admin goes on to the organizations.
-  if (me.serverAdmin) return null;
+  if (path === '/' && me.serverAdmin) return null;
+  if (locked.length > 0) {
+    return (
+      <>
+        <Title>Log in to open it</Title>
+        <p>{locked.length === 1 ? 'This organization has its' : 'These organizations have their'} own login service.</p>
+        {locked.map(({ organization, loginName }) => (
+          <div key={organization.id} className="acts start">
+            <a className="button go" href={`/login/${loginName}#${path}`}>
+              Log in to {organization.name}
+            </a>
+          </div>
+        ))}
+      </>
+    );
+  }
+  if (path !== '/') return <NoPage />;
   return (
     <>
       <Title>No organization yet</Title>

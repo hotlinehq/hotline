@@ -11,7 +11,10 @@ CREATE TABLE organizations (
     name text COLLATE "C" NOT NULL CONSTRAINT organizations_name_key UNIQUE,
     created_at timestamptz NOT NULL,
     -- Another one after each change of its proxy configs, apis and integrations.
-    revision bigint NOT NULL DEFAULT 0
+    revision bigint NOT NULL DEFAULT 0,
+    -- Its short name in the address where its users log in, null before it has a
+    -- login service.
+    login_name text COLLATE "C" CONSTRAINT organizations_login_name_key UNIQUE
 );
 
 CREATE TABLE users (
@@ -39,6 +42,9 @@ CREATE INDEX members_user_id_idx ON members (user_id);
 CREATE TABLE sessions (
     id uuid CONSTRAINT sessions_pkey PRIMARY KEY,
     user_id uuid NOT NULL CONSTRAINT sessions_user_id_fkey REFERENCES users ON DELETE CASCADE,
+    -- The only organization it opens, null for one that opens all without their
+    -- own login service.
+    organization_id uuid CONSTRAINT sessions_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
     created_at timestamptz NOT NULL,
     used_at timestamptz NOT NULL,
     token_hash bytea NOT NULL,
@@ -47,6 +53,7 @@ CREATE TABLE sessions (
 );
 
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
+CREATE INDEX sessions_organization_id_idx ON sessions (organization_id) WHERE organization_id IS NOT NULL;
 
 -- What signs the tokens of sessions, one key for each half day. Unlike every
 -- other secret here it is kept as it is: who reads it can make a token.
@@ -95,6 +102,42 @@ CREATE TABLE secrets (
     saved_by uuid NOT NULL,
     saved_at timestamptz NOT NULL,
     CONSTRAINT secrets_pkey PRIMARY KEY (organization_id, name)
+);
+
+-- The login service of an organization, and one more that an admin is trying
+-- out. The secret for each is in secrets.
+CREATE TABLE login_services (
+    id uuid CONSTRAINT login_services_pkey PRIMARY KEY,
+    organization_id uuid NOT NULL CONSTRAINT login_services_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    is_on boolean NOT NULL,
+    return_address text NOT NULL,
+    provider text NOT NULL,
+    client_id text NOT NULL,
+    issuer text NOT NULL,
+    log_in_address text NOT NULL,
+    notes_address text NOT NULL,
+    keys_address text NOT NULL,
+    saved_at timestamptz NOT NULL,
+    CONSTRAINT login_services_organization_id_is_on_key UNIQUE (organization_id, is_on)
+);
+
+-- Which account a member has at a login service. A service may give an account
+-- another ID for each client.
+CREATE TABLE login_service_accounts (
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    issuer text COLLATE "C" NOT NULL,
+    client_id text COLLATE "C" NOT NULL,
+    account text COLLATE "C" NOT NULL,
+    CONSTRAINT login_service_accounts_pkey PRIMARY KEY (organization_id, issuer, client_id, account),
+    CONSTRAINT login_service_accounts_user_key UNIQUE (organization_id, user_id, issuer, client_id),
+    CONSTRAINT login_service_accounts_member_fkey FOREIGN KEY (organization_id, user_id) REFERENCES members ON DELETE CASCADE
+);
+
+CREATE TABLE recovery_codes (
+    organization_id uuid NOT NULL CONSTRAINT recovery_codes_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    code_hash bytea NOT NULL,
+    CONSTRAINT recovery_codes_pkey PRIMARY KEY (organization_id, code_hash)
 );
 
 -- What the proxies of an organization connect with.
