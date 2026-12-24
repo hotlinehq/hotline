@@ -26,6 +26,8 @@ check "the proxy also affects the control plane, whose tests connect one" "proxy
 check "the spec rules affect both programs" "proxy control-plane app load" src/hotline-spec/spec/spec.go
 check "the spec converter does not affect the proxy" "control-plane app tools" src/hotline-spec-convert/join/join.go
 check "a tool alone" "tools" src/hotline/metrics/radixtree/tree.go
+check "the control plane's decision scenarios are read by the proxy's checks" "proxy control-plane app" src/hotline-control-plane/internal/decisions/features/decisions.feature
+check "a decision links to the load test's README" "proxy tools load" load/README.md
 check "a decision affects the checks of both programs" "proxy control-plane" docs/decisions/lint.md
 check "several files affect the parts of each" "proxy app" src/hotline-testkit/tricky/tricky.go src/hotline-control-plane-app/package.json
 check "a dependency affects everything" "$all" src/hotline-control-plane/go.mod

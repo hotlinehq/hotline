@@ -28,6 +28,8 @@ parts_of() {
     src/hotline-testkit/*) echo proxy ;;
     # The app's tests use a real control plane. stripe-openapi converts too.
     src/hotline-spec-convert/*) echo control-plane app tools ;;
+    # The proxy's decision checks look for a scenario of every decision here too.
+    src/hotline-control-plane/internal/decisions/*) echo proxy control-plane app ;;
     src/hotline-control-plane/*) echo control-plane app ;;
     # The app's test job also runs the control plane's decision checks, which
     # read a file of the app.
@@ -41,6 +43,8 @@ parts_of() {
     tools/go-lineage/* | tools/metrics-registry/*) echo proxy tools ;;
     # The proxy's decision checks read these.
     tools/aws-openapi/* | examples/* | site/*) echo proxy tools ;;
+    # A decision links to it, and the proxy's checks follow the link.
+    load/README.md) echo proxy tools load ;;
     load/*) echo tools load ;;
     deploy/*) echo proxy ;;
     # The decision checks of both programs read these.

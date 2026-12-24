@@ -17,7 +17,10 @@ on:
       - 'src/hotline-spec/**'
       - 'src/hotline-spec-convert/**'
       - 'deploy/compose/control-plane/**'
+      - 'Makefile'
+      - '.dockerignore'
       - '.github/workflows/control-plane-image-*.yml'
+      - '.github/scripts/*-image*.sh'
     tags:
       - 'v*'
   # By hand, from the Actions page: pick main to publish edge again, or a
@@ -31,9 +34,11 @@ permissions:
 env:
   IMAGE: ghcr.io/hotlinehq/hotline-control-plane
 
-# One publish at a time, so an older push to main cannot take edge back.
+# One publish of main at a time, so an older push cannot take edge back. Each tag
+# has a queue of its own: GitHub keeps only the newest run that waits, so in one
+# queue a push to main could cancel a release.
 concurrency:
-  group: control-plane-image-release
+  group: control-plane-image-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

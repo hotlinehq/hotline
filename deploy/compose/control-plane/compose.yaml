@@ -1,6 +1,6 @@
 # The control plane and its database on one machine, to try it out:
 #
-#   export POSTGRES_PASSWORD=$(openssl rand -hex 24)     # keep it: the next start needs it
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env     # once: Compose reads it from there
 #   docker compose up --detach
 #
 # Then make the first user, the server admin, and open http://127.0.0.1:8090:
@@ -18,7 +18,7 @@ x-control-plane: &control-plane
   image: ghcr.io/hotlinehq/hotline-control-plane:edge
   environment:
     # Letters and digits only, as the password is part of an address here.
-    DATABASE_URL: postgres://hotline:${POSTGRES_PASSWORD:?choose a password for the database}@postgres:5432/hotline
+    DATABASE_URL: postgres://hotline:${POSTGRES_PASSWORD:?write a password for the database to .env}@postgres:5432/hotline
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -28,7 +28,7 @@ services:
     image: postgres:19
     environment:
       POSTGRES_USER: hotline
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?choose a password for the database}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?write a password for the database to .env}
     volumes:
       - database:/var/lib/postgresql
     healthcheck:

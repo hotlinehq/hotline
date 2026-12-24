@@ -6,6 +6,8 @@ spec-convert-cover.out
 e2e-cover/
 postgres-cover/
 /dist/
+# The password of the Compose example's database.
+/deploy/compose/control-plane/.env
 load/out/
 load/results/
 .arch-rules/

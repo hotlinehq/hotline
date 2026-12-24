@@ -11,8 +11,10 @@ on:
       - 'src/hotline-proxy-config/**'
       - 'src/hotline-spec/**'
       - 'src/hotline-spec-convert/**'
+      - 'Makefile'
+      - '.dockerignore'
       - '.github/workflows/control-plane-image-*.yml'
-      - '.github/scripts/check-image-sbom.sh'
+      - '.github/scripts/*-image*.sh'
 
 permissions:
   contents: read

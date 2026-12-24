@@ -8,11 +8,11 @@ Agreed with Peter on 2026-12-24. Files: `src/hotline-control-plane/Dockerfile`, 
 
 ## Try it on your computer
 
-You need Docker with Compose. The example starts PostgreSQL, makes the tables, and starts the control plane. You choose the password of the database when you start it, of letters and digits only, and need the same one on every later start:
+You need Docker with Compose. The example starts PostgreSQL, makes the tables, and starts the control plane. First write a password for the database, of letters and digits only, to a file `.env` next to the example. Compose reads it from there each time. Do this once, as the database keeps its first password:
 
 ```
 cd deploy/compose/control-plane
-export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up --detach
 ```
 
