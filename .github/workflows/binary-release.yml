@@ -16,7 +16,14 @@ on:
     # release tags always build.
     paths:
       - 'src/hotline-proxy/**'
+      - 'src/hotline-proxy-config/**'
       - 'src/hotline-spec/**'
+      # The programs are built with the library versions of the whole workspace,
+      # so those of any module can change them.
+      - 'go.work'
+      - 'go.work.sum'
+      - '**/go.mod'
+      - '**/go.sum'
     tags:
       - 'v*'
   # By hand, from the Actions page: pick main to publish edge again, or a
