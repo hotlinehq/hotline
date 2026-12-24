@@ -10,8 +10,8 @@ import (
 // ErrPasswordSet are for good, for the same account.
 var (
 	ErrOtherLogin    = errors.New("this login was not started here: start it again")
-	ErrGoogleSaysNo  = errors.New("Google did not confirm the login: start it again")
-	ErrNotGoogles    = errors.New("Google does not run the email of this account, so it cannot be used to log in")
+	ErrGoogleSaysNo  = errors.New("the login was not confirmed by Google: start it again")
+	ErrNotGoogles    = errors.New("the email of this account is not run by Google, so it cannot be used to log in")
 	ErrNoUser        = errors.New("there is no user with this email: ask an admin to invite you")
 	ErrOtherGoogle   = errors.New("the user with this email logs in with another Google account")
 	ErrNotTheInvited = errors.New("the invitation is for another email than the one of this Google account")

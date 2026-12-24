@@ -77,8 +77,8 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 		sut.google.ForgedKey = true
 		forged := sut.LogInWithGoogle("jan@gmail.com", "")
 		Expect(forged.Code).To(Equal(http.StatusBadRequest))
-		Expect(forged.Body).To(MatchJSON(`{"title":"Bad Request","status":400,"detail":"Google did not confirm the login: start it again"}`))
-		Expect(sut.log).To(gbytes.Say(`reason="Google did not confirm the login: start it again: .*signature`))
+		Expect(forged.Body).To(MatchJSON(`{"title":"Bad Request","status":400,"detail":"the login was not confirmed by Google: start it again"}`))
+		Expect(sut.log).To(gbytes.Say(`reason="the login was not confirmed by Google: start it again: .*signature`))
 	})
 })
 

@@ -207,25 +207,23 @@ func (s googleSUT) LogIn(email string) (accounts.GoogleAccount, error) {
 // ChooseOnPage does as a browser: it opens the page and sends its form.
 func (s googleSUT) ChooseOnPage(address, email string) url.Values {
 	browser := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	get := func(address string) (*http.Response, string) {
+	get := func(address string) (page, leadsTo string) {
 		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, address, http.NoBody)
 		Expect(err).WithOffset(2).NotTo(HaveOccurred())
 		response, err := browser.Do(request)
 		Expect(err).WithOffset(2).NotTo(HaveOccurred())
 		defer func() { _ = response.Body.Close() }()
-		page, err := io.ReadAll(response.Body)
+		body, err := io.ReadAll(response.Body)
 		Expect(err).WithOffset(2).NotTo(HaveOccurred())
-		return response, string(page)
+		return string(body), response.Header.Get("Location")
 	}
-	_, page := get(address)
+	page, _ := get(address)
 	form := url.Values{"email": {email}}
 	for _, field := range regexp.MustCompile(`name="(\w+)" value="([^"]*)"`).FindAllStringSubmatch(page, -1) {
 		form.Set(field[1], field[2])
 	}
-	response, _ := get(strings.Replace(address[:strings.Index(address, "?")], "/login", "/chosen", 1) + "?" + form.Encode())
-	back, err := response.Location()
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	return back.Query()
+	_, leadsTo := get(strings.TrimSuffix(s.google.Addresses().LogIn, "/login") + "/chosen?" + form.Encode())
+	return s.Asked(leadsTo)
 }
 
 func (s googleSUT) ComeBack(secret string, back url.Values) (accounts.GoogleAccount, error) {
@@ -243,7 +241,7 @@ func (s googleSUT) StartedWith(secret string) string {
 	}.Encode()
 }
 
-// Asked is what the address that a login starts with asks Google for.
+// Asked is what an address asks for, such as the one that a login starts with.
 func (s googleSUT) Asked(address string) url.Values {
 	parsed, err := url.Parse(address)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
