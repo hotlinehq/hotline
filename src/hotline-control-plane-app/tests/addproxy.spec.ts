@@ -175,7 +175,8 @@ test('a token counts its proxies on every page of the list, or none when a page 
   );
   await hotline.as('viewer');
   await hotline.follow('Tokens');
-  await expect(hotline.rows()).toContainText('3');
+  const connected = hotline.rows().locator('[data-name="Connected"]');
+  await expect(connected).toHaveText('3');
 
   await hotline.page.unrouteAll();
   await hotline.page.route(/\/api\/v1\/proxies\?/, (route) =>
@@ -185,5 +186,5 @@ test('a token counts its proxies on every page of the list, or none when a page 
   );
   await hotline.page.reload();
   await expect(hotline.rows()).toContainText('prod');
-  await expect(hotline.rows()).not.toContainText(/\b1\b/);
+  await expect(connected, 'no count from the first page alone').toHaveText('');
 });
