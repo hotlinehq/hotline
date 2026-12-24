@@ -59,6 +59,11 @@ type Learned struct {
 	// waiting, unknown and known hold each *learned, those asked about longest
 	// ago first.
 	waiting, unknown, known *list.List
+	// made are the known integrations made with madeWith, the config in use,
+	// by ID. A replaced config is let go with all of them at once, so none
+	// without calls keeps it and its specs in memory.
+	made     map[string]made
+	madeWith *Config
 	// more closes when an integration that lacked an api may have it: another
 	// config is in use, or the control plane told something else of one.
 	more chan struct{}
@@ -81,10 +86,13 @@ type learned struct {
 	askedAt    time.Time
 	connection int
 	usedAt     time.Time
-	// integration is the one made of apis with config, which may lack some.
-	config      *Config
+}
+
+// made is an integration made with one config, and whether that has all its
+// apis.
+type made struct {
 	integration *Integration
-	lacks       bool
+	hasAll      bool
 }
 
 // NewLearned makes one that knows nothing yet.
@@ -107,6 +115,7 @@ func (l *Learned) Use(current func() *Config, forgotten func(id string)) {
 func (l *Learned) Reloaded() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.made, l.madeWith = nil, nil
 	l.hasMore()
 }
 
@@ -176,29 +185,36 @@ func (l *Learned) Find(cfg *Config, id string) Finding {
 	case l.unknown:
 		return Finding{}
 	}
-	hasAll := one.isMadeOf(cfg)
-	if !hasAll {
+	with := l.make(one, cfg)
+	if !with.hasAll {
 		// A call that started under an older config takes the one in use, when
 		// its own lacks an api.
 		cfg = l.current()
-		hasAll = one.isMadeOf(cfg)
+		with = l.make(one, cfg)
 	}
-	found := Finding{Config: cfg, Integration: one.integration}
-	if !hasAll && !l.stopped {
+	found := Finding{Config: cfg, Integration: with.integration}
+	if !with.hasAll && !l.stopped {
 		found.Wait = l.more
 	}
 	return found
 }
 
-// isMadeOf says whether cfg has all the apis of the integration, which is made
-// from them then. When it lacks one, the integration is made of the others.
-func (o *learned) isMadeOf(cfg *Config) bool {
-	if o.config != cfg {
-		var hasAll bool
-		o.integration, hasAll = cfg.IntegrationWith(o.id, o.apis)
-		o.config, o.lacks = cfg, !hasAll
+// make makes the integration of one from the apis of cfg, without those that
+// cfg lacks. It is made once for the config in use, and each time for an older
+// one, which only the calls that started under it still have. mu is held.
+func (l *Learned) make(one *learned, cfg *Config) made {
+	if with, ok := l.made[one.id]; ok && l.madeWith == cfg {
+		return with
 	}
-	return !o.lacks
+	var with made
+	with.integration, with.hasAll = cfg.IntegrationWith(one.id, one.apis)
+	if cfg == l.current() {
+		if l.madeWith != cfg {
+			l.made, l.madeWith = map[string]made{}, cfg
+		}
+		l.made[one.id] = with
+	}
+	return with
 }
 
 // Knows says whether the control plane told of an integration with the ID.
@@ -291,7 +307,8 @@ func (l *Learned) Answer(known map[string][]string, unknown []string) {
 	for id, apis := range known {
 		if one := l.ids[id]; one != nil {
 			changed = changed || one.in == l.known && !slices.Equal(one.apis, apis)
-			one.apis, one.config, one.integration = apis, nil, nil
+			one.apis = apis
+			delete(l.made, id)
 			l.move(one, l.known, now)
 		}
 	}
@@ -343,6 +360,7 @@ func (l *Learned) move(one *learned, to *list.List, now time.Time) {
 func (l *Learned) forget(one *learned) {
 	one.in.Remove(one.place)
 	delete(l.ids, one.id)
+	delete(l.made, one.id)
 }
 
 // first is the one in a list that was asked about longest ago.

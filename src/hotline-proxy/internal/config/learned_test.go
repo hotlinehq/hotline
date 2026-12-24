@@ -3,10 +3,12 @@ package config_test
 import (
 	"log/slog"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 	"uuid"
+	"weak"
 
 	proxyconfig "hotline-proxy-config"
 	"hotline-spec/santhosh"
@@ -174,6 +176,19 @@ var _ = Describe("The integrations that the control plane tells of", func() {
 		Expect(found.Wait).To(BeNil())
 		Expect(found.Config).To(BeIdenticalTo(sut.config))
 		Expect(found.Integration.API("paypal.example")).NotTo(BeNil())
+	})
+
+	It("keeps no config that was replaced, though its integrations have no calls any more", func() {
+		sut := forOffered()
+		sut.Find(sut.hobby)
+		sut.Knows(sut.hobby, "adyen")
+		sut.Find(sut.hobby)
+		before := weak.Make(sut.config)
+		sut.Reload()
+		sut.Learned.Find(before.Value(), sut.hobby)
+
+		Eventually(func() *config.Config { runtime.GC(); return before.Value() }).Should(BeNil())
+		Expect(sut.Learned.Knows(sut.hobby)).To(BeTrue())
 	})
 
 	It("asks about no more while 10000 wait, and forgets the oldest of 100000 unknown ones", func() {

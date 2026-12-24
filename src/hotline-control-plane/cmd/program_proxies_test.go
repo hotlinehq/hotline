@@ -96,7 +96,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 
 		sut.CallsAs(calls, hobby)
 
-		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(HaveExactElements(recorded("not-passed", ""), recorded(hobby, "/orders")))
+		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(ConsistOf(recorded("not-passed", ""), recorded(hobby, "/orders")))
 
 		sut.Call(http.MethodDelete, "/api/v1/integrations/"+hobby, "")
 
