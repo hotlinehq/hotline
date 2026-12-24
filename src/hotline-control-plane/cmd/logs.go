@@ -24,26 +24,19 @@ const lastLogsTimeout = 5 * time.Second
 // newLogger writes every log line to stderr as JSON. When OpenTelemetry's own
 // variables name a collector (OTEL_EXPORTER_OTLP_ENDPOINT, or the one for logs
 // alone), each line goes there too, over HTTP. flush sends the last ones.
-func newLogger(ctx context.Context, stderr io.Writer) (logger *slog.Logger, flush func(), err error) {
+func newLogger(ctx context.Context, about *resource.Resource, stderr io.Writer) (logger *slog.Logger, flush func(), err error) {
 	lines := slog.NewJSONHandler(stderr, nil)
-	if cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")) == "" {
-		return slog.New(lines), func() {}, nil
-	}
 	// What goes wrong on the way to the collector is told on stderr alone.
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.New(lines).Warn("the collector did not get all log lines", "error", err.Error())
+		slog.New(lines).Warn("the collector did not get all log lines and metrics", "error", err.Error())
 	}))
+	if !hasCollector("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
+		return slog.New(lines), func() {}, nil
+	}
 	exporter, err := otlploghttp.New(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	// Neither has a schema, so merging them cannot fail. As in the proxy, our
-	// own names win over those in OTEL_RESOURCE_ATTRIBUTES.
-	about, _ := resource.Merge(resource.Environment(), resource.NewSchemaless(
-		semconv.ServiceNamespace("hotline"),
-		semconv.ServiceName("hotline-control-plane"),
-		semconv.ServiceInstanceID(uuid.NewV7().String()),
-	))
 	provider := log.NewLoggerProvider(log.WithResource(about), log.WithProcessor(log.NewBatchProcessor(exporter)))
 	collector := otelslog.NewHandler("hotline-control-plane", otelslog.WithLoggerProvider(provider))
 	return slog.New(slog.NewMultiHandler(lines, collector)), func() {
@@ -54,4 +47,23 @@ func newLogger(ctx context.Context, stderr io.Writer) (logger *slog.Logger, flus
 			otel.Handle(err)
 		}
 	}, nil
+}
+
+// hasCollector says whether OpenTelemetry's own variables name a collector:
+// the one for this signal alone, or the one for all.
+func hasCollector(ofSignal string) bool {
+	return cmp.Or(os.Getenv(ofSignal), os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")) != ""
+}
+
+// thisRun is what the logs and metrics say they come from. Each start of the
+// program is another one.
+func thisRun() *resource.Resource {
+	// Neither has a schema, so merging them cannot fail. As in the proxy, our
+	// own names win over those in OTEL_RESOURCE_ATTRIBUTES.
+	about, _ := resource.Merge(resource.Environment(), resource.NewSchemaless(
+		semconv.ServiceNamespace("hotline"),
+		semconv.ServiceName("hotline-control-plane"),
+		semconv.ServiceInstanceID(uuid.NewV7().String()),
+	))
+	return about
 }

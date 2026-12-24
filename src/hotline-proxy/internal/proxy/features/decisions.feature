@@ -121,6 +121,10 @@ Feature: The code still follows the decision log
       And the file src/hotline-control-plane/internal/opampserver/asking.go holds "io.github.hotlinehq.integrations"
       And the file src/hotline-proxy/internal/record/checked.go holds "hotline.integration.state"
 
+    Scenario: control-plane. The number of proxies in each state goes to the collector
+      Then the file src/hotline-control-plane/cmd/metrics.go holds "hotline.control_plane.proxies"
+      And the file src/hotline-control-plane/internal/postgres/proxies.go holds "GROUP BY organization_id, state"
+
     Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
       Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"
       And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "secret_hash bytea"

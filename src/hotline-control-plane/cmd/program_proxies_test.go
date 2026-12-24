@@ -23,6 +23,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
+	"google.golang.org/protobuf/proto"
 
 	"hotline-control-plane/internal/postgres/postgrestest"
 )
@@ -55,6 +57,23 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(And(
 			HaveField("State", "refused"), HaveField("Problem", ContainSubstring("the proxy has env=staging")))))
 		Eventually(proxy.Err).Should(gbytes.Say("the OpAMP server answered with an error.*asks for the tag env=prod, and the proxy has env=staging"))
+	})
+
+	It("is counted for its organization and state, for a collector", func() {
+		collector := forCollector()
+		sut := forControlPlaneWith("OTEL_EXPORTER_OTLP_ENDPOINT="+collector.URL, "OTEL_METRIC_EXPORT_INTERVAL=100")
+		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + listeningOn(sut.FreePort()))
+		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
+
+		Eventually(collector.Proxies).WithTimeout(20 * time.Second).Should(Equal(map[string]int64{
+			sut.organization + " applied": 1, sut.organization + " orphaned": 0, sut.organization + " failed": 0,
+			sut.organization + " sent": 0, sut.organization + " idle": 0, sut.organization + " refused": 0,
+		}))
+
+		sut.Call(http.MethodDelete, "/api/v1/proxy-configs/"+config, "")
+
+		Eventually(collector.Proxies).WithTimeout(20 * time.Second).Should(And(
+			HaveKeyWithValue(sut.organization+" orphaned", BeEquivalentTo(1)), HaveKeyWithValue(sut.organization+" applied", BeEquivalentTo(0))))
 	})
 
 	It("is cut off within 10 seconds when its token is deleted, and keeps running", func() {
@@ -164,13 +183,17 @@ type controlPlaneSUT struct {
 	portsTried int
 }
 
-func forControlPlane() *controlPlaneSUT {
+func forControlPlane() *controlPlaneSUT { return forControlPlaneWith() }
+
+// forControlPlaneWith runs the program with these environment variables too.
+func forControlPlaneWith(environment ...string) *controlPlaneSUT {
 	database := postgrestest.EmptyDatabase()
 	Eventually(forProgramWith(database, "migrate").Session).Should(gexec.Exit(0))
 	Eventually(forProgramWith(database, "create-server-admin", "--email", "eva@acme.example", "--password-file", fileWith("correct horse battery")).Session).
 		Should(gexec.Exit(0))
 	sut := &controlPlaneSUT{database: database}
-	sut.programSUT = forProgramWith(database, "run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort())
+	sut.programSUT = forCommand(append(os.Environ(), append(environment, "DATABASE="+database)...),
+		withDatabase([]string{"run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort()}))
 
 	sut.LogIn("eva@acme.example")
 	sut.organization = sut.Call(http.MethodPost, "/api/v1/organizations", `{"name":"Acme"}`)["id"].(string)
@@ -178,6 +201,29 @@ func forControlPlane() *controlPlaneSUT {
 	sut.Call(http.MethodPost, "/api/v1/invitation/accept", `{"token":"`+invited["token"].(string)+`","password":"correct horse battery"}`)
 	sut.LogIn("jan@acme.example")
 	return sut
+}
+
+// Proxies are the next numbers of proxies it gets, each by its organization and
+// state.
+func (c collector) Proxies() map[string]int64 {
+	var sent metricspb.MetricsData
+	Expect(proto.Unmarshal(<-c.metrics, &sent)).To(Succeed())
+	counts := map[string]int64{}
+	for _, of := range sent.GetResourceMetrics() {
+		for _, scope := range of.GetScopeMetrics() {
+			for _, metric := range scope.GetMetrics() {
+				Expect(metric.GetName()).To(Equal("hotline.control_plane.proxies"))
+				for _, point := range metric.GetGauge().GetDataPoints() {
+					about := map[string]string{}
+					for _, attribute := range point.GetAttributes() {
+						about[attribute.GetKey()] = attribute.GetValue().GetStringValue()
+					}
+					counts[about["organization.id"]+" "+about["state"]] = point.GetAsInt()
+				}
+			}
+		}
+	}
+	return counts
 }
 
 func (s *controlPlaneSUT) LogIn(email string) {

@@ -51,7 +51,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - Behind a reverse proxy every login comes from the reverse proxy's address, so all share one limit of 100. Revisit when a control plane runs behind one: it then needs a setting that says whose word on the caller's address to trust.
 20. **Logs go through `slog`, to standard error as JSON and to an OpenTelemetry collector** (Peter, 2026-12-22). The collector gets them over HTTP when OpenTelemetry's own variables name one, such as `OTEL_EXPORTER_OTLP_ENDPOINT`. They carry `service.namespace` `hotline`, as the proxy's do. The program waits up to 5 seconds at its end for the last lines to go.
     - What matters for security is logged: the server admin made, a login, a logout, a login refused, and every change of an organization, its members, its invitations and a password, with the user's id and the caller's address. No line holds a password, a code, a token or what was typed as an email.
-    - Revisit when the control plane measures numbers or traces of its own: they then go to the same collector.
+    - Its metric goes to the same collector (decision 38). Revisit when it has traces of its own: they then go there too.
 21. **Each operation states in the OpenAPI file which role it needs**, as a role name of OpenAPI 3.1: `security: [{ session: [admin] }]`. `viewer` and `admin` are roles in the organization that the call names (decision 35), `serverAdmin` is the server admin, and `[]` is any user. The generated route passes the name on, and it is checked before the request is read, by `Member` for a role in an organization and by `Session` for the rest, so no operation can forget to.
     - A change of an organization checks once more, in its transaction, that the caller is still an admin: a call may arrive slowly, and its caller be removed meanwhile.
     - An organization the user is no member of gets the same `404` as one that does not exist, for the server admin too. A role that is not enough gets a `403`.
@@ -202,6 +202,12 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - **No setting turns this on.** The proxy asks when the control plane says it can answer. An integration in the config is never asked about.
     - Three things are less for a call whose answer comes late. It runs with the settings of `not-passed`, as it has left before anybody knew better. A stream or a WebSocket whose answer comes after the vendor's first bytes is recorded without the checks of its items or messages. A body larger than 2 MiB, whose text parts would be read as they pass, is not checked.
     - An answer has only the names of apis, and those names are of the config. So a proxy never gets the name of a customer.
+38. **The control plane sends how many proxies each organization has in each state**, as the metric `hotline.control_plane.proxies` (Peter, 2026-12-24, Q38: "only numbers", Q39: "yes per org"), so that an alarm tells of a proxy that is orphaned, failed or refused, and nobody has to look at the app. The attributes are `organization.id`, as in the log, and `state`.
+    - **It is counted in the database, by the same rule as the app**, so both always say the same, and proxies on plain HTTP, which have no open connection, count too. So every copy of the control plane sends the same numbers, and a board takes their maximum. Each copy counting its own connections would miss those on plain HTTP or count them twice.
+    - A state with no proxies is sent as 0, so an alarm ends by itself. An organization without connected proxies sends nothing.
+    - No limit on the number of organizations: OpenTelemetry's own, 2,000 sets of attributes, would put all after the 333rd into one number. Only a server admin makes organizations.
+    - No setting of ours: OpenTelemetry's variables name the collector, as for the log. No number goes out while the program stops, as its proxies are being cut off then.
+    - Revisit if one control plane has many thousands of organizations and the numbers cost too much: then leave out the organization. Revisit if an organization's own admins want the alarm: today only whoever runs the control plane gets it.
 
 ## Tripwires
 

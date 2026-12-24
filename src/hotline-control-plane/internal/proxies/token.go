@@ -67,6 +67,9 @@ type Store interface {
 	// Proxies are those of one organization that were seen after a time, in
 	// the order of their IDs.
 	Proxies(ctx context.Context, organization uuid.UUID, seenAfter time.Time) ([]Proxy, error)
+	// CountProxies counts the proxies of each organization in each state that
+	// have a connection and were seen after a time. It leaves out what is 0.
+	CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[State]int64, error)
 	// CloseProxyConnection leaves the proxy without a connection, if it still
 	// has this one.
 	CloseProxyConnection(ctx context.Context, organization, id, connection uuid.UUID) error

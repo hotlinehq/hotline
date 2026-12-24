@@ -332,6 +332,19 @@ var _ = Describe("A proxy", func() {
 		Expect(err).To(MatchError(proxies.ErrNoProxy))
 	})
 
+	It("is counted by its organization and state while it is connected", func() {
+		sut := forConnected(nil)
+		Expect(sut.Count(context.Background())).To(BeEmpty())
+		sut.Says(proxies.Report{Tags: map[string]string{}, Config: idle()})
+
+		Expect(sut.Count(context.Background())).To(Equal(map[uuid.UUID]map[proxies.State]int64{sut.acme: {
+			proxies.Sent: 0, proxies.Applied: 0, proxies.Idle: 1, proxies.Orphaned: 0, proxies.Failed: 0, proxies.Refused: 0,
+		}}), "the other states are 0, so that an alarm on one of them ends")
+
+		sut.Pass(90 * time.Second)
+		Expect(sut.Count(context.Background())).To(BeEmpty())
+	})
+
 	It("is kept while its organization has no more than 10,000", func() {
 		sut := forConnected(nil)
 		first := sut.id
