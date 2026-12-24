@@ -147,15 +147,14 @@ func (c *consoleExporter) lines(call evidence.Call) []byte {
 		return nil
 	}
 	l := &consoleLines{color: c.color}
+	id := consoleID(call.Attrs)
 	var (
-		id, method, failure, checked, host, address string
-		status, size, took                          int64 = 0, -1, 0
-		found                                       []string
+		method, failure, checked, host, address string
+		status, size, took                      int64 = 0, -1, 0
+		found                                   []string
 	)
 	for _, kv := range call.Attrs {
 		switch kv.Key {
-		case "hotline.integration.id":
-			id = printable(kv.Value.AsString())
 		case semconv.ServerAddressKey:
 			host = kv.Value.AsString()
 		case semconv.URLFullKey:
@@ -261,12 +260,11 @@ func (c *consoleExporter) probeLine(call evidence.Call) []byte {
 // 101, and how long the session was open.
 func (c *consoleExporter) sessionLines(call evidence.Call) []byte {
 	l := &consoleLines{color: c.color}
-	var id, host string
+	id := consoleID(call.Attrs)
+	var host string
 	var sent, received, open int64
 	for _, kv := range call.Attrs {
 		switch kv.Key {
-		case "hotline.integration.id":
-			id = printable(kv.Value.AsString())
 		case semconv.ServerAddressKey:
 			host = kv.Value.AsString()
 		case "hotline.websocket.from_app.size":
@@ -302,12 +300,11 @@ func (c *consoleExporter) sessionLines(call evidence.Call) []byte {
 // stream's size and how long it was open.
 func (c *consoleExporter) streamLines(call evidence.Call) []byte {
 	l := &consoleLines{color: c.color}
-	var id, host string
+	id := consoleID(call.Attrs)
+	var host string
 	var items, invalid, size, open int64
 	for _, kv := range call.Attrs {
 		switch kv.Key {
-		case "hotline.integration.id":
-			id = printable(kv.Value.AsString())
 		case semconv.ServerAddressKey:
 			host = kv.Value.AsString()
 		case "hotline.stream.items":
@@ -494,3 +491,18 @@ func printable(s string) string {
 // terminal written as an escape, for other commands that print JSON taken
 // from their input.
 func TerminalSafe(line []byte) []byte { return terminalSafe(line) }
+
+// consoleID is the integration that a line begins with, and says so when
+// nobody confirmed that there is one.
+func consoleID(attrs []attribute.KeyValue) string {
+	var id, unconfirmed string
+	for _, kv := range attrs {
+		switch kv.Key {
+		case "hotline.integration.id":
+			id = printable(kv.Value.AsString())
+		case "hotline.integration.confirmed":
+			unconfirmed = " (not confirmed)"
+		}
+	}
+	return id + unconfirmed
+}

@@ -59,12 +59,23 @@ var _ = Describe("Counting calls", func() {
 		unconfirmed := stripeCall(200, 0.25)
 		unconfirmed.attrs = append(unconfirmed.attrs, attribute.Bool("hotline.integration.confirmed", false), attribute.String("error.type", "timeout"))
 		sut.Call(unconfirmed)
+		labels := withLabel(withLabel(stripeLabels("200"), "error.type", "timeout"), "hotline.integration.confirmed", "false")
+		delete(labels, "hotline.integration.id")
 		sent := sut.Send()
-		Expect(sent.Requests()).To(ConsistOf(
-			point{labels: stripeLabels("200"), value: 1},
-			point{labels: withLabel(withLabel(stripeLabels("200"), "error.type", "timeout"), "hotline.integration.confirmed", "false"), value: 1},
-		))
+		Expect(sent.Requests()).To(ConsistOf(point{labels: stripeLabels("200"), value: 1}, point{labels: labels, value: 1}))
 		Expect(sent.Durations()).To(HaveLen(2))
+	})
+
+	It("keeps room for a real integration, whatever IDs that nobody confirmed an app sent", func() {
+		sut := forTableOf(3)
+		for n := range 10 {
+			made := stripeCall(200, 0.25)
+			made.attrs[0] = attribute.String("hotline.integration.id", "made-up-"+strconv.Itoa(n))
+			made.attrs = append(made.attrs, attribute.Bool("hotline.integration.confirmed", false))
+			sut.Call(made)
+		}
+		sut.Call(stripeCall(200, 0.25))
+		Expect(sut.Send().Requests()).To(ContainElement(point{labels: stripeLabels("200"), value: 1}))
 	})
 
 	It("keeps no other attribute of the record", func() {

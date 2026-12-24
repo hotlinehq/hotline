@@ -221,7 +221,7 @@ metrics:
 - name: hotline.integration.not_confirmed
   instrument: counter
   unit: "{call}"
-  brief: "Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. Their records have the integration not-confirmed, with the ID in hotline.integration.sent_id."
+  brief: "Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. Their records say hotline.integration.confirmed false."
   stability: development
   annotations:
     hotline:

@@ -69,7 +69,7 @@ The certificate a vendor showed is kept in a record of its own, `event.name = ho
 | `tls.server.hash.sha256` | The certificate's fingerprint, as on the call records. |
 | `tls.server.subject`, `tls.server.issuer`, `tls.server.not_after` | Read from the vendor's own certificate, as OpenTelemetry writes them. |
 | `tls.server.certificate_chain` | The certificate with the ones above it, as the vendor sent them, each as base64 of its DER bytes (the standard binary form of a certificate). |
-| `hotline.integration.id` | The integration of the call that showed it. |
+| `hotline.integration.id` | The integration of the call that showed it, or `not-confirmed` when nobody confirmed that. |
 
 ## The record of the batch certificate
 

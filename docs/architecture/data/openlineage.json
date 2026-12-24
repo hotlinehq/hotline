@@ -395,9 +395,6 @@
        "name": "constant \"not\""
       },
       {
-       "name": "constant \"not-confirmed\""
-      },
-      {
        "name": "constant \"not-passed\""
       },
       {
@@ -3796,6 +3793,21 @@
         }
        ]
       },
+      "hotline.integration.confirmed": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.integration.id": {
        "inputFields": [
         {
@@ -3823,88 +3835,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"not-passed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Socks5.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Transparent.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "uuid.UUID.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        }
-       ]
-      },
-      "hotline.integration.sent_id": {
-       "inputFields": [
-        {
-         "namespace": "hotline-proxy",
-         "name": "Request from your app",
-         "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -5694,13 +5625,14 @@
        "description": "for example \"forward_proxy\""
       },
       {
+       "name": "hotline.integration.confirmed",
+       "type": "bool",
+       "description": "one of false"
+      },
+      {
        "name": "hotline.integration.id",
        "type": "string",
        "description": "for example \"checkout\""
-      },
-      {
-       "name": "hotline.integration.sent_id",
-       "type": "string"
       },
       {
        "name": "hotline.intercept.mode",
@@ -6677,6 +6609,21 @@
         }
        ]
       },
+      "hotline.integration.confirmed": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.integration.id": {
        "inputFields": [
         {
@@ -6704,88 +6651,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"not-passed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Socks5.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Transparent.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "uuid.UUID.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        }
-       ]
-      },
-      "hotline.integration.sent_id": {
-       "inputFields": [
-        {
-         "namespace": "hotline-proxy",
-         "name": "Request from your app",
-         "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -7183,13 +7049,14 @@
        "description": "for example \"forward_proxy\""
       },
       {
+       "name": "hotline.integration.confirmed",
+       "type": "bool",
+       "description": "one of false"
+      },
+      {
        "name": "hotline.integration.id",
        "type": "string",
        "description": "for example \"checkout\""
-      },
-      {
-       "name": "hotline.integration.sent_id",
-       "type": "string"
       },
       {
        "name": "hotline.record.hash",
@@ -7551,6 +7418,21 @@
         }
        ]
       },
+      "hotline.integration.confirmed": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.integration.id": {
        "inputFields": [
         {
@@ -7578,88 +7460,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"not-passed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Socks5.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Transparent.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "uuid.UUID.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        }
-       ]
-      },
-      "hotline.integration.sent_id": {
-       "inputFields": [
-        {
-         "namespace": "hotline-proxy",
-         "name": "Request from your app",
-         "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -8496,13 +8297,14 @@
        "description": "for example \"forward_proxy\""
       },
       {
+       "name": "hotline.integration.confirmed",
+       "type": "bool",
+       "description": "one of false"
+      },
+      {
        "name": "hotline.integration.id",
        "type": "string",
        "description": "for example \"checkout\""
-      },
-      {
-       "name": "hotline.integration.sent_id",
-       "type": "string"
       },
       {
        "name": "hotline.record.hash",
@@ -8857,6 +8659,32 @@
         }
        ]
       },
+      "hotline.integration.id": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant \"hotline.probe\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy/internal/config.Integration.Name",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/notary"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.record.hash": {
        "inputFields": [
         {
@@ -9106,6 +8934,10 @@
        "description": "for example 16"
       },
       {
+       "name": "hotline.integration.id",
+       "type": "string"
+      },
+      {
        "name": "hotline.record.hash",
        "type": "string",
        "description": "for example \"sha256:5c1d…\""
@@ -9263,6 +9095,21 @@
         }
        ]
       },
+      "hotline.integration.confirmed": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.integration.id": {
        "inputFields": [
         {
@@ -9290,88 +9137,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"not-passed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Socks5.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Transparent.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "uuid.UUID.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        }
-       ]
-      },
-      "hotline.integration.sent_id": {
-       "inputFields": [
-        {
-         "namespace": "hotline-proxy",
-         "name": "Request from your app",
-         "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -10397,13 +10163,14 @@
        "description": "for example \"forward_proxy\""
       },
       {
+       "name": "hotline.integration.confirmed",
+       "type": "bool",
+       "description": "one of false"
+      },
+      {
        "name": "hotline.integration.id",
        "type": "string",
        "description": "for example \"checkout\""
-      },
-      {
-       "name": "hotline.integration.sent_id",
-       "type": "string"
       },
       {
        "name": "hotline.record.hash",
@@ -10985,6 +10752,21 @@
         }
        ]
       },
+      "hotline.integration.confirmed": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant false",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.integration.id": {
        "inputFields": [
         {
@@ -11012,88 +10794,7 @@
         {
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
          "field": "constant \"not-passed\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Socks5.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "hotline-proxy-config.Transparent.Integration",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "uuid.UUID.String",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        }
-       ]
-      },
-      "hotline.integration.sent_id": {
-       "inputFields": [
-        {
-         "namespace": "hotline-proxy",
-         "name": "Request from your app",
-         "field": "net/http.Request.Header",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"\"",
-         "transformations": [
-          {
-           "type": "DIRECT",
-           "description": "set in internal/record"
-          }
-         ]
-        },
-        {
-         "namespace": "hotline-proxy",
-         "name": "Proxy itself",
-         "field": "constant \"not-confirmed\"",
          "transformations": [
           {
            "type": "DIRECT",
@@ -11629,13 +11330,14 @@
        "description": "for example \"forward_proxy\""
       },
       {
+       "name": "hotline.integration.confirmed",
+       "type": "bool",
+       "description": "one of false"
+      },
+      {
        "name": "hotline.integration.id",
        "type": "string",
        "description": "for example \"checkout\""
-      },
-      {
-       "name": "hotline.integration.sent_id",
-       "type": "string"
       },
       {
        "name": "hotline.record.hash",
@@ -12479,6 +12181,17 @@
          "namespace": "hotline-proxy",
          "name": "Proxy itself",
          "field": "hotline-proxy-config.Transparent.Integration",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "hotline-proxy/internal/config.Integration.Name",
          "transformations": [
           {
            "type": "DIRECT",
@@ -15140,7 +14853,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "fcb8624b-dc31-55f3-a773-2b64337239eb"
+  "runId": "484150f0-e9a5-58b3-89b1-155da03ed9eb"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

@@ -192,6 +192,12 @@ func consoleSteps(sc *godog.ScenarioContext, sut *consoleSUT) {
 		return nil
 	})
 
+	sc.Step(`^the console says that nobody confirmed the integration$`, func() error {
+		if !strings.Contains(sut.printed.String(), " (not confirmed): ") {
+			return failf("the console holds %q", sut.printed.String())
+		}
+		return nil
+	})
 	sc.Step(`^the console does not hold "([^"]*)"$`, func(text string) error {
 		sut.proxy.settle()
 		if strings.Contains(sut.printed.String(), text) {

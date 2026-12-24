@@ -58,11 +58,13 @@ Feature: Integrations that the control plane tells of
       | 7f1f7e6c-2f6b-4a43-9d1c-7c5d1c1f7b11 |
 
   Scenario: A call whose answer never comes is recorded as not confirmed when the proxy stops
-    Given the control plane has the integrations, not the config
+    Given a console exporter
+    And the control plane has the integrations, not the config
     When the app calls the vendor
     And the proxy stops
     Then the 1 record is of the app's integration
     And the 1 record says that nobody confirmed the integration
+    And the console says that nobody confirmed the integration
     And the 1 record has no url.template
     And the ledger has a last batch for not-confirmed, with 1 call and the vendor's certificate
 

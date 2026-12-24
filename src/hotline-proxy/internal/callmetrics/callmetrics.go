@@ -14,6 +14,7 @@
 package callmetrics
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -93,12 +94,20 @@ func New(settings Settings, now time.Time) *Table {
 // Record counts one call from its record's attributes, its trace and the
 // time it ended. Its duration is the record's hotline.timing.total_us.
 func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now time.Time) {
-	var requestAttrs, durationAttrs [7]attribute.KeyValue
+	var requestAttrs, durationAttrs [6]attribute.KeyValue
 	requestLabels, durationLabels := requestAttrs[:0], durationAttrs[:0]
 	var micros int64
+	unconfirmed := slices.ContainsFunc(attrs, func(kv attribute.KeyValue) bool { return kv.Key == "hotline.integration.confirmed" })
 	for _, kv := range attrs {
 		switch kv.Key {
-		case "hotline.integration.id", "hotline.integration.confirmed", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
+		case "hotline.integration.id":
+			// An app may send any ID while the control plane is away, and made-up
+			// ones must not take the series of real integrations.
+			if !unconfirmed {
+				requestLabels = append(requestLabels, kv)
+				durationLabels = append(durationLabels, kv)
+			}
+		case "hotline.integration.confirmed", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
 			requestLabels = append(requestLabels, kv)
 			durationLabels = append(durationLabels, kv)
 		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey:
@@ -250,7 +259,7 @@ func (t *Table) durationPoint(s *series, now time.Time) *metrics.ExponentialHist
 
 // keyValues are a series' attributes as OTLP writes them. The proxy's
 // records hold only texts and whole numbers among these, and the overflow
-// mark is true or false.
+// mark and whether the integration is confirmed are true or false.
 func keyValues(set attribute.Set) []*common.KeyValue {
 	out := make([]*common.KeyValue, 0, set.Len())
 	for _, kv := range set.ToSlice() {
