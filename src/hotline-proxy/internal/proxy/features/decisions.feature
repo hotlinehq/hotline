@@ -125,6 +125,12 @@ Feature: The code still follows the decision log
       Then the file src/hotline-control-plane/cmd/metrics.go holds "hotline.control_plane.proxies"
       And the file src/hotline-control-plane/internal/postgres/proxies.go holds "GROUP BY organization_id, state"
 
+    Scenario: control-plane. Users log in with Google, which is believed only for its own emails
+      Then the file src/hotline-control-plane/cmd/main.go holds "google-client-file"
+      And the file src/hotline-control-plane/internal/googlelogin/googlelogin.go holds "github.com/coreos/go-oidc/v3/oidc"
+      And the file src/hotline-control-plane/internal/googlelogin/googlelogin.go holds "@gmail.com"
+      And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "google_id text"
+
     Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
       Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"
       And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "secret_hash bytea"

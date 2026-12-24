@@ -18,6 +18,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/apikeys"
+	"hotline-control-plane/internal/googlelogin"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
@@ -171,7 +172,10 @@ type browser struct {
 	authorization string
 }
 
-func forBrowser() browserSUT {
+func forBrowser() browserSUT { return forBrowserWith(nil) }
+
+// forBrowserWith is where users can also log in with this Google.
+func forBrowserWith(google *googlelogin.Google) browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now })
@@ -179,7 +183,7 @@ func forBrowser() browserSUT {
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
 	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, google, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
 

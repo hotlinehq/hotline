@@ -21,6 +21,9 @@ export type Capability = Schemas['Capability'];
 export type CreatedApiKey = Schemas['CreatedApiKey'];
 export type ProxyToken = Schemas['ProxyToken'];
 export type CreatedProxyToken = Schemas['CreatedProxyToken'];
+export type LoginOptions = Schemas['LoginOptions'];
+export type StartedGoogleLogin = Schemas['StartedGoogleLogin'];
+export type GoogleLogin = Schemas['GoogleLogin'];
 export type OpenInvitation = Schemas['OpenInvitation'];
 export type Role = Schemas['Role'];
 export type Member = Schemas['Member'];
@@ -246,6 +249,13 @@ export const apiKeys: Read<ApiKey[]> = (value) => each(record(value)['apiKeys'],
 export function createdApiKey(value: unknown): CreatedApiKey {
   const o = record(value);
   return { apiKey: apiKey(o['apiKey']), key: text(o['key']) };
+}
+
+export const loginOptions: Read<LoginOptions> = (value) => ({ google: yesNo(record(value)['google']) });
+
+export function startedGoogleLogin(value: unknown): StartedGoogleLogin {
+  const o = record(value);
+  return { url: text(o['url']), secret: text(o['secret']) };
 }
 
 export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });

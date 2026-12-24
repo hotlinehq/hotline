@@ -19,6 +19,8 @@ CREATE TABLE users (
     email text COLLATE "C" NOT NULL CONSTRAINT users_email_key UNIQUE,
     created_at timestamptz NOT NULL,
     password_hash text,
+    -- The ID of the user's Google account, once they logged in with it.
+    google_id text CONSTRAINT users_google_id_key UNIQUE,
     server_admin boolean NOT NULL DEFAULT false
 );
 

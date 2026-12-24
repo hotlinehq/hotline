@@ -10,6 +10,7 @@ import (
 
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/apikeys"
+	"hotline-control-plane/internal/googlelogin"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
@@ -20,9 +21,10 @@ import (
 // Handler serves the admin API. What an operation cannot do goes to the
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
-// where proxies connect, empty when nobody set it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, fleet, apiSpecs, customers, configs, keys, newFileTurns(), opampURL, logger}), logger)
+// where proxies connect, empty when nobody set it. google is nil when nobody
+// set up the login with it.
+func Handler(ready func(context.Context) error, users *accounts.Accounts, google *googlelogin.Google, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, google, fleet, apiSpecs, customers, configs, keys, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -45,6 +47,7 @@ func addressOf(ctx context.Context) netip.Addr {
 type api struct {
 	ready   func(context.Context) error
 	users   *accounts.Accounts
+	google  *googlelogin.Google
 	proxies *proxies.Proxies
 	specs   *specs.Specs
 	// customers has the apis of vendors too.

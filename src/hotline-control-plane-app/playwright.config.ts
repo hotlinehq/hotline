@@ -27,7 +27,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `go run ../hotline-control-plane/testdata/demo --address ${address} --opamp-address 127.0.0.1:4321`,
+    command: `go run ../hotline-control-plane/testdata/demo --address ${address} --opamp-address 127.0.0.1:4321 --pretend-google`,
     url: `http://${address}/livez`,
     timeout: 180_000,
   },

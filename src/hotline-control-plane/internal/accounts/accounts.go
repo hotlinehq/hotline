@@ -126,6 +126,7 @@ type Store interface {
 	sessionKeyStore
 	invitationStore
 	passwordLinkStore
+	googleStore
 }
 
 // Accounts makes organizations and users, puts them together, and lets users

@@ -34,7 +34,7 @@ var _ = Describe("Every operation of the admin API", func() {
 				public = append(public, o.ID)
 			}
 		}
-		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile", "downloadSpecFile"))
+		Expect(public).To(ConsistOf("getLiveness", "getReadiness", "logIn", "getLoginOptions", "startGoogleLogin", "logInWithGoogle", "openInvitation", "acceptInvitation", "setPassword", "uploadSpecFile", "downloadSpecFile"))
 	})
 
 	It("needs a role, but for those about nobody but the caller", func() {

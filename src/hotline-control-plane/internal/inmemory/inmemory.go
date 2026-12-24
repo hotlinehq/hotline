@@ -26,6 +26,8 @@ type Store struct {
 	users         map[uuid.UUID]accounts.User
 	members       []member
 	passwords     map[uuid.UUID]string
+	// googles has the ID of each user's Google account.
+	googles       map[uuid.UUID]string
 	logins        map[accounts.Hash]loginCount
 	sessions      map[uuid.UUID]accounts.Session
 	sessionKeys   []accounts.SessionKey
@@ -80,6 +82,7 @@ func New() *Store {
 		organizations: map[uuid.UUID]accounts.Organization{},
 		users:         map[uuid.UUID]accounts.User{},
 		passwords:     map[uuid.UUID]string{},
+		googles:       map[uuid.UUID]string{},
 		logins:        map[accounts.Hash]loginCount{},
 		sessions:      map[uuid.UUID]accounts.Session{},
 		invitations:   map[accounts.Hash]accounts.Invitation{},
@@ -316,6 +319,32 @@ func (s *Store) PasswordHash(_ context.Context, email string) (accounts.User, st
 		return accounts.User{}, "", accounts.ErrNotFound
 	}
 	return user, s.passwords[user.ID], nil
+}
+
+func (s *Store) UserByGoogle(_ context.Context, google string) (accounts.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for user, has := range s.googles {
+		if has == google {
+			return s.users[user], nil
+		}
+	}
+	return accounts.User{}, accounts.ErrNotFound
+}
+
+func (s *Store) ConnectGoogle(_ context.Context, user uuid.UUID, google string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for other, has := range s.googles {
+		if (other == user) != (has == google) {
+			return accounts.ErrOtherGoogle
+		}
+	}
+	if _, found := s.users[user]; !found {
+		return accounts.ErrOtherGoogle
+	}
+	s.googles[user] = google
+	return nil
 }
 
 func (s *Store) CountLogin(_ context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {

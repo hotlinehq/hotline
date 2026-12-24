@@ -4,7 +4,17 @@
 // what each page does with them.
 import '@fontsource-variable/noto-sans/wght.css';
 import './style.css';
-import { acceptInvitation, isRefused, logIn, messageOf, openInvitation, setPassword } from './api.ts';
+import {
+  acceptInvitation,
+  getLoginOptions,
+  isRefused,
+  logIn,
+  logInWithGoogle,
+  messageOf,
+  openInvitation,
+  setPassword,
+  startGoogleLogin,
+} from './api.ts';
 
 function part<T extends HTMLElement>(id: string, kind: new () => T): T {
   const found = document.getElementById(id);
@@ -83,8 +93,67 @@ const newPassword = { hint: 'At least 15 characters. A few words are easy to rem
 function pageAskedFor(): string {
   const { origin, pathname, hash } = window.location;
   const page = pathname === '/login' ? URL.parse(hash.slice(1), origin) : URL.parse(origin + pathname);
-  const isOurs = page?.origin === origin && !['/login', '/invitation', '/password'].includes(page.pathname);
+  const isOurs =
+    page?.origin === origin && !['/login', '/login/callback', '/invitation', '/password'].includes(page.pathname);
   return isOurs ? origin + page.pathname : '/';
+}
+
+// googleLogin is where the tab keeps a login with Google while it is there:
+// its secret, the invitation it accepts, if any, and the page to show after it.
+const googleLogin = 'hotline:google-login';
+
+// offerGoogle shows the button for it, where somebody set that up.
+async function offerGoogle(page: string, invitation?: string): Promise<void> {
+  const button = part('google', HTMLButtonElement);
+  const start = async (): Promise<void> => {
+    button.disabled = true;
+    fail('');
+    try {
+      const { url, secret } = await startGoogleLogin();
+      window.sessionStorage.setItem(googleLogin, JSON.stringify({ secret, page, invitation }));
+      window.location.assign(url);
+    } catch (error) {
+      fail(messageOf(error));
+      button.disabled = false;
+    }
+  };
+  button.addEventListener('click', () => {
+    void start();
+  });
+  // Without an answer the user still has the password.
+  const { google } = await getLoginOptions().catch(() => ({ google: false }));
+  button.hidden = !google;
+}
+
+function textOf(value: unknown, name: string): string | undefined {
+  const found: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined;
+  return typeof found === 'string' ? found : undefined;
+}
+
+// backFromGoogle finishes the login that this tab started.
+async function backFromGoogle(answer: URLSearchParams): Promise<void> {
+  say('Log in with Google', 'One moment…');
+  const kept: unknown = JSON.parse(window.sessionStorage.getItem(googleLogin) ?? '{}');
+  window.sessionStorage.removeItem(googleLogin);
+  const invitation = textOf(kept, 'invitation');
+  const [state, code] = [answer.get('state'), answer.get('code')];
+  try {
+    // Google sends no code when the user goes back without choosing an account.
+    if (state !== null && code !== null) {
+      const login = { secret: textOf(kept, 'secret') ?? '', state, code };
+      await logInWithGoogle(invitation === undefined ? login : { ...login, invitation });
+      window.location.replace(textOf(kept, 'page') ?? '/');
+      return;
+    }
+    fail('You did not finish the login with Google.');
+  } catch (error) {
+    fail(isRefused(error, 404) ? lostLink : messageOf(error));
+  }
+  say('Log in with Google');
+  const next = part('next', HTMLAnchorElement);
+  if (invitation !== undefined) next.href = `/invitation#${invitation}`;
+  next.textContent = 'Try again';
+  next.hidden = false;
 }
 
 const reasons = new Map([
@@ -95,6 +164,7 @@ const reasons = new Map([
 
 function logInPage(): void {
   say('Log in', reasons.get(window.location.search));
+  void offerGoogle(pageAskedFor());
   if (!window.isSecureContext) fail('Open this page with https. Without it the browser keeps no login.');
   ask({
     label: 'Password',
@@ -124,6 +194,7 @@ async function invitationPage(token: string): Promise<void> {
     // It stays in the form for the browser's password store, which needs a name.
     email.value = invited;
     part('email-field', HTMLDivElement).hidden = true;
+    void offerGoogle('/', token);
     ask({
       ...(hasAccount
         ? { label: 'Your password', hint: 'You have an account already. Use its password.', isNew: false }
@@ -169,6 +240,12 @@ function newPasswordPage(token: string): void {
 
 const token = window.location.hash.slice(1);
 switch (window.location.pathname) {
+  case '/login/callback': {
+    const answer = new URLSearchParams(window.location.search);
+    window.history.replaceState(null, '', '/login/callback');
+    void backFromGoogle(answer);
+    break;
+  }
   case '/invitation':
     window.history.replaceState(null, '', '/invitation');
     void invitationPage(token);

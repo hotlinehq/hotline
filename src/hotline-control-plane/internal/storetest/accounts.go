@@ -167,6 +167,23 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 	})
 
+	It("knows a user by the one Google account they have", func() {
+		sut := forStore(empty())
+		eva, jan := sut.User("eva@acme.example"), sut.User("jan@acme.example")
+		_, err := sut.UserByGoogle(context.Background(), "1")
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed())
+
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed(), "again")
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "2")).To(MatchError(accounts.ErrOtherGoogle))
+		Expect(sut.ConnectGoogle(context.Background(), jan.ID, "1")).To(MatchError(accounts.ErrOtherGoogle))
+		Expect(sut.ConnectGoogle(context.Background(), uuid.NewV7(), "3")).To(MatchError(accounts.ErrOtherGoogle), "nobody")
+		Expect(sut.ConnectGoogle(context.Background(), jan.ID, "2")).To(Succeed())
+		Expect(sut.UserByGoogle(context.Background(), "1")).To(Equal(eva))
+		Expect(sut.UserByGoogle(context.Background(), "2")).To(Equal(jan))
+	})
+
 	It("counts the logins of each key within a window", func() {
 		sut := forStore(empty())
 		windowStart := noon().Add(-time.Minute)

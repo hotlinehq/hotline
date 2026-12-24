@@ -68,7 +68,7 @@ func Handler(files fs.FS, api http.Handler, sessionCookie string) http.Handler {
 			return
 		}
 		name = "index.html"
-		if _, err := r.Cookie(sessionCookie); err != nil || slices.Contains([]string{"/login", "/invitation", "/password"}, r.URL.Path) {
+		if _, err := r.Cookie(sessionCookie); err != nil || slices.Contains([]string{"/login", "/login/callback", "/invitation", "/password"}, r.URL.Path) {
 			name = "login.html"
 		}
 		if r.URL.Path == framePath {

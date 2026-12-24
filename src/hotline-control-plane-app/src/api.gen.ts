@@ -78,6 +78,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See how users can log in */
+        get: operations["getLoginOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/google-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a login with Google
+         * @description Keep the secret in the browser tab, and send the browser to the address.
+         *     Google sends it back to `/login/callback` with a `state` and a `code`.
+         *     `logInWithGoogle` takes all three. It gets a `404` when nobody set up
+         *     the login with Google.
+         */
+        post: operations["startGoogleLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/google-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in with Google
+         * @description The user has to have an account with the email of the Google account, or
+         *     the token of an invitation for that email, which they accept with this
+         *     call. A user who joins this way needs no password. After the first time the
+         *     user is known by the ID of the Google account, whatever its email is.
+         *
+         *     Only an email that Google runs is taken: one of gmail.com, or of a company
+         *     account at Google. Any other, one that no user has, and one of another
+         *     Google account than before get a `403`. A login that was
+         *     started elsewhere, or that Google does not confirm, gets a `400` and has to be
+         *     started again.
+         */
+        post: operations["logInWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -921,6 +990,24 @@ export interface components {
             email: string;
             password: string;
         };
+        LoginOptions: {
+            /** @description Whether users can log in with Google. */
+            google: boolean;
+        };
+        StartedGoogleLogin: {
+            /** @description The page of Google to send the browser to. */
+            url: string;
+            /** @description What shows later that the same browser tab came back. */
+            secret: string;
+        };
+        GoogleLogin: {
+            /** @description The one that `startGoogleLogin` gave. */
+            secret: string;
+            state: string;
+            code: string;
+            /** @description The token of an invitation to accept, if there is one. */
+            invitation?: string;
+        };
         /** @description The user who is logged in. */
         Me: {
             /** Format: uuid */
@@ -1486,6 +1573,91 @@ export interface operations {
             204: {
                 headers: {
                     /** @description Removes the cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLoginOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What a login page can offer besides the password. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "google": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LoginOptions"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startGoogleLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The login that was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=…",
+                     *       "secret": "the-secret"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StartedGoogleLogin"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    logInWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "secret": "the-secret",
+                 *       "state": "the-state",
+                 *       "code": "the-code"
+                 *     }
+                 */
+                "application/json": components["schemas"]["GoogleLogin"];
+            };
+        };
+        responses: {
+            /** @description The user is logged in, as after `logIn`. */
+            204: {
+                headers: {
+                    /** @description The session. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };

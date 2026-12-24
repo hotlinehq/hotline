@@ -23,6 +23,8 @@ import (
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/browserapp"
+	"hotline-control-plane/internal/googlelogin"
+	"hotline-control-plane/internal/googlelogin/pretendgoogle"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
@@ -42,14 +44,36 @@ const (
 func main() {
 	address := flag.String("address", "127.0.0.1:8090", "where the app listens")
 	opampAddress := flag.String("opamp-address", "127.0.0.1:4320", "where proxies connect")
+	googleFile := flag.String("google-client-file", "", "the client file of Google, to log in with Google")
+	googleEmail := flag.String("google-email", "", "the email of the Google account that is an admin of Acme")
+	pretend := flag.Bool("pretend-google", false, "log in with a pretend Google, for the app's tests")
 	flag.Parse()
-	if err := run(*address, *opampAddress); err != nil {
+	google, err := openGoogle(*googleFile, *pretend, *address)
+	if err == nil {
+		err = run(*address, *opampAddress, google, *googleEmail)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(address, opampAddress string) error {
+// openGoogle is the login with Google, a pretend one for the tests, or nil.
+func openGoogle(file string, pretend bool, address string) (*googlelogin.Google, error) {
+	if pretend {
+		return googlelogin.New(pretendgoogle.ClientFile("http://"+address+googlelogin.CallbackPath), pretendgoogle.New().Addresses(), time.Now)
+	}
+	if file == "" {
+		return nil, nil
+	}
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	return googlelogin.New(content, googlelogin.Real(), time.Now)
+}
+
+func run(address, opampAddress string, google *googlelogin.Google, googleEmail string) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
@@ -64,7 +88,7 @@ func run(address, opampAddress string) error {
 	users := accounts.New(store, time.Now)
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
 	go d.specs.Run(ctx, 5*time.Second, logger)
-	if err := d.fill(ctx, users); err != nil {
+	if err := d.fill(ctx, users, googleEmail); err != nil {
 		return err
 	}
 	// uncaught: a panic ends the demo.
@@ -72,7 +96,7 @@ func run(address, opampAddress string) error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -88,6 +112,9 @@ func run(address, opampAddress string) error {
 		ended <- (&http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: time.Minute}).ListenAndServe()
 	}()
 	fmt.Printf("Open http://%s and log in as %s with the password: %s\n", address, email, password)
+	if google != nil && googleEmail != "" {
+		fmt.Printf("Or log in with Google as %s\n", googleEmail)
+	}
 	return <-ended
 }
 
@@ -113,7 +140,7 @@ type sample struct {
 // fill makes an organization with its first admin, who is the server admin
 // too, sample proxies in every state, two proxy configs, a spec in two versions and one
 // that is not fine, two customers, and an API key.
-func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
+func (d *demo) fill(ctx context.Context, users *accounts.Accounts, googleEmail string) error {
 	eva, err := users.CreateServerAdmin(ctx, email, password)
 	if err != nil {
 		return err
@@ -124,6 +151,15 @@ func (d *demo) fill(ctx context.Context, users *accounts.Accounts) error {
 	}
 	if err := users.AddMember(ctx, acme.ID, eva.ID, accounts.Admin); err != nil {
 		return err
+	}
+	if googleEmail != "" {
+		user, err := users.CreateUser(ctx, googleEmail)
+		if err != nil {
+			return err
+		}
+		if err := users.AddMember(ctx, acme.ID, user.ID, accounts.Admin); err != nil {
+			return err
+		}
 	}
 	orders, err := d.addSpec(ctx, eva.ID, acme.ID, "orders", ordersSpec)
 	if err != nil {

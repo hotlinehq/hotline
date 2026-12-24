@@ -141,6 +141,14 @@ type FirstAdmin struct {
 	Email string `json:"email"`
 }
 
+// GoogleLogin defines model for GoogleLogin.
+type GoogleLogin struct {
+	Code       string  `json:"code"`
+	Invitation *string `json:"invitation,omitzero"`
+	Secret     string  `json:"secret"`
+	State      string  `json:"state"`
+}
+
 // Health The control plane is well. One that is not gives a problem, or no answer.
 type Health struct {
 	Status HealthStatus `json:"status"`
@@ -186,6 +194,11 @@ type LinkToken struct {
 type Login struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+// LoginOptions defines model for LoginOptions.
+type LoginOptions struct {
+	Google bool `json:"google"`
 }
 
 // Me The user who is logged in.
@@ -465,6 +478,12 @@ type SpecVersionList struct {
 	Versions []SpecVersion `json:"versions"`
 }
 
+// StartedGoogleLogin defines model for StartedGoogleLogin.
+type StartedGoogleLogin struct {
+	Secret string `json:"secret"`
+	URL    string `json:"url"`
+}
+
 // StartedSpecVersion A version that was started. One that is imported has no link to upload to.
 type StartedSpecVersion struct {
 	UploadEndsAt *time.Time  `json:"uploadEndsAt,omitzero"`
@@ -493,6 +512,10 @@ type Operations interface {
 	GetAPI(ctx context.Context, request GetAPIRequest) (API, error)
 	// ChangeAPI answers PUT /api/v1/apis/{apiId}: Change an api
 	ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error)
+	// StartGoogleLogin answers POST /api/v1/google-login: Start a login with Google
+	StartGoogleLogin(ctx context.Context, request StartGoogleLoginRequest) (StartedGoogleLogin, error)
+	// LogInWithGoogle answers POST /api/v1/google-session: Log in with Google
+	LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest) (*http.Cookie, error)
 	// ListIntegrations answers GET /api/v1/integrations: List the integrations
 	ListIntegrations(ctx context.Context, request ListIntegrationsRequest) (IntegrationPage, error)
 	// CreateIntegration answers POST /api/v1/integrations: Register an integration
@@ -513,6 +536,8 @@ type Operations interface {
 	InviteMember(ctx context.Context, request InviteMemberRequest) (NewInvitation, error)
 	// WithdrawInvitation answers DELETE /api/v1/invitations/{invitationId}: Withdraw an invitation
 	WithdrawInvitation(ctx context.Context, request WithdrawInvitationRequest) error
+	// GetLoginOptions answers GET /api/v1/login-options: See how users can log in
+	GetLoginOptions(ctx context.Context, request GetLoginOptionsRequest) (LoginOptions, error)
 	// GetMe answers GET /api/v1/me: See who is logged in
 	GetMe(ctx context.Context, request GetMeRequest) (Me, error)
 	// ListMembers answers GET /api/v1/members: List the members
@@ -638,6 +663,15 @@ type ChangeAPIRequest struct {
 	Body  NewAPI
 }
 
+// StartGoogleLoginRequest is what a call of POST /api/v1/google-login holds.
+type StartGoogleLoginRequest struct {
+}
+
+// LogInWithGoogleRequest is what a call of POST /api/v1/google-session holds.
+type LogInWithGoogleRequest struct {
+	Body GoogleLogin
+}
+
 // ListIntegrationsRequest is what a call of GET /api/v1/integrations holds.
 type ListIntegrationsRequest struct {
 	Search *string
@@ -689,6 +723,10 @@ type InviteMemberRequest struct {
 // WithdrawInvitationRequest is what a call of DELETE /api/v1/invitations/{invitationId} holds.
 type WithdrawInvitationRequest struct {
 	InvitationID uuid.UUID
+}
+
+// GetLoginOptionsRequest is what a call of GET /api/v1/login-options holds.
+type GetLoginOptionsRequest struct {
 }
 
 // GetMeRequest is what a call of GET /api/v1/me holds.
@@ -873,6 +911,8 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSessionOrKey(api.APIKey, "apis:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:read", api.Member, "viewer", operation.Reply("GET /api/v1/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:write", api.Member, "admin", operation.Reply("PUT /api/v1/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
+		operation.Reply("POST /api/v1/google-login", 200, readStartGoogleLogin, api.StartGoogleLogin),
+		operation.Cookie("POST /api/v1/google-session", readLogInWithGoogle, api.LogInWithGoogle),
 		operation.WithSessionOrKey(api.APIKey, "integrations:read", api.Member, "viewer", operation.Reply("GET /api/v1/integrations", 200, readListIntegrations, api.ListIntegrations)),
 		operation.WithSessionOrKey(api.APIKey, "integrations:write", api.Member, "admin", operation.Reply("POST /api/v1/integrations", 201, readCreateIntegration, api.CreateIntegration)),
 		operation.WithSessionOrKey(api.APIKey, "integrations:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/integrations/{integrationId}", readDeleteIntegration, api.DeleteIntegration)),
@@ -883,6 +923,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/invitations", 200, readListInvitations, api.ListInvitations)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/invitations", 201, readInviteMember, api.InviteMember)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/invitations/{invitationId}", readWithdrawInvitation, api.WithdrawInvitation)),
+		operation.Reply("GET /api/v1/login-options", 200, readGetLoginOptions, api.GetLoginOptions),
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/me", 200, readGetMe, api.GetMe)),
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/members", 200, readListMembers, api.ListMembers)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/members/{userId}", readRemoveMember, api.RemoveMember)),
@@ -986,6 +1027,24 @@ var readChangeAPI = operation.Request[ChangeAPIRequest](
 		func(v *ChangeAPIRequest, x NewAPI) { v.Body = x }),
 )
 
+// readStartGoogleLogin reads and checks a call of POST /api/v1/google-login.
+var readStartGoogleLogin = operation.Request[StartGoogleLoginRequest]()
+
+// readLogInWithGoogle reads and checks a call of POST /api/v1/google-session.
+var readLogInWithGoogle = operation.Request[LogInWithGoogleRequest](
+	operation.Body(operation.Object(
+		operation.Required("code", operation.Text(operation.MaxLength(2000)),
+			func(v *GoogleLogin, x string) { v.Code = x }),
+		operation.Optional("invitation", operation.Text(operation.MaxLength(100)),
+			func(v *GoogleLogin, x *string) { v.Invitation = x }),
+		operation.Required("secret", operation.Text(operation.MaxLength(100)),
+			func(v *GoogleLogin, x string) { v.Secret = x }),
+		operation.Required("state", operation.Text(operation.MaxLength(100)),
+			func(v *GoogleLogin, x string) { v.State = x }),
+	),
+		func(v *LogInWithGoogleRequest, x GoogleLogin) { v.Body = x }),
+)
+
 // readListIntegrations reads and checks a call of GET /api/v1/integrations.
 var readListIntegrations = operation.Request[ListIntegrationsRequest](
 	operation.OptionalQuery("search", operation.Text(operation.MaxLength(100)),
@@ -1077,6 +1136,9 @@ var readWithdrawInvitation = operation.Request[WithdrawInvitationRequest](
 	operation.RequiredPath("invitationId", operation.UUID(),
 		func(v *WithdrawInvitationRequest, x uuid.UUID) { v.InvitationID = x }),
 )
+
+// readGetLoginOptions reads and checks a call of GET /api/v1/login-options.
+var readGetLoginOptions = operation.Request[GetLoginOptionsRequest]()
 
 // readGetMe reads and checks a call of GET /api/v1/me.
 var readGetMe = operation.Request[GetMeRequest]()

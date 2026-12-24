@@ -31,6 +31,18 @@ unset PASSWORD
 
 They then log in on the page, or with `POST /api/v1/session`, which takes `{"email":"...","password":"..."}` and sets a cookie. `GET /api/v1/me` asks for the cookie and tells who is logged in. A browser sends it only over HTTPS, or to localhost.
 
+## Logging in with Google
+
+Users can log in with Google in place of a password, once you set it up:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a client of the type "Web application". Under "Authorized redirect URIs", add `https://HOST/login/callback`, where `HOST` is the control plane's own.
+2. Download its JSON file. It has a secret, so let only the control plane's user read it.
+3. Start with `run --google-client-file google.json`.
+
+The login page and the page of an invitation then have a button for it. It lets in only users who were invited, with the email of their Google account: one of gmail.com, or of a company account at Google. Nobody else gets in, and somebody new needs no password. After the first login another Google account cannot take the user's place, even with the same email.
+
+To try it with the demo, use the redirect address `http://127.0.0.1:8090/login/callback`, and run `make app-demo GOOGLE_FILE=~/google.json GOOGLE_EMAIL=you@gmail.com`. You are then an admin of the sample organization.
+
 ## Organizations and members
 
 The browser app has pages for all of this: Organizations, for the server admin, and Users and Invitations. By hand, or from a script:
@@ -156,6 +168,7 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--address` | `127.0.0.1:8090` | `run`: where the browser app and the admin API listen |
 | `--opamp-address` | `127.0.0.1:4320` | `run`: where proxies connect, at the path `/v1/opamp` |
 | `--opamp-url` | | `run`: the public address proxies reach `--opamp-address` at, such as `wss://hotline.acme.example/v1/opamp`. The browser app puts it in the command that starts a proxy; without it, the app guesses and asks |
+| `--google-client-file` | | `run`: the JSON file of a Google client, [to log in with Google](#logging-in-with-google) |
 | `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
 `run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP, and so does [the number of proxies](#an-alarm-when-a-proxy-has-a-problem); [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.

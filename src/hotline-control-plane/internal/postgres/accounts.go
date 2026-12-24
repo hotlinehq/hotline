@@ -111,6 +111,8 @@ func inOurWords(err error) error {
 		return accounts.ErrNameTaken
 	case "users_email_key":
 		return accounts.ErrEmailTaken
+	case "users_google_id_key":
+		return accounts.ErrOtherGoogle
 	case "users_server_admin_key":
 		return accounts.ErrServerAdminExists
 	case "proxy_tokens_organization_id_name_key":
