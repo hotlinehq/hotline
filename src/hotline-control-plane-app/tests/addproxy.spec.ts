@@ -165,3 +165,25 @@ test('an admin deletes a token after a second thought, and a viewer cannot', asy
   await expect(hotline.rows()).toHaveCount(1);
   await expect(hotline.rows()).toContainText(['new']);
 });
+
+test('a token counts its proxies on every page of the list, or none when a page fails', async ({ hotline }) => {
+  const token = await hotline.token('prod');
+  await Promise.all([hotline.proxyConnects(token), hotline.proxyConnects(token), hotline.proxyConnects(token)]);
+  // One proxy a page, so that the count has to follow the pages.
+  await hotline.page.route(/\/api\/v1\/proxies\?/, (route) =>
+    route.continue({ url: route.request().url().replace('limit=500', 'limit=1') }),
+  );
+  await hotline.as('viewer');
+  await hotline.follow('Tokens');
+  await expect(hotline.rows()).toContainText('3');
+
+  await hotline.page.unrouteAll();
+  await hotline.page.route(/\/api\/v1\/proxies\?/, (route) =>
+    route.request().url().includes('after=')
+      ? route.fulfill({ status: 503 })
+      : route.continue({ url: route.request().url().replace('limit=500', 'limit=1') }),
+  );
+  await hotline.page.reload();
+  await expect(hotline.rows()).toContainText('prod');
+  await expect(hotline.rows()).not.toContainText(/\b1\b/);
+});
