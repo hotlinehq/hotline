@@ -184,6 +184,10 @@ _Avoid_: login (that is what starts one)
 What the control plane signs the tokens of sessions with, for 12 hours. All its copies share it through the database.
 _Avoid_: signing key alone (the proxy's records have one too)
 
+**Secrets key**:
+What the control plane encrypts the secrets with that an organization gives it. Whoever runs the control plane makes it and gives it at start. It is never in the database.
+_Avoid_: master key, encryption key alone
+
 **Caller**:
 Who makes a call to the admin API, as the token of their session says: the user, and whether they are the server admin.
 

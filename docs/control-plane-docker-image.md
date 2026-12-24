@@ -4,7 +4,7 @@ Agreed with Peter on 2026-12-24. Files: `src/hotline-control-plane/Dockerfile`, 
 
 ## What it is
 
-`ghcr.io/hotlinehq/hotline-control-plane`, for `linux/amd64` and `linux/arm64`. It holds one Go program with every command: `run`, `migrate`, `create-server-admin` and `password-link`. The browser app is static files inside the program. The image needs a PostgreSQL 19 database and nothing else. It runs as a user without rights, on a read-only filesystem, and has no shell and no package manager.
+`ghcr.io/hotlinehq/hotline-control-plane`, for `linux/amd64` and `linux/arm64`. It holds one Go program with every command: `run`, `migrate`, `create-server-admin`, `password-link` and `change-secrets-key`. The browser app is static files inside the program. The image needs a PostgreSQL 19 database and nothing else. It runs as a user without rights, on a read-only filesystem, and has no shell and no package manager.
 
 ## Try it on your computer
 

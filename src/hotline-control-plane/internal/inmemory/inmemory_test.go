@@ -30,5 +30,6 @@ var _ = Describe("The store in memory", func() {
 	storetest.KeepsIntegrations(shops)
 	storetest.KeepsProxyConfigs(func() storetest.AccountsAndProxyConfigs { return inmemory.New() })
 	storetest.KeepsAPIKeys(func() storetest.AccountsAndAPIKeys { return inmemory.New() })
+	storetest.KeepsSecrets(func() storetest.AccountsAndSecrets { return inmemory.New() })
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return inmemory.New() })
 })

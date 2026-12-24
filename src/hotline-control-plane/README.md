@@ -47,6 +47,27 @@ A login with Google takes the user's password away, and logs them out elsewhere 
 
 To try it with the demo, use the redirect address `http://127.0.0.1:8090/login/callback`, and run `make app-demo GOOGLE_FILE=~/google.json GOOGLE_EMAIL=you@gmail.com`. You are then an admin of the sample organization.
 
+## A key for the secrets of organizations
+
+An organization will soon be able to connect its own login service, which needs a secret that the service gave out. The control plane keeps such a secret in the database, encrypted with a key that you give it and that is never in the database. No page can store one yet, so for now you need no key.
+
+Make the key once, and give it at every start:
+
+```
+openssl rand -base64 32 > secrets.key && chmod 600 secrets.key
+go run ./cmd run --secrets-key-file secrets.key --database-url-env DATABASE_URL
+```
+
+Keep a copy in a safe place, and never in the same backup as the database: who has both can read the secrets. When the key is lost, each organization has to enter its secrets again.
+
+To change the key, such as after somebody saw it:
+
+1. Start every copy of the control plane again with the new key as `--secrets-key-file` and the one before as `--old-secrets-key-file`. It reads secrets with both, and encrypts with the new one. A copy that still has the old key alone cannot read a secret that is saved meanwhile.
+2. Run `change-secrets-key` with the same flags. It encrypts every secret with the new key. One that neither key reads is named, and stays as it is.
+3. Start every copy again without the old key.
+
+A backup of the database from before still opens with the old key. So when somebody may have both, the organizations also have to replace the secrets themselves.
+
 ## Organizations and members
 
 The browser app has pages for all of this: Organizations, for the server admin, and Users and Invitations. By hand, or from a script:
@@ -173,6 +194,10 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--opamp-address` | `127.0.0.1:4320` | `run`: where proxies connect, at the path `/v1/opamp` |
 | `--opamp-url` | | `run`: the public address proxies reach `--opamp-address` at, such as `wss://hotline.acme.example/v1/opamp`. The browser app puts it in the command that starts a proxy; without it, the app guesses and asks |
 | `--google-client-file` | | `run`: the JSON file of a Google client, [to log in with Google](#logging-in-with-google) |
+| `--secrets-key-env` | | `run`, `change-secrets-key`: the environment variable that holds [the key for secrets](#a-key-for-the-secrets-of-organizations) |
+| `--secrets-key-file` | | `run`, `change-secrets-key`: the file that holds it |
+| `--old-secrets-key-env` | | `run`, `change-secrets-key`: the environment variable that holds the key before that one |
+| `--old-secrets-key-file` | | `run`, `change-secrets-key`: the file that holds it |
 | `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
 `run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP, and so does [the number of proxies](#an-alarm-when-a-proxy-has-a-problem); [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.

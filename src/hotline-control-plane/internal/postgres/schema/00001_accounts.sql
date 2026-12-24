@@ -1,7 +1,7 @@
 -- +goose Up
 -- Who may use the control plane: organizations, users, which user is a member
 -- of which organization, how users log in, how proxies do, and which there are. Secrets are
--- here as hashes alone, but for session_keys.
+-- here as hashes alone, but for session_keys and secrets.
 --
 -- Names and emails sort letter by letter (COLLATE "C"), so their order is the
 -- same on every server, whatever language it was set up for. The names of the
@@ -84,6 +84,17 @@ CREATE TABLE password_links (
     made_by uuid,
     token_hash bytea NOT NULL CONSTRAINT password_links_token_hash_key UNIQUE,
     ends_at timestamptz NOT NULL
+);
+
+-- What an organization trusts us with, such as the secret of its login service.
+-- We need these as they are, so they are encrypted, with a key that is not here.
+CREATE TABLE secrets (
+    organization_id uuid NOT NULL CONSTRAINT secrets_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    name text COLLATE "C" NOT NULL,
+    encrypted bytea NOT NULL,
+    saved_by uuid NOT NULL,
+    saved_at timestamptz NOT NULL,
+    CONSTRAINT secrets_pkey PRIMARY KEY (organization_id, name)
 );
 
 -- What the proxies of an organization connect with.
