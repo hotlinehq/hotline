@@ -5,7 +5,7 @@ import {
   changeProxyConfig,
   deleteProxyConfig,
   isRefused,
-  listProxies,
+  allProxies,
   listProxyConfigVersions,
   messageOf,
 } from './api.ts';
@@ -170,7 +170,7 @@ const order = ['failed', 'sent', 'applied'];
 function ProxiesWith({ place, config }: { place: Place; config: ProxyConfig }): JSX.Element | null {
   const organization = place.organization.id;
   const { answer: proxies, error } = useAsked(
-    useCallback(() => listProxies(organization), [organization]),
+    useCallback(() => allProxies(organization), [organization]),
     5,
   );
   if (proxies === undefined) return error === undefined ? null : <Note kind="failed">{messageOf(error)}</Note>;

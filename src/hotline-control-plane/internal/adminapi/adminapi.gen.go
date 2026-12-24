@@ -43,6 +43,13 @@ const (
 	ProxyStateSent     ProxyState = "sent"
 )
 
+// The values of ProxyView.
+const (
+	Attention    ProxyView = "attention"
+	Connected    ProxyView = "connected"
+	NotConnected ProxyView = "notConnected"
+)
+
 // The values of Role.
 const (
 	Admin  Role = "admin"
@@ -407,16 +414,26 @@ type ProxyConfigVersionList struct {
 	Versions []ProxyConfig `json:"versions"`
 }
 
+// ProxyCounts How many proxies each view has, of those seen in the last 7 days.
+type ProxyCounts struct {
+	All          int `json:"all"`
+	Attention    int `json:"attention"`
+	Connected    int `json:"connected"`
+	NotConnected int `json:"notConnected"`
+}
+
 // ProxyExporter One place for records, as an item of `exporters` in a proxy's config file.
 type ProxyExporter map[string]any
 
-// ProxyList defines model for ProxyList.
-type ProxyList struct {
-	Proxies []Proxy `json:"proxies"`
-}
-
 // ProxyListeners What proxies listen on, by name, as `listeners` in a proxy's config file.
 type ProxyListeners map[string]any
+
+// ProxyPage defines model for ProxyPage.
+type ProxyPage struct {
+	Counts  ProxyCounts `json:"counts"`
+	Next    *uuid.UUID  `json:"next,omitzero"`
+	Proxies []Proxy     `json:"proxies"`
+}
 
 // ProxyState What became of the config the proxy was sent.
 // `sent`: the proxy has not answered yet.
@@ -439,6 +456,9 @@ type ProxyToken struct {
 type ProxyTokenList struct {
 	ProxyTokens []ProxyToken `json:"proxyTokens"`
 }
+
+// ProxyView defines model for ProxyView.
+type ProxyView string
 
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
@@ -622,7 +642,7 @@ type Operations interface {
 	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// ListProxies answers GET /api/v1/proxies: List the proxies
-	ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyList, error)
+	ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyPage, error)
 	// ListProxyConfigs answers GET /api/v1/proxy-configs: List the proxy configs
 	ListProxyConfigs(ctx context.Context, request ListProxyConfigsRequest) (ProxyConfigList, error)
 	// CreateProxyConfig answers POST /api/v1/proxy-configs: Add a proxy config
@@ -882,6 +902,10 @@ type SetPasswordRequest struct {
 
 // ListProxiesRequest is what a call of GET /api/v1/proxies holds.
 type ListProxiesRequest struct {
+	View   *ProxyView
+	Search *string
+	After  *uuid.UUID
+	Limit  *int
 }
 
 // ListProxyConfigsRequest is what a call of GET /api/v1/proxy-configs holds.
@@ -1393,7 +1417,16 @@ var readSetPassword = operation.Request[SetPasswordRequest](
 )
 
 // readListProxies reads and checks a call of GET /api/v1/proxies.
-var readListProxies = operation.Request[ListProxiesRequest]()
+var readListProxies = operation.Request[ListProxiesRequest](
+	operation.OptionalQuery("view", operation.Enum[ProxyView]("attention", "connected", "notConnected"),
+		func(v *ListProxiesRequest, x *ProxyView) { v.View = x }),
+	operation.OptionalQuery("search", operation.Text(operation.MaxLength(200)),
+		func(v *ListProxiesRequest, x *string) { v.Search = x }),
+	operation.OptionalQuery("after", operation.UUID(),
+		func(v *ListProxiesRequest, x *uuid.UUID) { v.After = x }),
+	operation.OptionalQuery("limit", operation.Integer(operation.Min(1), operation.Max(500)),
+		func(v *ListProxiesRequest, x *int) { v.Limit = x }),
+)
 
 // readListProxyConfigs reads and checks a call of GET /api/v1/proxy-configs.
 var readListProxyConfigs = operation.Request[ListProxyConfigsRequest]()

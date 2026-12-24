@@ -52,7 +52,7 @@ test('a proxy that connected and stopped at once is not told as connected', asyn
   await hotline.press('Next');
   await hotline.press('I started it');
   await hotline.reads('Waiting for your proxy');
-  await hotline.page.route('**/proxies', async (route) => {
+  await hotline.page.route(/\/api\/v1\/proxies\?/, async (route) => {
     const answer = await (await route.fetch()).text();
     await route.fulfill({
       contentType: 'application/json',
@@ -164,4 +164,27 @@ test('an admin deletes a token after a second thought, and a viewer cannot', asy
 
   await expect(hotline.rows()).toHaveCount(1);
   await expect(hotline.rows()).toContainText(['new']);
+});
+
+test('a token counts its proxies on every page of the list, or none when a page fails', async ({ hotline }) => {
+  const token = await hotline.token('prod');
+  await Promise.all([hotline.proxyConnects(token), hotline.proxyConnects(token), hotline.proxyConnects(token)]);
+  // One proxy a page, so that the count has to follow the pages.
+  await hotline.page.route(/\/api\/v1\/proxies\?/, (route) =>
+    route.continue({ url: route.request().url().replace('limit=500', 'limit=1') }),
+  );
+  await hotline.as('viewer');
+  await hotline.follow('Tokens');
+  const connected = hotline.rows().locator('[data-name="Connected"]');
+  await expect(connected).toHaveText('3');
+
+  await hotline.page.unrouteAll();
+  await hotline.page.route(/\/api\/v1\/proxies\?/, (route) =>
+    route.request().url().includes('after=')
+      ? route.fulfill({ status: 503 })
+      : route.continue({ url: route.request().url().replace('limit=500', 'limit=1') }),
+  );
+  await hotline.page.reload();
+  await expect(hotline.rows()).toContainText('prod');
+  await expect(connected, 'no count from the first page alone').toHaveText('');
 });

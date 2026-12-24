@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"uuid"
 
@@ -77,14 +78,48 @@ var _ = Describe("Proxies through the admin API", func() {
 
 		Expect(jan.call(http.MethodGet, "/api/v1/proxies", "").Body).To(MatchJSON(`{"proxies":[{
 			"id":"` + id + `","proxyTokenId":"` + token + `","tags":{"env":"staging"},"version":"0.9.0","connected":true,"lastSeenAt":"2026-12-22T12:00:00Z",
-			"state":"refused","problem":"the proxy token asks for the tag env=prod, and the proxy has env=staging"}]}`))
+			"state":"refused","problem":"the proxy token asks for the tag env=prod, and the proxy has env=staging"}],
+			"counts":{"all":1,"attention":1,"connected":1,"notConnected":0}}`))
+	})
+
+	It("are listed a page at a time, 50 when no limit is asked for", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"prod"}`)
+		ids := make([]string, 51)
+		for i := range ids {
+			ids[i] = sut.ConnectProxy(acme, map[string]string{})
+		}
+
+		first, next := jan.ProxyPage("")
+		Expect(first).To(Equal(ids[:50]))
+		Expect(next).To(Equal(ids[49]))
+		last, next := jan.ProxyPage("?limit=2&after=" + ids[49])
+		Expect(last).To(Equal(ids[50:]))
+		Expect(next).To(BeEmpty(), "the last page has none")
+		Expect(jan.call(http.MethodGet, "/api/v1/proxies?limit=501", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"query.limit"`))
+	})
+
+	It("are found by view and search, and counted by view", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"prod","tags":{"env":"prod"}}`)
+		refused := sut.ConnectProxy(acme, map[string]string{"env": "staging"})
+		prod := sut.ConnectProxy(acme, map[string]string{"env": "prod", "region": "eu"})
+
+		attention, _ := jan.ProxyPage("?view=attention")
+		Expect(attention).To(Equal([]string{refused}))
+		found, _ := jan.ProxyPage("?search=REGION=eu")
+		Expect(found).To(Equal([]string{prod}))
+		Expect(jan.call(http.MethodGet, "/api/v1/proxies?search=none", "").Body.String()).To(ContainSubstring(`"counts":{"all":2,"attention":1,"connected":2,"notConnected":0}`), "whatever the search")
+		Expect(jan.call(http.MethodGet, "/api/v1/proxies?view=gone", "")).To(refuse(http.StatusUnprocessableEntity, `"place":"query.view"`))
 	})
 
 	It("are none at first", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 
-		Expect(jan.call(http.MethodGet, "/api/v1/proxies", "").Body).To(MatchJSON(`{"proxies":[]}`))
+		Expect(jan.call(http.MethodGet, "/api/v1/proxies", "").Body).To(MatchJSON(`{"proxies":[],"counts":{"all":0,"attention":0,"connected":0,"notConnected":0}}`))
 	})
 })
 
@@ -100,9 +135,24 @@ func (s browserSUT) ConnectProxy(organization string, tags map[string]string) st
 
 // Proxies are those of an organization.
 func (s browserSUT) Proxies(organization string) []proxies.Proxy {
-	list, err := s.proxies.List(context.Background(), idFrom(organization))
+	list, _, err := s.proxies.List(context.Background(), idFrom(organization), proxies.Query{Limit: 20_000})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return list
+}
+
+// ProxyPage lists the proxies with a query, and gives their IDs and the next.
+func (s browserSUT) ProxyPage(query string) (ids []string, next string) {
+	reply := s.call(http.MethodGet, "/api/v1/proxies"+query, "")
+	Expect(reply.Code).WithOffset(1).To(Equal(http.StatusOK), reply.Body.String())
+	var page struct {
+		Proxies []struct{ ID string }
+		Next    string
+	}
+	Expect(json.Unmarshal(reply.Body.Bytes(), &page)).WithOffset(1).To(Succeed())
+	for _, proxy := range page.Proxies {
+		ids = append(ids, proxy.ID)
+	}
+	return ids, page.Next
 }
 
 // ProxyTokens are those of an organization.

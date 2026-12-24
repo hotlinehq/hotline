@@ -200,6 +200,9 @@ CREATE TABLE proxies (
     -- What its config is made of, all zeros and 0 for none. It may be deleted.
     proxy_config_id uuid NOT NULL,
     proxy_config_version integer NOT NULL,
+    -- What a search looks in, made by the program, as which small letters the
+    -- database knows depends on how it was set up.
+    search_text text COLLATE "C" NOT NULL,
     CONSTRAINT proxies_pkey PRIMARY KEY (organization_id, id)
 );
 

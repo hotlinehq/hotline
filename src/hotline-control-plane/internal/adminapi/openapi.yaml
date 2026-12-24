@@ -818,17 +818,23 @@ paths:
       summary: List the proxies
       description: |-
         The proxies that were connected in the last 7 days, in the order of
-        their IDs. A proxy that starts again is a new one, and the one before
+        their IDs, a page at a time. A proxy that starts again is a new one, and the one before
         stays in the list, not connected, until its 7 days are over. An organization
-        keeps its latest 10,000.
+        keeps its latest 10,000. The reply has `next` when there are more: call again with it
+        as `after`. It counts the proxies of each view, whatever the search.
       security: [{ session: [viewer], organization: [] }, { apiKey: ['proxies:read'] }]
+      parameters:
+        - { name: view, in: query, description: 'Only those connected that need attention, as they failed, were refused or are orphaned; only those connected; or only those not connected. All when it is left out.', schema: { $ref: '#/components/schemas/ProxyView' } }
+        - { name: search, in: query, description: 'Words that are each in the ID or in a tag written name=value, in any case of letters.', schema: { type: string, maxLength: 200 } }
+        - { name: after, in: query, description: 'The `next` of the page before. Send the same `view` and `search` with it.', schema: { type: string, format: uuid } }
+        - { name: limit, in: query, description: 'How many to give at most, 50 when it is left out.', schema: { type: integer, minimum: 1, maximum: 500 } }
       responses:
         '200':
-          description: The proxies.
+          description: A page of proxies.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ProxyList' }
-              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }] }
+              schema: { $ref: '#/components/schemas/ProxyPage' }
+              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }], next: 0197f3a0-0000-7000-8000-000000000005, counts: { all: 120, attention: 0, connected: 110, notConnected: 10 } }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs:
     get:
@@ -1832,13 +1838,28 @@ components:
         problem: { type: string, description: Empty when there is none. }
         proxyConfigId: { type: string, format: uuid, description: 'The proxy config that `state` is about. It is left out while the proxy has none, and may be deleted by now.' }
         proxyConfigVersion: { type: integer, description: Which version of it. }
-    ProxyList:
+    ProxyPage:
       type: object
-      required: [proxies]
+      required: [proxies, counts]
       properties:
+        counts: { $ref: '#/components/schemas/ProxyCounts' }
         proxies:
           type: array
+          description: In the order of their IDs.
           items: { $ref: '#/components/schemas/Proxy' }
+        next: { type: string, format: uuid, description: 'What to send as `after` to get the next page. It is left out on the last one.' }
+    ProxyView:
+      type: string
+      enum: [attention, connected, notConnected]
+    ProxyCounts:
+      description: How many proxies each view has, of those seen in the last 7 days.
+      type: object
+      required: [all, attention, connected, notConnected]
+      properties:
+        all: { type: integer }
+        attention: { type: integer }
+        connected: { type: integer }
+        notConnected: { type: integer }
     OpampServer:
       description: Where proxies connect. OpAMP is the protocol they speak with the control plane.
       type: object

@@ -1,6 +1,6 @@
 import { expect, test } from './sut.ts';
 
-test('those that need somebody come first, and say what is wrong', async ({ hotline }) => {
+test('those that need somebody have a tab of their own, and say what is wrong', async ({ hotline }) => {
   const token = await hotline.token('prod', { env: 'prod' });
   await hotline.proxyConnects(token, { env: 'prod', app: 'checkout' });
   await hotline.proxyConnects(token, { env: 'dev' });
@@ -13,7 +13,7 @@ test('those that need somebody come first, and say what is wrong', async ({ hotl
   await hotline.follow('Proxies');
 
   await expect(hotline.rows()).toHaveCount(3);
-  await expect(hotline.rows().last()).toContainText('Idle');
+  await expect(hotline.page.getByRole('button', { name: /Need attention/ })).toContainText('2');
   await hotline.page.getByRole('button', { name: /Need attention/ }).click();
   await expect(hotline.rows()).toHaveCount(2);
 
@@ -22,6 +22,48 @@ test('those that need somebody come first, and say what is wrong', async ({ hotl
   await hotline.reads(/two of them cannot run on one machine/);
   await hotline.page.getByRole('button', { name: /Refused/ }).click();
   await hotline.reads(/Its tags are not those its token asks for/);
+});
+
+test('come 50 to a page, with the next and the previous one', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  for (let i = 0; i < 51; i++) {
+    // One after the other, so that their order is the order they came in.
+    // oxlint-disable-next-line no-await-in-loop
+    await hotline.proxyConnects(token, { number: String(i) });
+  }
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.rows()).toHaveCount(50);
+  await expect(hotline.page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  await hotline.press('Next');
+  await expect(hotline.rows()).toHaveCount(1);
+  await expect(hotline.rows()).toContainText('number=50');
+  await expect(hotline.page.getByRole('button', { name: 'Next' })).toBeDisabled();
+  await hotline.press('Previous');
+  await expect(hotline.rows()).toHaveCount(50);
+  await expect(hotline.page.getByRole('button', { name: /All/ })).toContainText('51');
+
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  await hotline.page.route(/view=notConnected/, async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await hotline.page.getByRole('button', { name: /Not connected/ }).click();
+  await expect(hotline.page.getByRole('button', { name: 'Next' }), 'not the next of All').toHaveCount(0);
+  await expect(hotline.rows()).toHaveCount(0);
+  answer();
+  await hotline.reads('No proxy fits.');
+});
+
+test('take a search of at most 200 letters', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await hotline.page.getByRole('searchbox').fill('a'.repeat(250));
+  await expect(hotline.page.getByRole('searchbox')).toHaveValue('a'.repeat(200));
+  await hotline.reads('No proxy fits.');
 });
 
 test('say which proxy config they run, and when it is gone', async ({ hotline }) => {

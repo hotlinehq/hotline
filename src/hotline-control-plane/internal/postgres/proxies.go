@@ -49,26 +49,68 @@ func (s *Store) Proxy(ctx context.Context, organization, id uuid.UUID) (proxies.
 
 func (s *Store) PutProxy(ctx context.Context, proxy proxies.Proxy) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO proxies (`+proxyColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		INSERT INTO proxies (`+proxyColumns+`, search_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (organization_id, id) DO UPDATE SET
 			proxy_token_id = excluded.proxy_token_id, tags = excluded.tags, version = excluded.version,
 			connection_id = excluded.connection_id, last_seen_at = excluded.last_seen_at,
 			state = excluded.state, problem = excluded.problem, config_hash = excluded.config_hash,
-			took_hash = excluded.took_hash, proxy_config_id = excluded.proxy_config_id, proxy_config_version = excluded.proxy_config_version`,
+			took_hash = excluded.took_hash, proxy_config_id = excluded.proxy_config_id, proxy_config_version = excluded.proxy_config_version,
+			search_text = excluded.search_text`,
 		proxy.Organization, proxy.ID, proxy.Token, proxy.Tags, proxy.Version, proxy.Connection,
-		proxy.LastSeenAt, proxy.State, proxy.Problem, proxy.Config[:], proxy.Took[:], proxy.ProxyConfig, proxy.ProxyConfigVersion)
+		proxy.LastSeenAt, proxy.State, proxy.Problem, proxy.Config[:], proxy.Took[:], proxy.ProxyConfig, proxy.ProxyConfigVersion, proxy.SearchText())
 	return err
 }
 
-func (s *Store) Proxies(ctx context.Context, organization uuid.UUID, seenAfter time.Time) ([]proxies.Proxy, error) {
-	rows, _ := s.pool.Query(ctx, "SELECT "+proxyColumns+" FROM proxies WHERE organization_id = $1 AND last_seen_at > $2 ORDER BY id", organization, seenAfter)
+// connected is whether a proxy counts as connected, with $3 the time it has
+// to be heard of after and $4 no connection.
+const connected = "(connection_id <> $4 AND last_seen_at > $3)"
+
+func (s *Store) Proxies(ctx context.Context, organization uuid.UUID, filter proxies.Filter) ([]proxies.Proxy, error) {
+	rows, _ := s.pool.Query(ctx, "SELECT "+proxyColumns+` FROM proxies
+		WHERE organization_id = $1 AND last_seen_at > $2 AND id > $5
+			AND ($6::boolean IS NULL OR `+connected+` = $6)
+			AND ($7::text[] IS NULL OR `+connected+` AND state = ANY($7))
+			AND NOT EXISTS (SELECT FROM unnest($8::text[]) AS word WHERE position(word IN search_text) = 0)
+		ORDER BY id LIMIT $9`,
+		organization, filter.SeenAfter, filter.HeardAfter, uuid.Nil(), filter.After, filter.Connected, statesOf(filter.States), filter.Words, filter.Most)
 	return pgx.CollectRows(rows, scanProxy)
 }
 
-func (s *Store) CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
+// statesOf are the states as the database takes them, nil for nil.
+func statesOf(states []proxies.State) []string {
+	if states == nil {
+		return nil
+	}
+	texts := make([]string, len(states))
+	for i, state := range states {
+		texts[i] = string(state)
+	}
+	return texts
+}
+
+func (s *Store) CountOrganizationProxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (map[proxies.State]int, int, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT `+connected+`, state, count(*) FROM proxies WHERE organization_id = $1 AND last_seen_at > $2 GROUP BY 1, 2`,
+		organization, seenAfter, heardAfter, uuid.Nil())
+	counts, notConnected := map[proxies.State]int{}, 0
+	var isConnected bool
+	var state proxies.State
+	var count int
+	_, err := pgx.ForEachRow(rows, []any{&isConnected, &state, &count}, func() error {
+		if isConnected {
+			counts[state] = count
+		} else {
+			notConnected += count
+		}
+		return nil
+	})
+	return counts, notConnected, err
+}
+
+func (s *Store) CountProxies(ctx context.Context, heardAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
 	rows, _ := s.pool.Query(ctx, `
 		SELECT organization_id, state, count(*) FROM proxies
-		WHERE last_seen_at > $1 AND connection_id <> $2 GROUP BY organization_id, state`, seenAfter, uuid.Nil())
+		WHERE last_seen_at > $1 AND connection_id <> $2 GROUP BY organization_id, state`, heardAfter, uuid.Nil())
 	counts := map[uuid.UUID]map[proxies.State]int64{}
 	var organization uuid.UUID
 	var state proxies.State

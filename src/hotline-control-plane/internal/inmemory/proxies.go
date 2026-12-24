@@ -3,7 +3,9 @@ package inmemory
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -29,25 +31,63 @@ func (s *Store) PutProxy(_ context.Context, proxy proxies.Proxy) error {
 	return nil
 }
 
-func (s *Store) Proxies(_ context.Context, organization uuid.UUID, seenAfter time.Time) ([]proxies.Proxy, error) {
+func (s *Store) Proxies(_ context.Context, organization uuid.UUID, filter proxies.Filter) ([]proxies.Proxy, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := []proxies.Proxy{}
 	for _, proxy := range s.proxies {
-		if proxy.Organization == organization && proxy.LastSeenAt.After(seenAfter) {
+		if proxy.Organization == organization && proxy.LastSeenAt.After(filter.SeenAfter) && proxy.ID.Compare(filter.After) > 0 &&
+			kept(proxy, filter) {
 			list = append(list, proxy)
 		}
 	}
 	slices.SortFunc(list, func(a, b proxies.Proxy) int { return a.ID.Compare(b.ID) })
-	return list, nil
+	return list[:min(filter.Most, len(list))], nil
 }
 
-func (s *Store) CountProxies(_ context.Context, seenAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
+// kept tells whether the filter keeps a proxy, but for its organization, when
+// it was seen and its ID.
+func kept(proxy proxies.Proxy, filter proxies.Filter) bool {
+	connected := isConnected(proxy, filter.HeardAfter)
+	if filter.Connected != nil && connected != *filter.Connected ||
+		filter.States != nil && (!connected || !slices.Contains(filter.States, proxy.State)) {
+		return false
+	}
+	text := proxy.SearchText()
+	for _, word := range filter.Words {
+		if !strings.Contains(text, word) {
+			return false
+		}
+	}
+	return true
+}
+
+func isConnected(proxy proxies.Proxy, heardAfter time.Time) bool {
+	return proxy.Connection != uuid.Nil() && proxy.LastSeenAt.After(heardAfter)
+}
+
+func (s *Store) CountOrganizationProxies(_ context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (map[proxies.State]int, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	connected, notConnected := map[proxies.State]int{}, 0
+	for _, proxy := range s.proxies {
+		switch {
+		case proxy.Organization != organization || !proxy.LastSeenAt.After(seenAfter):
+		case isConnected(proxy, heardAfter):
+			connected[proxy.State]++
+		default:
+			notConnected++
+		}
+	}
+	return connected, notConnected, nil
+}
+
+func (s *Store) CountProxies(_ context.Context, heardAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	counts := map[uuid.UUID]map[proxies.State]int64{}
 	for _, proxy := range s.proxies {
-		if proxy.Connection == uuid.Nil() || !proxy.LastSeenAt.After(seenAfter) {
+		if !isConnected(proxy, heardAfter) {
 			continue
 		}
 		if counts[proxy.Organization] == nil {
@@ -77,7 +117,7 @@ func (s *Store) DeleteProxies(_ context.Context, seenBy time.Time) error {
 }
 
 func (s *Store) KeepLatestProxies(ctx context.Context, organization uuid.UUID, most int) error {
-	list, _ := s.Proxies(ctx, organization, time.Time{})
+	list, _ := s.Proxies(ctx, organization, proxies.Filter{Most: math.MaxInt})
 	slices.SortFunc(list, func(a, b proxies.Proxy) int { return b.LastSeenAt.Compare(a.LastSeenAt) })
 	s.mu.Lock()
 	defer s.mu.Unlock()

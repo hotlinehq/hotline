@@ -113,7 +113,7 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		Expect(sut.PutProxy(context.Background(), proxy)).To(Succeed())
 
 		Expect(sut.Store.Proxy(context.Background(), acme.ID, proxy.ID)).To(Equal(proxy))
-		Expect(sut.Proxies(context.Background(), acme.ID, noon())).To(Equal([]proxies.Proxy{proxy}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: noon(), Most: 100})).To(Equal([]proxies.Proxy{proxy}))
 	})
 
 	It("keeps the proxies of organizations apart, also those with one ID", func() {
@@ -137,13 +137,66 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		acme, _ := sut.Company("Acme")
 		gone, here, more := sut.Proxy(acme, noon()), sut.Proxy(acme, noon().Add(time.Second)), sut.Proxy(acme, noon().Add(time.Hour))
 
-		Expect(sut.Proxies(context.Background(), acme.ID, noon())).To(Equal([]proxies.Proxy{here, more}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: noon(), Most: 100})).To(Equal([]proxies.Proxy{here, more}))
 		Expect(sut.DeleteProxies(context.Background(), noon())).To(Succeed())
 
 		_, err := sut.Store.Proxy(context.Background(), acme.ID, gone.ID)
 		Expect(err).To(MatchError(proxies.ErrNoProxy))
-		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(Equal([]proxies.Proxy{here, more}))
-		Expect(sut.Proxies(context.Background(), uuid.NewV7(), noon())).To(Equal([]proxies.Proxy{}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: time.Time{}, Most: 100})).To(Equal([]proxies.Proxy{here, more}))
+		Expect(sut.Proxies(context.Background(), uuid.NewV7(), proxies.Filter{SeenAfter: noon(), Most: 100})).To(Equal([]proxies.Proxy{}))
+	})
+
+	It("gives the proxies a page at a time, in the order of their IDs", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		first, second := sut.Proxy(acme, noon().Add(time.Second)), sut.Proxy(acme, noon().Add(time.Second))
+		sut.Proxy(bolt, noon().Add(time.Second))
+		third := sut.Proxy(acme, noon().Add(time.Second))
+
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: noon(), Most: 2})).To(Equal([]proxies.Proxy{first, second}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: noon(), After: second.ID, Most: 2})).To(Equal([]proxies.Proxy{third}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: noon(), After: third.ID, Most: 2})).To(Equal([]proxies.Proxy{}))
+	})
+
+	It("keeps the proxies that are connected or not, or connected in some states, and counts them", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		heard := noon().Add(time.Minute)
+		silent := sut.Proxy(acme, heard)
+		gone := sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), func(p *proxies.Proxy) { p.Connection = uuid.Nil() })
+		failed := sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), func(p *proxies.Proxy) { p.State = proxies.Failed })
+		orphaned := sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), func(p *proxies.Proxy) { p.State = proxies.Orphaned })
+		sent := sut.Proxy(acme, heard.Add(time.Second))
+		silentRefused := sut.Changed(sut.Proxy(acme, heard), func(p *proxies.Proxy) { p.State = proxies.Refused })
+		yes, no := true, false
+
+		Expect(sut.Kept(acme, heard, nil, nil)).To(Equal([]proxies.Proxy{silent, gone, failed, orphaned, sent, silentRefused}))
+		Expect(sut.Kept(acme, heard, &yes, nil)).To(Equal([]proxies.Proxy{failed, orphaned, sent}))
+		Expect(sut.Kept(acme, heard, &no, nil)).To(Equal([]proxies.Proxy{silent, gone, silentRefused}))
+		Expect(sut.Kept(acme, heard, nil, []proxies.State{proxies.Failed, proxies.Refused})).To(Equal([]proxies.Proxy{failed}), "a state counts only while connected")
+		connected, notConnected, err := sut.CountOrganizationProxies(context.Background(), acme.ID, noon(), heard)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(connected).To(Equal(map[proxies.State]int{proxies.Failed: 1, proxies.Orphaned: 1, proxies.Sent: 1}))
+		Expect(notConnected).To(Equal(3))
+	})
+
+	It("finds proxies by words in their search text", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		prod := sut.Proxy(acme, noon().Add(time.Second))
+		eu := sut.Changed(sut.Proxy(acme, noon().Add(time.Second)), func(p *proxies.Proxy) {
+			p.Tags = map[string]string{"env": "prod", "Region": "EU_1", "city": "ZÜRICH"}
+		})
+
+		Expect(sut.Found(acme, "env=prod")).To(Equal([]proxies.Proxy{prod, eu}))
+		Expect(sut.Found(acme, "prod", "region=eu_1")).To(Equal([]proxies.Proxy{eu}))
+		Expect(sut.Found(acme, "city=zürich")).To(Equal([]proxies.Proxy{eu}), "small letters the database may not know")
+		Expect(sut.Found(acme, prod.ID.String())).To(Equal([]proxies.Proxy{prod}))
+		Expect(sut.Found(acme, "eu%1")).To(BeEmpty(), "a percent sign is a letter, not any letters")
+		Expect(sut.Found(acme, "e_v")).To(BeEmpty(), "an underscore is a letter, not any one")
+		Expect(sut.Found(acme, `\`)).To(BeEmpty())
+		Expect(sut.Found(acme)).To(Equal([]proxies.Proxy{prod, eu}))
 	})
 
 	It("keeps so many proxies of an organization that were seen last", func() {
@@ -156,11 +209,11 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		middle := sut.Proxy(acme, noon().Add(time.Minute))
 
 		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 3)).To(Succeed())
-		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(HaveLen(3))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: time.Time{}, Most: 100})).To(HaveLen(3))
 		Expect(sut.KeepLatestProxies(context.Background(), acme.ID, 2)).To(Succeed())
 
-		Expect(sut.Proxies(context.Background(), acme.ID, time.Time{})).To(Equal([]proxies.Proxy{last, middle}))
-		Expect(sut.Proxies(context.Background(), bolt.ID, time.Time{})).To(Equal([]proxies.Proxy{other}))
+		Expect(sut.Proxies(context.Background(), acme.ID, proxies.Filter{SeenAfter: time.Time{}, Most: 100})).To(Equal([]proxies.Proxy{last, middle}))
+		Expect(sut.Proxies(context.Background(), bolt.ID, proxies.Filter{SeenAfter: time.Time{}, Most: 100})).To(Equal([]proxies.Proxy{other}))
 	})
 
 	It("counts the proxies seen after a time that have a connection, by organization and state", func() {
@@ -215,6 +268,30 @@ func (s proxiesSUT) ProxyToken(organization accounts.Organization, by accounts.U
 }
 
 func secretOf(token proxies.Token) proxies.Hash { return proxies.Hash(hash(token.ID.String())) }
+
+// Changed stores a proxy again, changed.
+func (s proxiesSUT) Changed(proxy proxies.Proxy, change func(*proxies.Proxy)) proxies.Proxy {
+	change(&proxy)
+	Expect(s.PutProxy(context.Background(), proxy)).WithOffset(1).To(Succeed())
+	return proxy
+}
+
+// Kept are the proxies of an organization seen after noon that a filter by
+// connection and states keeps.
+func (s proxiesSUT) Kept(organization accounts.Organization, heardAfter time.Time, connected *bool, states []proxies.State) []proxies.Proxy {
+	list, err := s.Proxies(context.Background(), organization.ID,
+		proxies.Filter{SeenAfter: noon(), HeardAfter: heardAfter, Connected: connected, States: states, Most: 10})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return list
+}
+
+// Found are the proxies of an organization seen after noon that have each of
+// the words in their search text.
+func (s proxiesSUT) Found(organization accounts.Organization, words ...string) []proxies.Proxy {
+	list, err := s.Proxies(context.Background(), organization.ID, proxies.Filter{SeenAfter: noon(), Words: words, Most: 10})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return list
+}
 
 // Proxy stores a proxy the test only needs to be there.
 func (s proxiesSUT) Proxy(organization accounts.Organization, seenAt time.Time) proxies.Proxy {

@@ -1,7 +1,7 @@
 // The proxy configs of an organization.
 import { useCallback } from 'react';
 import type { JSX } from 'react';
-import { listProxies, listProxyConfigs, messageOf } from './api.ts';
+import { allProxies, listProxyConfigs, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import { Note, Table, TagList, Title } from './parts.tsx';
@@ -16,7 +16,7 @@ export function ProxyConfigs({ place }: { place: Place }): JSX.Element {
     5,
   );
   const { answer: proxies } = useAsked(
-    useCallback(() => listProxies(organization), [organization]),
+    useCallback(() => allProxies(organization), [organization]),
     5,
   );
   return (

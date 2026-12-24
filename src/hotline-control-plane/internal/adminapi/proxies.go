@@ -1,7 +1,9 @@
 package adminapi
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"uuid"
 
 	"hotline-control-plane/internal/proxies"
@@ -33,9 +35,15 @@ func (a api) DeleteProxyToken(ctx context.Context, request DeleteProxyTokenReque
 	return nil
 }
 
-func (a api) ListProxies(ctx context.Context, _ ListProxiesRequest) (ProxyList, error) {
-	list, err := a.proxies.List(ctx, organizationIn(ctx))
-	return ProxyList{Proxies: each(list, func(p proxies.Proxy) Proxy {
+func (a api) ListProxies(ctx context.Context, request ListProxiesRequest) (ProxyPage, error) {
+	organization := organizationIn(ctx)
+	page, more, listed := a.proxies.List(ctx, organization, proxies.Query{
+		View: proxies.View(orZero(request.View)), Search: orZero(request.Search), After: orZero(request.After), Limit: cmp.Or(orZero(request.Limit), 50),
+	})
+	counts, counted := a.proxies.CountViews(ctx, organization)
+	reply := ProxyPage{Counts: ProxyCounts{
+		All: counts.All, Attention: counts.Attention, Connected: counts.Connected, NotConnected: counts.NotConnected,
+	}, Proxies: each(page, func(p proxies.Proxy) Proxy {
 		reply := Proxy{
 			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, Connected: p.Connection != uuid.Nil(),
 			LastSeenAt: p.LastSeenAt, State: ProxyState(p.State), Problem: p.Problem,
@@ -44,7 +52,11 @@ func (a api) ListProxies(ctx context.Context, _ ListProxiesRequest) (ProxyList, 
 			reply.ProxyConfigID, reply.ProxyConfigVersion = &p.ProxyConfig, &p.ProxyConfigVersion
 		}
 		return reply
-	})}, err
+	})}
+	if more {
+		reply.Next = &page[len(page)-1].ID
+	}
+	return reply, errors.Join(listed, counted)
 }
 
 func (a api) GetOpampServer(context.Context, GetOpampServerRequest) (OpampServer, error) {

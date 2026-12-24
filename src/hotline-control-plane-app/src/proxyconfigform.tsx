@@ -2,7 +2,7 @@
 // that changes both use it.
 import { useCallback, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
-import { Refused, createProxyConfig, listProxies, listProxyConfigs, messageOf } from './api.ts';
+import { Refused, createProxyConfig, allProxies, listProxyConfigs, messageOf } from './api.ts';
 import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
@@ -618,7 +618,7 @@ const proxiesIn = (count: number): string =>
 function Reach({ place, id, tags }: { place: Place; id: string; tags: Tags }): JSX.Element | null {
   const organization = place.organization.id;
   const { answer: proxies, error: noProxies } = useAsked(
-    useCallback(() => listProxies(organization), [organization]),
+    useCallback(() => allProxies(organization), [organization]),
     5,
   );
   const { answer: configs, error: noConfigs } = useAsked(

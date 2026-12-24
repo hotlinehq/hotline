@@ -201,17 +201,120 @@ func (p *Proxies) DeletedTokens(ctx context.Context, ids []uuid.UUID) ([]uuid.UU
 	return slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return slices.Contains(kept, id) }), nil
 }
 
-// List gives the proxies of an organization that were seen in the last 7 days,
-// in the order of their IDs. Those that are not connected have no Connection.
-func (p *Proxies) List(ctx context.Context, organization uuid.UUID) ([]Proxy, error) {
+// View is a part of the list of proxies.
+type View string
+
+// The views of the list of proxies.
+const (
+	// All are all of them.
+	All View = ""
+	// Attention are those connected in a state that somebody has to look at,
+	// one of AttentionStates.
+	Attention View = "attention"
+	// Connected are those with a connection that were heard of lately.
+	Connected View = "connected"
+	// NotConnected are the others.
+	NotConnected View = "notConnected"
+)
+
+// AttentionStates are the states of the proxies in Attention.
+func AttentionStates() []State { return []State{Failed, Refused, Orphaned} }
+
+// Query picks a page of the proxies.
+type Query struct {
+	View View
+	// Search is words that each are in the ID or a tag, written name=value, in
+	// any case of letters. An empty one finds all.
+	Search string
+	// After is the ID that the ones before end with, uuid.Nil() for the first
+	// ones.
+	After uuid.UUID
+	// Limit is how many to give at most.
+	Limit int
+}
+
+// Filter is what a store picks the proxies of an organization by.
+type Filter struct {
+	// SeenAfter leaves out those not seen since. A proxy is connected when it
+	// has a Connection and was seen after HeardAfter.
+	SeenAfter, HeardAfter time.Time
+	// Connected, when it is not nil, keeps those that are or are not, and
+	// States, when it is not nil, those connected in one of these states.
+	Connected *bool
+	States    []State
+	// Words are each in the proxy's SearchText.
+	Words []string
+	// After is the ID the ones before end with, and Most how many to give at
+	// most.
+	After uuid.UUID
+	Most  int
+}
+
+// SearchText is what a search looks in: the ID and each tag written
+// name=value, in small letters. It is made here and not by a store, as which
+// small letters a database knows depends on how it was set up.
+func (p Proxy) SearchText() string {
+	said := []string{p.ID.String()}
+	for _, name := range slices.Sorted(maps.Keys(p.Tags)) {
+		said = append(said, name+"="+p.Tags[name])
+	}
+	return strings.ToLower(strings.Join(said, " "))
+}
+
+// Counts are how many proxies each view has.
+type Counts struct {
+	All, Attention, Connected, NotConnected int
+}
+
+// List gives a page of the proxies of an organization that were seen in the
+// last 7 days, in the order of their IDs, and whether more come after it.
+// Those that are not connected have no Connection.
+func (p *Proxies) List(ctx context.Context, organization uuid.UUID, query Query) (page []Proxy, more bool, err error) {
+	words := strings.Fields(strings.ToLower(query.Search))
+	// No tag has such letters, and a store may not know them.
+	if !naming.OneLine(strings.Join(words, " ")) {
+		return []Proxy{}, false, nil
+	}
 	now := p.now()
-	list, err := p.store.Proxies(ctx, organization, now.Add(-forgottenAfter))
-	for i := range list {
-		if now.Sub(list[i].LastSeenAt) >= silentAfter {
-			list[i].Connection = uuid.Nil()
+	filter := Filter{
+		SeenAfter: now.Add(-forgottenAfter), HeardAfter: now.Add(-silentAfter), Words: words,
+		// One more than asked tells whether there are more, without counting them.
+		After: query.After, Most: query.Limit + 1,
+	}
+	yes, no := true, false
+	switch query.View {
+	case Attention:
+		filter.Connected, filter.States = &yes, AttentionStates()
+	case Connected:
+		filter.Connected = &yes
+	case NotConnected:
+		filter.Connected = &no
+	}
+	page, err = p.store.Proxies(ctx, organization, filter)
+	for i := range page {
+		if now.Sub(page[i].LastSeenAt) >= silentAfter {
+			page[i].Connection = uuid.Nil()
 		}
 	}
-	return list, err
+	if len(page) > query.Limit {
+		return page[:query.Limit], true, err
+	}
+	return page, false, err
+}
+
+// CountViews counts the proxies of an organization in each view of List.
+func (p *Proxies) CountViews(ctx context.Context, organization uuid.UUID) (Counts, error) {
+	now := p.now()
+	connected, notConnected, err := p.store.CountOrganizationProxies(ctx, organization, now.Add(-forgottenAfter), now.Add(-silentAfter))
+	counts := Counts{NotConnected: notConnected}
+	for state, count := range connected {
+		counts.Connected += count
+		if slices.Contains(AttentionStates(), state) {
+			counts.Attention += count
+		}
+	}
+	counts.All = counts.Connected + counts.NotConnected
+	return counts, err
 }
 
 // Count gives how many connected proxies each organization has in each state,

@@ -435,6 +435,15 @@ nav a[aria-current] svg {
 
 /* Lists */
 
+.pages {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+
 .tally {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

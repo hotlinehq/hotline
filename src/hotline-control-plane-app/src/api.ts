@@ -28,6 +28,8 @@ import type {
   Organization,
   PasswordLink,
   Proxy,
+  ProxyPage,
+  ProxyView,
   ProxyConfig,
   ProxyToken,
   Read,
@@ -262,8 +264,26 @@ export const changeIntegration = (
 export const deleteIntegration = (organization: string, id: string): Promise<void> =>
   inside(organization).act('DELETE', integrationPath(id));
 
-export const listProxies = (organization: string): Promise<Proxy[]> =>
-  inside(organization).get('/api/v1/proxies', read.proxies);
+// listProxies gives a page of the proxies that fit. An empty search, view or
+// after is none.
+export function listProxies(
+  organization: string,
+  { view, search, after, limit }: { view: ProxyView | ''; search: string; after: string; limit: number },
+): Promise<ProxyPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (view !== '') query.set('view', view);
+  if (search !== '') query.set('search', search);
+  if (after !== '') query.set('after', after);
+  return inside(organization).get(`/api/v1/proxies?${query.toString()}`, read.proxyPage);
+}
+
+// allProxies follows the pages to the last, for the pages that need every
+// proxy.
+export async function allProxies(organization: string, after = ''): Promise<Proxy[]> {
+  const page = await listProxies(organization, { view: '', search: '', after, limit: 500 });
+  if (page.next === undefined) return page.proxies;
+  return [...page.proxies, ...(await allProxies(organization, page.next))];
+}
 
 const proxyConfigPath = (id: string): string => `/api/v1/proxy-configs/${encodeURIComponent(id)}`;
 
