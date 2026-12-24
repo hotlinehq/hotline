@@ -15,12 +15,8 @@ import (
 // TestFeatures runs the Gherkin files in ./features. The run is strict: a step
 // without a definition fails, and so does a run that finds no scenario.
 func TestFeatures(t *testing.T) {
-	repository, err := os.OpenRoot("../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = repository.Close() }()
-	sut := decisionsSUT{repository}
+	sut := forRepository(t)
+	defer sut.Close()
 	scenarios := 0
 	suite := godog.TestSuite{
 		Name: "hotline-control-plane decisions",
@@ -43,6 +39,17 @@ var errNotFollowed = errors.New("the decision is not followed")
 
 // decisionsSUT is the files of the repository. It reads none outside it.
 type decisionsSUT struct{ repository *os.Root }
+
+func forRepository(t *testing.T) decisionsSUT {
+	t.Helper()
+	repository, err := os.OpenRoot("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decisionsSUT{repository}
+}
+
+func (s decisionsSUT) Close() { _ = s.repository.Close() }
 
 func (s decisionsSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the file (\S+) holds "(.+)"$`, s.fileHolds)
