@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"hotline-control-plane/internal/postgres"
@@ -51,7 +52,7 @@ func (s *secret) given() bool { return s.env != "" || s.file != "" }
 // secret itself, given by mistake.
 func (s *secret) read() (string, error) {
 	if s.file != "" {
-		text, err := os.ReadFile(s.file)
+		text, err := os.ReadFile(filepath.Clean(s.file))
 		if err != nil {
 			return "", fmt.Errorf("the file that --%s-file names %w: %w", s.name, errUnreadable, errors.Unwrap(err))
 		}
@@ -82,22 +83,15 @@ func secretsKeyFlags(flags *flag.FlagSet) (key, old *secret) {
 	return key, old
 }
 
-// readSecretsKeys gives the keys that were given, in the order of the flags.
-func readSecretsKeys(flags ...*secret) ([]secrets.Key, error) {
-	var keys []secrets.Key
-	for _, given := range flags {
-		if !given.given() {
-			continue
-		}
-		text, err := given.read()
-		if err != nil {
-			return nil, err
-		}
-		key, err := secrets.ParseKey(strings.TrimSpace(text))
-		if err != nil {
-			return nil, fmt.Errorf("--%s-env or --%s-file: %w", given.name, given.name, err)
-		}
-		keys = append(keys, key)
+// readSecretsKey gives the key that the flags name. The error does not repeat it.
+func (s *secret) readSecretsKey() (secrets.Key, error) {
+	text, err := s.read()
+	if err != nil {
+		return secrets.Key{}, err
 	}
-	return keys, nil
+	key, err := secrets.ParseKey(strings.TrimSpace(text))
+	if err != nil {
+		return secrets.Key{}, fmt.Errorf("--%s-env or --%s-file: %w", s.name, s.name, err)
+	}
+	return key, nil
 }

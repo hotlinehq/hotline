@@ -118,8 +118,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		command = func(store *postgres.Store, logger *slog.Logger) error {
 			// Nothing saves a secret yet. A wrong key is found now all the same, and
 			// not once the first organization needs it.
-			if _, err := readSecretsKeys(key, old); err != nil {
-				return err
+			for _, given := range []*secret{key, old} {
+				if !given.given() {
+					continue
+				}
+				if _, err := given.readSecretsKey(); err != nil {
+					return err
+				}
 			}
 			var google adminapi.Google
 			if *googleFile != "" {
@@ -218,14 +223,18 @@ func makePasswordLink(ctx context.Context, email string, store *postgres.Store, 
 
 // changeSecretsKey encrypts every secret with the new key.
 func changeSecretsKey(ctx context.Context, key, old *secret, store *postgres.Store, logger *slog.Logger) error {
-	keys, err := readSecretsKeys(key, old)
+	newKey, err := key.readSecretsKey()
 	if err != nil {
 		return err
 	}
-	if keys[0] == keys[1] {
+	oldKey, err := old.readSecretsKey()
+	if err != nil {
+		return err
+	}
+	if newKey == oldKey {
 		return errSameKeys
 	}
-	changed, err := secrets.New(secrets.Store(store), time.Now, keys...).ChangeKey(ctx)
+	changed, err := secrets.New(secrets.Store(store), time.Now, newKey, oldKey).ChangeKey(ctx)
 	logger.Info("secrets encrypted with the new key", "changed", changed)
 	return err
 }
