@@ -433,6 +433,9 @@ var _ = Describe("The place where proxies connect", func() {
 
 var errBroken = errors.New("broken")
 
+// errNoIntegrations is another one, so that the log tells the two apart.
+var errNoIntegrations = errors.New("no integrations")
+
 // store can break, as a database does.
 type store struct {
 	*inmemory.Store

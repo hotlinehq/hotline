@@ -75,7 +75,7 @@ var _ = Describe("A proxy that asks about integrations", func() {
 		sut.DeleteIntegration(hobby)
 		Eventually(sut.log).Should(gbytes.Say("a proxy cannot be told of its integrations.*error=broken"))
 		sut.store.noChanges.Store(false)
-		Eventually(sut.log).Should(gbytes.Say("a proxy cannot be told of its integrations.*error=broken"))
+		Eventually(sut.log).Should(gbytes.Say(`a proxy cannot be told of its integrations.*error="no integrations"`))
 		Expect(proxy.Told()).To(HaveLen(1))
 		sut.store.noIntegrations.Store(false)
 		Eventually(proxy.LastTold).Should(Equal(knowsNot(hobby.ID)))
@@ -236,7 +236,7 @@ func (s *serverSUT) RenameAPI(name, next string) {
 
 func (s *store) KnownIntegrations(ctx context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
 	if s.noIntegrations.Load() {
-		return nil, errBroken
+		return nil, errNoIntegrations
 	}
 	return s.Store.KnownIntegrations(ctx, organization, tags, ids)
 }
