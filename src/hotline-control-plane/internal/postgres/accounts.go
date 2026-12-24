@@ -58,10 +58,19 @@ func (s *Store) AddMember(ctx context.Context, organization, user uuid.UUID, rol
 		organization, user, role)
 }
 
-func (s *Store) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+func (s *Store) Role(ctx context.Context, organization, session uuid.UUID) (accounts.Role, error) {
 	var role accounts.Role
-	err := s.pool.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", organization, user).Scan(&role)
-	return role, orNotFound(err)
+	err := s.pool.QueryRow(ctx, `
+		SELECT coalesce(members.role, '')
+		FROM sessions LEFT JOIN members ON members.user_id = sessions.user_id AND members.organization_id = $1
+		WHERE sessions.id = $2`, organization, session).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", accounts.ErrNoSession
+	}
+	if err == nil && role == "" {
+		return "", accounts.ErrNotFound
+	}
+	return role, err
 }
 
 func (s *Store) Members(ctx context.Context, organization uuid.UUID) ([]accounts.Member, error) {

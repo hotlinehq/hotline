@@ -62,7 +62,8 @@ func (a api) Session(w http.ResponseWriter, r *http.Request, role string) (conte
 }
 
 // Member is Session for a call inside the organization that its header names, and
-// checks that the caller has at least the role there. An organization the user is
+// checks that their session is not over, though their token still works, and that
+// they have at least the role there. An organization the user is
 // no member of gets the same answer as one that does not exist.
 func (a api) Member(w http.ResponseWriter, r *http.Request, role string) (context.Context, error) {
 	caller, err := a.caller(w, r)
@@ -73,7 +74,11 @@ func (a api) Member(w http.ResponseWriter, r *http.Request, role string) (contex
 	if err != nil {
 		return nil, err
 	}
-	has, err := a.users.RoleOf(r.Context(), organization, caller.User)
+	has, err := a.users.RoleOf(r.Context(), organization, caller)
+	if errors.Is(err, accounts.ErrNoSession) {
+		http.SetCookie(w, noSessionCookie())
+		return nil, errNotLoggedIn
+	}
 	if err != nil {
 		return nil, refused(err)
 	}

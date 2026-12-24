@@ -129,7 +129,7 @@ func (s Session) tokenEnd(now time.Time) time.Time {
 }
 
 // LogOut ends the session of a caller. A copy of its token works until it
-// ends, for 10 minutes at most.
+// ends, for 10 minutes at most, but in no organization: see RoleOf.
 func (a *Accounts) LogOut(ctx context.Context, caller Caller) error {
 	return a.store.DeleteSession(ctx, caller.Session)
 }

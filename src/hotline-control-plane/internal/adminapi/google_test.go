@@ -50,6 +50,19 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 		Expect(sut.log).To(gbytes.Say(`msg="user logged in"`))
 	})
 
+	It("keeps whoever knew the user's password out of the organization they join", func() {
+		sut := forGoogle()
+		sut.CreateUser("jan@gmail.com")
+		elsewhere := sut.WithPassword("jan@gmail.com")
+		invitation := sut.Invited("jan@gmail.com")
+
+		Expect(sut.LogInWithGoogle("jan@gmail.com", invitation).Code).To(Equal(http.StatusNoContent))
+
+		acme := sut.Acme()
+		Expect(sut.In(acme).call(http.MethodGet, "/api/v1/members", "").Code).To(Equal(http.StatusOK))
+		Expect(elsewhere.In(acme).call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnauthorized, "log in first"))
+	})
+
 	It("tells a stranger what to do, and logs no email", func() {
 		sut := forGoogle()
 
@@ -132,6 +145,17 @@ func (s googleSUT) CreateUser(email string) {
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
+// WithPassword is another browser, where the user logged in with a password.
+func (s googleSUT) WithPassword(email string) browserSUT {
+	_, link, err := s.users.NewPasswordLinkOfAnyone(context.Background(), email)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	_, err = s.users.SetPassword(context.Background(), link, evasPassword)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	other := s.Browser()
+	Expect(other.LogIn(email, evasPassword).Code).WithOffset(1).To(Equal(http.StatusNoContent))
+	return other
+}
+
 // Invited gives the token of an invitation to the new organization Acme.
 func (s googleSUT) Invited(email string) string {
 	acme, err := s.users.CreateOrganization(context.Background(), "Acme")
@@ -142,6 +166,14 @@ func (s googleSUT) Invited(email string) string {
 	_, token, err := s.users.Invite(context.Background(), boss.ID, acme.ID, email, accounts.Viewer)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return token
+}
+
+// Acme is the ID of the organization that Invited made.
+func (s googleSUT) Acme() string {
+	organizations, err := s.users.Organizations(context.Background())
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(organizations).WithOffset(1).To(HaveLen(1))
+	return organizations[0].ID.String()
 }
 
 // LogInWithGoogle is the whole login, with the token of an invitation if there is one.

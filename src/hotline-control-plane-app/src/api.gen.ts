@@ -69,7 +69,7 @@ export interface paths {
         /**
          * Log out of this browser
          * @description The browser forgets the cookie. A copy of it, if somebody has one,
-         *     works for up to 10 minutes more. Wait for the replies of other calls
+         *     works for up to 10 minutes more, but no longer inside an organization. Wait for the replies of other calls
          *     first: one that comes later can bring a new cookie.
          */
         delete: operations["logOut"];
@@ -132,13 +132,18 @@ export interface paths {
          * @description The user has to have an account with the email of the Google account, or
          *     the token of an invitation for that email, which they accept with this
          *     call. A user who joins this way needs no password. After the first time the
-         *     user is known by the ID of the Google account, whatever its email is.
+         *     user is known by the ID of the Google account, also when its email is another one
+         *     that Google runs.
+         *
+         *     It takes away the password that the user may have, and ends the sessions made
+         *     with it: from then on they log in with Google.
          *
          *     Only an email that Google runs is taken: one of gmail.com, or of a company
          *     account at Google. Any other, one that no user has, and one of another
          *     Google account than before get a `403`. A login that was
          *     started elsewhere, or that Google does not confirm, gets a `400` and has to be
-         *     started again.
+         *     started again. A `409` says that the user is a member now, or was one, and has
+         *     to log in. Failures count as in `logIn`, for the network address.
          */
         post: operations["logInWithGoogle"];
         delete?: never;
@@ -1625,7 +1630,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=…",
-                     *       "secret": "the-secret"
+                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
                      *     }
                      */
                     "application/json": components["schemas"]["StartedGoogleLogin"];
@@ -1645,7 +1650,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "secret": "the-secret",
+                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
                  *       "state": "the-state",
                  *       "code": "the-code"
                  *     }

@@ -181,10 +181,14 @@ func (s *Store) member(organization, user uuid.UUID) int {
 	return slices.IndexFunc(s.members, func(m member) bool { return m.organization == organization && m.user == user })
 }
 
-func (s *Store) Role(_ context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+func (s *Store) Role(_ context.Context, organization, session uuid.UUID) (accounts.Role, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	place := s.member(organization, user)
+	kept, found := s.sessions[session]
+	if !found {
+		return "", accounts.ErrNoSession
+	}
+	place := s.member(organization, kept.Caller.User)
 	if place < 0 {
 		return "", accounts.ErrNotFound
 	}

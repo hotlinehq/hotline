@@ -99,7 +99,7 @@ var _ = Describe("Joining with Google", func() {
 		Expect(jan.Email).To(Equal("jan@gmail.com"))
 		Expect(organization).To(Equal(sut.acme))
 		Expect(sut.CallerOf(sut.GoogleToken("1", "jan@gmail.com")).User).To(Equal(jan.ID))
-		Expect(sut.accounts.RoleOf(context.Background(), sut.acme.ID, jan.ID)).To(Equal(accounts.Viewer))
+		Expect(sut.RoleOf(jan, sut.acme)).To(Equal(accounts.Viewer))
 		_, _, err = sut.LogIn(home, "jan@gmail.com", "")
 		Expect(err).To(MatchError(accounts.ErrLogin))
 		_, _, err = sut.JoinWithGoogle(token, "1", "jan@gmail.com")
@@ -112,7 +112,7 @@ var _ = Describe("Joining with Google", func() {
 		eva, _, err := sut.JoinWithGoogle(sut.Invited("eva@acme.example"), "1", "eva@acme.example")
 
 		Expect(err).NotTo(HaveOccurred())
-		Expect(sut.accounts.RoleOf(context.Background(), sut.acme.ID, eva.ID)).To(Equal(accounts.Viewer))
+		Expect(sut.RoleOf(eva, sut.acme)).To(Equal(accounts.Viewer))
 	})
 
 	DescribeTable("takes only the Google account that the invitation is for",

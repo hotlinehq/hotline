@@ -30,7 +30,7 @@ var _ = Describe("An invitation", func() {
 		jan, err := sut.Accept(token, jansPassword)
 		Expect(err).NotTo(HaveOccurred())
 
-		Expect(sut.accounts.RoleOf(context.Background(), sut.acme.ID, jan.ID)).To(Equal(accounts.Viewer))
+		Expect(sut.RoleOf(jan, sut.acme)).To(Equal(accounts.Viewer))
 		user, _, err := sut.LogIn(home, "jan@acme.example", jansPassword)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(user).To(Equal(jan))
@@ -50,11 +50,10 @@ var _ = Describe("An invitation", func() {
 
 		_, err = sut.Accept(token, evasPassword)
 		Expect(err).To(MatchError(accounts.ErrLogin))
-		_, err = sut.accounts.RoleOf(context.Background(), bolt.ID, jan.ID)
-		Expect(err).To(MatchError(accounts.ErrNotFound))
+		Expect(sut.RoleOf(jan, bolt)).To(BeEmpty())
 		Expect(sut.Accept(token, jansPassword)).To(Equal(jan))
 
-		Expect(sut.accounts.RoleOf(context.Background(), bolt.ID, jan.ID)).To(Equal(accounts.Admin))
+		Expect(sut.RoleOf(jan, bolt)).To(Equal(accounts.Admin))
 	})
 
 	It("does not help to guess a password past the limit of a login", func() {
@@ -286,6 +285,18 @@ func (s linksSUT) Member(email string) accounts.User {
 }
 
 // ReplacePassword gives a member of Acme Eva's password.
+// RoleOf is the user's role in the organization, empty when they are no member.
+func (s linksSUT) RoleOf(user accounts.User, organization accounts.Organization) accounts.Role {
+	memberships, err := s.accounts.Memberships(context.Background(), user.ID)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	for _, membership := range memberships {
+		if membership.Organization.ID == organization.ID {
+			return membership.Role
+		}
+	}
+	return ""
+}
+
 func (s linksSUT) ReplacePassword(user accounts.User) {
 	token, _, err := s.accounts.NewPasswordLink(context.Background(), s.boss.ID, s.acme.ID, user.ID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

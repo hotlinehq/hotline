@@ -321,11 +321,11 @@ func (s *frailStore) Memberships(ctx context.Context, user uuid.UUID) ([]account
 	return s.Store.Memberships(ctx, user)
 }
 
-func (s *frailStore) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+func (s *frailStore) Role(ctx context.Context, organization, session uuid.UUID) (accounts.Role, error) {
 	if s.down {
 		return "", errDown
 	}
-	return s.Store.Role(ctx, organization, user)
+	return s.Store.Role(ctx, organization, session)
 }
 
 func (s *frailStore) DeleteSession(ctx context.Context, id uuid.UUID) error {

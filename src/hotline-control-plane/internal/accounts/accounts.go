@@ -98,9 +98,10 @@ type Store interface {
 	// AddMember gives ErrNotFound when there is no such organization or
 	// user, and ErrAlreadyMember when the user is a member.
 	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
-	// Role is the user's role in the organization. It gives ErrNotFound when
-	// they are no member of it, or there is no such organization.
-	Role(ctx context.Context, organization, user uuid.UUID) (Role, error)
+	// Role is the role in the organization of the user whose session it is. It
+	// gives ErrNoSession when there is no such session, and ErrNotFound when
+	// they are no member, or there is no such organization.
+	Role(ctx context.Context, organization, session uuid.UUID) (Role, error)
 	// ChangeRole gives a member another role and ends their sessions. One who
 	// is no admin any more also loses the invitations and password links they
 	// made in the organization. It gives ErrNotFound when they are no member,
@@ -223,10 +224,11 @@ func (a *Accounts) AddMember(ctx context.Context, organization, user uuid.UUID, 
 	return a.store.AddMember(ctx, organization, user, role)
 }
 
-// RoleOf is a user's role in an organization. It gives ErrNotFound when they are
-// no member of it, or there is no such organization.
-func (a *Accounts) RoleOf(ctx context.Context, organization, user uuid.UUID) (Role, error) {
-	return a.store.Role(ctx, organization, user)
+// RoleOf is a caller's role in an organization. It gives ErrNoSession when their
+// session has ended, though their token may still work elsewhere, and ErrNotFound
+// when they are no member, or there is no such organization.
+func (a *Accounts) RoleOf(ctx context.Context, organization uuid.UUID, caller Caller) (Role, error) {
+	return a.store.Role(ctx, organization, caller.Session)
 }
 
 // ChangeRole gives a member another role, and logs them out everywhere. The
