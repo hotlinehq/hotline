@@ -44,7 +44,18 @@ unset PASSWORD
 4. **As the proxy's image in everything else**: [its base image, static build, SBOM, provenance and signature](proxy-docker-image.md#decisions-peter-2026-11-01).
 5. **The SBOM names the libraries of the browser app too.** The SBOM is the list of what is inside. A scanner reads the Go libraries from the program, but React and the others are bundled into our own files, where it finds nothing. So the `package.json` of each, and no code, is in `/usr/share/hotline-control-plane-app`. A scan of the finished image then finds them as well. The build fails when React is missing from the SBOM. Ruled out: a second list made by npm, as BuildKit's scanner does not read it, and users would have two lists to look at.
 
-Check the signature with:
+## See what is inside, and who built it
+
+The SBOM is attached to the image in the registry, one for each platform. This lists each library with its version:
+
+```
+docker buildx imagetools inspect ghcr.io/hotlinehq/hotline-control-plane:edge \
+  --format '{{ range (index .SBOM "linux/arm64").SPDX.packages }}{{ .name }} {{ .versionInfo }}{{ println }}{{ end }}'
+```
+
+With `--format '{{ json (index .SBOM "linux/arm64").SPDX }}'` it prints the whole file, in the standard SPDX format. The proxy's image has one too.
+
+The signature proves that our workflow on GitHub built the image. Check it with:
 
 ```
 cosign verify ghcr.io/hotlinehq/hotline-control-plane:edge \

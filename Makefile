@@ -21,8 +21,11 @@ image-control-plane: control-plane-image-files
 control-plane-image-files: app
 	rm -rf dist/image/app-libraries
 	mkdir -p dist/image/app-libraries
-	cd src/hotline-control-plane-app && npm ls --omit dev --all --parseable | sed -n "s#^$$PWD/\(node_modules/.*\)#\1/package.json#p" | \
-		tar --create --files-from - | tar --extract --directory ../../dist/image/app-libraries
+	# In steps, not in one pipe, which would hide that one of them failed.
+	cd src/hotline-control-plane-app && npm ls --omit dev --all --parseable > ../../dist/app-libraries.txt
+	cd src/hotline-control-plane-app && sed -n "s#^$$PWD/\(node_modules/.*\)#\1/package.json#p" ../../dist/app-libraries.txt > ../../dist/app-libraries.files
+	tar --create --file dist/app-libraries.tar --directory src/hotline-control-plane-app --files-from dist/app-libraries.files
+	tar --extract --file dist/app-libraries.tar --directory dist/image/app-libraries
 	test -f dist/image/app-libraries/node_modules/react/package.json
 	for arch in amd64 arm64; do \
 		mkdir -p dist/image/linux_$$arch; \

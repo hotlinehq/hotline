@@ -11,6 +11,12 @@ on:
       - 'src/hotline-proxy-config/**'
       - 'src/hotline-spec/**'
       - 'src/hotline-spec-convert/**'
+      # Every module's dependencies meet in the workspace, so the versions of
+      # another one can change what is in this program.
+      - 'go.work'
+      - 'go.work.sum'
+      - '**/go.mod'
+      - '**/go.sum'
       - 'Makefile'
       - '.dockerignore'
       - '.github/workflows/control-plane-image-*.yml'
