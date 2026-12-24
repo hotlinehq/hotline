@@ -3,6 +3,7 @@
 package main_test
 
 import (
+	"encoding/base64"
 	"encoding/pem"
 	"io"
 	"net"
@@ -195,6 +196,24 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("without our address", func() string { return googleFile("https://hotline.acme.example/") }, "exactly one redirect address that ends in /login/callback"),
 	)
 
+	It("runs with a key for secrets, and with the one before it", func() {
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--secrets-key-file", keyFile("new"), "--old-secrets-key-file", keyFile("old"))
+
+		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+		sut.StopUntilItEnds()
+	})
+
+	DescribeTable("does not start with a key for secrets that is none, and does not repeat it",
+		func(says, flag string, value func() string) {
+			sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", flag, value())
+
+			Eventually(sut.Session).Should(gexec.Exit(1))
+			Expect(string(sut.Err.Contents())).To(And(ContainSubstring(says), Not(ContainSubstring("s3cret"))))
+		},
+		Entry("as it is a password", "--secrets-key-file: a key for secrets is 32 random bytes", "--secrets-key-file", func() string { return fileWith("s3cret") }),
+		Entry("as it is not there", "the environment variable that --secrets-key-env names is not set", "--secrets-key-env", func() string { return "HOTLINE_NOT_SET" }),
+	)
+
 	It("fails to migrate a database that does not answer", func() {
 		sut := forProgramWith(nowhere, "migrate")
 
@@ -283,6 +302,9 @@ var _ = Describe("The hotline-control-plane program", func() {
 		Entry("with a public address for proxies they do not speak", 2, "has to be a full address", "run", "--opamp-url", "ftp://hotline.acme.example", "--database-url-env", "A"),
 		Entry("with a public address for proxies that is only a port", 2, "has to be a full address", "run", "--opamp-url", "ws://:4320", "--database-url-env", "A"),
 		Entry("with no password for the server admin", 2, "give --password-env or --password-file", "create-server-admin", "--database-url-env", "A"),
+		Entry("with an old key for secrets alone", 2, "need the new key too", "run", "--old-secrets-key-env", "A", "--database-url-env", "A"),
+		Entry("with two keys for secrets", 2, "give --secrets-key-env or --secrets-key-file", "run", "--secrets-key-env", "A", "--secrets-key-file", "b", "--database-url-env", "A"),
+		Entry("with no old key for secrets to change", 2, "give --old-secrets-key-env or --old-secrets-key-file", "change-secrets-key", "--secrets-key-env", "A", "--database-url-env", "A"),
 		Entry("with two databases", 2, "give --database-url-env or --database-url-file", "migrate", "--database-url-env", "A", "--database-url-file", "b"),
 	)
 })
@@ -305,6 +327,16 @@ func googleFile(redirect string) string {
 	name := filepath.Join(GinkgoT().TempDir(), "google.json")
 	Expect(os.WriteFile(name, pretendgoogle.ClientFile(redirect), 0o600)).WithOffset(1).To(Succeed())
 	return name
+}
+
+// keyFile writes a key for secrets that is the same for the same name, and gives
+// the file's name.
+func keyFile(name string) string {
+	return fileWith(keyOf(name) + "\n")
+}
+
+func keyOf(name string) string {
+	return base64.StdEncoding.EncodeToString([]byte((name + strings.Repeat(".", 32))[:32]))
 }
 
 // withDatabase adds the flag of the database, and lets proxies connect at a

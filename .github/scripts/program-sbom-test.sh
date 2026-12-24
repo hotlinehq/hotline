@@ -12,6 +12,10 @@ mkdir "$work/bin"
 cat > "$work/bin/go" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = version ]; then cat "$3"; exit; fi
+# Anything but the finished Linux program as the source gives an SBOM with other
+# versions, so it is refused here.
+[[ "$1 $2 $3" = "run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@"*" bin" ]] || exit 1
+[[ "${@: -1}" = */hotline-proxy_edge_linux_amd64/hotline-proxy && -f "${@: -1}" ]] || exit 1
 while [ "$1" != -output ]; do shift; done
 echo written > "$2"
 STUB

@@ -310,6 +310,14 @@ model {
         path 'internal/apikeys'
       }
     }
+    secrets = package 'secrets' {
+      #domain
+      description 'The secrets an organization trusts us with, encrypted before a store gets them'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/secrets'
+      }
+    }
     naming = package 'naming' {
       #domain
       description 'What a name and a tag may be, for every part that has some'
@@ -547,6 +555,7 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.integrations
   controlPlane.cmd -[imports]-> controlPlane.proxyconfigs
   controlPlane.cmd -[imports]-> controlPlane.apikeys
+  controlPlane.cmd -[imports]-> controlPlane.secrets
   controlPlane.cmd -[imports]-> controlPlane.speccheck
   controlPlane.cmd -[imports]-> controlPlane.specdiff
   controlPlane.cmd -[imports]-> controlPlane.specfetch
@@ -569,6 +578,7 @@ model {
   controlPlane.postgres -[imports]-> controlPlane.integrations
   controlPlane.postgres -[imports]-> controlPlane.proxyconfigs
   controlPlane.postgres -[imports]-> controlPlane.apikeys
+  controlPlane.postgres -[imports]-> controlPlane.secrets
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
   controlPlane.inmemory -[imports]-> controlPlane.accounts
   controlPlane.inmemory -[imports]-> controlPlane.proxies
@@ -576,12 +586,14 @@ model {
   controlPlane.inmemory -[imports]-> controlPlane.integrations
   controlPlane.inmemory -[imports]-> controlPlane.proxyconfigs
   controlPlane.inmemory -[imports]-> controlPlane.apikeys
+  controlPlane.inmemory -[imports]-> controlPlane.secrets
   controlPlane.storetest -[imports]-> controlPlane.accounts
   controlPlane.storetest -[imports]-> controlPlane.proxies
   controlPlane.storetest -[imports]-> controlPlane.specs
   controlPlane.storetest -[imports]-> controlPlane.integrations
   controlPlane.storetest -[imports]-> controlPlane.proxyconfigs
   controlPlane.storetest -[imports]-> controlPlane.apikeys
+  controlPlane.storetest -[imports]-> controlPlane.secrets
   controlPlane.accounts -[imports]-> controlPlane.naming
   controlPlane.proxies -[imports]-> controlPlane.naming
   controlPlane.integrations -[imports]-> controlPlane.naming

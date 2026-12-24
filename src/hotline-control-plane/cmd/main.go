@@ -1,8 +1,8 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
 // browser app, the admin API and the proxies until SIGTERM or SIGINT, makes the
-// tables in its database, makes its first user, or lets a user set a new
-// password.
+// tables in its database, makes its first user, lets a user set a new password,
+// or changes the key of the secrets it keeps.
 package main
 
 import (
@@ -33,6 +33,7 @@ import (
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/secrets"
 	"hotline-control-plane/internal/speccheck"
 	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
@@ -52,6 +53,7 @@ const usage = `usage: hotline-control-plane <command> [flags]
   migrate              makes the tables in the database, or brings them up to date
   create-server-admin  makes the first user, who creates organizations
   password-link        prints a token with which a user sets a new password
+  change-secrets-key   encrypts the secrets of all organizations with a new key
 
 Run "hotline-control-plane <command> --help" for the flags of a command.
 `
@@ -66,24 +68,33 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin", "password-link"}, args[0]) {
+	// The name is from our list and not from the command line. Otherwise gosec
+	// takes every flag, and each file that one names, for something a stranger
+	// chose.
+	name := ""
+	for _, known := range []string{"run", "migrate", "create-server-admin", "password-link", "change-secrets-key"} {
+		if len(args) > 0 && args[0] == known {
+			name = known
+		}
+	}
+	if name == "" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	flags := flag.NewFlagSet("hotline-control-plane "+args[0], flag.ContinueOnError)
+	flags := flag.NewFlagSet("hotline-control-plane "+name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
-	secrets := []*secret{databaseURL}
+	given := []*secret{databaseURL}
 	about := thisRun()
 	check := func() error { return nil }
 	var command func(store *postgres.Store, logger *slog.Logger) error
-	switch args[0] {
+	switch name {
 	case "migrate":
 		command = func(store *postgres.Store, logger *slog.Logger) error { return migrate(ctx, store, logger) }
 	case "create-server-admin":
 		email := flags.String("email", "", "the server admin's email address, to log in with")
 		password := secretFlags(flags, "password", "their password, of 15 to 200 characters")
-		secrets = append(secrets, password)
+		given = append(given, password)
 		command = func(store *postgres.Store, logger *slog.Logger) error {
 			return createServerAdmin(ctx, *email, password, store, logger)
 		}
@@ -92,14 +103,38 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		command = func(store *postgres.Store, logger *slog.Logger) error {
 			return makePasswordLink(ctx, *email, store, stdout, logger)
 		}
+	case "change-secrets-key":
+		key, old := secretsKeyFlags(flags)
+		given = append(given, key, old)
+		command = func(store *postgres.Store, logger *slog.Logger) error {
+			return changeSecretsKey(ctx, key, old, store, logger)
+		}
 	case "run":
 		address := flags.String("address", "127.0.0.1:8090", "where the browser app and the admin API listen")
 		opampAddress := flags.String("opamp-address", "127.0.0.1:4320", "where proxies connect, at the path /v1/opamp")
 		opampURL := flags.String("opamp-url", "", "the public address proxies reach --opamp-address at, such as wss://hotline.acme.example/v1/opamp; the browser app shows it")
-		check = func() error { return checkOpampURL(*opampURL) }
+		key, old := secretsKeyFlags(flags)
+		key.optional, old.optional = true, true
+		given = append(given, key, old)
+		check = func() error {
+			if old.given() && !key.given() {
+				return errOldKeyAlone
+			}
+			return checkOpampURL(*opampURL)
+		}
 		googleFile := flags.String("google-client-file", "", "the JSON file that Google gives for a client of the type web application; with it, users can log in with Google")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
+			// Nothing saves a secret yet. A wrong key is found now all the same, and
+			// not once the first organization needs it.
+			for _, given := range []*secret{key, old} {
+				if !given.given() {
+					continue
+				}
+				if _, err := given.readSecretsKey(); err != nil {
+					return err
+				}
+			}
 			var google adminapi.Google
 			if *googleFile != "" {
 				file, err := (&secret{name: "google-client", file: *googleFile}).read()
@@ -124,7 +159,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return exitUsage
 	}
-	for _, secret := range secrets {
+	for _, secret := range given {
 		if err := secret.check(); err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			flags.Usage()
@@ -194,6 +229,32 @@ func makePasswordLink(ctx context.Context, email string, store *postgres.Store, 
 	_, err = fmt.Fprintln(stdout, token)
 	return err
 }
+
+// changeSecretsKey encrypts every secret with the new key.
+func changeSecretsKey(ctx context.Context, key, old *secret, store *postgres.Store, logger *slog.Logger) error {
+	newKey, err := key.readSecretsKey()
+	if err != nil {
+		return err
+	}
+	oldKey, err := old.readSecretsKey()
+	if err != nil {
+		return err
+	}
+	if newKey == oldKey {
+		return errSameKeys
+	}
+	changed, err := secrets.New(secrets.Store(store), time.Now, newKey, oldKey).ChangeKey(ctx)
+	if err != nil {
+		return fmt.Errorf("%d secrets were encrypted with the new key, but not all: %w", changed, err)
+	}
+	logger.Info("secrets encrypted with the new key", "changed", changed)
+	return nil
+}
+
+var (
+	errOldKeyAlone = errors.New("--old-secrets-key-env and --old-secrets-key-file need the new key too, with --secrets-key-env or --secrets-key-file")
+	errSameKeys    = errors.New("the new and the old key for secrets are the same")
+)
 
 var errOpampURL = errors.New("--opamp-url has to be a full address with ws, wss, http or https, such as wss://hotline.acme.example/v1/opamp")
 

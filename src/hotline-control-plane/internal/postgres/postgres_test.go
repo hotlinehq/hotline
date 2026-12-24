@@ -40,6 +40,7 @@ var _ = Describe("The store in PostgreSQL", func() {
 	storetest.KeepsIntegrations(shops)
 	storetest.KeepsProxyConfigs(func() storetest.AccountsAndProxyConfigs { return forDatabase(postgrestest.Database()).Store })
 	storetest.KeepsAPIKeys(func() storetest.AccountsAndAPIKeys { return forDatabase(postgrestest.Database()).Store })
+	storetest.KeepsSecrets(func() storetest.AccountsAndSecrets { return forDatabase(postgrestest.Database()).Store })
 	storetest.KeepsSpecs(func() storetest.AccountsAndSpecs { return forDatabase(postgrestest.Database()).Store })
 
 	It("finds nothing by letters that PostgreSQL does not take", func() {

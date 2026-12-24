@@ -17,6 +17,7 @@ import (
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/secrets"
 )
 
 // Store keeps everything in memory.
@@ -40,6 +41,7 @@ type Store struct {
 	apiKeys      map[uuid.UUID]apikeys.Key
 	// apiSecrets has the key of each secret, also of a deleted key.
 	apiSecrets map[apikeys.Hash]uuid.UUID
+	secrets    map[secretPlace]secrets.Secret
 	// specs has the versions of all specs, the oldest first.
 	specs        []*specVersion
 	apis         map[uuid.UUID]integrations.API
@@ -92,6 +94,7 @@ func New() *Store {
 		proxies:       map[proxyKey]proxies.Proxy{},
 		apiKeys:       map[uuid.UUID]apikeys.Key{},
 		apiSecrets:    map[apikeys.Hash]uuid.UUID{},
+		secrets:       map[secretPlace]secrets.Secret{},
 		apis:          map[uuid.UUID]integrations.API{},
 		integrations:  map[uuid.UUID]integrations.Integration{},
 		revisions:     map[uuid.UUID]int64{},
