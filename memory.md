@@ -89,7 +89,7 @@ Open only the file for the topic at hand.
 - AWS and SQS: [docs/decisions/aws-sqs.md](docs/decisions/aws-sqs.md)
 - SQS example: [docs/decisions/sqs-example.md](docs/decisions/sqs-example.md)
 - Shop example on Floci (a free local AWS, Terraform, a workflow, full traffic to a file, Grafana Cloud): [docs/decisions/floci-example.md](docs/decisions/floci-example.md)
-- Tripwires on decisions (a Confirmation and a Revisit if line per file, each checked by `features/decisions.feature`): [docs/decisions/tripwires.md](docs/decisions/tripwires.md)
+- Tripwires on decisions (a Confirmation and a Revisit if line per file, each checked by the `decisions.feature` of the proxy or of the control plane): [docs/decisions/tripwires.md](docs/decisions/tripwires.md)
 - Health check: [docs/decisions/health-checks.md](docs/decisions/health-checks.md)
 - Config reload, and the config from the control plane over OpAMP (`--opamp-server`; the config is its own module, `src/hotline-proxy-config`; the whole config changes live, no setting needs a restart, and every config field has a `reload` tag; `ValidateWithoutMachine` checks a config for the control plane and touches nothing on the machine): [docs/decisions/config-reload.md](docs/decisions/config-reload.md)
 - Load test runner: [docs/decisions/load-runner.md](docs/decisions/load-runner.md)
