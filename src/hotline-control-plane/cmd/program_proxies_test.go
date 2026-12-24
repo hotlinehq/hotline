@@ -81,8 +81,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 	It("is no reason to warn when a stop ends the sending of the numbers", func() {
 		collector := forStuckCollector()
 		sut := forControlPlaneWith("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+collector.URL+"/v1/metrics", "OTEL_METRIC_EXPORT_INTERVAL=100")
-		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
-		Eventually(collector.Proxies).WithTimeout(20 * time.Second).ShouldNot(BeEmpty())
+		Eventually(collector.WasSentMetrics).WithTimeout(20 * time.Second).Should(BeTrue())
 
 		sut.Stop()
 
@@ -215,6 +214,17 @@ func forControlPlaneWith(environment ...string) *controlPlaneSUT {
 	sut.Call(http.MethodPost, "/api/v1/invitation/accept", `{"token":"`+invited["token"].(string)+`","password":"correct horse battery"}`)
 	sut.LogIn("jan@acme.example")
 	return sut
+}
+
+// WasSentMetrics says whether metrics were sent to it since it was asked last, also
+// when there were no proxies to count.
+func (c collector) WasSentMetrics() bool {
+	select {
+	case <-c.metrics:
+		return true
+	default:
+		return false
+	}
 }
 
 // Proxies are the numbers of proxies it got, each by its organization and
