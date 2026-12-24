@@ -31,6 +31,10 @@ attributes:
   type: string
   brief: ""
   stability: development
+- key: hotline.integration.state
+  type: string
+  brief: ""
+  stability: development
 - key: hotline.panic.place
   type: string
   brief: ""
@@ -221,7 +225,7 @@ metrics:
 - name: hotline.integration.not_confirmed
   instrument: counter
   unit: "{call}"
-  brief: "Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. Their records say hotline.integration.confirmed false."
+  brief: "Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. Their records say hotline.integration.state not_confirmed."
   stability: development
   annotations:
     hotline:
@@ -230,7 +234,7 @@ metrics:
 - name: hotline.integration.unknown
   instrument: counter
   unit: "{call}"
-  brief: "Calls with an integration ID that the control plane does not know for this proxy. They count as not-passed, and the proxy logs the ID."
+  brief: "Calls with an integration ID that the control plane does not know for this proxy. Their records say hotline.integration.state not_known, and the proxy logs the ID."
   stability: development
   annotations:
     hotline:
@@ -291,7 +295,9 @@ metrics:
   stability: development
   attributes:
   - ref: hotline.integration.id
-    requirement_level: required
+    requirement_level: recommended
+  - ref: hotline.integration.state
+    requirement_level: recommended
   - ref: http.request.method
     requirement_level: required
   - ref: otel.metric.overflow
@@ -313,7 +319,9 @@ metrics:
   - ref: error.type
     requirement_level: recommended
   - ref: hotline.integration.id
-    requirement_level: required
+    requirement_level: recommended
+  - ref: hotline.integration.state
+    requirement_level: recommended
   - ref: http.request.method
     requirement_level: required
   - ref: http.response.status_code

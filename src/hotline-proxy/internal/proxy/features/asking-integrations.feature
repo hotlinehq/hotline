@@ -155,6 +155,22 @@ Feature: Integrations that the control plane tells of
     Then the 2 records are of the app's integration
     And the 2 records say url.template /v2/customer_sessions/{customerSessionId} and hotline.ingress connect
 
+  Scenario Outline: The user name of a SOCKS5 sign-in is asked about, not replaced by the listener's integration
+    Given a certificate authority named customer in certs
+    And the socks5 listener picks it with integration "ci-lint"
+    And an app that trusts the interception certificate authority
+    And the control plane has the integrations, not the config
+    When the app asks the socks5 listener for api.talon.one:443 signed in as talon-shop-a and names api.talon.one in the handshake
+    And the app calls the vendor in the tunnel
+    And <what is said>
+    Then the 1 record has the ID that the app sent
+    And the 1 record <says>
+
+    Examples:
+      | what is said                                          | says                                                                                        |
+      | the control plane answers                             | says url.template /v2/customer_sessions/{customerSessionId} and hotline.ingress socks5       |
+      | the control plane answers that it does not know the ID | says hotline.integration.state not_known and hotline.ingress socks5                         |
+
   Scenario: An upload is checked part by part though its answer comes after it
     Given the OpenAI audio spec from specs
     And the control plane has the integrations, not the config
