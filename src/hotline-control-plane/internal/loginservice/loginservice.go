@@ -167,6 +167,10 @@ func (s *Services) SwitchOn(ctx context.Context, by, organization uuid.UUID, sec
 	}
 	account, err := s.finish(ctx, saved, secret, state, code)
 	if err != nil {
+		// Another admin may have saved one meanwhile, and its secret is gone then.
+		if now, _, again := s.toTest(ctx, organization); again == nil && now.ID != saved.ID {
+			err = accounts.ErrNotConfirmed
+		}
 		return nil, err
 	}
 	codes, err := s.users.SwitchOnLoginService(ctx, by, saved, account)
@@ -198,15 +202,16 @@ func (s *Services) LogIn(ctx context.Context, from netip.Addr, name, secret, sta
 		if service, err = s.users.LoginServiceNamed(ctx, name); err == nil {
 			account, err = s.finish(ctx, service, secret, state, code)
 		}
-		if err != nil && s.isGone(ctx, service) {
-			return accounts.ErrNotConfirmed
-		}
 		return err
 	})
-	if err != nil {
-		return accounts.User{}, uuid.Nil(), "", err
+	var user accounts.User
+	var token string
+	if err == nil {
+		user, token, err = s.users.LogInWithService(ctx, service, account)
 	}
-	user, token, err := s.users.LogInWithService(ctx, service, account)
+	if err != nil && s.isGone(ctx, service) {
+		err = accounts.ErrNotConfirmed
+	}
 	return user, service.Organization, token, err
 }
 
@@ -231,8 +236,8 @@ func (s *Services) finish(ctx context.Context, service accounts.LoginService, se
 		return accounts.ServiceAccount{}, fmt.Errorf("the secret of the login service: %w", err)
 	}
 	var says struct {
-		Email    string         `json:"email"`
-		Verified jsontext.Value `json:"email_verified"`
+		Email         string
+		EmailVerified jsontext.Value
 	}
 	id, err := s.login(service, clientSecret).Finish(ctx, secret, state, code, &says)
 	if err != nil {
@@ -240,7 +245,7 @@ func (s *Services) finish(ctx context.Context, service accounts.LoginService, se
 	}
 	// Many services leave it out, and some write it as a text. An organization
 	// trusts its own service, so only a no counts.
-	switch verified := string(says.Verified); {
+	switch verified := string(says.EmailVerified); {
 	case says.Email == "", verified != "" && verified != "true" && verified != `"true"`:
 		return accounts.ServiceAccount{}, accounts.ErrNoEmail
 	}

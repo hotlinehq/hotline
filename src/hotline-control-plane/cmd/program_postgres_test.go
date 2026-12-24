@@ -224,7 +224,7 @@ func (s programSUT) SaveLoginService(organization uuid.UUID, provider string) *h
 	login := s.Post("/api/v1/session", `{"email":"eva@acme.example","password":"correct horse battery"}`)
 	Expect(login).WithOffset(1).To(HaveHTTPStatus(http.StatusNoContent))
 	body := `{"name":"acme","returnAddress":"https://hotline.example/login/acme/callback","provider":"` + provider + `","clientId":"a","clientSecret":"b"}`
-	request, err := http.NewRequest(http.MethodPut, "http://"+s.Address()+"/api/v1/login-service", strings.NewReader(body))
+	request, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPut, "http://"+s.Address()+"/api/v1/login-service", strings.NewReader(body))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Org", organization.String())

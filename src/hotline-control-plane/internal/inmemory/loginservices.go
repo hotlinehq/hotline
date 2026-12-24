@@ -99,6 +99,9 @@ func (s *Store) SwitchOnLoginService(_ context.Context, by, organization, id uui
 	})
 	s.loginServices[slices.IndexFunc(s.loginServices, isIt)].IsOn = true
 	s.recoveryCodes[organization] = slices.Clone(codes)
+	maps.DeleteFunc(s.passwordLinks, func(_ accounts.Hash, link passwordLink) bool {
+		return link.madeBy != uuid.Nil() && s.member(organization, link.user) >= 0 && !s.hasPasswordElsewhere(organization, link.user)
+	})
 	maps.DeleteFunc(s.sessions, func(_ uuid.UUID, session accounts.Session) bool { return session.Caller.Organization == organization })
 	return nil
 }

@@ -72,7 +72,8 @@ type loginServiceStore interface {
 	LoginServiceNamed(ctx context.Context, name string) (LoginService, error)
 	// SwitchOnLoginService lets users in through a service that was tried out,
 	// and no more through the one before. The codes take the place of all
-	// recovery codes. Sessions that opened the organization alone end. account
+	// recovery codes. Sessions that opened the organization alone end, and so do
+	// password links that its admins made. account
 	// is the one of by at the service, in place of the one they had there, so
 	// that they get in. It gives ErrNotConfirmed when the service was saved again
 	// since, and ErrOtherAccount when another member has the account.

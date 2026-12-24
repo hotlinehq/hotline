@@ -101,7 +101,7 @@ var _ = Describe("Setting up a login service", func() {
 		Expect(sut.Services.Save(context.Background(), sut.eva.ID, service, strings.Repeat("a", 1001))).To(MatchError(loginservice.ErrSecret))
 		service.Provider += "/nowhere"
 		Expect(sut.Save(service)).To(MatchError(loginservice.ErrUnreachable))
-		Expect(sut.log).To(gbytes.Say(`msg="login service not found" organization.id=` + sut.acme.ID.String() + ` error="404`))
+		Expect(sut.log).To(gbytes.Say(`msg="login service not found" organization.id=` + sut.acme.ID.String() + ` error="the login service does not say where its parts are: 404`))
 		service.Name = "A"
 		Expect(sut.Save(service)).To(MatchError(accounts.ErrLoginName))
 	})
@@ -158,6 +158,16 @@ var _ = Describe("Setting up a login service", func() {
 
 		_, _, _, err := sut.LogInAs("eva@acme.example")
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("has to be tested again when another admin saved one during the test", func() {
+		sut := forServices()
+		Expect(sut.Save(sut.Service())).To(Succeed())
+		sut.store.beforeSecret = func() { Expect(sut.Save(sut.Service())).To(Succeed()) }
+
+		_, err := sut.TestAs("eva@acme.example")
+
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
 	It("tells when it cannot look which secrets are old", func() {
@@ -265,6 +275,16 @@ var _ = Describe("A login through the organization's service", func() {
 		sut.store.beforeSecret = sut.SwitchedOn
 
 		_, _, _, err = sut.LogIn(context.Background(), home(), "acme", secret, "", "")
+
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
+	})
+
+	It("has to start again also when that happened at the very end", func() {
+		sut := forServices()
+		sut.SwitchedOn()
+		sut.store.beforeSession = sut.SwitchedOn
+
+		_, _, _, err := sut.LogInAs("eva@acme.example")
 
 		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
@@ -398,9 +418,14 @@ type frailStore struct {
 	*inmemory.Store
 
 	down string
-	// beforeSave and beforeSecret run once, before a service is saved and a
-	// secret is read.
-	beforeSave, beforeSecret func()
+	// These run once: before a service is saved, a secret is read, or a session
+	// is added.
+	beforeSave, beforeSecret, beforeSession func()
+}
+
+func (s *frailStore) AddSessionOfService(ctx context.Context, session accounts.Session, service uuid.UUID) error {
+	once(&s.beforeSession)
+	return s.Store.AddSessionOfService(ctx, session, service)
 }
 
 func once(run *func()) {

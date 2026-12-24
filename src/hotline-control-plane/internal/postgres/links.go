@@ -113,9 +113,7 @@ func (s *Store) AcceptInvitation(ctx context.Context, token accounts.Hash, user 
 			return orLinkError(err)
 		}
 		if isNew {
-			err = changeOne(ctx, tx, accounts.ErrEmailTaken, `
-				INSERT INTO users (id, email, created_at, password_hash) VALUES ($1, $2, $3, $4)
-				ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash WHERE NOT `+hasLogin,
+			_, err = tx.Exec(ctx, "INSERT INTO users (id, email, created_at, password_hash) VALUES ($1, $2, $3, $4)",
 				user.ID, user.Email, user.CreatedAt, passwordHash)
 		} else {
 			var kept string

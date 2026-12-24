@@ -77,10 +77,10 @@ func (g *Google) Start() (address, secret string) { return g.login.Start(true) }
 // is, as openid.Login does. It also gives accounts.ErrNotGoogles.
 func (g *Google) Finish(ctx context.Context, secret, state, code string) (accounts.GoogleAccount, error) {
 	var says struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
+		Email         string
+		EmailVerified bool
 		// HD is the domain of a company account at Google.
-		HD string `json:"hd"`
+		HD string
 	}
 	id, err := g.login.Finish(ctx, secret, state, code, &says)
 	if err != nil {

@@ -98,10 +98,6 @@ type Store interface {
 	User(ctx context.Context, id uuid.UUID) (User, error)
 	// UserByEmail gives ErrNotFound when nobody has the email.
 	UserByEmail(ctx context.Context, email string) (User, error)
-	// HasLogin says whether the user with the email has a password or a Google
-	// account. Somebody who joined through the login service of an organization has
-	// neither.
-	HasLogin(ctx context.Context, email string) (bool, error)
 	// AddMember gives ErrNotFound when there is no such organization or
 	// user, and ErrAlreadyMember when the user is a member.
 	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error

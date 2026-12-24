@@ -77,7 +77,7 @@ func (a *Accounts) connectGoogle(ctx context.Context, account GoogleAccount) (Us
 // the invitation is for its email. Someone new gets an account without a
 // password. It gives the user and the organization they joined.
 func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string, account GoogleAccount) (User, Organization, error) {
-	invitation, err := a.store.InvitationByToken(ctx, hashOf(token), a.time())
+	invitation, hasAccount, err := a.InvitationOf(ctx, token)
 	if err != nil {
 		return User{}, Organization{}, err
 	}
@@ -89,11 +89,8 @@ func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string,
 		return User{}, Organization{}, ErrNotTheInvited
 	}
 	now := a.time()
-	user, isNew, err := a.userOrNew(ctx, email, now)
-	if err != nil {
-		return User{}, Organization{}, err
-	}
-	if !isNew {
+	user := User{ID: uuid.NewV7(), Email: email, CreatedAt: now}
+	if hasAccount {
 		user, err = a.connectGoogle(ctx, account)
 	} else if _, err = a.store.UserByGoogle(ctx, account.ID); errors.Is(err, ErrNotFound) {
 		// Their first login connects them.
@@ -106,7 +103,7 @@ func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string,
 		err = ErrOtherGoogle
 	}
 	if err == nil {
-		err = a.store.AcceptInvitation(ctx, hashOf(token), user, "", isNew, now)
+		err = a.store.AcceptInvitation(ctx, hashOf(token), user, "", !hasAccount, now)
 	}
 	if errors.Is(err, ErrLogin) {
 		err = ErrPasswordSet

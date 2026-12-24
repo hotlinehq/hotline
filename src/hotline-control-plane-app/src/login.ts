@@ -320,7 +320,7 @@ async function invitationPage(token: string): Promise<void> {
       ...(hasAccount
         ? {
             label: 'Your password',
-            hint: 'You have an account already. Use its password. An admin of an organization you are in can give you a link for a new one.',
+            hint: 'You have an account already. Use its password. If it has none, ask whoever runs this Hotline for a link to set one.',
             isNew: false,
           }
         : { ...newPassword, label: 'Choose a password' }),

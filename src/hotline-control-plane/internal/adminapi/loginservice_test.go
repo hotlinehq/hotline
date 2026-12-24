@@ -80,12 +80,12 @@ var _ = Describe("The login service of an organization through the admin API", f
 		sut := forOwnLogin()
 		code := sut.SwitchedOn()[0]
 		eva := sut.Browser()
-		recover := func(name, email, code string) *httptest.ResponseRecorder {
+		withCode := func(name, email, code string) *httptest.ResponseRecorder {
 			return eva.call(http.MethodPost, "/api/v1/login-services/"+name+"/recovery-session", `{"email":"`+email+`","code":"`+code+`"}`)
 		}
 
-		Expect(recover("acme", "eva@acme.example", "wrong")).To(refuse(http.StatusUnauthorized, "the recovery code is wrong"))
-		Expect(recover("acme", "eva@acme.example", code).Code).To(Equal(http.StatusNoContent))
+		Expect(withCode("acme", "eva@acme.example", "wrong")).To(refuse(http.StatusUnauthorized, "the recovery code is wrong"))
+		Expect(withCode("acme", "eva@acme.example", code).Code).To(Equal(http.StatusNoContent))
 		Expect(sut.log).To(gbytes.Say(`msg="user logged in" .*organization.id=` + sut.acme + ` with="a recovery code"`))
 		made := eva.In(sut.acme).call(http.MethodPost, "/api/v1/recovery-codes", "")
 

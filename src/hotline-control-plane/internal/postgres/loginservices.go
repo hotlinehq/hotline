@@ -64,6 +64,11 @@ func (s *Store) SwitchOnLoginService(ctx context.Context, by, organization, id u
 			err = changeOne(ctx, tx, accounts.ErrNotConfirmed, "UPDATE login_services SET is_on = true WHERE organization_id = $1 AND id = $2 AND NOT is_on", organization, id)
 		}
 		return do(ctx, tx, err, append(replaceRecoveryCodes(organization, codes),
+			statement{`
+				DELETE FROM password_links USING members WHERE password_links.made_by IS NOT NULL
+				AND members.user_id = password_links.user_id AND members.organization_id = $1
+				AND NOT EXISTS (SELECT FROM members AS others WHERE others.user_id = password_links.user_id AND others.organization_id <> $1
+					AND ` + opensWithPassword("others.organization_id") + ")", []any{organization}},
 			statement{"DELETE FROM sessions WHERE organization_id = $1", []any{organization}},
 			statement{`
 				DELETE FROM login_service_accounts USING login_services WHERE login_services.id = $1 AND user_id = $2

@@ -43,15 +43,6 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (accounts.User, e
 	return userOf(s.pool.QueryRow(ctx, "SELECT id, email, created_at, server_admin FROM users WHERE email = $1", email))
 }
 
-// hasLogin is whether a row of users has a password or a Google account.
-const hasLogin = "(coalesce(users.password_hash, '') <> '' OR users.google_id IS NOT NULL)"
-
-func (s *Store) HasLogin(ctx context.Context, email string) (bool, error) {
-	var has bool
-	err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT FROM users WHERE email = $1 AND "+hasLogin+")", email).Scan(&has)
-	return has, err
-}
-
 func userOf(row pgx.Row) (accounts.User, error) {
 	var user accounts.User
 	err := row.Scan(&user.ID, &user.Email, &user.CreatedAt, &user.ServerAdmin)

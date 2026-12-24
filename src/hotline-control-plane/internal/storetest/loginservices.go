@@ -145,23 +145,25 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(sut.CheckPasswordLink(context.Background(), hash("after"), noon())).To(Succeed())
 	})
 
-	It("lets a user who has no login yet choose a password with an invitation, once", func() {
+	It("ends the password links that its admins made before it was on, and no others", func() {
 		sut := forLoginServices(empty())
 		bolt, jan := sut.Company("Bolt")
-		third, lea := sut.Company("Third")
-		zoe := sut.User("zoe@acme.example")
-		Expect(sut.HasLogin(context.Background(), zoe.Email)).To(BeFalse())
-		Expect(sut.HasLogin(context.Background(), "nobody@acme.example")).To(BeFalse())
-		sut.Invitation(bolt, jan, zoe.Email, "bolt's")
-		sut.Invitation(third, lea, zoe.Email, "third's")
+		zoe, lea := sut.User("zoe@acme.example"), sut.User("lea@acme.example")
+		for _, user := range []accounts.User{zoe, lea} {
+			sut.Join(sut.acme, user, accounts.Viewer)
+		}
+		Expect(sut.KeepPasswordLink(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID, hash("acme's"), noon().Add(time.Hour))).To(Succeed())
+		Expect(sut.KeepPasswordLinkOfAnyone(context.Background(), lea.ID, hash("server's"), noon().Add(time.Hour))).To(Succeed())
+		sut.On(sut.acme, sut.eva, "acme")
+		sut.Join(bolt, lea, accounts.Viewer)
+		sut.Join(bolt, zoe, accounts.Viewer)
+		Expect(sut.CheckPasswordLink(context.Background(), hash("acme's"), noon())).To(MatchError(accounts.ErrLink))
+		Expect(sut.CheckPasswordLink(context.Background(), hash("server's"), noon())).To(Succeed())
+		Expect(sut.KeepPasswordLink(context.Background(), jan.ID, bolt.ID, zoe.ID, hash("bolt's"), noon().Add(time.Hour))).To(Succeed())
 
-		Expect(sut.AcceptInvitation(context.Background(), hash("bolt's"), zoe, "a hash", true, noon())).To(Succeed())
-		Expect(sut.AcceptInvitation(context.Background(), hash("third's"), zoe, "another", true, noon())).To(MatchError(accounts.ErrEmailTaken))
+		sut.On(sut.acme, sut.eva, "acme")
 
-		Expect(sut.HasLogin(context.Background(), zoe.Email)).To(BeTrue())
-		_, kept, err := sut.PasswordHash(context.Background(), zoe.Email)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(kept).To(Equal("a hash"))
+		Expect(sut.CheckPasswordLink(context.Background(), hash("bolt's"), noon())).To(Succeed())
 	})
 
 	It("forgets the account of a member who is removed", func() {

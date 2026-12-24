@@ -464,10 +464,11 @@ export interface paths {
          *
          *     The admin passes it on by hand: the control plane sends no email. The
          *     member uses it with `setPassword` within 24 hours. The one before stops
-         *     working. A member who is also in another organization, or is the server
-         *     admin, gets a `409`, as the link would open that too: whoever runs the
-         *     control plane makes their link with `hotline-control-plane
-         *     password-link`.
+         *     working. A member who is also in another organization that a password
+         *     opens, or is the server admin, gets a `409`, as the link would open that
+         *     too: whoever runs the control plane makes their link with
+         *     `hotline-control-plane password-link`. An organization with its own
+         *     login service gets a `403`, as no password opens it.
          */
         post: operations["createPasswordLink"];
         delete?: never;

@@ -149,17 +149,6 @@ func (s *Store) User(_ context.Context, id uuid.UUID) (accounts.User, error) {
 	return user, nil
 }
 
-func (s *Store) HasLogin(_ context.Context, email string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	user, found := s.userByEmail(email)
-	return found && s.hasLogin(user.ID), nil
-}
-
-func (s *Store) hasLogin(user uuid.UUID) bool {
-	return s.passwords[user] != "" || s.googles[user] != ""
-}
-
 func (s *Store) UserByEmail(_ context.Context, email string) (accounts.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -301,6 +290,14 @@ func (s *Store) changeable(by, organization, user uuid.UUID, role accounts.Role)
 func (s *Store) opensWithPassword(organization uuid.UUID) bool {
 	_, own := s.loginServiceOn(organization)
 	return !own
+}
+
+// hasPasswordElsewhere is whether a password opens another organization for
+// the user too.
+func (s *Store) hasPasswordElsewhere(organization, user uuid.UUID) bool {
+	return slices.ContainsFunc(s.members, func(m member) bool {
+		return m.user == user && m.organization != organization && s.opensWithPassword(m.organization)
+	})
 }
 
 // endSessionsOf ends those of a user that open the organization. When it has
@@ -614,7 +611,7 @@ func (s *Store) AcceptInvitation(_ context.Context, token accounts.Hash, user ac
 		return err
 	}
 	if isNew {
-		if other, taken := s.userByEmail(user.Email); taken && (other.ID != user.ID || s.hasLogin(user.ID)) {
+		if _, taken := s.userByEmail(user.Email); taken {
 			return accounts.ErrEmailTaken
 		}
 		s.users[user.ID], s.passwords[user.ID] = user, passwordHash
@@ -643,10 +640,7 @@ func (s *Store) KeepPasswordLink(_ context.Context, by, organization, user uuid.
 	if !s.opensWithPassword(organization) {
 		return accounts.ErrOwnLogin
 	}
-	elsewhere := func(m member) bool {
-		return m.user == user && m.organization != organization && s.opensWithPassword(m.organization)
-	}
-	if s.users[user].ServerAdmin || slices.ContainsFunc(s.members, elsewhere) {
+	if s.users[user].ServerAdmin || s.hasPasswordElsewhere(organization, user) {
 		return accounts.ErrNotAlone
 	}
 	s.deletePasswordLink(user)

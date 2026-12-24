@@ -34,7 +34,14 @@ type Addresses struct {
 	Notes, Keys string
 }
 
-var errPlain = errors.New("the login service has an address that does not begin with https://")
+var (
+	errNoAnswer = errors.New("the login service does not say where its parts are")
+	errPlain    = errors.New("the login service has an address that does not begin with https://")
+)
+
+// anyCase matches names without case and underscores: services write jwks_uri
+// and email_verified.
+func anyCase() json.Options { return json.MatchCaseInsensitiveNames(true) }
 
 // wellKnown is where a login service tells its addresses, after its own.
 const wellKnown = "/.well-known/openid-configuration"
@@ -51,14 +58,15 @@ func Discover(ctx context.Context, client *http.Client, address string) (Address
 		found, err = oidc.NewProvider(ctx, address)
 	}
 	if err != nil {
-		return Addresses{}, short(err)
+		return Addresses{}, fmt.Errorf("%w: %s", errNoAnswer, short(err))
 	}
-	var more struct {
-		Keys string `json:"jwks_uri"`
-	}
+	var said jsontext.Value
 	// It never fails, as NewProvider read the same text.
-	_ = found.Claims(&more)
-	service := Addresses{Issuer: address, LogIn: found.Endpoint().AuthURL, Notes: found.Endpoint().TokenURL, Keys: more.Keys}
+	_ = found.Claims(&said)
+	var more struct{ JWKSURI string }
+	// What we cannot read stays empty, and is refused below.
+	_ = json.Unmarshal(said, &more, anyCase())
+	service := Addresses{Issuer: address, LogIn: found.Endpoint().AuthURL, Notes: found.Endpoint().TokenURL, Keys: more.JWKSURI}
 	for _, part := range []string{service.Issuer, service.LogIn, service.Notes, service.Keys} {
 		if parsed, err := url.Parse(part); err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 			return Addresses{}, errPlain
@@ -115,7 +123,7 @@ func (l *Login) Start(choose bool) (address, secret string) {
 
 // Finish changes the code that the browser came back with for the service's
 // note, gives the ID the service knows the user by, and reads the rest of the
-// note into says. secret is the one of Start, and state came with the code. It
+// note into says, where names match without case and underscores. secret is the one of Start, and state came with the code. It
 // gives accounts.ErrOtherLogin, or accounts.ErrNotConfirmed with more for the
 // log.
 func (l *Login) Finish(ctx context.Context, secret, state, code string, says any) (string, error) {
@@ -144,22 +152,22 @@ func (l *Login) Finish(ctx context.Context, secret, state, code string, says any
 	var claims jsontext.Value
 	// It never fails, as Verify read the same text.
 	_ = note.Claims(&claims)
-	if err := json.Unmarshal(claims, says); err != nil {
+	if err := json.Unmarshal(claims, says, anyCase()); err != nil {
 		return "", notConfirmed(err)
 	}
 	return note.Subject, nil
 }
 
-func notConfirmed(err error) error { return fmt.Errorf("%w: %w", accounts.ErrNotConfirmed, short(err)) }
+func notConfirmed(err error) error { return fmt.Errorf("%w: %s", accounts.ErrNotConfirmed, short(err)) }
 
 // short cuts off an error for the log: the libraries put the whole answer of the
 // service into it, which anybody may have made large.
-func short(err error) error {
+func short(err error) string {
 	text := err.Error()
 	if len(text) > 300 {
-		text = strings.ToValidUTF8(text[:300], "") + "…"
+		return strings.ToValidUTF8(text[:300], "") + "…"
 	}
-	return errors.New(text)
+	return text
 }
 
 // madeOf gives a value for one use that does not tell the secret it is made of.
