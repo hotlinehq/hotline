@@ -170,7 +170,7 @@ An alarm for Prometheus or Grafana, where the names have underscores:
 max by (organization_id, state) (hotline_control_plane_proxies{state=~"orphaned|failed|refused"}) > 0
 ```
 
-Several copies of the control plane on one database all send the same numbers, so take their `max`, as here, and never their `sum`. `OTEL_METRIC_EXPORT_INTERVAL` changes how often the numbers go out, in milliseconds.
+Several copies of the control plane on one database all send the same numbers, so take their `max`, as here, and never their `sum`. `OTEL_METRIC_EXPORT_INTERVAL` changes how often the numbers go out, in milliseconds. A collector that takes logs only refuses the numbers, and the control plane warns each time: name it with `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` instead, such as `http://127.0.0.1:4318/v1/logs`, and no numbers are sent.
 
 ## Changing the database's tables
 

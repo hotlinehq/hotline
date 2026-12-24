@@ -256,6 +256,8 @@ func serve(ctx context.Context, about *resource.Resource, address, opampAddress,
 	}
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
+		// First of all, so that no count sees proxies that were just cut off.
+		stopMetrics()
 		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
 		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()

@@ -19,7 +19,7 @@ const countTimeout = 10 * time.Second
 
 // sendMetrics counts the proxies every minute and sends the numbers to a
 // collector, over HTTP, when OpenTelemetry's own variables name one
-// (OTEL_EXPORTER_OTLP_ENDPOINT, or the one for metrics alone). stop ends it.
+// (OTEL_EXPORTER_OTLP_ENDPOINT, or the one for metrics alone). stop ends it, and may be called again.
 func sendMetrics(ctx context.Context, about *resource.Resource, fleet *proxies.Proxies) (stop func(), err error) {
 	if !hasCollector("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT") {
 		return func() {}, nil
@@ -55,8 +55,8 @@ func sendMetrics(ctx context.Context, about *resource.Resource, fleet *proxies.P
 			return nil
 		}))
 	return func() {
-		// No last count goes out: the proxies are just being cut off. So there
-		// is nothing to wait for, and nothing to say when it fails.
+		// Shutdown would send one more count, in which proxies are missing that
+		// are about to be cut off. With a context that has ended it does not.
 		ended, cancel := context.WithCancel(ctx)
 		cancel()
 		_ = provider.Shutdown(ended)

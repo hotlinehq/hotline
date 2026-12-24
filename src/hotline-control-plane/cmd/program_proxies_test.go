@@ -74,6 +74,8 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 
 		Eventually(collector.Proxies).WithTimeout(20 * time.Second).Should(And(
 			HaveKeyWithValue(sut.organization+" orphaned", BeEquivalentTo(1)), HaveKeyWithValue(sut.organization+" applied", BeEquivalentTo(0))))
+		sut.Stop()
+		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
 	})
 
 	It("is cut off within 10 seconds when its token is deleted, and keeps running", func() {
@@ -203,11 +205,15 @@ func forControlPlaneWith(environment ...string) *controlPlaneSUT {
 	return sut
 }
 
-// Proxies are the next numbers of proxies it gets, each by its organization and
-// state.
+// Proxies are the numbers of proxies it got, each by its organization and
+// state, and none when it got nothing since it was asked last.
 func (c collector) Proxies() map[string]int64 {
 	var sent metricspb.MetricsData
-	Expect(proto.Unmarshal(<-c.metrics, &sent)).To(Succeed())
+	select {
+	case body := <-c.metrics:
+		Expect(proto.Unmarshal(body, &sent)).To(Succeed())
+	default:
+	}
 	counts := map[string]int64{}
 	for _, of := range sent.GetResourceMetrics() {
 		for _, scope := range of.GetScopeMetrics() {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -75,6 +76,22 @@ var _ = Describe("The hotline-control-plane program", func() {
 
 		Eventually(sut.Err).WithTimeout(20 * time.Second).Should(gbytes.Say("the proxies cannot be counted"))
 		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+	})
+
+	It("counts no proxies any more while it stops, as they are being cut off", func() {
+		sut := forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_METRIC_EXPORT_INTERVAL=100",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+forCollector().URL+"/v1/metrics"), withDatabase([]string{"run", "--address", "127.0.0.1:0", "--shutdown-timeout", "1s"}))
+		// A connection that says nothing keeps it from stopping at once.
+		slow, err := new(net.Dialer).DialContext(GinkgoT().Context(), "tcp", sut.Address())
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(slow.Close)
+		Eventually(sut.Err).WithTimeout(20 * time.Second).Should(gbytes.Say("the proxies cannot be counted"))
+
+		sut.Stop()
+
+		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit())
+		_, whileStopping, _ := strings.Cut(string(sut.Err.Contents()), "hotline control plane stopping")
+		Expect(whileStopping).NotTo(ContainSubstring("the collector did not get"))
 	})
 
 	It("does not start with a collector it cannot be set up to send metrics to", func() {

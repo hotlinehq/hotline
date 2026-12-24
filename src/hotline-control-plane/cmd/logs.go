@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -28,6 +29,11 @@ func newLogger(ctx context.Context, about *resource.Resource, stderr io.Writer) 
 	lines := slog.NewJSONHandler(stderr, nil)
 	// What goes wrong on the way to the collector is told on stderr alone.
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		// A stop cancels the count of proxies that is under way. Nothing cancels
+		// the log: its last lines run out of time instead.
+		if errors.Is(err, context.Canceled) {
+			return
+		}
 		slog.New(lines).Warn("the collector did not get all log lines and metrics", "error", err.Error())
 	}))
 	if !hasCollector("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") {
