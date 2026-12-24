@@ -1,17 +1,26 @@
-name: golangci-lint
+# Lint and tests of the proxy and of the modules that belong to it: its config,
+# the spec rules and the test kit. Each program has a workflow of its own, and a
+# pull request runs only those it can affect: docs/decisions/tests-in-ci.md.
+name: proxy
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  golangci:
-    name: lint
-    runs-on: ubuntu-latest
+  affected:
+    uses: ./.github/workflows/affected.yml
+
+  lint:
+    name: proxy lint
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.proxy != 'false' }}
+    runs-on: ubuntu-24.04
     steps:
       # Records this job's calls (the failed downloads, for example) to Grafana
       # Cloud through Hotline, without changing the steps below. First on
@@ -42,27 +51,18 @@ jobs:
         with:
           go-version: '1.27.4'
           check-latest: false
+          cache-dependency-path: |
+            src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
+            src/hotline-spec/go.sum
+            src/hotline-testkit/go.sum
+            go.work.sum
       - name: tests wait through wait_test.go
         run: bash .github/scripts/check-test-waits.sh
       - name: goroutines run through the panic catcher
         run: |
           bash .github/scripts/check-goroutines.sh
           bash .github/scripts/check-goroutines.sh src/hotline-spec
-          bash .github/scripts/check-goroutines.sh src/hotline-control-plane
-      - name: the control plane's API uses only the standard library
-        run: bash .github/scripts/check-api-imports.sh
-      # The Go code of the control plane's OpenAPI files is written by
-      # make api-code, and the committed code must match, so the published
-      # API and the code never drift apart (Peter, 2026-12-21).
-      - name: API code matches the OpenAPI files
-        run: |
-          make api-code
-          git diff --exit-code src/hotline-control-plane || {
-            echo "::error::run make api-code and commit the .gen.go files"
-            exit 1
-          }
-      - name: the API code generator stops at a rule it does not know
-        run: bash .github/scripts/check-api-rules.sh
       # The fuzz targets build only with the fuzz tag, which the nightly
       # fuzz workflow alone used, so a pull request could break them
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
@@ -74,9 +74,6 @@ jobs:
       - name: spec rules build on their own
         working-directory: src/hotline-spec
         run: GOWORK=off go vet ./...
-      - name: spec converter builds on its own
-        working-directory: src/hotline-spec-convert
-        run: GOWORK=off go vet ./...
       # Every arrow between the proxy's packages is on the allowed list in
       # .go-arch-lint.yml; a new one fails here until Peter agrees to it
       # (Peter, 2026-12-07).
@@ -85,12 +82,6 @@ jobs:
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       - name: package arrows of the spec rules
         working-directory: src/hotline-spec
-        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
-      - name: package arrows of the spec converter
-        working-directory: src/hotline-spec-convert
-        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
-      - name: package arrows of the control plane
-        working-directory: src/hotline-control-plane
         run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
       # The allowed arrows are built from the C4 model of the packages
       # (docs/architecture/packages.c4), and docs/architecture/code.c4 shows
@@ -118,82 +109,37 @@ jobs:
             echo "::error::run make lineage and commit openlineage.json"
             exit 1
           }
-      - name: golangci-lint-hotline
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./src/hotline
-      - name: golangci-lint-hotline-control-plane
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./src/hotline-control-plane
-      - name: golangci-lint-hotline-proxy
+      - name: golangci-lint hotline-proxy
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.15
           working-directory: ./src/hotline-proxy
-      - name: golangci-lint-hotline-proxy-config
+      - name: golangci-lint hotline-proxy-config
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.15
           working-directory: ./src/hotline-proxy-config
-      - name: golangci-lint-hotline-spec
+      - name: golangci-lint hotline-spec
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.15
           working-directory: ./src/hotline-spec
-      - name: golangci-lint-hotline-spec-convert
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./src/hotline-spec-convert
-      - name: golangci-lint-hotline-testkit
+      - name: golangci-lint hotline-testkit
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.15
           working-directory: ./src/hotline-testkit
-      - name: golangci-lint-example-aws-shop
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./examples/aws-shop
-      - name: golangci-lint-tools-aws-openapi
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./tools/aws-openapi
-      - name: golangci-lint-tools-stripe-openapi
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./tools/stripe-openapi
-      - name: golangci-lint-tools-c4-arch-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./tools/c4-arch-lint
-      - name: golangci-lint-tools-go-lineage
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./tools/go-lineage
-      - name: golangci-lint-tools-metrics-registry
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
-        with:
-          version: v2.15
-          working-directory: ./tools/metrics-registry
       - name: hotline teardown
         if: ${{ always() && env.GRAFANA_OTLP_AUTH != '' }}
         uses: hotlinehq/hotline-github-action/teardown@7808f6513d8667a6375a1395974c9108ee6c3aeb # hotline-github-action main, for the latest Hotline
 
-  # The load test and the mutation tests run only on main and at night, so a
-  # pull request could break what they build unseen (Peter, 2026-12-07).
-  # This builds them without running them: the proxy and k6 as the load test
-  # builds them, and the mutation tool with a syntax check of its script.
-  tools-build:
-    name: load and mutation build
-    runs-on: ubuntu-latest
+  test:
+    name: proxy test
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.proxy != 'false' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -202,17 +148,52 @@ jobs:
           check-latest: false
           cache-dependency-path: |
             src/hotline-proxy/go.sum
-            src/hotline-spec/go.sum
             src/hotline-proxy-config/go.sum
+            src/hotline-spec/go.sum
             src/hotline-testkit/go.sum
-            load/go.sum
-            load/k6ws/go.sum
             go.work.sum
-      - name: build the proxy and k6 for the load test
-        run: make load-proxy k6
-      - name: build the load test runner
-        run: go build ./load/...
-      - name: install Gremlins, as the mutation tests do
-        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
-      - name: check the mutation script
-        run: bash -n .github/scripts/mutation.sh
+      # The path probe's ping tests need the ICMP socket an ordinary user
+      # may open. Docker allows it by default; this runner does not.
+      - name: let the tests ping
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      # Downloads go first, tried up to three times: a dropped download
+      # from the module proxy once failed every package (docs/flakes.md).
+      - name: download modules
+        run: |
+          for try in 1 2 3; do
+            go mod download && exit 0
+            echo "module download failed (try $try), trying again"
+            sleep 10
+          done
+          exit 1
+      - name: run tests
+        run: make test-proxy
+      # The metrics page shows docs/architecture/data/metrics.yaml, built
+      # from the proxy's code and what make test-proxy's feature tests received, so
+      # the page never drifts from what the proxy sends (Peter, 2026-12-20).
+      - name: metrics.yaml matches the code and the tests
+        run: |
+          make metrics-file
+          git diff --exit-code docs/architecture/data/metrics.yaml || {
+            echo "::error::run make metrics and commit metrics.yaml"
+            exit 1
+          }
+      - name: check coverage threshold
+        run: make cover-proxy
+      - name: render coverage report
+        if: failure()
+        run: |
+          if [ -f cover-proxy.out ]; then
+            go tool cover -html=cover-proxy.out -o cover-proxy.html
+          fi
+      - name: upload coverage report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report-proxy
+          path: cover-proxy.*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: shrink build caches
+        if: always()
+        run: make clean-cache

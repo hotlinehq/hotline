@@ -9,6 +9,26 @@ image:
 	done
 	docker buildx build -f src/hotline-proxy/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-proxy .
 
+# image-control-plane builds the control plane's Docker image for both
+# platforms, from what control-plane-image-files makes, as CI does: the program
+# for each platform with the browser app inside, and the package.json of every
+# library in the app, so the image's SBOM names them
+# (docs/control-plane-docker-image.md).
+.PHONY: image-control-plane control-plane-image-files
+image-control-plane: control-plane-image-files
+	docker buildx build -f src/hotline-control-plane/Dockerfile --platform linux/amd64,linux/arm64 -t hotline-control-plane .
+
+control-plane-image-files: app
+	rm -rf dist/image/app-libraries
+	mkdir -p dist/image/app-libraries
+	cd src/hotline-control-plane-app && npm ls --omit dev --all --parseable | sed -n "s#^$$PWD/\(node_modules/.*\)#\1/package.json#p" | \
+		tar --create --files-from - | tar --extract --directory ../../dist/image/app-libraries
+	test -f dist/image/app-libraries/node_modules/react/package.json
+	for arch in amd64 arm64; do \
+		mkdir -p dist/image/linux_$$arch; \
+		(cd src/hotline-control-plane && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o ../../dist/image/linux_$$arch/hotline-control-plane ./cmd) || exit 1; \
+	done
+
 # postgres starts the PostgreSQL 19 that the control plane's tests need, in
 # Docker, on port 54318 (Peter, 2026-12-22). It keeps nothing:
 # "docker stop hotline-test-postgres" ends it and its data. CI starts the same
@@ -21,8 +41,8 @@ postgres:
 # test-postgres runs the tests of the control plane's PostgreSQL adapter, and
 # of its program with a real database, on the server of "make postgres". They
 # are a suite of their own: no other test needs a database (Peter,
-# 2026-12-22). Their coverage is added to that of "make test", so "make cover"
-# needs both, with "make test" first.
+# 2026-12-22). Their coverage is added to that of "make test-control-plane", so
+# "make cover-control-plane" needs both, with "make test-control-plane" first.
 .PHONY: test-postgres
 test-postgres:
 	rm -rf postgres-cover
@@ -34,7 +54,7 @@ test-postgres:
 	HOTLINE_PROXY=$(CURDIR)/postgres-cover/hotline-proxy HOTLINE_CONTROL_PLANE=$(CURDIR)/postgres-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/postgres-cover/data \
 		go test -tags e2e,postgres -count=1 -run TestEndToEnd ./src/hotline-control-plane/cmd/
 	go tool covdata textfmt -i=postgres-cover/data -o postgres-cover/program.out
-	test ! -f cover.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover.out
+	test ! -f cover-control-plane.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover-control-plane.out
 
 # app builds the control plane's browser app, which "go build" then puts in
 # its program. A program built without it has the API and no app.
@@ -68,48 +88,68 @@ check:
 	$(MAKE) test-postgres
 	$(MAKE) cover
 
-# test needs no database; "make test-postgres" has the tests that do.
+# test needs no database; "make test-postgres" has the tests that do. Each
+# program has its own tests and its own coverage, so CI can run only those a
+# change can affect (Peter, 2026-12-24).
+.PHONY: test test-proxy test-control-plane test-tools
 test:
-	rm -f cover.out metrics-cover.out .metrics/received.jsonl
+	$(MAKE) test-proxy
+	$(MAKE) test-control-plane
+	$(MAKE) test-tools
+
+# test-proxy tests the proxy, and the modules that belong to it.
+test-proxy:
+	rm -f cover-proxy.out .metrics/received.jsonl
 	mkdir -p .metrics
-	go clean -testcache
 	# No test runs with the race detector, which made CI too slow (Peter,
-	# 2026-11-11). The metrics tests measure all metrics code, as digestcompare
-	# also covers tdigest and ddsketch.
+	# 2026-11-11).
 	# The feature tests also write down every metric they receive, for make
 	# metrics-file.
 	HOTLINE_RECEIVED_METRICS=$(CURDIR)/.metrics/received.jsonl \
-		go test ./src/hotline-proxy/... ./src/hotline-proxy-config/... ./src/hotline-spec/... ./src/hotline-testkit/... -coverprofile=./cover.out -covermode=atomic \
+		go test -count=1 ./src/hotline-proxy/... ./src/hotline-proxy-config/... ./src/hotline-spec/... ./src/hotline-testkit/... -coverprofile=./cover-proxy.out -covermode=atomic \
 		-coverpkg=./src/hotline-proxy/...,./src/hotline-proxy-config/...,./src/hotline-spec/...,./src/hotline-testkit/...
-	go test ./src/hotline/... -coverprofile=./metrics-cover.out -covermode=atomic -coverpkg=./src/hotline/...
-	tail -n +2 metrics-cover.out >> cover.out
-	go test ./src/hotline-spec-convert/... -coverprofile=./spec-convert-cover.out -covermode=atomic -coverpkg=./src/hotline-spec-convert/...
-	tail -n +2 spec-convert-cover.out >> cover.out
-	go test ./src/hotline-control-plane/... -coverprofile=./control-plane-cover.out -covermode=atomic -coverpkg=./src/hotline-control-plane/...
-	tail -n +2 control-plane-cover.out >> cover.out
-	go test ./examples/aws-shop/...
-	go test ./tools/aws-openapi/...
-	go test ./tools/stripe-openapi/...
-	go test ./tools/c4-arch-lint/...
-	go test ./tools/go-lineage/...
-	go test ./tools/metrics-registry/...
-	go test ./load/...
-	$(MAKE) e2e
-	tail -n +2 e2e-cover.out >> cover.out
+	$(MAKE) e2e-proxy
+	tail -n +2 e2e-cover/proxy.out >> cover-proxy.out
 
-# e2e runs the @e2e scenarios against the built hotline-proxy program, and
-# the tests of the built hotline-control-plane program. The programs are built
-# to record coverage, which lands in e2e-cover.out.
-e2e:
-	rm -rf e2e-cover e2e-cover.out
-	mkdir -p e2e-cover/data
+# test-control-plane tests the control plane and the spec converter, which it
+# uses.
+test-control-plane:
+	rm -f cover-control-plane.out
+	go test -count=1 ./src/hotline-control-plane/... -coverprofile=./cover-control-plane.out -covermode=atomic -coverpkg=./src/hotline-control-plane/...
+	go test -count=1 ./src/hotline-spec-convert/... -coverprofile=./spec-convert-cover.out -covermode=atomic -coverpkg=./src/hotline-spec-convert/...
+	tail -n +2 spec-convert-cover.out >> cover-control-plane.out
+	$(MAKE) e2e-control-plane
+	tail -n +2 e2e-cover/control-plane.out >> cover-control-plane.out
+
+# test-tools tests what belongs to neither: our tools, the examples, the load
+# test, and the metrics packages, which measure all metrics code, as
+# digestcompare also covers tdigest and ddsketch.
+test-tools:
+	go test -count=1 ./src/hotline/... -coverprofile=./cover-tools.out -covermode=atomic -coverpkg=./src/hotline/...
+	go test -count=1 ./examples/aws-shop/... ./tools/aws-openapi/... ./tools/stripe-openapi/... \
+		./tools/c4-arch-lint/... ./tools/go-lineage/... ./tools/metrics-registry/... ./load/...
+
+# e2e-proxy runs the @e2e scenarios against the built hotline-proxy program,
+# and e2e-control-plane the tests of the built hotline-control-plane program.
+# The programs are built to record coverage, which lands in e2e-cover/.
+.PHONY: e2e e2e-proxy e2e-control-plane
+e2e: e2e-proxy e2e-control-plane
+
+e2e-proxy:
+	rm -rf e2e-cover/proxy
+	mkdir -p e2e-cover/proxy
 	cd src/hotline-proxy && go build -cover -covermode=atomic -coverpkg=./...,hotline-proxy-config/...,hotline-spec/... -o ../../e2e-cover/hotline-proxy ./cmd
-	HOTLINE_PROXY=$(CURDIR)/e2e-cover/hotline-proxy GOCOVERDIR=$(CURDIR)/e2e-cover/data \
+	HOTLINE_PROXY=$(CURDIR)/e2e-cover/hotline-proxy GOCOVERDIR=$(CURDIR)/e2e-cover/proxy \
 		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-proxy/internal/proxy/
+	go tool covdata textfmt -i=e2e-cover/proxy -o e2e-cover/proxy.out
+
+e2e-control-plane:
+	rm -rf e2e-cover/control-plane
+	mkdir -p e2e-cover/control-plane
 	cd src/hotline-control-plane && go build -cover -covermode=atomic -coverpkg=./... -o ../../e2e-cover/hotline-control-plane ./cmd
-	HOTLINE_CONTROL_PLANE=$(CURDIR)/e2e-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/e2e-cover/data \
+	HOTLINE_CONTROL_PLANE=$(CURDIR)/e2e-cover/hotline-control-plane GOCOVERDIR=$(CURDIR)/e2e-cover/control-plane \
 		go test -tags e2e -count=1 -run TestEndToEnd ./src/hotline-control-plane/cmd/
-	go tool covdata textfmt -i=e2e-cover/data -o e2e-cover.out
+	go tool covdata textfmt -i=e2e-cover/control-plane -o e2e-cover/control-plane.out
 
 # load builds the proxy and k6 (make k6) and runs the load test: the fakes,
 # the proxy and k6, each call shape at its rates, three repeats
@@ -249,16 +289,21 @@ clean-cache:
 	go clean -testcache
 	go clean -cache
 
-cover:
-	test -f cover.out || { echo "cover.out not found, run 'make test' first"; exit 1; }
-	go tool cover -func cover.out > cover.func.txt
-	-grep -v "100.0" cover.func.txt
+# cover checks that the tests run every function of each program, from what
+# "make test" and "make test-postgres" measured.
+.PHONY: cover cover-proxy cover-control-plane cover-tools
+cover: cover-proxy cover-control-plane cover-tools
+
+cover-proxy cover-control-plane cover-tools: cover-%:
+	test -f $@.out || { echo "$@.out not found, run 'make test-$*' first"; exit 1; }
+	go tool cover -func $@.out > $@.func.txt
+	-grep -v "100.0" $@.func.txt
 	# On a miss, name the lines no test ran, so a line that runs only when
 	# timing goes one way is easy to tell from code with no test
 	# (docs/flakes.md).
-	! grep -q -v "100.0" cover.func.txt || { \
+	! grep -q -v "100.0" $@.func.txt || { \
 		echo "lines no test ran:"; \
-		awk 'NR > 1 { hits[$$1] += $$3 } END { for (b in hits) if (hits[b] == 0) print "  " b }' cover.out | sort; \
+		awk 'NR > 1 { hits[$$1] += $$3 } END { for (b in hits) if (hits[b] == 0) print "  " b }' $@.out | sort; \
 		exit 1; }
 
 deps:
@@ -324,28 +369,35 @@ api-code:
 	cd src/hotline-control-plane && $(API_CODE) -package sampleapi \
 		-o internal/operation/sampleapi/sampleapi.gen.go internal/operation/sampleapi/openapi.yaml
 
-lint:
+.PHONY: lint lint-proxy lint-control-plane lint-tools
+lint: lint-proxy lint-control-plane lint-tools
+
+lint-proxy:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
 	bash .github/scripts/check-goroutines.sh src/hotline-spec
-	bash .github/scripts/check-goroutines.sh src/hotline-control-plane
-	bash .github/scripts/check-api-imports.sh
-	bash .github/scripts/check-api-rules.sh
 	cd src/hotline-proxy && go vet -tags fuzz,e2e ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
 	# Outside the workspace, so an import its go.mod does not require fails.
 	cd src/hotline-spec && GOWORK=off go vet ./...
-	cd src/hotline-spec-convert && GOWORK=off go vet ./...
 	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
 	cd src/hotline-spec && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
-	cd src/hotline-spec-convert && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
-	cd src/hotline-control-plane && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
-	golangci-lint run ./src/hotline/...
-	golangci-lint run ./src/hotline-control-plane/...
 	golangci-lint run ./src/hotline-proxy/...
 	golangci-lint run ./src/hotline-proxy-config/...
 	golangci-lint run ./src/hotline-spec/...
-	golangci-lint run ./src/hotline-spec-convert/...
 	golangci-lint run ./src/hotline-testkit/...
+
+lint-control-plane:
+	bash .github/scripts/check-goroutines.sh src/hotline-control-plane
+	bash .github/scripts/check-api-imports.sh
+	bash .github/scripts/check-api-rules.sh
+	cd src/hotline-spec-convert && GOWORK=off go vet ./...
+	cd src/hotline-spec-convert && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+	cd src/hotline-control-plane && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+	golangci-lint run ./src/hotline-control-plane/...
+	golangci-lint run ./src/hotline-spec-convert/...
+
+lint-tools:
+	golangci-lint run ./src/hotline/...
 	golangci-lint run ./examples/aws-shop/...
 	golangci-lint run ./tools/aws-openapi/...
 	golangci-lint run ./tools/stripe-openapi/...

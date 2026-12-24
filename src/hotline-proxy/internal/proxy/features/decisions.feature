@@ -185,7 +185,7 @@ Feature: The code still follows the decision log
       And the workflow docs-site.yml starts only on a push to main, by hand, or on a pull request that changes certain files
 
     Scenario: security. A goroutine runs its work through the panic catcher, or says why not
-      Then the file .github/workflows/lint.yml holds ".github/scripts/check-goroutines.sh"
+      Then the file .github/workflows/proxy.yml holds ".github/scripts/check-goroutines.sh"
       And the proxy code in internal/checks/line.go holds "l.catcher.Run("
 
     Scenario: security. The spec check has a limit on mistakes and on number length
@@ -193,7 +193,13 @@ Feature: The code still follows the decision log
       And the file src/hotline-proxy/go.mod holds "=> github.com/petercipov/jsonschema/v6"
 
     Scenario: tests-in-ci. make test runs nothing under the race detector
-      Then the Makefile's test target does not hold "-race"
+      Then no test target of the Makefile holds "-race"
+
+    Scenario: tests-in-ci. A pull request runs only the lint and tests that it can affect
+      Then the file .github/workflows/proxy.yml holds "needs.affected.outputs.proxy != 'false'"
+      And the file .github/workflows/control-plane.yml holds "needs.affected.outputs.control-plane != 'false'"
+      And the file .github/workflows/control-plane-app.yml holds "needs.affected.outputs.app != 'false'"
+      And the file .github/workflows/tools.yml holds "bash .github/scripts/affected-test.sh"
 
     Scenario: sut-tests. Tests are shaped around a SUT struct named after its area
       Then the file .claude/skills/sut-tests/SKILL.md holds "The type is always named `<area>SUT`"
@@ -205,7 +211,7 @@ Feature: The code still follows the decision log
       Then every link in docs/decisions/slice-plan.md leads to a file that exists
 
     Scenario: data-lineage. The lineage is worked out from the code, and CI checks it is up to date
-      Then the file .github/workflows/lint.yml holds "make lineage"
+      Then the file .github/workflows/proxy.yml holds "make lineage"
       And the file site/package.json holds "docs/architecture/data/openlineage.json"
 
     Scenario: transparent. The real firewall redirect is tested where it can be

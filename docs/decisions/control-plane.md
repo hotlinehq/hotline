@@ -219,6 +219,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - 100 failures from one network address in 10 minutes stop it, together with those of passwords.
     - The address Google sends the user back to is the one in the client file, so it is in one place alone. Where Google is, is written in the code: a start needs no Google.
     - Revisit if we only ever support Google, or `go-oidc` is no longer looked after: then a check of our own is small enough.
+40. **One Docker image, `hotline-control-plane`, with the proxy's version number** (Peter, 2026-12-24, Q46 and Q47). It holds the one Go program with the browser app inside, and no Node.js. Why, and what else was looked at: [control-plane-docker-image.md](../control-plane-docker-image.md).
 
 ## Tripwires
 

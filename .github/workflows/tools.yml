@@ -1,0 +1,166 @@
+# Lint and tests of what belongs to no program: our tools, the examples, the
+# load test and the scripts of the workflows. Why: docs/decisions/tests-in-ci.md.
+name: tools
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  affected:
+    uses: ./.github/workflows/affected.yml
+
+  lint:
+    name: tools lint
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.tools != 'false' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline/go.sum
+            examples/aws-shop/go.sum
+            tools/*/go.sum
+            load/go.sum
+            load/k6ws/go.sum
+            src/hotline-spec-convert/go.sum
+            src/hotline-proxy/go.sum
+            go.work.sum
+      - name: golangci-lint hotline
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline
+      - name: golangci-lint aws-shop
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./examples/aws-shop
+      - name: golangci-lint aws-openapi
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/aws-openapi
+      - name: golangci-lint stripe-openapi
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/stripe-openapi
+      - name: golangci-lint c4-arch-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/c4-arch-lint
+      - name: golangci-lint go-lineage
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/go-lineage
+      - name: golangci-lint metrics-registry
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./tools/metrics-registry
+
+  test:
+    name: tools test
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.tools != 'false' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline/go.sum
+            examples/aws-shop/go.sum
+            tools/*/go.sum
+            load/go.sum
+            load/k6ws/go.sum
+            src/hotline-spec-convert/go.sum
+            src/hotline-proxy/go.sum
+            go.work.sum
+      - name: check the Mac signing script
+        run: bash .github/scripts/sign-mac-program-test.sh
+      - name: check the goroutine check
+        run: bash .github/scripts/check-goroutines-test.sh
+      - name: check which workflows a change runs
+        run: bash .github/scripts/affected-test.sh
+      # Downloads go first, tried up to three times: a dropped download
+      # from the module proxy once failed every package (docs/flakes.md).
+      - name: download modules
+        run: |
+          for try in 1 2 3; do
+            go mod download && exit 0
+            echo "module download failed (try $try), trying again"
+            sleep 10
+          done
+          exit 1
+      - name: run tests
+        run: make test-tools
+      - name: check coverage threshold
+        run: make cover-tools
+      - name: render coverage report
+        if: failure()
+        run: |
+          if [ -f cover-tools.out ]; then
+            go tool cover -html=cover-tools.out -o cover-tools.html
+          fi
+      - name: upload coverage report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report-tools
+          path: cover-tools.*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: shrink build caches
+        if: always()
+        run: make clean-cache
+
+  # The load test and the mutation tests run only on main and at night, so a
+  # pull request could break what they build unseen (Peter, 2026-12-07).
+  # This builds them without running them: the proxy and k6 as the load test
+  # builds them, and the mutation tool with a syntax check of its script.
+  load:
+    name: load and mutation build
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.load != 'false' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-proxy/go.sum
+            src/hotline-spec/go.sum
+            src/hotline-proxy-config/go.sum
+            src/hotline-testkit/go.sum
+            load/go.sum
+            load/k6ws/go.sum
+            go.work.sum
+      - name: build the proxy and k6 for the load test
+        run: make load-proxy k6
+      - name: build the load test runner
+        run: go build ./load/...
+      - name: install Gremlins, as the mutation tests do
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
+      - name: check the mutation script
+        run: bash -n .github/scripts/mutation.sh

@@ -1,5 +1,12 @@
 # Tests in CI
 
+- **Each program has a workflow of its own for lint and tests** (Peter, 2026-12-24, Q49): `proxy.yml`, `control-plane.yml`, `control-plane-app.yml`, and `tools.yml` for what belongs to none of them. Each checks its own coverage. Before, one job tested all Go code for about 9 minutes, whatever had changed.
+  - A pull request runs only the parts its files can affect, by the rules in `.github/scripts/affected.sh`. The parts depend on each other: the control plane's tests connect a real proxy, and the app's use a real control plane. A file that no rule names affects everything, and main runs everything.
+  - Every workflow starts on every pull request, and leaves out its jobs. With `paths` it would not start, and GitHub waits forever for a required check that does not start.
+  - The checks to require in GitHub are `proxy lint`, `proxy test`, `control plane lint`, `control plane test`, `control plane app lint`, `control plane app test`, `tools lint`, `tools test` and `load and mutation build`.
+  - On a laptop `make lint`, `make test` and `make cover` still do everything, and `make lint-proxy`, `make test-control-plane` and the like one part.
+  - Ruled out: running all of them on every pull request, side by side, as a small change would wait for the slowest.
+  - Revisit if main fails after a merge because a part that was affected did not run.
 - `make test` runs no test with the race detector (Peter, 2026-11-11). With coverage on, it made CI too slow: the metrics tests went from seconds to minutes. The race detector found one real race before it was removed, the body's end running twice on a WebSocket (#139); run `go test -race` by hand when changing code that runs on several goroutines.
 - The metrics packages (`src/hotline/...`) measure only their own coverage; the proxy packages measure coverage of both modules.
 - No flaky tests: the rules (wait with `eventually` or `pause`, never `time.Sleep`; ports from `reservedPorts`; a test for every timing branch) and the log of flakes found are in [docs/flakes.md](../flakes.md) (Peter, 2026-11-24).
@@ -11,5 +18,5 @@
 
 ## Tripwires (2026-11-25)
 
-- Confirmation: `make test` runs nothing under the race detector.
+- Confirmation: no test target of the Makefile runs anything under the race detector, and `affected.sh` has a rule for every folder of `src` and `tools`.
 - Revisit if a race reaches `main` that the nightly race job did not catch, or the test workflow gets fast enough to run the race detector on every pull request.

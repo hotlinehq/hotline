@@ -1,0 +1,46 @@
+# Says which parts of the repository a change can break, for the workflows of
+# lint and tests: proxy.yml, control-plane.yml, control-plane-app.yml and
+# tools.yml. They all start on every pull request and leave out their jobs, as a
+# check that GitHub requires never ends when its workflow does not start (Peter,
+# 2026-12-24). The rules are in .github/scripts/affected.sh.
+name: affected
+on:
+  workflow_call:
+    outputs:
+      proxy:
+        value: ${{ jobs.affected.outputs.proxy }}
+      control-plane:
+        value: ${{ jobs.affected.outputs.control-plane }}
+      app:
+        value: ${{ jobs.affected.outputs.app }}
+      tools:
+        value: ${{ jobs.affected.outputs.tools }}
+      load:
+        value: ${{ jobs.affected.outputs.load }}
+
+permissions:
+  contents: read
+
+jobs:
+  affected:
+    name: which parts it affects
+    runs-on: ubuntu-24.04
+    outputs:
+      proxy: ${{ steps.parts.outputs.proxy }}
+      control-plane: ${{ steps.parts.outputs.control-plane }}
+      app: ${{ steps.parts.outputs.app }}
+      tools: ${{ steps.parts.outputs.tools }}
+      load: ${{ steps.parts.outputs.load }}
+    steps:
+      # On a pull request this is its merge into main, so the commit before it
+      # is main, and the difference is the pull request's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+      # On main no output is set, so everything runs.
+      - id: parts
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          bash .github/scripts/affected.sh < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"

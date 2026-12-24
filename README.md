@@ -25,6 +25,7 @@ Early, and not released yet. The proxy works end to end and runs against real AW
 
 - [A small shop on AWS](examples/aws-shop/README.md): four apps calling ten AWS services through Hotline, with two mistakes caught on purpose.
 - [The Docker image and a Kubernetes sidecar](docs/proxy-docker-image.md).
+- [The control plane's Docker image and a Compose example](docs/control-plane-docker-image.md).
 
 ## Build
 

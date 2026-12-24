@@ -1,0 +1,69 @@
+# The control plane and its database on one machine, to try it out:
+#
+#   export POSTGRES_PASSWORD=$(openssl rand -hex 24)     # keep it: the next start needs it
+#   docker compose up --detach
+#
+# Then make the first user, the server admin, and open http://127.0.0.1:8090:
+#
+#   read -rs PASSWORD && export PASSWORD     # 15 to 200 characters, not shown while you type
+#   docker compose run --rm -e PASSWORD control-plane create-server-admin \
+#     --email eva@acme.example --password-env PASSWORD --database-url-env DATABASE_URL
+#   unset PASSWORD
+#
+# How to update it, and what to change to run it for real:
+# docs/control-plane-docker-image.md.
+name: hotline-control-plane
+
+x-control-plane: &control-plane
+  image: ghcr.io/hotlinehq/hotline-control-plane:edge
+  environment:
+    # Letters and digits only, as the password is part of an address here.
+    DATABASE_URL: postgres://hotline:${POSTGRES_PASSWORD:?choose a password for the database}@postgres:5432/hotline
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: hotline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?choose a password for the database}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: while it sets itself up, PostgreSQL answers on its socket only.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=hotline]
+      interval: 2s
+      retries: 30
+    restart: unless-stopped
+
+  # Makes the tables, or brings them up to date, and ends.
+  migrate:
+    <<: *control-plane
+    command: [migrate, --database-url-env, DATABASE_URL]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  control-plane:
+    <<: *control-plane
+    command:
+      - run
+      - --address=:8090
+      - --opamp-address=:4320
+      # The address the browser app gives to proxies. This one is for proxies
+      # on this machine.
+      - --opamp-url=ws://127.0.0.1:4320/v1/opamp
+      - --database-url-env=DATABASE_URL
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    # Only this machine can reach them.
+    ports:
+      - 127.0.0.1:8090:8090
+      - 127.0.0.1:4320:4320
+    # A stop waits up to 25 seconds for the calls under way.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  database:
