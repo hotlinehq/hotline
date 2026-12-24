@@ -90,7 +90,8 @@ var _ = Describe("The hotline-control-plane program", func() {
 		sut.Stop()
 
 		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit())
-		_, whileStopping, _ := strings.Cut(string(sut.Err.Contents()), "hotline control plane stopping")
+		_, whileStopping, stopped := strings.Cut(string(sut.Err.Contents()), "hotline control plane stopping")
+		Expect(stopped).To(BeTrue())
 		Expect(whileStopping).NotTo(ContainSubstring("the collector did not get"))
 	})
 
@@ -303,7 +304,14 @@ type collector struct {
 	metrics  chan []byte
 }
 
-func forCollector() collector {
+func forCollector() collector { return forCollectorThat(func(*http.Request) {}) }
+
+// forStuckCollector is one that gets the numbers and never answers.
+func forStuckCollector() collector {
+	return forCollectorThat(func(r *http.Request) { <-r.Context().Done() })
+}
+
+func forCollectorThat(answers func(*http.Request)) collector {
 	received, metrics := gbytes.NewBuffer(), make(chan []byte, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -315,6 +323,7 @@ func forCollector() collector {
 			case metrics <- body:
 			default:
 			}
+			answers(r)
 		}
 	}))
 	DeferCleanup(server.Close)

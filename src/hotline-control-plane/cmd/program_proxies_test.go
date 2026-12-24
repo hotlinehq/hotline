@@ -78,6 +78,18 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
 	})
 
+	It("is no reason to warn when a stop ends the sending of the numbers", func() {
+		collector := forStuckCollector()
+		sut := forControlPlaneWith("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+collector.URL+"/v1/metrics", "OTEL_METRIC_EXPORT_INTERVAL=100")
+		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
+		Eventually(collector.metrics).WithTimeout(20 * time.Second).Should(Receive())
+
+		sut.Stop()
+
+		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
+		Expect(string(sut.Err.Contents())).NotTo(ContainSubstring("the collector did not get"))
+	})
+
 	It("is cut off within 10 seconds when its token is deleted, and keeps running", func() {
 		sut := forControlPlane()
 		proxy := sut.StartProxy("ws", sut.CreateToken(), "env=prod")
