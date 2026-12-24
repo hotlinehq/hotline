@@ -2,7 +2,7 @@
 // see it connect.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { Refused, createProxyToken, getOpampServer, listProxies, listProxyTokens, messageOf } from './api.ts';
+import { Refused, createProxyToken, getOpampServer, allProxies, listProxyTokens, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { keepServerAddress, serverAddress, startCommand } from './command.ts';
@@ -96,7 +96,7 @@ function Choose({ place, chose }: { place: Place; chose: (chosen: Chosen) => voi
   const { busy, error, run } = useAction();
 
   const next = async (): Promise<void> => {
-    const [{ url: server }, there] = await Promise.all([getOpampServer(), listProxies(organization.id)]);
+    const [{ url: server }, there] = await Promise.all([getOpampServer(), allProxies(organization.id)]);
     const before = new Set(there.map((proxy) => proxy.id));
     if (!isNew) {
       // The form asks for one.
@@ -273,7 +273,7 @@ interface ConnectProps {
 function Connect({ place, chosen, back, another }: ConnectProps): JSX.Element {
   const { organization } = place;
   const { answer: proxies, error } = useAsked(
-    useCallback(() => listProxies(organization.id), [organization.id]),
+    useCallback(() => allProxies(organization.id), [organization.id]),
     2,
   );
   const proxy = proxies?.findLast((each) => each.proxyTokenId === chosen.token.id && !chosen.before.has(each.id));

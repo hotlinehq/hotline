@@ -636,9 +636,10 @@ export interface paths {
         /**
          * List the proxies
          * @description The proxies that were connected in the last 7 days, in the order of
-         *     their IDs. A proxy that starts again is a new one, and the one before
+         *     their IDs, a page at a time. A proxy that starts again is a new one, and the one before
          *     stays in the list, not connected, until its 7 days are over. An organization
-         *     keeps its latest 10,000.
+         *     keeps its latest 10,000. The reply has `next` when there are more: call again with it
+         *     as `after`. It counts the proxies of each view, whatever the search.
          */
         get: operations["listProxies"];
         put?: never;
@@ -1532,8 +1533,24 @@ export interface components {
             /** @description Which version of it. */
             proxyConfigVersion?: number;
         };
-        ProxyList: {
+        ProxyPage: {
+            counts: components["schemas"]["ProxyCounts"];
+            /** @description In the order of their IDs. */
             proxies: components["schemas"]["Proxy"][];
+            /**
+             * Format: uuid
+             * @description What to send as `after` to get the next page. It is left out on the last one.
+             */
+            next?: string;
+        };
+        /** @enum {string} */
+        ProxyView: "attention" | "connected" | "notConnected";
+        /** @description How many proxies each view has, of those seen in the last 7 days. */
+        ProxyCounts: {
+            all: number;
+            attention: number;
+            connected: number;
+            notConnected: number;
         };
         /** @description Where proxies connect. OpAMP is the protocol they speak with the control plane. */
         OpampServer: {
@@ -2944,14 +2961,23 @@ export interface operations {
     };
     listProxies: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only those connected that need attention, as they failed, were refused or are orphaned; only those connected; or only those not connected. All when it is left out. */
+                view?: components["schemas"]["ProxyView"];
+                /** @description Words that are each in the ID or in a tag written name=value, in any case of letters. */
+                search?: string;
+                /** @description The `next` of the page before. Send the same `view` and `search` with it. */
+                after?: string;
+                /** @description How many to give at most, 50 when it is left out. */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The proxies. */
+            /** @description A page of proxies. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2974,10 +3000,17 @@ export interface operations {
                      *           "proxyConfigId": "0197f3a0-0000-7000-8000-00000000000c",
                      *           "proxyConfigVersion": 1
                      *         }
-                     *       ]
+                     *       ],
+                     *       "next": "0197f3a0-0000-7000-8000-000000000005",
+                     *       "counts": {
+                     *         "all": 120,
+                     *         "attention": 0,
+                     *         "connected": 110,
+                     *         "notConnected": 10
+                     *       }
                      *     }
                      */
-                    "application/json": components["schemas"]["ProxyList"];
+                    "application/json": components["schemas"]["ProxyPage"];
                 };
             };
             default: components["responses"]["Problem"];

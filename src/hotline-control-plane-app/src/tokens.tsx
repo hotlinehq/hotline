@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { JSX } from 'react';
-import { deleteProxyToken, listProxies, listProxyTokens, messageOf } from './api.ts';
+import { deleteProxyToken, allProxies, listProxyTokens, messageOf } from './api.ts';
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
@@ -19,7 +19,7 @@ export function Tokens({ place }: { place: Place }): JSX.Element {
     30,
   );
   const { answer: proxies } = useAsked(
-    useCallback(() => listProxies(organization.id), [organization.id]),
+    useCallback(() => allProxies(organization.id), [organization.id]),
     30,
   );
   return (

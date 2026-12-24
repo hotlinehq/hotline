@@ -4,38 +4,40 @@ import { listProxies, listProxyConfigs, listProxyTokens, messageOf } from './api
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import type { Place } from './place.ts';
-import { Icon, Note, StateOf, Table, TagList, Title, inOrder } from './parts.tsx';
-import type { Proxy, ProxyConfig, ProxyToken } from './read.ts';
+import { Icon, Note, StateOf, Table, TagList, Title } from './parts.tsx';
+import type { Proxy, ProxyConfig, ProxyPage, ProxyToken, ProxyView } from './read.ts';
 
-const views = [
-  { name: 'All', has: () => true },
-  { name: 'Need attention', has: needsAttention },
-  { name: 'Connected', has: (proxy: Proxy) => proxy.connected },
-  { name: 'Not connected', has: (proxy: Proxy) => !proxy.connected },
-] as const;
-
-function needsAttention(proxy: Proxy): boolean {
-  return proxy.connected && ['failed', 'refused', 'orphaned'].includes(proxy.state);
+interface View {
+  name: string;
+  view: ProxyView | '';
+  count: keyof ProxyPage['counts'];
 }
 
-// urgency puts those that need somebody first, and those that are gone last.
-function urgency(proxy: Proxy): number {
-  if (needsAttention(proxy)) return 0;
-  return proxy.connected ? 1 : 2;
-}
+const all: View = { name: 'All', view: '', count: 'all' };
 
-function fits(proxy: Proxy, words: string[]): boolean {
-  const said = [proxy.id, ...inOrder(proxy.tags)].join(' ').toLowerCase();
-  return words.every((word) => said.includes(word));
-}
+const views: View[] = [
+  all,
+  { name: 'Need attention', view: 'attention', count: 'attention' },
+  { name: 'Connected', view: 'connected', count: 'connected' },
+  { name: 'Not connected', view: 'notConnected', count: 'notConnected' },
+];
 
-// An organization may have 10,000 proxies, too many for one page.
-const atOnce = 100;
+// An organization may have 10,000 proxies, too many for one page: the control
+// plane gives them a page at a time.
+const pageSize = 50;
 
 export function Proxies({ place }: { place: Place }): JSX.Element {
   const { organization } = place;
-  const { answer: proxies, error } = useAsked(
-    useCallback(() => listProxies(organization.id), [organization.id]),
+  const [view, setView] = useState(all);
+  const [find, setFind] = useState('');
+  // before holds the after of each page before this one, to go back to.
+  const [before, setBefore] = useState<string[]>([]);
+  const after = before.at(-1) ?? '';
+  const { answer: page, error } = useAsked(
+    useCallback(
+      () => listProxies(organization.id, { view: view.view, search: find, after, limit: pageSize }),
+      [organization.id, view, find, after],
+    ),
     5,
   );
   const { answer: tokens } = useAsked(
@@ -46,15 +48,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
     useCallback(() => listProxyConfigs(organization.id), [organization.id]),
     30,
   );
-  const [view, setView] = useState<(typeof views)[number]>(views[0]);
-  const [find, setFind] = useState('');
-  const [most, setMost] = useState(atOnce);
   const [open, setOpen] = useState('');
-
-  const words = find.toLowerCase().split(/\s+/);
-  const found = (proxies ?? [])
-    .filter((proxy) => view.has(proxy) && fits(proxy, words))
-    .toSorted((a, b) => urgency(a) - urgency(b));
 
   return (
     <>
@@ -67,7 +61,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
         )}
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
-      {proxies !== undefined && proxies.length === 0 && (
+      {page !== undefined && page.counts.all === 0 && (
         <div className="card">
           <h2>No proxies yet</h2>
           <p className="soft">
@@ -75,20 +69,20 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
           </p>
         </div>
       )}
-      {proxies !== undefined && proxies.length > 0 && (
+      {page !== undefined && page.counts.all > 0 && (
         <>
           <fieldset className="tally" aria-label="Which proxies to show">
             {views.map((each) => {
-              const count = proxies.filter((proxy) => each.has(proxy)).length;
+              const count = page.counts[each.count];
               return (
                 <button
                   key={each.name}
                   type="button"
                   aria-pressed={view === each}
-                  className={each.has === needsAttention && count > 0 ? 'bad' : ''}
+                  className={each.view === 'attention' && count > 0 ? 'bad' : ''}
                   onClick={() => {
                     setView(each);
-                    setMost(atOnce);
+                    setBefore([]);
                   }}
                 >
                   <strong>{count}</strong>
@@ -105,12 +99,12 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
               value={find}
               onChange={(event) => {
                 setFind(event.target.value);
-                setMost(atOnce);
+                setBefore([]);
               }}
             />
           </label>
           <Table of="proxies" names={{ Tags: '', ID: 'wide', State: '' }}>
-            {found.slice(0, most).map((proxy) => (
+            {page.proxies.map((proxy) => (
               <Row
                 key={proxy.id}
                 proxy={proxy}
@@ -123,17 +117,29 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
                 }}
               />
             ))}
-            {found.length === 0 && <li className="none">No proxy fits.</li>}
+            {page.proxies.length === 0 && <li className="none">No proxy fits.</li>}
           </Table>
-          {found.length > most && (
-            <button
-              type="button"
-              onClick={() => {
-                setMost(most + atOnce);
-              }}
-            >
-              Show more of the {found.length} proxies
-            </button>
+          {(before.length > 0 || page.next !== undefined) && (
+            <fieldset className="pages" aria-label="Pages of proxies">
+              <button
+                type="button"
+                disabled={before.length === 0}
+                onClick={() => {
+                  setBefore(before.slice(0, -1));
+                }}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={page.next === undefined}
+                onClick={() => {
+                  if (page.next !== undefined) setBefore([...before, page.next]);
+                }}
+              >
+                Next
+              </button>
+            </fieldset>
           )}
         </>
       )}

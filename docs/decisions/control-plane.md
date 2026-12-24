@@ -79,7 +79,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - Each copy asks the store every 5 seconds which tokens of its open connections were deleted, and which proxies there have to get another config (decision 36).
     - A proxy counts as not connected when its connection closes, or when nothing came from it for 90 seconds, such as after a control plane was killed. What says nothing new is stored every 20 seconds at most.
     - A wrong token is looked up first and counted after, in memory: 100 in 10 minutes from one network address get a `429`. So a right token always works, also behind a load balancer where all share one address. Each copy counts for itself, 100,000 networks apart and the others together, and a `429` is not logged, so nobody without a token fills the memory or the log.
-    - An organization keeps its latest 10,000 proxies, and a proxy has at most 20 tags, so nobody with a token fills the store. Revisit when an organization runs that many at once, or when the list gets pages.
+    - An organization keeps its latest 10,000 proxies, and a proxy has at most 20 tags, so nobody with a token fills the store. Revisit when an organization runs that many at once. The list got pages: decision 43.
     - The control plane has each proxy answer health checks on port 8081 (A34), idle or not, so one machine runs one proxy. Revisit if users run several there.
     - Revisit the own port if most people run it where only one port or address can be opened.
 26. **The browser app is written in React and TypeScript, and built into the program** (Peter, 2026-12-21: "ok react then", A36). It uses the admin API and nothing else.
@@ -242,6 +242,11 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The protocol is in package `openid`, for Google and for all others, and package `loginservice` puts it together with the secret and the accounts.
     - It cannot be switched off yet, only changed to another one. Then users would get in with a password again, and whoever set that may be the admin of another organization. Revisit when somebody needs it.
     - Revisit if users mind logging in for each of their organizations: then let one session collect several.
+
+43. **The list of proxies comes a page at a time, found, filtered and counted by the control plane** (Peter, 2026-12-24, Q72, Q75, Q76), as an organization may have thousands. `GET /api/v1/proxies` takes `after` and `limit`, 50 by default and 500 at most, and the reply has `next` while more come, the names the list of integrations already uses. It also takes `view` (`attention`, `connected`, `notConnected`) and `search`, words that each have to be in the ID or in a tag written `name=value`, in any case of letters, and it counts each view of the whole organization, whatever the search. The order is by ID, so a line is never shown twice or skipped while proxies come and go.
+    - The page shows 50 with Next and Previous, and remembers the pages before to go back. It no longer puts those that need attention first: their tab does that. Pages that need every proxy, such as a token's proxies, follow the pages to the last, as one call gave them all before.
+    - It is the first step toward a small chart of each proxy's requests per second on each line of the list, which needs the list to stay small.
+    - Revisit if users miss the attention-first order in the tab of all proxies, or need to jump to a page by number.
 
 ## Tripwires
 

@@ -52,7 +52,7 @@ test('a proxy that connected and stopped at once is not told as connected', asyn
   await hotline.press('Next');
   await hotline.press('I started it');
   await hotline.reads('Waiting for your proxy');
-  await hotline.page.route('**/proxies', async (route) => {
+  await hotline.page.route(/\/api\/v1\/proxies\?/, async (route) => {
     const answer = await (await route.fetch()).text();
     await route.fulfill({
       contentType: 'application/json',

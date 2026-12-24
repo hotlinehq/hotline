@@ -259,7 +259,7 @@ var _ = Describe("A proxy", func() {
 		_, _, err := sut.Report(proxies.Report{Config: idle()})
 
 		Expect(err).To(MatchError(proxies.ErrNotDescribed))
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
+		Expect(sut.All()).To(BeEmpty())
 	})
 
 	DescribeTable("is refused with other tags than its token asks for",
@@ -296,7 +296,37 @@ var _ = Describe("A proxy", func() {
 			sut.Says(proxies.Report{Tags: map[string]string{}})
 		}
 
-		Expect(sut.List(context.Background(), sut.acme)).To(HaveLen(3))
+		Expect(sut.All()).To(HaveLen(3))
+	})
+
+	It("is listed a page at a time, in the order of the IDs", func() {
+		sut := forConnected(nil)
+		started := make([]uuid.UUID, 3)
+		for i := range started {
+			sut.id = uuid.NewV7()
+			started[i] = sut.id
+			sut.Says(proxies.Report{Tags: map[string]string{}})
+		}
+
+		first, more := sut.Page(uuid.Nil(), 2)
+		Expect(first).To(Equal(started[:2]))
+		Expect(more).To(BeTrue())
+		last, more := sut.Page(started[1], 2)
+		Expect(last).To(Equal(started[2:]))
+		Expect(more).To(BeFalse())
+	})
+
+	It("is counted in its views, and found by its tags", func() {
+		sut := forConnected(nil)
+		sut.Says(proxies.Report{Tags: map[string]string{"env": "prod"}})
+		Expect(sut.Views(context.Background(), sut.acme)).To(Equal(map[proxies.View]int{
+			proxies.All: 1, proxies.NeedAttention: 0, proxies.Connected: 1, proxies.NotConnected: 0,
+		}))
+
+		sut.Pass(90 * time.Second)
+		Expect(sut.Views(context.Background(), sut.acme)).To(HaveKeyWithValue(proxies.NotConnected, 1))
+		Expect(sut.Find("ENV=prod")).To(HaveLen(1))
+		Expect(sut.Find("env=prod\x00")).To(BeEmpty(), "no tag has such letters")
 	})
 
 	It("is not connected once its connection closes", func() {
@@ -323,7 +353,7 @@ var _ = Describe("A proxy", func() {
 		Expect(sut.Listed().Connection).To(Equal(uuid.Nil()))
 
 		sut.Pass(7*24*time.Hour - 90*time.Second)
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
+		Expect(sut.All()).To(BeEmpty())
 		gone := sut.id
 		sut.id = uuid.NewV7()
 		sut.Says(proxies.Report{Tags: map[string]string{}})
@@ -357,7 +387,7 @@ var _ = Describe("A proxy", func() {
 
 		Expect(sut.Forget(context.Background(), sut.acme)).To(Succeed())
 
-		Expect(sut.List(context.Background(), sut.acme)).To(And(HaveLen(10_000), Not(ContainElement(HaveField("ID", first)))))
+		Expect(sut.All()).To(And(HaveLen(10_000), Not(ContainElement(HaveField("ID", first)))))
 	})
 
 	It("with nothing new to say is stored every 20 seconds alone", func() {
@@ -426,10 +456,35 @@ func (s *connectedSUT) HasConfig(version int) *proxies.Config {
 
 // Listed is the one proxy in the list.
 func (s *connectedSUT) Listed() proxies.Proxy {
-	list, err := s.List(context.Background(), s.acme)
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	list := s.All()
 	Expect(list).WithOffset(1).To(HaveLen(1))
 	return list[0]
+}
+
+// All are the proxies of Acme, in one page.
+func (s proxiesSUT) All() []proxies.Proxy {
+	list, more, err := s.List(context.Background(), s.acme, proxies.Query{Limit: 20_000})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(more).WithOffset(1).To(BeFalse())
+	return list
+}
+
+// Find are the proxies of Acme that a search finds.
+func (s proxiesSUT) Find(search string) []proxies.Proxy {
+	list, _, err := s.List(context.Background(), s.acme, proxies.Query{Search: search, Limit: 10})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return list
+}
+
+// Page is a page of Acme's proxies, and whether more come after it.
+func (s proxiesSUT) Page(after uuid.UUID, limit int) ([]uuid.UUID, bool) {
+	list, more, err := s.List(context.Background(), s.acme, proxies.Query{After: after, Limit: limit})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	ids := make([]uuid.UUID, len(list))
+	for i, proxy := range list {
+		ids[i] = proxy.ID
+	}
+	return ids, more
 }
 
 // Try connects with a secret.

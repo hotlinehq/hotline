@@ -64,9 +64,13 @@ type Store interface {
 	// PutProxy stores a proxy, in the place of the one with its ID in its
 	// organization if there is one.
 	PutProxy(ctx context.Context, proxy Proxy) error
-	// Proxies are those of one organization that were seen after a time, in
-	// the order of their IDs.
-	Proxies(ctx context.Context, organization uuid.UUID, seenAfter time.Time) ([]Proxy, error)
+	// Proxies are a page of those of one organization that were seen after a
+	// time, in the order of their IDs. A proxy is connected when it has a
+	// Connection and was heard after the other time.
+	Proxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time, query Query) ([]Proxy, error)
+	// CountViews counts the proxies of one organization in each view, as
+	// Proxies would give them.
+	CountViews(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (map[View]int, error)
 	// CountProxies counts the proxies of each organization in each state that
 	// have a connection and were seen after a time. It leaves out what is 0.
 	CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[State]int64, error)

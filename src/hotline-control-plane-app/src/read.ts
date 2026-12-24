@@ -13,6 +13,8 @@ export type Integration = Schemas['Integration'];
 export type NewIntegration = Schemas['NewIntegration'];
 export type IntegrationPage = Schemas['IntegrationPage'];
 export type Proxy = Schemas['Proxy'];
+export type ProxyPage = Schemas['ProxyPage'];
+export type ProxyView = Schemas['ProxyView'];
 export type ProxyConfig = Schemas['ProxyConfig'];
 export type NewProxyConfig = Schemas['NewProxyConfig'];
 export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
@@ -214,7 +216,20 @@ export const proxyConfigs: Read<ProxyConfig[]> = (value) => each(record(value)['
 
 export const proxyConfigVersions: Read<ProxyConfig[]> = (value) => each(record(value)['versions'], proxyConfig);
 
-export const proxies: Read<Proxy[]> = (value) => each(record(value)['proxies'], proxy);
+export function proxyPage(value: unknown): ProxyPage {
+  const o = record(value);
+  const counts = record(o['counts']);
+  return {
+    proxies: each(o['proxies'], proxy),
+    counts: {
+      all: count(counts['all']),
+      attention: count(counts['attention']),
+      connected: count(counts['connected']),
+      notConnected: count(counts['notConnected']),
+    },
+    ...(o['next'] === undefined ? {} : { next: text(o['next']) }),
+  };
+}
 
 function proxyToken(value: unknown): ProxyToken {
   const o = record(value);

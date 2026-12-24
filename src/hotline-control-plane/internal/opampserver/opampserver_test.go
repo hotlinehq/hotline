@@ -294,7 +294,7 @@ var _ = Describe("The place where proxies connect", func() {
 
 		Expect(sut.log).To(gbytes.Say(`msg="proxy token refused" reason="no proxy token has this secret" client.address=127.0.0.1\n`))
 		Expect(string(sut.log.Contents())).NotTo(ContainSubstring("wrong-secret"))
-		Expect(sut.List(context.Background(), sut.acme)).To(BeEmpty())
+		Expect(sut.List(context.Background(), sut.acme, proxies.Query{Limit: 1})).To(BeEmpty())
 	})
 
 	It("asks for patience after 100 wrong tokens", func() {
@@ -687,7 +687,7 @@ func (s *serverSUT) DeleteToken() {
 }
 
 func (s *serverSUT) all() []proxies.Proxy {
-	list, err := s.List(context.Background(), s.acme)
+	list, _, err := s.List(context.Background(), s.acme, proxies.Query{Limit: 20_000})
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return list
 }

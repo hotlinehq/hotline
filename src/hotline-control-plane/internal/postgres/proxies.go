@@ -60,9 +60,46 @@ func (s *Store) PutProxy(ctx context.Context, proxy proxies.Proxy) error {
 	return err
 }
 
-func (s *Store) Proxies(ctx context.Context, organization uuid.UUID, seenAfter time.Time) ([]proxies.Proxy, error) {
-	rows, _ := s.pool.Query(ctx, "SELECT "+proxyColumns+" FROM proxies WHERE organization_id = $1 AND last_seen_at > $2 ORDER BY id", organization, seenAfter)
+// connected is whether a proxy counts as connected, with $3 the time it has
+// to be heard after, $4 no connection, and $5 the states that need attention.
+const (
+	connected = "(connection_id <> $4 AND last_seen_at > $3)"
+	inView    = `CASE $6
+		WHEN 'attention' THEN ` + connected + ` AND state = ANY($5)
+		WHEN 'connected' THEN ` + connected + `
+		WHEN 'notConnected' THEN NOT ` + connected + `
+		ELSE true END`
+	// said is the ID and the tags as name=value, in small letters. A word of a
+	// search is found anywhere in it.
+	said = "lower(id::text || ' ' || coalesce((SELECT string_agg(key || '=' || value, ' ') FROM jsonb_each_text(tags)), ''))"
+)
+
+func (s *Store) Proxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time, query proxies.Query) ([]proxies.Proxy, error) {
+	rows, _ := s.pool.Query(ctx, "SELECT "+proxyColumns+` FROM proxies
+		WHERE organization_id = $1 AND last_seen_at > $2 AND `+inView+` AND id > $7 AND NOT EXISTS (SELECT FROM unnest($8::text[]) AS word WHERE position(word IN `+said+`) = 0)
+		ORDER BY id LIMIT $9`,
+		organization, seenAfter, heardAfter, uuid.Nil(), attentionStates(), string(query.View), query.After, proxies.SearchWords(query.Search), query.Limit)
 	return pgx.CollectRows(rows, scanProxy)
+}
+
+// attentionStates are proxies.NeedingAttention, as the database takes them.
+func attentionStates() []string {
+	states := make([]string, len(proxies.NeedingAttention()))
+	for i, state := range proxies.NeedingAttention() {
+		states[i] = string(state)
+	}
+	return states
+}
+
+func (s *Store) CountViews(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (map[proxies.View]int, error) {
+	var all, attention, connectedOnes int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE `+connected+` AND state = ANY($5)), count(*) FILTER (WHERE `+connected+`)
+		FROM proxies WHERE organization_id = $1 AND last_seen_at > $2`,
+		organization, seenAfter, heardAfter, uuid.Nil(), attentionStates()).Scan(&all, &attention, &connectedOnes)
+	return map[proxies.View]int{
+		proxies.All: all, proxies.NeedAttention: attention, proxies.Connected: connectedOnes, proxies.NotConnected: all - connectedOnes,
+	}, err
 }
 
 func (s *Store) CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
