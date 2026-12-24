@@ -10,11 +10,15 @@ import {
   isRefused,
   logIn,
   logInWithGoogle,
+  logInWithRecoveryCode,
+  logInWithService,
   messageOf,
   openInvitation,
   setPassword,
   startGoogleLogin,
+  startServiceLogin,
 } from './api.ts';
+import { keepLogin, keepTest, takeLogin, textOf } from './keptlogin.ts';
 
 function part<T extends HTMLElement>(id: string, kind: new () => T): T {
   const found = document.getElementById(id);
@@ -29,6 +33,7 @@ const why = part('why', HTMLDivElement);
 const form = part('form', HTMLFormElement);
 const email = part('email', HTMLInputElement);
 const password = part('password', HTMLInputElement);
+const organization = part('organization', HTMLInputElement);
 const send = part('send', HTMLButtonElement);
 
 function say(heading: string, more = ''): void {
@@ -41,6 +46,20 @@ function say(heading: string, more = ''): void {
 function fail(message: string): void {
   why.textContent = message;
   failed.hidden = message === '';
+}
+
+// lead shows a link to go on with: next, which most users want, or other.
+function lead(id: 'next' | 'other', to: string, words: string): void {
+  const link = part(id, HTMLAnchorElement);
+  link.href = to;
+  link.textContent = words;
+  link.hidden = false;
+}
+
+// need shows a field of the form that is there but not used, or takes one away.
+function need(field: 'organization' | 'email' | 'password', isNeeded: boolean): void {
+  part(`${field}-field`, HTMLDivElement).hidden = !isNeeded;
+  part(field, HTMLInputElement).disabled = !isNeeded;
 }
 
 interface Form {
@@ -86,15 +105,17 @@ function ask({ label, hint, isNew, button, refused, run }: Form): void {
 
 const newPassword = { hint: 'At least 15 characters. A few words are easy to remember.', isNew: true, refused: '' };
 
+const isLogin = (path: string): boolean => path === '/login' || path.startsWith('/login/');
+
 // pageAskedFor is the page to show after the login: the one in the address
 // bar, or the one after the # when the app sent the user to /login. It starts
 // with this site's origin, as a path that starts with two slashes would else
 // be read as another site.
 function pageAskedFor(): string {
   const { origin, pathname, hash } = window.location;
-  const page = pathname === '/login' ? URL.parse(hash.slice(1), origin) : URL.parse(origin + pathname);
+  const page = isLogin(pathname) ? URL.parse(hash.slice(1), origin) : URL.parse(origin + pathname);
   const isOurs =
-    page?.origin === origin && !['/login', '/login/callback', '/invitation', '/password'].includes(page.pathname);
+    page?.origin === origin && !isLogin(page.pathname) && !['/invitation', '/password'].includes(page.pathname);
   return isOurs ? origin + page.pathname : '/';
 }
 
@@ -127,11 +148,6 @@ async function offerGoogle(page: string, invitation?: string): Promise<void> {
   button.hidden = !google;
 }
 
-function textOf(value: unknown, name: string): string | undefined {
-  const found: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined;
-  return typeof found === 'string' ? found : undefined;
-}
-
 // backFromGoogle finishes the login that this tab started.
 async function backFromGoogle(answer: URLSearchParams): Promise<void> {
   say('Log in with Google', 'One moment…');
@@ -160,10 +176,100 @@ async function backFromGoogle(answer: URLSearchParams): Promise<void> {
     fail(isRefused(error, 404) ? lostLink : messageOf(error));
   }
   say('Log in with Google');
-  const next = part('next', HTMLAnchorElement);
-  if (invitation !== undefined) next.href = `/invitation#${invitation}`;
-  next.textContent = 'Try again';
-  next.hidden = false;
+  lead('next', invitation === undefined ? '/login' : `/invitation#${invitation}`, 'Try again');
+}
+
+const recovery = 'Use a recovery code';
+
+// serviceFailed is the page after a login through an organization's own service
+// that did not work.
+function serviceFailed(name: string, error: unknown): void {
+  say('Log in');
+  const isNobodys = isRefused(error, 404);
+  fail(typeof error === 'string' ? error : messageOf(error));
+  if (isNobodys) lead('next', '/login?organization', 'Type the short name again');
+  else lead('next', `/login/${name}`, 'Try again');
+  if (!isNobodys) lead('other', `/login/${name}?recovery`, recovery);
+}
+
+// toService leaves for the login service of the organization at once: there is
+// nothing to choose here (Peter, 2026-12-24).
+async function toService(name: string): Promise<void> {
+  say('Log in', 'One moment…');
+  try {
+    const { url, secret } = await startServiceLogin(name);
+    keepLogin({ name, secret, page: pageAskedFor() });
+    // Back leads to where the user was before, not to here and away again.
+    window.location.replace(url);
+  } catch (error) {
+    serviceFailed(name, error);
+  }
+}
+
+// backFromService finishes the login that this tab started.
+async function backFromService(name: string, answer: URLSearchParams): Promise<void> {
+  say('Log in', 'One moment…');
+  const login = takeLogin(name);
+  const [state, code] = [answer.get('state'), answer.get('code')];
+  if (login === undefined) {
+    serviceFailed(name, 'This login was not started in this tab. Start it again.');
+    return;
+  }
+  const finished = state === null || code === null ? undefined : { secret: login.secret, state, code };
+  if (login.test !== undefined) {
+    // Only the app, where the admin is logged in, can finish a test.
+    if (finished !== undefined) keepTest(login.test, finished);
+    window.location.replace(login.page);
+    return;
+  }
+  if (finished === undefined) {
+    serviceFailed(name, 'You did not finish the login.');
+    return;
+  }
+  try {
+    await logInWithService(name, finished);
+    window.location.replace(login.page);
+  } catch (error) {
+    serviceFailed(name, error);
+  }
+}
+
+function organizationPage(): void {
+  say('Log in with your organization');
+  need('organization', true);
+  need('email', false);
+  need('password', false);
+  ask({
+    label: '',
+    hint: '',
+    isNew: false,
+    button: 'Go on',
+    refused: '',
+    run: () => {
+      window.location.assign(`/login/${organization.value}${window.location.hash}`);
+      return Promise.resolve();
+    },
+  });
+  lead('other', '/login?recovery', recovery);
+}
+
+function recoveryPage(name: string): void {
+  say(recovery, 'For an admin of an organization whose own login service does not work.');
+  need('organization', true);
+  organization.value = name;
+  password.type = 'text';
+  ask({
+    label: 'Recovery code',
+    hint: 'Each code works once.',
+    isNew: false,
+    button: 'Log in',
+    refused: 'The short name, the email or the code is wrong.',
+    run: async () => {
+      await logInWithRecoveryCode(organization.value, { email: email.value, code: password.value });
+      window.location.replace('/');
+    },
+  });
+  password.autocomplete = 'off';
 }
 
 const reasons = new Map([
@@ -175,6 +281,7 @@ const reasons = new Map([
 function logInPage(): void {
   say('Log in', reasons.get(window.location.search));
   void offerGoogle(pageAskedFor());
+  lead('other', `/login?organization#${pageAskedFor()}`, 'Log in with your organization');
   if (!window.isSecureContext) fail('Open this page with https. Without it the browser keeps no login.');
   ask({
     label: 'Password',
@@ -196,18 +303,26 @@ async function invitationPage(token: string): Promise<void> {
     return;
   }
   try {
-    const { organization, email: invited, role, hasAccount } = await openInvitation(token);
+    const { organization: to, email: invited, role, hasAccount, loginName } = await openInvitation(token);
     say(
-      `Join ${organization.name}`,
+      `Join ${to.name}`,
       `You were invited as ${role === 'admin' ? 'an admin' : 'a viewer'}, with the email ${invited}.`,
     );
+    if (loginName !== undefined) {
+      lead('next', `/login/${loginName}`, 'Join with your organization’s login');
+      return;
+    }
     // It stays in the form for the browser's password store, which needs a name.
     email.value = invited;
     part('email-field', HTMLDivElement).hidden = true;
     void offerGoogle('/', token);
     ask({
       ...(hasAccount
-        ? { label: 'Your password', hint: 'You have an account already. Use its password.', isNew: false }
+        ? {
+            label: 'Your password',
+            hint: 'You have an account already. Use its password. An admin of an organization you are in can give you a link for a new one.',
+            isNew: false,
+          }
         : { ...newPassword, label: 'Choose a password' }),
       button: 'Join',
       refused: 'The password is wrong.',
@@ -248,7 +363,24 @@ function newPasswordPage(token: string): void {
   });
 }
 
+// organizationsLogin is all pages at the address of one organization's login.
+function organizationsLogin(name: string, isBack: boolean): void {
+  const query = window.location.search;
+  if (isBack) {
+    window.history.replaceState(null, '', `/login/${name}`);
+    void backFromService(name, new URLSearchParams(query));
+  } else if (query === '?recovery') {
+    recoveryPage(name);
+  } else if (query === '?left') {
+    say('You are logged out');
+    lead('next', `/login/${name}`, 'Log in again');
+  } else {
+    void toService(name);
+  }
+}
+
 const token = window.location.hash.slice(1);
+const [, name, back] = /^\/login\/([^/]+)(\/callback)?$/.exec(window.location.pathname) ?? [];
 switch (window.location.pathname) {
   case '/login/callback': {
     const answer = new URLSearchParams(window.location.search);
@@ -265,7 +397,10 @@ switch (window.location.pathname) {
     newPasswordPage(token);
     break;
   default:
-    logInPage();
+    if (name !== undefined) organizationsLogin(name, back !== undefined);
+    else if (window.location.search === '?organization') organizationPage();
+    else if (window.location.search === '?recovery') recoveryPage('');
+    else logInPage();
 }
 // Another link opened in the same tab changes only what follows the #.
 window.addEventListener('hashchange', () => {

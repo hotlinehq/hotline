@@ -75,7 +75,7 @@ var _ = Describe("Logging in", func() {
 
 		first, second := sut.Token(), sut.Token()
 
-		Expect(first).To(HaveLen(108))
+		Expect(first).To(HaveLen(130))
 		Expect(second).NotTo(Equal(first))
 		_, _, err := sut.LogIn(home, " EVA@acme.example", evasPassword)
 		Expect(err).NotTo(HaveOccurred())
@@ -631,7 +631,8 @@ func (s loginsSUT) MadeWithKeyOf(turn time.Time) string {
 	key := keys[slices.IndexFunc(keys, func(key accounts.SessionKey) bool { return key.From.Equal(turn) })]
 	token, err := binary.Append(nil, binary.BigEndian, []int64{turn.Unix(), s.now.Add(10 * time.Minute).UnixMicro(), 0, 0, 0, 0})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	token = append(token, 0)
+	// Whether they are the server admin, and their only organization.
+	token = append(token, make([]byte, 17)...)
 	mac := hmac.New(sha256.New, key.Key[:])
 	mac.Write(token)
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(token))

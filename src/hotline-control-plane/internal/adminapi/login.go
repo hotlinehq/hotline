@@ -34,9 +34,20 @@ func (a api) GetMe(ctx context.Context, _ GetMeRequest) (Me, error) {
 		return Me{}, err
 	}
 	memberships, err := a.users.Memberships(ctx, user.ID)
-	return Me{ID: user.ID, Email: user.Email, ServerAdmin: user.ServerAdmin, Memberships: each(memberships, func(m accounts.Membership) Membership {
-		return Membership{Organization: organizationOf(m.Organization), Role: Role(m.Role)}
-	})}, err
+	caller := callerOf(ctx)
+	me := Me{ID: user.ID, Email: user.Email, ServerAdmin: caller.ServerAdmin, Memberships: []Membership{}, Elsewhere: []Membership{}}
+	for _, m := range memberships {
+		membership := Membership{Organization: organizationOf(m.Organization), Role: Role(m.Role), LoginName: orNoName(m.LoginName)}
+		switch {
+		case caller.Opens(m):
+			me.Memberships = append(me.Memberships, membership)
+		case caller.Organization == uuid.Nil():
+			// One organization's own login service does not learn where else its
+			// users are.
+			me.Elsewhere = append(me.Elsewhere, membership)
+		}
+	}
+	return me, err
 }
 
 // callerKey is where the context of a call that needs a session has its caller.

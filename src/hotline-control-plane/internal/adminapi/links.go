@@ -7,9 +7,21 @@ func (a api) OpenInvitation(ctx context.Context, request OpenInvitationRequest) 
 	if err != nil {
 		return OpenInvitation{}, refused(err)
 	}
+	loginName, err := a.users.LoginNameOf(ctx, invitation.Organization.ID)
+	if err != nil {
+		return OpenInvitation{}, err
+	}
 	return OpenInvitation{
-		Organization: organizationOf(invitation.Organization), Email: invitation.Email, Role: Role(invitation.Role), HasAccount: hasAccount,
+		LoginName: orNoName(loginName), Organization: organizationOf(invitation.Organization), Email: invitation.Email, Role: Role(invitation.Role), HasAccount: hasAccount,
 	}, nil
+}
+
+// orNoName leaves out a short name that is not there.
+func orNoName(name string) *string {
+	if name == "" {
+		return nil
+	}
+	return &name
 }
 
 func (a api) AcceptInvitation(ctx context.Context, request AcceptInvitationRequest) error {

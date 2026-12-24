@@ -9,16 +9,19 @@ import type {
   ChangedProxyConfig,
   CreatedApiKey,
   CreatedProxyToken,
+  FinishedLogin,
   GoogleLogin,
   Integration,
   IntegrationPage,
   Invitation,
   LoginOptions,
+  LoginServiceState,
   Me,
   Member,
   NewApi,
   NewIntegration,
   NewInvitation,
+  NewLoginService,
   NewProxyConfig,
   OpampServer,
   OpenInvitation,
@@ -28,12 +31,13 @@ import type {
   ProxyConfig,
   ProxyToken,
   Read,
+  RecoveryLogin,
   Role,
   SpecDifferenceList,
   SpecDownloadLink,
   SpecFile,
   SpecVersion,
-  StartedGoogleLogin,
+  StartedLogin,
   StartedSpecVersion,
   Tags,
 } from './read.ts';
@@ -163,10 +167,38 @@ export const logIn = (email: string, password: string): Promise<void> => act('PO
 
 export const getLoginOptions = (): Promise<LoginOptions> => get('/api/v1/login-options', read.loginOptions);
 
-export const startGoogleLogin = (): Promise<StartedGoogleLogin> =>
-  ask('/api/v1/google-login', {}, read.startedGoogleLogin);
+export const startGoogleLogin = (): Promise<StartedLogin> => ask('/api/v1/google-login', {}, read.startedLogin);
 
 export const logInWithGoogle = (login: GoogleLogin): Promise<void> => act('POST', '/api/v1/google-session', login);
+
+const servicePath = (loginName: string): string => `/api/v1/login-services/${encodeURIComponent(loginName)}`;
+
+export const startServiceLogin = (loginName: string): Promise<StartedLogin> =>
+  ask(`${servicePath(loginName)}/login`, {}, read.startedLogin);
+
+export const logInWithService = (loginName: string, login: FinishedLogin): Promise<void> =>
+  act('POST', `${servicePath(loginName)}/session`, login);
+
+export const logInWithRecoveryCode = (loginName: string, login: RecoveryLogin): Promise<void> =>
+  act('POST', `${servicePath(loginName)}/recovery-session`, login);
+
+const loginServicePath = '/api/v1/login-service';
+
+export const getLoginService = (organization: string): Promise<LoginServiceState> =>
+  inside(organization).get(loginServicePath, read.loginServiceState);
+
+export const saveLoginService = (organization: string, service: NewLoginService): Promise<void> =>
+  inside(organization).act('PUT', loginServicePath, service);
+
+export const testLoginService = (organization: string): Promise<StartedLogin> =>
+  inside(organization).ask(`${loginServicePath}/test`, {}, read.startedLogin);
+
+// switchOnLoginService and createRecoveryCodes give the new codes.
+export const switchOnLoginService = (organization: string, login: FinishedLogin): Promise<string[]> =>
+  inside(organization).ask(`${loginServicePath}/switch-on`, login, read.recoveryCodes);
+
+export const createRecoveryCodes = (organization: string): Promise<string[]> =>
+  inside(organization).ask('/api/v1/recovery-codes', {}, read.recoveryCodes);
 
 // logOut waits for the calls under way: a reply that came after it could
 // bring a new cookie. One that takes too long is given up.

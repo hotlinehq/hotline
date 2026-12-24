@@ -1,8 +1,9 @@
 // Command hotline-control-plane runs Hotline's control plane, which gives
 // Hotline proxies their configs. It reads its command line, then serves the
 // browser app, the admin API and the proxies until SIGTERM or SIGINT, makes the
-// tables in its database, makes its first user, lets a user set a new password,
-// or changes the key of the secrets it keeps.
+// tables in its database, makes its first user, lets a user set a new password
+// or an admin get past a broken login service, or changes the key of the
+// secrets it keeps.
 package main
 
 import (
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	"hotline-control-plane/internal/browserapp"
 	"hotline-control-plane/internal/googlelogin"
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/loginservice"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/proxies"
@@ -53,6 +56,7 @@ const usage = `usage: hotline-control-plane <command> [flags]
   migrate              makes the tables in the database, or brings them up to date
   create-server-admin  makes the first user, who creates organizations
   password-link        prints a token with which a user sets a new password
+  recovery-codes       prints new codes to get into an organization whose login service is broken
   change-secrets-key   encrypts the secrets of all organizations with a new key
 
 Run "hotline-control-plane <command> --help" for the flags of a command.
@@ -72,7 +76,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// takes every flag, and each file that one names, for something a stranger
 	// chose.
 	name := ""
-	for _, known := range []string{"run", "migrate", "create-server-admin", "password-link", "change-secrets-key"} {
+	for _, known := range []string{"run", "migrate", "create-server-admin", "password-link", "recovery-codes", "change-secrets-key"} {
 		if len(args) > 0 && args[0] == known {
 			name = known
 		}
@@ -103,6 +107,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		command = func(store *postgres.Store, logger *slog.Logger) error {
 			return makePasswordLink(ctx, *email, store, stdout, logger)
 		}
+	case "recovery-codes":
+		loginName := flags.String("login-name", "", "the short name of the organization, from the address where its users log in: /login/NAME")
+		command = func(store *postgres.Store, logger *slog.Logger) error {
+			return makeRecoveryCodes(ctx, *loginName, store, stdout, logger)
+		}
 	case "change-secrets-key":
 		key, old := secretsKeyFlags(flags)
 		given = append(given, key, old)
@@ -125,15 +134,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		googleFile := flags.String("google-client-file", "", "the JSON file that Google gives for a client of the type web application; with it, users can log in with Google")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			// Nothing saves a secret yet. A wrong key is found now all the same, and
-			// not once the first organization needs it.
+			var keys []secrets.Key
 			for _, given := range []*secret{key, old} {
 				if !given.given() {
 					continue
 				}
-				if _, err := given.readSecretsKey(); err != nil {
+				read, err := given.readSecretsKey()
+				if err != nil {
 					return err
 				}
+				keys = append(keys, read)
 			}
 			var google adminapi.Google
 			if *googleFile != "" {
@@ -145,7 +155,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 					return err
 				}
 			}
-			return serve(ctx, about, *address, *opampAddress, *opampURL, google, *shutdownTimeout, store, logger)
+			return serve(ctx, about, *address, *opampAddress, *opampURL, google, keys, *shutdownTimeout, store, logger)
 		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -230,6 +240,18 @@ func makePasswordLink(ctx context.Context, email string, store *postgres.Store, 
 	return err
 }
 
+// makeRecoveryCodes prints codes for an organization whose admins have none left
+// and cannot use its login service. One still needs the email of an admin.
+func makeRecoveryCodes(ctx context.Context, loginName string, store *postgres.Store, stdout io.Writer, logger *slog.Logger) error {
+	organization, codes, err := accounts.New(accounts.Store(store), time.Now).NewRecoveryCodesOfAnyone(ctx, loginName)
+	if err != nil {
+		return err
+	}
+	logger.Info("recovery codes made", "organization.id", organization.String())
+	_, err = fmt.Fprintln(stdout, strings.Join(codes, "\n"))
+	return err
+}
+
 // changeSecretsKey encrypts every secret with the new key.
 func changeSecretsKey(ctx context.Context, key, old *secret, store *postgres.Store, logger *slog.Logger) error {
 	newKey, err := key.readSecretsKey()
@@ -284,7 +306,7 @@ const specWorkEvery = 5 * time.Second
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
 // until the database can.
-func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google adminapi.Google, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google adminapi.Google, keys []secrets.Key, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
 	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
 	stopMetrics, err := sendMetrics(ctx, about, fleet)
@@ -301,7 +323,9 @@ func serve(ctx context.Context, about *resource.Resource, address, opampAddress,
 		return errors.Join(err, listener.Close())
 	}
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), google, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
+	users := accounts.New(accounts.Store(store), time.Now)
+	services := loginservice.New(users, secrets.New(secrets.Store(store), time.Now, keys...), specfetch.PublicOnly(), time.Now, logger)
+	api := adminapi.Handler(store.Ready, users, google, services, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)

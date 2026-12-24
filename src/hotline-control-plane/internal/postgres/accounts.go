@@ -60,15 +60,21 @@ func (s *Store) AddMember(ctx context.Context, organization, user uuid.UUID, rol
 
 func (s *Store) Role(ctx context.Context, organization, session uuid.UUID) (accounts.Role, error) {
 	var role accounts.Role
+	var here, ownLogin bool
 	err := s.pool.QueryRow(ctx, `
-		SELECT coalesce(members.role, '')
+		SELECT coalesce(members.role, ''), coalesce(sessions.organization_id = $1, false),
+			EXISTS (SELECT FROM login_services WHERE organization_id = $1 AND is_on)
 		FROM sessions LEFT JOIN members ON members.user_id = sessions.user_id AND members.organization_id = $1
-		WHERE sessions.id = $2`, organization, session).Scan(&role)
+			AND coalesce(sessions.organization_id, $1) = $1
+		WHERE sessions.id = $2`, organization, session).Scan(&role, &here, &ownLogin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", accounts.ErrNoSession
 	}
 	if err == nil && role == "" {
 		return "", accounts.ErrNotFound
+	}
+	if err == nil && ownLogin && !here {
+		return "", accounts.ErrOwnLogin
 	}
 	return role, err
 }
@@ -90,13 +96,15 @@ func (s *Store) Members(ctx context.Context, organization uuid.UUID) ([]accounts
 
 func (s *Store) Memberships(ctx context.Context, user uuid.UUID) ([]accounts.Membership, error) {
 	rows, _ := s.pool.Query(ctx, `
-		SELECT organizations.id, organizations.name, organizations.created_at, members.role
+		SELECT organizations.id, organizations.name, organizations.created_at, members.role,
+			CASE WHEN login_services.id IS NULL THEN '' ELSE organizations.login_name END
 		FROM members JOIN organizations ON organizations.id = members.organization_id
+			LEFT JOIN login_services ON login_services.organization_id = organizations.id AND login_services.is_on
 		WHERE members.user_id = $1
 		ORDER BY organizations.name`, user)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (accounts.Membership, error) {
 		var membership accounts.Membership
-		err := row.Scan(&membership.Organization.ID, &membership.Organization.Name, &membership.Organization.CreatedAt, &membership.Role)
+		err := row.Scan(&membership.Organization.ID, &membership.Organization.Name, &membership.Organization.CreatedAt, &membership.Role, &membership.LoginName)
 		membership.Organization.CreatedAt = membership.Organization.CreatedAt.UTC()
 		return membership, err
 	})
@@ -118,6 +126,12 @@ func inOurWords(err error) error {
 	switch refused.ConstraintName {
 	case "organizations_name_key":
 		return accounts.ErrNameTaken
+	case "organizations_login_name_key":
+		return accounts.ErrLoginNameTaken
+	case "login_service_accounts_pkey", "login_service_accounts_user_key":
+		return accounts.ErrOtherAccount
+	case "login_service_accounts_member_fkey":
+		return accounts.ErrNotFound
 	case "users_email_key":
 		return accounts.ErrEmailTaken
 	case "users_google_id_key":

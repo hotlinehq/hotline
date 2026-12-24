@@ -76,6 +76,9 @@ type Member struct {
 type Membership struct {
 	Organization Organization
 	Role         Role
+	// LoginName is the short name of an organization that has its own login
+	// service, empty for one that has none.
+	LoginName string
 }
 
 // Store keeps organizations, users and members. Each method does all of its
@@ -100,7 +103,9 @@ type Store interface {
 	AddMember(ctx context.Context, organization, user uuid.UUID, role Role) error
 	// Role is the role in the organization of the user whose session it is. It
 	// gives ErrNoSession when there is no such session, and ErrNotFound when
-	// they are no member, or there is no such organization.
+	// they are no member, or there is no such organization, or the session is for
+	// another one alone. It gives ErrOwnLogin when the organization has its own
+	// login service and the session was not made for it.
 	Role(ctx context.Context, organization, session uuid.UUID) (Role, error)
 	// ChangeRole gives a member another role and ends their sessions. One who
 	// is no admin any more also loses the invitations and password links they
@@ -128,6 +133,8 @@ type Store interface {
 	invitationStore
 	passwordLinkStore
 	googleStore
+	loginServiceStore
+	recoveryCodeStore
 }
 
 // Accounts makes organizations and users, puts them together, and lets users
@@ -226,7 +233,8 @@ func (a *Accounts) AddMember(ctx context.Context, organization, user uuid.UUID, 
 
 // RoleOf is a caller's role in an organization. It gives ErrNoSession when their
 // session has ended, though their token may still work elsewhere, and ErrNotFound
-// when they are no member, or there is no such organization.
+// when they are no member, or there is no such organization. ErrOwnLogin says
+// that they have to log in with the organization's own login service.
 func (a *Accounts) RoleOf(ctx context.Context, organization uuid.UUID, caller Caller) (Role, error) {
 	return a.store.Role(ctx, organization, caller.Session)
 }
@@ -252,7 +260,8 @@ func (a *Accounts) Members(ctx context.Context, organization uuid.UUID) ([]Membe
 	return a.store.Members(ctx, organization)
 }
 
-// Memberships are the organizations of a user, in the order of their name.
+// Memberships are all organizations of a user, in the order of their name.
+// Caller.Opens says which of them their session is for.
 func (a *Accounts) Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error) {
 	return a.store.Memberships(ctx, user)
 }

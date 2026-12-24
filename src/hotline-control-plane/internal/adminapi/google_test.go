@@ -34,7 +34,7 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 		reply := sut.LogInWithGoogle("jan@gmail.com", "")
 
 		Expect(reply.Code).To(Equal(http.StatusNoContent))
-		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{108}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
+		Expect(reply.Header().Get("Set-Cookie")).To(MatchRegexp(`^__Host-hotline-session=[\w-]{130}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$`))
 		Expect(sut.Me().Body).To(ContainSubstring(`"email":"jan@gmail.com"`))
 		Expect(sut.log).To(gbytes.Say(`msg="user logged in" user.id=` + sut.IDOf("jan@gmail.com") + ` client.address=192.0.2.1 with=Google\n`))
 	})
@@ -90,8 +90,8 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 		sut.google.ForgedKey = true
 		forged := sut.LogInWithGoogle("jan@gmail.com", "")
 		Expect(forged.Code).To(Equal(http.StatusBadRequest))
-		Expect(forged.Body).To(MatchJSON(`{"title":"Bad Request","status":400,"detail":"the login was not confirmed by Google: start it again"}`))
-		Expect(sut.log).To(gbytes.Say(`reason="the login was not confirmed by Google: start it again: .*signature`))
+		Expect(forged.Body).To(MatchJSON(`{"title":"Bad Request","status":400,"detail":"the login was not confirmed: start it again"}`))
+		Expect(sut.log).To(gbytes.Say(`reason="the login was not confirmed: start it again: .*signature`))
 	})
 })
 

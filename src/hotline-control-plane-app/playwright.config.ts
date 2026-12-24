@@ -8,7 +8,8 @@ export default defineConfig({
   testDir: 'tests',
   fullyParallel: true,
   forbidOnly: true,
-  use: { baseURL: `http://${address}` },
+  // The pretend login service has a certificate of its own making.
+  use: { baseURL: `http://${address}`, ignoreHTTPSErrors: true },
   projects: [
     { name: 'computer', use: { ...devices['Desktop Chrome'] } },
     {
@@ -17,6 +18,7 @@ export default defineConfig({
       testMatch: [
         'apikeys.spec.ts',
         'integrations.spec.ts',
+        'loginservice.spec.ts',
         'proxies.spec.ts',
         'specs.spec.ts',
         'specchanges.spec.ts',

@@ -7,6 +7,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json/v2"
 	"flag"
 	"fmt"
@@ -27,9 +29,11 @@ import (
 	"hotline-control-plane/internal/googlelogin/pretendgoogle"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/loginservice"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
+	"hotline-control-plane/internal/secrets"
 	"hotline-control-plane/internal/speccheck"
 	"hotline-control-plane/internal/specdiff"
 	"hotline-control-plane/internal/specfetch"
@@ -46,11 +50,11 @@ func main() {
 	opampAddress := flag.String("opamp-address", "127.0.0.1:4320", "where proxies connect")
 	googleFile := flag.String("google-client-file", "", "the client file of Google, to log in with Google")
 	googleEmail := flag.String("google-email", "", "the email of the Google account that is an admin of Acme")
-	pretend := flag.Bool("pretend-google", false, "log in with a pretend Google, for the app's tests")
+	pretend := flag.Bool("pretend-google", false, "log in with a pretend Google and a pretend login service, for the app's tests")
 	flag.Parse()
 	google, err := openGoogle(*googleFile, *pretend, *address)
 	if err == nil {
-		err = run(*address, *opampAddress, google, *googleEmail)
+		err = run(*address, *opampAddress, google, *googleEmail, *pretend)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -73,7 +77,7 @@ func openGoogle(file string, pretend bool, address string) (adminapi.Google, err
 	return googlelogin.New(content, googlelogin.Real(), time.Now)
 }
 
-func run(address, opampAddress string, google adminapi.Google, googleEmail string) error {
+func run(address, opampAddress string, google adminapi.Google, googleEmail string, pretend bool) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
@@ -96,7 +100,21 @@ func run(address, opampAddress string, google adminapi.Google, googleEmail strin
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
+	transport := specfetch.PublicOnly()
+	if pretend {
+		service := pretendgoogle.NewHTTPS()
+		transport = service.Client().Transport
+		mux.HandleFunc("GET /demo/login-service", func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.MarshalWrite(w, map[string]string{"provider": service.Addresses().Issuer, "clientId": pretendgoogle.ClientID, "clientSecret": pretendgoogle.ClientSecret})
+		})
+	}
+	// The secrets are gone with the demo, and so is the key.
+	key, err := secrets.ParseKey(base64.StdEncoding.EncodeToString(random(32)))
+	if err != nil {
+		return err
+	}
+	services := loginservice.New(users, secrets.New(store, time.Now, key), transport, time.Now, logger)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -116,6 +134,13 @@ func run(address, opampAddress string, google adminapi.Google, googleEmail strin
 		fmt.Printf("Or log in with Google as %s\n", googleEmail)
 	}
 	return <-ended
+}
+
+func random(size int) []byte {
+	bytes := make([]byte, size)
+	// It never fails: Go ends the program when the system has no randomness.
+	_, _ = rand.Read(bytes)
+	return bytes
 }
 
 // demo adds proxies and specs of services that do not exist.

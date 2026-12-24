@@ -45,7 +45,7 @@ func (a *Accounts) LogIn(ctx context.Context, from netip.Addr, email, password s
 	if err != nil {
 		return user, "", err
 	}
-	token, err := a.startSession(ctx, user, hash, now)
+	token, err := a.startSessionEverywhere(ctx, user, hash)
 	return user, token, err
 }
 
@@ -126,8 +126,18 @@ func network(address netip.Addr) string {
 	return address.String()
 }
 
-// startSession also deletes the sessions of everybody that have ended.
-func (a *Accounts) startSession(ctx context.Context, user User, passwordHash string, now time.Time) (string, error) {
+// startSessionEverywhere starts one for all organizations of a user that have no
+// login service of their own.
+func (a *Accounts) startSessionEverywhere(ctx context.Context, user User, passwordHash string) (string, error) {
+	return a.startSession(ctx, Caller{User: user.ID, ServerAdmin: user.ServerAdmin}, func(session Session) error {
+		return a.store.AddSession(ctx, session, passwordHash)
+	})
+}
+
+// startSession adds a session of the caller and gives its token. It also
+// deletes the sessions of everybody that have ended.
+func (a *Accounts) startSession(ctx context.Context, caller Caller, add func(Session) error) (string, error) {
+	now := a.time()
 	if err := a.store.DeleteEndedSessions(ctx, now.Add(-SessionLife), now.Add(-sessionIdle)); err != nil {
 		return "", err
 	}
@@ -135,10 +145,11 @@ func (a *Accounts) startSession(ctx context.Context, user User, passwordHash str
 	if err != nil {
 		return "", err
 	}
-	session := Session{Caller: Caller{Session: uuid.NewV7(), User: user.ID, ServerAdmin: user.ServerAdmin}, CreatedAt: now, UsedAt: now}
+	caller.Session = uuid.NewV7()
+	session := Session{Caller: caller, CreatedAt: now, UsedAt: now}
 	var token string
 	token, session.Token = keys.sign(session.Caller, now, session.tokenEnd(now))
-	if err := a.store.AddSession(ctx, session, passwordHash); err != nil {
+	if err := add(session); err != nil {
 		return "", err
 	}
 	return token, nil

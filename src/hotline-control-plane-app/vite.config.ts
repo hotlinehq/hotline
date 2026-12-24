@@ -15,7 +15,8 @@ export default defineConfig({
       name: 'login-page',
       configureServer: (server) => {
         server.middlewares.use((request, _reply, next) => {
-          if (/^\/(?:login|invitation|password)(?:\?|$)/.test(request.url ?? '')) request.url = '/login.html';
+          if (/^\/(?:login(?:\/[^?]*)?|invitation|password)(?:\?|$)/.test(request.url ?? ''))
+            request.url = '/login.html';
           next();
         });
       },

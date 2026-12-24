@@ -92,10 +92,13 @@ func New(store Store, now func() time.Time, keys ...Key) *Secrets {
 	return &Secrets{store: store, now: now, keys: keys}
 }
 
+// HasKey says whether secrets can be saved and read.
+func (s *Secrets) HasKey() bool { return len(s.keys) > 0 }
+
 // Save keeps a secret of the organization, in place of the one it had with the
 // same name.
 func (s *Secrets) Save(ctx context.Context, by, organization uuid.UUID, name, text string) error {
-	if len(s.keys) == 0 {
+	if !s.HasKey() {
 		return ErrNoKey
 	}
 	secret := Secret{Organization: organization, Name: name, SavedBy: by, SavedAt: s.now().UTC().Truncate(time.Microsecond)}
@@ -110,7 +113,7 @@ func (s *Secrets) Read(ctx context.Context, organization uuid.UUID, name string)
 	if err != nil {
 		return "", err
 	}
-	if len(s.keys) == 0 {
+	if !s.HasKey() {
 		return "", ErrNoKey
 	}
 	text, _, err := s.decrypt(secret)
@@ -127,7 +130,7 @@ func (s *Secrets) Delete(ctx context.Context, by, organization uuid.UUID, name s
 // in the error, and the others are changed all the same. Nor is one counted
 // that somebody saved again meanwhile, so it is done when a run counts none and gives no error.
 func (s *Secrets) ChangeKey(ctx context.Context) (int, error) {
-	if len(s.keys) == 0 {
+	if !s.HasKey() {
 		return 0, ErrNoKey
 	}
 	all, err := s.store.Secrets(ctx)

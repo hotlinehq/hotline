@@ -22,7 +22,12 @@ export type CreatedApiKey = Schemas['CreatedApiKey'];
 export type ProxyToken = Schemas['ProxyToken'];
 export type CreatedProxyToken = Schemas['CreatedProxyToken'];
 export type LoginOptions = Schemas['LoginOptions'];
-export type StartedGoogleLogin = Schemas['StartedGoogleLogin'];
+export type StartedLogin = Schemas['StartedLogin'];
+export type FinishedLogin = Schemas['FinishedLogin'];
+export type RecoveryLogin = Schemas['RecoveryLogin'];
+export type LoginService = Schemas['LoginService'];
+export type NewLoginService = Schemas['NewLoginService'];
+export type LoginServiceState = Schemas['LoginServiceState'];
 export type GoogleLogin = Schemas['GoogleLogin'];
 export type OpenInvitation = Schemas['OpenInvitation'];
 export type Role = Schemas['Role'];
@@ -118,16 +123,24 @@ function tags(value: unknown): Tags {
   return Object.fromEntries(Object.entries(record(value)).map(([name, tag]) => [name, text(tag)]));
 }
 
+function membership(value: unknown): Membership {
+  const o = record(value);
+  return { organization: organization(o['organization']), role: role(o['role']), ...loginNameOf(o) };
+}
+
+// loginNameOf is there for an organization with its own login service.
+function loginNameOf(o: Record<string, unknown>): { loginName?: string } {
+  return o['loginName'] === undefined ? {} : { loginName: text(o['loginName']) };
+}
+
 export function me(value: unknown): Me {
   const o = record(value);
   return {
     id: text(o['id']),
     email: text(o['email']),
     serverAdmin: yesNo(o['serverAdmin']),
-    memberships: each(o['memberships'], (item) => {
-      const membership = record(item);
-      return { organization: organization(membership['organization']), role: role(membership['role']) };
-    }),
+    memberships: each(o['memberships'], membership),
+    elsewhere: each(o['elsewhere'], membership),
   };
 }
 
@@ -253,10 +266,33 @@ export function createdApiKey(value: unknown): CreatedApiKey {
 
 export const loginOptions: Read<LoginOptions> = (value) => ({ google: yesNo(record(value)['google']) });
 
-export function startedGoogleLogin(value: unknown): StartedGoogleLogin {
+export function startedLogin(value: unknown): StartedLogin {
   const o = record(value);
   return { url: text(o['url']), secret: text(o['secret']) };
 }
+
+function loginService(value: unknown): LoginService {
+  const o = record(value);
+  return {
+    name: text(o['name']),
+    returnAddress: text(o['returnAddress']),
+    provider: text(o['provider']),
+    clientId: text(o['clientId']),
+    savedAt: text(o['savedAt']),
+  };
+}
+
+export function loginServiceState(value: unknown): LoginServiceState {
+  const o = record(value);
+  return {
+    canSave: yesNo(o['canSave']),
+    recoveryCodesLeft: count(o['recoveryCodesLeft']),
+    ...(o['current'] === undefined ? {} : { current: loginService(o['current']) }),
+    ...(o['untested'] === undefined ? {} : { untested: loginService(o['untested']) }),
+  };
+}
+
+export const recoveryCodes: Read<string[]> = (value) => each(record(value)['codes'], text);
 
 export const opampServer: Read<OpampServer> = (value) => ({ url: text(record(value)['url']) });
 
@@ -323,6 +359,7 @@ export function openInvitation(value: unknown): OpenInvitation {
     email: text(o['email']),
     role: role(o['role']),
     hasAccount: yesNo(o['hasAccount']),
+    ...loginNameOf(o),
   };
 }
 

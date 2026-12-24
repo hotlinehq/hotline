@@ -26,12 +26,12 @@ var errJoined = &operation.ProblemError{Status: http.StatusConflict, Detail: "yo
 
 var errNoGoogle = &operation.ProblemError{Status: http.StatusNotFound, Detail: "the login with Google is not set up"}
 
-func (a api) StartGoogleLogin(context.Context, StartGoogleLoginRequest) (StartedGoogleLogin, error) {
+func (a api) StartGoogleLogin(context.Context, StartGoogleLoginRequest) (StartedLogin, error) {
 	if a.google == nil {
-		return StartedGoogleLogin{}, errNoGoogle
+		return StartedLogin{}, errNoGoogle
 	}
 	address, secret := a.google.Start()
-	return StartedGoogleLogin{URL: address, Secret: secret}, nil
+	return StartedLogin{URL: address, Secret: secret}, nil
 }
 
 func (a api) LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest) (*http.Cookie, error) {
@@ -44,12 +44,12 @@ func (a api) LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest
 		return err
 	})
 	if err != nil {
-		return nil, a.googleRefused(ctx, err)
+		return nil, a.otherLoginRefused(ctx, "Google", err)
 	}
 	if request.Body.Invitation != nil {
 		user, organization, err := a.users.AcceptInvitationWithGoogle(ctx, *request.Body.Invitation, account)
 		if err != nil {
-			return nil, a.googleRefused(ctx, err)
+			return nil, a.otherLoginRefused(ctx, "Google", err)
 		}
 		a.logDone(ctx, "invitation accepted", user.ID, "organization.id", organization.ID.String())
 	}
@@ -59,21 +59,24 @@ func (a api) LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest
 		return nil, errJoined
 	}
 	if err != nil {
-		return nil, a.googleRefused(ctx, err)
+		return nil, a.otherLoginRefused(ctx, "Google", err)
 	}
 	a.logDone(ctx, "user logged in", user.ID, "with", "Google")
 	return sessionCookie(token), nil
 }
 
-// googleRefused logs why a login with Google was refused, without the email, and
-// gives the reply to it. Any other error is one of refused.
-func (a api) googleRefused(ctx context.Context, err error) error {
+// otherLoginRefused logs why a login was refused that is with something else than
+// a password, without the email, and gives the reply to it. Any other error is
+// one of refused.
+func (a api) otherLoginRefused(ctx context.Context, with string, err error) error {
 	for refusal, status := range map[error]int{
-		accounts.ErrOtherLogin: http.StatusBadRequest, accounts.ErrGoogleSaysNo: http.StatusBadRequest, accounts.ErrPasswordSet: http.StatusBadRequest, accounts.ErrJustJoined: http.StatusBadRequest, accounts.ErrTooManyLogins: http.StatusTooManyRequests,
+		accounts.ErrOtherLogin: http.StatusBadRequest, accounts.ErrNotConfirmed: http.StatusBadRequest, accounts.ErrPasswordSet: http.StatusBadRequest, accounts.ErrJustJoined: http.StatusBadRequest, accounts.ErrTooManyLogins: http.StatusTooManyRequests,
 		accounts.ErrNotGoogles: http.StatusForbidden, accounts.ErrNoUser: http.StatusForbidden, accounts.ErrOtherGoogle: http.StatusForbidden, accounts.ErrNotTheInvited: http.StatusForbidden,
+		accounts.ErrNoEmail: http.StatusForbidden, accounts.ErrOtherAccount: http.StatusForbidden, accounts.ErrNotInvited: http.StatusForbidden, accounts.ErrOtherEmail: http.StatusForbidden,
+		accounts.ErrRecovery: http.StatusUnauthorized,
 	} {
 		if errors.Is(err, refusal) {
-			a.logger.WarnContext(ctx, "login refused", "with", "Google", "reason", err.Error(), "client.address", addressOf(ctx).String())
+			a.logger.WarnContext(ctx, "login refused", "with", with, "reason", err.Error(), "client.address", addressOf(ctx).String())
 			return &operation.ProblemError{Status: status, Detail: refusal.Error()}
 		}
 	}

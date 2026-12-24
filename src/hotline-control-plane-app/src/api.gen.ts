@@ -152,6 +152,172 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login-services/{loginName}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a login with an organization's own service
+         * @description Keep the secret in the browser tab, and send the browser to the address.
+         *     The service sends it back to `/login/NAME/callback` with a `state` and a
+         *     `code`. `logInWithService` takes all three. It gets a `404` when no
+         *     organization has its own login service under the short name.
+         */
+        post: operations["startServiceLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login-services/{loginName}/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in with an organization's own service
+         * @description The session opens this organization alone, whatever else the user is a member
+         *     of. The user has to be a member with the email that the service tells, or
+         *     be invited with it: this call accepts the invitation. After the first time the user
+         *     is known by the ID of their account at the service, also when its email is another one.
+         *
+         *     An email that no user or invitation has, that the service says is not
+         *     verified, or that came with another account before gets a `403`. A
+         *     login that was started elsewhere, or that the service does not
+         *     confirm, gets a `400` and has to be started again. Failures count as in
+         *     `logIn`, for the network address.
+         */
+        post: operations["logInWithService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login-services/{loginName}/recovery-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in with a recovery code
+         * @description For an admin whose organization's login service is broken. The code is
+         *     used up. The session opens this organization alone. A short name, email or
+         *     code that is wrong gets a `401`, and so does a user who is no admin
+         *     now. Failures count as in `logIn`, for the network address.
+         */
+        post: operations["logInWithRecoveryCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See the login service */
+        get: operations["getLoginService"];
+        /**
+         * Save a login service to test it
+         * @description It takes the place of the one that waits for its test. Users log in as before
+         *     until `switchOnLoginService`. The service has to speak OpenID Connect
+         *     and answer on the internet. A short name that another organization has gets a
+         *     `409`, and so does another short name once users log in with it. It gets a `503` when the control plane was started
+         *     without a key for secrets.
+         */
+        put: operations["saveLoginService"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login-service/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the test of the login service
+         * @description It is a login through the service that was saved last, started as with
+         *     `startServiceLogin`. `switchOnLoginService` takes what comes back.
+         */
+        post: operations["testLoginService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login-service/switch-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch the login service on
+         * @description It finishes the test. The service has to say that the user is the admin who
+         *     makes this call, by their email. From then on the organization opens
+         *     only with a login through the service, for this admin too, or with
+         *     a recovery code. The codes are shown only here.
+         */
+        post: operations["switchOnLoginService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make new recovery codes
+         * @description Those before stop working. Each lets an admin in once with
+         *     `logInWithRecoveryCode`. They are shown only here. It gets a `404` when the organization has no
+         *     login service that is on.
+         */
+        post: operations["createRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -951,7 +1117,8 @@ export interface paths {
          * Accept an invitation
          * @description Someone new chooses their password. A user who has an account gives the
          *     one they have, and a wrong one counts as a failed login: `logIn` says how
-         *     many there can be.
+         *     many there can be. An organization with its own login service gets a `403`: there
+         *     `logInWithService` accepts the invitation.
          */
         post: operations["acceptInvitation"];
         delete?: never;
@@ -999,8 +1166,8 @@ export interface components {
             /** @description Whether users can log in with Google. */
             google: boolean;
         };
-        StartedGoogleLogin: {
-            /** @description The page of Google to send the browser to. */
+        StartedLogin: {
+            /** @description The page to send the browser to. */
             url: string;
             /** @description What shows later that the same browser tab came back. */
             secret: string;
@@ -1013,6 +1180,54 @@ export interface components {
             /** @description The token of an invitation to accept, if there is one. */
             invitation?: string;
         };
+        /** @description What came back from the login service, and the secret of the login. */
+        FinishedLogin: {
+            /** @description The one that came when the login was started. */
+            secret: string;
+            state: string;
+            code: string;
+        };
+        RecoveryLogin: {
+            /** @description In any case of letters. */
+            email: string;
+            /** @description With or without its dashes, in any case of letters. */
+            code: string;
+        };
+        RecoveryCodes: {
+            /** @description Each works once. */
+            codes: string[];
+        };
+        NewLoginService: {
+            /** @description The short name in the address where users log in, `/login/NAME`. It has 2 to 40 small letters, digits and dashes. */
+            name: string;
+            /** @description The full address of the page `/login/NAME/callback`, as users reach this control plane. The login service has to know it. */
+            returnAddress: string;
+            /** @description The address of the login service, such as `https://accounts.google.com`. */
+            provider: string;
+            /** @description What the login service knows us by. */
+            clientId: string;
+            /** @description It is kept encrypted and never shown. */
+            clientSecret: string;
+        };
+        LoginService: {
+            /** @description The short name in the address where users log in. */
+            name: string;
+            returnAddress: string;
+            provider: string;
+            clientId: string;
+            /** Format: date-time */
+            savedAt: string;
+        };
+        LoginServiceState: {
+            /** @description Whether the control plane has a key to keep the secret of a login service with. */
+            canSave: boolean;
+            /** @description How many recovery codes still work. */
+            recoveryCodesLeft: number;
+            /** @description The one that users log in with, when there is one. */
+            current?: components["schemas"]["LoginService"];
+            /** @description The one that waits for its test, when there is one. */
+            untested?: components["schemas"]["LoginService"];
+        };
         /** @description The user who is logged in. */
         Me: {
             /** Format: uuid */
@@ -1020,12 +1235,16 @@ export interface components {
             email: string;
             /** @description Whether they are the server admin, who creates organizations. */
             serverAdmin: boolean;
-            /** @description The organizations they are a member of, in the order of their names. */
+            /** @description The organizations that this login opens, in the order of their names. */
             memberships: components["schemas"]["Membership"][];
+            /** @description The others they are a member of, which open only with their own login service. A login through such a service does not tell of them. */
+            elsewhere: components["schemas"]["Membership"][];
         };
         Membership: {
             organization: components["schemas"]["Organization"];
             role: components["schemas"]["Role"];
+            /** @description The short name of an organization that has its own login service. Its users log in at `/login/` and this name. */
+            loginName?: string;
         };
         Organization: {
             /** Format: uuid */
@@ -1438,6 +1657,8 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @description Whether they join with the password they have. Otherwise they choose one. */
             hasAccount: boolean;
+            /** @description The short name of an organization that has its own login service. A login at `/login/` and this name accepts the invitation, without a password. */
+            loginName?: string;
         };
         Acceptance: {
             token: string;
@@ -1633,7 +1854,7 @@ export interface operations {
                      *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
                      *     }
                      */
-                    "application/json": components["schemas"]["StartedGoogleLogin"];
+                    "application/json": components["schemas"]["StartedLogin"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -1671,6 +1892,274 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    startServiceLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The short name of the organization. */
+                loginName: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The login that was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "https://login.acme.example/authorize?client_id=…",
+                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StartedLogin"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    logInWithService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The short name of the organization. */
+                loginName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
+                 *       "state": "the-state",
+                 *       "code": "the-code"
+                 *     }
+                 */
+                "application/json": components["schemas"]["FinishedLogin"];
+            };
+        };
+        responses: {
+            /** @description The user is logged in, as after `logIn`. */
+            204: {
+                headers: {
+                    /** @description The session. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    logInWithRecoveryCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The short name of the organization. */
+                loginName: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "eva@acme.example",
+                 *       "code": "k7wq-2fnd-xr4m-tz6a"
+                 *     }
+                 */
+                "application/json": components["schemas"]["RecoveryLogin"];
+            };
+        };
+        responses: {
+            /** @description The user is logged in, as after `logIn`. */
+            204: {
+                headers: {
+                    /** @description The session. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLoginService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service that users log in with, and the one that waits for its test. No secret is ever shown. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "canSave": true,
+                     *       "recoveryCodesLeft": 9,
+                     *       "current": {
+                     *         "name": "acme",
+                     *         "returnAddress": "https://hotline.example/login/acme/callback",
+                     *         "provider": "https://login.acme.example",
+                     *         "clientId": "hotline",
+                     *         "savedAt": "2026-12-24T09:00:00Z"
+                     *       },
+                     *       "untested": {
+                     *         "name": "acme",
+                     *         "returnAddress": "https://hotline.example/login/acme/callback",
+                     *         "provider": "https://accounts.google.com",
+                     *         "clientId": "123.apps.googleusercontent.com",
+                     *         "savedAt": "2026-12-24T10:00:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LoginServiceState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveLoginService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "acme",
+                 *       "returnAddress": "https://hotline.example/login/acme/callback",
+                 *       "provider": "https://login.acme.example",
+                 *       "clientId": "hotline",
+                 *       "clientSecret": "the-secret"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewLoginService"];
+            };
+        };
+        responses: {
+            /** @description It is saved, and waits for its test. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    testLoginService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The test that was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "url": "https://login.acme.example/authorize?client_id=…",
+                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StartedLogin"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    switchOnLoginService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
+                 *       "state": "the-state",
+                 *       "code": "the-code"
+                 *     }
+                 */
+                "application/json": components["schemas"]["FinishedLogin"];
+            };
+        };
+        responses: {
+            /** @description The service is on. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "codes": [
+                     *         "k7wq-2fnd-xr4m-tz6a",
+                     *         "5hcy-qp3v-m2kd-ue7r"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new codes. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "codes": [
+                     *         "k7wq-2fnd-xr4m-tz6a",
+                     *         "5hcy-qp3v-m2kd-ue7r"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getMe: {
         parameters: {
             query?: never;
@@ -1699,7 +2188,8 @@ export interface operations {
                      *           },
                      *           "role": "admin"
                      *         }
-                     *       ]
+                     *       ],
+                     *       "elsewhere": []
                      *     }
                      */
                     "application/json": components["schemas"]["Me"];
@@ -3601,7 +4091,8 @@ export interface operations {
                      *       },
                      *       "email": "jan@acme.example",
                      *       "role": "viewer",
-                     *       "hasAccount": false
+                     *       "hasAccount": false,
+                     *       "loginName": "acme"
                      *     }
                      */
                     "application/json": components["schemas"]["OpenInvitation"];

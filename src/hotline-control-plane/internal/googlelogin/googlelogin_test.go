@@ -79,7 +79,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.ComeBack(secret, back)
 
-		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
 	DescribeTable("refuses a note that",
@@ -89,7 +89,7 @@ var _ = Describe("A login with Google", func() {
 
 			_, err := sut.LogIn("eva@gmail.com")
 
-			Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
+			Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 		},
 		Entry("is for another login", saying("nonce", "other")),
 		Entry("is for another program", saying("aud", "other.apps.googleusercontent.com")),
@@ -104,7 +104,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.LogIn("eva@gmail.com")
 
-		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
 	It("says so when Google cannot be reached", func() {
@@ -115,7 +115,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.ComeBack(secret, back)
 
-		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
 	DescribeTable("believes Google only for an email that Google runs",

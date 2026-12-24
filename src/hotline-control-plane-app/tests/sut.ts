@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { apis, createdProxyToken, integration, proxyConfigs } from '../src/read.ts';
+import { apis, createdProxyToken, integration, proxyConfigs, recoveryCodes } from '../src/read.ts';
 import type { Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
@@ -29,7 +29,10 @@ export class Hotline {
   readonly page: Page;
   readonly name = `Org ${randomUUID().slice(0, 8)}`;
   private readonly api: APIRequestContext;
+  // loginName is the organization's short name, once it has its own login service.
+  readonly loginName = `org-${randomUUID().slice(0, 8)}`;
   private id = '';
+  private admin = '';
   // cookie is kept by hand: this client sends no secure cookie over plain
   // HTTP, not even to this machine, as browsers do.
   private cookie = '';
@@ -61,6 +64,68 @@ export class Hotline {
     const invitation = await this.call(`/api/v1/organizations/${this.id}/first-admin`, { email: admin.email });
     await this.call('/api/v1/invitation/accept', { token: textAt(invitation, 'token'), password });
     await this.call('/api/v1/session', admin);
+    this.admin = admin.email;
+  }
+
+  // provider is the pretend login service.
+  async provider(): Promise<{ provider: string; clientId: string; clientSecret: string }> {
+    const answer: unknown = await (await this.api.get('/demo/login-service')).json();
+    return {
+      provider: textAt(answer, 'provider'),
+      clientId: textAt(answer, 'clientId'),
+      clientSecret: textAt(answer, 'clientSecret'),
+    };
+  }
+
+  // passes goes through a login at the service as a program, for the admin.
+  private async passes(started: unknown): Promise<object> {
+    const url = new URL(textAt(started, 'url'));
+    url.pathname = '/chosen';
+    url.searchParams.set('email', this.admin);
+    const reply = await this.api.get(url.href, { maxRedirects: 0 });
+    const back = new URL(reply.headers()['location'] ?? '');
+    return {
+      secret: textAt(started, 'secret'),
+      state: back.searchParams.get('state'),
+      code: back.searchParams.get('code'),
+    };
+  }
+
+  // hasLoginService gives the organization its own login service, as a program does, and
+  // gives the recovery codes.
+  async hasLoginService(): Promise<string[]> {
+    const saved = await this.api.put('/api/v1/login-service', {
+      data: {
+        ...(await this.provider()),
+        name: this.loginName,
+        returnAddress: `http://127.0.0.1:8091/login/${this.loginName}/callback`,
+      },
+      headers: this.headers(),
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    const test = await this.passes(await this.call('/api/v1/login-service/test', {}));
+    const codes = recoveryCodes(await this.call('/api/v1/login-service/switch-on', test));
+    const service = `/api/v1/login-services/${this.loginName}`;
+    await this.call(`${service}/session`, await this.passes(await this.call(`${service}/login`, {})));
+    return codes;
+  }
+
+  // isAt is a user at the login service, who chooses an account there.
+  async isAt(email: string): Promise<void> {
+    await this.page.getByLabel('Google email').fill(email);
+    await this.press('Continue');
+  }
+
+  adminEmail(): string {
+    return this.admin;
+  }
+
+  // asAdmin is the app where the organization's first admin is logged in with
+  // a password.
+  async asAdmin(): Promise<void> {
+    await this.open();
+    await this.logIn({ email: this.admin, password });
+    await this.sees('Integrations');
   }
 
   async invited(role: Role, email = this.newUser().email): Promise<{ token: string; email: string }> {
@@ -240,8 +305,7 @@ export class Hotline {
   // logInWithGoogle chooses an account on the page of the pretend Google.
   async logInWithGoogle(email: string): Promise<void> {
     await this.press('Sign in with Google');
-    await this.page.getByLabel('Google email').fill(email);
-    await this.press('Continue');
+    await this.isAt(email);
   }
 
   // as is the app where a member of the organization is logged in.
@@ -323,7 +387,10 @@ export const test = base.extend<{ hotline: Hotline }>({
         faults.push(message.text());
       }
     });
-    const api = await playwright.request.newContext(baseURL === undefined ? {} : { baseURL });
+    const api = await playwright.request.newContext({
+      ignoreHTTPSErrors: true,
+      ...(baseURL === undefined ? {} : { baseURL }),
+    });
     const hotline = new Hotline(page, api);
     await hotline.start();
     await run(hotline);

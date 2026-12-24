@@ -42,6 +42,11 @@ type Store struct {
 	// apiSecrets has the key of each secret, also of a deleted key.
 	apiSecrets map[apikeys.Hash]uuid.UUID
 	secrets    map[secretPlace]secrets.Secret
+	// loginNames has the short name of each organization that has one.
+	loginNames      map[uuid.UUID]string
+	loginServices   []accounts.LoginService
+	serviceAccounts map[serviceAccount]uuid.UUID
+	recoveryCodes   map[uuid.UUID][]accounts.Hash
 	// specs has the versions of all specs, the oldest first.
 	specs        []*specVersion
 	apis         map[uuid.UUID]integrations.API
@@ -81,23 +86,26 @@ type member struct {
 // New makes an empty store.
 func New() *Store {
 	return &Store{
-		organizations: map[uuid.UUID]accounts.Organization{},
-		users:         map[uuid.UUID]accounts.User{},
-		passwords:     map[uuid.UUID]string{},
-		googles:       map[uuid.UUID]string{},
-		logins:        map[accounts.Hash]loginCount{},
-		sessions:      map[uuid.UUID]accounts.Session{},
-		invitations:   map[accounts.Hash]accounts.Invitation{},
-		passwordLinks: map[accounts.Hash]passwordLink{},
-		proxyTokens:   map[uuid.UUID]proxies.Token{},
-		proxySecrets:  map[proxies.Hash]uuid.UUID{},
-		proxies:       map[proxyKey]proxies.Proxy{},
-		apiKeys:       map[uuid.UUID]apikeys.Key{},
-		apiSecrets:    map[apikeys.Hash]uuid.UUID{},
-		secrets:       map[secretPlace]secrets.Secret{},
-		apis:          map[uuid.UUID]integrations.API{},
-		integrations:  map[uuid.UUID]integrations.Integration{},
-		revisions:     map[uuid.UUID]int64{},
+		organizations:   map[uuid.UUID]accounts.Organization{},
+		users:           map[uuid.UUID]accounts.User{},
+		passwords:       map[uuid.UUID]string{},
+		googles:         map[uuid.UUID]string{},
+		logins:          map[accounts.Hash]loginCount{},
+		sessions:        map[uuid.UUID]accounts.Session{},
+		invitations:     map[accounts.Hash]accounts.Invitation{},
+		passwordLinks:   map[accounts.Hash]passwordLink{},
+		proxyTokens:     map[uuid.UUID]proxies.Token{},
+		proxySecrets:    map[proxies.Hash]uuid.UUID{},
+		proxies:         map[proxyKey]proxies.Proxy{},
+		apiKeys:         map[uuid.UUID]apikeys.Key{},
+		apiSecrets:      map[apikeys.Hash]uuid.UUID{},
+		secrets:         map[secretPlace]secrets.Secret{},
+		loginNames:      map[uuid.UUID]string{},
+		serviceAccounts: map[serviceAccount]uuid.UUID{},
+		recoveryCodes:   map[uuid.UUID][]accounts.Hash{},
+		apis:            map[uuid.UUID]integrations.API{},
+		integrations:    map[uuid.UUID]integrations.Integration{},
+		revisions:       map[uuid.UUID]int64{},
 	}
 }
 
@@ -191,9 +199,13 @@ func (s *Store) Role(_ context.Context, organization, session uuid.UUID) (accoun
 	if !found {
 		return "", accounts.ErrNoSession
 	}
+	here := kept.Caller.Organization == organization
 	place := s.member(organization, kept.Caller.User)
-	if place < 0 {
+	if place < 0 || !here && kept.Caller.Organization != uuid.Nil() {
 		return "", accounts.ErrNotFound
+	}
+	if _, ownLogin := s.loginServiceOn(organization); ownLogin && !here {
+		return "", accounts.ErrOwnLogin
 	}
 	return s.members[place].role, nil
 }
@@ -222,6 +234,9 @@ func (s *Store) RemoveMember(_ context.Context, by, organization, user uuid.UUID
 	}
 	s.deleteMadeBy(organization, user)
 	s.members = slices.Delete(s.members, place, place+1)
+	maps.DeleteFunc(s.serviceAccounts, func(account serviceAccount, of uuid.UUID) bool {
+		return account.organization == organization && of == user
+	})
 	s.endSessions(user)
 	s.deletePasswordLink(user)
 	return nil
@@ -296,7 +311,8 @@ func (s *Store) Memberships(_ context.Context, user uuid.UUID) ([]accounts.Membe
 	memberships := []accounts.Membership{}
 	for _, m := range s.members {
 		if m.user == user {
-			memberships = append(memberships, accounts.Membership{Organization: s.organizations[m.organization], Role: m.role})
+			service, _ := s.loginServiceOn(m.organization)
+			memberships = append(memberships, accounts.Membership{Organization: s.organizations[m.organization], Role: m.role, LoginName: service.Name})
 		}
 	}
 	slices.SortFunc(memberships, func(a, b accounts.Membership) int { return cmp.Compare(a.Organization.Name, b.Organization.Name) })

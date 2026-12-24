@@ -11,6 +11,7 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
+	"hotline-control-plane/internal/loginservice"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
@@ -22,8 +23,8 @@ import (
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it. google is nil when nobody
 // set up the login with it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, google, fleet, apiSpecs, customers, configs, keys, newFileTurns(), opampURL, logger}), logger)
+func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, services *loginservice.Services, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, google, services, fleet, apiSpecs, customers, configs, keys, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -44,11 +45,13 @@ func addressOf(ctx context.Context) netip.Addr {
 // into our own domain's types and back: no generated type leaves this
 // package (Peter, 2026-12-21).
 type api struct {
-	ready   func(context.Context) error
-	users   *accounts.Accounts
-	google  Google
-	proxies *proxies.Proxies
-	specs   *specs.Specs
+	ready  func(context.Context) error
+	users  *accounts.Accounts
+	google Google
+	// services are the organizations' own login services.
+	services *loginservice.Services
+	proxies  *proxies.Proxies
+	specs    *specs.Specs
 	// customers has the apis of vendors too.
 	customers *integrations.Integrations
 	configs   *proxyconfigs.ProxyConfigs
@@ -78,6 +81,16 @@ func refused(err error) error {
 		return brokenRule("body.name", err)
 	case errors.Is(err, specs.ErrAddress):
 		return brokenRule("body.from.url", err)
+	case errors.Is(err, accounts.ErrLoginName):
+		return brokenRule("body.name", err)
+	case errors.Is(err, accounts.ErrReturnAddress):
+		return brokenRule("body.returnAddress", err)
+	case errors.Is(err, accounts.ErrProvider), errors.Is(err, loginservice.ErrUnreachable):
+		return brokenRule("body.provider", err)
+	case errors.Is(err, accounts.ErrClient):
+		return brokenRule("body.clientId", err)
+	case errors.Is(err, loginservice.ErrSecret):
+		return brokenRule("body.clientSecret", err)
 	case errors.Is(err, accounts.ErrEmail):
 		return brokenRule("body.email", err)
 	case errors.Is(err, proxies.ErrTags), errors.Is(err, integrations.ErrTags), errors.Is(err, proxyconfigs.ErrTags):
@@ -92,11 +105,17 @@ func refused(err error) error {
 		return brokenRule("body.apiIds", err)
 	case errors.Is(err, apikeys.ErrNotFound), errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrAPINotFound), errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload), errors.Is(err, proxyconfigs.ErrNotFound):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
+	case errors.Is(err, accounts.ErrNoLoginService), errors.Is(err, loginservice.ErrNothingToTest):
+		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
+	case errors.Is(err, loginservice.ErrNoKey):
+		return &operation.ProblemError{Status: http.StatusServiceUnavailable, Detail: err.Error()}
+	case errors.Is(err, accounts.ErrOwnLogin):
+		return &operation.ProblemError{Status: http.StatusForbidden, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNotAdmin):
 		return errNotAllowed
 	}
 	for _, conflict := range []error{
-		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone,
+		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone, accounts.ErrLoginNameTaken, accounts.ErrLoginNameUsed,
 		proxies.ErrNameTaken, apikeys.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrNotConverted, specs.ErrNotJoined, specs.ErrNotCompared, specs.ErrOtherSpec, specs.ErrNotReady, specs.ErrChecking, specs.ErrReady,
 		integrations.ErrAPINameTaken, integrations.ErrAPIUsed, integrations.ErrHostUsed,
 		proxyconfigs.ErrNameTaken, proxyconfigs.ErrOldVersion, proxyconfigs.ErrTooMany,

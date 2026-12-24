@@ -19,18 +19,19 @@ import (
 	"sync"
 	"time"
 
-	"hotline-control-plane/internal/googlelogin"
+	"hotline-control-plane/internal/openid"
 )
 
+// ClientID and ClientSecret are of the one client it knows.
 const (
-	clientID     = "hotline.apps.googleusercontent.com"
-	clientSecret = "the-client-secret"
+	ClientID     = "hotline.apps.googleusercontent.com"
+	ClientSecret = "the-client-secret" // #nosec G101 -- it opens nothing
 )
 
 // ClientFile is the file that Google gives for a client with these redirect addresses.
 func ClientFile(redirects ...string) []byte {
 	// It fails only for a type that cannot be JSON.
-	file, _ := json.Marshal(map[string]any{"web": map[string]any{"client_id": clientID, "client_secret": clientSecret, "redirect_uris": redirects}})
+	file, _ := json.Marshal(map[string]any{"web": map[string]any{"client_id": ClientID, "client_secret": ClientSecret, "redirect_uris": redirects}})
 	return file
 }
 
@@ -42,6 +43,8 @@ type Google struct {
 	Change func(note map[string]any)
 	// ForgedKey signs notes with a key that is not in its list of keys.
 	ForgedKey bool
+	// Token, when it is set, answers in place of a note.
+	Token http.HandlerFunc
 
 	server       *httptest.Server
 	key, another *rsa.PrivateKey
@@ -56,7 +59,12 @@ type login struct {
 }
 
 // New starts one. Close stops it.
-func New() *Google {
+func New() *Google { return start(httptest.NewServer) }
+
+// NewHTTPS starts one that is reached with https, by what Client gives.
+func NewHTTPS() *Google { return start(httptest.NewTLSServer) }
+
+func start(server func(http.Handler) *httptest.Server) *Google {
 	// They never fail: Go ends the program when the system has no randomness.
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	another, _ := rsa.GenerateKey(rand.Reader, 2048)
@@ -71,16 +79,23 @@ func New() *Google {
 	})
 	mux.HandleFunc("POST /token", g.giveNote)
 	mux.HandleFunc("GET /keys", g.giveKeys)
-	g.server = httptest.NewServer(mux)
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		at := g.Addresses()
+		answerJSON(w, map[string]string{"issuer": at.Issuer, "authorization_endpoint": at.LogIn, "token_endpoint": at.Notes, "jwks_uri": at.Keys})
+	})
+	g.server = server(mux)
 	return g
 }
 
 // Close stops it, and it cannot be reached any more.
 func (g *Google) Close() { g.server.Close() }
 
+// Client reaches it.
+func (g *Google) Client() *http.Client { return g.server.Client() }
+
 // Addresses are where it is.
-func (g *Google) Addresses() googlelogin.Addresses {
-	return googlelogin.Addresses{Issuer: g.server.URL, LogIn: g.server.URL + "/login", Notes: g.server.URL + "/token", Keys: g.server.URL + "/keys"}
+func (g *Google) Addresses() openid.Addresses {
+	return openid.Addresses{Issuer: g.server.URL, LogIn: g.server.URL + "/login", Notes: g.server.URL + "/token", Keys: g.server.URL + "/keys"}
 }
 
 // LogIn does what a user does at the address that a login starts with, and
@@ -106,13 +121,17 @@ func askWho(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Google) giveNote(w http.ResponseWriter, r *http.Request) {
+	if g.Token != nil {
+		g.Token(w, r)
+		return
+	}
 	g.mu.Lock()
 	login, found := g.logins[r.FormValue("code")]
 	delete(g.logins, r.FormValue("code"))
 	g.mu.Unlock()
 	challenge := sha256.Sum256([]byte(r.FormValue("code_verifier")))
 	if !found || login.challenge != encoded(challenge[:]) || login.redirect != r.FormValue("redirect_uri") ||
-		r.FormValue("client_id") != clientID || r.FormValue("client_secret") != clientSecret {
+		!isOurs(r) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
@@ -120,13 +139,23 @@ func (g *Google) giveNote(w http.ResponseWriter, r *http.Request) {
 	}
 	now := g.Now()
 	note := map[string]any{
-		"iss": g.server.URL, "aud": clientID, "sub": login.id, "nonce": login.nonce, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"iss": g.server.URL, "aud": ClientID, "sub": login.id, "nonce": login.nonce, "iat": now.Unix(), "exp": now.Add(time.Hour).Unix(),
 		"email": login.email, "email_verified": true,
 	}
 	if g.Change != nil {
 		g.Change(note)
 	}
 	answerJSON(w, map[string]any{"access_token": "unused", "token_type": "Bearer", "expires_in": 3599, "id_token": g.signed(note)})
+}
+
+// isOurs says whether a program shows the client's secret, in one of the two
+// ways there are.
+func isOurs(r *http.Request) bool {
+	id, secret, sent := r.BasicAuth()
+	if !sent {
+		id, secret = r.FormValue("client_id"), r.FormValue("client_secret")
+	}
+	return id == ClientID && secret == ClientSecret
 }
 
 func (g *Google) signed(note map[string]any) string {

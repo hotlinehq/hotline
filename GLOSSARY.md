@@ -176,6 +176,18 @@ _Avoid_: superuser, root, owner
 A user says who they are with their Google account in place of a password. Whoever runs the control plane sets it up with a client file: the JSON file from Google that lets the control plane ask.
 _Avoid_: social login, single sign-on
 
+**Login service**:
+An organization's own service that says who its users are, such as the one of their company. It speaks OpenID Connect. Once an admin switched it on, the organization opens only with a login through it, or with a recovery code. Login with Google is something else: it is for the whole control plane.
+_Avoid_: identity provider, IdP, single sign-on
+
+**Short name**:
+What an organization is called in the address where its users log in, `/login/NAME`, once it has a login service. An admin picks it, and no two organizations have the same.
+_Avoid_: slug, tenant, alias
+
+**Recovery code**:
+What lets an admin into an organization once while its login service is broken, together with their email. There are ten, shown once when the login service is switched on. Whoever runs the control plane makes new ones with `hotline-control-plane recovery-codes`.
+_Avoid_: backup code, password link
+
 **Session**:
 The time a user is logged in to the control plane, in one browser. The browser holds its token in a cookie: a text that says who the user is, signed by the control plane, which gives the browser a new one every 10 minutes.
 _Avoid_: login (that is what starts one)
@@ -201,7 +213,7 @@ _Avoid_: invite (as a noun), signup link
 
 **Password link**:
 A one-time token with which a user sets a new password within 24 hours. An organization's admin makes it, or whoever runs the control plane does, with `hotline-control-plane password-link`.
-_Avoid_: reset token, recovery code
+_Avoid_: reset token, recovery code (that is for an organization with its own login service)
 
 **Schema**:
 The tables of the control plane's database. It is made, and changed for a new version, by `hotline-control-plane migrate`, one numbered file after another. An API's or a config's JSON schema is always called that in full.
