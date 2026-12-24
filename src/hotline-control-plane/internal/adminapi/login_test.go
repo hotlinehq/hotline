@@ -277,6 +277,15 @@ type frailStore struct {
 	down bool
 	// addsNoSession fails that call alone.
 	addsNoSession bool
+	// joinsElsewhere makes the user just before they accept an invitation.
+	joinsElsewhere bool
+}
+
+func (s *frailStore) AcceptInvitation(ctx context.Context, token accounts.Hash, user accounts.User, passwordHash string, isNew bool, now time.Time) error {
+	if s.joinsElsewhere {
+		Expect(s.AddUser(ctx, accounts.User{ID: uuid.NewV7(), Email: user.Email, CreatedAt: now})).To(Succeed())
+	}
+	return s.Store.AcceptInvitation(ctx, token, user, passwordHash, isNew, now)
 }
 
 func (s *frailStore) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {

@@ -482,12 +482,12 @@ func (s storeSUT) PasswordLink(user accounts.User, token string) time.Time {
 	return end
 }
 
-// LoggedIn are those of the tokens whose session is there.
 // Role is that of who has the session that starts with a token.
 func (s storeSUT) Role(token string, organization uuid.UUID) (accounts.Role, error) {
 	return s.Store.Role(context.Background(), organization, idOf(token))
 }
 
+// LoggedIn are those of the tokens whose session is there.
 func (s storeSUT) LoggedIn(tokens ...string) []string {
 	return slices.DeleteFunc(tokens, func(token string) bool {
 		_, err := s.Store.Session(context.Background(), idOf(token))

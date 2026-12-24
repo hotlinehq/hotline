@@ -572,8 +572,8 @@ type serverSUT struct {
 	reason string
 	// heartbeat is how often its proxies say that they are there.
 	heartbeat time.Duration
-	server *httptest.Server
-	opamp  *opampserver.Server
+	server    *httptest.Server
+	opamp     *opampserver.Server
 }
 
 func forAcme() *serverSUT {

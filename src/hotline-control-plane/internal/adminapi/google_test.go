@@ -112,6 +112,14 @@ var _ = Describe("What goes wrong in a login with Google", func() {
 		Expect(forGoogle().call(http.MethodPost, "/api/v1/google-session", `{"secret":"","state":"b","code":"c"}`).Code).To(Equal(http.StatusUnprocessableEntity))
 	})
 
+	It("asks someone new who joins two organizations at once to accept again", func() {
+		sut := forGoogle()
+		invitation := sut.Invited("jan@gmail.com")
+		sut.store.joinsElsewhere = true
+
+		Expect(sut.LogInWithGoogle("jan@gmail.com", invitation)).To(refuse(http.StatusBadRequest, "accept the invitation again"))
+	})
+
 	It("is told apart when the user has joined already", func() {
 		sut := forGoogle()
 		invitation := sut.Invited("jan@gmail.com")

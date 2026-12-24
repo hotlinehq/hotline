@@ -284,7 +284,6 @@ func (s linksSUT) Member(email string) accounts.User {
 	return user
 }
 
-// ReplacePassword gives a member of Acme Eva's password.
 // RoleOf is the user's role in the organization, empty when they are no member.
 func (s linksSUT) RoleOf(user accounts.User, organization accounts.Organization) accounts.Role {
 	memberships, err := s.accounts.Memberships(context.Background(), user.ID)
@@ -297,6 +296,7 @@ func (s linksSUT) RoleOf(user accounts.User, organization accounts.Organization)
 	return ""
 }
 
+// ReplacePassword gives a member of Acme Eva's password.
 func (s linksSUT) ReplacePassword(user accounts.User) {
 	token, _, err := s.accounts.NewPasswordLink(context.Background(), s.boss.ID, s.acme.ID, user.ID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
