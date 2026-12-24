@@ -3,8 +3,9 @@ Feature: The code still follows the decision log
   Confirmation line says how to check that the code still follows that
   decision, and each scenario here is one such line, named after its file,
   so a pull request that goes back on a decision fails here. Some scenarios
-  repeat what another feature file tests, on purpose: this file holds every
-  check in one place (Peter, 2026-11-25, tripwires decisions 2 and 3).
+  repeat what another feature file tests, on purpose, so the checks are in
+  one place (Peter, 2026-11-25, tripwires decisions 2 and 3). Those of the
+  control plane are in src/hotline-control-plane/internal/decisions.
 
   "Proxy code" is every Go file of this module and of the spec rules in
   ../hotline-spec but their tests, read without their comments, so a
@@ -14,9 +15,9 @@ Feature: The code still follows the decision log
 
   Rule: Rules about the proxy's source
 
-    Scenario: tripwires. Every decision file has a Confirmation line and a scenario here
+    Scenario: tripwires. Every decision file has a Confirmation line and a scenario
       Then every file in docs/decisions ends with Tripwires, a Confirmation and a Revisit if line
-      And every file in docs/decisions has a scenario in this feature named after it
+      And every file in docs/decisions has a scenario named after it, here or in the control plane's decisions.feature
 
     Scenario: aws-sqs. The proxy never reads the Authorization header
       Then the text "\"Authorization\"" is in proxy code only in internal/ingress/forward.go, ../hotline-spec/spec/compile.go and internal/opamp/opamp.go
@@ -90,60 +91,9 @@ Feature: The code still follows the decision log
       Then the file src/hotline-spec/go.mod does not hold "hotline-proxy v"
       And the file src/hotline-spec/go.mod does not hold "hotline-proxy-config"
 
-    Scenario: control-plane. The API code is made from its file and uses the standard library alone
-      Then the file .github/workflows/lint.yml holds "make api-code"
-      And the file .github/workflows/lint.yml holds ".github/scripts/check-api-imports.sh"
-      And the file .github/workflows/lint.yml holds ".github/scripts/check-api-rules.sh"
-
-    Scenario: control-plane. The schema is changed by a command, and CI checks who imports whom
-      Then the file .github/workflows/test.yml holds "make test-postgres"
-      And the file src/hotline-control-plane/cmd/main.go holds "return migrate(ctx, store, logger)"
-      And the file src/hotline-control-plane/internal/postgres/schema.go holds "goose.NewProvider"
-      And the file .github/workflows/lint.yml holds "package arrows of the control plane"
-
-    Scenario: control-plane. Passwords are hashed with Argon2id, and logs go to OpenTelemetry too
-      Then the file src/hotline-control-plane/internal/accounts/password.go holds "argon2.IDKey"
-      And the file src/hotline-control-plane/internal/adminapi/login.go holds "__Host-hotline-session"
-      And the file src/hotline-control-plane/cmd/logs.go holds "slog.NewMultiHandler"
-
-    Scenario: control-plane. The API file states who may call what, and people join with one-time tokens
-      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "security: [{ session: [admin], organization: [] }]"
-      And the file src/hotline-control-plane/internal/adminapi/safety_test.go holds "operationsOfFile()"
-      And the file src/hotline-control-plane/internal/accounts/invitation.go holds "linkLife = 24 * time.Hour"
-
-    Scenario: control-plane. A call names its organization in a header, and an API key says it itself
-      Then the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "name: X-Org"
-      And the file src/hotline-control-plane/internal/adminapi/login.go holds "X-Org"
-      And the file src/hotline-control-plane-app/src/api.ts holds "X-Org"
-
     Scenario: control-plane. A proxy asks about an ID it has not seen, and the call's record waits
-      Then the file src/hotline-proxy/internal/opamp/asking.go holds "io.github.hotlinehq.integrations"
-      And the file src/hotline-control-plane/internal/opampserver/asking.go holds "io.github.hotlinehq.integrations"
-      And the file src/hotline-proxy/internal/record/checked.go holds "hotline.integration.state"
-
-    Scenario: control-plane. The number of proxies in each state goes to the collector
-      Then the file src/hotline-control-plane/cmd/metrics.go holds "hotline.control_plane.proxies"
-      And the file src/hotline-control-plane/internal/postgres/proxies.go holds "GROUP BY organization_id, state"
-
-    Scenario: control-plane. Users log in with Google, which is believed only for its own emails
-      Then the file src/hotline-control-plane/cmd/main.go holds "google-client-file"
-      And the file src/hotline-control-plane/internal/googlelogin/googlelogin.go holds "github.com/coreos/go-oidc/v3/oidc"
-      And the file src/hotline-control-plane/internal/googlelogin/googlelogin.go holds "@gmail.com"
-      And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "google_id text"
-
-    Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
-      Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"
-      And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "secret_hash bytea"
-
-    Scenario: control-plane. Proxies connect over OpAMP on a port of their own, and deleted tokens are looked for
-      Then the file src/hotline-control-plane/cmd/main.go holds "127.0.0.1:4320"
-      And the file src/hotline-control-plane/cmd/main.go holds "proxiesFollowEvery = 5 * time.Second"
-      And the file src/hotline-control-plane/internal/opampserver/opampserver.go holds "github.com/open-telemetry/opamp-go/server"
-
-    Scenario: control-plane. A proxy config is checked with the proxy's own rules, and holds no secrets
-      Then the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "proxyconfig.ValidateWithoutMachine"
-      And the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "the value of a header may be a secret"
-      And the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "/api/v1/proxy-configs/{proxyConfigId}/versions"
+      Then the proxy code in internal/opamp/asking.go holds "io.github.hotlinehq.integrations"
+      And the proxy code in internal/record/checked.go holds "hotline.integration.state"
 
     Scenario: connect. Host certificates last 24 hours and stay in memory
       Then the proxy code in internal/ingress/interceptor.go matches "leafLife\s+= 24 \* time.Hour"

@@ -37,7 +37,7 @@ Decisions already made, so a new session does not have to dig through old thread
 
 ## Testing, in one line each
 
-- Proxy behaviour: Gherkin feature files in `src/hotline-proxy/internal/proxy/features/`, run by godog. Everything else: Ginkgo and Gomega.
+- Proxy behaviour: Gherkin feature files in `src/hotline-proxy/internal/proxy/features/`, run by godog, as is the control plane's `decisions.feature`. Everything else: Ginkgo and Gomega.
 - The whole proxy is the system under test (the thing a test drives and checks), with fake vendors and a fake OTLP receiver at its edges.
 - Every test is shaped around a SUT struct: one `sut` per `Describe` or `Context`, and one small sut per area for godog. The [`sut-tests` skill](.claude/skills/sut-tests/SKILL.md); decision in [docs/decisions/sut-tests.md](docs/decisions/sut-tests.md) (Peter, 2026-11-28).
 - Never change production code just so a test can reach it.
@@ -89,7 +89,7 @@ Open only the file for the topic at hand.
 - AWS and SQS: [docs/decisions/aws-sqs.md](docs/decisions/aws-sqs.md)
 - SQS example: [docs/decisions/sqs-example.md](docs/decisions/sqs-example.md)
 - Shop example on Floci (a free local AWS, Terraform, a workflow, full traffic to a file, Grafana Cloud): [docs/decisions/floci-example.md](docs/decisions/floci-example.md)
-- Tripwires on decisions (a Confirmation and a Revisit if line per file, each checked by `features/decisions.feature`): [docs/decisions/tripwires.md](docs/decisions/tripwires.md)
+- Tripwires on decisions (a Confirmation and a Revisit if line per file, each checked by the `decisions.feature` of the proxy or of the control plane): [docs/decisions/tripwires.md](docs/decisions/tripwires.md)
 - Health check: [docs/decisions/health-checks.md](docs/decisions/health-checks.md)
 - Config reload, and the config from the control plane over OpAMP (`--opamp-server`; the config is its own module, `src/hotline-proxy-config`; the whole config changes live, no setting needs a restart, and every config field has a `reload` tag; `ValidateWithoutMachine` checks a config for the control plane and touches nothing on the machine): [docs/decisions/config-reload.md](docs/decisions/config-reload.md)
 - Load test runner: [docs/decisions/load-runner.md](docs/decisions/load-runner.md)

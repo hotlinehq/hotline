@@ -58,10 +58,11 @@ func readRepo(path string) ([]byte, error) {
 
 // decisionSteps check the Confirmation lines of docs/decisions: rules
 // about the proxy's source and the repository's other files
-// (features/decisions.feature). They read files only.
+// (features/decisions.feature). They read files only. The control plane's
+// are in its own package internal/decisions.
 func decisionSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^every file in docs/decisions ends with Tripwires, a Confirmation and a Revisit if line$`, everyDecisionHasAConfirmation)
-	sc.Step(`^every file in docs/decisions has a scenario in this feature named after it$`, everyDecisionHasAScenario)
+	sc.Step(`^every file in docs/decisions has a scenario named after it, here or in the control plane's decisions.feature$`, everyDecisionHasAScenario)
 	sc.Step(`^the text "((?:[^"\\]|\\.)*)" is in proxy code only in (.+)$`, textOnlyIn)
 	sc.Step(`^no proxy code imports "([^"]+)"$`, noProxyCodeImports)
 	sc.Step(`^in the folder (\S+) only (\S+) imports "([^"]+)"$`, onlyFileImports)
@@ -136,7 +137,7 @@ func tripwiresAtTheEnd(text string) bool {
 		strings.Contains(last, "- Confirmation:") && strings.Contains(last, "- Revisit if")
 }
 
-// scenarioName is a scenario's title in decisions.feature: the decision
+// scenarioName is a scenario's title in a decisions.feature: the decision
 // files it checks, then a full stop.
 var scenarioName = regexp.MustCompile(`(?m)^\s*Scenario(?: Outline)?: ([a-z0-9 ,-]+?)\. `)
 
@@ -145,15 +146,20 @@ func everyDecisionHasAScenario() error {
 	if err != nil {
 		return err
 	}
-	text, err := os.ReadFile("features/decisions.feature")
-	if err != nil {
-		return err
-	}
 	named := map[string]bool{}
-	for _, m := range scenarioName.FindAllSubmatch(text, -1) {
-		for _, n := range strings.FieldsFunc(string(m[1]), func(r rune) bool { return r == ',' || r == ' ' }) {
-			if n != "and" {
-				named[n] = true
+	for _, feature := range []string{
+		"src/hotline-proxy/internal/proxy/features/decisions.feature",
+		"src/hotline-control-plane/internal/decisions/features/decisions.feature",
+	} {
+		text, err := readRepo(feature)
+		if err != nil {
+			return err
+		}
+		for _, m := range scenarioName.FindAllSubmatch(text, -1) {
+			for _, n := range strings.FieldsFunc(string(m[1]), func(r rune) bool { return r == ',' || r == ' ' }) {
+				if n != "and" {
+					named[n] = true
+				}
 			}
 		}
 	}
@@ -164,7 +170,7 @@ func everyDecisionHasAScenario() error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%w: decision files with no scenario in decisions.feature: %s", errNotFollowed, strings.Join(missing, ", "))
+		return fmt.Errorf("%w: decision files with no scenario in a decisions.feature: %s", errNotFollowed, strings.Join(missing, ", "))
 	}
 	return nil
 }

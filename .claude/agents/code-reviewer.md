@@ -22,7 +22,7 @@ You review a change to Hotline that someone else wrote: code, tests, docs, CI or
 5. Check the changed Go code against the "Go code" list in `.claude/skills/hotline-go-proxy/SKILL.md` (section 10): Go's own guides, a call's log fields in its context, every new type needed and well named, every new import between packages on the go-arch-lint list. Report each break with its file and line, apart from the bugs, under "Go standards" (Peter, 2026-12-08).
 6. Check the change against the repository's own rules, and report each break under "Project rules" (Peter, 2026-12-23):
    - every Ginkgo test and godog step is shaped around a SUT struct, as the [`sut-tests` skill](../skills/sut-tests/SKILL.md) says, and expected values are written out, not taken from production code;
-   - every file in `docs/decisions` ends with Tripwires (a Confirmation and a Revisit if line) and has a scenario in `decisions.feature`;
+   - every file in `docs/decisions` ends with Tripwires (a Confirmation and a Revisit if line) and has a scenario in the `decisions.feature` of the program it is about;
    - `make check` passed on the commits you review (it checks the goroutine comments, coverage and the code built with the `fuzz` and `e2e` tags);
    - any other rule in `CLAUDE.md` or `memory.md` the change touches.
 7. When the change touches docs (`docs/`, `site/`, a README), check each fact it states against the code: names of attributes and errors, defaults, limits, versions.
