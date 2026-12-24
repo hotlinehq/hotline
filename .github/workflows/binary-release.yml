@@ -12,8 +12,9 @@ on:
   push:
     branches:
       - main
-    # As for the image: main publishes only when the proxy changes, or the
-    # version of a library, and release tags always build.
+    # As for the image: main publishes only when the proxy changes, the
+    # version of a library or the script of the SBOM, and release tags always
+    # build.
     paths:
       - 'src/hotline-proxy/**'
       - 'src/hotline-proxy-config/**'
