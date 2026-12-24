@@ -183,9 +183,10 @@ var _ = Describe("The integrations that the control plane tells of", func() {
 		sut.Find(sut.hobby)
 		sut.Knows(sut.hobby, "adyen")
 		sut.Find(sut.hobby)
-		before := weak.Make(sut.config)
+		old := sut.config
+		before := weak.Make(old)
 		sut.Reload()
-		sut.Learned.Find(before.Value(), sut.hobby)
+		sut.Learned.Find(old, sut.hobby)
 
 		Eventually(func() *config.Config { runtime.GC(); return before.Value() }).Should(BeNil())
 		Expect(sut.Learned.Knows(sut.hobby)).To(BeTrue())
