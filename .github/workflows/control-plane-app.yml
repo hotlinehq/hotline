@@ -1,34 +1,31 @@
-name: control plane app
 # Checks the control plane's browser app and uses it in a real browser, over
-# the control plane with everything in memory. It runs when the app changes, or
-# what it talks to.
+# the control plane with everything in memory. Why it is a workflow of its own:
+# docs/decisions/tests-in-ci.md.
+name: control plane app
 on:
   push:
     branches: [main]
-    paths: &paths
-      - src/hotline-control-plane-app/**
-      - src/hotline-control-plane/**
-      - Makefile
-      - .github/workflows/control-plane-app.yml
   pull_request:
-    paths: *paths
 
 permissions:
   contents: read
 
 jobs:
-  app:
+  affected:
+    uses: ./.github/workflows/affected.yml
+
+  lint:
+    name: control plane app lint
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.app != 'false' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: src/hotline-control-plane-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: '1.27.4'
-          check-latest: false
-          cache-dependency-path: src/hotline-control-plane/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -45,6 +42,37 @@ jobs:
             exit 1
           }
       - run: npm run check
+
+  test:
+    name: control plane app test
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.app != 'false' }}
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: src/hotline-control-plane-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-control-plane/go.sum
+            go.work.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/hotline-control-plane-app/package-lock.json
+      - run: npm ci
+      # The app is no part of the control plane's tests, so the one check of
+      # theirs that reads it runs here.
+      - name: the app follows the decisions
+        working-directory: src/hotline-control-plane
+        run: go test -count=1 ./internal/decisions
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm test

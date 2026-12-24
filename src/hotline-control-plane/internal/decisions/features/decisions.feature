@@ -10,15 +10,15 @@ Feature: The control plane still follows the decision log
   A file is named by its path from the repository's root.
 
   Scenario: control-plane. The API code is made from its file and uses the standard library alone
-    Then the file .github/workflows/lint.yml holds "make api-code"
-    And the file .github/workflows/lint.yml holds ".github/scripts/check-api-imports.sh"
-    And the file .github/workflows/lint.yml holds ".github/scripts/check-api-rules.sh"
+    Then the file .github/workflows/control-plane.yml holds "make api-code"
+    And the file .github/workflows/control-plane.yml holds ".github/scripts/check-api-imports.sh"
+    And the file .github/workflows/control-plane.yml holds ".github/scripts/check-api-rules.sh"
 
   Scenario: control-plane. The schema is changed by a command, and CI checks who imports whom
-    Then the file .github/workflows/test.yml holds "make test-postgres"
+    Then the file .github/workflows/control-plane.yml holds "make test-postgres"
     And the file src/hotline-control-plane/cmd/main.go holds "return migrate(ctx, store, logger)"
     And the file src/hotline-control-plane/internal/postgres/schema.go holds "goose.NewProvider"
-    And the file .github/workflows/lint.yml holds "package arrows of the control plane"
+    And the file .github/workflows/control-plane.yml holds "package arrows of the control plane"
 
   Scenario: control-plane. Passwords are hashed with Argon2id, and logs go to OpenTelemetry too
     Then the file src/hotline-control-plane/internal/accounts/password.go holds "argon2.IDKey"
@@ -61,3 +61,8 @@ Feature: The control plane still follows the decision log
     Then the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "proxyconfig.ValidateWithoutMachine"
     And the file src/hotline-control-plane/internal/proxyconfigs/settings.go holds "the value of a header may be a secret"
     And the file src/hotline-control-plane/internal/adminapi/openapi.yaml holds "/api/v1/proxy-configs/{proxyConfigId}/versions"
+
+  Scenario: control-plane. The image is one Go program, and its SBOM names the browser app's libraries
+    Then the file src/hotline-control-plane/Dockerfile holds "FROM gcr.io/distroless/static-debian13:nonroot@sha256:"
+    And the file .github/workflows/control-plane-image-build.yml holds "check-image-sbom.sh hotline-control-plane.tar pkg:golang/github.com/jackc/pgx pkg:npm/react@"
+    And the file .github/workflows/control-plane-image-release.yml holds ".github/scripts/smoke-control-plane-image.sh"

@@ -1,0 +1,24 @@
+# On pull requests that change what is in the control plane's image: builds it,
+# and publishes nothing. It is a file of its own, so a pull request shows no
+# skipped jobs and has no right to publish, as for the proxy (binary-pr.yml).
+# Detail: docs/control-plane-docker-image.md.
+name: control plane image pr
+on:
+  pull_request:
+    paths:
+      - 'src/hotline-control-plane/**'
+      - 'src/hotline-control-plane-app/**'
+      - 'src/hotline-proxy-config/**'
+      - 'src/hotline-spec/**'
+      - 'src/hotline-spec-convert/**'
+      - 'Makefile'
+      - '.dockerignore'
+      - '.github/workflows/control-plane-image-*.yml'
+      - '.github/scripts/*-image*.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/control-plane-image-build.yml

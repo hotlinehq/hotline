@@ -1,8 +1,8 @@
 # Weekly clean-up of old main builds in GitHub's registry (Peter, 2026-11-02).
 # Keeps every release (1.0.1, 1.0, latest, any v* name), keeps edge, and keeps
 # the 5 newest sha- builds. Older sha- builds are deleted together with their
-# platform images, SBOM, provenance and cosign signature. Detail:
-# docs/proxy-docker-image.md.
+# platform images, SBOM, provenance and cosign signature. The same for the
+# proxy's image and the control plane's. Detail: docs/proxy-docker-image.md.
 name: image cleanup
 on:
   schedule:
@@ -19,7 +19,12 @@ permissions:
 
 jobs:
   cleanup:
+    name: clean up ${{ matrix.package }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [hotline-proxy, hotline-control-plane]
     permissions:
       contents: read
       packages: write   # delete package versions
@@ -28,7 +33,7 @@ jobs:
       # versions, and deletes a build's parts only together with it.
       - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b   # v1.3.0
         with:
-          package: hotline-proxy
+          package: ${{ matrix.package }}
           exclude-tags: 'edge,latest,*.*,v*'
           delete-tags: 'sha-*'
           keep-n-tagged: 5

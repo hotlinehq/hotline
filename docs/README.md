@@ -11,6 +11,7 @@
 - [Connecting a proxy to the control plane](connect-a-proxy.md)
 - [Health checks on the admin port](proxy-health-checks.md)
 - [The Docker image](proxy-docker-image.md), with a Kubernetes sidecar example.
+- [The control plane's Docker image](control-plane-docker-image.md), with a Docker Compose example.
 - [The proxy as a program file](proxy-binaries.md), for Linux and macOS without Docker.
 - [TLS from apps to the proxy](proxy-tls-from-apps.md)
 

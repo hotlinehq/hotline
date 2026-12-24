@@ -1,0 +1,101 @@
+# On main and on release tags: builds the control plane's Docker image, starts
+# it with the Compose example and a real database, and only then publishes it
+# to ghcr.io, with an SBOM, build provenance and a cosign signature. A tag
+# v1.2.3 also releases the proxy, with the same number (Peter, 2026-12-24): see
+# binary-release.yml. Detail: docs/control-plane-docker-image.md.
+name: control plane image release
+on:
+  push:
+    branches:
+      - main
+    # main publishes edge only when the image changes; release tags always
+    # build.
+    paths:
+      - 'src/hotline-control-plane/**'
+      - 'src/hotline-control-plane-app/**'
+      - 'src/hotline-proxy-config/**'
+      - 'src/hotline-spec/**'
+      - 'src/hotline-spec-convert/**'
+      - 'deploy/compose/control-plane/**'
+      - 'Makefile'
+      - '.dockerignore'
+      - '.github/workflows/control-plane-image-*.yml'
+      - '.github/scripts/*-image*.sh'
+    tags:
+      - 'v*'
+  # By hand, from the Actions page: pick main to publish edge again, or a
+  # release tag to publish that release again. On any other branch it builds
+  # and checks, and publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/hotlinehq/hotline-control-plane
+
+# One publish of main at a time, so an older push cannot take edge back. Tags
+# have a queue of their own: GitHub keeps only the newest run that waits, so in one
+# queue a push to main could cancel a release.
+concurrency:
+  group: control-plane-image-release-${{ github.ref_type }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/control-plane-image-build.yml
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hotline-control-plane.tar
+      # The example names the images as users get them. PostgreSQL is our copy
+      # of Docker Hub's, which limits how often GitHub's machines may pull.
+      - name: load the images under the names in the Compose example
+        run: |
+          set -eu
+          skopeo copy --override-os linux --override-arch amd64 \
+            oci-archive:hotline-control-plane.tar "docker-daemon:$IMAGE:edge"
+          docker pull --quiet ghcr.io/hotlinehq/mirror/postgres:19
+          docker tag ghcr.io/hotlinehq/mirror/postgres:19 postgres:19
+      - name: start it, make the first user and log in
+        run: bash .github/scripts/smoke-control-plane-image.sh
+
+  publish:
+    needs: [build, smoke]
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write   # push to ghcr.io
+      id-token: write   # cosign keyless signing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hotline-control-plane.tar
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The very file that was checked. --all keeps both platforms, the SBOM
+      # and the provenance; --preserve-digests fails rather than change it.
+      - id: push
+        name: push the image to ghcr.io
+        env:
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          set -eu
+          for tag in $TAGS; do
+            skopeo copy --all --preserve-digests --digestfile digest \
+              oci-archive:hotline-control-plane.tar "docker://$tag"
+          done
+          echo "digest=$(cat digest)" >> "$GITHUB_OUTPUT"
+      # Keyless: the signature names this workflow, with no key to keep.
+      - name: sign the image
+        run: cosign sign --yes "${IMAGE}@${{ steps.push.outputs.digest }}"

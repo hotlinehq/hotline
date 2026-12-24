@@ -1,13 +1,13 @@
 .idea
-cover.out
-metrics-cover.out
-control-plane-cover.out
+cover-*.out
+cover-*.func.txt
 spec-convert-cover.out
-cover.func.txt
 .DS_Store
 e2e-cover/
-e2e-cover.out
 postgres-cover/
+/dist/
+# The password of the Compose example's database.
+/deploy/compose/control-plane/.env
 load/out/
 load/results/
 .arch-rules/

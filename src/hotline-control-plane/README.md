@@ -4,7 +4,9 @@ The control plane hands Hotline proxies their configs. It manages who uses it, t
 
 ## Running it
 
-It needs a PostgreSQL 19 database. `migrate` makes the tables in it, and brings them up to date before a new version starts; running it again changes nothing.
+The quickest way is its [Docker image](../../docs/control-plane-docker-image.md), with an example that starts the database too.
+
+To run it from the source, it needs a PostgreSQL 19 database. `migrate` makes the tables in it, and brings them up to date before a new version starts; running it again changes nothing.
 
 ```
 cd src/hotline-control-plane
@@ -195,16 +197,16 @@ Several copies of the control plane on one database all send the same numbers, s
 
 ## The tests
 
-There are two suites. `make test` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/inmemory`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 19 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
+There are two suites. `make test-control-plane` needs no database: everything but the PostgreSQL adapter is tested on the store in memory (`internal/inmemory`). `make test-postgres` has the tests of the adapter, and of the program with a real database. They carry the build tag `postgres` and need a PostgreSQL 19 on port 54318, with the user `postgres` and no password. `make postgres` starts one in Docker, which keeps nothing once it stops:
 
 ```
-make test
+make test-control-plane
 make postgres
 make test-postgres
 docker stop hotline-test-postgres
 ```
 
-A run of `make test-postgres` makes a database with a random name and migrates it first, and each test gets a copy of it, so runs side by side do not collide. `make cover` counts both suites. In CI the workflow starts the PostgreSQL as a service.
+A run of `make test-postgres` makes a database with a random name and migrates it first, and each test gets a copy of it, so runs side by side do not collide. `make cover-control-plane` counts both suites. In CI the workflow starts the PostgreSQL as a service.
 
 ## Adding an operation to the admin API
 

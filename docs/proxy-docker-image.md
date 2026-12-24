@@ -19,7 +19,7 @@ One hardened image, `ghcr.io/hotlinehq/hotline-proxy`, for `linux/amd64` and `li
    ```
    cosign verify ghcr.io/hotlinehq/hotline-proxy:0.1.0 \
      --certificate-identity-regexp '^https://github.com/hotlinehq/hotline/' \
-     --certificate-oidc-certificate authority https://token.actions.githubusercontent.com
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
    ```
 
 ## Inside the image
@@ -69,7 +69,7 @@ On GitHub the shared workflows `binary-build.yml` and `binary-package.yml` do th
 
 ## Cleaning up old images
 
-Every main push adds an image named `edge` and `sha-<commit>`, so old main builds pile up. `image-cleanup.yml` runs every Monday and by hand. It never touches releases (`1.0.1`, `1.0`, `latest`, any `v*` name) or `edge`, keeps the 5 newest `sha-` builds, and deletes older ones together with their platform images, SBOM, provenance and cosign signature (Peter, 2026-11-02).
+This is for the control plane's image too. Every main push adds an image named `edge` and `sha-<commit>`, so old main builds pile up. `image-cleanup.yml` runs every Monday and by hand. It never touches releases (`1.0.1`, `1.0`, `latest`, any `v*` name) or `edge`, keeps the 5 newest `sha-` builds, and deletes older ones together with their platform images, SBOM, provenance and cosign signature (Peter, 2026-11-02).
 
 Each build is several entries in the registry: only the top one carries a name, and the platform images and attached records show as "untagged". A plain "delete untagged" tool would delete parts of live images, so the job uses `dataaxiom/ghcr-cleanup-action`, which deletes those parts only with their image.
 

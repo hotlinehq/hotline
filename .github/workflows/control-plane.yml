@@ -1,0 +1,158 @@
+# Lint and tests of the control plane and of the spec converter it uses. Its
+# browser app has a workflow of its own, control-plane-app.yml. Why:
+# docs/decisions/tests-in-ci.md.
+name: control plane
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  affected:
+    uses: ./.github/workflows/affected.yml
+
+  lint:
+    name: control plane lint
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.control-plane != 'false' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-control-plane/go.sum
+            src/hotline-spec-convert/go.sum
+            src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
+            src/hotline-spec/go.sum
+            go.work.sum
+      - name: goroutines run through the panic catcher
+        run: bash .github/scripts/check-goroutines.sh src/hotline-control-plane
+      - name: the control plane's API uses only the standard library
+        run: bash .github/scripts/check-api-imports.sh
+      # The Go code of the control plane's OpenAPI files is written by
+      # make api-code, and the committed code must match, so the published
+      # API and the code never drift apart (Peter, 2026-12-21).
+      - name: API code matches the OpenAPI files
+        run: |
+          make api-code
+          git diff --exit-code src/hotline-control-plane || {
+            echo "::error::run make api-code and commit the .gen.go files"
+            exit 1
+          }
+      - name: the API code generator stops at a rule it does not know
+        run: bash .github/scripts/check-api-rules.sh
+      # Outside the workspace, so an import its go.mod does not require fails.
+      - name: spec converter builds on its own
+        working-directory: src/hotline-spec-convert
+        run: GOWORK=off go vet ./...
+      - name: package arrows of the spec converter
+        working-directory: src/hotline-spec-convert
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+      - name: package arrows of the control plane
+        working-directory: src/hotline-control-plane
+        run: go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .
+      # The allowed arrows are built from the C4 model of the packages
+      # (docs/architecture/packages.c4), and docs/architecture/code.c4 shows
+      # where the code's imports differ from it. make arch-rules fails while
+      # they differ, and the committed files must match what it builds, so the
+      # picture and the code never drift apart (Peter, 2026-12-15).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: package arrows match the C4 model
+        run: |
+          make arch-rules
+          git diff --exit-code src/hotline-proxy/.go-arch-lint.yml src/hotline-spec/.go-arch-lint.yml src/hotline-spec-convert/.go-arch-lint.yml src/hotline-control-plane/.go-arch-lint.yml docs/architecture/code.c4 || {
+            echo "::error::run make arch-rules and commit every .go-arch-lint.yml and code.c4"
+            exit 1
+          }
+      - name: golangci-lint hotline-control-plane
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-control-plane
+      - name: golangci-lint hotline-spec-convert
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15
+          working-directory: ./src/hotline-spec-convert
+
+  test:
+    name: control plane test
+    needs: affected
+    # Left out only when affected says so for sure, not when it failed: GitHub
+    # counts a job that was left out as passed.
+    if: ${{ !cancelled() && needs.affected.outputs.control-plane != 'false' }}
+    runs-on: ubuntu-24.04
+    # The tests of the control plane's PostgreSQL adapter need one on this
+    # port (Peter, 2026-12-22); "make postgres" starts the same one on a laptop.
+    # The image is our copy of Docker Hub's: run the workflow "image mirror" for
+    # a newer build.
+    services:
+      postgres:
+        image: ghcr.io/hotlinehq/mirror/postgres:19
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:54318:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+          cache-dependency-path: |
+            src/hotline-control-plane/go.sum
+            src/hotline-spec-convert/go.sum
+            src/hotline-proxy/go.sum
+            src/hotline-proxy-config/go.sum
+            src/hotline-spec/go.sum
+            go.work.sum
+      # Downloads go first, tried up to three times: a dropped download
+      # from the module proxy once failed every package (docs/flakes.md).
+      - name: download modules
+        run: |
+          for try in 1 2 3; do
+            go mod download && exit 0
+            echo "module download failed (try $try), trying again"
+            sleep 10
+          done
+          exit 1
+      - name: run tests
+        run: make test-control-plane
+      # They connect a real proxy, which is built for them.
+      - name: run the tests of the PostgreSQL adapter
+        run: make test-postgres
+      - name: check coverage threshold
+        run: make cover-control-plane
+      - name: render coverage report
+        if: failure()
+        run: |
+          if [ -f cover-control-plane.out ]; then
+            go tool cover -html=cover-control-plane.out -o cover-control-plane.html
+          fi
+      - name: upload coverage report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report-control-plane
+          path: cover-control-plane.*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: shrink build caches
+        if: always()
+        run: make clean-cache

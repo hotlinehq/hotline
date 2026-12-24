@@ -81,7 +81,7 @@ func decisionSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the file (\S+) matches "([^"]+)"$`, repoFileMatches)
 	sc.Step(`^the file (\S+) holds "([^"]+)"$`, repoFileHolds)
 	sc.Step(`^the file (\S+) does not hold "([^"]+)"$`, repoFileDoesNotHold)
-	sc.Step(`^the Makefile's test target does not hold "([^"]+)"$`, makeTestDoesNotHold)
+	sc.Step(`^no test target of the Makefile holds "([^"]+)"$`, noMakeTestHolds)
 	sc.Step(`^every link in (\S+) leads to a file that exists$`, everyLinkExists)
 	sc.Step(`^the proxy code in (\S+) does not import "([^"]+)"$`, proxyFileDoesNotImport)
 	sc.Step(`^the linter (\S+) is on in \.golangci\.yaml$`, linterIsOn)
@@ -492,9 +492,14 @@ func repoFileHolds(path, text string) error {
 	return nil
 }
 
-// makeTestDoesNotHold reads the commands of the Makefile's test target:
-// the tab-indented lines after "test:", up to the next line that is not.
-func makeTestDoesNotHold(text string) error {
+// makeTestTarget is the line that starts a target of tests in the Makefile, such
+// as "test-proxy:".
+var makeTestTarget = regexp.MustCompile(`^(test[a-z-]*|e2e-[a-z-]+):`)
+
+// noMakeTestHolds reads the commands of the Makefile's test targets, those that
+// "make test" runs and "make test-postgres": the tab-indented lines after a
+// target, up to the next line that is not.
+func noMakeTestHolds(text string) error {
 	makefile, err := readRepo("Makefile")
 	if err != nil {
 		return err
@@ -502,11 +507,11 @@ func makeTestDoesNotHold(text string) error {
 	in, found := false, false
 	for _, line := range strings.Split(string(makefile), "\n") {
 		switch {
-		case strings.HasPrefix(line, "test:"):
+		case makeTestTarget.MatchString(line):
 			in, found = true, true
 		case in && strings.HasPrefix(line, "\t"):
 			if command := strings.TrimSpace(line); !strings.HasPrefix(command, "#") && strings.Contains(command, text) {
-				return fmt.Errorf("%w: make test runs %q", errNotFollowed, command)
+				return fmt.Errorf("%w: a test target runs %q", errNotFollowed, command)
 			}
 		case in:
 			in = false
