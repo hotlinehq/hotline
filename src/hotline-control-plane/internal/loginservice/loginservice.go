@@ -5,7 +5,6 @@ package loginservice
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -167,8 +166,9 @@ func (s *Services) SwitchOn(ctx context.Context, by, organization uuid.UUID, sec
 	}
 	account, err := s.finish(ctx, saved, secret, state, code)
 	if err != nil {
-		// Another admin may have saved one meanwhile, and its secret is gone then.
-		if now, _, again := s.toTest(ctx, organization); again == nil && now.ID != saved.ID {
+		// Another admin may have saved one meanwhile, or switched theirs on. The
+		// secret of this one is gone then.
+		if now, _, again := s.toTest(ctx, organization); errors.Is(again, ErrNothingToTest) || again == nil && now.ID != saved.ID {
 			err = accounts.ErrNotConfirmed
 		}
 		return nil, err
@@ -235,19 +235,15 @@ func (s *Services) finish(ctx context.Context, service accounts.LoginService, se
 	if err != nil {
 		return accounts.ServiceAccount{}, fmt.Errorf("the secret of the login service: %w", err)
 	}
-	var says struct {
-		Email         string
-		EmailVerified jsontext.Value
-	}
-	id, err := s.login(service, clientSecret).Finish(ctx, secret, state, code, &says)
+	note, err := s.login(service, clientSecret).Finish(ctx, secret, state, code)
 	if err != nil {
 		return accounts.ServiceAccount{}, err
 	}
 	// Many services leave it out, and some write it as a text. An organization
 	// trusts its own service, so only a no counts.
-	switch verified := string(says.EmailVerified); {
-	case says.Email == "", verified != "" && verified != "true" && verified != `"true"`:
+	email, verified := note.Text("email"), string(note["email_verified"])
+	if email == "" || verified != "" && verified != "true" && verified != `"true"` {
 		return accounts.ServiceAccount{}, accounts.ErrNoEmail
 	}
-	return accounts.ServiceAccount{ID: id, Email: says.Email}, nil
+	return accounts.ServiceAccount{ID: note.Text("sub"), Email: email}, nil
 }

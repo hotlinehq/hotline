@@ -170,6 +170,16 @@ var _ = Describe("Setting up a login service", func() {
 		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
+	It("has to be tested again when another admin switched one on during the test", func() {
+		sut := forServices()
+		Expect(sut.Save(sut.Service())).To(Succeed())
+		sut.store.beforeSecret = sut.SwitchedOn
+
+		_, err := sut.TestAs("eva@acme.example")
+
+		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
+	})
+
 	It("tells when it cannot look which secrets are old", func() {
 		sut := forServices()
 		sut.store.beforeSave = func() { sut.store.down = "LoginServices" }
@@ -251,10 +261,27 @@ var _ = Describe("A login through the organization's service", func() {
 		Entry("about an ID that is too long", "sub", strings.Repeat("a", 256), accounts.ErrNotConfirmed),
 		Entry("about the longest ID", "sub", strings.Repeat("a", 255), accounts.ErrOtherAccount),
 		Entry("without an email", "email", nil, accounts.ErrNoEmail),
+		Entry("with another email beside it", "Email", "mallory@acme.example", nil),
 		Entry("with an email that is not verified", "email_verified", false, accounts.ErrNoEmail),
 		Entry("the same as a text", "email_verified", "false", accounts.ErrNoEmail),
 		Entry("verified, as a text", "email_verified", "true", nil),
 		Entry("from a service that does not say", "email_verified", nil, nil),
+	)
+
+	DescribeTable("takes no other name for", func(name, other string, refusal error) {
+		sut := forServices()
+		sut.SwitchedOn()
+		sut.provider.Change = func(note map[string]any) {
+			note[other] = note[name]
+			delete(note, name)
+		}
+
+		_, _, _, err := sut.LogInAs("eva@acme.example")
+
+		Expect(err).To(MatchError(refusal))
+	},
+		Entry("the email", "email", "E-Mail", accounts.ErrNoEmail),
+		Entry("the ID of the user", "sub", "Sub", accounts.ErrNotConfirmed),
 	)
 
 	It("fails when the secret cannot be read", func() {

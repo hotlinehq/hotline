@@ -39,10 +39,6 @@ var (
 	errPlain    = errors.New("the login service has an address that does not begin with https://")
 )
 
-// anyCase matches names without case and underscores: services write jwks_uri
-// and email_verified.
-func anyCase() json.Options { return json.MatchCaseInsensitiveNames(true) }
-
 // wellKnown is where a login service tells its addresses, after its own.
 const wellKnown = "/.well-known/openid-configuration"
 
@@ -60,19 +56,27 @@ func Discover(ctx context.Context, client *http.Client, address string) (Address
 	if err != nil {
 		return Addresses{}, fmt.Errorf("%w: %s", errNoAnswer, short(err))
 	}
-	var said jsontext.Value
+	var said Note
 	// It never fails, as NewProvider read the same text.
 	_ = found.Claims(&said)
-	var more struct{ JWKSURI string }
-	// What we cannot read stays empty, and is refused below.
-	_ = json.Unmarshal(said, &more, anyCase())
-	service := Addresses{Issuer: address, LogIn: found.Endpoint().AuthURL, Notes: found.Endpoint().TokenURL, Keys: more.JWKSURI}
+	service := Addresses{Issuer: address, LogIn: found.Endpoint().AuthURL, Notes: found.Endpoint().TokenURL, Keys: said.Text("jwks_uri")}
 	for _, part := range []string{service.Issuer, service.LogIn, service.Notes, service.Keys} {
 		if parsed, err := url.Parse(part); err != nil || parsed.Scheme != "https" || parsed.Host == "" {
 			return Addresses{}, errPlain
 		}
 	}
 	return service, nil
+}
+
+// Note is what a login service writes about a user, or about itself, by name.
+// Companies add names of their own, so only the exact one counts.
+type Note map[string]jsontext.Value
+
+// Text gives a value that is a text, and otherwise an empty one.
+func (n Note) Text(name string) string {
+	var text string
+	_ = json.Unmarshal(n[name], &text)
+	return text
 }
 
 // secretLength is that of 32 random bytes in base64. openapi.yaml has it too.
@@ -122,40 +126,36 @@ func (l *Login) Start(choose bool) (address, secret string) {
 }
 
 // Finish changes the code that the browser came back with for the service's
-// note, gives the ID the service knows the user by, and reads the rest of the
-// note into says, where names match without case and underscores. secret is the one of Start, and state came with the code. It
-// gives accounts.ErrOtherLogin, or accounts.ErrNotConfirmed with more for the
-// log.
-func (l *Login) Finish(ctx context.Context, secret, state, code string, says any) (string, error) {
+// note, which has the ID that the service knows the user by as "sub". secret
+// is the one of Start, and state came with the code. It gives
+// accounts.ErrOtherLogin, or accounts.ErrNotConfirmed with more for the log.
+func (l *Login) Finish(ctx context.Context, secret, state, code string) (Note, error) {
 	// Otherwise somebody could send a user here with a code of their own, and
 	// the user would work in the other's account without knowing.
 	// An empty or short secret is none of ours, and its state is easy to guess.
 	if len(secret) < secretLength || state != madeOf("state", secret) {
-		return "", accounts.ErrOtherLogin
+		return nil, accounts.ErrOtherLogin
 	}
 	ctx = oidc.ClientContext(ctx, l.client)
 	answer, err := l.settings.Exchange(ctx, code, oauth2.VerifierOption(secret))
 	if err != nil {
-		return "", notConfirmed(err)
+		return nil, notConfirmed(err)
 	}
 	text, _ := answer.Extra("id_token").(string)
 	note, err := l.verifier.Verify(ctx, text)
 	if err != nil {
-		return "", notConfirmed(err)
+		return nil, notConfirmed(err)
 	}
 	if note.Nonce != madeOf("nonce", secret) {
-		return "", fmt.Errorf("%w: its note is for another login", accounts.ErrNotConfirmed)
+		return nil, fmt.Errorf("%w: its note is for another login", accounts.ErrNotConfirmed)
 	}
-	if note.Subject == "" || len(note.Subject) > longestID || strings.Contains(note.Subject, "\x00") {
-		return "", fmt.Errorf("%w: its note does not say who the user is", accounts.ErrNotConfirmed)
-	}
-	var claims jsontext.Value
+	var says Note
 	// It never fails, as Verify read the same text.
-	_ = note.Claims(&claims)
-	if err := json.Unmarshal(claims, says, anyCase()); err != nil {
-		return "", notConfirmed(err)
+	_ = note.Claims(&says)
+	if id := says.Text("sub"); id == "" || len(id) > longestID || strings.Contains(id, "\x00") {
+		return nil, fmt.Errorf("%w: its note does not say who the user is", accounts.ErrNotConfirmed)
 	}
-	return note.Subject, nil
+	return says, nil
 }
 
 func notConfirmed(err error) error { return fmt.Errorf("%w: %s", accounts.ErrNotConfirmed, short(err)) }

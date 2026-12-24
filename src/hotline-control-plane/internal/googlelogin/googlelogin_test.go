@@ -95,7 +95,6 @@ var _ = Describe("A login with Google", func() {
 		Entry("is for another program", saying("aud", "other.apps.googleusercontent.com")),
 		Entry("comes from somebody else", saying("iss", "https://login.mallory.example")),
 		Entry("is too old", saying("exp", time.Now().Add(-time.Minute).Unix())),
-		Entry("cannot be read", saying("email", 7)),
 	)
 
 	It("refuses a note that Google did not sign", func() {
@@ -116,6 +115,15 @@ var _ = Describe("A login with Google", func() {
 		_, err := sut.ComeBack(secret, back)
 
 		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
+	})
+
+	It("refuses a company account whose email it cannot read", func() {
+		sut := forGoogle()
+		sut.google.Change = func(note map[string]any) { note["hd"], note["email"] = "acme.example", 7 }
+
+		_, err := sut.LogIn("eva@acme.example")
+
+		Expect(err).To(MatchError(accounts.ErrNotGoogles))
 	})
 
 	DescribeTable("believes Google only for an email that Google runs",

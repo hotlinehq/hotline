@@ -76,20 +76,16 @@ func (g *Google) Start() (address, secret string) { return g.login.Start(true) }
 // Finish changes the code that the browser came back with for who the user
 // is, as openid.Login does. It also gives accounts.ErrNotGoogles.
 func (g *Google) Finish(ctx context.Context, secret, state, code string) (accounts.GoogleAccount, error) {
-	var says struct {
-		Email         string
-		EmailVerified bool
-		// HD is the domain of a company account at Google.
-		HD string
-	}
-	id, err := g.login.Finish(ctx, secret, state, code, &says)
+	note, err := g.login.Finish(ctx, secret, state, code)
 	if err != nil {
 		return accounts.GoogleAccount{}, err
 	}
 	// A Google account can also have an email that somebody else runs. Google
 	// checked it once, but it may belong to another user by now.
-	if !says.EmailVerified || says.HD == "" && !strings.HasSuffix(strings.ToLower(says.Email), "@gmail.com") {
+	// "hd" is the domain of a company account at Google.
+	email := note.Text("email")
+	if email == "" || string(note["email_verified"]) != "true" || note.Text("hd") == "" && !strings.HasSuffix(strings.ToLower(email), "@gmail.com") {
 		return accounts.GoogleAccount{}, accounts.ErrNotGoogles
 	}
-	return accounts.GoogleAccount{ID: id, Email: says.Email}, nil
+	return accounts.GoogleAccount{ID: note.Text("sub"), Email: email}, nil
 }
