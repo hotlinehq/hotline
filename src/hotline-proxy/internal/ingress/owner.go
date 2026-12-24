@@ -209,7 +209,7 @@ func (c *call) settled() *owner {
 // holds is the memory of the bodies kept for the checks, and of what the
 // record is made from: the headers, and the bodies kept for it.
 func (c *call) holds() (bodies, rest int64) {
-	bodies, rest = c.reqBody.Held(), c.reqBody.Saved()+headersSize(c.in.Header)+int64(len(c.in.RequestURI))
+	bodies, rest = c.reqBody.Held(), c.reqBody.Saved()+headersSize(c.in.Header)+int64(len(c.in.Method)+len(c.in.RequestURI))
 	if c.respBody != nil {
 		bodies, rest = bodies+c.respBody.Held(), rest+c.respBody.Saved()
 	}

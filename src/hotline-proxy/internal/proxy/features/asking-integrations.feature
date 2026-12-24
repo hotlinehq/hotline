@@ -182,9 +182,11 @@ Feature: Integrations that the control plane tells of
 
   Scenario: Bodies of waiting calls hold 64 MiB at most, and the checks of the rest are skipped
     The vendor's answers are kept too, so 31 calls fit.
-    Given the control plane has the integrations, not the config
+    Given a fake OTLP receiver for the proxy's own telemetry
+    And the control plane has the integrations, not the config
     When the app makes 33 calls with a body of 2 MiB
-    And the control plane answers
+    Then the telemetry says 33 for hotline.integration.waiting
+    When the control plane answers
     Then the 33 records are of the app's integration
     And 2 of them say hotline.schema.skipped overloaded
 
@@ -210,12 +212,18 @@ Feature: Integrations that the control plane tells of
     Then 1 record comes, all of the app's integration
     And the telemetry says 10000 for hotline.integration.waiting
 
-  Scenario: What the records of waiting calls are made from takes 64 MiB at most
+  Scenario Outline: What the records of waiting calls are made from takes 64 MiB at most
     Given the control plane has the integrations, not the config
-    When the app makes 80 calls with 900 KiB of headers
+    When the app makes 80 calls <with>
     Then 8 records come, and they say hotline.integration.id not-confirmed
     When the control plane answers
     Then 72 more records come, all of the app's integration
+
+    Examples:
+      | with                                            |
+      | with 900 KiB of headers                         |
+      | with a method of 900 KiB                        |
+      | with a method of 900 KiB that the proxy refuses |
 
   @alone
   Scenario: A refused call that waits keeps only what its record has

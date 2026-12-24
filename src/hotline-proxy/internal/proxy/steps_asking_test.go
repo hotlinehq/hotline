@@ -79,12 +79,7 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^(\d+) records? comes?, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
 	sc.Step(`^the app makes (\d+) calls of (\d+) KiB that the proxy refuses$`, func(calls, kib int) error {
 		sut.heap = heapInUse()
-		for range calls {
-			if err := sut.app.call("GET", "ftp://a.example/"+strings.Repeat("a", kib<<10)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return sut.callsTo(calls, "GET", "ftp://a.example/"+strings.Repeat("a", kib<<10))
 	})
 	sc.Step(`^they hold less than (\d+) MiB while they wait$`, func(mib uint64) error {
 		if now := heapInUse(); now >= sut.heap+mib<<20 {
@@ -92,7 +87,15 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 		}
 		return nil
 	})
-	sc.Step(`^the app makes (\d+) calls with (\d+) KiB of headers$`, sut.callsWithHeaders)
+	sc.Step(`^the app makes (\d+) calls with (\d+) KiB of headers$`, func(calls, kib int) error {
+		return sut.callsTo(calls, "GET", "https://api.other.example/", "X-Large: "+strings.Repeat("a", kib<<10))
+	})
+	sc.Step(`^the app makes (\d+) calls with a method of (\d+) KiB$`, func(calls, kib int) error {
+		return sut.callsTo(calls, strings.Repeat("A", kib<<10), "https://api.other.example/")
+	})
+	sc.Step(`^the app makes (\d+) calls with a method of (\d+) KiB that the proxy refuses$`, func(calls, kib int) error {
+		return sut.callsTo(calls, strings.Repeat("A", kib<<10), "ftp://a.example/")
+	})
 	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
 	sc.Step(`^the app has its answer, and no record is made yet$`, sut.notRecordedYet)
 	sc.Step(`^the (\d+) records? (?:is|are) of the app's integration$`, func(n int) error {
@@ -239,9 +242,9 @@ func (sut *askingSUT) calls() error {
 	})
 }
 
-func (sut *askingSUT) callsWithHeaders(calls, kib int) error {
+func (sut *askingSUT) callsTo(calls int, method, target string, headers ...string) error {
 	for range calls {
-		if err := sut.app.call("GET", "https://api.other.example/", "X-Large: "+strings.Repeat("a", kib<<10)); err != nil {
+		if err := sut.app.call(method, target, headers...); err != nil {
 			return err
 		}
 	}

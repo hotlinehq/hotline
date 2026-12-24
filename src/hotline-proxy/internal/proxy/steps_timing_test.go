@@ -19,6 +19,13 @@ import (
 func timingSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 	sc.Step(`^a vendor reached over a new https connection$`, func() error {
 		sut.vendors.network.lookupTime = 20 * time.Millisecond
+		// A vendor that answers at once can do so before the proxy has noted
+		// that the call was sent, and then there is no wait to show.
+		sut.vendors.vendor("api.talon.one").setAnswer(func(rw http.ResponseWriter, _ *http.Request) {
+			pause(20 * time.Millisecond)
+			rw.Header().Set("Content-Type", "application/json")
+			_, _ = rw.Write([]byte(`{"ok":true}`))
+		})
 		return nil
 	})
 	sc.Step(`^a call ends$`, func() error { return sut.app.defaultCall("Content-Type: application/json") })
