@@ -127,12 +127,12 @@ func micros(from, to time.Time) int64 {
 	return to.UnixMicro() - from.UnixMicro()
 }
 
-// withIntegration adds the integration a record is of, and the ID the app
-// sent when nobody could confirm it.
-func withIntegration(attrs []attribute.KeyValue, id, sent string) []attribute.KeyValue {
+// withIntegration adds the integration a record is of, and says so when nobody
+// could confirm it.
+func withIntegration(attrs []attribute.KeyValue, id string, unconfirmed bool) []attribute.KeyValue {
 	attrs = append(attrs, attribute.String("hotline.integration.id", orNotPassed(id)))
-	if sent != "" {
-		attrs = append(attrs, attribute.String("hotline.integration.sent_id", sent))
+	if unconfirmed {
+		attrs = append(attrs, attribute.Bool("hotline.integration.confirmed", false))
 	}
 	return attrs
 }

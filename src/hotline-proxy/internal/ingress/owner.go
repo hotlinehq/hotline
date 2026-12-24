@@ -7,6 +7,7 @@ import (
 
 	"hotline-proxy/internal/clock"
 	"hotline-proxy/internal/config"
+	"hotline-proxy/internal/evidence"
 	"hotline-proxy/internal/tap"
 	"hotline-spec/spec"
 )
@@ -40,10 +41,8 @@ type Integrations interface {
 type owner struct {
 	cfg         *config.Config
 	integration *config.Integration
-	// id is the integration's ID as the record has it, empty for none, and
-	// sent the one the app sent, for a call that is not confirmed.
+	// id is the integration's ID as the record has it, empty for none.
 	id   string
-	sent string
 	api  *config.API
 	plan checkPlan
 	// route is the call's route in the spec. A spec that names its
@@ -55,6 +54,9 @@ type owner struct {
 	wait <-chan struct{}
 	// unknown says the control plane does not know the ID.
 	unknown bool
+	// unconfirmed says that nobody could tell the proxy whether it knows the
+	// ID.
+	unconfirmed bool
 }
 
 // ownerOf is what the proxy knows now of whose a call to host is, with the
@@ -94,11 +96,13 @@ func (h *Services) asks(cfg *config.Config, id string) (string, bool) {
 	return h.Learned.Asks(id)
 }
 
-// notConfirmed is for a call whose ID nobody could tell the proxy of. It is
-// counted apart from not-passed, and its record has the ID that was sent.
+// notConfirmed is for a call whose ID nobody could tell the proxy of. Its
+// record has the ID all the same, and says that nobody confirmed it (Peter,
+// 2026-12-24). It runs with no settings of an integration, and its evidence is
+// kept apart from what is known to be of one.
 func notConfirmed(cfg *config.Config, id string) *owner {
-	integration, _ := cfg.IntegrationWith(config.NotConfirmed, nil)
-	return &owner{cfg: cfg, integration: integration, id: config.NotConfirmed, sent: id}
+	integration, _ := cfg.IntegrationWith(evidence.NotConfirmedChain, nil)
+	return &owner{cfg: cfg, integration: integration, id: id, unconfirmed: true}
 }
 
 // waitForOwner waits until the proxy knows whose a call is, for as long as

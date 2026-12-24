@@ -93,12 +93,12 @@ func New(settings Settings, now time.Time) *Table {
 // Record counts one call from its record's attributes, its trace and the
 // time it ended. Its duration is the record's hotline.timing.total_us.
 func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now time.Time) {
-	var requestAttrs, durationAttrs [6]attribute.KeyValue
+	var requestAttrs, durationAttrs [7]attribute.KeyValue
 	requestLabels, durationLabels := requestAttrs[:0], durationAttrs[:0]
 	var micros int64
 	for _, kv := range attrs {
 		switch kv.Key {
-		case "hotline.integration.id", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
+		case "hotline.integration.id", "hotline.integration.confirmed", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
 			requestLabels = append(requestLabels, kv)
 			durationLabels = append(durationLabels, kv)
 		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey:

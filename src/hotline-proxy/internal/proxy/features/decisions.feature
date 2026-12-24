@@ -119,7 +119,7 @@ Feature: The code still follows the decision log
     Scenario: control-plane. A proxy asks about an ID it has not seen, and the call's record waits
       Then the file src/hotline-proxy/internal/opamp/asking.go holds "io.github.hotlinehq.integrations"
       And the file src/hotline-control-plane/internal/opampserver/asking.go holds "io.github.hotlinehq.integrations"
-      And the file src/hotline-proxy/internal/config/learned.go holds "not-confirmed"
+      And the file src/hotline-proxy/internal/record/checked.go holds "hotline.integration.confirmed"
 
     Scenario: control-plane. A proxy token is known by its start, and only its hash is stored
       Then the file src/hotline-control-plane/internal/proxies/token.go holds "hotline_proxy_"

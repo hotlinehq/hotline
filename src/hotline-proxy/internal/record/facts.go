@@ -43,9 +43,10 @@ type Who struct {
 	Config      *config.Config
 	Integration *config.Integration
 	ID          string
-	// SentID is the ID the app sent, when nobody could confirm it.
-	SentID  string
-	Ingress string
+	// Unconfirmed says that nobody could tell the proxy whether it knows the
+	// ID, which is the one the app sent.
+	Unconfirmed bool
+	Ingress     string
 	// Client is the IP address the app's connection came from, never a
 	// header the app could set (Peter, 2026-10-31).
 	Client string

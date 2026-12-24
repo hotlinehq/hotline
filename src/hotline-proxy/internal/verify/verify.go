@@ -235,6 +235,15 @@ func (r *lineRecord) text(name string) string {
 	return s
 }
 
+// chain is the chain the record is in: its integration's, unless nobody could
+// confirm that the integration is there.
+func (r *lineRecord) chain() string {
+	if r.attrs["hotline.integration.confirmed"] == false {
+		return evidence.NotConfirmedChain
+	}
+	return r.text("hotline.integration.id")
+}
+
 // lineBatch is a batch record as one line holds it.
 type lineBatch struct {
 	place
@@ -500,7 +509,7 @@ func (v *verifier) readLine(at place, data []byte) *finding {
 		if n, ok := r.attrs["hotline.batch.index"].(json.Number); ok {
 			r.index, _ = n.Int64()
 		}
-		if v.o.Integration == "" || r.text("hotline.integration.id") == v.o.Integration {
+		if v.o.Integration == "" || r.chain() == v.o.Integration {
 			v.checkUID(at, line)
 			v.records = append(v.records, r)
 		}

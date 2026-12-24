@@ -253,7 +253,7 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 	}
 	if vendor != nil {
 		if newCertificate {
-			ch.certificates[vendor.Fingerprint] = n.certificateRecord(ctx, ch.open, call, vendor, observed)
+			ch.certificates[vendor.Fingerprint] = n.certificateRecord(ctx, ch, call, vendor, observed)
 		}
 		// The call points to the record that keeps its vendor's
 		// certificate (Peter, 2026-12-03, Q1). call.Attrs was made with
@@ -313,19 +313,16 @@ func (ch *chain) forgetCertificatesUnless(key string) {
 // call's own record (Peter, 2026-12-03, Q2), and gives back its hash.
 // Exporters queue it in the places kept for batch records, so a queue full
 // of calls does not drop it.
-func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, call evidence.Call, vendor *evidence.CertificateChain, observed time.Time) string {
+func (n *Notary) certificateRecord(ctx context.Context, ch *chain, call evidence.Call, vendor *evidence.CertificateChain, observed time.Time) string {
 	attrs := vendor.Attrs()
-	// It is filtered by integration like the call it came with.
-	for _, kv := range call.Attrs {
-		if kv.Key == "hotline.integration.id" {
-			attrs = append(attrs, kv)
-		}
-	}
+	// It is filtered by integration like the calls of its chain: other calls
+	// than this one point to it too.
+	attrs = append(attrs, attribute.String("hotline.integration.id", ch.name))
 	// add appends the record's id and the ledger's four values.
 	attrs = slices.Grow(attrs, 5)
 	certificate := evidence.Call{Event: evidence.VendorCertificateEvent, Trace: call.Trace, At: call.At, Attrs: attrs}
 	// It has no steps of its own, so its trace's hash is of none.
-	return n.add(ctx, open, certificate, ledger.Text(n.hashes.Trace(call.Trace.TraceID().String(), nil)), observed)
+	return n.add(ctx, ch.open, certificate, ledger.Text(n.hashes.Trace(call.Trace.TraceID().String(), nil)), observed)
 }
 
 // tick closes every open batch, at the end of each window.
@@ -356,7 +353,7 @@ func (n *Notary) Reloaded(cfg *config.Config, learned func(name string) bool) {
 	for name, ch := range n.chains {
 		// The probes' chain and that of the calls that are not confirmed
 		// belong to no integration, and go on.
-		if name != evidence.ProbeChain && name != config.NotConfirmed && cfg.Integration(name).Name != name && !learned(name) {
+		if name != evidence.ProbeChain && name != evidence.NotConfirmedChain && cfg.Integration(name).Name != name && !learned(name) {
 			n.end(ch)
 		}
 	}

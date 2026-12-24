@@ -55,7 +55,7 @@ type Close struct {
 func Session(w *Who, s *Socket) evidence.Call {
 	// Room for the record id and the ledger's four, as for a call's record.
 	attrs := make([]attribute.KeyValue, 0, 16)
-	attrs = withIntegration(attrs, w.ID, w.SentID)
+	attrs = withIntegration(attrs, w.ID, w.Unconfirmed)
 	attrs = append(attrs,
 		attribute.String("hotline.ingress", w.Ingress),
 		semconv.ClientAddress(w.Client),
@@ -153,7 +153,7 @@ func SessionMessage(w *Who, m *Message) evidence.Call {
 	}
 	named := m.Named
 	attrs := make([]attribute.KeyValue, 0, 16)
-	attrs = withIntegration(attrs, w.ID, w.SentID)
+	attrs = withIntegration(attrs, w.ID, w.Unconfirmed)
 	attrs = append(attrs,
 		attribute.String("hotline.ingress", w.Ingress),
 		attribute.Int64("hotline.websocket.message.index", m.Index),

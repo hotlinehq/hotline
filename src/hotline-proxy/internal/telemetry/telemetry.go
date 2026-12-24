@@ -65,7 +65,7 @@ func New(meter metric.Meter) *Own {
 			"They count as not-passed, and the proxy logs the ID."))
 	o.notConfirmed, _ = meter.Int64Counter("hotline.integration.not_confirmed", metric.WithUnit("{call}"),
 		metric.WithDescription("Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. "+
-			"Their records have the integration not-confirmed, with the ID in hotline.integration.sent_id."))
+			"Their records say hotline.integration.confirmed false."))
 	return o
 }
 

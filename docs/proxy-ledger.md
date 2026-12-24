@@ -113,7 +113,7 @@ The signature is over the SHA-256 of the word `hotline.batch.v1`, every attribut
 
 ## When batches close
 
-- One chain per integration in the config, one, `not-passed`, for everything else, and one, `not-confirmed`, once there is a call whose ID the control plane could not confirm in time. A dispute is about one integration, so it hands over its own chain only.
+- One chain per integration in the config, one, `not-passed`, for everything else, and one, `not-confirmed`, once there is a call whose ID the control plane could not confirm in time: its records have the ID that the app sent and `hotline.integration.confirmed` `false`, and `verify --integration not-confirmed` checks them. A dispute is about one integration, so it hands over its own chain only.
 - A batch closes every 10 seconds, or at 65,536 records. A window with no calls sends no batch.
 - The vault makes a new key in memory at start, again every hour, and at once when a reload changes the key type or the authority, so no batch is signed under an authority after it was replaced; the ledger asks it once for each batch it closes, and signs the batch record with that key. Exporters never see the vault or a key. The key is never written anywhere.
 - Each run starts each chain at sequence 0. On a clean stop the proxy sends a last batch for every chain, an empty one too, with `hotline.batch.last`. A chain with no last batch means a crash or a cut-off end.

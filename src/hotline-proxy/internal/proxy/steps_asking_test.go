@@ -75,8 +75,8 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	})
 	sc.Step(`^the app makes (\d+) calls with a body of (\d+) MiB$`, sut.callsWithBodies)
 	sc.Step(`^the app makes (\d+) calls? to an address inside the network$`, sut.refusedCalls)
-	sc.Step(`^(\d+) records? comes?, and (?:it says|they say) hotline\.integration\.id not-confirmed$`, func(n int) error { return sut.come(n, config.NotConfirmed) })
-	sc.Step(`^(\d+) records? comes?, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
+	sc.Step(`^(\d+) records? comes?, and nobody confirmed (?:its|their) integration$`, func(n int) error { return sut.come(n, false) })
+	sc.Step(`^(\d+) records? comes?, all of the app's integration$`, func(n int) error { return sut.come(n, true) })
 	sc.Step(`^the app makes (\d+) calls of (\d+) KiB that the proxy refuses$`, func(calls, kib int) error {
 		sut.heap = heapInUse()
 		return sut.callsTo(calls, "GET", "ftp://a.example/"+strings.Repeat("a", kib<<10))
@@ -96,7 +96,7 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the app makes (\d+) calls with a method of (\d+) KiB that the proxy refuses$`, func(calls, kib int) error {
 		return sut.callsTo(calls, strings.Repeat("A", kib<<10), "ftp://a.example/")
 	})
-	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, sut.id()) })
+	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, true) })
 	sc.Step(`^the app has its answer, and no record is made yet$`, sut.notRecordedYet)
 	sc.Step(`^the (\d+) records? (?:is|are) of the app's integration$`, func(n int) error {
 		return sut.each(n, func(record map[string]any) error { return has(record, "hotline.integration.id", sut.id()) })
@@ -113,8 +113,8 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the (\d+) records? (?:has|have) no (\S+)$`, func(n int, key string) error {
 		return sut.each(n, func(record map[string]any) error { return hasNo(record, key) })
 	})
-	sc.Step(`^the 1 record has the ID that the app sent in hotline\.integration\.sent_id$`, func() error {
-		return sut.each(1, func(record map[string]any) error { return has(record, "hotline.integration.sent_id", sut.id()) })
+	sc.Step(`^the 1 record says that nobody confirmed the integration$`, func() error {
+		return sut.each(1, func(record map[string]any) error { return has(record, "hotline.integration.confirmed", false) })
 	})
 	sc.Step(`^(\d+) of them say (\S+) (\S+)$`, sut.someSay)
 	sc.Step(`^the ledger has a last batch for (not-confirmed|the app's integration), with (\d+) calls? and the vendor's certificate$`, sut.lastBatch)
@@ -300,18 +300,21 @@ func heapInUse() uint64 {
 }
 
 // come waits for this many records of one integration.
-func (sut *askingSUT) come(want int, integration string) error {
+// come waits for so many records of the app's integration that somebody, or
+// nobody, confirmed.
+func (sut *askingSUT) come(want int, confirmed bool) error {
 	got := 0
 	if !eventually(waitLimit, func() bool {
 		got = 0
 		for _, record := range sut.otlp.first().got() {
-			if record.attrs["hotline.integration.id"] == integration {
+			_, unconfirmed := record.attrs["hotline.integration.confirmed"]
+			if record.attrs["hotline.integration.id"] == sut.id() && unconfirmed != confirmed {
 				got++
 			}
 		}
 		return got == want
 	}) {
-		return failf("%d records are of %s, want %d", got, integration, want)
+		return failf("%d records are of the app's integration, with confirmed %t, want %d", got, confirmed, want)
 	}
 	return nil
 }

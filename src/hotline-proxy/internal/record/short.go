@@ -18,8 +18,9 @@ import (
 // records keep one shape (Peter, 2026-11-16, from the decomplect review).
 type Short struct {
 	ID string
-	// SentID is the ID the app sent, when nobody could confirm it.
-	SentID string
+	// Unconfirmed says that nobody could tell the proxy whether it knows the
+	// ID, which is the one the app sent.
+	Unconfirmed bool
 	// Ingress, host, method and errorType are left out of the record when
 	// empty, and status when 0.
 	Ingress   string
@@ -54,7 +55,7 @@ type Short struct {
 // under parent, and any step under it, ended at end. The call span failed
 // when something went wrong.
 func Minimal(s *Short, traced trace.SpanContext, parent trace.SpanID, end time.Time, h Hashes) evidence.Call {
-	attrs := withIntegration(nil, s.ID, s.SentID)
+	attrs := withIntegration(nil, s.ID, s.Unconfirmed)
 	if s.Ingress != "" {
 		attrs = append(attrs, attribute.String("hotline.ingress", s.Ingress))
 	}

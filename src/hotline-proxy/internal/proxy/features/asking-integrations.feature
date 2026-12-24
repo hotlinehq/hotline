@@ -7,7 +7,8 @@ Feature: Integrations that the control plane tells of
   checked and recorded for its integration too, and a call counts as
   not-passed only once the control plane said that it does not know the ID
   (Peter, 2026-12-23, Q8, Q32 and Q34). When the proxy has to stop first, or
-  too many calls wait, the call is recorded as not-confirmed, with its ID.
+  too many calls wait, the record has the ID all the same, and says in
+  hotline.integration.confirmed that nobody confirmed it (Peter, 2026-12-24).
 
   The apis and integrations of these scenarios are those of the other
   features, only that the control plane has the integrations, and gives each
@@ -41,7 +42,7 @@ Feature: Integrations that the control plane tells of
     Then the telemetry says 2 for hotline.integration.unknown
     And the proxy logs the ID that the control plane does not know, once
     And the 2 records say hotline.integration.id not-passed
-    And the 2 records have no hotline.integration.sent_id
+    And the 2 records have no hotline.integration.confirmed
     And the control plane was asked 1 time
 
   Scenario Outline: An ID that no control plane makes is not asked about
@@ -49,7 +50,7 @@ Feature: Integrations that the control plane tells of
     When the app calls the vendor with the ID <id>
     Then the control plane was asked 0 times
     And the 1 record says hotline.integration.id not-passed
-    And the 1 record has no hotline.integration.sent_id
+    And the 1 record has no hotline.integration.confirmed
 
     Examples:
       | id                                   |
@@ -60,10 +61,21 @@ Feature: Integrations that the control plane tells of
     Given the control plane has the integrations, not the config
     When the app calls the vendor
     And the proxy stops
-    Then the 1 record says hotline.integration.id not-confirmed
-    And the 1 record has the ID that the app sent in hotline.integration.sent_id
+    Then the 1 record is of the app's integration
+    And the 1 record says that nobody confirmed the integration
     And the 1 record has no url.template
     And the ledger has a last batch for not-confirmed, with 1 call and the vendor's certificate
+
+  Scenario: The ledger of calls that nobody confirmed checks out on its own
+    An app may have sent any ID, so these records are together in one chain,
+    not-confirmed, and not in that of the integration.
+    Given an OTLP exporter and a file exporter
+    And the control plane has the integrations, not the config
+    When the app calls the vendor
+    And the proxy stops
+    And I run hotline-proxy verify calls --integration not-confirmed --format json
+    Then it exits with 0
+    And its summary counts 2 records and 0 record with no batch
 
   Scenario: An answer that comes while the proxy stops still counts
     Given the control plane has the integrations, not the config
@@ -195,7 +207,7 @@ Feature: Integrations that the control plane tells of
     Given a fake OTLP receiver for the proxy's own telemetry
     And the control plane has the integrations, not the config
     When the app makes 10001 calls to an address inside the network
-    Then 1 record comes, and it says hotline.integration.id not-confirmed
+    Then 1 record comes, and nobody confirmed its integration
     And the telemetry says 1 for hotline.integration.not_confirmed
     And the telemetry says 10000 for hotline.integration.waiting
     When the control plane answers
@@ -215,7 +227,7 @@ Feature: Integrations that the control plane tells of
   Scenario Outline: What the records of waiting calls are made from takes 64 MiB at most
     Given the control plane has the integrations, not the config
     When the app makes 80 calls <with>
-    Then 8 records come, and they say hotline.integration.id not-confirmed
+    Then 8 records come, and nobody confirmed their integration
     When the control plane answers
     Then 72 more records come, all of the app's integration
 

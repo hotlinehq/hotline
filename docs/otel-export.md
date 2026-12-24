@@ -113,8 +113,8 @@ There are two sizes of record:
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id` | text | The ID from `Proxy-Authorization`, or `not-passed`, or `not-confirmed` when the control plane could not say in time whether it knows the ID (Peter, 2026-12-23). |
-| `hotline.integration.sent_id` | text | Only on a `not-confirmed` call: the ID that the app sent. |
+| `hotline.integration.id` | text | The ID from `Proxy-Authorization`, or `not-passed`. |
+| `hotline.integration.confirmed` | true or false | Only there, and `false`, when the control plane could not say in time whether it knows the ID (Peter, 2026-12-24). The ID is then the one that the app sent, and may be made up. The records of the call's stream or WebSocket have it too. |
 | `hotline.ingress` | text | How the app reached the proxy: `forward_proxy`, `url_in_path`, `host_header`, `connect`, `transparent`, `capture` or `socks5`. |
 | `client.address` | text | The app's IP address, from its connection, never from a header the app could set (Peter, 2026-10-31). Inside a `CONNECT` tunnel it is the address the tunnel came from. |
 | `server.address` | text | The vendor host, in lower case. |
@@ -323,8 +323,8 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 
 | Metric | Kind | Attributes |
 |---|---|---|
-| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
-| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, `server.address`, `url.template`, `http.request.method` |
+| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, `hotline.integration.confirmed`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
+| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, `hotline.integration.confirmed`, `server.address`, `url.template`, `http.request.method` |
 
 - Every call is counted, minimal records too. An attribute the record does not have is left out: a minimal record has no `url.template`, and `error.type` is only on a failed call, as the convention says.
 - The duration is the record's `hotline.timing.total_us`: the call's time as the app sees it. The histogram has no status and no `error.type`, so it has fewer series than the count; the convention puts both on it, a small difference kept on purpose.

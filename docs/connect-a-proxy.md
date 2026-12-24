@@ -67,7 +67,7 @@ In the proxy's own metrics, `hotline.integration.waiting` is how many calls wait
 
 ## When the control plane is away
 
-- A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back. So do integrations it knows. The records of calls with an ID it has not seen wait until then; if the proxy stops first, they say `not-confirmed`.
+- A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back. So do integrations it knows. The records of calls with an ID it has not seen wait until then; if the proxy stops first, they have the ID and `hotline.integration.confirmed` `false`.
 - A proxy that starts waits for as long as it takes, and takes no calls meanwhile. After a second it answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no.
 
 ## When it does not connect

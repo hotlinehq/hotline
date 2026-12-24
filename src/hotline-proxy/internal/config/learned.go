@@ -10,12 +10,6 @@ import (
 	"uuid"
 )
 
-// NotConfirmed is what the records and numbers name the integration of a call
-// whose ID nobody could tell the proxy anything of: the control plane was away
-// for too long. It is not not-passed, which says that the ID is of nobody
-// (Peter, 2026-12-23, Q32).
-const NotConfirmed = "not-confirmed"
-
 const (
 	// mostAsked is how many IDs one question has.
 	mostAsked = 1000

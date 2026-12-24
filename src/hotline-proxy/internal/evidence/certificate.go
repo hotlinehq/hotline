@@ -15,6 +15,12 @@ import (
 // integration: an endpoint is shared by all of them.
 const ProbeChain = "hotline.probe"
 
+// NotConfirmedChain is the ledger chain of the calls whose integration ID
+// nobody could tell the proxy of, as the control plane was away for too long.
+// An app may send any ID, so they share one chain, and none of them gets into
+// that of an integration (Peter, 2026-12-23, Q32).
+const NotConfirmedChain = "not-confirmed"
+
 // CertificateChain is a certificate with the ones above it, its own first,
 // and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
 // writes tls.server.hash.sha256. It is what a vendor showed, or the
