@@ -12,11 +12,20 @@ on:
   push:
     branches:
       - main
-    # As for the image: main publishes only when the proxy changes, and
-    # release tags always build.
+    # As for the image: main publishes only when the proxy changes, the
+    # version of a library or the script of the SBOM, and release tags always
+    # build.
     paths:
       - 'src/hotline-proxy/**'
+      - 'src/hotline-proxy-config/**'
       - 'src/hotline-spec/**'
+      # The programs are built with the library versions of the whole workspace,
+      # so those of any module can change them.
+      - 'go.work'
+      - 'go.work.sum'
+      - '**/go.mod'
+      - '**/go.sum'
+      - '.github/scripts/program-sbom.sh'
     tags:
       - 'v*'
   # By hand, from the Actions page: pick main to publish edge again, or a
@@ -222,6 +231,6 @@ jobs:
             gh release delete edge --repo "$REPO" --cleanup-tag --yes || true
             gh release create edge --repo "$REPO" --target "${{ github.sha }}" \
               --prerelease --title "edge" \
-              --notes "The newest build of main, replaced on every change to the proxy. For a stable version use a numbered release. Commit ${{ github.sha }}." \
+              --notes "The newest build of main, replaced on every change to the proxy or its libraries. For a stable version use a numbered release. Commit ${{ github.sha }}." \
               hotline-proxy_* SHA256SUMS SHA256SUMS.sigstore.json
           fi

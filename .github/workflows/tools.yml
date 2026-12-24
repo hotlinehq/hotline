@@ -95,6 +95,8 @@ jobs:
             go.work.sum
       - name: check the Mac signing script
         run: bash .github/scripts/sign-mac-program-test.sh
+      - name: check the script of the proxy's SBOM
+        run: bash .github/scripts/program-sbom-test.sh
       - name: check the goroutine check
         run: bash .github/scripts/check-goroutines-test.sh
       - name: check which workflows a change runs
