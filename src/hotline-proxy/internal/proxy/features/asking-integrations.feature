@@ -5,10 +5,10 @@ Feature: Integrations that the control plane tells of
   answer in memory. The call goes on to the vendor and never waits. Its spec
   check, its record and its numbers wait for the answer, so the first call is
   checked and recorded for its integration too, and a call counts as
-  not-passed only once the control plane said that it does not know the ID
+  not_known only once the control plane said that it does not know the ID
   (Peter, 2026-12-23, Q8, Q32 and Q34). When the proxy has to stop first, or
-  too many calls wait, the record has the ID all the same, and says in
-  hotline.integration.confirmed that nobody confirmed it (Peter, 2026-12-24).
+  too many calls wait, the record says not_confirmed next to the ID
+  (Peter, 2026-12-24).
 
   The apis and integrations of these scenarios are those of the other
   features, only that the control plane has the integrations, and gives each
@@ -33,7 +33,7 @@ Feature: Integrations that the control plane tells of
     Then the 1 record is of the app's integration
     And the 1 record has no url.template
 
-  Scenario: A call with an ID that the control plane does not know is not-passed
+  Scenario: A call with an ID that the control plane does not know is recorded as not known
     Given a fake OTLP receiver for the proxy's own telemetry
     And the control plane has the integrations, not the config
     When the app calls the vendor
@@ -41,16 +41,15 @@ Feature: Integrations that the control plane tells of
     And the app calls the vendor
     Then the telemetry says 2 for hotline.integration.unknown
     And the proxy logs the ID that the control plane does not know, once
-    And the 2 records say hotline.integration.id not-passed
-    And the 2 records have no hotline.integration.confirmed
+    And the 2 records say hotline.integration.state not_known
+    And the 2 records have the ID that the app sent
     And the control plane was asked 1 time
 
   Scenario Outline: An ID that no control plane makes is not asked about
     Given the control plane has the integrations, not the config
     When the app calls the vendor with the ID <id>
     Then the control plane was asked 0 times
-    And the 1 record says hotline.integration.id not-passed
-    And the 1 record has no hotline.integration.confirmed
+    And the 1 record says hotline.integration.id <id> and hotline.integration.state not_known
 
     Examples:
       | id                                   |
@@ -62,22 +61,28 @@ Feature: Integrations that the control plane tells of
     And the control plane has the integrations, not the config
     When the app calls the vendor
     And the proxy stops
-    Then the 1 record is of the app's integration
-    And the 1 record says that nobody confirmed the integration
+    Then the 1 record says hotline.integration.state not_confirmed
+    And the 1 record has the ID that the app sent
     And the console says that nobody confirmed the integration
     And the 1 record has no url.template
     And the ledger has a last batch for not-confirmed, with 1 call and the vendor's certificate
 
-  Scenario: The ledger of calls that nobody confirmed checks out on its own
+  Scenario Outline: The ledger of calls of no known integration checks out on its own
     An app may have sent any ID, so these records are together in one chain,
-    not-confirmed, and not in that of the integration.
+    and not in one for each ID.
     Given an OTLP exporter and a file exporter
     And the control plane has the integrations, not the config
     When the app calls the vendor
+    And <answer>
     And the proxy stops
-    And I run hotline-proxy verify calls --integration not-confirmed --format json
+    And I run hotline-proxy verify calls --integration <chain> --format json
     Then it exits with 0
     And its summary counts 2 records and 0 record with no batch
+
+    Examples:
+      | answer                                                   | chain         |
+      | no answer comes                                          | not-confirmed |
+      | the control plane answers that it does not know the ID   | not-passed    |
 
   Scenario: An answer that comes while the proxy stops still counts
     Given the control plane has the integrations, not the config

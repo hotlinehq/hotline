@@ -407,7 +407,7 @@ func (sut *transparentSUT) transparentRecordWith(fields string) error {
 		return err
 	}
 	allowed := map[string]bool{
-		"hotline.integration.id": true, "hotline.ingress": true, "client.address": true, "server.address": true,
+		"hotline.integration.id": true, "hotline.integration.state": true, "hotline.ingress": true, "client.address": true, "server.address": true,
 		"error.type": true, "hotline.timing.total_us": true, "hotline.intercept.mode": true, "hotline.intercept.reason": true,
 		"process.pid": true, "process.executable.path": true,
 	}
@@ -422,7 +422,7 @@ func (sut *transparentSUT) transparentRecordWith(fields string) error {
 			return err
 		}
 	}
-	return hasAll(record, "hotline.integration.id", "hotline.ingress", "client.address", "hotline.timing.total_us")
+	return hasAll(record, "hotline.ingress", "client.address", "hotline.timing.total_us")
 }
 
 // transparentConnect opens a connection to the transparent listener and sets

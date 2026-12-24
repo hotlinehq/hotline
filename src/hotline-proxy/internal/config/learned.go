@@ -334,7 +334,7 @@ func (l *Learned) Answer(known map[string][]string, unknown []string) {
 	}
 	for _, id := range log {
 		// Its form was checked, so it holds nothing but an ID.
-		l.logger.Warn("the control plane does not know this integration for this proxy; its calls count as not-passed", "integration.id", id)
+		l.logger.Warn("the control plane does not know this integration for this proxy; its calls are recorded as not_known", "integration.id", id)
 	}
 }
 

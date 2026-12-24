@@ -23,7 +23,8 @@ var _ = Describe("A call's record from its facts", func() {
 
 		got := sut.Record()
 
-		Expect(sut.Attr(got, "hotline.integration.id")).To(Equal("not-passed"))
+		Expect(sut.Attr(got, "hotline.integration.id")).To(BeNil())
+		Expect(sut.Attr(got, "hotline.integration.state")).To(Equal("not_passed"))
 		Expect(sut.Attr(got, "http.request.body.size")).To(Equal(int64(12)))
 		Expect(sut.Attr(got, "http.response.body.size")).To(Equal(int64(30)))
 		Expect(sut.Attr(got, "hotline.request.body.hash")).To(Equal("request-hash"))
@@ -79,7 +80,7 @@ func forCall() *recordSUT {
 	return &recordSUT{facts: record.Facts{
 		Who: record.Who{
 			Config: &config.Config{}, Integration: &config.Integration{Name: "shop"},
-			Ingress: "connect", Client: "10.0.0.1", Host: "api.example.com", Trace: traced,
+			State: "not_passed", Ingress: "connect", Client: "10.0.0.1", Host: "api.example.com", Trace: traced,
 			SpanIDs: countedSpanIDs(),
 		},
 		Start: start, End: start.Add(250 * time.Millisecond),

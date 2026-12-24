@@ -21,6 +21,36 @@ const ProbeChain = "hotline.probe"
 // that of an integration (Peter, 2026-12-23, Q32).
 const NotConfirmedChain = "not-confirmed"
 
+// NotPassedChain is the ledger chain of the calls that are of no integration,
+// as their app sent no ID or one that nobody knows.
+const NotPassedChain = "not-passed"
+
+// What hotline.integration.state says of a call that is not known to be of an
+// integration. Its hotline.integration.id has whatever the app sent (Peter,
+// 2026-12-24).
+const (
+	// StateNotPassed says that the app sent no ID.
+	StateNotPassed = "not_passed"
+	// StateNotKnown says that nobody knows the ID.
+	StateNotKnown = "not_known"
+	// StateNotConfirmed says that nobody could tell the proxy in time whether
+	// they know the ID.
+	StateNotConfirmed = "not_confirmed"
+)
+
+// IntegrationOrState is what a record shares with the others of its chain, from
+// its attributes: its integration, or the state of a call that is of none.
+func IntegrationOrState(attrs []attribute.KeyValue) []attribute.KeyValue {
+	var shared []attribute.KeyValue
+	for _, kv := range attrs {
+		// The state comes after the ID, and is there in its place.
+		if kv.Key == "hotline.integration.id" || kv.Key == "hotline.integration.state" {
+			shared = []attribute.KeyValue{kv}
+		}
+	}
+	return shared
+}
+
 // CertificateChain is a certificate with the ones above it, its own first,
 // and its fingerprint: SHA-256, hexadecimal in capitals, as OpenTelemetry
 // writes tls.server.hash.sha256. It is what a vendor showed, or the

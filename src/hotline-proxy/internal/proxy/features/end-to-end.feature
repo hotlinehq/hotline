@@ -42,7 +42,7 @@ Feature: Calling through the proxy, end to end
       | target                                      | result                                                                                  |
       | a vendor with an untrusted certificate      | the app gets 502 with Proxy-Status and the record's error.type is tls_certificate_error |
       | a host that does not exist                  | the app gets 502 with Proxy-Status and the record's error.type is dns_error             |
-      | the test vendor without Proxy-Authorization | the call reaches the vendor and the record is minimal with ID not-passed                |
+      | the test vendor without Proxy-Authorization | the call reaches the vendor and the record is minimal with no ID                        |
 
   Scenario Outline: The vendor URL in path ingress
     The app sets its base address to the proxy followed by the vendor's

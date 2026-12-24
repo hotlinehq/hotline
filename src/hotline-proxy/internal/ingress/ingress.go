@@ -123,25 +123,16 @@ func refuse(w http.ResponseWriter, status int) {
 }
 
 // integrationID reads the user name from "Proxy-Authorization: Basic".
-// Anything else, including a broken or repeated header, counts as no ID,
-// and so does an ID cfg does not name: the app chooses it, so made-up IDs
-// would each be a new series in the proxy's numbers (Peter, 2026-11-17).
-// One the control plane may know counts, and ownerOf finds out whose it is.
+// Anything else, including a broken or repeated header, counts as no ID. An ID
+// that nobody knows is kept for the record alone: the app chooses it, so
+// made-up IDs would each be a new series in the proxy's numbers and a new
+// chain in its ledger (Peter, 2026-11-17 and 2026-12-24).
 func (h *Services) integrationID(header http.Header, cfg *config.Config) string {
-	return h.knownID(sentID(header), cfg)
-}
-
-// knownID is the integration ID an app sent, when cfg knows it or the
-// control plane may, and empty otherwise: a name that nobody knows is no
-// integration.
-func (h *Services) knownID(id string, cfg *config.Config) string {
-	if cfg.Integration(id).Known {
-		return id
-	}
+	id := sentID(header)
 	if asked, asks := h.asks(cfg, id); asks {
 		return asked
 	}
-	return ""
+	return id
 }
 
 // sentID is the user name the app sent in "Proxy-Authorization: Basic".

@@ -41,30 +41,32 @@ type Integrations interface {
 type owner struct {
 	cfg         *config.Config
 	integration *config.Integration
-	// id is the integration's ID as the record has it, empty for none.
-	id   string
-	api  *config.API
-	plan checkPlan
+	// id is the ID the app sent, empty for none, and state what is wrong with
+	// it; empty for a known integration.
+	id    string
+	state string
+	api   *config.API
+	plan  checkPlan
 	// route is the call's route in the spec. A spec that names its
 	// action in the body has none here: the request's check finds it and
 	// hands it back with its results (see specRoute).
 	route spec.Route
 	// wait closes once more is known, for a call whose ID the proxy has
-	// asked about. Until then the call is nobody's.
+	// asked about. Until then the call is nobody's, and state may change.
 	wait <-chan struct{}
 	// unknown says the control plane does not know the ID.
 	unknown bool
-	// unconfirmed says that nobody could tell the proxy whether it knows the
-	// ID.
-	unconfirmed bool
 }
 
 // ownerOf is what the proxy knows now of whose a call to host is, with the
-// ID knownID gave, or the one its listener has.
+// ID integrationID gave, or the one its listener has.
 func (h *Services) ownerOf(cfg *config.Config, id, host string) *owner {
 	o := &owner{cfg: cfg, integration: cfg.Integration(id), id: id}
-	if asked, asks := h.asks(cfg, id); asks {
+	asked, asks := h.asks(cfg, id)
+	switch {
+	case asks:
 		found := h.Learned.Find(cfg, asked)
+		o.id = asked
 		switch {
 		case found.Integration != nil:
 			o.cfg, o.integration = found.Config, found.Integration
@@ -73,10 +75,14 @@ func (h *Services) ownerOf(cfg *config.Config, id, host string) *owner {
 				o.wait = found.Wait
 			}
 		case found.Unconfirmed:
-			o = notConfirmed(cfg, id)
+			o = notConfirmed(cfg, asked)
 		default:
-			o.id, o.wait, o.unknown = "", found.Wait, found.Wait == nil
+			o.state, o.wait, o.unknown = evidence.StateNotKnown, found.Wait, found.Wait == nil
 		}
+	case id == "":
+		o.state = evidence.StateNotPassed
+	case !o.integration.Known:
+		o.state = evidence.StateNotKnown
 	}
 	o.api = o.integration.API(host)
 	o.plan = planFor(o.api)
@@ -97,12 +103,12 @@ func (h *Services) asks(cfg *config.Config, id string) (string, bool) {
 }
 
 // notConfirmed is for a call whose ID nobody could tell the proxy of. Its
-// record has the ID all the same, and says that nobody confirmed it (Peter,
-// 2026-12-24). It runs with no settings of an integration, and its evidence is
-// kept apart from what is known to be of one.
+// record says so next to the ID (Peter, 2026-12-24). It runs with no settings
+// of an integration, and its evidence is kept apart from what is known to be
+// of one.
 func notConfirmed(cfg *config.Config, id string) *owner {
 	integration, _ := cfg.IntegrationWith(evidence.NotConfirmedChain, nil)
-	return &owner{cfg: cfg, integration: integration, id: id, unconfirmed: true}
+	return &owner{cfg: cfg, integration: integration, id: id, state: evidence.StateNotConfirmed}
 }
 
 // waitForOwner waits until the proxy knows whose a call is, for as long as
@@ -128,7 +134,7 @@ func (h *Services) waitForOwner(cfg *config.Config, id, host string, bodies, res
 	late := make(chan struct{})
 	var lacking clock.Timer
 	for o.wait != nil {
-		if o.id != "" && lacking == nil {
+		if o.state == "" && lacking == nil {
 			lacking = h.Clock.AfterFunc(lackingFor, func() { close(late) })
 			defer lacking.Stop()
 		}
@@ -144,10 +150,11 @@ func (h *Services) waitForOwner(cfg *config.Config, id, host string, bodies, res
 	return o
 }
 
-// waitsNoLonger is what is known of whose a waiting call is when it cannot wait: a
-// known integration with the apis that the config has, or nobody knows.
+// waitsNoLonger is what is known of whose a waiting call is when it cannot
+// wait: a known integration with the apis that the config has, or nobody
+// knows.
 func (o *owner) waitsNoLonger(cfg *config.Config, id string) *owner {
-	if o.id == "" {
+	if o.state != "" {
 		return notConfirmed(cfg, id)
 	}
 	o.wait, o.plan = nil, planFor(o.api)

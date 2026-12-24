@@ -30,7 +30,7 @@ Feature: The capture ingress
       When the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
       And the record says the program is process 4242 at "/usr/bin/curl"
 
     Scenario: The extension names the address, and the certificate names the site in the handshake
@@ -48,7 +48,7 @@ Feature: The capture ingress
       Then the app sees a certificate for the IP api.talon.one signed by the interception certificate authority
       When the app sends its call
       Then the proxy connected to the address of api.talon.one
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
 
   Rule: Hosts in passthrough are relayed untouched
 
@@ -74,7 +74,7 @@ Feature: The capture ingress
       Given the connect part lists pinned.example.com in passthrough
       When the extension opens a captured tunnel to pinned.example.com:443 for process 4242 at "/usr/bin/curl" and the app names pinned.example.com in the handshake
       And the app sends its call
-      Then the record says hotline.ingress capture and ID not-passed
+      Then the record says hotline.ingress capture and no ID
 
     Scenario Outline: An ordinary tunnel to a host in the connect part passthrough is relayed
       A name may end in a dot, the root of DNS: it is the same site, and is
@@ -112,7 +112,7 @@ Feature: The capture ingress
       When the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
       Then TLS inside the tunnel fails to set up
       And nothing is sent to any vendor
-      And the capture record has hotline.integration.id not-passed, server.address api.talon.one, error.type tls_untrusted_by_app, process.pid 4242 and process.executable.path /usr/bin/curl
+      And the capture record has hotline.integration.state not_passed, server.address api.talon.one, error.type tls_untrusted_by_app, process.pid 4242 and process.executable.path /usr/bin/curl
       And the trace has the spans "hotline call" and "app tls handshake", with status error
 
 
@@ -128,18 +128,18 @@ Feature: The capture ingress
     Scenario: A plain HTTP call to port 80 is served like any other call
       When the extension opens a captured tunnel to api.talon.one:80 for process 4242 at "/usr/bin/curl" and the app sends a plain HTTP call inside it
       Then the test vendor got the call over https on port 443
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
       And the record says the program is process 4242 at "/usr/bin/curl"
 
     Scenario: A plain HTTP call to an address names its site in the Host header
       When the extension opens a captured tunnel to the address of api.talon.one:80 for process 4242 at "/usr/bin/curl" and the app sends a plain HTTP call inside it
       Then the test vendor got the call over https on port 443
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
 
     Scenario: A port listed in http is read as calls
       Given the capture listener has http ports 80, 443 and 8080
       When the extension opens a captured tunnel to api.talon.one:8080 for process 4242 at "/usr/bin/curl" and the app sends a plain HTTP call inside it
-      Then the record says hotline.ingress capture and ID not-passed
+      Then the record says hotline.ingress capture and no ID
 
     Scenario: A plain HTTP call to a host in the capture listener passthrough is relayed untouched
       Given the capture listener lists pinned.example.com in passthrough
@@ -216,7 +216,7 @@ Feature: The capture ingress
     Scenario Outline: Capture headers that are not usable are refused
       When the extension sends a CONNECT to api.talon.one:443 with <headers>
       Then the proxy answers 400 with a Proxy-Status header
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
 
       Examples:
         | headers                                        |
@@ -234,13 +234,13 @@ Feature: The capture ingress
       program.
       When a program on this machine opens a tunnel on the proxy port to api.talon.one:443 with the capture headers for process 4242 at "/usr/bin/curl"
       And the app sends its call
-      Then the record says hotline.ingress connect and ID not-passed
+      Then the record says hotline.ingress connect and no ID
       And the record names no program
 
     Scenario: A CONNECT with a port that is not usable is refused
       When the extension sends a CONNECT to api.talon.one:0 with good capture headers
       Then the proxy answers 400 with a Proxy-Status header
-      And the record says hotline.ingress capture and ID not-passed
+      And the record says hotline.ingress capture and no ID
       And nothing is sent to any vendor
 
     Scenario: Only CONNECT is taken on the capture socket
@@ -258,7 +258,7 @@ Feature: The capture ingress
       Given a socket file nobody listens on is left at the capture path
       When the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
       And the app sends its call
-      Then the record says hotline.ingress capture and ID not-passed
+      Then the record says hotline.ingress capture and no ID
 
     Scenario: A capture path another program listens on stops the proxy from starting
       Given another program listens on the capture path
@@ -323,7 +323,7 @@ Feature: The capture ingress
       Given the config has no proxy listener
       When the extension opens a captured tunnel to api.talon.one:443 for process 4242 at "/usr/bin/curl" and the app names api.talon.one in the handshake
       And the app sends its call
-      Then the record says hotline.ingress capture and ID not-passed
+      Then the record says hotline.ingress capture and no ID
       And the record says the program is process 4242 at "/usr/bin/curl"
       And nothing listens on the proxy port
 

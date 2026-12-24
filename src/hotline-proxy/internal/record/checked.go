@@ -127,20 +127,14 @@ func micros(from, to time.Time) int64 {
 	return to.UnixMicro() - from.UnixMicro()
 }
 
-// withIntegration adds the integration a record is of, and says so when nobody
-// could confirm it.
-func withIntegration(attrs []attribute.KeyValue, id string, unconfirmed bool) []attribute.KeyValue {
-	attrs = append(attrs, attribute.String("hotline.integration.id", orNotPassed(id)))
-	if unconfirmed {
-		attrs = append(attrs, attribute.Bool("hotline.integration.confirmed", false))
+// withIntegration adds the ID the app sent, if any, and what is wrong with it
+// when the call is not known to be of an integration.
+func withIntegration(attrs []attribute.KeyValue, id, state string) []attribute.KeyValue {
+	if id != "" {
+		attrs = append(attrs, attribute.String("hotline.integration.id", id))
+	}
+	if state != "" {
+		attrs = append(attrs, attribute.String("hotline.integration.state", state))
 	}
 	return attrs
-}
-
-// orNotPassed is the app's id for the call, or not-passed when it sent none.
-func orNotPassed(id string) string {
-	if id == "" {
-		return "not-passed"
-	}
-	return id
 }

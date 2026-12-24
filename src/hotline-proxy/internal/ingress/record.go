@@ -81,7 +81,7 @@ func (c *call) record(o *owner, end time.Time) (evidence.Call, *evidence.Certifi
 // who is what every record of the call names.
 func (c *call) who(o *owner) record.Who {
 	return record.Who{
-		Config: o.cfg, Integration: o.integration, ID: o.id, Unconfirmed: o.unconfirmed, Ingress: c.ingress,
+		Config: o.cfg, Integration: o.integration, ID: o.id, State: o.state, Ingress: c.ingress,
 		Client: clientIP(c.in.RemoteAddr), Host: c.host, Process: c.process, Trace: c.trace,
 		SpanIDs: newSpanID,
 	}
@@ -168,7 +168,7 @@ func (h *Services) recordShort(ctx context.Context, s record.Short, header http.
 	size := int64(len(s.Host) + len(s.Method))
 	whose := func() *owner { return h.waitForOwner(s.Config, s.ID, s.Host, 0, size, func() {}) }
 	h.recordThen(ctx, whose, end, func(o *owner) (evidence.Call, *evidence.CertificateChain) {
-		s.ID, s.Unconfirmed = o.id, o.unconfirmed
+		s.ID, s.State = o.id, o.state
 		return record.Minimal(&s, traced, parent, end, h.Hashes), nil
 	}, nil)
 }
@@ -230,7 +230,7 @@ func (h *Services) countOwner(o *owner) {
 	if o.unknown {
 		h.Own.Unknown()
 	}
-	if o.unconfirmed {
+	if o.state == evidence.StateNotConfirmed {
 		h.Own.NotConfirmed()
 	}
 }

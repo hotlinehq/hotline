@@ -235,13 +235,17 @@ func (r *lineRecord) text(name string) string {
 	return s
 }
 
-// chain is the chain the record is in: its integration's, unless nobody could
-// confirm that the integration is there.
+// chain is the chain the record is in: its integration's, or the one of all
+// calls that are of none, for the same reason.
 func (r *lineRecord) chain() string {
-	if r.attrs["hotline.integration.confirmed"] == false {
+	switch r.text("hotline.integration.state") {
+	case "":
+		return r.text("hotline.integration.id")
+	case evidence.StateNotConfirmed:
 		return evidence.NotConfirmedChain
+	default:
+		return evidence.NotPassedChain
 	}
-	return r.text("hotline.integration.id")
 }
 
 // lineBatch is a batch record as one line holds it.

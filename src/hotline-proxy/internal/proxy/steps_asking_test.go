@@ -59,6 +59,7 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 		sut.integrations.Answer(map[string][]string{sut.id(): {}}, nil)
 		return nil
 	})
+	sc.Step(`^no answer comes$`, func() {})
 	sc.Step(`^the control plane was asked (\d+) times?$`, sut.wasAsked)
 	sc.Step(`^the control plane answers with a name that the api had before$`, func() error { return sut.answer(map[string][]string{sut.id(): {"old"}}) })
 	sc.Step(`^the control plane tells the new name$`, func() { sut.integrations.Answer(sut.known, nil) })
@@ -99,7 +100,7 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^(\d+) more records come, all of the app's integration$`, func(n int) error { return sut.come(n, true) })
 	sc.Step(`^the app has its answer, and no record is made yet$`, sut.notRecordedYet)
 	sc.Step(`^the (\d+) records? (?:is|are) of the app's integration$`, func(n int) error {
-		return sut.each(n, func(record map[string]any) error { return has(record, "hotline.integration.id", sut.id()) })
+		return sut.each(n, func(record map[string]any) error { return ofIntegration(record, sut.id()) })
 	})
 	sc.Step(`^every record is of the app's integration$`, sut.everyRecordIsOfIntegration)
 	sc.Step(`^the (\d+) records? says? (\S+) (\S+)(?: and (\S+) (\S+))?$`, func(n int, key, value, key2, value2 string) error {
@@ -113,14 +114,14 @@ func (sut *askingSUT) AddSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the (\d+) records? (?:has|have) no (\S+)$`, func(n int, key string) error {
 		return sut.each(n, func(record map[string]any) error { return hasNo(record, key) })
 	})
-	sc.Step(`^the 1 record says that nobody confirmed the integration$`, func() error {
-		return sut.each(1, func(record map[string]any) error { return has(record, "hotline.integration.confirmed", false) })
+	sc.Step(`^the (\d+) records? (?:has|have) the ID that the app sent$`, func(n int) error {
+		return sut.each(n, func(record map[string]any) error { return has(record, "hotline.integration.id", sut.id()) })
 	})
 	sc.Step(`^(\d+) of them say (\S+) (\S+)$`, sut.someSay)
 	sc.Step(`^the ledger has a last batch for (not-confirmed|the app's integration), with (\d+) calls? and the vendor's certificate$`, sut.lastBatch)
 	sc.Step(`^the telemetry says (\d+) for (\S+)$`, func(n int, name string) error { return sut.telemetry.ownValue(name, "", float64(n)) })
 	sc.Step(`^the proxy logs the ID that the control plane does not know, once$`, func() error {
-		line := `msg="the control plane does not know this integration for this proxy; its calls count as not-passed" integration.id=` + sut.id()
+		line := `msg="the control plane does not know this integration for this proxy; its calls are recorded as not_known" integration.id=` + sut.id()
 		if n := strings.Count(sut.proxy.logs.String(), line); n != 1 {
 			return failf("the proxy logged the ID %d times; the log is %s", n, sut.proxy.logs.String())
 		}
@@ -307,8 +308,8 @@ func (sut *askingSUT) come(want int, confirmed bool) error {
 	if !eventually(waitLimit, func() bool {
 		got = 0
 		for _, record := range sut.otlp.first().got() {
-			_, unconfirmed := record.attrs["hotline.integration.confirmed"]
-			if record.attrs["hotline.integration.id"] == sut.id() && unconfirmed != confirmed {
+			state := record.attrs["hotline.integration.state"]
+			if record.attrs["hotline.integration.id"] == sut.id() && (confirmed && state == nil || !confirmed && state == "not_confirmed") {
 				got++
 			}
 		}
@@ -347,7 +348,7 @@ func (sut *askingSUT) each(n int, check func(record map[string]any) error) error
 func (sut *askingSUT) everyRecordIsOfIntegration() error {
 	sut.proxy.settle()
 	for _, record := range append(sut.otlp.records(), sut.otlp.first().sessionRecords()...) {
-		if err := has(record.attrs, "hotline.integration.id", sut.id()); err != nil {
+		if err := ofIntegration(record.attrs, sut.id()); err != nil {
 			return err
 		}
 	}

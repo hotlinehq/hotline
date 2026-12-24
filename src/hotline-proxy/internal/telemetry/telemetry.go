@@ -62,10 +62,10 @@ func New(meter metric.Meter) *Own {
 			"A number that keeps growing means the control plane is away."))
 	o.unknown, _ = meter.Int64Counter("hotline.integration.unknown", metric.WithUnit("{call}"),
 		metric.WithDescription("Calls with an integration ID that the control plane does not know for this proxy. "+
-			"They count as not-passed, and the proxy logs the ID."))
+			"Their records say hotline.integration.state not_known, and the proxy logs the ID."))
 	o.notConfirmed, _ = meter.Int64Counter("hotline.integration.not_confirmed", metric.WithUnit("{call}"),
 		metric.WithDescription("Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. "+
-			"Their records say hotline.integration.confirmed false."))
+			"Their records say hotline.integration.state not_confirmed."))
 	return o
 }
 

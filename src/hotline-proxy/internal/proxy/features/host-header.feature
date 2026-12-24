@@ -50,8 +50,8 @@ Feature: The Host header ingress
   Scenario: A not-passed call gets the minimal record
     Given a not-passed call with the built-in settings
     When an app sends "GET /a" with "Host: api.x.com"
-    Then the record holds only hotline.integration.id, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
-    And the integration ID is not-passed
+    Then the record holds only hotline.integration.id, hotline.integration.state, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
+    And there is no integration ID
     And the record says hotline.ingress host_header
 
   Scenario: A call with no Host is refused

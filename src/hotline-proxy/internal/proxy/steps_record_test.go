@@ -175,13 +175,13 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 	sc.Step(`^client.address is the app's IP address$`, func() error {
 		return sut.lastHas("client.address", "127.0.0.1")
 	})
-	sc.Step(`^the record holds only hotline.integration.id, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us$`, func() error {
+	sc.Step(`^the record holds only hotline.integration.id, hotline.integration.state, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us$`, func() error {
 		record, err := sut.lastRecord()
 		if err != nil {
 			return err
 		}
 		allowed := map[string]bool{
-			"hotline.integration.id": true, "hotline.ingress": true, "client.address": true, "server.address": true, "network.peer.address": true,
+			"hotline.integration.id": true, "hotline.integration.state": true, "hotline.ingress": true, "client.address": true, "server.address": true, "network.peer.address": true,
 			"http.request.method": true, "http.response.status_code": true, "error.type": true,
 			"http.request.body.size": true, "http.response.body.size": true,
 		}
@@ -190,7 +190,7 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 				return failf("the minimal record has %s", key)
 			}
 		}
-		if err := hasAll(record, "hotline.integration.id", "hotline.ingress", "client.address", "server.address",
+		if err := hasAll(record, "hotline.ingress", "client.address", "server.address",
 			"http.request.method", "http.response.status_code", "http.request.body.size", "http.response.body.size",
 			"hotline.timing.total_us"); err != nil {
 			return err

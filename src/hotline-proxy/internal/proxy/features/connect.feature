@@ -121,7 +121,7 @@ Feature: The CONNECT ingress, with interception
   Scenario: Every host is intercepted
     When the app calls https://example.org through the proxy with no ID
     Then the test vendor for example.org got the call
-    And the record says hotline.ingress connect and ID not-passed
+    And the record says hotline.ingress connect and no ID
 
   Scenario: The integration ID comes from the CONNECT request
     When the app opens a tunnel to api.talon.one:443 as integration talon-shop-a

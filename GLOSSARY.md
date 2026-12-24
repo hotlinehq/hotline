@@ -29,11 +29,15 @@ The name an app sends in the user name part of `Proxy-Authorization: Basic`, whi
 _Avoid_: app ID, client ID, fingerprint key
 
 **not-passed**:
-The reserved integration for calls whose integration ID is missing or unknown, or whose host is outside the integration's apis. Its calls get a minimal record and no spec checks.
+The reserved integration whose settings and ledger chain are for calls whose integration ID is missing or unknown, and whose settings are also for hosts outside the integration's apis. Its calls get a minimal record and no spec checks.
 _Avoid_: unknown, default integration, anonymous
 
+**Integration state**:
+What a record says, in `hotline.integration.state`, of a call that is not known to be of an integration: `not_passed` (the app sent no ID), `not_known` (nobody knows the ID) or `not_confirmed`. A call of a known integration has none.
+_Avoid_: confirmed flag
+
 **not confirmed**:
-Said of a call whose integration ID the control plane could not confirm in time, because the proxy stopped first or too many calls waited. Its record has the ID that the app sent, `hotline.integration.confirmed` `false`, and no spec checks. In the ledger such calls share one chain, `not-confirmed`.
+Said of a call whose integration ID the control plane could not confirm in time, because the proxy stopped first or too many calls waited. Its record has the ID that the app sent, the state `not_confirmed`, and no spec checks. In the ledger such calls share one chain, `not-confirmed`.
 _Avoid_: unknown, pending, unresolved
 
 ## Calls and how apps reach the proxy

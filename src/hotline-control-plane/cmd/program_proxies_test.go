@@ -4,6 +4,7 @@ package main_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
@@ -96,14 +97,14 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 
 		sut.CallsAs(calls, hobby)
 
-		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(ConsistOf(recorded("not-passed", ""), recorded(hobby, "/orders")))
+		Eventually(calls.Recorded).WithTimeout(20 * time.Second).Should(ConsistOf(recorded("not_known", ""), recorded(hobby, "/orders")))
 
 		sut.Call(http.MethodDelete, "/api/v1/integrations/"+hobby, "")
 
 		Eventually(func() []recordedCall {
 			sut.CallsAs(calls, hobby)
 			return calls.Recorded()
-		}).WithTimeout(20 * time.Second).WithPolling(time.Second).Should(ContainElements(recorded("not-passed", ""), recorded("not-passed", "")))
+		}).WithTimeout(20 * time.Second).WithPolling(time.Second).Should(ContainElements(recorded("not_known", ""), recorded("not_known", "")))
 	})
 
 	It("goes on while the control plane is away, and records what it could not ask about once it is back", func() {
@@ -279,7 +280,8 @@ func recorded(integration, template string) recordedCall {
 	return recordedCall{Integration: integration, Template: template}
 }
 
-// Recorded are the calls in the proxy's file, in their order.
+// Recorded are the calls in the proxy's file, in their order, each with its
+// integration, or with what is wrong with its ID.
 func (p runningProxy) Recorded() (calls []recordedCall) {
 	file, err := os.ReadFile(filepath.Join(p.folder, "calls.jsonl"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -294,7 +296,8 @@ func (p runningProxy) Recorded() (calls []recordedCall) {
 		Expect(json.Unmarshal(line, &written)).To(Succeed())
 		if written.Event == "hotline.request" {
 			template, _ := written.Attributes["url.template"].(string)
-			calls = append(calls, recorded(written.Attributes["hotline.integration.id"].(string), template))
+			integration := cmp.Or(written.Attributes["hotline.integration.state"], written.Attributes["hotline.integration.id"])
+			calls = append(calls, recorded(integration.(string), template))
 		}
 	}
 	return calls

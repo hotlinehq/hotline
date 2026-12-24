@@ -26,7 +26,7 @@ Feature: The SOCKS5 ingress
       When the app asks the socks5 listener for api.talon.one:443 and names api.talon.one in the handshake
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
-      And the record says hotline.ingress socks5 and ID not-passed
+      And the record says hotline.ingress socks5 and no ID
 
     Scenario: A call by address takes the site name from the handshake
       When the app asks the socks5 listener for the address of api.stripe.com:443 and names api.stripe.com in the handshake
@@ -37,12 +37,12 @@ Feature: The SOCKS5 ingress
       Then the app sees a certificate for the IP api.talon.one signed by the interception certificate authority
       When the app sends its call
       Then the proxy connected to the address of api.talon.one
-      And the record says hotline.ingress socks5 and ID not-passed
+      And the record says hotline.ingress socks5 and no ID
 
     Scenario: A plain HTTP call to port 80 is served like any other call
       When the app asks the socks5 listener for api.talon.one:80 and sends a plain HTTP call inside it
       Then the test vendor got the call over https on port 443
-      And the record says hotline.ingress socks5 and ID not-passed
+      And the record says hotline.ingress socks5 and no ID
 
     Scenario: A plain HTTP call to an address names its site in the Host header
       An app with a socks5:// URL looks the name up itself and sends only
@@ -50,7 +50,7 @@ Feature: The SOCKS5 ingress
       reads the call and dials that name (Peter, 2026-12-09).
       When the app asks the socks5 listener for the address of api.talon.one:80 and sends a plain HTTP call inside it
       Then the test vendor got the call over https on port 443
-      And the record says hotline.ingress socks5 and ID not-passed
+      And the record says hotline.ingress socks5 and no ID
 
     Scenario: The Host header, not the address, says where a plain call goes
       The proxy dials the name in the Host header, so a call to the address
@@ -96,7 +96,7 @@ Feature: The SOCKS5 ingress
       When the app asks the socks5 listener for api.talon.one:443 as Chrome, with a fake ECH marker
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
-      And the record says hotline.ingress socks5 and ID not-passed
+      And the record says hotline.ingress socks5 and no ID
 
   Rule: The user name of the sign-in names the integration
 
@@ -123,10 +123,10 @@ Feature: The SOCKS5 ingress
         | nobody                               |
         | 019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b |
 
-    Scenario: An unknown user name is not-passed when the listener names no integration, as on CONNECT
+    Scenario: An unknown user name is not known when the listener names no integration, as on CONNECT
       When the app asks the socks5 listener for api.talon.one:443 signed in as nobody and names api.talon.one in the handshake
       And the app sends its call
-      Then the record says hotline.ingress socks5 and ID not-passed
+      Then the record says hotline.ingress socks5 and ID nobody, not known
 
     Scenario: A greeting that fails after the sign-in is recorded under the user name
       When the app asks the socks5 listener to bind a port for api.talon.one:443 signed in as talon-shop-a
@@ -187,7 +187,7 @@ Feature: The SOCKS5 ingress
       When the app asks the socks5 listener for api.talon.one:443 and names api.talon.one in the handshake
       Then TLS inside the tunnel fails to set up
       And nothing is sent to any vendor
-      And the socks5 record has hotline.integration.id not-passed, server.address api.talon.one and error.type tls_untrusted_by_app
+      And the socks5 record has hotline.integration.state not_passed, server.address api.talon.one and error.type tls_untrusted_by_app
 
     Scenario: A plain HTTP call whose first bytes come in two writes is still served
       The proxy waits for a whole method before it decides (Q7).

@@ -22,7 +22,7 @@ Feature: The transparent ingress
       When the app connects to the listener naming api.talon.one in the handshake
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: The certificate names the site in the handshake
       When the app connects to the listener naming api.stripe.com in the handshake
@@ -37,13 +37,13 @@ Feature: The transparent ingress
       When the app connects to the listener naming example.org in the handshake
       And the app sends its call with the header "Host: example.org"
       Then the test vendor for example.org got the call
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: Without an integration the ID is not-passed
       Given the transparent listener picks it
       When the app connects to the listener naming example.org in the handshake
       And the app sends its call with the header "Host: example.org"
-      Then the record says hotline.ingress transparent and ID not-passed
+      Then the record says hotline.ingress transparent and no ID
 
     Scenario: A call for another host is refused
       When the app connects to the listener naming api.talon.one in the handshake
@@ -55,7 +55,7 @@ Feature: The transparent ingress
     Scenario: Proxy-Authorization inside the call is ignored
       When the app connects to the listener naming api.talon.one in the handshake
       And the app sends its call with Proxy-Authorization for talon-shop-b
-      Then the record says hotline.ingress transparent and ID ci-lint
+      Then the record says hotline.ingress transparent and ID ci-lint, not known
       And the test vendor never saw Proxy-Authorization
 
     Scenario: The ingress has its own certificate authority
@@ -73,7 +73,7 @@ Feature: The transparent ingress
       Then the app sees a certificate for the IP api.talon.one signed by the interception certificate authority
       When the app sends its call
       Then the proxy connected to the address of api.talon.one
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: No site name and no original destination
       Given the original destination cannot be read
@@ -109,7 +109,7 @@ Feature: The transparent ingress
       When the app connects to the listener as Chrome, with a fake ECH marker, naming api.talon.one
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: A fake ECH marker with no site name uses the address the program called
       Real ECH always shows a site name, so a marker without one is fake.
@@ -118,7 +118,7 @@ Feature: The transparent ingress
       Then the app sees a certificate for the IP api.talon.one signed by the interception certificate authority
       When the app sends its call
       Then the proxy connected to the address of api.talon.one
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: A fake ECH marker with no site name is not relayed by an address in ech.relay
       Only a name in the handshake is an outer name.
@@ -127,7 +127,7 @@ Feature: The transparent ingress
       When the app connects to the listener as Chrome, with a fake ECH marker and no name, calling the address of api.talon.one
       And the app sends its call
       Then the proxy connected to the address of api.talon.one
-      And the record says hotline.ingress transparent and ID ci-lint
+      And the record says hotline.ingress transparent and ID ci-lint, not known
 
     Scenario: An outer name in ech.relay is relayed untouched
       Given the transparent listener lists ech.example.net in ech.relay

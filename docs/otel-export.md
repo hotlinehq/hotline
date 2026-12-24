@@ -107,14 +107,14 @@ A streamed response whose spec gives its media type an `itemSchema` (OpenAPI 3.2
 There are two sizes of record:
 
 - A **full record** is for a call whose integration ID is known and whose host belongs to one of that integration's apis.
-- A **minimal record** is for everything else: no ID or an ID the config does not name (both recorded as `not-passed`, Peter, 2026-11-17), a host the integration does not use, and calls the proxy refused. It carries the sizes of the bodies that passed, `http.request.body.size` and `http.response.body.size` (Peter, 2026-11-08), counted as they stream through and never kept. The response's size is there only when a response came; calls the proxy refused have neither. With `urlFull: true` on an integration, or on the `not-passed` entry for every integration that says nothing, a minimal record also carries `url.full` (Peter, 2026-11-08): the address as the app sent it, query included and nothing redacted, since without a spec the proxy cannot know what is secret. It is off by default, and `content: full` switches it on too (Peter, 2026-11-12), since the file already gets the whole address; refused calls and failed tunnels never carry it.
+- A **minimal record** is for everything else: no ID or an ID the config does not name (`hotline.integration.state` says which), a host the integration does not use, and calls the proxy refused. It carries the sizes of the bodies that passed, `http.request.body.size` and `http.response.body.size` (Peter, 2026-11-08), counted as they stream through and never kept. The response's size is there only when a response came; calls the proxy refused have neither. With `urlFull: true` on an integration, or on the `not-passed` entry for every integration that says nothing, a minimal record also carries `url.full` (Peter, 2026-11-08): the address as the app sent it, query included and nothing redacted, since without a spec the proxy cannot know what is secret. It is off by default, and `content: full` switches it on too (Peter, 2026-11-12), since the file already gets the whole address; refused calls and failed tunnels never carry it.
 
 ### Fields in every record
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id` | text | The ID from `Proxy-Authorization`, or `not-passed`. |
-| `hotline.integration.confirmed` | true or false | Only there, and `false`, when the control plane could not say in time whether it knows the ID (Peter, 2026-12-24). The ID is then the one that the app sent, and may be made up: numbers per customer, such as an SLA, should leave these records out or count them apart. The records of the call's stream or WebSocket have it too. |
+| `hotline.integration.id` | text | The ID the app sent in `Proxy-Authorization`, or the one its listener has. It is there whenever there is one, also when nobody knows it (Peter, 2026-12-24). |
+| `hotline.integration.state` | text | Only on a call that is not known to be of an integration: `not_passed` (no ID was sent), `not_known` (neither the config nor the control plane knows the ID) or `not_confirmed` (the control plane could not say in time whether it does). An app may make up the ID of the last two: numbers per customer, such as an SLA, should leave these records out or count them apart. |
 | `hotline.ingress` | text | How the app reached the proxy: `forward_proxy`, `url_in_path`, `host_header`, `connect`, `transparent`, `capture` or `socks5`. |
 | `client.address` | text | The app's IP address, from its connection, never from a header the app could set (Peter, 2026-10-31). Inside a `CONNECT` tunnel it is the address the tunnel came from. |
 | `server.address` | text | The vendor host, in lower case. |
@@ -212,7 +212,7 @@ A WebSocket, after its `101`, gets one more log record when it ends, whichever s
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id`, `hotline.ingress`, `client.address`, `server.address` | text | As in the opening call's record. A captured session also names its program, as the call does. |
+| `hotline.integration.id`, `hotline.integration.state`, `hotline.ingress`, `client.address`, `server.address` | text | As in the opening call's record. A captured session also names its program, as the call does. |
 | `hotline.websocket.from_app.size` | number | Bytes the app sent after the `101`: the WebSocket's frames as they passed, compressed or not, without TLS. |
 | `hotline.websocket.from_vendor.size` | number | Bytes the vendor sent after the `101`, counted the same way. |
 | `hotline.websocket.from_app.hash` | text | The hash of those bytes, made as a body's hash is, with the side `from_app` and the session's trace and span ids ([proxy-ledger.md](proxy-ledger.md)). |
@@ -240,7 +240,7 @@ Each message of a session whose route lists its messages gets one log record, se
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id`, `hotline.ingress` | text | As in the session record. |
+| `hotline.integration.id`, `hotline.integration.state`, `hotline.ingress` | text | As in the session record. |
 | `hotline.websocket.message.index` | number | 1, 2, 3 in the order the messages' last bytes passed, both directions together. |
 | `hotline.websocket.message.direction` | text | `from_app` or `from_vendor`. |
 | `hotline.websocket.message.name` | text | The message, by its name in `components/x-async-api/messages`, whose payload schema's `x-hotline-match` fields it matched, or `unknown`. |
@@ -265,7 +265,7 @@ A streamed response whose media type has an `itemSchema` in the spec gets one mo
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id`, `hotline.ingress`, `client.address`, `server.address` | text | As in the call's record. A captured stream also names its program, as the call does. |
+| `hotline.integration.id`, `hotline.integration.state`, `hotline.ingress`, `client.address`, `server.address` | text | As in the call's record. A captured stream also names its program, as the call does. |
 | `hotline.stream.items` | number | The stream items delivered: events with data, each ended by a blank line, or lines or records that are not empty. An event left open at the end is not counted; a last line or record is, unless the stream was cut. |
 | `hotline.stream.items_invalid` | number | The items whose check found the spec broken. |
 | `hotline.stream.size` | number | Bytes the vendor sent after the headers, as they passed, without TLS. |
@@ -286,7 +286,7 @@ Each stream item of a streamed response (an event, a JSON line or a JSON sequenc
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id`, `hotline.ingress` | text | As in the stream record. |
+| `hotline.integration.id`, `hotline.integration.state`, `hotline.ingress` | text | As in the stream record. |
 | `hotline.stream.item.index` | number | 1, 2, 3 in the order the stream items ended. |
 | `hotline.stream.item.size` | number | The stream item's bytes as sent: an event with its blank line, a line with its line end, a record with its separator. |
 | `hotline.schema.*` | | The check, under `response`. `hotline.schema.skipped` is `body_too_large` for a stream item over 2 MiB, `overloaded` when the spec check line was full, and `check_failed` when the check failed on a bug. None when the api's `checks` leave out `responseBody`. |
@@ -323,8 +323,8 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 
 | Metric | Kind | Attributes |
 |---|---|---|
-| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, or `hotline.integration.confirmed` when it is `false`, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
-| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, or `hotline.integration.confirmed` when it is `false`, `server.address`, `url.template`, `http.request.method` |
+| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
+| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method` |
 
 - Every call is counted, minimal records too. An attribute the record does not have is left out: a minimal record has no `url.template`, and `error.type` is only on a failed call, as the convention says.
 - The duration is the record's `hotline.timing.total_us`: the call's time as the app sees it. The histogram has no status and no `error.type`, so it has fewer series than the count; the convention puts both on it, a small difference kept on purpose.

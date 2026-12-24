@@ -111,7 +111,7 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			"server.port", "network.peer.address", "network.protocol.version", "http.response.status_code",
 			"error.type", "http.request.body.size", "http.response.body.size", "tls.protocol.version",
 			"tls.server.hash.sha256"}
-		hotline := []string{"hotline.integration.id", "hotline.ingress", "hotline.timing.total_us",
+		hotline := []string{"hotline.integration.id", "hotline.integration.state", "hotline.ingress", "hotline.timing.total_us",
 			"hotline.client.cancelled", "hotline.config.version", "hotline.trace.hash", "hotline.schema.request.errors",
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",
 			"hotline.schema.request.errors_cut", "hotline.schema.response.errors_cut",

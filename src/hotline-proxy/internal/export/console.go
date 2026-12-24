@@ -492,17 +492,24 @@ func printable(s string) string {
 // from their input.
 func TerminalSafe(line []byte) []byte { return terminalSafe(line) }
 
-// consoleID is the integration that a line begins with, and says so when
-// nobody confirmed that there is one.
+// consoleID is the integration that a line begins with: its ID, not-passed for
+// a call that sent none, and what is wrong with the ID when something is.
 func consoleID(attrs []attribute.KeyValue) string {
-	var id, unconfirmed string
+	id, state := evidence.NotPassedChain, ""
 	for _, kv := range attrs {
 		switch kv.Key {
 		case "hotline.integration.id":
 			id = printable(kv.Value.AsString())
-		case "hotline.integration.confirmed":
-			unconfirmed = " (not confirmed)"
+		case "hotline.integration.state":
+			state = kv.Value.AsString()
 		}
 	}
-	return id + unconfirmed
+	switch state {
+	case evidence.StateNotKnown:
+		return id + " (not known)"
+	case evidence.StateNotConfirmed:
+		return id + " (not confirmed)"
+	default:
+		return id
+	}
 }

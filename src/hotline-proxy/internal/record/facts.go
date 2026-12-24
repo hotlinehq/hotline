@@ -43,10 +43,10 @@ type Who struct {
 	Config      *config.Config
 	Integration *config.Integration
 	ID          string
-	// Unconfirmed says that nobody could tell the proxy whether it knows the
-	// ID, which is the one the app sent.
-	Unconfirmed bool
-	Ingress     string
+	// State is what is wrong with the ID, such as evidence.StateNotKnown; empty
+	// for a known integration.
+	State   string
+	Ingress string
 	// Client is the IP address the app's connection came from, never a
 	// header the app could set (Peter, 2026-10-31).
 	Client string
