@@ -129,6 +129,10 @@ type Options struct {
 	// that a reload replaced may take to finish its calls and send what it
 	// holds, as a stop does (Peter, 2026-12-20): 25 seconds when not set.
 	DrainTimeout time.Duration
+	// AsksIntegrations says that the config came from a control plane that can
+	// say whose an integration ID is that the config does not name. Without it
+	// the proxy asks once one says so, and every such call before is not_known.
+	AsksIntegrations bool
 }
 
 // Console is standard output, for a console exporter, and the width of
@@ -189,7 +193,9 @@ type Proxy struct {
 	probes *probe.Probes
 	// notary and checks are stopped at shutdown and resized on a reload;
 	// ingress knows them only through its own interfaces.
-	notary     *notary.Notary
+	notary *notary.Notary
+	// learned are the integrations the control plane told of.
+	learned    *config.Learned
 	checks     *checks.Line
 	transports []*http.Transport
 	exporters  *exporting
@@ -259,12 +265,18 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Own = own
 	h.Catcher = panics.Catcher{Logger: o.Logger, Caught: own.Caught()}
 	h.Forward.Buffers = &h.Buffers
+	learned := config.NewLearned(o.Clock.Now, o.Logger)
+	if o.AsksIntegrations {
+		learned.Offered()
+	}
+	h.Learned = learned
 	h.Config.Store(cfg)
 	// Each service is handed over as the receiver's own interface, such as
 	// probe.Recorder(notaries), so the arch lint's deep scan sees no arrow
 	// from the receiver to the service's package (packages.md, rule 1b).
 	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(newHourlyKeys(exporters.ServiceName, cfg, h.Config.Load, o.Clock.Now())), cfg, o.Version, h.Config.Load, o.Logger)
 	h.Notary = notaries
+	learned.Use(h.Config.Load, notaries.End)
 	// Probes look up and connect with the plain resolver and dialer (see
 	// probeNetwork), and check certificates with the same authorities as
 	// calls.
@@ -293,6 +305,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		handler:      h,
 		probes:       probes,
 		notary:       notaries,
+		learned:      learned,
 		checks:       line,
 		tunnelServer: newServer(h),
 		transports:   []*http.Transport{h.Transport, h.Internal},
@@ -461,6 +474,14 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 	}()
 }
 
+// Integrations are the ones that a control plane tells the proxy of. It asks
+// about none until one says that it can answer.
+func (p *Proxy) Integrations() *config.Learned { return p.learned }
+
+// answerWithin is how long a stop waits for the control plane to say whose the
+// last calls are.
+const answerWithin = time.Second
+
 // Drain makes /readyz say no, so Kubernetes stops sending new calls, while
 // the proxy still takes the calls that come.
 func (p *Proxy) Drain() {
@@ -500,6 +521,10 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 		err = errors.Join(err, <-stopped)
 	}
 	<-p.tunnelServed
+	// Every call is over. Those that still wait to hear whose they are wait a
+	// moment longer, and are then recorded as not confirmed.
+	defer p.handler.Clock.AfterFunc(answerWithin, p.learned.Stop).Stop()
+	defer context.AfterFunc(cutAt, p.learned.Stop)()
 	// Parts an earlier reload replaced finish alongside, and end when
 	// the stop's time does, so they never take the time of what is in use.
 	defer context.AfterFunc(ctx, p.drainsEnd.Fire)()

@@ -315,12 +315,9 @@ func (ch *chain) forgetCertificatesUnless(key string) {
 // of calls does not drop it.
 func (n *Notary) certificateRecord(ctx context.Context, open *openBatch, call evidence.Call, vendor *evidence.CertificateChain, observed time.Time) string {
 	attrs := vendor.Attrs()
-	// It is filtered by integration like the call it came with.
-	for _, kv := range call.Attrs {
-		if kv.Key == "hotline.integration.id" {
-			attrs = append(attrs, kv)
-		}
-	}
+	// It is filtered by integration like the call it came with. When that is
+	// of none, others with other IDs point to it too, so it has no ID.
+	attrs = append(attrs, evidence.IntegrationOrState(call.Attrs)...)
 	// add appends the record's id and the ledger's four values.
 	attrs = slices.Grow(attrs, 5)
 	certificate := evidence.Call{Event: evidence.VendorCertificateEvent, Trace: call.Trace, At: call.At, Attrs: attrs}
@@ -347,18 +344,38 @@ func (n *Notary) tick() {
 // Reloaded ends the chains of integrations the new config no longer has,
 // each with a last batch. An ended chain is kept, so a record of a call
 // that started before the reload still goes on it, after the last batch.
-func (n *Notary) Reloaded(cfg *config.Config) {
+// learned says whether the control plane told of an integration, whose chain
+// goes on, though no config names it.
+func (n *Notary) Reloaded(cfg *config.Config, learned func(name string) bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	// Once stopped, the notary has no chains left to end.
 	for name, ch := range n.chains {
-		// The probes' chain belongs to no integration, and goes on.
-		if name != evidence.ProbeChain && cfg.Integration(name).Name != name {
-			n.close(ch, true)
-			delete(n.chains, name)
-			n.closedChains[name] = ch
+		// The probes' chain and that of the calls that are not confirmed
+		// belong to no integration, and go on.
+		if name != evidence.ProbeChain && name != evidence.NotConfirmedChain && cfg.Integration(name).Name != name && !learned(name) {
+			n.end(ch)
 		}
 	}
+}
+
+// End ends the chain of an integration that the proxy forgot, as Reloaded
+// does.
+func (n *Notary) End(name string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if ch := n.chains[name]; ch != nil {
+		n.end(ch)
+	}
+}
+
+// end closes a chain with a last batch and keeps the little that a late
+// record needs to go on with it. mu is held.
+func (n *Notary) end(ch *chain) {
+	n.close(ch, true)
+	ch.certificates, ch.keptUnder = nil, ""
+	delete(n.chains, ch.name)
+	n.closedChains[ch.name] = ch
 }
 
 // Relabel ends every run with a last batch, as Stop does, lets relabel

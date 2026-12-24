@@ -315,6 +315,7 @@ func (sut *socks5SUT) ask(cmd byte, user, host, port string) (net.Conn, byte, er
 	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
+	user = cmp.Or(sut.app.controlPlaneIDs[user], user)
 	methods := []byte{socks5Version, 1, socks5NoSignIn}
 	if user != "" {
 		// Go's own SOCKS5 client offers both when it has a user name.

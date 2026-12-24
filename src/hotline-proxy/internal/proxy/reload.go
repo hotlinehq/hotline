@@ -156,7 +156,8 @@ func (p *Proxy) load() error {
 	p.config.Store(cfg)
 	p.handler.Config.Store(calls)
 	p.relisten(cfg, sockets)
-	p.notary.Reloaded(calls)
+	p.learned.Reloaded()
+	p.notary.Reloaded(calls, p.learned.Knows)
 	p.checks.Resize(calls.CheckQueueMemory)
 	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
 		p.telemetry.Change(cfg.Telemetry)

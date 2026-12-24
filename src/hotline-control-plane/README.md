@@ -107,14 +107,14 @@ The checks run inside the server, one at a time. The check of the largest spec o
 
 ## Apis and integrations
 
-An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and one version of a spec. Proxies get the apis, and do not recognise the integrations yet.
+An integration is one of your customers with the APIs of vendors it uses, such as a shop on your platform that takes payments with Adyen. An api is one of those APIs: a name, its host names, and one version of a spec. Proxies get the apis with their config, and ask about an integration the first time an app sends its ID: [how](../../docs/connect-a-proxy.md#asking-about-integrations).
 
 The browser app has a page for each. Your platform can register its customers from a program with an [API key](#api-keys) that may do `apis:write` and `integrations:write`:
 
 1. Add the api once: `POST /api/v1/apis` with `{"name":"adyen-live","hosts":["checkout-live.adyenpayments.com"],"specVersionId":"..."}`. To move it to a new version of the spec, send the same with that version to `PUT /api/v1/apis/{apiId}`. It is live at once.
 2. Register each customer: `POST /api/v1/integrations` with `{"name":"Local Hobby Inc, Adyen","apiIds":["..."],"tags":{"env":"prod"}}`. The `id` in the reply is the integration ID, which the app sends as the user name of the proxy: `HTTPS_PROXY=http://ID:x@your-proxy:8080`. Keep it with your customer.
 
-`tags` may be left out. With them, only proxies that have all of these tags will know the integration.
+`tags` may be left out. With them, only proxies that have all of these tags know the integration.
 
 A name is used once in an organization. When it is taken, the reply is 409 and its `existingId` is the ID of the integration that has it. So when no answer came, send the same again. Two of your customers may have the same name, so put something of your own in it, such as your customer number: else one gets the ID of the other.
 

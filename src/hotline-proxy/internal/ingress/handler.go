@@ -53,6 +53,10 @@ type Services struct {
 	Relays Dialer
 	// Own are the proxy's Own numbers.
 	Own Counters
+	// Learned are the integrations the control plane told of, and waiting
+	// the calls whose ID it has not answered for yet.
+	Learned Integrations
+	waiting waitingCalls
 	// Catcher runs the work on what apps and vendors sent that has no
 	// server of its own to catch a panic in it, so the panic fails only
 	// that work.
@@ -89,6 +93,12 @@ type Services struct {
 // Ingress knows them only as these methods (package review Q23).
 type Counters interface {
 	Started(ingress string) func()
+	// Waits counts a call that waits to hear whose it is, until the
+	// returned func is called. Unknown and NotConfirmed count a call whose
+	// ID the control plane does not know, and one it could not tell of.
+	Waits() func()
+	Unknown()
+	NotConfirmed()
 	TLSFailed(errorType string, labels ...attribute.KeyValue)
 	// MeasureCall measures a finished call; ctx carries its trace, which
 	// becomes the exemplar of the call's bucket.
@@ -151,11 +161,12 @@ type arrival struct {
 func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival) {
 	start, cfg, ingress, id, target := in.Start, in.Config, in.Ingress, in.ID, in.Target
 	host := strings.ToLower(target.Hostname())
-	// The call's integration, looked up once, with the not-passed entry's
-	// settings where it says nothing.
-	integration := cfg.Integration(id)
-	api := integration.API(host)
-	settings := cfg.NotPassed
+	// Whose the call is, looked up once, with the not-passed entry's
+	// settings where the integration says nothing. A call never waits to
+	// hear it: what depends on it comes after the call.
+	o := h.ownerOf(cfg, id, host)
+	api, integration := o.api, o.integration
+	settings := o.cfg.NotPassed
 	if api != nil {
 		settings = api.Settings
 	}
@@ -171,37 +182,29 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	c := &call{
 		h:             h,
 		cfg:           cfg,
-		integration:   integration,
 		start:         start,
 		ingress:       ingress,
 		process:       in.Process,
 		target:        target,
 		id:            id,
-		api:           api,
 		scheme:        scheme,
 		host:          host,
 		port:          port,
 		in:            r,
 		timeout:       settings.VendorTimeout,
 		transport:     transport,
-		plan:          planFor(api),
 		reqCheck:      h.Checks.NewCheck(),
 		responseCheck: h.Checks.NewCheck(),
 	}
-	if api != nil && !c.plan.routeInBody {
-		// A search of a few microseconds, even for a spec as large as AWS
-		// SSM's, against a vendor call of milliseconds (Peter, 2026-11-08).
-		c.route = api.Spec.Find(spec.Exchange{
-			Method: r.Method, EscapedPath: target.EscapedPath(), RawQuery: target.RawQuery, Header: r.Header,
-		})
-	}
+	c.findRoute(o)
+	c.owner.Store(o)
 	traced, parent, tracing := traceOf(integration, r.Header, start)
 	c.trace, c.parent, c.vendorSpan, c.tracing = traced, parent, newSpanID(), tracing
 	c.reqBody = &tap.Tap{
 		ReadCloser: r.Body,
 		MAC:        h.bodyHash("request", traced),
 		Saver:      tap.BodySaver{Limit: saved(integration), Expect: r.ContentLength},
-		Copy:       c.requestCopy(r),
+		Copy:       c.requestCopy(o),
 	}
 	if in.AppTLS != nil {
 		c.appStart, c.appEnd, c.appTimed = in.AppTLS[0], in.AppTLS[1], true
@@ -419,10 +422,15 @@ func traceOf(integration *config.Integration, header http.Header, start time.Tim
 // call is one call through the proxy, from the app's request to the record.
 type call struct {
 	h *Services
-	// cfg is the config the call started with, and integration the call's
-	// integration in it.
+	// cfg is the config in use as the call started, and id the ID it came
+	// with. owner is whose it is, as far as the proxy knows: use known and
+	// settled. bodiesLetGo says its bodies took too much memory while it
+	// waited to hear that.
 	cfg         *config.Config
-	integration *config.Integration
+	id          string
+	owner       atomic.Pointer[owner]
+	settling    sync.Once
+	bodiesLetGo bool
 	start       time.Time
 	ingress     string
 	// process are the attributes of the program that made the call, when
@@ -439,8 +447,6 @@ type call struct {
 	tracing proxyconfig.Trace
 	// target is the vendor address the app named.
 	target  *url.URL
-	id      string
-	api     *config.API
 	scheme  string
 	host    string
 	port    string
@@ -466,17 +472,10 @@ type call struct {
 	// stream is the streamed response whose stream items the spec describes, if the
 	// vendor sent one.
 	stream *responseStream
-	// plan is what the call checks and keeps for that.
-	plan checkPlan
 	// reqCheck and responseCheck check each side against the spec as soon as
 	// it is whole.
 	reqCheck      *checks.Check
 	responseCheck *checks.Check
-	// route is the call's route in the spec, found as the call starts,
-	// before any check exists, and never changed. A spec that names its
-	// action in the body has none here: the request's check finds it and
-	// hands it back with its results (see specRoute).
-	route spec.Route
 
 	mu sync.Mutex
 	// vendorCut says the proxy cut the call to the vendor itself before
@@ -542,19 +541,20 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 	toVendor, upgrade := resp.Body.(io.Writer)
 	upgrade = upgrade && resp.StatusCode == http.StatusSwitchingProtocols
 	body := resp.Body
-	itemSchema := c.itemSchema(resp)
+	o := c.known()
+	itemSchema := o.itemSchema(resp)
 	switch {
 	case upgrade:
 		// What follows a 101 is the session's, not the call's: the call's
 		// response has no body, and ends here (Peter, 2026-11-18).
-		c.session = c.newSession(resp, toVendor)
+		c.session = c.newSession(o, resp, toVendor)
 		body = http.NoBody
 	case itemSchema != nil:
 		// What follows the headers is the stream's, not the call's: the
 		// call's response has no body, and the stream reads its bytes as
 		// stream items (Peter, 2026-11-21, M2).
 		// The lock, as a cut from a timer reads the stream (cutVendor).
-		stream := c.newStream(itemSchema, resp.Header, resp.Body)
+		stream := c.newStream(o, itemSchema, resp.Header, resp.Body)
 		c.mark(func() { c.stream = stream })
 		c.app.headersFirst = true
 		body = http.NoBody
@@ -562,12 +562,12 @@ func (c *call) RoundTrip(req *http.Request) (*http.Response, error) {
 	c.respBody = &tap.Tap{
 		ReadCloser: body,
 		MAC:        c.h.bodyHash("response", c.trace),
-		Saver:      tap.BodySaver{Limit: saved(c.integration), Expect: resp.ContentLength},
-		Copy:       &tap.BodyKeeper{Limit: c.plan.keepResponse, Pool: &c.h.Bodies, Expect: resp.ContentLength},
+		Saver:      tap.BodySaver{Limit: saved(o.integration), Expect: resp.ContentLength},
+		Copy:       &tap.BodyKeeper{Limit: o.plan.keepResponse, Pool: &c.h.Bodies, Expect: resp.ContentLength},
 		Done: func() {
 			out := c.h.Clock.Now()
 			c.mark(func() { c.vendorOut = out })
-			c.checkResponse(out, resp)
+			c.checkResponse(o, out, resp)
 		},
 	}
 	c.mark(func() { c.resp = resp; c.status = resp.StatusCode })
@@ -610,11 +610,11 @@ func (c *call) clientTrace() *httptrace.ClientTrace {
 // itemSchema is the item schema of a response whose spec gives one for it;
 // nil for any other. A spec that names its action in the body finds its
 // route only in the request's check, so its responses are not read as stream items.
-func (c *call) itemSchema(resp *http.Response) *spec.ItemSchema {
-	if c.api == nil || c.plan.routeInBody {
+func (o *owner) itemSchema(resp *http.Response) *spec.ItemSchema {
+	if o.api == nil || o.plan.routeInBody {
 		return nil
 	}
-	return c.api.Spec.ItemSchema(c.route, resp.StatusCode, resp.Header)
+	return o.api.Spec.ItemSchema(o.route, resp.StatusCode, resp.Header)
 }
 
 // flushed is told when the response's headers first reached the app. For a
@@ -713,7 +713,7 @@ func (c *call) wroteRequest(info httptrace.WroteRequestInfo) {
 	if info.Err == nil {
 		wrote := c.h.Clock.Now()
 		c.mark(func() { c.wrote = wrote })
-		c.checkRequest(wrote)
+		c.checkRequest(c.owner.Load(), wrote)
 	}
 }
 
@@ -783,14 +783,25 @@ type upgraded struct {
 // requestCopy is how the request body is kept for its check: part by part
 // for a multipart body whose spec says so (Peter, 2026-11-24, M4), whole
 // otherwise.
-func (c *call) requestCopy(r *http.Request) tap.BodyCopy {
-	contentType := r.Header.Get("Content-Type")
-	if c.plan.keepRequest > 0 && !c.plan.routeInBody {
-		if isFile, ok := c.api.Spec.ReadAsFormParts(c.route, contentType); ok {
-			return tap.NewPartReader(contentType, isFile, c.plan.keepRequest, &c.h.Bodies)
-		}
+func (c *call) requestCopy(o *owner) tap.BodyCopy {
+	if parts := c.partReader(o); parts != nil {
+		return parts
 	}
-	return &tap.BodyKeeper{Limit: c.plan.keepRequest, Pool: &c.h.Bodies, Expect: r.ContentLength}
+	return &tap.BodyKeeper{Limit: o.plan.keepRequest, Pool: &c.h.Bodies, Expect: c.in.ContentLength}
+}
+
+// partReader reads the request body part by part, when it is a multipart
+// body whose spec says so; nil otherwise.
+func (c *call) partReader(o *owner) tap.BodyCopy {
+	contentType := c.in.Header.Get("Content-Type")
+	if o.api == nil || o.plan.keepRequest == 0 || o.plan.routeInBody {
+		return nil
+	}
+	isFile, ok := o.api.Spec.ReadAsFormParts(o.route, contentType)
+	if !ok {
+		return nil
+	}
+	return tap.NewPartReader(contentType, isFile, o.plan.keepRequest, &c.h.Bodies)
 }
 
 // checkPlan is what a call checks against its spec and what it keeps for

@@ -24,6 +24,11 @@ type Own struct {
 	appTLS   metric.Int64Counter
 	dropped  metric.Int64Counter
 	caught   metric.Int64Counter
+	// waits, unknown and notConfirmed count calls by what the control plane
+	// said of their integration ID.
+	waits        metric.Int64UpDownCounter
+	unknown      metric.Int64Counter
+	notConfirmed metric.Int64Counter
 	// reloadFailed is 1 while the last reload failed.
 	reloadFailed atomic.Int64
 	// labels keeps the few label sets of calls, made once each.
@@ -52,6 +57,15 @@ func New(meter metric.Meter) *Own {
 		metric.WithDescription("Panics the proxy caught in work on what an app or a vendor sent, by hotline.panic.place: "+
 			"check, record, websocket, transparent or probe. Only that work failed, and the proxy went on; "+
 			"a failed check's record says hotline.schema.skipped=check_failed. Any panic is a bug: the log has its stack."))
+	o.waits, _ = meter.Int64UpDownCounter("hotline.integration.waiting", metric.WithUnit("{call}"),
+		metric.WithDescription("Calls that are over, but whose record waits until the control plane says whose integration ID they have. "+
+			"A number that keeps growing means the control plane is away."))
+	o.unknown, _ = meter.Int64Counter("hotline.integration.unknown", metric.WithUnit("{call}"),
+		metric.WithDescription("Calls with an integration ID that the control plane does not know for this proxy. "+
+			"Their records say hotline.integration.state not_known, and the proxy logs the ID."))
+	o.notConfirmed, _ = meter.Int64Counter("hotline.integration.not_confirmed", metric.WithUnit("{call}"),
+		metric.WithDescription("Calls whose integration ID the control plane could not confirm in time: too many calls waited, or the proxy stopped first. "+
+			"Their records say hotline.integration.state not_confirmed."))
 	return o
 }
 
@@ -95,6 +109,21 @@ func (o *Own) Started(ingress string) func() {
 	o.active.Add(context.Background(), 1, labels)
 	return func() { o.active.Add(context.Background(), -1, labels) }
 }
+
+// Waits counts a call that waits to hear whose it is, until the returned func
+// is called.
+func (o *Own) Waits() func() {
+	o.waits.Add(context.Background(), 1)
+	return func() { o.waits.Add(context.Background(), -1) }
+}
+
+// Unknown counts a call with an integration ID that the control plane does not
+// know.
+func (o *Own) Unknown() { o.unknown.Add(context.Background(), 1) }
+
+// NotConfirmed counts a call whose integration ID the control plane could not
+// confirm in time.
+func (o *Own) NotConfirmed() { o.notConfirmed.Add(context.Background(), 1) }
 
 // MeasureCall measures a finished call's total time from its record, by ingress,
 // status code and error type.

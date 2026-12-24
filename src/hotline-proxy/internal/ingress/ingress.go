@@ -37,7 +37,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var ingress string
 	var target *url.URL
 	var status int
-	id := integrationID(r.Header, cfg)
+	id := h.integrationID(r.Header, cfg)
 	switch {
 	case a != nil && a.Tunnel != nil:
 		// The CONNECT carried the ID for every call in its tunnel.
@@ -122,21 +122,29 @@ func refuse(w http.ResponseWriter, status int) {
 	w.WriteHeader(status)
 }
 
-// integrationID reads the user name from "Proxy-Authorization: Basic".
-// Anything else, including a broken or repeated header, counts as no ID,
-// and so does an ID cfg does not name: the app chooses it, so made-up IDs
-// would each be a new series in the proxy's numbers (Peter, 2026-11-17).
-func integrationID(h http.Header, cfg *config.Config) string {
-	return knownID(sentID(h), cfg)
-}
+// An ID that nobody knows is in every record of its call, and a tunnel sends it
+// once for all of its calls. A long one would make batches so large that a
+// collector refuses them, with the records of other integrations in them. So it
+// has as much room as a user name of SOCKS5.
+const (
+	longestUnknownID = 255
+	cutMark          = "…"
+)
 
-// knownID is the integration ID an app sent, when cfg knows it, and empty
-// otherwise: a name the config does not know is no integration.
-func knownID(id string, cfg *config.Config) string {
-	if cfg.Integration(id).Known {
-		return id
+// integrationID reads the user name from "Proxy-Authorization: Basic".
+// Anything else, including a broken or repeated header, counts as no ID. An ID
+// that nobody knows is kept for the record alone: the app chooses it, so
+// made-up IDs would each be a new series in the proxy's numbers and a new
+// chain in its ledger (Peter, 2026-11-17 and 2026-12-24).
+func (h *Services) integrationID(header http.Header, cfg *config.Config) string {
+	id := sentID(header)
+	if asked, asks := h.asks(cfg, id); asks {
+		return asked
 	}
-	return ""
+	if len(id) > longestUnknownID && !cfg.Integration(id).Known {
+		return id[:longestUnknownID-len(cutMark)] + cutMark
+	}
+	return id
 }
 
 // sentID is the user name the app sent in "Proxy-Authorization: Basic".

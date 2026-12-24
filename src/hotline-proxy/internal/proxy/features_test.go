@@ -160,6 +160,7 @@ type scenario struct {
 	reload            *reloadSUT
 	midCall           *midCallSUT
 	callMetrics       *callMetricsSUT
+	asking            *askingSUT
 }
 
 // area is a sut with steps of its own.
@@ -198,6 +199,7 @@ func newScenario(ports *reservedPorts, example *exampleApp, settings *settingVal
 		s.telemetry, s.capture, s.transparent, s.listeners, s.fileExport, s.console)
 	s.midCall = newMidCallSUT(s.proxy, s.vendors, s.app, s.otlp, s.webSocket)
 	s.callMetrics = newCallMetricsSUT(s.proxy, s.app, s.otlp)
+	s.asking = newAskingSUT(s.proxy, s.vendors, s.app, s.apis, s.otlp, s.telemetry)
 	return s
 }
 
@@ -206,7 +208,7 @@ func (s *scenario) areas() []area {
 	return []area{
 		s.otlp, s.fileExport, s.console, s.tlsIngress, s.aws, s.connect, s.telemetry, s.capture, s.transparent,
 		s.socks5, s.ledger, s.listeners, s.forward, s.requestChecks, s.recordContent, s.checkQueue,
-		s.streamedResponses, s.webSocket, s.probe, s.configFile, s.reload, s.midCall, s.callMetrics,
+		s.streamedResponses, s.webSocket, s.probe, s.configFile, s.reload, s.midCall, s.callMetrics, s.asking,
 	}
 }
 

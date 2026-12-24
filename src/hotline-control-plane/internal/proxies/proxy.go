@@ -54,7 +54,7 @@ type Config struct {
 	Problem string
 }
 
-// Configs finds the config for a proxy.
+// Configs finds the config for a proxy, and the integrations it knows.
 type Configs interface {
 	// ConfigFor gives the config for the proxies of an organization that have
 	// these tags, nil when none is for them.
@@ -62,6 +62,13 @@ type Configs interface {
 	// SpecFiles gives the files of the specs that a config names, by their names
 	// in it.
 	SpecFiles(ctx context.Context, organization uuid.UUID, config *Config) (map[string][]byte, error)
+	// KnownIntegrations gives those of the IDs whose integrations a proxy with
+	// these tags knows, each with the names its config has for the apis.
+	KnownIntegrations(ctx context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error)
+	// ChangedIntegrations tells which integrations were changed or deleted after a
+	// revision of the organization, and which revision it has now. With all, any
+	// of them may have changed. A change is remembered for an hour at least.
+	ChangedIntegrations(ctx context.Context, organization uuid.UUID, after int64) (changed []uuid.UUID, all bool, now int64, err error)
 }
 
 func idleConfig() *Config {
@@ -307,6 +314,18 @@ func (p *Proxies) Files(ctx context.Context, proxy Proxy) (*Config, map[string][
 	}
 	specs, err := p.configs.SpecFiles(ctx, proxy.Organization, config)
 	return config, specs, err
+}
+
+// KnownIntegrations gives those of the IDs whose integrations the proxy knows,
+// each with the names its config has for the apis.
+func (p *Proxies) KnownIntegrations(ctx context.Context, proxy Proxy, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+	return p.configs.KnownIntegrations(ctx, proxy.Organization, proxy.Tags, ids)
+}
+
+// ChangedIntegrations tells which integrations of the proxy's organization were
+// changed or deleted after a revision of it, as Configs says.
+func (p *Proxies) ChangedIntegrations(ctx context.Context, proxy Proxy, after int64) (changed []uuid.UUID, all bool, now int64, err error) {
+	return p.configs.ChangedIntegrations(ctx, proxy.Organization, after)
 }
 
 // takeConfig finds the state of the proxy after a report, where want is the

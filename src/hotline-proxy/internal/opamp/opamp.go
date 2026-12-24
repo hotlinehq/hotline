@@ -122,6 +122,7 @@ type Agent struct {
 	// serverError is the error the server answered with last, nil once it
 	// sent a config after it.
 	serverError atomic.Pointer[string]
+	asking      asking
 }
 
 // Connect starts talking to the server. It returns at once: the
@@ -169,6 +170,7 @@ func (a *Agent) start() {
 	settings.Callbacks = types.Callbacks{
 		OnMessage:       a.onMessage,
 		OnError:         a.onError,
+		OnConnect:       a.onConnect,
 		OnConnectFailed: func(ctx context.Context, err error) { a.onConnectFailed(ctx, this, err) },
 	}
 	if a.overHTTP {
@@ -177,6 +179,9 @@ func (a *Agent) start() {
 		every := pollEvery
 		settings.HeartbeatInterval = &every
 		c = client.NewHTTP(logger{a.settings.Logger})
+		// The client says that it is connected at each answer.
+		settings.Callbacks.OnConnect = nil
+		a.asking.connected()
 	} else {
 		c = client.NewWebSocket(logger{a.settings.Logger})
 	}
@@ -196,6 +201,7 @@ func (a *Agent) start() {
 	_ = c.SetCapabilities(&capabilities)
 	_ = c.SetAgentDescription(a.description)
 	_ = c.SetHealth(a.health)
+	_ = c.SetCustomCapabilities(&protobufs.CustomCapabilities{Capabilities: []string{askingCapability}})
 	_ = c.Start(context.Background(), settings)
 	a.client = c
 }
@@ -214,9 +220,12 @@ func (a *Agent) withToken(h http.Header) http.Header {
 	return h
 }
 
-// onMessage keeps a config the server sent, for Next. Anything else the
-// server offers is not taken.
+// onMessage keeps a config the server sent, for Next, and hands on its answers
+// about integrations. Anything else the server offers is not taken.
 func (a *Agent) onMessage(_ context.Context, msg *types.MessageData) {
+	if err := a.asking.hear(msg.CustomCapabilities, msg.CustomMessage); err != nil {
+		a.settings.Logger.Warn("an answer of the OpAMP server about integrations cannot be read", "error", err.Error())
+	}
 	if msg.RemoteConfig == nil {
 		return
 	}
@@ -248,6 +257,9 @@ func (a *Agent) onError(_ context.Context, answer *protobufs.ServerErrorResponse
 	}
 	a.settings.Logger.Warn("the OpAMP server answered with an error", "error", why)
 }
+
+// onConnect says that the server knows nothing yet of what was asked before.
+func (a *Agent) onConnect(context.Context) { a.asking.connected() }
 
 // onConnectFailed falls back to plain HTTP when the server answered the
 // WebSocket handshake of this start without taking it: it speaks only

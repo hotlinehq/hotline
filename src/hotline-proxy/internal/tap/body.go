@@ -159,6 +159,13 @@ func (t *Tap) Held() int64 {
 	return t.Copy.held()
 }
 
+// Saved is the memory of the body kept for the record.
+func (t *Tap) Saved() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return int64(cap(t.Saver.data))
+}
+
 // Drop gives the copy's buffer back, once the check of the copy has ended.
 func (t *Tap) Drop() {
 	t.mu.Lock()

@@ -82,6 +82,7 @@ func New(fleet *proxies.Proxies, logger *slog.Logger) *Server {
 		Callbacks:             types.Callbacks{OnConnecting: s.connecting},
 		MaxMessageSize:        maxMessage,
 		WebSocketPingInterval: pingEvery,
+		CustomCapabilities:    []string{askingCapability},
 	})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/opamp", handle)
@@ -194,6 +195,9 @@ type connection struct {
 	sentAt time.Time
 	// sending is held while that is done.
 	sending sync.Mutex
+
+	// asked has a lock of its own.
+	asked asked
 }
 
 func (c *connection) opened(_ context.Context, conn types.Connection) {
@@ -234,6 +238,8 @@ func (c *connection) sendNews(ctx context.Context, conn types.Connection, wait t
 		})
 	}
 	c.sendOwed(ctx, conn)
+	// The config comes first, as it has the apis that a change may name.
+	c.tellChanges(ctx, conn)
 }
 
 // follow finds out which config is for the proxy now.
@@ -276,7 +282,7 @@ func (c *connection) sendOwed(ctx context.Context, conn types.Connection) {
 			size = needed
 			continue
 		}
-		c.sentTo(proxy, config != nil && c.send(ctx, conn, proxy.ID, config))
+		c.sentTo(proxy, config != nil && c.send(ctx, conn, proxy.ID, &protobufs.ServerToAgent{RemoteConfig: config}))
 		end()
 		size = 0
 	}
@@ -312,24 +318,35 @@ func (c *connection) toSend(ctx context.Context, proxy proxies.Proxy) *protobufs
 	return config
 }
 
-// send sends the proxy its config, and says whether it went out.
-func (c *connection) send(ctx context.Context, conn types.Connection, id uuid.UUID, config *protobufs.AgentRemoteConfig) bool {
+// send sends the proxy a message, and says whether it went out.
+func (c *connection) send(ctx context.Context, conn types.Connection, id uuid.UUID, message *protobufs.ServerToAgent) bool {
 	// The library waits for as long as the proxy takes. Stop closes
 	// the connection too.
 	reading, end := context.WithTimeout(context.WithoutCancel(ctx), c.server.sendTimeout)
 	defer end()
 	stopWatching := context.AfterFunc(reading, func() {
-		c.server.logger.WarnContext(ctx, "a proxy did not read its config in time, and is cut off", "proxy.id", id.String(), "timeout", c.server.sendTimeout.String())
+		c.server.logger.WarnContext(ctx, "a proxy did not read what it was sent in time, and is cut off", "proxy.id", id.String(), "timeout", c.server.sendTimeout.String())
 		_ = conn.Disconnect()
 	})
 	defer stopWatching()
 	// The connection may have closed by itself. The proxy gets it when it is back.
-	return conn.Send(ctx, &protobufs.ServerToAgent{InstanceUid: id[:], RemoteConfig: config}) == nil
+	message.InstanceUid = id[:]
+	// This may be the first message it gets here, before any reply of the
+	// library, which adds this to the first one alone.
+	message.CustomCapabilities = &protobufs.CustomCapabilities{Capabilities: []string{askingCapability}}
+	return conn.Send(ctx, message) == nil
 }
 
-// message answers what a proxy says. What we could not store the proxy tells
-// again once it is asked who it is, or is sent its config again.
+// message answers what a proxy says, and what it asks.
 func (c *connection) message(ctx context.Context, conn types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
+	reply := c.hear(ctx, conn, message)
+	c.hearQuestion(ctx, conn, message.GetCustomMessage(), reply)
+	return reply
+}
+
+// hear answers what a proxy says of itself. What we could not store the proxy tells
+// again once it is asked who it is, or is sent its config again.
+func (c *connection) hear(ctx context.Context, conn types.Connection, message *protobufs.AgentToServer) *protobufs.ServerToAgent {
 	reply := &protobufs.ServerToAgent{Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
 		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig)}
 	c.mu.Lock()

@@ -645,7 +645,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		}
 		return has(record, "error.type", errorType)
 	})
-	sc.Step(`^the call reaches the vendor and the record is minimal with ID not-passed$`, func() error {
+	sc.Step(`^the call reaches the vendor and the record is minimal with no ID$`, func() error {
 		if len(p.vendor.received()) != 1 || p.resp.StatusCode != http.StatusOK {
 			return failf("the call did not reach the test vendor; the app got %d", p.resp.StatusCode)
 		}
@@ -653,7 +653,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		if err != nil {
 			return err
 		}
-		if err := has(record, "hotline.integration.id", "not-passed"); err != nil {
+		if err := ofIntegration(record, ""); err != nil {
 			return err
 		}
 		return hasNo(record, "url.full", "url.template")

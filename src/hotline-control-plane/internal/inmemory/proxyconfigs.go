@@ -109,3 +109,46 @@ func (s *Store) ReadySpecFile(_ context.Context, organization, id uuid.UUID) ([]
 	}
 	return fileForProxies(version), nil
 }
+
+func (s *Store) KnownIntegrations(_ context.Context, organization uuid.UUID, tags map[string]string, ids []uuid.UUID) (map[uuid.UUID][]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	known := map[uuid.UUID][]string{}
+	for _, id := range ids {
+		integration, err := s.integration(organization, id)
+		if err != nil || !hasAll(tags, integration.Tags) {
+			continue
+		}
+		names := []string{}
+		for _, api := range integration.APIs {
+			names = append(names, s.apis[api].Name)
+		}
+		slices.Sort(names)
+		known[id] = names
+	}
+	return known, nil
+}
+
+func hasAll(tags, wanted map[string]string) bool {
+	for name, value := range wanted {
+		if has, found := tags[name]; !found || has != value {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Store) ChangedIntegrations(_ context.Context, organization uuid.UUID, revision int64) (changed []uuid.UUID, all bool, now int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, change := range s.changes {
+		switch {
+		case change.organization != organization || change.revision <= revision || slices.Contains(changed, change.integration):
+		case change.integration == uuid.Nil():
+			all = true
+		default:
+			changed = append(changed, change.integration)
+		}
+	}
+	return changed, all, s.revisions[organization], nil
+}

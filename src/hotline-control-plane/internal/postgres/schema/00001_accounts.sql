@@ -225,6 +225,21 @@ CREATE TABLE integration_apis (
 
 CREATE INDEX integration_apis_api_id_integration_id_idx ON integration_apis (api_id, integration_id);
 
+-- What changed about integrations in the last hour, so that the proxies that
+-- know them are told.
+CREATE TABLE integration_changes (
+    organization_id uuid NOT NULL CONSTRAINT integration_changes_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
+    -- The one the organization got with the change.
+    revision bigint NOT NULL,
+    -- It may be deleted by now. NULL says that any of them may have changed, as
+    -- an api got another name.
+    integration_id uuid,
+    changed_at timestamptz NOT NULL,
+    CONSTRAINT integration_changes_pkey PRIMARY KEY (organization_id, revision)
+);
+
+CREATE INDEX integration_changes_organization_id_changed_at_idx ON integration_changes (organization_id, changed_at);
+
 -- Every version of every proxy config. None ever changes.
 CREATE TABLE proxy_configs (
     -- That of the proxy config, the same for all its versions.

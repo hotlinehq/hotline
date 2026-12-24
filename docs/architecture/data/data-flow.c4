@@ -31,7 +31,7 @@ model {
   flowProxy = flowStep 'hotline-proxy' {
     ingress = flowStep 'Ingress finder' {
       technology 'handler.go ServeHTTP, findIngress'
-      description 'Reads which ingress and vendor address. Takes the integration id from Proxy-Authorization, an unknown id becomes not-passed. Makes the trace context: the app traceparent or a new one'
+      description 'Reads which ingress and vendor address. Takes the integration id from Proxy-Authorization, an unknown id is kept with the state not_known. Makes the trace context: the app traceparent or a new one'
     }
     rewrite = flowStep 'Request rewrite' {
       technology 'handler.go rewrite'

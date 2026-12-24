@@ -47,6 +47,22 @@ var _ = Describe("Files held in memory", func() {
 		Expect(cfg.ConfigFiles).To(HaveKey("specs/a.yaml"))
 	})
 
+	It("makes an integration that the config does not name, of the apis it has", func() {
+		config, err := forNamedFiles().Load()
+		Expect(err).NotTo(HaveOccurred())
+
+		zoo, hasAll := config.IntegrationWith("zoo", []string{"a"})
+		Expect(hasAll).To(BeTrue())
+		Expect(zoo.Name).To(Equal("zoo"))
+		Expect(zoo.Known).To(BeTrue())
+		Expect(zoo.API("a.example")).To(Equal(config.Integration("shop").API("a.example")))
+
+		lacking, hasAll := config.IntegrationWith("zoo", []string{"b", "a"})
+		Expect(hasAll).To(BeFalse())
+		Expect(lacking.API("a.example")).NotTo(BeNil())
+		Expect(config.Integration("zoo").Known).To(BeFalse(), "the config itself is as it was")
+	})
+
 	It("refuses a value that names both a file and a variable to read it from", func() {
 		sut := forNamedFiles()
 		sut.config += "records:\n  transform:\n    - labels:\n        zone: { env: ZONE, file: zone.txt }\n"

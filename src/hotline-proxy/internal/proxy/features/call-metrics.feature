@@ -23,7 +23,7 @@ Feature: Call metrics
   Scenario: A minimal record is counted with its host and no route
     Given a not-passed call with the built-in settings
     When an app sends "GET /a" with "Host: api.x.com"
-    Then the receiver gets http.client.requests 1 with the record's hotline.integration.id, server.address, http.request.method and http.response.status_code
+    Then the receiver gets http.client.requests 1 with the record's hotline.integration.state, server.address, http.request.method and http.response.status_code
 
   Scenario: The duration is an exponential histogram in seconds
     The histogram has no status and no error.type, so it has fewer series

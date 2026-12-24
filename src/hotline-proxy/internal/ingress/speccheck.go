@@ -9,8 +9,12 @@ import (
 )
 
 // checkRequest starts the check of the request.
-func (c *call) checkRequest(start time.Time) {
-	if !c.plan.request {
+func (c *call) checkRequest(o *owner, start time.Time) {
+	if !o.plan.request {
+		return
+	}
+	if c.bodiesLetGo {
+		c.reqCheck.GiveUp(start)
 		return
 	}
 	c.reqCheck.Begin(c.logContext(), start, c.reqBody, nil, func() (spec.Checked, spec.Route) {
@@ -20,32 +24,36 @@ func (c *call) checkRequest(start time.Time) {
 		unsent := !c.reqBody.Whole(c.in.ContentLength)
 		body := c.reqBody.Copied()
 		body.Unsent = unsent
-		route := c.route
-		if c.plan.routeInBody {
+		route := o.route
+		if o.plan.routeInBody {
 			// The route is in the body, so this check finds it, and hands
 			// it back with what it found.
-			route = c.api.Spec.Find(spec.Exchange{
+			route = o.api.Spec.Find(spec.Exchange{
 				Method:      c.in.Method,
 				EscapedPath: c.target.EscapedPath(),
 				RawQuery:    c.target.RawQuery,
 				Header:      c.in.Header,
-				Action:      c.api.Spec.BodyAction(c.in.Header.Get("Content-Type"), body),
+				Action:      o.api.Spec.BodyAction(c.in.Header.Get("Content-Type"), body),
 			})
 		}
-		found := c.api.Spec.CheckRequest(route, spec.Exchange{
+		found := o.api.Spec.CheckRequest(route, spec.Exchange{
 			Method:      c.in.Method,
 			EscapedPath: c.target.EscapedPath(),
 			RawQuery:    c.target.RawQuery,
 			Header:      c.in.Header,
 			Body:        body,
 		})
-		return picked(c.api.Checks, found, true), route
+		return picked(o.api.Checks, found, true), route
 	})
 }
 
 // checkResponse starts the check of the response.
-func (c *call) checkResponse(start time.Time, resp *http.Response) {
-	if resp == nil || !c.plan.response {
+func (c *call) checkResponse(o *owner, start time.Time, resp *http.Response) {
+	if resp == nil || !o.plan.response {
+		return
+	}
+	if c.bodiesLetGo {
+		c.responseCheck.GiveUp(start)
 		return
 	}
 	// The status and headers are read now, in the goroutine that has the
@@ -53,7 +61,7 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 	// forwarder may change the response while the check runs on its own.
 	status, header := resp.StatusCode, resp.Header
 	var after <-chan struct{}
-	if c.plan.routeInBody {
+	if o.plan.routeInBody {
 		// The route is known only once the request's check has read the
 		// body, so the response's check joins the line after it, and never
 		// holds a worker while it waits. finish starts the request check
@@ -64,13 +72,13 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 		// For a spec that names its action in the body, the request's
 		// check has ended and found the route; when it gave way in a full
 		// line, there is no route.
-		route := c.specRoute()
-		found := c.api.Spec.CheckResponse(route, spec.Exchange{
+		route := c.specRoute(o)
+		found := o.api.Spec.CheckResponse(route, spec.Exchange{
 			Status:         status,
 			ResponseHeader: header,
 			ResponseBody:   c.respBody.Copied(),
 		})
-		return picked(c.api.Checks, found, false), route
+		return picked(o.api.Checks, found, false), route
 	})
 }
 
@@ -79,11 +87,11 @@ func (c *call) checkResponse(start time.Time, resp *http.Response) {
 // request's check found. Only the response's check and the record call it,
 // once the request's check has ended; a check that gave way in a full
 // line found no route.
-func (c *call) specRoute() spec.Route {
-	if c.plan.routeInBody {
+func (c *call) specRoute(o *owner) spec.Route {
+	if o.plan.routeInBody {
 		return c.reqCheck.Route()
 	}
-	return c.route
+	return o.route
 }
 
 // picked keeps what the check found in the parts the api checks. A part

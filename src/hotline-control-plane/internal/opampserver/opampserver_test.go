@@ -176,7 +176,7 @@ var _ = Describe("A proxy that connects", func() {
 		reader.Say(someProxyWith("env", "prod"))
 		reader.HearStartOfConfig()
 
-		Eventually(sut.log).Should(gbytes.Say("a proxy did not read its config in time, and is cut off.*timeout=300ms"))
+		Eventually(sut.log).Should(gbytes.Say("a proxy did not read what it was sent in time, and is cut off.*timeout=300ms"))
 		Eventually(func() uuid.UUID { return sut.Listed().Connection }).Should(Equal(uuid.Nil()))
 	})
 
@@ -442,6 +442,11 @@ type store struct {
 	noRevision atomic.Bool
 	// noFiles says that no file of a spec can be read.
 	noFiles atomic.Bool
+	// noIntegrations and noChanges say that nobody can tell which integrations a
+	// proxy knows, or which of them changed.
+	noIntegrations, noChanges atomic.Bool
+	// changes is locked while it takes long to tell what changed.
+	changes sync.RWMutex
 	// lost says which proxies cannot be stored, none when it is nil.
 	lost func(proxies.Proxy) bool
 }
@@ -617,12 +622,15 @@ func (s *serverSUT) HasAPI(name, file string) string {
 	_, _, err = s.store.BeginSpecWork(ctx, specs.Checking, now)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(s.store.EndSpecCheck(ctx, version.ID, now, specs.Result{})).WithOffset(1).To(Succeed())
-	customers := integrations.New(s.store, time.Now)
-	api, err := customers.AddAPI(ctx, s.eva, s.acme, name, []string{name + ".example"}, version.ID)
+	api, err := s.customers().AddAPI(ctx, s.eva, s.acme, name, []string{name + ".example"}, version.ID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	_, err = customers.Register(ctx, s.eva, s.acme, "Hobby", []uuid.UUID{api.ID}, nil)
+	_, err = s.customers().Register(ctx, s.eva, s.acme, name+" shop", []uuid.UUID{api.ID}, nil)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return "specs/" + version.ID.String() + ".yaml"
+}
+
+func (s *serverSUT) customers() *integrations.Integrations {
+	return integrations.New(s.store, time.Now)
 }
 
 // AnotherControlPlane is one with the same store.
@@ -794,6 +802,7 @@ type proxySUT struct {
 	mu       sync.Mutex
 	configs  []string
 	specs    map[string]string
+	told     []toldSUT
 	errors   []string
 	refusals []int
 }
@@ -824,6 +833,7 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 	Expect(p.SetCapabilities(&capabilities)).To(Succeed())
 	p.about = about
 	Expect(p.SetAgentDescription(about)).To(Succeed())
+	Expect(p.SetCustomCapabilities(&protobufs.CustomCapabilities{Capabilities: []string{asking}})).To(Succeed())
 	Expect(p.Start(context.Background(), types.StartSettings{
 		OpAMPServerURL:    strings.Replace(s.URL, "http", scheme, 1) + "/v1/opamp",
 		Header:            http.Header{"Authorization": {"Bearer " + secret}},
@@ -836,11 +846,14 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 }
 
 func (p *proxySUT) message(_ context.Context, message *types.MessageData) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if message.CustomMessage != nil {
+		p.told = append(p.told, readTold(message.CustomMessage))
+	}
 	if message.RemoteConfig == nil {
 		return
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.configs = append(p.configs, string(message.RemoteConfig.GetConfig().GetConfigMap()["hotline-proxy.yaml"].GetBody()))
 	for name, file := range message.RemoteConfig.GetConfig().GetConfigMap() {
 		if file.GetRole() == "spec" {

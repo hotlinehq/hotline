@@ -127,10 +127,14 @@ func micros(from, to time.Time) int64 {
 	return to.UnixMicro() - from.UnixMicro()
 }
 
-// orNotPassed is the app's id for the call, or not-passed when it sent none.
-func orNotPassed(id string) string {
-	if id == "" {
-		return "not-passed"
+// withIntegration adds the ID the app sent, if any, and what is wrong with it
+// when the call is not known to be of an integration.
+func withIntegration(attrs []attribute.KeyValue, id, state string) []attribute.KeyValue {
+	if id != "" {
+		attrs = append(attrs, attribute.String("hotline.integration.id", id))
 	}
-	return id
+	if state != "" {
+		attrs = append(attrs, attribute.String("hotline.integration.state", state))
+	}
+	return attrs
 }

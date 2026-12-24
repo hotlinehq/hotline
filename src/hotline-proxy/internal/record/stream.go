@@ -32,8 +32,8 @@ type Item struct {
 func StreamItem(w *Who, e *Item) evidence.Call {
 	id := w.SpanIDs()
 	attrs := make([]attribute.KeyValue, 0, 12)
+	attrs = withIntegration(attrs, w.ID, w.State)
 	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(w.ID)),
 		attribute.String("hotline.ingress", w.Ingress),
 		attribute.Int64("hotline.stream.item.index", e.Index),
 		attribute.Int64("hotline.stream.item.size", e.Size),
@@ -78,8 +78,8 @@ func Stream(w *Who, s *Streamed, h Hashes) evidence.Call {
 		how = "cut"
 	}
 	attrs := make([]attribute.KeyValue, 0, 16)
+	attrs = withIntegration(attrs, w.ID, w.State)
 	attrs = append(attrs,
-		attribute.String("hotline.integration.id", orNotPassed(w.ID)),
 		attribute.String("hotline.ingress", w.Ingress),
 		semconv.ClientAddress(w.Client),
 		semconv.ServerAddress(w.Host),

@@ -43,7 +43,10 @@ type Who struct {
 	Config      *config.Config
 	Integration *config.Integration
 	ID          string
-	Ingress     string
+	// State is what is wrong with the ID, such as evidence.StateNotKnown; empty
+	// for a known integration.
+	State   string
+	Ingress string
 	// Client is the IP address the app's connection came from, never a
 	// header the app could set (Peter, 2026-10-31).
 	Client string

@@ -41,13 +41,13 @@ type session struct {
 // body is the vendor's side, read and written. When the call's route lists
 // the session's messages in x-async-api, they are read too (Peter,
 // 2026-11-19, WebSocket slice 2).
-func (c *call) newSession(resp *http.Response, toVendor io.Writer) *session {
+func (c *call) newSession(o *owner, resp *http.Response, toVendor io.Writer) *session {
 	span := newSpanID()
 	s := &session{span: span, called: make(chan struct{})}
 	vendor := resp.Body
-	if messages := c.route.Messages(); messages != nil {
+	if messages := o.route.Messages(); messages != nil {
 		app, fromVendor := tap.DeflateAgreed(resp.Header.Values("Sec-WebSocket-Extensions"))
-		s.messageReader = newMessageReader(c, span, messages, c.api.Checks.Has(proxyconfig.PartMessages), app, fromVendor)
+		s.messageReader = newMessageReader(c, span, messages, o.api.Checks.Has(proxyconfig.PartMessages), app, fromVendor)
 		vendor = &vendorSideTap{ReadCloser: vendor, r: s.messageReader}
 		toVendor = appSideTap{Writer: toVendor, r: s.messageReader}
 	}
@@ -68,17 +68,15 @@ func (s *session) endReading() {
 // keeps the session, so a stop can end it.
 func (c *call) Switched() {
 	at := c.h.Clock.Now()
-	if c.api != nil {
-		// A side not yet checked is checked now, as at the end of any call.
-		c.checkRequest(at)
-	}
+	// A side not yet checked is checked now, as at the end of any call.
+	c.checkRequest(c.owner.Load(), at)
 	c.mark(func() { c.session.opened = at })
-	c.recordThen(at, func() (evidence.Call, *evidence.CertificateChain) { return c.record(at) }, func() { close(c.session.called) })
+	c.recordThen(at, func(o *owner) (evidence.Call, *evidence.CertificateChain) { return c.record(o, at) }, func() { close(c.session.called) })
 }
 
 // sessionRecord builds the session's record and span, once it has ended
 // and its opening call is recorded.
-func (c *call) sessionRecord(end time.Time) evidence.Call {
+func (c *call) sessionRecord(o *owner, end time.Time) evidence.Call {
 	c.mu.Lock()
 	s := c.session
 	opened := s.opened
@@ -93,7 +91,7 @@ func (c *call) sessionRecord(end time.Time) evidence.Call {
 		read := s.messageReader.read()
 		socket.Read = &read
 	}
-	who := c.who()
+	who := c.who(o)
 	return record.Session(&who, &socket)
 }
 

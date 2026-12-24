@@ -318,11 +318,15 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the record says hotline.ingress (\S+) and ID (\S+)$`, func(ingress, id string) error {
+	sc.Step(`^the record says hotline.ingress (\S+) and (?:no ID|ID (\S+(?:, not known)?))$`, func(ingress, id string) error {
 		if err := sut.otlp.lastHas("hotline.ingress", ingress); err != nil {
 			return err
 		}
-		return sut.otlp.lastHas("hotline.integration.id", id)
+		record, err := sut.otlp.lastRecord()
+		if err != nil {
+			return err
+		}
+		return ofIntegration(record, id)
 	})
 	sc.Step(`^the record has url.template (\S+)$`, func(template string) error {
 		return sut.otlp.lastHas("url.template", template)
@@ -525,7 +529,7 @@ func (sut *connectSUT) openTunnel(host, port, id string) error {
 	sut.app.tunnels = append(sut.app.tunnels, conn)
 	head := fmt.Sprintf("CONNECT %s:%s HTTP/1.1\r\nHost: %s:%s\r\n", host, port, host, port)
 	if id != "" {
-		head += basic(id+":x") + "\r\n"
+		head += sut.app.basic(id) + "\r\n"
 	}
 	if _, err := io.WriteString(conn, head+"\r\n"); err != nil {
 		return err
@@ -569,7 +573,7 @@ func (sut *connectSUT) openTunnelHTTP2(host, port, id string) error {
 	})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodConnect, "http://"+net.JoinHostPort(host, port), body)
 	if id != "" {
-		req.Header.Set("Proxy-Authorization", strings.TrimPrefix(basic(id+":x"), "Proxy-Authorization: "))
+		req.Header.Set("Proxy-Authorization", strings.TrimPrefix(sut.app.basic(id), "Proxy-Authorization: "))
 	}
 	resp, err := sut.app.h2.RoundTrip(req) //nolint:bodyclose // the response is the tunnel, closed with it
 	if err != nil {

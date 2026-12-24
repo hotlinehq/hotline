@@ -14,6 +14,7 @@
 package callmetrics
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -96,9 +97,17 @@ func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now tim
 	var requestAttrs, durationAttrs [6]attribute.KeyValue
 	requestLabels, durationLabels := requestAttrs[:0], durationAttrs[:0]
 	var micros int64
+	// An app may send any ID, and made-up ones must not take the series of real
+	// integrations: a call with a state is counted by that alone.
+	noIntegration := slices.ContainsFunc(attrs, func(kv attribute.KeyValue) bool { return kv.Key == "hotline.integration.state" })
 	for _, kv := range attrs {
 		switch kv.Key {
-		case "hotline.integration.id", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
+		case "hotline.integration.id":
+			if !noIntegration {
+				requestLabels = append(requestLabels, kv)
+				durationLabels = append(durationLabels, kv)
+			}
+		case "hotline.integration.state", semconv.ServerAddressKey, semconv.URLTemplateKey, semconv.HTTPRequestMethodKey:
 			requestLabels = append(requestLabels, kv)
 			durationLabels = append(durationLabels, kv)
 		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey:

@@ -248,7 +248,7 @@ func configSteps(sc *godog.ScenarioContext, sut *configFileSUT) {
 		if err != nil {
 			return err
 		}
-		if err := has(record, "hotline.integration.id", "not-passed"); err != nil {
+		if err := ofIntegration(record, "talon-shop-a, not known"); err != nil {
 			return err
 		}
 		return hasNo(record, "url.full")

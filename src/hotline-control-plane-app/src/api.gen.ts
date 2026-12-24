@@ -1038,7 +1038,7 @@ export interface components {
             name: string;
             /** @description The apis it uses. No two of them have the same host. */
             apiIds: string[];
-            /** @description Only proxies that have each of these, with this value, will know the integration. Without them every proxy of the organization will. */
+            /** @description Only proxies that have each of these, with this value, know the integration. Without them every proxy of the organization does. */
             tags?: components["schemas"]["Tags"];
         };
         /** @description One customer of the organization who uses some apis. */

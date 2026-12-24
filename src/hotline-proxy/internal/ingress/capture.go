@@ -43,14 +43,14 @@ func (h *Handler) serveCapture(w http.ResponseWriter, r *http.Request, li *Liste
 	defer h.Calls.Done()
 	start := h.Clock.Now()
 	cfg := h.Config.Load()
-	id := integrationID(r.Header, cfg)
+	id := h.integrationID(r.Header, cfg)
 	r = r.WithContext(callNames(r.Context(), "capture", id, cfg))
 	if r.Method != http.MethodConnect {
 		refuse(w, http.StatusMethodNotAllowed)
 		h.recordRefused(r, start, cfg, "capture", id, nil, http.StatusMethodNotAllowed)
 		return
 	}
-	t, ok := parseTunnel(r, cfg)
+	t, ok := h.parseTunnel(r, cfg)
 	if !ok {
 		refuse(w, http.StatusBadRequest)
 		h.recordRefused(r, start, cfg, "capture", t.ID, &url.URL{Host: t.Host}, http.StatusBadRequest)

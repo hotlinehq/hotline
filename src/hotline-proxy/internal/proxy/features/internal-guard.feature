@@ -56,7 +56,7 @@ Feature: Guarding against calls to internal addresses
     And the vendor name api.x.com resolves to 10.1.2.3
     When an app sends "GET https://api.x.com/a"
     Then the proxy answers 403
-    And the record is minimal with hotline.integration.id not-passed and error.type destination_ip_prohibited
+    And the record is minimal with hotline.integration.state not_passed and error.type destination_ip_prohibited
 
   Scenario: A call without an ID still reaches a public host
     Given a not-passed call with the built-in settings

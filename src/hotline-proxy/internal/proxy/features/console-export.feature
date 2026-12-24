@@ -51,6 +51,10 @@ Feature: Printing every call to the console
     When a call to a host without an api ends
     Then the first line ends with "not-passed: PUT https://api.other.test/v1/things?q=1"
 
+  Scenario: A call with an ID that nobody knows shows the ID and says so
+    When the app sends GET /orders as refunds
+    Then the first line ends with "refunds (not known): GET api.shop.test"
+
   Scenario: A call with no spec shows its whole address under content full
     Given a file exporter
     And the not-passed entry has content full

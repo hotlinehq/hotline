@@ -55,6 +55,8 @@ func shownBy() []settingShown {
 		{"Ledger", "A new authority at a reload vouches for a new key at once"},
 		{"Records", "Changed records labels are used at once, and the ledger stays sound"},
 		{"integrations", "A changed config is used once the proxy checks its files"},
+		{"apis", "A call waits for a config with the api of its new integration"},
+		{"hosts", "A call waits for a config with the api of its new integration"},
 		{"notPassed", "A not-passed entry changed on a reload applies to the next call"},
 		{"probes", "A reload applies new settings from the next wait"},
 	}

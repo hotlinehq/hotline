@@ -41,16 +41,41 @@ var _ = Describe("Counting calls", func() {
 	It("counts a record without a host or a route with what it has", func() {
 		sut := forTable()
 		sut.Call(call{attrs: []attribute.KeyValue{
-			attribute.String("hotline.integration.id", "not-passed"),
+			attribute.String("hotline.integration.state", "not_passed"),
 			attribute.String("http.request.method", "GET"),
 			attribute.Int("http.response.status_code", 403),
 			attribute.String("error.type", "integration_unknown"),
 			attribute.Int("hotline.timing.total_us", 900),
 		}})
 		Expect(sut.Send().Requests()).To(ConsistOf(point{labels: map[string]string{
-			"hotline.integration.id": "not-passed", "http.request.method": "GET",
+			"hotline.integration.state": "not_passed", "http.request.method": "GET",
 			"http.response.status_code": "403", "error.type": "integration_unknown",
 		}, value: 1}))
+	})
+
+	It("counts apart the calls that are of no known integration", func() {
+		sut := forTable()
+		sut.Call(stripeCall(200, 0.25))
+		unconfirmed := stripeCall(200, 0.25)
+		unconfirmed.attrs = append(unconfirmed.attrs, attribute.String("hotline.integration.state", "not_confirmed"), attribute.String("error.type", "timeout"))
+		sut.Call(unconfirmed)
+		labels := withLabel(withLabel(stripeLabels("200"), "error.type", "timeout"), "hotline.integration.state", "not_confirmed")
+		delete(labels, "hotline.integration.id")
+		sent := sut.Send()
+		Expect(sent.Requests()).To(ConsistOf(point{labels: stripeLabels("200"), value: 1}, point{labels: labels, value: 1}))
+		Expect(sent.Durations()).To(HaveLen(2))
+	})
+
+	It("keeps room for a real integration, whatever IDs an app makes up", func() {
+		sut := forTableOf(3)
+		for n := range 10 {
+			made := stripeCall(200, 0.25)
+			made.attrs[0] = attribute.String("hotline.integration.id", "made-up-"+strconv.Itoa(n))
+			made.attrs = append(made.attrs, attribute.String("hotline.integration.state", "not_confirmed"))
+			sut.Call(made)
+		}
+		sut.Call(stripeCall(200, 0.25))
+		Expect(sut.Send().Requests()).To(ContainElement(point{labels: stripeLabels("200"), value: 1}))
 	})
 
 	It("keeps no other attribute of the record", func() {

@@ -14,7 +14,7 @@ listeners:
     address: tcp://127.0.0.1:8444    # a port of its own: raw TLS cannot share the proxy port
     transparent:
       cert: customer                 # a name from the certs section
-      integration: ci-lint           # the ID of every call on this port; not-passed if left out
+      integration: ci-lint           # the ID of every call on this port, also listed under integrations; not_passed if left out
       passthrough: [pinned.example.com, "*.internal.example.com"]   # relayed untouched, empty by default
       ech: { relay: [outer.example.net] }                            # ECH outer names relayed untouched, empty by default
 ```

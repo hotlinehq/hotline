@@ -59,6 +59,15 @@ func (s *Check) Begin(ctx context.Context, start time.Time, body Body, after <-c
 	}()
 }
 
+// GiveUp skips the check as overloaded, as one that gives way in a full line:
+// the body it needs took too much memory before it could begin.
+func (s *Check) GiveUp(start time.Time) {
+	if s.started.CompareAndSwap(false, true) {
+		s.start = start
+		s.line.drop(&checkJob{check: s})
+	}
+}
+
 // Body is the copy of a body a check reads: how much memory it holds,
 // and how to give it back once the check ends.
 type Body interface {

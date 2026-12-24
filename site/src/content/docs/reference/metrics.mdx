@@ -33,7 +33,7 @@ The histogram has no status and no error, so it holds fewer series than the coun
 
 **Where each attribute comes from**
 
-- `hotline.integration.id`: the app's name, which the app gives Hotline as the proxy user name. Calls with no known name count as `not-passed`.
+- `hotline.integration.id`: the app's name, which the app gives Hotline as the proxy user name. Calls with no known name have `hotline.integration.state` in its place: `not_passed` (no name was sent), `not_known` (a wrong name) or `not_confirmed` (the control plane did not answer in time).
 - `server.address`: the vendor's host, such as `api.stripe.com`.
 - `url.template`: the route in the vendor's spec that the call matched, such as `/v1/customers/{id}`. A call that matched no route has none, so ids in paths never turn into new series.
 - `http.request.method`: `GET`, `POST` and so on.

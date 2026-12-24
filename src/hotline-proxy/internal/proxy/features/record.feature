@@ -70,14 +70,15 @@ Feature: Building the request record
   Scenario Outline: Minimal record
     Given <call>
     When the call ends
-    Then the record holds only hotline.integration.id, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
-    And hotline.integration.id is <id>
+    Then the record holds only hotline.integration.id, hotline.integration.state, hotline.ingress, client.address, server.address, network.peer.address, http.request.method, http.response.status_code, http.request.body.size, http.response.body.size, error.type and hotline.timing.total_us
+    And <integration>
 
     Examples:
-      | call                                                         | id           |
-      | a call without Proxy-Authorization                           | not-passed   |
-      | a call with the unknown ID talon-shop-x                      | not-passed   |
-      | a call from talon-shop-a to api.stripe.com, outside its apis | talon-shop-a |
+      | call                                                            | integration                                                           |
+      | a call without Proxy-Authorization                              | there is no integration ID                                            |
+      | a call with the unknown ID talon-shop-x                         | the integration ID is talon-shop-x, not known                         |
+      | a call with the unknown ID 019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b | the integration ID is 019b4c1e-7d0a-7c3e-9a51-0d6c1f2e3a4b, not known |
+      | a call from talon-shop-a to api.stripe.com, outside its apis    | the integration ID is talon-shop-a                                    |
 
   Scenario: A minimal record leaves out url.full unless it is switched on
     Off by default (Peter, 2026-11-08).
