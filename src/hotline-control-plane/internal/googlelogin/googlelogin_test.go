@@ -2,7 +2,13 @@ package googlelogin_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"io"
+	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -53,7 +59,15 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.ComeBack(own, sut.google.LogIn(anothers, "1", "mallory@gmail.com"))
 
-		Expect(err).To(MatchError(googlelogin.ErrOtherLogin))
+		Expect(err).To(MatchError(accounts.ErrOtherLogin))
+	})
+
+	It("does not finish one without a secret, whose state and nonce anybody can work out", func() {
+		sut := forGoogle()
+
+		_, err := sut.ComeBack("", sut.google.LogIn(sut.StartedWith(""), "1", "mallory@gmail.com"))
+
+		Expect(err).To(MatchError(accounts.ErrOtherLogin))
 	})
 
 	It("does not take a code of another login", func() {
@@ -65,7 +79,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.ComeBack(secret, back)
 
-		Expect(err).To(MatchError(googlelogin.ErrNotConfirmed))
+		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
 	})
 
 	DescribeTable("refuses a note that",
@@ -75,7 +89,7 @@ var _ = Describe("A login with Google", func() {
 
 			_, err := sut.LogIn("eva@gmail.com")
 
-			Expect(err).To(MatchError(googlelogin.ErrNotConfirmed))
+			Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
 		},
 		Entry("is for another login", saying("nonce", "other")),
 		Entry("is for another program", saying("aud", "other.apps.googleusercontent.com")),
@@ -90,7 +104,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.LogIn("eva@gmail.com")
 
-		Expect(err).To(MatchError(googlelogin.ErrNotConfirmed))
+		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
 	})
 
 	It("says so when Google cannot be reached", func() {
@@ -101,7 +115,7 @@ var _ = Describe("A login with Google", func() {
 
 		_, err := sut.ComeBack(secret, back)
 
-		Expect(err).To(MatchError(googlelogin.ErrNotConfirmed))
+		Expect(err).To(MatchError(accounts.ErrGoogleSaysNo))
 	})
 
 	DescribeTable("believes Google only for an email that Google runs",
@@ -126,11 +140,23 @@ var _ = Describe("A login with Google", func() {
 		Entry("gmail.com", "eva@gmail.com", "", true, nil),
 		Entry("gmail.com in large letters", "Eva@Gmail.com", "", true, nil),
 		Entry("a company account", "eva@acme.example", "acme.example", true, nil),
-		Entry("somebody else's email", "eva@acme.example", "", true, googlelogin.ErrOtherEmail),
-		Entry("a domain that ends like it", "eva@notgmail.com", "", true, googlelogin.ErrOtherEmail),
-		Entry("one not checked", "eva@gmail.com", "", false, googlelogin.ErrOtherEmail),
-		Entry("a company's not checked", "eva@acme.example", "acme.example", false, googlelogin.ErrOtherEmail),
+		Entry("somebody else's email", "eva@acme.example", "", true, accounts.ErrNotGoogles),
+		Entry("a domain that ends like it", "eva@notgmail.com", "", true, accounts.ErrNotGoogles),
+		Entry("one not checked", "eva@gmail.com", "", false, accounts.ErrNotGoogles),
+		Entry("a company's not checked", "eva@acme.example", "acme.example", false, accounts.ErrNotGoogles),
 	)
+})
+
+var _ = Describe("The pretend Google", func() {
+	It("has a page to choose an account on, which sends the browser back", func() {
+		sut := forGoogle()
+		address, secret := sut.Start()
+
+		account, err := sut.ComeBack(secret, sut.ChooseOnPage(address, "eva@gmail.com"))
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(account).To(Equal(accounts.GoogleAccount{ID: "id of eva@gmail.com", Email: "eva@gmail.com"}))
+	})
 })
 
 var _ = Describe("Google's client file", func() {
@@ -178,8 +204,43 @@ func (s googleSUT) LogIn(email string) (accounts.GoogleAccount, error) {
 	return s.ComeBack(secret, s.google.LogIn(address, "id of "+email, email))
 }
 
+// ChooseOnPage does as a browser: it opens the page and sends its form.
+func (s googleSUT) ChooseOnPage(address, email string) url.Values {
+	browser := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(address string) (*http.Response, string) {
+		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, address, http.NoBody)
+		Expect(err).WithOffset(2).NotTo(HaveOccurred())
+		response, err := browser.Do(request)
+		Expect(err).WithOffset(2).NotTo(HaveOccurred())
+		defer func() { _ = response.Body.Close() }()
+		page, err := io.ReadAll(response.Body)
+		Expect(err).WithOffset(2).NotTo(HaveOccurred())
+		return response, string(page)
+	}
+	_, page := get(address)
+	form := url.Values{"email": {email}}
+	for _, field := range regexp.MustCompile(`name="(\w+)" value="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		form.Set(field[1], field[2])
+	}
+	response, _ := get(strings.Replace(address[:strings.Index(address, "?")], "/login", "/chosen", 1) + "?" + form.Encode())
+	back, err := response.Location()
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return back.Query()
+}
+
 func (s googleSUT) ComeBack(secret string, back url.Values) (accounts.GoogleAccount, error) {
 	return s.Finish(context.Background(), secret, back.Get("state"), back.Get("code"))
+}
+
+// StartedWith is the address of a login that somebody made by hand from a secret.
+func (s googleSUT) StartedWith(secret string) string {
+	of := func(use string) string {
+		sum := sha256.Sum256([]byte(use + secret))
+		return base64.RawURLEncoding.EncodeToString(sum[:])
+	}
+	return s.google.Addresses().LogIn + "?" + url.Values{
+		"state": {of("state ")}, "nonce": {of("nonce ")}, "code_challenge": {of("")}, "redirect_uri": {callback},
+	}.Encode()
 }
 
 // Asked is what the address that a login starts with asks Google for.

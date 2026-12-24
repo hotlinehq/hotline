@@ -27,13 +27,8 @@ import (
 // has to be in the client file, so another path needs a change at Google too.
 const CallbackPath = "/login/callback"
 
-// What can go wrong. Only ErrNotConfirmed comes with more, for the log.
-var (
-	ErrClientFile   = errors.New("the Google client file has to be the JSON file that Google gives for a client of the type web application, with exactly one redirect address that ends in " + CallbackPath)
-	ErrOtherLogin   = errors.New("this login was not started here: start it again")
-	ErrNotConfirmed = errors.New("Google did not confirm the login: start it again")
-	ErrOtherEmail   = errors.New("Google does not run the email of this account, so it cannot be used to log in")
-)
+// ErrClientFile is of a file we cannot use. It says nothing of what is in it.
+var ErrClientFile = errors.New("the Google client file has to be the JSON file that Google gives for a client of the type web application, with exactly one redirect address that ends in " + CallbackPath)
 
 // Addresses are where Google is.
 type Addresses struct {
@@ -57,6 +52,9 @@ func Real() Addresses {
 		Keys:   "https://www.googleapis.com/oauth2/v3/certs",
 	}
 }
+
+// secretLength is that of 32 random bytes in base64. openapi.yaml has it too.
+const secretLength = 43
 
 // longest is how long one call to Google may take.
 const longest = 10 * time.Second
@@ -119,25 +117,27 @@ func (g *Google) Start() (address, secret string) {
 }
 
 // Finish changes the code that the browser came back with for who the user
-// is. secret is the one of Start, and state came with the code.
+// is. secret is the one of Start, and state came with the code. It gives
+// ErrOtherLogin, ErrNotGoogles, or ErrGoogleSaysNo with more for the log.
 func (g *Google) Finish(ctx context.Context, secret, state, code string) (accounts.GoogleAccount, error) {
 	// Otherwise somebody could send a user here with a code of their own, and
 	// the user would work in the other's account without knowing.
-	if state != madeOf("state", secret) {
-		return accounts.GoogleAccount{}, ErrOtherLogin
+	// An empty or short secret is none of ours, and its state is easy to guess.
+	if len(secret) < secretLength || state != madeOf("state", secret) {
+		return accounts.GoogleAccount{}, accounts.ErrOtherLogin
 	}
 	ctx = oidc.ClientContext(ctx, g.client)
 	answer, err := g.settings.Exchange(ctx, code, oauth2.VerifierOption(secret))
 	if err != nil {
-		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", ErrNotConfirmed, err)
+		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", accounts.ErrGoogleSaysNo, err)
 	}
 	text, _ := answer.Extra("id_token").(string)
 	note, err := g.verifier.Verify(ctx, text)
 	if err != nil {
-		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", ErrNotConfirmed, err)
+		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", accounts.ErrGoogleSaysNo, err)
 	}
 	if note.Nonce != madeOf("nonce", secret) {
-		return accounts.GoogleAccount{}, fmt.Errorf("%w: its note is for another login", ErrNotConfirmed)
+		return accounts.GoogleAccount{}, fmt.Errorf("%w: its note is for another login", accounts.ErrGoogleSaysNo)
 	}
 	var says struct {
 		Email         string
@@ -149,12 +149,12 @@ func (g *Google) Finish(ctx context.Context, secret, state, code string) (accoun
 	// It never fails, as Verify read the same text.
 	_ = note.Claims(&claims)
 	if err := json.Unmarshal(claims, &says, json.MatchCaseInsensitiveNames(true)); err != nil {
-		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", ErrNotConfirmed, err)
+		return accounts.GoogleAccount{}, fmt.Errorf("%w: %w", accounts.ErrGoogleSaysNo, err)
 	}
 	// A Google account can also have an email that somebody else runs. Google
 	// checked it once, but it may belong to another user by now.
 	if !says.EmailVerified || says.HD == "" && !strings.HasSuffix(strings.ToLower(says.Email), "@gmail.com") {
-		return accounts.GoogleAccount{}, ErrOtherEmail
+		return accounts.GoogleAccount{}, accounts.ErrNotGoogles
 	}
 	return accounts.GoogleAccount{ID: note.Subject, Email: says.Email}, nil
 }

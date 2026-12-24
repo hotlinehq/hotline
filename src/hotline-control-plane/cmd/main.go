@@ -100,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		googleFile := flags.String("google-client-file", "", "the JSON file that Google gives for a client of the type web application; with it, users can log in with Google")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			var google *googlelogin.Google
+			var google adminapi.Google
 			if *googleFile != "" {
 				file, err := (&secret{name: "google-client", file: *googleFile}).read()
 				if err != nil {
@@ -223,7 +223,7 @@ const specWorkEvery = 5 * time.Second
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
 // until the database can.
-func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google *googlelogin.Google, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google adminapi.Google, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
 	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
 	stopMetrics, err := sendMetrics(ctx, about, fleet)

@@ -555,7 +555,6 @@ model {
   controlPlane.opampserver -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
   controlPlane.adminapi -[imports]-> controlPlane.accounts
-  controlPlane.adminapi -[imports]-> controlPlane.googlelogin
   controlPlane.googlelogin -[imports]-> controlPlane.accounts
   controlPlane.pretendgoogle -[imports]-> controlPlane.googlelogin
   controlPlane.adminapi -[imports]-> controlPlane.proxies

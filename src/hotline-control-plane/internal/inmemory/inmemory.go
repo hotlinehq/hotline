@@ -344,6 +344,11 @@ func (s *Store) ConnectGoogle(_ context.Context, user uuid.UUID, google string) 
 		return accounts.ErrOtherGoogle
 	}
 	s.googles[user] = google
+	if s.passwords[user] != "" {
+		delete(s.passwords, user)
+		s.endSessions(user)
+	}
+	s.deletePasswordLink(user)
 	return nil
 }
 

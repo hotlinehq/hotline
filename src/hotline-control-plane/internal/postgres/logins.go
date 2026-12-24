@@ -41,11 +41,17 @@ func (s *Store) UserByGoogle(ctx context.Context, google string) (accounts.User,
 }
 
 func (s *Store) ConnectGoogle(ctx context.Context, user uuid.UUID, google string) error {
-	connected, err := s.pool.Exec(ctx, "UPDATE users SET google_id = $2 WHERE id = $1 AND coalesce(google_id, $2) = $2", user, google)
-	if err == nil && connected.RowsAffected() == 0 {
-		return accounts.ErrOtherGoogle
-	}
-	return inOurWords(err)
+	return s.together(ctx, func(tx pgx.Tx) error {
+		var password string
+		err := tx.QueryRow(ctx, "SELECT coalesce(password_hash, '') FROM users WHERE id = $1 AND coalesce(google_id, $2) = $2 FOR UPDATE", user, google).Scan(&password)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return accounts.ErrOtherGoogle
+		}
+		return do(ctx, tx, err,
+			statement{"UPDATE users SET google_id = $2, password_hash = NULL WHERE id = $1", []any{user, google}},
+			statement{"DELETE FROM password_links WHERE user_id = $1", []any{user}},
+			statement{"DELETE FROM sessions WHERE user_id = $1 AND $2 <> ''", []any{user, password}})
+	})
 }
 
 func (s *Store) CountLogin(ctx context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {

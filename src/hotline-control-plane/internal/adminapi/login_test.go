@@ -18,7 +18,6 @@ import (
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/apikeys"
-	"hotline-control-plane/internal/googlelogin"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
@@ -175,7 +174,7 @@ type browser struct {
 func forBrowser() browserSUT { return forBrowserWith(nil) }
 
 // forBrowserWith is where users can also log in with this Google.
-func forBrowserWith(google *googlelogin.Google) browserSUT {
+func forBrowserWith(google adminapi.Google) browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now })
@@ -276,6 +275,15 @@ type frailStore struct {
 	*inmemory.Store
 
 	down bool
+	// addsNoSession fails that call alone.
+	addsNoSession bool
+}
+
+func (s *frailStore) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
+	if s.addsNoSession {
+		return errDown
+	}
+	return s.Store.AddSession(ctx, session, passwordHash)
 }
 
 func (s *frailStore) CountLogin(ctx context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {

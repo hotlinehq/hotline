@@ -167,12 +167,51 @@ test('an invitation can be tried again after the wrong Google account', async ({
   await hotline.sees('Integrations');
 });
 
-test('a login with Google that this tab did not start leads nowhere', async ({ hotline }) => {
+test('a login with Google that this tab did not start asks nobody', async ({ hotline }) => {
+  let isAsked = false;
+  hotline.page.on('request', (request) => {
+    isAsked ||= request.url().endsWith('/api/v1/google-session');
+  });
+
   await hotline.open('/login/callback?state=made-up&code=made-up');
-  await hotline.reads('This login was not started here: start it again.');
+
+  await hotline.reads('This login was not started in this tab. Start it again.');
+  expect(isAsked).toBe(false);
+});
+
+test('a user who goes back from Google can start again', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+  await hotline.open(`/invitation#${token}`);
+  await hotline.press('Sign in with Google');
+  await hotline.page.getByLabel('Google email').waitFor();
 
   await hotline.open('/login/callback?error=access_denied');
   await hotline.reads('You did not finish the login with Google.');
+  await hotline.follow('Try again');
+  await hotline.logInWithGoogle(email);
+
+  await hotline.sees('Integrations');
+});
+
+test('the Google button works again after the Back button', async ({ hotline }) => {
+  await hotline.open();
+  await hotline.press('Sign in with Google');
+  await hotline.page.getByLabel('Google email').waitFor();
+
+  await hotline.page.goBack();
+  await hotline.press('Sign in with Google');
+
+  await hotline.page.getByLabel('Google email').waitFor();
+});
+
+test('a user who joins with Google while the login fails is sent to it', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+  await hotline.page.route('**/api/v1/google-session', (route) => route.fulfill({ status: 409, json: {} }));
+  await hotline.open(`/invitation#${token}`);
+
+  await hotline.logInWithGoogle(email);
+
+  await hotline.reads('You joined. Log in now.');
 });
 
 test('the login has no Google button where nobody set it up', async ({ hotline }) => {

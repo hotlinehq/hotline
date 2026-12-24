@@ -174,7 +174,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/StartedGoogleLogin' }
-              example: { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=…', secret: the-secret }
+              example: { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=…', secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/google-session:
     post:
@@ -185,20 +185,25 @@ paths:
         The user has to have an account with the email of the Google account, or
         the token of an invitation for that email, which they accept with this
         call. A user who joins this way needs no password. After the first time the
-        user is known by the ID of the Google account, whatever its email is.
+        user is known by the ID of the Google account, also when its email is another one
+        that Google runs.
+
+        It takes away the password that the user may have, and ends the sessions made
+        with it: from then on they log in with Google.
 
         Only an email that Google runs is taken: one of gmail.com, or of a company
         account at Google. Any other, one that no user has, and one of another
         Google account than before get a `403`. A login that was
         started elsewhere, or that Google does not confirm, gets a `400` and has to be
-        started again.
+        started again. A `409` says that the user is a member now, or was one, and has
+        to log in. Failures count as in `logIn`, for the network address.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/GoogleLogin' }
-            example: { secret: the-secret, state: the-state, code: the-code }
+            example: { secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs, state: the-state, code: the-code }
       responses:
         '204':
           description: The user is logged in, as after `logIn`.
@@ -1270,7 +1275,7 @@ components:
       type: object
       required: [secret, state, code]
       properties:
-        secret: { type: string, maxLength: 100, description: The one that `startGoogleLogin` gave. }
+        secret: { type: string, minLength: 43, maxLength: 100, description: The one that `startGoogleLogin` gave. }
         state: { type: string, maxLength: 100 }
         code: { type: string, maxLength: 2000 }
         invitation: { type: string, maxLength: 100, description: 'The token of an invitation to accept, if there is one.' }

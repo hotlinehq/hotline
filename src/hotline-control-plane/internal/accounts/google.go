@@ -6,11 +6,16 @@ import (
 	"uuid"
 )
 
-// What a login with Google is refused with.
+// What a login with Google is refused with. All but ErrGoogleSaysNo and
+// ErrPasswordSet are for good, for the same account.
 var (
-	ErrNoUser      = errors.New("there is no user with this email: ask an admin to invite you")
-	ErrOtherGoogle = errors.New("the user with this email logs in with another Google account")
-	ErrOtherEmail  = errors.New("the invitation is for another email than the one of this Google account")
+	ErrOtherLogin    = errors.New("this login was not started here: start it again")
+	ErrGoogleSaysNo  = errors.New("Google did not confirm the login: start it again")
+	ErrNotGoogles    = errors.New("Google does not run the email of this account, so it cannot be used to log in")
+	ErrNoUser        = errors.New("there is no user with this email: ask an admin to invite you")
+	ErrOtherGoogle   = errors.New("the user with this email logs in with another Google account")
+	ErrNotTheInvited = errors.New("the invitation is for another email than the one of this Google account")
+	ErrPasswordSet   = errors.New("this user just got a new password: log in with Google again")
 )
 
 // GoogleAccount is who Google says a user is.
@@ -24,8 +29,10 @@ type googleStore interface {
 	// UserByGoogle gives ErrNotFound when no user is connected to the Google
 	// account with the ID.
 	UserByGoogle(ctx context.Context, google string) (User, error)
-	// ConnectGoogle remembers the Google account of a user. It gives
-	// ErrOtherGoogle when the user has another one, or another user has it.
+	// ConnectGoogle remembers the Google account of a user, and deletes their
+	// password link. When they have a password it deletes that too, and ends
+	// their sessions. It gives ErrOtherGoogle when the user has another
+	// account, or another user has it.
 	ConnectGoogle(ctx context.Context, user uuid.UUID, google string) error
 }
 
@@ -34,33 +41,30 @@ type googleStore interface {
 // the user is known by the account's ID, so nobody gets in with another account
 // that has their email later. It gives ErrNoUser when there is no such user:
 // only an invitation makes one.
+//
+// Each such login takes the user's password away (Peter, 2026-12-24). An admin
+// who once set one for them could otherwise use it to get into another
+// organization that they join with Google, and they would never notice.
 func (a *Accounts) LogInWithGoogle(ctx context.Context, account GoogleAccount) (User, string, error) {
-	user, hash, err := a.userOfGoogle(ctx, account)
+	user, err := a.connectGoogle(ctx, account)
 	if err != nil {
 		return User{}, "", err
 	}
-	token, err := a.startSession(ctx, user, hash, a.time())
+	token, err := a.startSession(ctx, user, "", a.time())
+	if errors.Is(err, ErrLogin) {
+		err = ErrPasswordSet
+	}
 	return user, token, err
 }
 
-// userOfGoogle gives the user of a Google account, with the hash of the
-// password they may have too.
-func (a *Accounts) userOfGoogle(ctx context.Context, account GoogleAccount) (User, string, error) {
+// connectGoogle gives the user of a Google account, who has no password then.
+func (a *Accounts) connectGoogle(ctx context.Context, account GoogleAccount) (User, error) {
 	user, err := a.store.UserByGoogle(ctx, account.ID)
 	if errors.Is(err, ErrNotFound) {
-		user, err = a.connect(ctx, account)
-	}
-	if err != nil {
-		return User{}, "", err
-	}
-	return a.store.PasswordHash(ctx, user.Email)
-}
-
-// connect finds the user with the email of a Google account that no user has yet.
-func (a *Accounts) connect(ctx context.Context, account GoogleAccount) (User, error) {
-	user, err := a.UserByEmail(ctx, account.Email)
-	if errors.Is(err, ErrNotFound) {
-		return User{}, ErrNoUser
+		user, err = a.UserByEmail(ctx, account.Email)
+		if errors.Is(err, ErrNotFound) {
+			return User{}, ErrNoUser
+		}
 	}
 	if err != nil {
 		return User{}, err
@@ -70,38 +74,35 @@ func (a *Accounts) connect(ctx context.Context, account GoogleAccount) (User, er
 
 // AcceptInvitationWithGoogle makes the user of a Google account a member, when
 // the invitation is for its email. Someone new gets an account without a
-// password. It gives the user, the organization they joined, and the token of a
-// session, as Google confirms each login once.
-func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string, account GoogleAccount) (User, Organization, string, error) {
+// password. It gives the user and the organization they joined.
+func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string, account GoogleAccount) (User, Organization, error) {
 	invitation, hasAccount, err := a.InvitationOf(ctx, token)
 	if err != nil {
-		return User{}, Organization{}, "", err
+		return User{}, Organization{}, err
 	}
 	email, err := address(account.Email)
 	if err != nil || email != invitation.Email {
-		return User{}, Organization{}, "", ErrOtherEmail
+		return User{}, Organization{}, ErrNotTheInvited
 	}
 	now := a.time()
-	user, hash := User{ID: uuid.NewV7(), Email: email, CreatedAt: now}, ""
+	user := User{ID: uuid.NewV7(), Email: email, CreatedAt: now}
 	if hasAccount {
-		if user, hash, err = a.userOfGoogle(ctx, account); err != nil {
-			return User{}, Organization{}, "", err
-		}
-	} else if _, err := a.store.UserByGoogle(ctx, account.ID); !errors.Is(err, ErrNotFound) {
+		user, err = a.connectGoogle(ctx, account)
+	} else if _, err = a.store.UserByGoogle(ctx, account.ID); errors.Is(err, ErrNotFound) {
+		// Their first login connects them.
+		err = nil
+	} else if err == nil {
 		// The account had another email when its user first came with it.
-		if err == nil {
-			err = ErrOtherGoogle
-		}
-		return User{}, Organization{}, "", err
+		err = ErrOtherGoogle
 	}
-	if user.Email != email {
-		return User{}, Organization{}, "", ErrOtherGoogle
+	if err == nil && user.Email != email {
+		err = ErrOtherGoogle
 	}
-	if err := a.store.AcceptInvitation(ctx, hashOf(token), user, hash, !hasAccount, now); err != nil {
-		return User{}, Organization{}, "", err
+	if err == nil {
+		err = a.store.AcceptInvitation(ctx, hashOf(token), user, "", !hasAccount, now)
 	}
-	// Should this fail for someone new, they are a member already, and are
-	// connected when they next log in.
-	user, session, err := a.LogInWithGoogle(ctx, account)
-	return user, invitation.Organization, session, err
+	if errors.Is(err, ErrLogin) {
+		err = ErrPasswordSet
+	}
+	return user, invitation.Organization, err
 }

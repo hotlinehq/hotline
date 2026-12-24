@@ -114,6 +114,8 @@ async function offerGoogle(page: string, invitation?: string): Promise<void> {
       window.location.assign(url);
     } catch (error) {
       fail(messageOf(error));
+    } finally {
+      // Also for a user who comes back from Google with the Back button.
       button.disabled = false;
     }
   };
@@ -136,17 +138,25 @@ async function backFromGoogle(answer: URLSearchParams): Promise<void> {
   const kept: unknown = JSON.parse(window.sessionStorage.getItem(googleLogin) ?? '{}');
   window.sessionStorage.removeItem(googleLogin);
   const invitation = textOf(kept, 'invitation');
-  const [state, code] = [answer.get('state'), answer.get('code')];
+  const [secret, state, code] = [textOf(kept, 'secret'), answer.get('state'), answer.get('code')];
   try {
-    // Google sends no code when the user goes back without choosing an account.
-    if (state !== null && code !== null) {
-      const login = { secret: textOf(kept, 'secret') ?? '', state, code };
+    // Without a secret somebody else sent the user here, maybe with a code of
+    // their own, to have them work in the wrong account.
+    if (secret === undefined) {
+      fail('This login was not started in this tab. Start it again.');
+    } else if (state === null || code === null) {
+      fail('You did not finish the login with Google.');
+    } else {
+      const login = { secret, state, code };
       await logInWithGoogle(invitation === undefined ? login : { ...login, invitation });
       window.location.replace(textOf(kept, 'page') ?? '/');
       return;
     }
-    fail('You did not finish the login with Google.');
   } catch (error) {
+    if (isRefused(error, 409)) {
+      window.location.replace('/login?joined');
+      return;
+    }
     fail(isRefused(error, 404) ? lostLink : messageOf(error));
   }
   say('Log in with Google');

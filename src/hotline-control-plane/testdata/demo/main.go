@@ -59,7 +59,7 @@ func main() {
 }
 
 // openGoogle is the login with Google, a pretend one for the tests, or nil.
-func openGoogle(file string, pretend bool, address string) (*googlelogin.Google, error) {
+func openGoogle(file string, pretend bool, address string) (adminapi.Google, error) {
 	if pretend {
 		return googlelogin.New(pretendgoogle.ClientFile("http://"+address+googlelogin.CallbackPath), pretendgoogle.New().Addresses(), time.Now)
 	}
@@ -73,7 +73,7 @@ func openGoogle(file string, pretend bool, address string) (*googlelogin.Google,
 	return googlelogin.New(content, googlelogin.Real(), time.Now)
 }
 
-func run(address, opampAddress string, google *googlelogin.Google, googleEmail string) error {
+func run(address, opampAddress string, google adminapi.Google, googleEmail string) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()

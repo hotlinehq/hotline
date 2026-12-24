@@ -1037,7 +1037,7 @@ var readLogInWithGoogle = operation.Request[LogInWithGoogleRequest](
 			func(v *GoogleLogin, x string) { v.Code = x }),
 		operation.Optional("invitation", operation.Text(operation.MaxLength(100)),
 			func(v *GoogleLogin, x *string) { v.Invitation = x }),
-		operation.Required("secret", operation.Text(operation.MaxLength(100)),
+		operation.Required("secret", operation.Text(operation.MinLength(43), operation.MaxLength(100)),
 			func(v *GoogleLogin, x string) { v.Secret = x }),
 		operation.Required("state", operation.Text(operation.MaxLength(100)),
 			func(v *GoogleLogin, x string) { v.State = x }),

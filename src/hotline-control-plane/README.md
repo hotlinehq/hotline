@@ -41,6 +41,8 @@ Users can log in with Google in place of a password, once you set it up:
 
 The login page and the page of an invitation then have a button for it. It lets in only users who were invited, with the email of their Google account: one of gmail.com, or of a company account at Google. Nobody else gets in, and somebody new needs no password. After the first login another Google account cannot take the user's place, even with the same email.
 
+A login with Google takes the user's password away, and logs them out elsewhere the first time. Otherwise an admin who once set a password for them could still get in with it, also into an organization that they join later. When a user has to get in while Google is down, make them a [password link](#organizations-and-members) on the command line.
+
 To try it with the demo, use the redirect address `http://127.0.0.1:8090/login/callback`, and run `make app-demo GOOGLE_FILE=~/google.json GOOGLE_EMAIL=you@gmail.com`. You are then an admin of the sample organization.
 
 ## Organizations and members

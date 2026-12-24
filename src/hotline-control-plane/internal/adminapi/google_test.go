@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,7 +23,7 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 
 		Expect(sut.call(http.MethodGet, "/api/v1/login-options", "").Body).To(MatchJSON(`{"google":false}`))
 		Expect(sut.call(http.MethodPost, "/api/v1/google-login", "").Code).To(Equal(http.StatusNotFound))
-		Expect(sut.call(http.MethodPost, "/api/v1/google-session", `{"secret":"a","state":"b","code":"c"}`).Code).To(Equal(http.StatusNotFound))
+		Expect(sut.call(http.MethodPost, "/api/v1/google-session", `{"secret":"`+strings.Repeat("a", 43)+`","state":"b","code":"c"}`).Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("lets a user in with the same cookie as a password does", func() {
@@ -71,13 +72,43 @@ var _ = Describe("Logging in with Google through the admin API", func() {
 	It("refuses what was started elsewhere, and what Google does not confirm", func() {
 		sut := forGoogle()
 
-		elsewhere := sut.call(http.MethodPost, "/api/v1/google-session", `{"secret":"a","state":"b","code":"c"}`)
+		elsewhere := sut.call(http.MethodPost, "/api/v1/google-session", `{"secret":"`+strings.Repeat("a", 43)+`","state":"b","code":"c"}`)
 		Expect(elsewhere.Code).To(Equal(http.StatusBadRequest))
 		sut.google.ForgedKey = true
 		forged := sut.LogInWithGoogle("jan@gmail.com", "")
 		Expect(forged.Code).To(Equal(http.StatusBadRequest))
 		Expect(forged.Body).To(MatchJSON(`{"title":"Bad Request","status":400,"detail":"Google did not confirm the login: start it again"}`))
 		Expect(sut.log).To(gbytes.Say(`reason="Google did not confirm the login: start it again: .*signature`))
+	})
+})
+
+var _ = Describe("What goes wrong in a login with Google", func() {
+	It("is stopped after 100 failures from one network address", func() {
+		sut := forGoogle()
+		sut.CreateUser("jan@gmail.com")
+		for range 100 {
+			Expect(sut.call(http.MethodPost, "/api/v1/google-session", `{"secret":"`+strings.Repeat("a", 43)+`","state":"b","code":"c"}`).Code).To(Equal(http.StatusBadRequest))
+		}
+
+		Expect(sut.LogInWithGoogle("jan@gmail.com", "").Code).To(Equal(http.StatusTooManyRequests))
+		sut.After(10 * time.Minute)
+		Expect(sut.LogInWithGoogle("jan@gmail.com", "").Code).To(Equal(http.StatusNoContent))
+	})
+
+	It("needs the secret of a login that was started", func() {
+		Expect(forGoogle().call(http.MethodPost, "/api/v1/google-session", `{"secret":"","state":"b","code":"c"}`).Code).To(Equal(http.StatusUnprocessableEntity))
+	})
+
+	It("is told apart when the user has joined already", func() {
+		sut := forGoogle()
+		invitation := sut.Invited("jan@gmail.com")
+		sut.store.addsNoSession = true
+
+		reply := sut.LogInWithGoogle("jan@gmail.com", invitation)
+
+		Expect(reply.Code).To(Equal(http.StatusConflict))
+		Expect(sut.log).To(gbytes.Say(`msg="invitation accepted" user.id=` + sut.IDOf("jan@gmail.com")))
+		Expect(sut.log).To(gbytes.Say(`msg="a user joined, but the login failed" error="the store is down"`))
 	})
 })
 
