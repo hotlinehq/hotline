@@ -190,6 +190,9 @@ func recordSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 				return failf("the minimal record has %s", key)
 			}
 		}
+		if err := namesIntegration(record); err != nil {
+			return err
+		}
 		if err := hasAll(record, "hotline.ingress", "client.address", "server.address",
 			"http.request.method", "http.response.status_code", "http.request.body.size", "http.response.body.size",
 			"hotline.timing.total_us"); err != nil {

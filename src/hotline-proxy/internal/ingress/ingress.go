@@ -122,6 +122,15 @@ func refuse(w http.ResponseWriter, status int) {
 	w.WriteHeader(status)
 }
 
+// An ID that nobody knows is in every record of its call, and a tunnel sends it
+// once for all of its calls. A long one would make batches so large that a
+// collector refuses them, with the records of other integrations in them. So it
+// has as much room as a user name of SOCKS5.
+const (
+	longestUnknownID = 255
+	cutMark          = "…"
+)
+
 // integrationID reads the user name from "Proxy-Authorization: Basic".
 // Anything else, including a broken or repeated header, counts as no ID. An ID
 // that nobody knows is kept for the record alone: the app chooses it, so
@@ -131,6 +140,9 @@ func (h *Services) integrationID(header http.Header, cfg *config.Config) string 
 	id := sentID(header)
 	if asked, asks := h.asks(cfg, id); asks {
 		return asked
+	}
+	if len(id) > longestUnknownID && !cfg.Integration(id).Known {
+		return id[:longestUnknownID-len(cutMark)] + cutMark
 	}
 	return id
 }

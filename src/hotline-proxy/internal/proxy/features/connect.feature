@@ -247,6 +247,18 @@ Feature: The CONNECT ingress, with interception
       | over HTTP/1.1 |
       | over HTTP/2   |
 
+  Scenario: A reload that adds the integration of an open tunnel applies to its next call
+    The tunnel keeps the ID its CONNECT had. Whose it is, the config in use says.
+    Given an interception certificate authority named customer in certs, which the connect part picks
+    And an app that trusts the interception certificate authority
+    When the app opens a tunnel to api.talon.one:443 as integration talon-shop-b
+    And the app calls the vendor in the tunnel
+    And the config file changes so that talon-shop-b also uses Talon.One
+    And the proxy is told to reload
+    And the app calls the vendor in the tunnel
+    Then record 1 has no url.template
+    And record 2 has url.template /v2/customer_sessions/{customerSessionId}
+
   Scenario: Stopping the proxy closes an HTTP/2 tunnel after its calls
     The proxy lets calls in flight finish, then closes the tunnel, which
     ends its stream, so the HTTP/2 connection can close too.

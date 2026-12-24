@@ -33,6 +33,14 @@ Feature: Reading the integration ID
     When an app calls https://api.talon.one with the ID "talon-shop-x"
     Then the not-passed settings apply
     And the integration ID is talon-shop-x, not known
+    And the vendor's certificate record says not_known and has no ID, as other calls point to it too
+
+  Scenario: An unknown ID that is very long is cut
+    Every record of a tunnel has the ID that was sent once, so a long one
+    would make many large records, and a collector refuses them with those of
+    other integrations in the same batch.
+    When an app calls https://api.talon.one with an ID of 300 letters
+    Then the record has the first 252 letters and "…", not known
 
   Scenario: Host outside the integration's apis
     When an app calls https://api.stripe.com with the ID "talon-shop-a"

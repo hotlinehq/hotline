@@ -42,6 +42,16 @@ func vendorCertificateSteps(sc *godog.ScenarioContext, ledger *ledgerSUT) {
 		}
 		return keeps(certificates[0], chain)
 	})
+	sc.Step(`^the vendor's certificate record says not_known and has no ID, as other calls point to it too$`, func() error {
+		certificates, err := sut.certificateRecords(1)
+		if err != nil {
+			return err
+		}
+		if err := has(certificates[0].attrs, "hotline.integration.state", "not_known"); err != nil {
+			return err
+		}
+		return hasNo(certificates[0].attrs, "hotline.integration.id")
+	})
 	sc.Step(`^the record's hotline.vendor_certificate.record_hash is the certificate record's hotline.record.hash$`, func() error {
 		record, _, err := sut.lastCallAndChain()
 		if err != nil {

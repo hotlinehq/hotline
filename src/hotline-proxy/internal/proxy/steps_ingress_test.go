@@ -206,6 +206,9 @@ func (sut *forwardSUT) minimalWith(fields string) error {
 			return err
 		}
 	}
+	if err := namesIntegration(record); err != nil {
+		return err
+	}
 	return hasAll(record, "client.address", "http.request.method", "hotline.timing.total_us")
 }
 
@@ -236,6 +239,8 @@ func integrationSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 			sut.app.appID = strings.Trim(strings.TrimPrefix(how, "the ID "), `"`)
 		case strings.HasPrefix(how, `"`):
 			headers = append(headers, strings.Trim(how, `"`))
+		case how == "an ID of 300 letters":
+			sut.app.appID = strings.Repeat("a", 300)
 		case how == "Basic credentials with no colon":
 			headers = append(headers, basic("talon-shop-a"))
 		case how == "Basic credentials with an empty user name":
@@ -248,6 +253,9 @@ func integrationSteps(sc *godog.ScenarioContext, sut *forwardSUT) {
 		return sut.app.call("PUT", target, headers...)
 	})
 	sc.Step(`^the integration ID is (\S+(?:, not known)?)$`, sut.recordID)
+	sc.Step(`^the record has the first 252 letters and "…", not known$`, func() error {
+		return sut.recordID(strings.Repeat("a", 252) + "…, not known")
+	})
 	sc.Step(`^there is no integration ID$`, func() error { return sut.recordID("") })
 	sc.Step(`^hotline.integration.id is (\S+)$`, sut.recordID)
 	sc.Step(`^the api for api.talon.one is used, with its spec, TLS origination setting and vendorTimeout$`, func() error {
@@ -279,6 +287,15 @@ func (sut *forwardSUT) recordID(id string) error {
 		return err
 	}
 	return ofIntegration(record, id)
+}
+
+// namesIntegration checks that a record has an integration ID, or says that
+// the app sent none.
+func namesIntegration(record map[string]any) error {
+	if record["hotline.integration.id"] == nil {
+		return has(record, "hotline.integration.state", "not_passed")
+	}
+	return nil
 }
 
 // ofIntegration checks whose a record is: of the integration with this ID, of

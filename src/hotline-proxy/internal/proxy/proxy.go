@@ -131,7 +131,7 @@ type Options struct {
 	DrainTimeout time.Duration
 	// AsksIntegrations says that the config came from a control plane that can
 	// say whose an integration ID is that the config does not name. Without it
-	// the proxy asks once one says so, and every such call before is not-passed.
+	// the proxy asks once one says so, and every such call before is not_known.
 	AsksIntegrations bool
 }
 

@@ -113,7 +113,7 @@ There are two sizes of record:
 
 | Attribute | Type | What it holds |
 |---|---|---|
-| `hotline.integration.id` | text | The ID the app sent in `Proxy-Authorization`, or the one its listener has. It is there whenever there is one, also when nobody knows it (Peter, 2026-12-24). |
+| `hotline.integration.id` | text | The ID the app sent in `Proxy-Authorization`, or the one its listener has. It is there whenever there is one, also when nobody knows it (Peter, 2026-12-24). An ID that nobody knows and that is longer than 255 bytes is cut and ends in `…`. An app that sends something else as the user name, such as its login for another proxy, has that here; its password is never kept. |
 | `hotline.integration.state` | text | Only on a call that is not known to be of an integration: `not_passed` (no ID was sent), `not_known` (neither the config nor the control plane knows the ID) or `not_confirmed` (the control plane could not say in time whether it does). An app may make up the ID of the last two: numbers per customer, such as an SLA, should leave these records out or count them apart. |
 | `hotline.ingress` | text | How the app reached the proxy: `forward_proxy`, `url_in_path`, `host_header`, `connect`, `transparent`, `capture` or `socks5`. |
 | `client.address` | text | The app's IP address, from its connection, never from a header the app could set (Peter, 2026-10-31). Inside a `CONNECT` tunnel it is the address the tunnel came from. |

@@ -422,6 +422,9 @@ func (sut *transparentSUT) transparentRecordWith(fields string) error {
 			return err
 		}
 	}
+	if err := namesIntegration(record); err != nil {
+		return err
+	}
 	return hasAll(record, "hotline.ingress", "client.address", "hotline.timing.total_us")
 }
 
