@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"hotline-control-plane/internal/postgres"
@@ -52,7 +51,7 @@ func (s *secret) given() bool { return s.env != "" || s.file != "" }
 // secret itself, given by mistake.
 func (s *secret) read() (string, error) {
 	if s.file != "" {
-		text, err := os.ReadFile(filepath.Clean(s.file))
+		text, err := os.ReadFile(s.file)
 		if err != nil {
 			return "", fmt.Errorf("the file that --%s-file names %w: %w", s.name, errUnreadable, errors.Unwrap(err))
 		}

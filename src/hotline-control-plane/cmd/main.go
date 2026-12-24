@@ -68,18 +68,27 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || !slices.Contains([]string{"run", "migrate", "create-server-admin", "password-link", "change-secrets-key"}, args[0]) {
+	// The name is from our list and not from the command line. Otherwise gosec
+	// takes every flag, and each file that one names, for something a stranger
+	// chose.
+	name := ""
+	for _, known := range []string{"run", "migrate", "create-server-admin", "password-link", "change-secrets-key"} {
+		if len(args) > 0 && args[0] == known {
+			name = known
+		}
+	}
+	if name == "" {
 		_, _ = fmt.Fprint(stderr, usage)
 		return exitUsage
 	}
-	flags := flag.NewFlagSet("hotline-control-plane "+args[0], flag.ContinueOnError)
+	flags := flag.NewFlagSet("hotline-control-plane "+name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
 	given := []*secret{databaseURL}
 	about := thisRun()
 	check := func() error { return nil }
 	var command func(store *postgres.Store, logger *slog.Logger) error
-	switch args[0] {
+	switch name {
 	case "migrate":
 		command = func(store *postgres.Store, logger *slog.Logger) error { return migrate(ctx, store, logger) }
 	case "create-server-admin":
