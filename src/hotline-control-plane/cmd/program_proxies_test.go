@@ -82,7 +82,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		collector := forStuckCollector()
 		sut := forControlPlaneWith("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+collector.URL+"/v1/metrics", "OTEL_METRIC_EXPORT_INTERVAL=100")
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
-		Eventually(collector.metrics).WithTimeout(20 * time.Second).Should(Receive())
+		Eventually(collector.Proxies).WithTimeout(20 * time.Second).ShouldNot(BeEmpty())
 
 		sut.Stop()
 
