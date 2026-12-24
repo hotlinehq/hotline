@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	"hotline-control-plane/internal/accounts"
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/apikeys"
@@ -71,6 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	databaseURL := secretFlags(flags, "database-url", "the URL of the PostgreSQL database, such as postgres://hotline@db.example:5432/hotline")
 	secrets := []*secret{databaseURL}
+	about := thisRun()
 	check := func() error { return nil }
 	var command func(store *postgres.Store, logger *slog.Logger) error
 	switch args[0] {
@@ -95,7 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		check = func() error { return checkOpampURL(*opampURL) }
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			return serve(ctx, *address, *opampAddress, *opampURL, *shutdownTimeout, store, logger)
+			return serve(ctx, about, *address, *opampAddress, *opampURL, *shutdownTimeout, store, logger)
 		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -121,7 +124,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return exitUsage
 	}
-	logger, flush, err := newLogger(ctx, stderr)
+	logger, flush, err := newLogger(ctx, about, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "the log cannot be sent to a collector:", err)
 		return exitFail
@@ -208,7 +211,14 @@ const specWorkEvery = 5 * time.Second
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
 // until the database can.
-func serve(ctx context.Context, address, opampAddress, opampURL string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
+	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
+	stopMetrics, err := sendMetrics(ctx, about, fleet)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
 	if err != nil {
 		return err
@@ -217,8 +227,6 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
-	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
-	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
 	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
@@ -248,6 +256,8 @@ func serve(ctx context.Context, address, opampAddress, opampURL string, shutdown
 	}
 	stopped := make(chan error, 1)
 	context.AfterFunc(ctx, func() {
+		// First of all, so that no count sees proxies that were just cut off.
+		stopMetrics()
 		logger.Info("hotline control plane stopping", "timeout", shutdownTimeout.String())
 		within, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()

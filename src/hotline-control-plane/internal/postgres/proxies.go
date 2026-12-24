@@ -65,6 +65,24 @@ func (s *Store) Proxies(ctx context.Context, organization uuid.UUID, seenAfter t
 	return pgx.CollectRows(rows, scanProxy)
 }
 
+func (s *Store) CountProxies(ctx context.Context, seenAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT organization_id, state, count(*) FROM proxies
+		WHERE last_seen_at > $1 AND connection_id <> $2 GROUP BY organization_id, state`, seenAfter, uuid.Nil())
+	counts := map[uuid.UUID]map[proxies.State]int64{}
+	var organization uuid.UUID
+	var state proxies.State
+	var count int64
+	_, err := pgx.ForEachRow(rows, []any{&organization, &state, &count}, func() error {
+		if counts[organization] == nil {
+			counts[organization] = map[proxies.State]int64{}
+		}
+		counts[organization][state] = count
+		return nil
+	})
+	return counts, err
+}
+
 func (s *Store) CloseProxyConnection(ctx context.Context, organization, id, connection uuid.UUID) error {
 	_, err := s.pool.Exec(ctx, "UPDATE proxies SET connection_id = $4 WHERE organization_id = $1 AND id = $2 AND connection_id = $3",
 		organization, id, connection, uuid.Nil())

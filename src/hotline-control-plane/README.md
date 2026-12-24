@@ -158,7 +158,19 @@ Every command takes one of the first two flags. The URL and the password are no 
 | `--opamp-url` | | `run`: the public address proxies reach `--opamp-address` at, such as `wss://hotline.acme.example/v1/opamp`. The browser app puts it in the command that starts a proxy; without it, the app guesses and asks |
 | `--shutdown-timeout` | `25s` | `run`: how long a stop waits for the calls that are under way |
 
-`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP; [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
+`run` stops on `SIGTERM` or `SIGINT`, at once on a second one, and logs JSON lines to standard error. When `OTEL_EXPORTER_OTLP_ENDPOINT` names an OpenTelemetry collector, such as `http://127.0.0.1:4318`, the log goes there too, over HTTP, and so does [the number of proxies](#an-alarm-when-a-proxy-has-a-problem); [the other variables](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) of OpenTelemetry's exporter work as well, but for the protocol: it is always HTTP. Exit codes: 0 done or stopped as asked, 1 failed, 2 wrong command line.
+
+## An alarm when a proxy has a problem
+
+When there is a collector, `run` sends it one metric every minute, `hotline.control_plane.proxies`: how many connected proxies each organization has in each state. Its attributes are `organization.id` and `state`, one of [the states the app shows](../../docs/connect-a-proxy.md). A state without proxies is sent as 0, so an alarm ends once the proxies are fine again. An organization without connected proxies sends nothing.
+
+An alarm for Prometheus or Grafana, where the names have underscores:
+
+```
+max by (organization_id, state) (hotline_control_plane_proxies{state=~"orphaned|failed|refused"}) > 0
+```
+
+Several copies of the control plane on one database all send the same numbers, so take their `max`, as here, and never their `sum`. `OTEL_METRIC_EXPORT_INTERVAL` changes how often the numbers go out, in milliseconds. A collector that takes logs only refuses the numbers, and the control plane warns each time: name it with `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` instead, such as `http://127.0.0.1:4318/v1/logs`, and no numbers are sent.
 
 ## Changing the database's tables
 

@@ -163,6 +163,25 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		Expect(sut.Proxies(context.Background(), bolt.ID, time.Time{})).To(Equal([]proxies.Proxy{other}))
 	})
 
+	It("counts the proxies seen after a time that have a connection, by organization and state", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		Expect(sut.CountProxies(context.Background(), noon())).To(BeEmpty())
+		sut.Proxy(acme, noon())
+		sut.Proxy(acme, noon().Add(time.Second))
+		sut.Proxy(acme, noon().Add(time.Second))
+		sut.Proxy(bolt, noon().Add(time.Second))
+		failed, closed := sut.Proxy(acme, noon().Add(time.Second)), sut.Proxy(bolt, noon().Add(time.Second))
+		failed.State = proxies.Failed
+		Expect(sut.PutProxy(context.Background(), failed)).To(Succeed())
+		Expect(sut.CloseProxyConnection(context.Background(), bolt.ID, closed.ID, closed.Connection)).To(Succeed())
+
+		Expect(sut.CountProxies(context.Background(), noon())).To(Equal(map[uuid.UUID]map[proxies.State]int64{
+			acme.ID: {proxies.Sent: 2, proxies.Failed: 1}, bolt.ID: {proxies.Sent: 1},
+		}))
+	})
+
 	It("closes the connection a proxy has, not the one it had before", func() {
 		sut := forProxies(empty())
 		acme, _ := sut.Company("Acme")

@@ -42,6 +42,22 @@ func (s *Store) Proxies(_ context.Context, organization uuid.UUID, seenAfter tim
 	return list, nil
 }
 
+func (s *Store) CountProxies(_ context.Context, seenAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	counts := map[uuid.UUID]map[proxies.State]int64{}
+	for _, proxy := range s.proxies {
+		if proxy.Connection == uuid.Nil() || !proxy.LastSeenAt.After(seenAfter) {
+			continue
+		}
+		if counts[proxy.Organization] == nil {
+			counts[proxy.Organization] = map[proxies.State]int64{}
+		}
+		counts[proxy.Organization][proxy.State]++
+	}
+	return counts, nil
+}
+
 func (s *Store) CloseProxyConnection(_ context.Context, organization, id, connection uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -214,6 +214,18 @@ func (p *Proxies) List(ctx context.Context, organization uuid.UUID) ([]Proxy, er
 	return list, err
 }
 
+// Count gives how many connected proxies each organization has in each state,
+// also in those where it has none. One without connected proxies is left out.
+func (p *Proxies) Count(ctx context.Context) (map[uuid.UUID]map[State]int64, error) {
+	counts, err := p.store.CountProxies(ctx, p.now().Add(-silentAfter))
+	for _, ofState := range counts {
+		for _, state := range []State{Sent, Applied, Idle, Orphaned, Failed, Refused} {
+			ofState[state] += 0
+		}
+	}
+	return counts, err
+}
+
 // Closed says that a connection of a proxy was closed. The proxy may have
 // another one already, which stays.
 func (p *Proxies) Closed(ctx context.Context, organization, proxy, connection uuid.UUID) error {

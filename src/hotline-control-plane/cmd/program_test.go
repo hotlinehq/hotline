@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -66,7 +67,40 @@ var _ = Describe("The hotline-control-plane program", func() {
 		sut.Stop()
 
 		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit(0))
-		Expect(sut.Err).To(gbytes.Say("the collector did not get all log lines"))
+		Expect(sut.Err).To(gbytes.Say("the collector did not get all log lines and metrics"))
+	})
+
+	It("says so when it cannot count the proxies", func() {
+		sut := forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_METRIC_EXPORT_INTERVAL=100",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+forCollector().URL+"/v1/metrics"), withDatabase([]string{"run", "--address", "127.0.0.1:0"}))
+
+		Eventually(sut.Err).WithTimeout(20 * time.Second).Should(gbytes.Say("the proxies cannot be counted"))
+		Expect(sut.Get("/livez")).To(MatchJSON(`{"status":"ok"}`))
+	})
+
+	It("counts no proxies any more while it stops, as they are being cut off", func() {
+		sut := forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_METRIC_EXPORT_INTERVAL=100",
+			"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT="+forCollector().URL+"/v1/metrics"), withDatabase([]string{"run", "--address", "127.0.0.1:0", "--shutdown-timeout", "1s"}))
+		// A connection that says nothing keeps it from stopping at once.
+		slow, err := new(net.Dialer).DialContext(GinkgoT().Context(), "tcp", sut.Address())
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(slow.Close)
+		Eventually(sut.Err).WithTimeout(20 * time.Second).Should(gbytes.Say("the proxies cannot be counted"))
+
+		sut.Stop()
+
+		Eventually(sut.Session).WithTimeout(10 * time.Second).Should(gexec.Exit())
+		_, whileStopping, stopped := strings.Cut(string(sut.Err.Contents()), "hotline control plane stopping")
+		Expect(stopped).To(BeTrue())
+		Expect(whileStopping).NotTo(ContainSubstring("the collector did not get"))
+	})
+
+	It("does not start with a collector it cannot be set up to send metrics to", func() {
+		sut := forCommand(append(os.Environ(), "DATABASE="+nowhere, "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:1",
+			"OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE="+aCertificate()), withDatabase([]string{"run"}))
+
+		Eventually(sut.Session).Should(gexec.Exit(1))
+		Expect(sut.Err).To(gbytes.Say("the metrics cannot be sent to a collector"))
 	})
 
 	It("does not start with a collector it cannot be set up for", func() {
@@ -267,17 +301,33 @@ type collector struct {
 	*httptest.Server
 
 	received *gbytes.Buffer
+	metrics  chan []byte
 }
 
-func forCollector() collector {
-	received := gbytes.NewBuffer()
+func forCollector() collector { return forCollectorThat(func(*http.Request) {}) }
+
+// forStuckCollector is one that gets the numbers and never answers.
+func forStuckCollector() collector {
+	return forCollectorThat(func(r *http.Request) { <-r.Context().Done() })
+}
+
+func forCollectorThat(answers func(*http.Request)) collector {
+	received, metrics := gbytes.NewBuffer(), make(chan []byte, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/logs" {
+		switch r.URL.Path {
+		case "/v1/logs":
 			_, _ = io.Copy(received, r.Body)
+		case "/v1/metrics":
+			body, _ := io.ReadAll(r.Body)
+			select {
+			case metrics <- body:
+			default:
+			}
+			answers(r)
 		}
 	}))
 	DeferCleanup(server.Close)
-	return collector{server, received}
+	return collector{server, received, metrics}
 }
 
 // Received is all it was sent. The texts in it stand there as they are.

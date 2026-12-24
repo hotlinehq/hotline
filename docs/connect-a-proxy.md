@@ -38,6 +38,8 @@ Proxies connect on a port of their own, `127.0.0.1:4320` unless `--opamp-address
 | `failed` | it did not take its config and goes on with the one before; `problem` says why |
 | `refused` | its tags are not those its token asks for; `problem` names the tag |
 
+The control plane can also send how many proxies are in each state to a collector, to [raise an alarm](../src/hotline-control-plane/README.md#an-alarm-when-a-proxy-has-a-problem).
+
 A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days, or sooner once the organization has more than 10,000 proxies. A proxy may have up to 20 tags.
 
 A proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes, and `/readyz` says no while it is idle. So two of them cannot run on one machine: the second shows `failed`, as the port is taken.
