@@ -217,6 +217,7 @@ Feature: Integrations that the control plane tells of
     When the control plane answers
     Then 72 more records come, all of the app's integration
 
+  @alone
   Scenario: A refused call that waits keeps only what its record has
     Given the control plane has the integrations, not the config
     When the app makes 200 calls of 900 KiB that the proxy refuses
