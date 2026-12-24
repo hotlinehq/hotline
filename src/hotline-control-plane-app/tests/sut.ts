@@ -52,6 +52,8 @@ export class Hotline {
 
   readonly newUser = (): User => ({ email: `${randomUUID().slice(0, 8)}@acme.example`, password });
 
+  readonly newGmail = (): string => `${randomUUID().slice(0, 8)}@gmail.com`;
+
   async start(): Promise<void> {
     await this.call('/api/v1/session', serverAdmin);
     this.id = textAt(await this.call('/api/v1/organizations', { name: this.name }), 'id');
@@ -233,6 +235,13 @@ export class Hotline {
     await this.page.getByLabel('Email').fill(user.email);
     await this.page.getByLabel('Password', { exact: true }).fill(user.password);
     await this.press('Log in');
+  }
+
+  // logInWithGoogle chooses an account on the page of the pretend Google.
+  async logInWithGoogle(email: string): Promise<void> {
+    await this.press('Sign in with Google');
+    await this.page.getByLabel('Google email').fill(email);
+    await this.press('Continue');
   }
 
   // as is the app where a member of the organization is logged in.

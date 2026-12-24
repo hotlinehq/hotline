@@ -172,6 +172,10 @@ _Avoid_: person, account. A user of a database or of a machine is called that in
 The first user, made with `hotline-control-plane create-server-admin`, who creates the organizations. They see inside an organization only when they are a member of it. They can make themselves its first admin, only while it has no members.
 _Avoid_: superuser, root, owner
 
+**Login with Google**:
+A user says who they are with their Google account in place of a password. Whoever runs the control plane sets it up with a client file: the JSON file from Google that lets the control plane ask.
+_Avoid_: social login, single sign-on
+
 **Session**:
 The time a user is logged in to the control plane, in one browser. The browser holds its token in a cookie: a text that says who the user is, signed by the control plane, which gives the browser a new one every 10 minutes.
 _Avoid_: login (that is what starts one)

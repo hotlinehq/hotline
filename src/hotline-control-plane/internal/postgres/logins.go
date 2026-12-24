@@ -36,6 +36,24 @@ func (s *Store) PasswordHash(ctx context.Context, email string) (accounts.User, 
 	return user, hash, err
 }
 
+func (s *Store) UserByGoogle(ctx context.Context, google string) (accounts.User, error) {
+	return userOf(s.pool.QueryRow(ctx, "SELECT id, email, created_at, server_admin FROM users WHERE google_id = $1", google))
+}
+
+func (s *Store) ConnectGoogle(ctx context.Context, user uuid.UUID, google string) error {
+	return s.together(ctx, func(tx pgx.Tx) error {
+		var password string
+		err := tx.QueryRow(ctx, "SELECT coalesce(password_hash, '') FROM users WHERE id = $1 AND coalesce(google_id, $2) = $2 FOR UPDATE", user, google).Scan(&password)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return accounts.ErrOtherGoogle
+		}
+		return do(ctx, tx, err,
+			statement{"UPDATE users SET google_id = $2, password_hash = NULL WHERE id = $1", []any{user, google}},
+			statement{"DELETE FROM password_links WHERE user_id = $1", []any{user}},
+			statement{"DELETE FROM sessions WHERE user_id = $1 AND $2 <> ''", []any{user, password}})
+	})
+}
+
 func (s *Store) CountLogin(ctx context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {
 	var count int
 	err := s.pool.QueryRow(ctx, `

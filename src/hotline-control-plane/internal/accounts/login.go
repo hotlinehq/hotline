@@ -100,6 +100,20 @@ func (a *Accounts) countLogin(ctx context.Context, key Hash, most int, now, wind
 	return err
 }
 
+// LimitLogins runs confirm, which asks somebody else who a user is, and counts
+// it when it fails as a failed login from the network address. It gives
+// ErrTooManyLogins, and asks nobody, after too many of them.
+func (a *Accounts) LimitLogins(ctx context.Context, from netip.Addr, confirm func() error) error {
+	now, byAddress := a.time(), hashOf("address "+network(from))
+	if err := a.countLogin(ctx, byAddress, loginsFailingAddress, now, now.Add(-loginWindow)); err != nil {
+		return err
+	}
+	if err := confirm(); err != nil {
+		return err
+	}
+	return a.store.UncountLogin(ctx, byAddress)
+}
+
 // network is the address itself for IPv4. For IPv6 it is the first 64 bits,
 // as one computer picks the rest as it likes.
 func network(address netip.Addr) string {

@@ -9,9 +9,11 @@ import type {
   ChangedProxyConfig,
   CreatedApiKey,
   CreatedProxyToken,
+  GoogleLogin,
   Integration,
   IntegrationPage,
   Invitation,
+  LoginOptions,
   Me,
   Member,
   NewApi,
@@ -31,6 +33,7 @@ import type {
   SpecDownloadLink,
   SpecFile,
   SpecVersion,
+  StartedGoogleLogin,
   StartedSpecVersion,
   Tags,
 } from './read.ts';
@@ -157,6 +160,13 @@ const { get, ask, act } = inside();
 export const getMe = (): Promise<Me> => get('/api/v1/me', read.me);
 
 export const logIn = (email: string, password: string): Promise<void> => act('POST', sessionPath, { email, password });
+
+export const getLoginOptions = (): Promise<LoginOptions> => get('/api/v1/login-options', read.loginOptions);
+
+export const startGoogleLogin = (): Promise<StartedGoogleLogin> =>
+  ask('/api/v1/google-login', {}, read.startedGoogleLogin);
+
+export const logInWithGoogle = (login: GoogleLogin): Promise<void> => act('POST', '/api/v1/google-session', login);
 
 // logOut waits for the calls under way: a reply that came after it could
 // bring a new cookie. One that takes too long is given up.

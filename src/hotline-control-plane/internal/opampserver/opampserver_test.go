@@ -109,6 +109,9 @@ var _ = Describe("A proxy that connects", func() {
 
 	It("keeps its config while the store cannot tell which one is for it", func() {
 		sut := forAcme()
+		// A proxy whose message meets the broken store is told to come back later,
+		// and the control plane does not look for it until then.
+		sut.heartbeat = time.Hour
 		sut.HasProxyConfig(map[string]string{"env": "prod"})
 		proxy := sut.Connect("ws", map[string]string{"env": "prod"})
 		Eventually(sut.States).Should(Equal([]proxies.State{proxies.Applied}))
@@ -430,6 +433,9 @@ var _ = Describe("The place where proxies connect", func() {
 
 var errBroken = errors.New("broken")
 
+// errNoIntegrations is another one, so that the log tells the two apart.
+var errNoIntegrations = errors.New("no integrations")
+
 // store can break, as a database does.
 type store struct {
 	*inmemory.Store
@@ -567,12 +573,14 @@ type serverSUT struct {
 	secret    string
 	// reason is why its proxies do not take a config, if they do not.
 	reason string
-	server *httptest.Server
-	opamp  *opampserver.Server
+	// heartbeat is how often its proxies say that they are there.
+	heartbeat time.Duration
+	server    *httptest.Server
+	opamp     *opampserver.Server
 }
 
 func forAcme() *serverSUT {
-	sut := &serverSUT{store: &store{Store: inmemory.New()}, log: gbytes.NewBuffer()}
+	sut := &serverSUT{store: &store{Store: inmemory.New()}, log: gbytes.NewBuffer(), heartbeat: 100 * time.Millisecond}
 	users := accounts.New(sut.store, time.Now)
 	acme, err := users.CreateOrganization(context.Background(), "Acme")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
@@ -838,7 +846,7 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 		OpAMPServerURL:    strings.Replace(s.URL, "http", scheme, 1) + "/v1/opamp",
 		Header:            http.Header{"Authorization": {"Bearer " + secret}},
 		InstanceUid:       types.InstanceUid(p.id),
-		HeartbeatInterval: new(100 * time.Millisecond),
+		HeartbeatInterval: new(s.heartbeat),
 		Callbacks:         types.Callbacks{OnMessage: p.message, OnError: p.failed, OnConnectFailed: p.refused},
 	})).To(Succeed())
 	DeferCleanup(p.Stop)

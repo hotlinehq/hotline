@@ -167,6 +167,45 @@ func KeepsLogins(empty func() accounts.Store) {
 		Expect(err).To(MatchError(accounts.ErrNotFound))
 	})
 
+	It("knows a user by the one Google account they have", func() {
+		sut := forStore(empty())
+		eva, jan := sut.User("eva@acme.example"), sut.User("jan@acme.example")
+		_, err := sut.UserByGoogle(context.Background(), "1")
+		Expect(err).To(MatchError(accounts.ErrNotFound))
+
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed())
+
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed(), "again")
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "2")).To(MatchError(accounts.ErrOtherGoogle))
+		Expect(sut.ConnectGoogle(context.Background(), jan.ID, "1")).To(MatchError(accounts.ErrOtherGoogle))
+		Expect(sut.ConnectGoogle(context.Background(), uuid.NewV7(), "3")).To(MatchError(accounts.ErrOtherGoogle), "nobody")
+		Expect(sut.ConnectGoogle(context.Background(), jan.ID, "2")).To(Succeed())
+		Expect(sut.UserByGoogle(context.Background(), "1")).To(Equal(eva))
+		Expect(sut.UserByGoogle(context.Background(), "2")).To(Equal(jan))
+	})
+
+	It("takes the password of a user who comes with Google, and the sessions made with it", func() {
+		sut := forStore(empty())
+		eva, jan := sut.User("eva@acme.example"), sut.User("jan@acme.example")
+		sut.Session(jan, "jan")
+		sut.PasswordLink(eva, "first")
+		_, err := sut.SetPassword(context.Background(), hash("first"), "hash", noon())
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.AddSession(context.Background(), newSession(eva, "eva"), "hash")).To(Succeed())
+		sut.PasswordLink(eva, "second")
+
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed())
+
+		_, kept, err := sut.PasswordHash(context.Background(), "eva@acme.example")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(kept).To(BeEmpty())
+		Expect(sut.CheckPasswordLink(context.Background(), hash("second"), noon())).To(MatchError(accounts.ErrLink))
+		Expect(sut.LoggedIn("eva", "jan")).To(Equal([]string{"jan"}))
+		sut.Session(eva, "with Google")
+		Expect(sut.ConnectGoogle(context.Background(), eva.ID, "1")).To(Succeed())
+		Expect(sut.LoggedIn("with Google")).To(HaveLen(1), "there was no password")
+	})
+
 	It("counts the logins of each key within a window", func() {
 		sut := forStore(empty())
 		windowStart := noon().Add(-time.Minute)

@@ -41,7 +41,7 @@ var _ = Describe("The browser app", func() {
 		func(path string) {
 			Expect(forApp().LoggedIn().Get(path).Body.String()).To(Equal("the login"))
 		},
-		Entry(nil, "/login"), Entry(nil, "/invitation"), Entry(nil, "/password"),
+		Entry(nil, "/login"), Entry(nil, "/login/callback"), Entry(nil, "/invitation"), Entry(nil, "/password"),
 	)
 
 	It("gives its scripts to keep, as a changed one gets another name", func() {

@@ -22,6 +22,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
+
+	"hotline-control-plane/internal/googlelogin/pretendgoogle"
 )
 
 // TestEndToEnd runs the built hotline-control-plane program. It builds the
@@ -175,6 +177,24 @@ var _ = Describe("The hotline-control-plane program", func() {
 		sut.StopUntilItEnds()
 	})
 
+	It("lets users log in with Google when it has the client file", func() {
+		sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--google-client-file", googleFile("https://hotline.acme.example/login/callback"))
+
+		Expect(sut.Get("/api/v1/login-options")).To(MatchJSON(`{"google":true}`))
+		sut.StopUntilItEnds()
+	})
+
+	DescribeTable("does not start with a Google client file it cannot use, and does not repeat what is in it",
+		func(file func() string, says string) {
+			sut := forProgramWith(nowhere, "run", "--address", "127.0.0.1:0", "--google-client-file", file())
+
+			Eventually(sut.Session).Should(gexec.Exit(1))
+			Expect(string(sut.Err.Contents())).To(And(ContainSubstring(says), Not(ContainSubstring("the-client-secret"))))
+		},
+		Entry("that is not there", func() string { return "/nowhere" }, "the file that --google-client-file names cannot be read: no such file"),
+		Entry("without our address", func() string { return googleFile("https://hotline.acme.example/") }, "exactly one redirect address that ends in /login/callback"),
+	)
+
 	It("fails to migrate a database that does not answer", func() {
 		sut := forProgramWith(nowhere, "migrate")
 
@@ -278,6 +298,13 @@ func forProgram(args ...string) programSUT { return forCommand(os.Environ(), arg
 // forProgramWith runs the program with a database.
 func forProgramWith(database string, args ...string) programSUT {
 	return forCommand(append(os.Environ(), "DATABASE="+database), withDatabase(args))
+}
+
+// googleFile writes the client file of a pretend Google, and gives its name.
+func googleFile(redirect string) string {
+	name := filepath.Join(GinkgoT().TempDir(), "google.json")
+	Expect(os.WriteFile(name, pretendgoogle.ClientFile(redirect), 0o600)).WithOffset(1).To(Succeed())
+	return name
 }
 
 // withDatabase adds the flag of the database, and lets proxies connect at a

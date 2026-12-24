@@ -25,17 +25,26 @@ func KeepsMembers(empty func() accounts.Store) {
 		Expect(sut.Organizations(context.Background())).To(Equal([]accounts.Organization{acme, bolt, small}))
 	})
 
-	It("tells a member's role in one organization, and nobody else's", func() {
+	It("tells the role of who is logged in, in one organization, until the session is over", func() {
 		sut := forStore(empty())
 		acme, bolt := sut.Organization("Acme"), sut.Organization("Bolt")
-		eva := sut.User("eva@acme.example")
+		eva, jan := sut.User("eva@acme.example"), sut.User("jan@acme.example")
 		sut.Join(acme, eva, accounts.Viewer)
+		sut.Join(acme, jan, accounts.Admin)
+		sut.Session(eva, "eva")
+		sut.Session(eva, "eva elsewhere")
+		sut.Session(jan, "jan")
 
-		Expect(sut.Role(context.Background(), acme.ID, eva.ID)).To(Equal(accounts.Viewer))
+		Expect(sut.Role("eva", acme.ID)).To(Equal(accounts.Viewer))
+		Expect(sut.Role("jan", acme.ID)).To(Equal(accounts.Admin))
 		for _, organization := range []uuid.UUID{bolt.ID, uuid.NewV7()} {
-			_, err := sut.Role(context.Background(), organization, eva.ID)
+			_, err := sut.Role("eva", organization)
 			Expect(err).To(MatchError(accounts.ErrNotFound))
 		}
+		Expect(sut.DeleteSession(context.Background(), idOf("eva"))).To(Succeed())
+		_, err := sut.Role("eva", acme.ID)
+		Expect(err).To(MatchError(accounts.ErrNoSession))
+		Expect(sut.Role("eva elsewhere", acme.ID)).To(Equal(accounts.Viewer))
 	})
 
 	It("changes a member's role in one organization, and ends their sessions alone", func() {
@@ -51,9 +60,8 @@ func KeepsMembers(empty func() accounts.Store) {
 
 		Expect(sut.ChangeRole(context.Background(), eva.ID, acme.ID, jan.ID, accounts.Admin)).To(Succeed())
 
-		Expect(sut.Role(context.Background(), acme.ID, jan.ID)).To(Equal(accounts.Admin))
-		Expect(sut.Role(context.Background(), bolt.ID, jan.ID)).To(Equal(accounts.Viewer))
 		Expect(sut.LoggedIn("eva", "jan", "jan elsewhere")).To(Equal([]string{"eva"}))
+		Expect(sut.Memberships(jan.ID)).To(HaveExactElements(HaveField("Role", accounts.Admin), HaveField("Role", accounts.Viewer)))
 	})
 
 	It("removes a member from one organization, with their sessions and their password link", func() {
@@ -472,6 +480,11 @@ func (s storeSUT) PasswordLink(user accounts.User, token string) time.Time {
 	end := noon().Add(time.Hour)
 	Expect(s.KeepPasswordLinkOfAnyone(context.Background(), user.ID, hash(token), end)).WithOffset(1).To(Succeed())
 	return end
+}
+
+// Role is that of who has the session that starts with a token.
+func (s storeSUT) Role(token string, organization uuid.UUID) (accounts.Role, error) {
+	return s.Store.Role(context.Background(), organization, idOf(token))
 }
 
 // LoggedIn are those of the tokens whose session is there.

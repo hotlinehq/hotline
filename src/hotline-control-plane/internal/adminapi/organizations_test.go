@@ -82,14 +82,13 @@ var _ = Describe("Organizations through the admin API", func() {
 			`{"id":"` + jan.IDOf("zoe@acme.example") + `","email":"zoe@acme.example","role":"viewer"}]}`))
 
 		Expect(jan.call(http.MethodPut, members+"/"+jan.IDOf("zoe@acme.example"), `{"role":"admin"}`).Code).To(Equal(http.StatusNoContent))
-		Expect(zoe.call(http.MethodGet, invitations, "").Code).To(Equal(http.StatusOK), "with the new role, at once")
-		sut.After(10 * time.Minute)
-		Expect(zoe.Me().Code).To(Equal(http.StatusUnauthorized))
+		Expect(zoe.call(http.MethodGet, members, "").Code).To(Equal(http.StatusUnauthorized), "at once")
 		Expect(zoe.LogIn("zoe@acme.example", jansPassword).Code).To(Equal(http.StatusNoContent))
+		Expect(zoe.call(http.MethodGet, invitations, "").Code).To(Equal(http.StatusOK), "with the new role")
 		Expect(jan.call(http.MethodDelete, members+"/"+jan.IDOf("zoe@acme.example"), "").Code).To(Equal(http.StatusNoContent))
-		Expect(zoe.call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound), "at once")
-		sut.After(10 * time.Minute)
-		Expect(zoe.Me().Code).To(Equal(http.StatusUnauthorized))
+		Expect(zoe.call(http.MethodGet, members, "").Code).To(Equal(http.StatusUnauthorized), "at once")
+		Expect(zoe.LogIn("zoe@acme.example", jansPassword).Code).To(Equal(http.StatusNoContent))
+		Expect(zoe.call(http.MethodGet, members, "").Code).To(Equal(http.StatusNotFound), "no member")
 		Expect(jan.call(http.MethodDelete, members+"/"+jan.IDOf("jan@acme.example"), "")).To(refuse(http.StatusConflict, accounts.ErrLastAdmin.Error()))
 	})
 
@@ -143,6 +142,17 @@ var _ = Describe("Organizations through the admin API", func() {
 		bolt, bob := sut.OrganizationOf("Bolt", "bob@bolt.example")
 		Expect(sut.users.AddMember(context.Background(), idFrom(bolt), idFrom(bob.IDOf("zoe@acme.example")), accounts.Viewer)).To(Succeed())
 		Expect(jan.call(http.MethodPost, link, "")).To(refuse(http.StatusConflict, "another organization"))
+	})
+
+	It("let nobody in with a session that was just ended", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		stolen := jan.In(jan.organizations...)
+
+		Expect(jan.LogOut().Code).To(Equal(http.StatusNoContent))
+
+		Expect(stolen.call(http.MethodGet, "/api/v1/members", "")).To(refuse(http.StatusUnauthorized, "log in first"))
+		Expect(stolen.cookie).To(BeNil())
 	})
 
 	It("take nothing from an admin who is removed while their call arrives", func() {

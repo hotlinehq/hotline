@@ -417,6 +417,13 @@ nav a[aria-current] svg {
   max-width: 360px;
 }
 
+.gate #google svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  stroke: none;
+}
+
 .card {
   display: grid;
   gap: 14px;

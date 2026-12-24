@@ -110,7 +110,7 @@ test('the login loads without the rest of the app', async ({ hotline }) => {
   await hotline.sees('Log in');
   await hotline.page.waitForLoadState('networkidle');
 
-  expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(15_000);
+  expect(scripts.reduce((sum, size) => sum + size, 0)).toBeLessThan(16_000);
 });
 
 test('someone new joins with an invitation, once', async ({ hotline }) => {
@@ -126,6 +126,111 @@ test('someone new joins with an invitation, once', async ({ hotline }) => {
   expect(hotline.page.url()).not.toContain(token);
   await hotline.open(`/invitation#${token}`);
   await hotline.reads(/This link was used already/);
+});
+
+test('someone new joins with Google, and logs in with it later', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+
+  await hotline.open(`/invitation#${token}`);
+  await hotline.logInWithGoogle(email);
+  await hotline.sees('Integrations');
+  expect(hotline.page.url()).not.toContain('code=');
+  await hotline.follow('Tokens');
+  await hotline.sees('Proxy tokens');
+  const address = hotline.page.url();
+  await hotline.page.context().clearCookies();
+  await hotline.open(address);
+  await hotline.logInWithGoogle(email);
+
+  await hotline.sees('Proxy tokens');
+});
+
+test('a stranger does not get in with Google', async ({ hotline }) => {
+  await hotline.open();
+
+  await hotline.logInWithGoogle(hotline.newGmail());
+
+  await hotline.reads('There is no user with this email: ask an admin to invite you.');
+  await hotline.follow('Try again');
+  await hotline.sees('Log in');
+});
+
+test('an invitation can be tried again after the wrong Google account', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+  await hotline.open(`/invitation#${token}`);
+
+  await hotline.logInWithGoogle(hotline.newGmail());
+  await hotline.reads(/The invitation is for another email/);
+  await hotline.follow('Try again');
+  await hotline.logInWithGoogle(email);
+
+  await hotline.sees('Integrations');
+});
+
+test('a login with Google that this tab did not start asks nobody', async ({ hotline }) => {
+  let isAsked = false;
+  hotline.page.on('request', (request) => {
+    isAsked ||= request.url().endsWith('/api/v1/google-session');
+  });
+
+  await hotline.open('/login/callback?state=made-up&code=made-up');
+
+  await hotline.reads('This login was not started in this tab. Start it again.');
+  expect(isAsked).toBe(false);
+});
+
+test('a user who goes back from Google can start again', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+  await hotline.open(`/invitation#${token}`);
+  await hotline.press('Sign in with Google');
+  await hotline.page.getByLabel('Google email').waitFor();
+
+  await hotline.open('/login/callback?error=access_denied');
+  await hotline.reads('You did not finish the login with Google.');
+  await hotline.follow('Try again');
+  await hotline.logInWithGoogle(email);
+
+  await hotline.sees('Integrations');
+});
+
+test('the Google button works again after the Back button', async ({ hotline }) => {
+  await hotline.open();
+  await hotline.press('Sign in with Google');
+  await hotline.page.getByLabel('Google email').waitFor();
+
+  await hotline.page.goBack();
+  await hotline.press('Sign in with Google');
+
+  await hotline.page.getByLabel('Google email').waitFor();
+});
+
+test('a user who joins with Google while the login fails is sent to it', async ({ hotline }) => {
+  const { token, email } = await hotline.invited('viewer', hotline.newGmail());
+  await hotline.page.route('**/api/v1/google-session', (route) => route.fulfill({ status: 409, json: {} }));
+  await hotline.open(`/invitation#${token}`);
+
+  await hotline.logInWithGoogle(email);
+
+  await hotline.reads('You joined. Log in now.');
+});
+
+test('the login has no Google button where nobody set it up', async ({ hotline }) => {
+  await hotline.page.route('**/api/v1/login-options', (route) => route.fulfill({ json: { google: false } }));
+
+  await hotline.open();
+  await hotline.sees('Log in');
+  await hotline.page.waitForLoadState('networkidle');
+
+  await expect(hotline.page.getByRole('button', { name: 'Sign in with Google' })).toBeHidden();
+});
+
+test('a Google login that cannot be started is told', async ({ hotline }) => {
+  await hotline.page.route('**/api/v1/google-login', (route) => route.abort());
+  await hotline.open();
+
+  await hotline.press('Sign in with Google');
+
+  await hotline.reads('The control plane does not answer. Check your connection.');
 });
 
 test('a user who joins while the login fails is sent to it, as the invitation is used up', async ({ hotline }) => {

@@ -43,9 +43,12 @@ app:
 	cd src/hotline-control-plane-app && npm ci --no-fund --no-audit && npm run build
 
 # app-demo runs the control plane with everything in memory and sample
-# proxies, on http://127.0.0.1:8090.
+# proxies, on http://127.0.0.1:8090. To log in with Google there, give it the
+# client file of Google and your email there:
+#   make app-demo GOOGLE_FILE=~/.config/hotline/google.json GOOGLE_EMAIL=you@gmail.com
 app-demo: app
-	go run ./src/hotline-control-plane/testdata/demo
+	go run ./src/hotline-control-plane/testdata/demo \
+		$(if $(GOOGLE_FILE),--google-client-file $(GOOGLE_FILE) --google-email '$(GOOGLE_EMAIL)')
 
 # app-test checks the app's code and uses it in a real browser. It needs
 # Chromium: "npx playwright install chromium" in the app's folder.

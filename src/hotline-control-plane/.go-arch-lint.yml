@@ -30,6 +30,7 @@ components:
   apikeys: { in: internal/apikeys }
   browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
+  googlelogin: { in: internal/googlelogin }
   inmemory: { in: internal/inmemory }
   integrations: { in: internal/integrations }
   naming: { in: internal/naming }
@@ -37,6 +38,7 @@ components:
   operation: { in: internal/operation }
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
+  pretendgoogle: { in: internal/googlelogin/pretendgoogle }
   proxies: { in: internal/proxies }
   proxyconfigs: { in: internal/proxyconfigs }
   sampleapi: { in: internal/operation/sampleapi }
@@ -69,6 +71,7 @@ deps:
       - adminapi
       - apikeys
       - browserapp
+      - googlelogin
       - integrations
       - opampserver
       - postgres
@@ -78,6 +81,9 @@ deps:
       - specdiff
       - specfetch
       - specs
+  googlelogin:
+    mayDependOn:
+      - accounts
   inmemory:
     mayDependOn:
       - accounts
@@ -103,6 +109,9 @@ deps:
   postgrestest:
     mayDependOn:
       - postgres
+  pretendgoogle:
+    mayDependOn:
+      - googlelogin
   proxies:
     mayDependOn:
       - naming

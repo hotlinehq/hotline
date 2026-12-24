@@ -342,6 +342,22 @@ model {
         path 'internal/specfetch'
       }
     }
+    googlelogin = package 'googlelogin' {
+      #network
+      description 'Asks Google who a user is, with OpenID Connect'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/googlelogin'
+      }
+    }
+    pretendgoogle = package 'pretendgoogle' {
+      #network #test-only
+      description 'Stands in for Google in the tests and the demo'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/googlelogin/pretendgoogle'
+      }
+    }
     specarchive = package 'specarchive' {
       #domain
       description 'Keeps the files of a split spec as one zip archive'
@@ -534,10 +550,13 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.speccheck
   controlPlane.cmd -[imports]-> controlPlane.specdiff
   controlPlane.cmd -[imports]-> controlPlane.specfetch
+  controlPlane.cmd -[imports]-> controlPlane.googlelogin
   controlPlane.cmd -[imports]-> controlPlane.opampserver
   controlPlane.opampserver -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
   controlPlane.adminapi -[imports]-> controlPlane.accounts
+  controlPlane.googlelogin -[imports]-> controlPlane.accounts
+  controlPlane.pretendgoogle -[imports]-> controlPlane.googlelogin
   controlPlane.adminapi -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.specs
   controlPlane.adminapi -[imports]-> controlPlane.integrations

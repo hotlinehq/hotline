@@ -14,12 +14,12 @@ info:
     a `422` that names each place, such as `body.name`. A field or
     a query parameter this file does not have is ignored.
 
-    A user logs in with `POST /api/v1/session` and gets a cookie. The control
+    A user logs in with `POST /api/v1/session`, or with Google where that is set up, and gets a cookie. The control
     plane gives the cookie a new value every 10 minutes, with the reply to a call
-    that needs a session. Until then it trusts the cookie without looking the session up,
-    so where this file says that a user is logged out, a cookie they still have works for up to
-    10 minutes more. What they may do in an organization is looked up for each call, and
-    changes at once. A call that needs a session and has none gets a `401`. A call that
+    that needs a session. A call inside an organization looks up the session and the user's
+    role, so a logout or another role takes effect there at once. Elsewhere the control plane
+    trusts the cookie until its next value: where this file says that a user is logged out, a
+    cookie they still have works there for up to 10 minutes more. A call that needs a session and has none gets a `401`. A call that
     changes something and that a page of another website made gets a `403`.
 
     A call inside an organization names it in the header `X-Org`, with its ID. The reply of
@@ -132,7 +132,7 @@ paths:
       summary: Log out of this browser
       description: |-
         The browser forgets the cookie. A copy of it, if somebody has one,
-        works for up to 10 minutes more. Wait for the replies of other calls
+        works for up to 10 minutes more, but no longer inside an organization. Wait for the replies of other calls
         first: one that comes later can bring a new cookie.
       security: [{ session: [] }]
       responses:
@@ -141,6 +141,75 @@ paths:
           headers:
             Set-Cookie:
               description: Removes the cookie.
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/login-options:
+    get:
+      operationId: getLoginOptions
+      tags: [Login]
+      summary: See how users can log in
+      security: []
+      responses:
+        '200':
+          description: What a login page can offer besides the password.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginOptions' }
+              example: { google: true }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/google-login:
+    post:
+      operationId: startGoogleLogin
+      tags: [Login]
+      summary: Start a login with Google
+      description: |-
+        Keep the secret in the browser tab, and send the browser to the address.
+        Google sends it back to `/login/callback` with a `state` and a `code`.
+        `logInWithGoogle` takes all three. It gets a `404` when nobody set up
+        the login with Google.
+      security: []
+      responses:
+        '200':
+          description: The login that was started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StartedGoogleLogin' }
+              example: { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=…', secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/google-session:
+    post:
+      operationId: logInWithGoogle
+      tags: [Login]
+      summary: Log in with Google
+      description: |-
+        The user has to have an account with the email of the Google account, or
+        the token of an invitation for that email, which they accept with this
+        call. A user who joins this way needs no password. After the first time the
+        user is known by the ID of the Google account, also when its email is another one
+        that Google runs.
+
+        It takes away the password that the user may have, and ends the sessions made
+        with it: from then on they log in with Google.
+
+        Only an email that Google runs is taken: one of gmail.com, or of a company
+        account at Google. Any other, one that no user has, and one of another
+        Google account than before get a `403`. A login that was
+        started elsewhere, or that Google does not confirm, gets a `400` and has to be
+        started again. A `409` says that the user is a member now, or was one, and has
+        to log in. Failures count as in `logIn`, for the network address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleLogin' }
+            example: { secret: N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs, state: the-state, code: the-code }
+      responses:
+        '204':
+          description: The user is logged in, as after `logIn`.
+          headers:
+            Set-Cookie:
+              description: The session.
               schema: { type: string }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/me:
@@ -1191,6 +1260,25 @@ components:
         password:
           type: string
           maxLength: 200
+    LoginOptions:
+      type: object
+      required: [google]
+      properties:
+        google: { type: boolean, description: Whether users can log in with Google. }
+    StartedGoogleLogin:
+      type: object
+      required: [url, secret]
+      properties:
+        url: { type: string, description: The page of Google to send the browser to. }
+        secret: { type: string, description: What shows later that the same browser tab came back. }
+    GoogleLogin:
+      type: object
+      required: [secret, state, code]
+      properties:
+        secret: { type: string, minLength: 43, maxLength: 100, description: The one that `startGoogleLogin` gave. }
+        state: { type: string, maxLength: 100 }
+        code: { type: string, maxLength: 2000 }
+        invitation: { type: string, maxLength: 100, description: 'The token of an invitation to accept, if there is one.' }
     Me:
       type: object
       description: The user who is logged in.

@@ -133,13 +133,15 @@ test('an admin changes a role and removes a user, each after a second thought', 
   await expect(hotline.row(user.email)).toHaveCount(0);
 });
 
-test('an admin who makes themselves a viewer sees what a viewer sees', async ({ hotline }) => {
+test('an admin who makes themselves a viewer logs in again, and sees what a viewer sees', async ({ hotline }) => {
   const admin = await hotline.as('admin');
   await hotline.follow('Users');
   await hotline.row(admin.email).getByRole('button').click();
 
   await hotline.press('Make a viewer');
   await hotline.press('Change the role');
+  await hotline.reads('Your session has ended. Log in again.');
+  await hotline.logIn(admin);
 
   await hotline.sees('Integrations');
   await hotline.follow('Proxies');

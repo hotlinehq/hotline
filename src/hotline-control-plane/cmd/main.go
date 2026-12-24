@@ -27,6 +27,7 @@ import (
 	"hotline-control-plane/internal/adminapi"
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/browserapp"
+	"hotline-control-plane/internal/googlelogin"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/postgres"
@@ -96,9 +97,20 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		opampAddress := flags.String("opamp-address", "127.0.0.1:4320", "where proxies connect, at the path /v1/opamp")
 		opampURL := flags.String("opamp-url", "", "the public address proxies reach --opamp-address at, such as wss://hotline.acme.example/v1/opamp; the browser app shows it")
 		check = func() error { return checkOpampURL(*opampURL) }
+		googleFile := flags.String("google-client-file", "", "the JSON file that Google gives for a client of the type web application; with it, users can log in with Google")
 		shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop waits for the calls that are under way")
 		command = func(store *postgres.Store, logger *slog.Logger) error {
-			return serve(ctx, about, *address, *opampAddress, *opampURL, *shutdownTimeout, store, logger)
+			var google adminapi.Google
+			if *googleFile != "" {
+				file, err := (&secret{name: "google-client", file: *googleFile}).read()
+				if err != nil {
+					return err
+				}
+				if google, err = googlelogin.New([]byte(file), googlelogin.Real(), time.Now); err != nil {
+					return err
+				}
+			}
+			return serve(ctx, about, *address, *opampAddress, *opampURL, google, *shutdownTimeout, store, logger)
 		}
 	}
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
@@ -211,7 +223,7 @@ const specWorkEvery = 5 * time.Second
 // then lets the calls under way finish, for at most the shutdown timeout. A
 // database that cannot be used yet does not stop it: it is alive and not ready
 // until the database can.
-func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
+func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google adminapi.Google, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
 	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
 	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
 	stopMetrics, err := sendMetrics(ctx, about, fleet)
@@ -228,7 +240,7 @@ func serve(ctx context.Context, about *resource.Resource, address, opampAddress,
 		return errors.Join(err, listener.Close())
 	}
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
-	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
+	api := adminapi.Handler(store.Ready, accounts.New(accounts.Store(store), time.Now), google, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)

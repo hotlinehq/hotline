@@ -171,7 +171,10 @@ type browser struct {
 	authorization string
 }
 
-func forBrowser() browserSUT {
+func forBrowser() browserSUT { return forBrowserWith(nil) }
+
+// forBrowserWith is where users can also log in with this Google.
+func forBrowserWith(google adminapi.Google) browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
 	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now })
@@ -179,7 +182,7 @@ func forBrowser() browserSUT {
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
 	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
+	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, google, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", slog.New(slog.NewTextHandler(b.log, nil)))
 	return browserSUT{b}
 }
 
@@ -272,6 +275,24 @@ type frailStore struct {
 	*inmemory.Store
 
 	down bool
+	// addsNoSession fails that call alone.
+	addsNoSession bool
+	// joinsElsewhere makes the user just before they accept an invitation.
+	joinsElsewhere bool
+}
+
+func (s *frailStore) AcceptInvitation(ctx context.Context, token accounts.Hash, user accounts.User, passwordHash string, isNew bool, now time.Time) error {
+	if s.joinsElsewhere {
+		Expect(s.AddUser(ctx, accounts.User{ID: uuid.NewV7(), Email: user.Email, CreatedAt: now})).To(Succeed())
+	}
+	return s.Store.AcceptInvitation(ctx, token, user, passwordHash, isNew, now)
+}
+
+func (s *frailStore) AddSession(ctx context.Context, session accounts.Session, passwordHash string) error {
+	if s.addsNoSession {
+		return errDown
+	}
+	return s.Store.AddSession(ctx, session, passwordHash)
 }
 
 func (s *frailStore) CountLogin(ctx context.Context, key accounts.Hash, now, windowStart time.Time) (int, error) {
@@ -309,11 +330,11 @@ func (s *frailStore) Memberships(ctx context.Context, user uuid.UUID) ([]account
 	return s.Store.Memberships(ctx, user)
 }
 
-func (s *frailStore) Role(ctx context.Context, organization, user uuid.UUID) (accounts.Role, error) {
+func (s *frailStore) Role(ctx context.Context, organization, session uuid.UUID) (accounts.Role, error) {
 	if s.down {
 		return "", errDown
 	}
-	return s.Store.Role(ctx, organization, user)
+	return s.Store.Role(ctx, organization, session)
 }
 
 func (s *frailStore) DeleteSession(ctx context.Context, id uuid.UUID) error {
