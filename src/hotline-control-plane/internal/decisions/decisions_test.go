@@ -13,20 +13,29 @@ import (
 )
 
 // TestFeatures runs the Gherkin files in ./features. The run is strict: a step
-// without a definition fails.
+// without a definition fails, and so does a run that finds no scenario.
 func TestFeatures(t *testing.T) {
 	repository, err := os.OpenRoot("../../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = repository.Close() }()
+	sut := decisionsSUT{repository}
+	scenarios := 0
 	suite := godog.TestSuite{
-		Name:                "hotline-control-plane decisions",
-		ScenarioInitializer: decisionsSUT{repository}.AddSteps,
-		Options:             &godog.Options{Format: "progress", Paths: []string{"features"}, Strict: true, TestingT: t},
+		Name: "hotline-control-plane decisions",
+		// It is called once for each scenario, one after another.
+		ScenarioInitializer: func(sc *godog.ScenarioContext) {
+			scenarios++
+			sut.AddSteps(sc)
+		},
+		Options: &godog.Options{Format: "progress", Paths: []string{"features"}, Strict: true, TestingT: t},
 	}
 	if suite.Run() != 0 {
 		t.Fatal("feature files failed")
+	}
+	if scenarios == 0 {
+		t.Fatal("the feature files have no scenario")
 	}
 }
 
