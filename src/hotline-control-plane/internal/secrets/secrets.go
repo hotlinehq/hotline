@@ -37,7 +37,8 @@ func ParseKey(text string) (Key, error) {
 }
 
 func (k Key) cipher() cipher.AEAD {
-	// Neither fails with a key of this size.
+	// Neither fails with a key of this size. The second would in Go's strict FIPS
+	// mode, which we do not support.
 	block, _ := aes.NewCipher(k.bytes[:])
 	gcm, _ := cipher.NewGCM(block)
 	return gcm
@@ -124,7 +125,7 @@ func (s *Secrets) Delete(ctx context.Context, by, organization uuid.UUID, name s
 // ChangeKey encrypts every secret with the first key that still has another
 // one, and says how many. One that no key can read stays as it is and is named
 // in the error, and the others are changed all the same. Nor is one counted
-// that somebody saved again meanwhile, so it is done when a run counts none.
+// that somebody saved again meanwhile, so it is done when a run counts none and gives no error.
 func (s *Secrets) ChangeKey(ctx context.Context) (int, error) {
 	if len(s.keys) == 0 {
 		return 0, ErrNoKey

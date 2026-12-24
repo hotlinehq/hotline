@@ -102,16 +102,20 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 		change := forProgramWith(sut.database, "change-secrets-key", "--secrets-key-file", keyFile("new"), "--old-secrets-key-file", keyFile("old"))
 
 		Eventually(change.Session).Should(gexec.Exit(1))
-		Expect(change.Err).To(gbytes.Say("was encrypted with another key"))
+		Expect(string(change.Err.Contents())).To(And(ContainSubstring("was encrypted with another key"), Not(ContainSubstring(`"changed"`))))
 		Expect(sut.Read("older")).To(Equal("from Microsoft"))
 	})
 
-	It("changes no key for secrets to one that is none", func() {
-		change := forProgramWith(nowhere, "change-secrets-key", "--secrets-key-file", fileWith("s3cret"), "--old-secrets-key-file", keyFile("old"))
+	DescribeTable("changes no key for secrets when one of the two is none",
+		func(flag, other string) {
+			change := forProgramWith(nowhere, "change-secrets-key", flag, fileWith("s3cret"), other, keyFile("good"))
 
-		Eventually(change.Session).Should(gexec.Exit(1))
-		Expect(string(change.Err.Contents())).To(And(ContainSubstring("--secrets-key-file"), Not(ContainSubstring("s3cret"))))
-	})
+			Eventually(change.Session).Should(gexec.Exit(1))
+			Expect(string(change.Err.Contents())).To(And(ContainSubstring(flag), Not(ContainSubstring("s3cret"))))
+		},
+		Entry("the new one", "--secrets-key-file", "--old-secrets-key-file"),
+		Entry("the old one", "--old-secrets-key-file", "--secrets-key-file"),
+	)
 
 	It("does not take the same key for secrets as the new and the old one", func() {
 		same := keyFile("seen by somebody")

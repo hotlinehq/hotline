@@ -62,13 +62,19 @@ Keep a copy in a safe place, and never in the same backup as the database: who h
 
 To change the key, such as after somebody saw it:
 
-1. Start every copy of the control plane again with the new key as `--secrets-key-file` and the one before as `--old-secrets-key-file`. It reads secrets with both, and encrypts with the new one. A copy that still has the old key alone cannot read a secret that is saved meanwhile.
-2. Run `change-secrets-key` with both keys until it says `"changed":0`. It encrypts every secret with the new key. One that neither key reads is named, and stays as it is.
+1. Make the new key in a file of its own, as you still need the old one:
+
+   ```
+   (umask 077 && openssl rand -base64 32 > ~/hotline-secrets-new.key)
+   ```
+
+2. Start every copy of the control plane again with the new key as `--secrets-key-file` and the one before as `--old-secrets-key-file`. It reads secrets with both, and encrypts with the new one. A copy that still has the old key alone cannot read a secret that is saved meanwhile.
+3. Run `change-secrets-key` with both keys until it ends without an error and says `"changed":0`. It encrypts every secret with the new key. One that neither key reads is an error that names it: that organization has to enter it again, or delete it.
 
    ```
    go run ./cmd change-secrets-key --secrets-key-file ~/hotline-secrets-new.key --old-secrets-key-file ~/hotline-secrets.key --database-url-env DATABASE_URL
    ```
-3. Start every copy again without the old key.
+4. Start every copy again without the old key.
 
 A backup of the database from before still opens with the old key. So when somebody may have both, the organizations also have to replace the secrets themselves.
 

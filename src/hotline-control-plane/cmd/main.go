@@ -235,8 +235,11 @@ func changeSecretsKey(ctx context.Context, key, old *secret, store *postgres.Sto
 		return errSameKeys
 	}
 	changed, err := secrets.New(secrets.Store(store), time.Now, newKey, oldKey).ChangeKey(ctx)
+	if err != nil {
+		return fmt.Errorf("%d secrets were encrypted with the new key, but not all: %w", changed, err)
+	}
 	logger.Info("secrets encrypted with the new key", "changed", changed)
-	return err
+	return nil
 }
 
 var (
