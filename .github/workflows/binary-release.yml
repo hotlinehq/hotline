@@ -30,10 +30,10 @@ env:
   IMAGE: ghcr.io/hotlinehq/hotline-proxy
 
 # One publish of main at a time, so two pushes cannot swap the edge files
-# halfway. Each tag has a queue of its own: GitHub keeps only the newest run
+# halfway. Tags have a queue of their own: GitHub keeps only the newest run
 # that waits, so in one queue a push to main could cancel a release.
 concurrency:
-  group: binary-release-${{ github.ref }}
+  group: binary-release-${{ github.ref_type }}
   cancel-in-progress: false
 
 jobs:
