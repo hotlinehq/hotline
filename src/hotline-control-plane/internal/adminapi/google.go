@@ -69,7 +69,7 @@ func (a api) LogInWithGoogle(ctx context.Context, request LogInWithGoogleRequest
 // gives the reply to it. Any other error is one of refused.
 func (a api) googleRefused(ctx context.Context, err error) error {
 	for refusal, status := range map[error]int{
-		accounts.ErrOtherLogin: http.StatusBadRequest, accounts.ErrGoogleSaysNo: http.StatusBadRequest, accounts.ErrPasswordSet: http.StatusBadRequest, accounts.ErrTooManyLogins: http.StatusTooManyRequests,
+		accounts.ErrOtherLogin: http.StatusBadRequest, accounts.ErrGoogleSaysNo: http.StatusBadRequest, accounts.ErrPasswordSet: http.StatusBadRequest, accounts.ErrJustJoined: http.StatusBadRequest, accounts.ErrTooManyLogins: http.StatusTooManyRequests,
 		accounts.ErrNotGoogles: http.StatusForbidden, accounts.ErrNoUser: http.StatusForbidden, accounts.ErrOtherGoogle: http.StatusForbidden, accounts.ErrNotTheInvited: http.StatusForbidden,
 	} {
 		if errors.Is(err, refusal) {

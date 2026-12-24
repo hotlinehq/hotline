@@ -182,6 +182,21 @@ var _ = Describe("Joining with Google", func() {
 		Expect(err).To(MatchError(accounts.ErrNoSession))
 	})
 
+	It("can be tried again by someone new who joins two organizations at once", func() {
+		sut := forGoogle()
+		token := sut.Invited("jan@gmail.com")
+		sut.store.beforeWrite = func() {
+			_, err := sut.accounts.CreateUser(context.Background(), "jan@gmail.com")
+			Expect(err).NotTo(HaveOccurred())
+		}
+
+		_, _, err := sut.JoinWithGoogle(token, "1", "jan@gmail.com")
+		Expect(err).To(MatchError(accounts.ErrJustJoined))
+
+		_, _, err = sut.JoinWithGoogle(token, "1", "jan@gmail.com")
+		Expect(err).NotTo(HaveOccurred())
+	})
+
 	It("joins once when the invitation is withdrawn at the same time", func() {
 		sut := forGoogle()
 		invitation, token, err := sut.accounts.Invite(context.Background(), sut.boss.ID, sut.acme.ID, "jan@gmail.com", accounts.Viewer)

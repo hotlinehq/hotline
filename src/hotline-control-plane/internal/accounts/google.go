@@ -6,8 +6,8 @@ import (
 	"uuid"
 )
 
-// What a login with Google is refused with. All but ErrGoogleSaysNo and
-// ErrPasswordSet are for good, for the same account.
+// What a login with Google is refused with. ErrOtherLogin, ErrGoogleSaysNo,
+// ErrPasswordSet and ErrJustJoined are gone with another try.
 var (
 	ErrOtherLogin    = errors.New("this login was not started here: start it again")
 	ErrGoogleSaysNo  = errors.New("the login was not confirmed by Google: start it again")
@@ -15,6 +15,7 @@ var (
 	ErrNoUser        = errors.New("there is no user with this email: ask an admin to invite you")
 	ErrOtherGoogle   = errors.New("the user with this email logs in with another Google account")
 	ErrNotTheInvited = errors.New("the invitation is for another email than the one of this Google account")
+	ErrJustJoined    = errors.New("this user just joined another organization: accept the invitation again")
 	ErrPasswordSet   = errors.New("this user just got a new password: log in with Google again")
 )
 
@@ -103,6 +104,9 @@ func (a *Accounts) AcceptInvitationWithGoogle(ctx context.Context, token string,
 	}
 	if errors.Is(err, ErrLogin) {
 		err = ErrPasswordSet
+	}
+	if errors.Is(err, ErrEmailTaken) {
+		err = ErrJustJoined
 	}
 	return user, invitation.Organization, err
 }
