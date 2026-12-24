@@ -1,6 +1,6 @@
 # The proxy as a program file
 
-Agreed with Peter on 2026-11-10. Files: `.github/workflows/binary-build.yml`, `binary-package.yml`, `binary-pr.yml`, `binary-release.yml` and `.github/scripts/smoke-program.sh`.
+Agreed with Peter on 2026-11-10. Files: `.github/workflows/binary-build.yml`, `binary-package.yml`, `binary-pr.yml`, `binary-release.yml` and `smoke-program.sh` and `program-sbom.sh` in `.github/scripts`.
 
 ## What it is
 

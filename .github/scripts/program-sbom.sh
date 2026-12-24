@@ -16,7 +16,9 @@ for tarball in "$folder/hotline-proxy_${label}"_*.tar.gz; do
   system=$(basename "$tarball" .tar.gz)
   mkdir "$work/$system"
   tar -C "$work/$system" -xzf "$tarball" hotline-proxy
-  go version -m "$work/$system/hotline-proxy" | awk '$1 == "dep" { print $2, $3 }' > "$work/$system/libraries"
+  go version -m "$work/$system/hotline-proxy" |
+    awk '$1 == "dep" || $1 == "=>" { print $1, $2, $3 }' > "$work/$system/libraries"
+  [ -s "$work/$system/libraries" ] || { echo "$system names no library"; exit 1; }
 done
 for system in "$work"/*; do
   diff "$work/hotline-proxy_${label}_linux_amd64/libraries" "$system/libraries" || {
