@@ -304,7 +304,7 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 	s.ConnectProxy(id, map[string]string{"of": strings.ToLower(name)})
 	s.checkedSpec(id, admin, strings.ToLower(name), "broken")
 	ready := s.checkedSpec(id, admin, strings.ToLower(name)+"-ready")
-	_, err := s.users.SaveLoginService(context.Background(), idFrom(admin.IDOf("admin"+domain)), accounts.LoginService{
+	_, _, err := s.users.SaveLoginService(context.Background(), idFrom(admin.IDOf("admin"+domain)), accounts.LoginService{
 		Organization: idFrom(id), Name: strings.ToLower(name), ReturnAddress: "https://hotline.example/login/" + strings.ToLower(name) + "/callback",
 		Provider: "https://login" + domain[1:], ClientID: "hotline",
 	})

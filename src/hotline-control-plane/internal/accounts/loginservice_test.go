@@ -320,7 +320,7 @@ func acmesService() accounts.LoginService {
 func (s linksSUT) SavedService() accounts.LoginService {
 	service := acmesService()
 	service.Organization = s.acme.ID
-	service, err := s.accounts.SaveLoginService(context.Background(), s.boss.ID, service)
+	service, _, err := s.accounts.SaveLoginService(context.Background(), s.boss.ID, service)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return service
 }

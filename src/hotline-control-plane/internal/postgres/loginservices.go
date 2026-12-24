@@ -11,8 +11,8 @@ import (
 	"hotline-control-plane/internal/accounts"
 )
 
-func (s *Store) SaveLoginService(ctx context.Context, by uuid.UUID, service accounts.LoginService) error {
-	return s.asAdmin(ctx, by, service.Organization, func(tx pgx.Tx) error {
+func (s *Store) SaveLoginService(ctx context.Context, by uuid.UUID, service accounts.LoginService) (replaced uuid.UUID, err error) {
+	err = s.asAdmin(ctx, by, service.Organization, func(tx pgx.Tx) error {
 		var used bool
 		err := tx.QueryRow(ctx, `
 			SELECT EXISTS (SELECT FROM organizations JOIN login_services ON login_services.organization_id = organizations.id
@@ -20,14 +20,20 @@ func (s *Store) SaveLoginService(ctx context.Context, by uuid.UUID, service acco
 		if used {
 			return accounts.ErrLoginNameUsed
 		}
+		if err == nil {
+			err = tx.QueryRow(ctx, "DELETE FROM login_services WHERE organization_id = $1 AND NOT is_on RETURNING id", service.Organization).Scan(&replaced)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
 		return do(ctx, tx, err,
 			statement{"UPDATE organizations SET login_name = $2 WHERE id = $1", []any{service.Organization, service.Name}},
-			statement{"DELETE FROM login_services WHERE organization_id = $1 AND NOT is_on", []any{service.Organization}},
 			statement{`
 				INSERT INTO login_services (id, organization_id, is_on, return_address, provider, client_id, issuer, log_in_address, notes_address, keys_address, saved_at)
 				VALUES ($1, $2, false, $3, $4, $5, $6, $7, $8, $9, $10)`,
 				[]any{service.ID, service.Organization, service.ReturnAddress, service.Provider, service.ClientID, service.Issuer, service.LogIn, service.Notes, service.Keys, service.SavedAt}})
 	})
+	return replaced, err
 }
 
 const selectLoginServices = `
@@ -101,32 +107,30 @@ func (s *Store) InvitationByEmail(ctx context.Context, organization uuid.UUID, e
 	return hash, orLinkError(err)
 }
 
-func (s *Store) AddSessionOfService(ctx context.Context, session accounts.Session, service uuid.UUID) error {
+func (s *Store) AddSessionOfService(ctx context.Context, session accounts.Session, service accounts.LoginService, account string) error {
 	return s.together(ctx, func(tx pgx.Tx) error {
 		// It waits for a change of the organization that is under way, which may
 		// end sessions, and then sees it.
-		var on bool
+		var on, theirs bool
 		err := lockOrganization(ctx, tx, session.Caller.Organization)
 		if err == nil {
-			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM login_services WHERE id = $1 AND is_on)", service).Scan(&on)
+			err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM login_services WHERE id = $1 AND is_on)", service.ID).Scan(&on)
 		}
 		if err == nil && !on {
 			return accounts.ErrNoLoginService
 		}
 		if err == nil {
-			err = checkMember(ctx, tx, session.Caller)
+			// Whoever is no member any more has no account either.
+			err = tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT FROM login_service_accounts
+					WHERE organization_id = $1 AND issuer = $2 AND client_id = $3 AND account = $4 AND user_id = $5)`,
+				session.Caller.Organization, service.Issuer, service.ClientID, account, session.Caller.User).Scan(&theirs)
+		}
+		if err == nil && !theirs {
+			return accounts.ErrNotInvited
 		}
 		return do(ctx, tx, err, addSessionHere(session))
 	})
-}
-
-func checkMember(ctx context.Context, tx pgx.Tx, caller accounts.Caller) error {
-	var role accounts.Role
-	err := tx.QueryRow(ctx, "SELECT role FROM members WHERE organization_id = $1 AND user_id = $2", caller.Organization, caller.User).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return accounts.ErrNotInvited
-	}
-	return err
 }
 
 // addSessionHere adds a session of one organization alone.

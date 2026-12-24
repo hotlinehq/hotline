@@ -61,10 +61,10 @@ type ServiceAccount struct {
 type loginServiceStore interface {
 	// SaveLoginService keeps a service that is not on, in place of the one the
 	// organization was trying out, and gives the organization its name. by has
-	// to be an admin, as ChangeRole says, here and below. It gives
-	// ErrLoginNameTaken, or ErrLoginNameUsed when a service is on under another
-	// name.
-	SaveLoginService(ctx context.Context, by uuid.UUID, service LoginService) error
+	// to be an admin, as ChangeRole says, here and below. It gives the ID of the
+	// service that was replaced, if any, and ErrLoginNameTaken, or
+	// ErrLoginNameUsed when a service is on under another name.
+	SaveLoginService(ctx context.Context, by uuid.UUID, service LoginService) (replaced uuid.UUID, err error)
 	// LoginServices are those of an organization, the one that is on first.
 	LoginServices(ctx context.Context, organization uuid.UUID) ([]LoginService, error)
 	// LoginServiceNamed is the one that is on in the organization with the short
@@ -73,10 +73,10 @@ type loginServiceStore interface {
 	// SwitchOnLoginService lets users in through a service that was tried out,
 	// and no more through the one before. The codes take the place of all
 	// recovery codes. Sessions that opened the organization alone end, and so do
-	// password links that its admins made. account
-	// is the one of by at the service, in place of the one they had there, so
-	// that they get in. It gives ErrNotConfirmed when the service was saved again
-	// since, and ErrOtherAccount when another member has the account.
+	// password links that its admins made. account is the one of by at the
+	// service, in place of the one they had there, so that they get in. It gives
+	// ErrNotConfirmed when the service was saved again since, and
+	// ErrOtherAccount when another member has the account.
 	SwitchOnLoginService(ctx context.Context, by, organization, id uuid.UUID, account string, codes []Hash) error
 
 	// UserOfService is the user who logged in before with an account of the
@@ -91,17 +91,20 @@ type loginServiceStore interface {
 	InvitationByEmail(ctx context.Context, organization uuid.UUID, email string, now time.Time) (Hash, error)
 	// AddSessionOfService adds a session for the service's organization alone.
 	// It gives ErrNoLoginService when the service is not on any more, and
-	// ErrNotInvited when the user is no member any more.
-	AddSessionOfService(ctx context.Context, session Session, service uuid.UUID) error
+	// ErrNotInvited when the account there is not the user's any more: an admin
+	// removed them since.
+	AddSessionOfService(ctx context.Context, session Session, service LoginService, account string) error
 }
 
 var loginName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$`)
 
 // SaveLoginService keeps a service that an admin wants to try out. It lets
-// nobody in before SwitchOnLoginService.
-func (a *Accounts) SaveLoginService(ctx context.Context, by uuid.UUID, service LoginService) (LoginService, error) {
+// nobody in before SwitchOnLoginService. It gives the service as it was stored,
+// and the ID of the one it replaced, if any.
+func (a *Accounts) SaveLoginService(ctx context.Context, by uuid.UUID, service LoginService) (saved LoginService, replaced uuid.UUID, err error) {
 	service.ID, service.IsOn, service.SavedAt = uuid.NewV7(), false, a.time()
-	return service, a.store.SaveLoginService(ctx, by, service)
+	replaced, err = a.store.SaveLoginService(ctx, by, service)
+	return service, replaced, err
 }
 
 // CheckLoginService finds what is wrong with what an admin typed.
@@ -194,7 +197,7 @@ func (a *Accounts) LogInWithService(ctx context.Context, service LoginService, a
 		return User{}, "", err
 	}
 	token, err := a.startSession(ctx, Caller{User: user.ID, Organization: service.Organization}, func(session Session) error {
-		return a.store.AddSessionOfService(ctx, session, service.ID)
+		return a.store.AddSessionOfService(ctx, session, service, account.ID)
 	})
 	return user, token, err
 }

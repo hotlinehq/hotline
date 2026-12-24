@@ -16,25 +16,29 @@ type serviceAccount struct {
 	issuer, clientID, account string
 }
 
-func (s *Store) SaveLoginService(_ context.Context, by uuid.UUID, service accounts.LoginService) error {
+func (s *Store) SaveLoginService(_ context.Context, by uuid.UUID, service accounts.LoginService) (replaced uuid.UUID, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkAdmin(by, service.Organization); err != nil {
-		return err
+		return uuid.Nil(), err
 	}
 	if on, found := s.loginServiceOn(service.Organization); found && on.Name != service.Name {
-		return accounts.ErrLoginNameUsed
+		return uuid.Nil(), accounts.ErrLoginNameUsed
 	}
 	for organization, name := range s.loginNames {
 		if organization != service.Organization && name == service.Name {
-			return accounts.ErrLoginNameTaken
+			return uuid.Nil(), accounts.ErrLoginNameTaken
 		}
 	}
 	s.loginNames[service.Organization] = service.Name
 	s.loginServices = append(slices.DeleteFunc(s.loginServices, func(other accounts.LoginService) bool {
-		return other.Organization == service.Organization && !other.IsOn
+		isIt := other.Organization == service.Organization && !other.IsOn
+		if isIt {
+			replaced = other.ID
+		}
+		return isIt
 	}), service)
-	return nil
+	return replaced, nil
 }
 
 func (s *Store) loginServiceOn(organization uuid.UUID) (accounts.LoginService, bool) {
@@ -145,13 +149,14 @@ func (s *Store) InvitationByEmail(_ context.Context, organization uuid.UUID, ema
 	return accounts.Hash{}, accounts.ErrLink
 }
 
-func (s *Store) AddSessionOfService(_ context.Context, session accounts.Session, service uuid.UUID) error {
+func (s *Store) AddSessionOfService(_ context.Context, session accounts.Session, service accounts.LoginService, account string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if on, found := s.loginServiceOn(session.Caller.Organization); !found || on.ID != service {
+	if on, found := s.loginServiceOn(session.Caller.Organization); !found || on.ID != service.ID {
 		return accounts.ErrNoLoginService
 	}
-	if s.member(session.Caller.Organization, session.Caller.User) < 0 {
+	// Whoever is no member any more has no account either.
+	if user, found := s.serviceAccounts[serviceAccount{service.Organization, service.Issuer, service.ClientID, account}]; !found || user != session.Caller.User {
 		return accounts.ErrNotInvited
 	}
 	s.sessions[session.Caller.Session] = session

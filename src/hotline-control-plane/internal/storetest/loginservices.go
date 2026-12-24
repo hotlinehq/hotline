@@ -44,10 +44,10 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		bolt, jan := sut.Company("Bolt")
 		sut.Saved(sut.acme, sut.eva, "acme")
 
-		Expect(sut.SaveLoginService(context.Background(), jan.ID, newLoginService(bolt, "acme"))).To(MatchError(accounts.ErrLoginNameTaken))
+		Expect(sut.Save(jan.ID, newLoginService(bolt, "acme"))).To(MatchError(accounts.ErrLoginNameTaken))
 		sut.On(sut.acme, sut.eva, "acme-inc")
-		Expect(sut.SaveLoginService(context.Background(), jan.ID, newLoginService(bolt, "acme"))).To(Succeed(), "it is free again")
-		Expect(sut.SaveLoginService(context.Background(), sut.eva.ID, newLoginService(sut.acme, "other"))).To(MatchError(accounts.ErrLoginNameUsed))
+		Expect(sut.Save(jan.ID, newLoginService(bolt, "acme"))).To(Succeed(), "it is free again")
+		Expect(sut.Save(sut.eva.ID, newLoginService(sut.acme, "other"))).To(MatchError(accounts.ErrLoginNameUsed))
 	})
 
 	It("does not switch on a service that was saved again, or that is on, or another organization's", func() {
@@ -71,7 +71,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		on := sut.On(sut.acme, sut.eva, "acme")
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, jan.ID: accounts.ErrNotFound} {
-			Expect(sut.SaveLoginService(context.Background(), by, newLoginService(sut.acme, "acme"))).To(MatchError(why))
+			Expect(sut.Save(by, newLoginService(sut.acme, "acme"))).To(MatchError(why))
 			Expect(sut.SwitchOnLoginService(context.Background(), by, sut.acme.ID, on.ID, "1", nil)).To(MatchError(why))
 			Expect(sut.ReplaceRecoveryCodes(context.Background(), by, sut.acme.ID, nil)).To(MatchError(why))
 		}
@@ -132,12 +132,13 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(sut.AcceptInvitation(context.Background(), hash("invitation"), zoe, "", false, noon())).To(Succeed())
 		Expect(sut.CheckPasswordLink(context.Background(), hash("before"), noon())).To(Succeed())
 		sut.Session(zoe, "everywhere")
-		sut.SessionHere(service, zoe, "here")
+		Expect(sut.ConnectToService(context.Background(), service, zoe.ID, "zoe's")).To(Succeed())
+		sut.SessionHere(service, zoe, "zoe's", "here")
 
 		Expect(sut.KeepPasswordLink(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID, hash("acme's"), noon())).To(MatchError(accounts.ErrOwnLogin))
 		Expect(sut.ChangeRole(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID, accounts.Admin)).To(Succeed())
 		Expect(sut.LoggedIn("here", "everywhere")).To(Equal([]string{"everywhere"}))
-		sut.SessionHere(service, zoe, "again")
+		sut.SessionHere(service, zoe, "zoe's", "again")
 		Expect(boltsLink("after")).To(Succeed(), "no password opens Acme")
 		Expect(sut.RemoveMember(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID)).To(Succeed())
 
@@ -202,7 +203,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(sut.Role("everywhere", sut.acme.ID)).To(Equal(accounts.Admin), "before the service is on")
 
 		service := sut.On(sut.acme, sut.eva, "acme")
-		here := sut.SessionHere(service, sut.eva, "here")
+		here := sut.SessionHere(service, sut.eva, "admin's", "here")
 
 		Expect(sut.Role("here", sut.acme.ID)).To(Equal(accounts.Admin))
 		_, err := sut.Role("here", bolt.ID)
@@ -222,7 +223,9 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(err).NotTo(HaveOccurred())
 		sut.Join(sut.acme, server, accounts.Admin)
 
-		session := sut.SessionHere(sut.On(sut.acme, sut.eva, "acme"), server, "here")
+		service := sut.On(sut.acme, sut.eva, "acme")
+		Expect(sut.ConnectToService(context.Background(), service, server.ID, "server's")).To(Succeed())
+		session := sut.SessionHere(service, server, "server's", "here")
 
 		read, err := sut.Store.Session(context.Background(), session.Caller.Session)
 		Expect(err).NotTo(HaveOccurred())
@@ -231,7 +234,7 @@ func KeepsLoginServices(empty func() accounts.Store) {
 
 	It("ends the sessions of the organization when another service is switched on", func() {
 		sut := forLoginServices(empty())
-		sut.SessionHere(sut.On(sut.acme, sut.eva, "acme"), sut.eva, "here")
+		sut.SessionHere(sut.On(sut.acme, sut.eva, "acme"), sut.eva, "admin's", "here")
 		sut.Session(sut.eva, "everywhere")
 
 		later := sut.On(sut.acme, sut.eva, "acme")
@@ -240,14 +243,43 @@ func KeepsLoginServices(empty func() accounts.Store) {
 		Expect(sut.LoginServices(context.Background(), sut.acme.ID)).To(Equal([]accounts.LoginService{later}))
 	})
 
-	It("makes a session only for a member, and only while the service is on", func() {
+	It("makes a session only for the user who has the account now, and only while the service is on", func() {
 		sut := forLoginServices(empty())
-		old := sut.On(sut.acme, sut.eva, "acme")
-		stranger := sut.User("zoe@acme.example")
+		old, zoe := sut.On(sut.acme, sut.eva, "acme"), sut.User("zoe@acme.example")
+		with := func(user accounts.User, account string) error {
+			return sut.AddSessionOfService(context.Background(), sessionHere(old, user, account), old, account)
+		}
+		Expect(with(zoe, "first")).To(MatchError(accounts.ErrNotInvited))
+		sut.Join(sut.acme, zoe, accounts.Viewer)
+		Expect(sut.ConnectToService(context.Background(), old, zoe.ID, "first")).To(Succeed())
+		Expect(sut.RemoveMember(context.Background(), sut.eva.ID, sut.acme.ID, zoe.ID)).To(Succeed())
+		sut.Join(sut.acme, zoe, accounts.Viewer)
+		Expect(sut.ConnectToService(context.Background(), old, zoe.ID, "second")).To(Succeed())
 
-		Expect(sut.AddSessionOfService(context.Background(), sessionHere(old, stranger, "a"), old.ID)).To(MatchError(accounts.ErrNotInvited))
+		Expect(with(zoe, "first")).To(MatchError(accounts.ErrNotInvited))
+		Expect(with(zoe, "admin's")).To(MatchError(accounts.ErrNotInvited))
+		Expect(with(zoe, "second")).To(Succeed())
 		sut.On(sut.acme, sut.eva, "acme")
-		Expect(sut.AddSessionOfService(context.Background(), sessionHere(old, sut.eva, "a"), old.ID)).To(MatchError(accounts.ErrNoLoginService))
+		Expect(with(zoe, "second")).To(MatchError(accounts.ErrNoLoginService))
+	})
+
+	It("tells which service a new one replaced", func() {
+		sut := forLoginServices(empty())
+		save := func() (service, replaced uuid.UUID) {
+			next := newLoginService(sut.acme, "acme")
+			replaced, err := sut.SaveLoginService(context.Background(), sut.eva.ID, next)
+			Expect(err).NotTo(HaveOccurred())
+			return next.ID, replaced
+		}
+
+		first, none := save()
+		_, replaced := save()
+		sut.On(sut.acme, sut.eva, "acme")
+		_, on := save()
+
+		Expect(none).To(Equal(uuid.Nil()))
+		Expect(replaced).To(Equal(first))
+		Expect(on).To(Equal(uuid.Nil()), "the one that is on stays")
 	})
 
 	It("lets an admin in once with a recovery code, and nobody else", func() {
@@ -313,10 +345,15 @@ func newLoginService(of accounts.Organization, name string) accounts.LoginServic
 	}
 }
 
+func (s loginServicesSUT) Save(by uuid.UUID, service accounts.LoginService) error {
+	_, err := s.SaveLoginService(context.Background(), by, service)
+	return err
+}
+
 // Saved stores a service that is not on.
 func (s loginServicesSUT) Saved(of accounts.Organization, by accounts.User, name string) accounts.LoginService {
 	service := newLoginService(of, name)
-	Expect(s.SaveLoginService(context.Background(), by.ID, service)).WithOffset(1).To(Succeed())
+	Expect(s.Save(by.ID, service)).WithOffset(1).To(Succeed())
 	return service
 }
 
@@ -343,9 +380,9 @@ func sessionHere(service accounts.LoginService, user accounts.User, token string
 	return session
 }
 
-// SessionHere stores such a session.
-func (s loginServicesSUT) SessionHere(service accounts.LoginService, user accounts.User, token string) accounts.Session {
+// SessionHere stores such a session, of a user who came with an account.
+func (s loginServicesSUT) SessionHere(service accounts.LoginService, user accounts.User, account, token string) accounts.Session {
 	session := sessionHere(service, user, token)
-	Expect(s.AddSessionOfService(context.Background(), session, service.ID)).WithOffset(1).To(Succeed())
+	Expect(s.AddSessionOfService(context.Background(), session, service, account)).WithOffset(1).To(Succeed())
 	return session
 }

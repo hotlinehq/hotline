@@ -213,7 +213,7 @@ func (s programSUT) Post(path, body string) *http.Response {
 // HasLoginService gives the organization one that is on. No service is behind it.
 func (s savedSecretsSUT) HasLoginService(name string) {
 	ctx, users := context.Background(), accounts.New(s.store, time.Now)
-	saved, err := users.SaveLoginService(ctx, s.admin, accounts.LoginService{Organization: s.organization, Name: name})
+	saved, _, err := users.SaveLoginService(ctx, s.admin, accounts.LoginService{Organization: s.organization, Name: name})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	_, err = users.SwitchOnLoginService(ctx, s.admin, saved, accounts.ServiceAccount{ID: "1", Email: "eva@acme.example"})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

@@ -82,7 +82,7 @@ func (s *Services) CanSave() bool { return s.secrets.HasKey() }
 
 // secretOf is the name of a service's secret. The service that is on keeps its
 // own while an admin tries out another.
-func secretOf(service accounts.LoginService) string { return "login " + service.ID.String() }
+func secretOf(service uuid.UUID) string { return "login " + service.String() }
 
 // Save keeps a service for an admin to test, after a look whether there is one
 // at the address. Users log in as before until SwitchOn.
@@ -102,34 +102,32 @@ func (s *Services) Save(ctx context.Context, by uuid.UUID, service accounts.Logi
 		return ErrUnreachable
 	}
 	service.Issuer, service.LogIn, service.Notes, service.Keys = at.Issuer, at.LogIn, at.Notes, at.Keys
-	before, err := s.users.LoginServices(ctx, service.Organization)
+	service, replaced, err := s.users.SaveLoginService(ctx, by, service)
 	if err != nil {
 		return err
 	}
-	if service, err = s.users.SaveLoginService(ctx, by, service); err != nil {
+	if replaced != uuid.Nil() {
+		s.forget(ctx, by, service.Organization, replaced)
+	}
+	if err := s.secrets.Save(ctx, by, service.Organization, secretOf(service.ID), clientSecret); err != nil {
 		return err
 	}
-	if err := s.secrets.Save(ctx, by, service.Organization, secretOf(service), clientSecret); err != nil {
-		return err
-	}
-	// Another admin may have switched one on since, which stays then.
+	// Another admin may have replaced it since, and found no secret to forget.
 	left, err := s.users.LoginServices(ctx, service.Organization)
 	if err != nil {
 		return err
 	}
-	for _, old := range before {
-		if !slices.ContainsFunc(left, func(one accounts.LoginService) bool { return one.ID == old.ID }) {
-			s.forget(ctx, by, old)
-		}
+	if !slices.ContainsFunc(left, func(one accounts.LoginService) bool { return one.ID == service.ID }) {
+		s.forget(ctx, by, service.Organization, service.ID)
 	}
 	return nil
 }
 
 // forget deletes the secret of a service that is gone. When that fails, the
 // secret opens nothing here any more, so the caller need not know.
-func (s *Services) forget(ctx context.Context, by uuid.UUID, service accounts.LoginService) {
-	if err := s.secrets.Delete(ctx, by, service.Organization, secretOf(service)); err != nil {
-		s.logger.WarnContext(ctx, "the secret of an old login service was not deleted", "organization.id", service.Organization.String(), "login_service.id", service.ID.String(), "error", err.Error())
+func (s *Services) forget(ctx context.Context, by, organization, service uuid.UUID) {
+	if err := s.secrets.Delete(ctx, by, organization, secretOf(service)); err != nil {
+		s.logger.WarnContext(ctx, "the secret of an old login service was not deleted", "organization.id", organization.String(), "login_service.id", service.String(), "error", err.Error())
 	}
 }
 
@@ -178,7 +176,7 @@ func (s *Services) SwitchOn(ctx context.Context, by, organization uuid.UUID, sec
 		return nil, err
 	}
 	for _, old := range on {
-		s.forget(ctx, by, old)
+		s.forget(ctx, by, organization, old.ID)
 	}
 	return codes, nil
 }
@@ -197,18 +195,19 @@ func (s *Services) Start(ctx context.Context, name string) (address, secret stri
 // of their session. from is the network address the login comes from.
 func (s *Services) LogIn(ctx context.Context, from netip.Addr, name, secret, state, code string) (accounts.User, uuid.UUID, string, error) {
 	var service accounts.LoginService
-	var account accounts.ServiceAccount
-	err := s.users.LimitLogins(ctx, from, func() (err error) {
-		if service, err = s.users.LoginServiceNamed(ctx, name); err == nil {
-			account, err = s.finish(ctx, service, secret, state, code)
-		}
-		return err
-	})
 	var user accounts.User
 	var token string
-	if err == nil {
+	err := s.users.LimitLogins(ctx, from, func() (err error) {
+		if service, err = s.users.LoginServiceNamed(ctx, name); err != nil {
+			return err
+		}
+		account, err := s.finish(ctx, service, secret, state, code)
+		if err != nil {
+			return err
+		}
 		user, token, err = s.users.LogInWithService(ctx, service, account)
-	}
+		return err
+	})
 	if err != nil && s.isGone(ctx, service) {
 		err = accounts.ErrNotConfirmed
 	}
@@ -231,7 +230,7 @@ func (s *Services) finish(ctx context.Context, service accounts.LoginService, se
 	if !s.CanSave() {
 		return accounts.ServiceAccount{}, ErrNoKey
 	}
-	clientSecret, err := s.secrets.Read(ctx, service.Organization, secretOf(service))
+	clientSecret, err := s.secrets.Read(ctx, service.Organization, secretOf(service.ID))
 	if err != nil {
 		return accounts.ServiceAccount{}, fmt.Errorf("the secret of the login service: %w", err)
 	}

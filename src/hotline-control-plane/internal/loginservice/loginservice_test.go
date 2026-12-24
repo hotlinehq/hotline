@@ -180,12 +180,19 @@ var _ = Describe("Setting up a login service", func() {
 		Expect(err).To(MatchError(accounts.ErrNotConfirmed))
 	})
 
-	It("tells when it cannot look which secrets are old", func() {
-		sut := forServices()
-		sut.store.beforeSave = func() { sut.store.down = "LoginServices" }
+	DescribeTable("leaves no secret behind when two admins save at the same time",
+		func(during func(store *frailStore) *func()) {
+			sut := forServices()
+			*during(sut.store) = func() { Expect(sut.Save(sut.Service())).To(Succeed()) }
 
-		Expect(sut.Save(sut.Service())).To(MatchError(errDown))
-	})
+			Expect(sut.Save(sut.Service())).To(Succeed())
+
+			Expect(sut.Secrets()).To(Equal(1))
+			Expect(sut.TestAs("eva@acme.example")).NotTo(BeEmpty())
+		},
+		Entry("before the service is stored", func(store *frailStore) *func() { return &store.beforeSave }),
+		Entry("before its secret is stored", func(store *frailStore) *func() { return &store.beforeSaveSecret }),
+	)
 
 	It("logs no more than the start of what a service answers", func() {
 		sut := forServices()
@@ -218,6 +225,19 @@ var _ = Describe("A login through the organization's service", func() {
 		_, _, _, err := sut.LogIn(context.Background(), home(), "acme", "", "", "")
 
 		Expect(err).To(MatchError(accounts.ErrNoLoginService))
+	})
+
+	It("counts as failed when we refuse the user", func() {
+		sut := forServices()
+		sut.SwitchedOn()
+		for range 100 {
+			_, _, _, err := sut.LogInAs("mallory@acme.example")
+			Expect(err).To(MatchError(accounts.ErrNotInvited))
+		}
+
+		_, _, _, err := sut.LogInAs("eva@acme.example")
+
+		Expect(err).To(MatchError(accounts.ErrTooManyLogins))
 	})
 
 	It("is not one that somebody else started", func() {
@@ -445,14 +465,14 @@ type frailStore struct {
 	*inmemory.Store
 
 	down string
-	// These run once: before a service is saved, a secret is read, or a session
-	// is added.
-	beforeSave, beforeSecret, beforeSession func()
+	// These run once: before a service or a secret is saved, a secret is read, or
+	// a session is added.
+	beforeSave, beforeSaveSecret, beforeSecret, beforeSession func()
 }
 
-func (s *frailStore) AddSessionOfService(ctx context.Context, session accounts.Session, service uuid.UUID) error {
+func (s *frailStore) AddSessionOfService(ctx context.Context, session accounts.Session, service accounts.LoginService, account string) error {
 	once(&s.beforeSession)
-	return s.Store.AddSessionOfService(ctx, session, service)
+	return s.Store.AddSessionOfService(ctx, session, service, account)
 }
 
 func once(run *func()) {
@@ -462,7 +482,7 @@ func once(run *func()) {
 	}
 }
 
-func (s *frailStore) SaveLoginService(ctx context.Context, by uuid.UUID, service accounts.LoginService) error {
+func (s *frailStore) SaveLoginService(ctx context.Context, by uuid.UUID, service accounts.LoginService) (uuid.UUID, error) {
 	once(&s.beforeSave)
 	return s.Store.SaveLoginService(ctx, by, service)
 }
@@ -482,6 +502,7 @@ func (s *frailStore) LoginServices(ctx context.Context, organization uuid.UUID) 
 }
 
 func (s *frailStore) SaveSecret(ctx context.Context, secret secrets.Secret) error {
+	once(&s.beforeSaveSecret)
 	return cmp.Or(s.fails("SaveSecret"), s.Store.SaveSecret(ctx, secret))
 }
 
