@@ -113,6 +113,15 @@ var _ = Describe("The hotline-control-plane program with a real database", func(
 		Expect(string(change.Err.Contents())).To(And(ContainSubstring("--secrets-key-file"), Not(ContainSubstring("s3cret"))))
 	})
 
+	It("does not take the same key for secrets as the new and the old one", func() {
+		same := keyFile("seen by somebody")
+
+		change := forProgramWith(nowhere, "change-secrets-key", "--secrets-key-file", same, "--old-secrets-key-file", same)
+
+		Eventually(change.Session).Should(gexec.Exit(1))
+		Expect(change.Err).To(gbytes.Say("the new and the old key for secrets are the same"))
+	})
+
 	It("reads the database's URL from a file", func() {
 		sut := forProgram("migrate", "--database-url-file", fileWith(postgrestest.EmptyDatabase()+"\n"))
 

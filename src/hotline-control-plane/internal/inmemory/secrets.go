@@ -55,13 +55,15 @@ func (s *Store) Secrets(context.Context) ([]secrets.Secret, error) {
 	return slices.Collect(maps.Values(s.secrets)), nil
 }
 
-func (s *Store) ReplaceEncrypted(_ context.Context, secret secrets.Secret, encrypted []byte) error {
+func (s *Store) ReplaceEncrypted(_ context.Context, secret secrets.Secret, encrypted []byte) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	place := secretPlace{secret.Organization, secret.Name}
-	if kept, found := s.secrets[place]; found && slices.Equal(kept.Encrypted, secret.Encrypted) {
-		kept.Encrypted = encrypted
-		s.secrets[place] = kept
+	kept, found := s.secrets[place]
+	if !found || !slices.Equal(kept.Encrypted, secret.Encrypted) {
+		return false, nil
 	}
-	return nil
+	kept.Encrypted = encrypted
+	s.secrets[place] = kept
+	return true, nil
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ var (
 )
 
 // Key encrypts secrets, with AES-256-GCM.
-type Key struct{ cipher cipher.AEAD }
+type Key struct{ bytes [32]byte }
 
 // ParseKey reads a key. The error does not repeat it.
 func ParseKey(text string) (Key, error) {
@@ -32,12 +33,14 @@ func ParseKey(text string) (Key, error) {
 	if err != nil || len(key) != 32 {
 		return Key{}, ErrKey
 	}
+	return Key{bytes: [32]byte(key)}, nil
+}
+
+func (k Key) cipher() cipher.AEAD {
 	// Neither fails with a key of this size.
-	block, _ := aes.NewCipher(key)
-	// Each encryption gets a new random nonce, which stands before the text. That
-	// is safe for the first 4 billion secrets of a key.
-	gcm, _ := cipher.NewGCMWithRandomNonce(block)
-	return Key{cipher: gcm}, nil
+	block, _ := aes.NewCipher(k.bytes[:])
+	gcm, _ := cipher.NewGCM(block)
+	return gcm
 }
 
 // Secret is one secret as a Store keeps it.
@@ -69,9 +72,10 @@ type Store interface {
 	DeleteSecret(ctx context.Context, by, organization uuid.UUID, name string) error
 	// Secrets are those of all organizations.
 	Secrets(ctx context.Context) ([]Secret, error)
-	// ReplaceEncrypted writes the same secret, encrypted with another key. It
-	// does nothing when the secret was saved again or deleted since it was read.
-	ReplaceEncrypted(ctx context.Context, secret Secret, encrypted []byte) error
+	// ReplaceEncrypted writes the same secret, encrypted with another key, and
+	// says whether it did. It does nothing when the secret was saved again or
+	// deleted since it was read.
+	ReplaceEncrypted(ctx context.Context, secret Secret, encrypted []byte) (bool, error)
 }
 
 // Secrets encrypts and decrypts what a Store keeps.
@@ -119,7 +123,8 @@ func (s *Secrets) Delete(ctx context.Context, by, organization uuid.UUID, name s
 
 // ChangeKey encrypts every secret with the first key that still has another
 // one, and says how many. One that no key can read stays as it is and is named
-// in the error, and the others are changed all the same.
+// in the error, and the others are changed all the same. Nor is one counted
+// that somebody saved again meanwhile, so it is done when a run counts none.
 func (s *Secrets) ChangeKey(ctx context.Context) (int, error) {
 	if len(s.keys) == 0 {
 		return 0, ErrNoKey
@@ -131,31 +136,46 @@ func (s *Secrets) ChangeKey(ctx context.Context) (int, error) {
 	changed, failures := 0, []error{}
 	for _, secret := range all {
 		text, isFirst, err := s.decrypt(secret)
-		if err == nil && isFirst {
-			continue
-		}
-		if err == nil {
-			err = s.store.ReplaceEncrypted(ctx, secret, s.encrypt(secret, text))
-		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("the secret %q of the organization %s: %w", secret.Name, secret.Organization, err))
 			continue
 		}
-		changed++
+		if isFirst {
+			continue
+		}
+		replaced, err := s.store.ReplaceEncrypted(ctx, secret, s.encrypt(secret, text))
+		if err != nil {
+			failures = append(failures, err)
+			break
+		}
+		if replaced {
+			changed++
+		}
 	}
 	return changed, errors.Join(failures...)
 }
 
+// encrypt gives a new random nonce, a number that a key uses once, and the text
+// encrypted with it. Random ones are safe for the first 4 billion texts of a key.
 func (s *Secrets) encrypt(secret Secret, text []byte) []byte {
-	return s.keys[0].cipher.Seal(nil, nil, text, secret.place())
+	gcm := s.keys[0].cipher()
+	nonce := make([]byte, gcm.NonceSize())
+	// It never fails: Go ends the program when the system has no randomness.
+	_, _ = rand.Read(nonce)
+	return gcm.Seal(nonce, nonce, text, secret.place())
 }
 
 // decrypt gives the text, and whether the first key encrypted it.
 func (s *Secrets) decrypt(secret Secret) ([]byte, bool, error) {
 	var text []byte
 	with := slices.IndexFunc(s.keys, func(key Key) bool {
+		gcm := key.cipher()
+		size := gcm.NonceSize()
+		if len(secret.Encrypted) < size {
+			return false
+		}
 		var err error
-		text, err = key.cipher.Open(nil, nil, secret.Encrypted, secret.place())
+		text, err = gcm.Open(nil, secret.Encrypted[:size], secret.Encrypted[size:], secret.place())
 		return err == nil
 	})
 	if with < 0 {

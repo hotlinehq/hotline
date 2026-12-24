@@ -157,9 +157,21 @@ var _ = Describe("The secrets of an organization", func() {
 			Expect(sut.Get("login")).To(Equal("from Microsoft"))
 		})
 
-		It("tell when the store takes no change", func() {
+		It("are not counted when somebody saves them at the same moment", func() {
 			sut := forAcme(keyOf("old"))
 			sut.HasSaved("login", "from Microsoft")
+			sut.StartsAgainWith(keyOf("new"), keyOf("old"))
+
+			sut.store.beforeReplace = func() { sut.HasSaved("login", "newer") }
+
+			Expect(sut.ChangeKey(context.Background())).To(BeZero())
+			Expect(sut.Get("login")).To(Equal("newer"))
+		})
+
+		It("are left alone once the store takes no change, as the next would fail too", func() {
+			sut := forAcme(keyOf("old"))
+			sut.HasSaved("login", "from Microsoft")
+			sut.HasSaved("other", "for something else")
 			sut.StartsAgainWith(keyOf("new"), keyOf("old"))
 
 			sut.store.replaceFailure = errDown
@@ -167,6 +179,7 @@ var _ = Describe("The secrets of an organization", func() {
 
 			Expect(changed).To(BeZero())
 			Expect(err).To(MatchError(errDown))
+			Expect(sut.store.replaced).To(Equal(1))
 		})
 
 		It("are not changed without a key", func() {
@@ -210,6 +223,9 @@ type frailStore struct {
 	*inmemory.Store
 
 	failure, replaceFailure error
+	// beforeReplace is what others do between the read and the change.
+	beforeReplace func()
+	replaced      int
 }
 
 func (s *frailStore) Secret(ctx context.Context, organization uuid.UUID, name string) (secrets.Secret, error) {
@@ -226,9 +242,13 @@ func (s *frailStore) Secrets(ctx context.Context) ([]secrets.Secret, error) {
 	return s.Store.Secrets(ctx)
 }
 
-func (s *frailStore) ReplaceEncrypted(ctx context.Context, secret secrets.Secret, encrypted []byte) error {
+func (s *frailStore) ReplaceEncrypted(ctx context.Context, secret secrets.Secret, encrypted []byte) (bool, error) {
+	s.replaced++
 	if s.replaceFailure != nil {
-		return s.replaceFailure
+		return false, s.replaceFailure
+	}
+	if s.beforeReplace != nil {
+		s.beforeReplace()
 	}
 	return s.Store.ReplaceEncrypted(ctx, secret, encrypted)
 }
@@ -282,7 +302,7 @@ func (s secretsSUT) Kept(name string) secrets.Secret {
 
 // Overwrite changes the store past the control plane.
 func (s secretsSUT) Overwrite(name string, encrypted []byte) {
-	Expect(s.store.ReplaceEncrypted(context.Background(), s.Kept(name), encrypted)).WithOffset(1).To(Succeed())
+	Expect(s.store.ReplaceEncrypted(context.Background(), s.Kept(name), encrypted)).WithOffset(1).To(BeTrue())
 }
 
 // OfAnotherOrganization is what the store has of a secret with the same name.

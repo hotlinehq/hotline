@@ -222,12 +222,18 @@ func changeSecretsKey(ctx context.Context, key, old *secret, store *postgres.Sto
 	if err != nil {
 		return err
 	}
+	if keys[0] == keys[1] {
+		return errSameKeys
+	}
 	changed, err := secrets.New(secrets.Store(store), time.Now, keys...).ChangeKey(ctx)
 	logger.Info("secrets encrypted with the new key", "changed", changed)
 	return err
 }
 
-var errOldKeyAlone = errors.New("--old-secrets-key-env and --old-secrets-key-file need the new key too, with --secrets-key-env or --secrets-key-file")
+var (
+	errOldKeyAlone = errors.New("--old-secrets-key-env and --old-secrets-key-file need the new key too, with --secrets-key-env or --secrets-key-file")
+	errSameKeys    = errors.New("the new and the old key for secrets are the same")
+)
 
 var errOpampURL = errors.New("--opamp-url has to be a full address with ws, wss, http or https, such as wss://hotline.acme.example/v1/opamp")
 

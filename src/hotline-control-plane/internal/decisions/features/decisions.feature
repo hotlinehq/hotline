@@ -68,6 +68,6 @@ Feature: The control plane still follows the decision log
     And the file .github/workflows/control-plane-image-release.yml holds ".github/scripts/smoke-control-plane-image.sh"
 
   Scenario: control-plane. An organization's secrets are encrypted by us, with a key that is not in the database
-    Then the file src/hotline-control-plane/internal/secrets/secrets.go holds "cipher.NewGCMWithRandomNonce"
+    Then the file src/hotline-control-plane/internal/secrets/secrets.go holds "cipher.NewGCM"
     And the file src/hotline-control-plane/cmd/main.go holds "change-secrets-key"
     And the file src/hotline-control-plane/internal/postgres/schema/00001_accounts.sql holds "encrypted bytea NOT NULL"

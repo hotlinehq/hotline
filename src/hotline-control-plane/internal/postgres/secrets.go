@@ -50,8 +50,8 @@ func (s *Store) Secrets(ctx context.Context) ([]secrets.Secret, error) {
 	return pgx.CollectRows(rows, scanSecret)
 }
 
-func (s *Store) ReplaceEncrypted(ctx context.Context, secret secrets.Secret, encrypted []byte) error {
-	_, err := s.pool.Exec(ctx, "UPDATE secrets SET encrypted = $4 WHERE organization_id = $1 AND name = $2 AND encrypted = $3",
+func (s *Store) ReplaceEncrypted(ctx context.Context, secret secrets.Secret, encrypted []byte) (bool, error) {
+	replaced, err := s.pool.Exec(ctx, "UPDATE secrets SET encrypted = $4 WHERE organization_id = $1 AND name = $2 AND encrypted = $3",
 		secret.Organization, secret.Name, secret.Encrypted, encrypted)
-	return err
+	return replaced.RowsAffected() > 0, err
 }

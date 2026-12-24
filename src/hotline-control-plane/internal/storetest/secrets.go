@@ -82,9 +82,9 @@ func KeepsSecrets(empty func() AccountsAndSecrets) {
 		acme, eva := sut.Company("Acme")
 		read, other := sut.Secret(acme, eva, "login", "old key"), sut.Secret(acme, eva, "other", "old key")
 
-		Expect(sut.secrets.ReplaceEncrypted(context.Background(), read, []byte("new key"))).To(Succeed())
-		Expect(sut.secrets.ReplaceEncrypted(context.Background(), read, []byte("too late"))).To(Succeed())
-		Expect(sut.secrets.ReplaceEncrypted(context.Background(), newSecret(acme, eva, "gone", "a"), []byte("b"))).To(Succeed())
+		Expect(sut.secrets.ReplaceEncrypted(context.Background(), read, []byte("new key"))).To(BeTrue())
+		Expect(sut.secrets.ReplaceEncrypted(context.Background(), read, []byte("too late"))).To(BeFalse())
+		Expect(sut.secrets.ReplaceEncrypted(context.Background(), newSecret(acme, eva, "gone", "a"), []byte("b"))).To(BeFalse())
 
 		read.Encrypted = []byte("new key")
 		Expect(sut.secrets.Secrets(context.Background())).To(ConsistOf(read, other))
