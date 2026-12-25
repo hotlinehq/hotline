@@ -74,6 +74,10 @@ test('says when Grafana Cloud has no such stack, or refuses the token', async ({
 
   await hotline.looksUpStack('bolt', 'glc_demo');
   await hotline.reads('no stack of Grafana Cloud has this name, or the token may not read it');
+  await hotline.page.getByRole('radio', { name: /^By hand/ }).check();
+  await hotline.page.getByRole('radio', { name: /^From Grafana Cloud/ }).check();
+  await expect(hotline.page.getByLabel('Stack', { exact: true }), 'what was typed stays').toHaveValue('bolt');
+  await expect(hotline.page.getByLabel('Grafana Cloud token')).toHaveValue('glc_demo');
   await hotline.looksUpStack('demo', 'wrong');
   await hotline.reads('this is no token that Grafana Cloud knows');
 });

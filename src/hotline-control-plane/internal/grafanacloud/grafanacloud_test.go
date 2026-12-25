@@ -47,6 +47,14 @@ var _ = Describe("A Grafana Cloud stack", func() {
 		Entry("when Grafana Cloud fails", "acme", http.StatusInternalServerError, observability.ErrUnreachable),
 	)
 
+	It("is read up to a mebibyte", func() {
+		sut := forGrafanaCloud().Telling(padded(1<<20), connections)
+
+		_, err := sut.SourceOf("acme")
+
+		Expect(err).NotTo(HaveOccurred())
+	})
+
 	It("is not looked up with a token that cannot be sent", func() {
 		sut := forGrafanaCloud()
 
@@ -75,7 +83,7 @@ var _ = Describe("A Grafana Cloud stack", func() {
 		Entry("not in JSON", `<html>`, connections),
 		Entry("without an address", `{"hmInstancePromId":1,"hlInstanceId":2,"hlInstanceUrl":"https://logs.example","htInstanceId":3,"htInstanceUrl":"https://tempo.example"}`, connections),
 		Entry("without a user number", strings.Replace(stack, `"hlInstanceId":765432,`, "", 1), connections),
-		Entry("longer than any stack", `{"hmInstancePromUrl":"`+strings.Repeat("a", 1<<20)+`"}`, connections),
+		Entry("longer than a mebibyte", padded(1<<20+1), connections),
 		Entry("with connections not in JSON", stack, `<html>`),
 		Entry("without a push address", stack, `{}`),
 	)
@@ -95,6 +103,12 @@ const (
 		"hlInstanceId":765432,"hlInstanceUrl":"https://logs-prod-012.grafana.net","htInstanceId":345678,"htInstanceUrl":"https://tempo-prod-10-prod-eu-west-2.grafana.net","regionSlug":"prod-eu-west-2"}`
 	connections = `{"otlpHttpUrl":"https://otlp-gateway-prod-eu-west-2.grafana.net","influxUrl":"https://influx-prod-24-prod-eu-west-2.grafana.net"}`
 )
+
+// padded is the stack, padded with a field of no use to a length in bytes.
+func padded(length int) string {
+	start := `{"pad":"`
+	return start + strings.Repeat("a", length-len(start)-len(`",`)-len(stack)+1) + `",` + stack[1:]
+}
 
 func forGrafanaCloud() *grafanaCloudSUT {
 	sut := &grafanaCloudSUT{api: &api{stack: stack, connections: connections}}

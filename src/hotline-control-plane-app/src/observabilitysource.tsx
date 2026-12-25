@@ -11,7 +11,7 @@ import {
 import { useAction, useAsked } from './asking.ts';
 import { Copied, Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { NewObservabilitySource, ObservabilitySource, ObservabilitySourcePart } from './read.ts';
+import type { NewObservabilitySource, ObservabilitySource, ObservabilitySourcePart, StackSource } from './read.ts';
 
 type PartName = 'metrics' | 'logs' | 'traces';
 
@@ -140,6 +140,7 @@ const noPart: ObservabilitySourcePart = { address: '', user: '' };
 // way the admin sees every address before it is tested and saved.
 function SetUp({ place, before, saved }: SetUpProps): JSX.Element {
   const [isByHand, setIsByHand] = useState(before !== undefined);
+  const [stack, setStack] = useState('');
   const [source, setSource] = useState<NewObservabilitySource>({
     pushAddress: before?.pushAddress ?? '',
     metrics: before?.metrics ?? noPart,
@@ -187,8 +188,14 @@ function SetUp({ place, before, saved }: SetUpProps): JSX.Element {
       ) : (
         <GrafanaCloudForm
           place={place}
-          filled={(filled) => {
-            setSource(filled);
+          stack={stack}
+          setStack={setStack}
+          token={source.token}
+          setToken={(token) => {
+            setSource({ ...source, token });
+          }}
+          filled={(found) => {
+            setSource({ ...found, token: source.token });
             setIsByHand(true);
           }}
         />
@@ -197,18 +204,19 @@ function SetUp({ place, before, saved }: SetUpProps): JSX.Element {
   );
 }
 
+interface GrafanaCloudFormProps {
+  place: Place;
+  stack: string;
+  setStack: (stack: string) => void;
+  token: string;
+  setToken: (token: string) => void;
+  filled: (source: StackSource) => void;
+}
+
 // GrafanaCloudForm asks Grafana Cloud for the source of a stack. The token
 // needs the scope stacks:read for that, and the scopes to read metrics, logs
-// and traces to be saved with the source.
-function GrafanaCloudForm({
-  place,
-  filled,
-}: {
-  place: Place;
-  filled: (source: NewObservabilitySource) => void;
-}): JSX.Element {
-  const [stack, setStack] = useState('');
-  const [token, setToken] = useState('');
+// and traces to be saved with the source, so it is the source's token.
+function GrafanaCloudForm({ place, stack, setStack, token, setToken, filled }: GrafanaCloudFormProps): JSX.Element {
   const { busy, error, run } = useAction();
   const wrong = (field: string): string => (error instanceof Refused ? error.of(`body.${field}`) : '');
   const isShown = wrong('stack') !== '' || wrong('token') !== '';
@@ -218,7 +226,7 @@ function GrafanaCloudForm({
       onSubmit={(event) => {
         event.preventDefault();
         run(async () => {
-          filled({ ...(await lookUpGrafanaCloudStack(place.organization.id, stack, token)), token });
+          filled(await lookUpGrafanaCloudStack(place.organization.id, stack, token));
         });
       }}
     >
