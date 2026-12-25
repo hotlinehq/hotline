@@ -23,6 +23,7 @@ import type {
   NewInvitation,
   NewLoginService,
   NewObservabilitySource,
+  StackSource,
   NewProxyConfig,
   ObservabilitySource,
   OpampServer,
@@ -299,6 +300,11 @@ export const getObservabilitySource = (organization: string): Promise<Observabil
 // three answered.
 export const saveObservabilitySource = (organization: string, source: NewObservabilitySource): Promise<void> =>
   inside(organization).act('PUT', observabilitySourcePath, source);
+
+// lookUpGrafanaCloudStack is the source of a stack of Grafana Cloud, for the
+// admin to save with the token.
+export const lookUpGrafanaCloudStack = (organization: string, stack: string, token: string): Promise<StackSource> =>
+  inside(organization).ask(`${observabilitySourcePath}/grafana-cloud`, { stack, token }, read.stackSource);
 
 // runQuery asks the organization's observability source.
 export const runQuery = (organization: string, query: Query): Promise<QueryAnswer> =>

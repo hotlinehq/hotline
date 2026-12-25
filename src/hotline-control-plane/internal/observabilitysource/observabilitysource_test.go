@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -14,6 +15,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 
 	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/grafanacloud"
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/observability"
 	"hotline-control-plane/internal/observabilitysource"
@@ -185,6 +187,44 @@ var _ = Describe("An organization's observability source", func() {
 	})
 })
 
+var _ = Describe("An observability source from a stack of Grafana Cloud", func() {
+	It("is filled in from the stack's name and a token", func() {
+		sut := forSources()
+
+		source, err := sut.FromGrafanaCloud(context.Background(), sut.acme.ID, "acme", "glc_token")
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(source).To(Equal(observability.Source{
+			PushAddress: "https://otlp-gateway-prod-eu-west-2.grafana.net/otlp",
+			Metrics:     observability.Part{Address: sut.server.URL + "/api/prom", User: "1"},
+			Logs:        observability.Part{Address: sut.server.URL, User: "2"},
+			Traces:      observability.Part{Address: sut.server.URL + "/tempo", User: "3"},
+		}))
+		Expect(sut.Save(source)).To(Succeed(), "it passes its test")
+	})
+
+	It("says whether the name or the token was wrong", func() {
+		sut := forSources()
+
+		_, err := sut.FromGrafanaCloud(context.Background(), sut.acme.ID, "Acme", "glc_token")
+		Expect(err).To(MatchError(grafanacloud.ErrStackName))
+		_, err = sut.FromGrafanaCloud(context.Background(), sut.acme.ID, "other", "glc_token")
+		Expect(err).To(MatchError(grafanacloud.ErrNoStack))
+		_, err = sut.FromGrafanaCloud(context.Background(), sut.acme.ID, "acme", "glc_other")
+		Expect(err).To(Equal(grafanacloud.ErrUnknownToken))
+	})
+
+	It("says only that Grafana Cloud did not answer, and why in the log", func() {
+		sut := forSources()
+		sut.backend.down = "/api/instances/acme"
+
+		_, err := sut.FromGrafanaCloud(context.Background(), sut.acme.ID, "acme", "glc_token")
+
+		Expect(err).To(Equal(observability.ErrUnreachable))
+		Expect(sut.log).To(gbytes.Say(`Grafana Cloud did not give a stack.*status 500`))
+	})
+})
+
 var _ = Describe("The observability source in memory", func() {
 	It("answers the questions of each organization that saved none", func() {
 		sut := forSources().WithSourceInMemory()
@@ -245,6 +285,7 @@ func theKey() secrets.Key {
 func forSourcesThat(connect http.RoundTripper, keys ...secrets.Key) *sourcesSUT {
 	sut := &sourcesSUT{store: inmemory.New(), backend: &backend{token: "glc_token"}, log: gbytes.NewBuffer()}
 	sut.server = httptest.NewServer(sut.backend)
+	sut.backend.address = sut.server.URL
 	DeferCleanup(sut.server.Close)
 	if connect == nil {
 		connect = sut.server.Client().Transport
@@ -259,6 +300,12 @@ func forSourcesThat(connect http.RoundTripper, keys ...secrets.Key) *sourcesSUT 
 	sut.jan = member(users, sut.acme.ID, "jan@acme.example", accounts.Viewer)
 	sut.Sources = sut.with(keys...)
 	return sut
+}
+
+// stackOf is how a pretend Grafana Cloud tells of the stack acme, whose
+// parts are at the backend.
+func stackOf(backend string) string {
+	return `{"hmInstancePromId":1,"hmInstancePromUrl":"` + backend + `","hlInstanceId":2,"hlInstanceUrl":"` + backend + `","htInstanceId":3,"htInstanceUrl":"` + backend + `"}`
 }
 
 func member(users *accounts.Accounts, organization uuid.UUID, email string, role accounts.Role) uuid.UUID {
@@ -281,7 +328,7 @@ type sourcesSUT struct {
 }
 
 func (s *sourcesSUT) with(keys ...secrets.Key) *observabilitysource.Sources {
-	return observabilitysource.New(secrets.New(s.store, time.Now, keys...), s.connect, time.Now, slog.New(slog.NewTextHandler(s.log, nil)))
+	return observabilitysource.New(secrets.New(s.store, time.Now, keys...), s.connect, time.Now, slog.New(slog.NewTextHandler(s.log, nil))).WithGrafanaCloudAt(s.server.URL + "/api")
 }
 
 // WithSourceInMemory gives organizations without a source of their own one in memory,
@@ -360,6 +407,8 @@ type backend struct {
 	redirect bool
 	// cut is a path whose answer stops before its end.
 	cut string
+	// address is where it is, to which the stack acme points.
+	address string
 }
 
 func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -379,6 +428,12 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == b.down:
 		w.WriteHeader(http.StatusInternalServerError)
+	case r.URL.Path == "/api/instances/acme":
+		_, _ = w.Write([]byte(stackOf(b.address)))
+	case r.URL.Path == "/api/instances/acme/connections":
+		_, _ = w.Write([]byte(`{"otlpHttpUrl":"https://otlp-gateway-prod-eu-west-2.grafana.net"}`))
+	case strings.HasPrefix(r.URL.Path, "/api/instances/"):
+		w.WriteHeader(http.StatusNotFound)
 	case r.URL.Path == b.cut:
 		w.Header().Set("Content-Length", "100")
 		_, _ = w.Write([]byte(`{"status":`))

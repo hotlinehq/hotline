@@ -99,7 +99,7 @@ var _ = Describe("Every operation of the admin API", func() {
 			"listMembers", "changeRole", "removeMember", "createPasswordLink", "listInvitations", "inviteMember", "withdrawInvitation",
 			"listProxyTokens", "createProxyToken", "deleteProxyToken", "listApiKeys", "createApiKey", "deleteApiKey",
 			"getLoginService", "saveLoginService", "testLoginService", "switchOnLoginService", "createRecoveryCodes",
-			"getObservabilitySource", "saveObservabilitySource",
+			"getObservabilitySource", "saveObservabilitySource", "lookUpGrafanaCloudStack",
 		))
 	})
 
@@ -110,8 +110,9 @@ var _ = Describe("Every operation of the admin API", func() {
 		Context(o.ID, func() {
 			// Those three need a login service on the other side: they are tested
 			// in loginservice_test.go. Saving an observability source needs one too,
-			// in observabilitysource_test.go.
-			if o.Role() != "" && !slices.Contains([]string{"saveLoginService", "switchOnLoginService", "createRecoveryCodes", "saveObservabilitySource"}, o.ID) {
+			// in observabilitysource_test.go, and so does looking up a stack of
+			// Grafana Cloud.
+			if o.Role() != "" && !slices.Contains([]string{"saveLoginService", "switchOnLoginService", "createRecoveryCodes", "saveObservabilitySource", "lookUpGrafanaCloudStack"}, o.ID) {
 				It("works for who has the role, and tells nothing of another organization", func() {
 					sut := forTwoOrganizations()
 					caller, organization := sut.Rightful(o)

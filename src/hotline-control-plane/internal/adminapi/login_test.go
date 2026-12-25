@@ -169,11 +169,14 @@ type browser struct {
 	// serve makes a handler where each organization that saved no
 	// observability source has one in memory that answers as source does, or has
 	// none when it is nil.
-	serve  func(source observabilitysource.Answerer) http.Handler
-	store  *frailStore
-	log    *gbytes.Buffer
-	now    *time.Time // shared by the browsers of one test
-	cookie *http.Cookie
+	serve func(source observabilitysource.Answerer) http.Handler
+	// grafanaCloud, when set, is where serve's sources look up stacks of
+	// Grafana Cloud.
+	grafanaCloud string
+	store        *frailStore
+	log          *gbytes.Buffer
+	now          *time.Time // shared by the browsers of one test
+	cookie       *http.Cookie
 	// organizations are what the calls are for: one, none, or two by mistake. Join
 	// chooses the first one of the user, and JoinEva the one it makes.
 	organizations []string
@@ -206,6 +209,9 @@ func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...
 		b.sources = observabilitysource.New(kept, transport, func() time.Time { return *b.now }, logger)
 		if source != nil {
 			b.sources = b.sources.WithInMemory("https://otlp.acme.example/otlp", source)
+		}
+		if b.grafanaCloud != "" {
+			b.sources = b.sources.WithGrafanaCloudAt(b.grafanaCloud)
 		}
 		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, b.sources, "wss://hotline.acme.example/v1/opamp", logger)
 	}

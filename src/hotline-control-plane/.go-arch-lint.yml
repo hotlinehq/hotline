@@ -32,6 +32,7 @@ components:
   browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
   googlelogin: { in: internal/googlelogin }
+  grafanacloud: { in: internal/grafanacloud }
   inmemory: { in: internal/inmemory }
   integrations: { in: internal/integrations }
   loginservice: { in: internal/loginservice }
@@ -64,6 +65,7 @@ deps:
     mayDependOn:
       - accounts
       - apikeys
+      - grafanacloud
       - integrations
       - loginservice
       - observability
@@ -101,6 +103,9 @@ deps:
     mayDependOn:
       - accounts
       - openid
+  grafanacloud:
+    mayDependOn:
+      - observability
   inmemory:
     mayDependOn:
       - accounts
@@ -120,6 +125,7 @@ deps:
   observabilitysource:
     mayDependOn:
       - backendapis
+      - grafanacloud
       - observability
       - secrets
   opampserver:

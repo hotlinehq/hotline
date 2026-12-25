@@ -1,6 +1,13 @@
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { Refused, getObservabilitySource, isRefused, messageOf, saveObservabilitySource } from './api.ts';
+import {
+  Refused,
+  getObservabilitySource,
+  isRefused,
+  lookUpGrafanaCloudStack,
+  messageOf,
+  saveObservabilitySource,
+} from './api.ts';
 import { useAction, useAsked } from './asking.ts';
 import { Copied, Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
@@ -18,7 +25,7 @@ const parts: readonly { name: PartName; title: string; backend: string; example:
 
 // ObservabilitySourcePage is where the organization's proxies send their
 // records, traces and metrics, and where the control plane reads them back for
-// its charts. An admin sets it up by hand.
+// its charts. An admin sets it up from a stack of Grafana Cloud, or by hand.
 export function ObservabilitySourcePage({ place }: { place: Place }): JSX.Element {
   const { organization } = place;
   const {
@@ -48,7 +55,7 @@ export function ObservabilitySourcePage({ place }: { place: Place }): JSX.Elemen
       {source !== undefined && !isNone && <Current source={source} />}
       {place.isAdmin &&
         (isOpen || isNone ? (
-          <Form
+          <SetUp
             place={place}
             before={source?.inMemory === false && !isNone ? source : undefined}
             saved={() => {
@@ -120,7 +127,7 @@ function PartOf({ part }: { part: ObservabilitySourcePart }): JSX.Element {
   );
 }
 
-interface FormProps {
+interface SetUpProps {
   place: Place;
   before: ObservabilitySource | undefined;
   saved: () => void;
@@ -128,7 +135,11 @@ interface FormProps {
 
 const noPart: ObservabilitySourcePart = { address: '', user: '' };
 
-function Form({ place, before, saved }: FormProps): JSX.Element {
+// SetUp starts from a tile (Q74): Grafana Cloud fills in the form from a
+// stack's name and a token, and by hand starts from the source before. Either
+// way the admin sees every address before it is tested and saved.
+function SetUp({ place, before, saved }: SetUpProps): JSX.Element {
+  const [isByHand, setIsByHand] = useState(before !== undefined);
   const [source, setSource] = useState<NewObservabilitySource>({
     pushAddress: before?.pushAddress ?? '',
     metrics: before?.metrics ?? noPart,
@@ -136,6 +147,129 @@ function Form({ place, before, saved }: FormProps): JSX.Element {
     traces: before?.traces ?? noPart,
     token: '',
   });
+  return (
+    <>
+      <fieldset>
+        <legend>How do you set it up?</legend>
+        <label className="choice">
+          <input
+            type="radio"
+            name="way"
+            checked={!isByHand}
+            onChange={() => {
+              setIsByHand(false);
+            }}
+          />
+          <span>
+            From Grafana Cloud
+            <br />
+            <small className="soft">Hotline fills in every address from the name of your stack</small>
+          </span>
+        </label>
+        <label className="choice">
+          <input
+            type="radio"
+            name="way"
+            checked={isByHand}
+            onChange={() => {
+              setIsByHand(true);
+            }}
+          />
+          <span>
+            By hand
+            <br />
+            <small className="soft">For a backend of your own, such as Prometheus or Mimir, Loki and Tempo</small>
+          </span>
+        </label>
+      </fieldset>
+      {isByHand ? (
+        <Form place={place} source={source} setSource={setSource} saved={saved} />
+      ) : (
+        <GrafanaCloudForm
+          place={place}
+          filled={(filled) => {
+            setSource(filled);
+            setIsByHand(true);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// GrafanaCloudForm asks Grafana Cloud for the source of a stack. The token
+// needs the scope stacks:read for that, and the scopes to read metrics, logs
+// and traces to be saved with the source.
+function GrafanaCloudForm({
+  place,
+  filled,
+}: {
+  place: Place;
+  filled: (source: NewObservabilitySource) => void;
+}): JSX.Element {
+  const [stack, setStack] = useState('');
+  const [token, setToken] = useState('');
+  const { busy, error, run } = useAction();
+  const wrong = (field: string): string => (error instanceof Refused ? error.of(`body.${field}`) : '');
+  const isShown = wrong('stack') !== '' || wrong('token') !== '';
+  return (
+    <form
+      className="card"
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(async () => {
+          filled({ ...(await lookUpGrafanaCloudStack(place.organization.id, stack, token)), token });
+        });
+      }}
+    >
+      <h2>From Grafana Cloud</h2>
+      <p className="soft">
+        Hotline asks Grafana Cloud where the stack&apos;s metrics, logs and traces are. You see them all before you
+        save.
+      </p>
+      <Field
+        label="Stack"
+        hint="The part of its address before .grafana.net, such as acme for acme.grafana.net."
+        wrong={wrong('stack')}
+        value={stack}
+        maxLength={63}
+        autoComplete="off"
+        required
+        onChange={(event) => {
+          setStack(event.target.value.trim());
+        }}
+      />
+      <Field
+        label="Grafana Cloud token"
+        hint="A token of an access policy that may read stacks, metrics, logs and traces (stacks:read, metrics:read, logs:read, traces:read). Hotline keeps it with the source."
+        wrong={wrong('token')}
+        type="password"
+        value={token}
+        maxLength={10_000}
+        autoComplete="off"
+        required
+        onChange={(event) => {
+          setToken(event.target.value.trim());
+        }}
+      />
+      {error !== undefined && !isShown && <Note kind="failed">{messageOf(error)}</Note>}
+      <div className="acts end">
+        <button type="submit" className="go" disabled={busy}>
+          Fill in from Grafana Cloud
+        </button>
+      </div>
+    </form>
+  );
+}
+
+interface FormProps {
+  place: Place;
+  source: NewObservabilitySource;
+  setSource: (source: NewObservabilitySource) => void;
+  saved: () => void;
+}
+
+function Form({ place, source, setSource, saved }: FormProps): JSX.Element {
   const { busy, error, run } = useAction();
   const wrong = (field: string): string => (error instanceof Refused ? error.of(`body.${field}`) : '');
   const fields = ['pushAddress', 'token', ...parts.flatMap(({ name }) => [`${name}.address`, `${name}.user`])];
@@ -154,11 +288,8 @@ function Form({ place, before, saved }: FormProps): JSX.Element {
         });
       }}
     >
-      <h2>Set it up by hand</h2>
-      <p className="soft">
-        For a backend of your own, such as Prometheus or Mimir, Loki and Tempo. Hotline asks each part a small question
-        before it saves them.
-      </p>
+      <h2>Where each part is</h2>
+      <p className="soft">Hotline asks each part a small question before it saves them.</p>
       <Field
         label="Push address"
         hint="Where the proxies' OTLP exporter sends records, traces and metrics."

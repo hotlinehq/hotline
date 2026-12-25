@@ -486,6 +486,14 @@ model {
         path 'internal/backendapis'
       }
     }
+    grafanacloud = package 'grafanacloud' {
+      #network
+      description 'Looks up a stack of Grafana Cloud, to fill in an observability source from its name and a token'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/grafanacloud'
+      }
+    }
     otlpmemory = package 'otlpmemory' {
       #storage #test-only
       description 'An observability source in memory, which takes the OTLP proxies send, for the tests and the demo'
@@ -640,6 +648,9 @@ model {
   controlPlane.observabilitysource -[imports]-> controlPlane.secrets
   controlPlane.backendapis -[imports]-> controlPlane.observability
   controlPlane.observabilitysource -[imports]-> controlPlane.backendapis
+  controlPlane.grafanacloud -[imports]-> controlPlane.observability
+  controlPlane.observabilitysource -[imports]-> controlPlane.grafanacloud
+  controlPlane.adminapi -[imports]-> controlPlane.grafanacloud
   controlPlane.adminapi -[imports]-> controlPlane.observabilitysource
   controlPlane.cmd -[imports]-> controlPlane.observabilitysource
   controlPlane.inmemory -[imports]-> controlPlane.accounts

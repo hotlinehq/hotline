@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"hotline-control-plane/internal/backendapis"
+	"hotline-control-plane/internal/grafanacloud"
 	"hotline-control-plane/internal/observability"
 	"hotline-control-plane/internal/secrets"
 )
@@ -54,6 +55,8 @@ type Sources struct {
 	logger  *slog.Logger
 	// inMemory, when set, is the source of each organization that saved none.
 	inMemory *inMemory
+	// grafanaCloud is where the API of Grafana Cloud is.
+	grafanaCloud string
 }
 
 type inMemory struct {
@@ -69,7 +72,14 @@ func New(secrets Secrets, transport http.RoundTripper, now func() time.Time, log
 		// Where a source leads on to was not checked, and we send it a token.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Sources{secrets: secrets, client: client, now: now, logger: logger}
+	return &Sources{secrets: secrets, client: client, now: now, logger: logger, grafanaCloud: "https://grafana.com/api"}
+}
+
+// WithGrafanaCloudAt looks up stacks of Grafana Cloud at another API: for a
+// demo or tests only.
+func (s *Sources) WithGrafanaCloudAt(api string) *Sources {
+	s.grafanaCloud = api
+	return s
 }
 
 // WithInMemory gives each organization that saved no source one kept in
@@ -78,6 +88,18 @@ func New(secrets Secrets, transport http.RoundTripper, now func() time.Time, log
 func (s *Sources) WithInMemory(pushAddress string, answerer Answerer) *Sources {
 	s.inMemory = &inMemory{pushAddress, answerer}
 	return s
+}
+
+// FromGrafanaCloud is the source of a stack of Grafana Cloud, for an admin to
+// look at and save (Q74). The user learns whether the name or the token was
+// wrong, or only that Grafana Cloud did not answer, and why goes to the log.
+func (s *Sources) FromGrafanaCloud(ctx context.Context, organization uuid.UUID, stack, token string) (observability.Source, error) {
+	source, err := grafanacloud.Source(ctx, s.client, s.grafanaCloud, stack, token)
+	if err == nil || !errors.Is(err, observability.ErrUnreachable) {
+		return source, err
+	}
+	s.logger.WarnContext(ctx, "Grafana Cloud did not give a stack", "organization.id", organization.String(), "error", err.Error())
+	return source, observability.ErrUnreachable
 }
 
 // kept is a source as its secret keeps it.

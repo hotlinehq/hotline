@@ -67,6 +67,11 @@ func (s Source) Check(token string) error {
 	if err := cmp.Or(s.Metrics.check("metrics"), s.Logs.check("logs"), s.Traces.check("traces")); err != nil {
 		return err
 	}
+	return CheckToken(token)
+}
+
+// CheckToken says whether a token can be sent as it is.
+func CheckToken(token string) error {
 	if token == "" || len(token) > mostToken || !isPlain(token) {
 		return ErrToken
 	}

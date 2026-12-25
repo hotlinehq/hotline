@@ -3,8 +3,11 @@ package adminapi
 import (
 	"context"
 	"errors"
+	"net/http"
 
+	"hotline-control-plane/internal/grafanacloud"
 	"hotline-control-plane/internal/observability"
+	"hotline-control-plane/internal/operation"
 )
 
 func (a api) GetObservabilitySource(ctx context.Context, _ GetObservabilitySourceRequest) (ObservabilitySource, error) {
@@ -32,6 +35,23 @@ func (a api) SaveObservabilitySource(ctx context.Context, request SaveObservabil
 	}
 	a.logDone(ctx, "observability source saved", callerOf(ctx).User, "observability_source.push_address", source.PushAddress)
 	return nil
+}
+
+func (a api) LookUpGrafanaCloudStack(ctx context.Context, request LookUpGrafanaCloudStackRequest) (StackSource, error) {
+	body := request.Body
+	source, err := a.sources.FromGrafanaCloud(ctx, organizationIn(ctx), body.Stack, body.Token)
+	switch {
+	case errors.Is(err, grafanacloud.ErrStackName), errors.Is(err, grafanacloud.ErrNoStack):
+		return StackSource{}, brokenRule("body.stack", err)
+	case errors.Is(err, observability.ErrToken), errors.Is(err, grafanacloud.ErrUnknownToken), errors.Is(err, grafanacloud.ErrStacksRead):
+		return StackSource{}, brokenRule("body.token", err)
+	case err != nil:
+		return StackSource{}, &operation.ProblemError{Status: http.StatusBadGateway, Detail: "Grafana Cloud did not answer"}
+	}
+	return StackSource{
+		PushAddress: source.PushAddress,
+		Metrics:     ObservabilitySourcePart(source.Metrics), Logs: ObservabilitySourcePart(source.Logs), Traces: ObservabilitySourcePart(source.Traces),
+	}, nil
 }
 
 // sourceRefused says which part of a source is wrong: its address when it

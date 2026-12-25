@@ -225,12 +225,20 @@ export class Hotline {
   // pretend backend, metrics as a user and the rest with the token alone.
   async fillsSource({ token }: { token: string }): Promise<void> {
     const backend = 'http://127.0.0.1:8091/demo/backend';
+    await this.page.getByRole('radio', { name: /^By hand/ }).check();
     await this.page.getByRole('textbox', { name: 'Push address' }).fill('https://otlp.acme.example/otlp');
     await this.page.getByLabel('Metrics address').fill(`${backend}/prometheus`);
     await this.page.getByLabel('Metrics user').fill('123456');
     await this.page.getByLabel('Logs address').fill(`${backend}/loki`);
     await this.page.getByLabel('Traces address').fill(`${backend}/tempo`);
     await this.page.getByLabel('Token', { exact: true }).fill(token);
+  }
+
+  // looksUpStack asks the demo's pretend Grafana Cloud for a stack.
+  async looksUpStack(stack: string, token: string): Promise<void> {
+    await this.page.getByLabel('Stack', { exact: true }).fill(stack);
+    await this.page.getByLabel('Grafana Cloud token').fill(token);
+    await this.press('Fill in from Grafana Cloud');
   }
 
   // hasProxyConfig makes a proxy config as another program does.

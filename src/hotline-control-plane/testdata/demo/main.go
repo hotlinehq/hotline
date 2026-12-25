@@ -66,6 +66,21 @@ func main() {
 	}
 }
 
+// pretendStack answers as Grafana Cloud does about the stack demo, to the
+// token glc_demo.
+func pretendStack(details map[string]any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Authorization") != "Bearer glc_demo":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.PathValue("stack") != "demo":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_ = json.MarshalWrite(w, details)
+		}
+	}
+}
+
 // openGoogle is the login with Google, a pretend one for the tests, or nil.
 func openGoogle(file string, pretend bool, address string) (adminapi.Google, error) {
 	if pretend {
@@ -135,6 +150,14 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 			}
 			_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
 		})
+		// A pretend Grafana Cloud, with the stack demo, whose parts are the pretend
+		// backend. It too answers whoever has the token glc_demo.
+		sources.WithGrafanaCloudAt("http://" + address + "/demo/grafana-cloud")
+		backend := "http://" + address + "/demo/backend"
+		mux.HandleFunc("GET /demo/grafana-cloud/instances/{stack}", pretendStack(map[string]any{
+			"hmInstancePromId": 123, "hmInstancePromUrl": backend, "hlInstanceId": 456, "hlInstanceUrl": backend, "htInstanceId": 789, "htInstanceUrl": backend,
+		}))
+		mux.HandleFunc("GET /demo/grafana-cloud/instances/{stack}/connections", pretendStack(map[string]any{"otlpHttpUrl": "https://otlp.demo.example"}))
 		mux.HandleFunc("GET /demo/login-service", func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.MarshalWrite(w, map[string]string{"provider": service.Addresses().Issuer, "clientId": pretendgoogle.ClientID, "clientSecret": pretendgoogle.ClientSecret})
 		})

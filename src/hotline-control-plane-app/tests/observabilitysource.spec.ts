@@ -42,3 +42,38 @@ test('says which part refuses the token, and keeps the one before', async ({ hot
   await hotline.page.reload();
   await hotline.reads('Kept in memory');
 });
+
+test('is filled in from a stack of Grafana Cloud, then tested and saved', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Observability');
+  await hotline.press('Set up your own');
+
+  await hotline.looksUpStack('demo', 'glc_demo');
+
+  const backend = 'http://127.0.0.1:8091/demo/backend';
+  await expect(hotline.page.getByRole('textbox', { name: 'Push address' })).toHaveValue(
+    'https://otlp.demo.example/otlp',
+  );
+  await expect(hotline.page.getByLabel('Metrics address')).toHaveValue(`${backend}/api/prom`);
+  await expect(hotline.page.getByLabel('Traces address')).toHaveValue(`${backend}/tempo`);
+  await expect(hotline.page.getByLabel('Logs user')).toHaveValue('456');
+  await hotline.page.getByLabel('Logs user').fill('4567');
+  await hotline.page.getByRole('radio', { name: /^From Grafana Cloud/ }).check();
+  await hotline.page.getByRole('radio', { name: /^By hand/ }).check();
+  await expect(hotline.page.getByLabel('Logs user'), 'what was typed stays').toHaveValue('4567');
+  await hotline.page.getByLabel('Logs user').fill('456');
+  await hotline.press('Test and save');
+  await hotline.reads('Your proxies send here');
+  await hotline.reads('As user 789');
+});
+
+test('says when Grafana Cloud has no such stack, or refuses the token', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Observability');
+  await hotline.press('Set up your own');
+
+  await hotline.looksUpStack('bolt', 'glc_demo');
+  await hotline.reads('no stack of Grafana Cloud has this name, or the token may not read it');
+  await hotline.looksUpStack('demo', 'wrong');
+  await hotline.reads('this is no token that Grafana Cloud knows');
+});
