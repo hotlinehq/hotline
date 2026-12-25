@@ -222,7 +222,13 @@ function Row({ proxy, token, tokenName: name, config, isOpen, turn }: RowProps):
             </div>
             <div>
               <dt>In its telemetry</dt>
-              <dd>{proxy.instanceId === '' ? 'Not said' : <code>{`service.instance.id=${proxy.instanceId}`}</code>}</dd>
+              <dd>
+                {proxy.serviceInstanceId === '' ? (
+                  'Not said'
+                ) : (
+                  <code>{`service.instance.id=${proxy.serviceInstanceId}`}</code>
+                )}
+              </dd>
             </div>
             <div>
               <dt>Last seen</dt>

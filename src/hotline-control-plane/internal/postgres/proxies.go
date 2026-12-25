@@ -25,12 +25,12 @@ func (s *Store) ExistingProxyTokens(ctx context.Context, ids []uuid.UUID) ([]uui
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-const proxyColumns = "organization_id, id, proxy_token_id, tags, version, instance_id, connection_id, last_seen_at, state, problem, config_hash, took_hash, proxy_config_id, proxy_config_version"
+const proxyColumns = "organization_id, id, proxy_token_id, tags, version, service_instance_id, connection_id, last_seen_at, state, problem, config_hash, took_hash, proxy_config_id, proxy_config_version"
 
 func scanProxy(row pgx.CollectableRow) (proxies.Proxy, error) {
 	var proxy proxies.Proxy
 	var config, took []byte
-	err := row.Scan(&proxy.Organization, &proxy.ID, &proxy.Token, &proxy.Tags, &proxy.Version, &proxy.InstanceID, &proxy.Connection,
+	err := row.Scan(&proxy.Organization, &proxy.ID, &proxy.Token, &proxy.Tags, &proxy.Version, &proxy.ServiceInstanceID, &proxy.Connection,
 		&proxy.LastSeenAt, &proxy.State, &proxy.Problem, &config, &took, &proxy.ProxyConfig, &proxy.ProxyConfigVersion)
 	copy(proxy.Config[:], config)
 	copy(proxy.Took[:], took)
@@ -51,12 +51,12 @@ func (s *Store) PutProxy(ctx context.Context, proxy proxies.Proxy) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO proxies (`+proxyColumns+`, search_text) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (organization_id, id) DO UPDATE SET
-			proxy_token_id = excluded.proxy_token_id, tags = excluded.tags, version = excluded.version, instance_id = excluded.instance_id,
+			proxy_token_id = excluded.proxy_token_id, tags = excluded.tags, version = excluded.version, service_instance_id = excluded.service_instance_id,
 			connection_id = excluded.connection_id, last_seen_at = excluded.last_seen_at,
 			state = excluded.state, problem = excluded.problem, config_hash = excluded.config_hash,
 			took_hash = excluded.took_hash, proxy_config_id = excluded.proxy_config_id, proxy_config_version = excluded.proxy_config_version,
 			search_text = excluded.search_text`,
-		proxy.Organization, proxy.ID, proxy.Token, proxy.Tags, proxy.Version, proxy.InstanceID, proxy.Connection,
+		proxy.Organization, proxy.ID, proxy.Token, proxy.Tags, proxy.Version, proxy.ServiceInstanceID, proxy.Connection,
 		proxy.LastSeenAt, proxy.State, proxy.Problem, proxy.Config[:], proxy.Took[:], proxy.ProxyConfig, proxy.ProxyConfigVersion, proxy.SearchText())
 	return err
 }

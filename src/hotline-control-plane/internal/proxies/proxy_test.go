@@ -316,20 +316,20 @@ var _ = Describe("A proxy", func() {
 		Expect(more).To(BeFalse())
 	})
 
-	It("keeps the instance ID of its telemetry, and is found by it", func() {
+	It("keeps the service instance ID of its telemetry, and is found by it", func() {
 		sut := forConnected(nil)
-		sut.Says(proxies.Report{Tags: map[string]string{}, Version: "0.9.0", InstanceID: "Run-1"})
+		sut.Says(proxies.Report{Tags: map[string]string{}, Version: "0.9.0", ServiceInstanceID: "Run-1"})
 		sut.Says(proxies.Report{})
 
-		Expect(sut.Listed().InstanceID).To(Equal("Run-1"), "a report without a description keeps it")
+		Expect(sut.Listed().ServiceInstanceID).To(Equal("Run-1"), "a report without a description keeps it")
 		Expect(sut.Find("run-1")).To(HaveLen(1))
 	})
 
-	It("cuts an instance ID longer than 100 characters", func() {
+	It("cuts a service instance ID longer than 100 characters", func() {
 		sut := forConnected(nil)
-		sut.Says(proxies.Report{Tags: map[string]string{}, InstanceID: strings.Repeat("a", 101)})
+		sut.Says(proxies.Report{Tags: map[string]string{}, ServiceInstanceID: strings.Repeat("a", 101)})
 
-		Expect(sut.Listed().InstanceID).To(HaveLen(100))
+		Expect(sut.Listed().ServiceInstanceID).To(HaveLen(100))
 	})
 
 	It("is counted in its views, and found by its tags", func() {
