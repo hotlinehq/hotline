@@ -318,11 +318,11 @@ type NewMember struct {
 
 // NewObservabilitySource defines model for NewObservabilitySource.
 type NewObservabilitySource struct {
-	Logs        SourcePart `json:"logs"`
-	Metrics     SourcePart `json:"metrics"`
-	PushAddress string     `json:"pushAddress"`
-	Token       string     `json:"token"`
-	Traces      SourcePart `json:"traces"`
+	Logs        ObservabilitySourcePart `json:"logs"`
+	Metrics     ObservabilitySourcePart `json:"metrics"`
+	PushAddress string                  `json:"pushAddress"`
+	Token       string                  `json:"token"`
+	Traces      ObservabilitySourcePart `json:"traces"`
 }
 
 // NewOrganization defines model for NewOrganization.
@@ -364,12 +364,18 @@ type NewSpecVersion struct {
 
 // ObservabilitySource defines model for ObservabilitySource.
 type ObservabilitySource struct {
-	InMemory    bool       `json:"inMemory"`
-	Logs        SourcePart `json:"logs"`
-	Metrics     SourcePart `json:"metrics"`
-	PushAddress string     `json:"pushAddress"`
-	SavedAt     *time.Time `json:"savedAt,omitzero"`
-	Traces      SourcePart `json:"traces"`
+	InMemory    bool                    `json:"inMemory"`
+	Logs        ObservabilitySourcePart `json:"logs"`
+	Metrics     ObservabilitySourcePart `json:"metrics"`
+	PushAddress string                  `json:"pushAddress"`
+	SavedAt     *time.Time              `json:"savedAt,omitzero"`
+	Traces      ObservabilitySourcePart `json:"traces"`
+}
+
+// ObservabilitySourcePart Where one kind of the source's data is read back.
+type ObservabilitySourcePart struct {
+	Address string `json:"address"`
+	User    string `json:"user"`
 }
 
 // OpampServer Where proxies connect. OpAMP is the protocol they speak with the control plane.
@@ -528,12 +534,6 @@ type RecoveryLogin struct {
 
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
-
-// SourcePart Where one kind of the source's data is read back.
-type SourcePart struct {
-	Address string `json:"address"`
-	User    string `json:"user"`
-}
 
 // SpecDifference defines model for SpecDifference.
 type SpecDifference struct {
@@ -1465,29 +1465,29 @@ var readSaveObservabilitySource = operation.Request[SaveObservabilitySourceReque
 	operation.Body(operation.Object(
 		operation.Required("logs", operation.Object(
 			operation.Required("address", operation.Text(operation.MaxLength(500)),
-				func(v *SourcePart, x string) { v.Address = x }),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
 			operation.Required("user", operation.Text(operation.MaxLength(100)),
-				func(v *SourcePart, x string) { v.User = x }),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
 		),
-			func(v *NewObservabilitySource, x SourcePart) { v.Logs = x }),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Logs = x }),
 		operation.Required("metrics", operation.Object(
 			operation.Required("address", operation.Text(operation.MaxLength(500)),
-				func(v *SourcePart, x string) { v.Address = x }),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
 			operation.Required("user", operation.Text(operation.MaxLength(100)),
-				func(v *SourcePart, x string) { v.User = x }),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
 		),
-			func(v *NewObservabilitySource, x SourcePart) { v.Metrics = x }),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Metrics = x }),
 		operation.Required("pushAddress", operation.Text(operation.MaxLength(500)),
 			func(v *NewObservabilitySource, x string) { v.PushAddress = x }),
 		operation.Required("token", operation.Text(operation.MaxLength(10000)),
 			func(v *NewObservabilitySource, x string) { v.Token = x }),
 		operation.Required("traces", operation.Object(
 			operation.Required("address", operation.Text(operation.MaxLength(500)),
-				func(v *SourcePart, x string) { v.Address = x }),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
 			operation.Required("user", operation.Text(operation.MaxLength(100)),
-				func(v *SourcePart, x string) { v.User = x }),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
 		),
-			func(v *NewObservabilitySource, x SourcePart) { v.Traces = x }),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Traces = x }),
 	),
 		func(v *SaveObservabilitySourceRequest, x NewObservabilitySource) { v.Body = x }),
 )

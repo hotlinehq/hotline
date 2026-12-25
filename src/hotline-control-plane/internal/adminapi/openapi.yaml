@@ -889,7 +889,7 @@ paths:
       description: |-
         It takes the place of the one before. Each part first answers a small question with its user and
         the token, and the source is refused with a `422` at that part's address when one does not
-        answer or refuses them; an empty answer will do. The control plane reads metrics as
+        answer, and at the token when one refuses the user and token; an empty answer will do. The control plane reads metrics as
         Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
         with the user and the token as its password, otherwise with the token alone. It gets a `503`
         when the control plane was started without a key for secrets.
@@ -1920,7 +1920,7 @@ components:
     ProxyView:
       type: string
       enum: [attention, connected, notConnected]
-    SourcePart:
+    ObservabilitySourcePart:
       type: object
       description: Where one kind of the source's data is read back.
       required: [address, user]
@@ -1932,18 +1932,18 @@ components:
       required: [pushAddress, metrics, logs, traces, token]
       properties:
         pushAddress: { type: string, maxLength: 500, description: "Where the proxies' OTLP exporter sends records, traces and metrics." }
-        metrics: { $ref: '#/components/schemas/SourcePart' }
-        logs: { $ref: '#/components/schemas/SourcePart' }
-        traces: { $ref: '#/components/schemas/SourcePart' }
+        metrics: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        logs: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        traces: { $ref: '#/components/schemas/ObservabilitySourcePart' }
         token: { type: string, maxLength: 10000, description: 'What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown.' }
     ObservabilitySource:
       type: object
       required: [pushAddress, metrics, logs, traces, inMemory]
       properties:
         pushAddress: { type: string }
-        metrics: { $ref: '#/components/schemas/SourcePart' }
-        logs: { $ref: '#/components/schemas/SourcePart' }
-        traces: { $ref: '#/components/schemas/SourcePart' }
+        metrics: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        logs: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        traces: { $ref: '#/components/schemas/ObservabilitySourcePart' }
         inMemory: { type: boolean, description: 'Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read.' }
         savedAt: { type: string, format: date-time, description: 'When an admin saved it. It is left out for the one in memory.' }
     Measure:

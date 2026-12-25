@@ -24,7 +24,7 @@ import (
 // observability.PartError around ErrUnreachable or ErrRefusedToken.
 var (
 	ErrNoSource     = errors.New("the organization has no observability source")
-	ErrNoKey        = errors.New("there is no key to keep the token of an observability source with: whoever runs Hotline has to start it with --secrets-key-file")
+	ErrNoKey        = errors.New("there is no key to keep or read the token of an observability source with: whoever runs Hotline has to start it with --secrets-key-file")
 	ErrUnreachable  = errors.New("nothing answers at this address as this part of an observability source does")
 	ErrRefusedToken = errors.New("it refuses the user and token")
 	// ErrNoAdapter is for a source that is saved, but that no adapter can ask
@@ -107,7 +107,7 @@ type part struct {
 // Save keeps the source of an organization in place of the one before, once
 // each part answered a small question with the user and the token (Q69). An
 // empty answer will do.
-func (s *Sources) Save(ctx context.Context, by uuid.UUID, source observability.Source, token string) error {
+func (s *Sources) Save(ctx context.Context, by, organization uuid.UUID, source observability.Source, token string) error {
 	if err := source.Check(token); err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (s *Sources) Save(ctx context.Context, by uuid.UUID, source observability.S
 		{"traces", source.Traces, "/api/search/tags"},
 	} {
 		if err := s.test(ctx, test.part, test.path, token); err != nil {
-			s.logger.WarnContext(ctx, "observability source did not pass its test", "organization.id", source.Organization.String(), "part", test.name, "error", err.Error())
+			s.logger.WarnContext(ctx, "observability source did not pass its test", "organization.id", organization.String(), "part", test.name, "error", err.Error())
 			// The user learns only which of the two it was.
 			if !errors.Is(err, ErrRefusedToken) {
 				err = ErrUnreachable
@@ -138,7 +138,7 @@ func (s *Sources) Save(ctx context.Context, by uuid.UUID, source observability.S
 		PushAddress: source.PushAddress, Token: token, SavedBy: by, SavedAt: s.now(),
 		Metrics: part(source.Metrics), Logs: part(source.Logs), Traces: part(source.Traces),
 	})
-	return s.secrets.Save(ctx, by, source.Organization, keptAs, string(text))
+	return s.secrets.Save(ctx, by, organization, keptAs, string(text))
 }
 
 // test asks one part a small question, and says how it went in words for the
@@ -173,26 +173,36 @@ func logIn(request *http.Request, user, token string) {
 	request.SetBasicAuth(user, token)
 }
 
-// Source is the organization's source, without its token. It is ErrNoSource
-// when there is none.
-func (s *Sources) Source(ctx context.Context, organization uuid.UUID) (observability.Source, error) {
+// Source is the organization's source, without its token, and when it was
+// saved. It is ErrNoSource when there is none. The one in memory is not
+// among them: see InMemory.
+func (s *Sources) Source(ctx context.Context, organization uuid.UUID) (observability.Source, time.Time, error) {
 	saved, err := s.read(ctx, organization)
-	if errors.Is(err, ErrNoSource) && s.inMemory != nil {
-		return observability.Source{Organization: organization, PushAddress: s.inMemory.pushAddress, InMemory: true}, nil
-	}
 	if err != nil {
-		return observability.Source{}, err
+		return observability.Source{}, time.Time{}, err
 	}
 	return observability.Source{
-		Organization: organization, PushAddress: saved.PushAddress,
-		Metrics: observability.Part(saved.Metrics), Logs: observability.Part(saved.Logs), Traces: observability.Part(saved.Traces),
-		SavedBy: saved.SavedBy, SavedAt: saved.SavedAt,
-	}, nil
+		PushAddress: saved.PushAddress,
+		Metrics:     observability.Part(saved.Metrics), Logs: observability.Part(saved.Logs), Traces: observability.Part(saved.Traces),
+	}, saved.SavedAt, nil
 }
+
+// InMemory is where the source in memory takes OTLP, when there is one: it
+// stands in for the source of each organization that has none.
+func (s *Sources) InMemory() (pushAddress string, isThere bool) {
+	if s.inMemory == nil {
+		return "", false
+	}
+	return s.inMemory.pushAddress, true
+}
+
+// IsNone says whether an error of Source means the organization has no
+// source to read: none was saved, or there is no key to read one with.
+func IsNone(err error) bool { return errors.Is(err, ErrNoSource) || errors.Is(err, ErrNoKey) }
 
 func (s *Sources) read(ctx context.Context, organization uuid.UUID) (kept, error) {
 	if !s.secrets.HasKey() {
-		return kept{}, ErrNoSource
+		return kept{}, ErrNoKey
 	}
 	text, err := s.secrets.Read(ctx, organization, keptAs)
 	if errors.Is(err, secrets.ErrNotFound) {
@@ -210,12 +220,12 @@ func (s *Sources) read(ctx context.Context, organization uuid.UUID) (kept, error
 
 // Answer asks the organization's own source a question that passed Check.
 func (s *Sources) Answer(ctx context.Context, organization uuid.UUID, question observability.Question) ([]observability.Series, error) {
-	source, err := s.Source(ctx, organization)
+	_, err := s.read(ctx, organization)
+	if IsNone(err) && s.inMemory != nil {
+		return s.inMemory.answerer.Answer(ctx, question)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !source.InMemory {
-		return nil, ErrNoAdapter
-	}
-	return s.inMemory.answerer.Answer(ctx, question)
+	return nil, ErrNoAdapter
 }

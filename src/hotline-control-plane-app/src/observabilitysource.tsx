@@ -4,7 +4,7 @@ import { Refused, getObservabilitySource, isRefused, messageOf, saveObservabilit
 import { useAction, useAsked } from './asking.ts';
 import { Copied, Field, Note, Title } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { NewObservabilitySource, ObservabilitySource, SourcePart } from './read.ts';
+import type { NewObservabilitySource, ObservabilitySource, ObservabilitySourcePart } from './read.ts';
 
 type PartName = 'metrics' | 'logs' | 'traces';
 
@@ -110,7 +110,7 @@ function Current({ source }: { source: ObservabilitySource }): JSX.Element {
   );
 }
 
-function PartOf({ part }: { part: SourcePart }): JSX.Element {
+function PartOf({ part }: { part: ObservabilitySourcePart }): JSX.Element {
   return (
     <>
       <code>{part.address}</code>
@@ -126,7 +126,7 @@ interface FormProps {
   saved: () => void;
 }
 
-const noPart: SourcePart = { address: '', user: '' };
+const noPart: ObservabilitySourcePart = { address: '', user: '' };
 
 function Form({ place, before, saved }: FormProps): JSX.Element {
   const [source, setSource] = useState<NewObservabilitySource>({
@@ -140,7 +140,7 @@ function Form({ place, before, saved }: FormProps): JSX.Element {
   const wrong = (field: string): string => (error instanceof Refused ? error.of(`body.${field}`) : '');
   const fields = ['pushAddress', 'token', ...parts.flatMap(({ name }) => [`${name}.address`, `${name}.user`])];
   const isShown = fields.some((field) => wrong(field) !== '');
-  const setPart = (name: PartName, changed: Partial<SourcePart>): void => {
+  const setPart = (name: PartName, changed: Partial<ObservabilitySourcePart>): void => {
     setSource({ ...source, [name]: { ...source[name], ...changed } });
   };
   return (

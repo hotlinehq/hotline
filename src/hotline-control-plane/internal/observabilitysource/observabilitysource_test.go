@@ -32,9 +32,10 @@ var _ = Describe("An organization's observability source", func() {
 			"GET /loki/api/v1/labels as 456:glc_token",
 			"GET /api/search/tags with glc_token",
 		))
-		shown, err := sut.SourceOfAcme()
+		shown, savedAt, err := sut.Source(context.Background(), sut.acme.ID)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(shown).To(Equal(sut.Saved(sut.Working())))
+		Expect(shown).To(Equal(sut.Working()))
+		Expect(savedAt).To(BeTemporally("~", time.Now(), time.Minute))
 	})
 
 	It("takes the place of the one before", func() {
@@ -88,12 +89,18 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(sut.Save(sut.Working())).To(MatchError(observabilitysource.ErrUnreachable))
 	})
 
-	It("cannot be saved without a key for secrets, and there is none then", func() {
-		sut := forSourcesWithoutKey()
+	It("cannot be saved or read without a key for secrets", func() {
+		sut := forSources()
+		Expect(sut.Save(sut.Working())).To(Succeed())
+
+		sut.StartsWithoutKey()
 
 		Expect(sut.Save(sut.Working())).To(MatchError(observabilitysource.ErrNoKey))
 		_, err := sut.SourceOfAcme()
-		Expect(err).To(MatchError(observabilitysource.ErrNoSource))
+		Expect(err).To(MatchError(observabilitysource.ErrNoKey))
+		Expect(observabilitysource.IsNone(err)).To(BeTrue(), "no source can be read")
+		_, err = sut.Ask()
+		Expect(err).To(MatchError(observabilitysource.ErrNoKey))
 	})
 
 	It("is saved by an admin of the organization only", func() {
@@ -141,21 +148,36 @@ var _ = Describe("An organization's observability source", func() {
 })
 
 var _ = Describe("The observability source in memory", func() {
-	It("is the source of each organization that saved none, and answers its questions", func() {
-		sut := forSources().InMemory()
+	It("answers the questions of each organization that saved none", func() {
+		sut := forSources().WithSourceInMemory()
 
-		shown, err := sut.SourceOfAcme()
+		_, err := sut.SourceOfAcme()
 
-		Expect(err).NotTo(HaveOccurred())
-		Expect(shown).To(Equal(observability.Source{Organization: sut.acme.ID, PushAddress: "http://127.0.0.1:4318", InMemory: true}))
+		Expect(err).To(MatchError(observabilitysource.ErrNoSource), "it is no saved source")
+		pushAddress, isThere := sut.InMemory()
+		Expect(isThere).To(BeTrue())
+		Expect(pushAddress).To(Equal("http://127.0.0.1:4318"))
 		Expect(sut.Ask()).To(HaveLen(1))
 	})
 
+	It("answers when there is no key to read a source with", func() {
+		sut := forSourcesWithoutKey().WithSourceInMemory()
+
+		Expect(sut.Ask()).To(HaveLen(1))
+	})
+
+	It("is not there unless the program sets it up", func() {
+		sut := forSources()
+
+		_, isThere := sut.InMemory()
+
+		Expect(isThere).To(BeFalse())
+	})
+
 	It("gives way to a source that is saved", func() {
-		sut := forSources().InMemory()
+		sut := forSources().WithSourceInMemory()
 		Expect(sut.Save(sut.Working())).To(Succeed())
 
-		Expect(sut.SourceOfAcme()).To(HaveField("InMemory", false))
 		_, err := sut.Ask()
 		Expect(err).To(MatchError(observabilitysource.ErrNoAdapter))
 	})
@@ -215,9 +237,9 @@ func (s *sourcesSUT) with(keys ...secrets.Key) *observabilitysource.Sources {
 	return observabilitysource.New(secrets.New(s.store, time.Now, keys...), s.connect, time.Now, slog.New(slog.NewTextHandler(s.log, nil)))
 }
 
-// InMemory gives organizations without a source of their own one in memory,
+// WithSourceInMemory gives organizations without a source of their own one in memory,
 // whose answer has one series.
-func (s *sourcesSUT) InMemory() *sourcesSUT {
+func (s *sourcesSUT) WithSourceInMemory() *sourcesSUT {
 	s.Sources = s.WithInMemory("http://127.0.0.1:4318", pretendMemory{})
 	return s
 }
@@ -237,34 +259,27 @@ func (s *sourcesSUT) StartsWithAnotherKey() {
 // a user, the third with the token alone.
 func (s *sourcesSUT) Working() observability.Source {
 	return observability.Source{
-		Organization: s.acme.ID,
-		PushAddress:  "https://otlp.acme.example/otlp",
-		Metrics:      observability.Part{Address: s.server.URL + "/prom", User: "123"},
-		Logs:         observability.Part{Address: s.server.URL + "/", User: "456"},
-		Traces:       observability.Part{Address: s.server.URL},
+		PushAddress: "https://otlp.acme.example/otlp",
+		Metrics:     observability.Part{Address: s.server.URL + "/prom", User: "123"},
+		Logs:        observability.Part{Address: s.server.URL + "/", User: "456"},
+		Traces:      observability.Part{Address: s.server.URL},
 	}
 }
 
-// Saved is a source as it is shown once Eva saved it.
-func (s *sourcesSUT) Saved(source observability.Source) observability.Source {
-	shown, err := s.SourceOfAcme()
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	Expect(shown.SavedAt).WithOffset(1).To(BeTemporally("~", time.Now(), time.Minute))
-	source.SavedBy, source.SavedAt = s.eva, shown.SavedAt
-	return source
-}
-
 func (s *sourcesSUT) Save(source observability.Source) error {
-	return s.Sources.Save(context.Background(), s.eva, source, "glc_token")
+	return s.Sources.Save(context.Background(), s.eva, s.acme.ID, source, "glc_token")
 }
 
 func (s *sourcesSUT) SaveAsViewer(source observability.Source) error {
-	return s.Sources.Save(context.Background(), s.jan, source, "glc_token")
+	return s.Sources.Save(context.Background(), s.jan, s.acme.ID, source, "glc_token")
 }
 
 func (s *sourcesSUT) SourceOfAcme() (observability.Source, error) {
-	return s.Source(context.Background(), s.acme.ID)
+	source, _, err := s.Source(context.Background(), s.acme.ID)
+	return source, err
 }
+
+func (s *sourcesSUT) StartsWithoutKey() { s.Sources = s.with() }
 
 func (s *sourcesSUT) Ask() ([]observability.Series, error) {
 	from := time.Now().Truncate(time.Minute).Add(-time.Hour)

@@ -2,7 +2,6 @@ package adminapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -21,7 +20,7 @@ func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer
 		return QueryAnswer{}, refused(err)
 	}
 	answer, err := a.sources.Answer(ctx, organizationIn(ctx), question)
-	if errors.Is(err, observabilitysource.ErrNoSource) {
+	if observabilitysource.IsNone(err) {
 		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
 	}
 	if err != nil {

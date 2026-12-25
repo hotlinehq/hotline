@@ -43,10 +43,21 @@ var _ = Describe("The observability source through the admin API", func() {
 		Expect(reply.Body.String()).NotTo(ContainSubstring("status 500"), "why goes to the log alone")
 	})
 
-	It("cannot be saved without a key for secrets", func() {
+	It("is refused at the token when a part refuses it", func() {
+		sut := forObservabilitySource()
+
+		reply := sut.Save(map[string]any{"traces": map[string]string{"address": sut.backend.URL + "/refuse", "user": ""}})
+
+		Expect(reply).To(refuse(http.StatusUnprocessableEntity, `"place":"body.token","detail":"traces: it refuses the user and token"`))
+	})
+
+	It("cannot be saved without a key for secrets, while the one in memory stands in", func() {
 		sut := forObservabilitySourceWith()
 
 		Expect(sut.Save(nil)).To(refuse(http.StatusServiceUnavailable, "--secrets-key-file"))
+		Expect(sut.Get().Body.String()).To(ContainSubstring(`"inMemory":true`))
+		sut.WithoutSource()
+		Expect(sut.Get()).To(refuse(http.StatusServiceUnavailable, "--secrets-key-file"), "and none can be read without one")
 	})
 
 	It("is not found when the organization has none", func() {
@@ -54,6 +65,8 @@ var _ = Describe("The observability source through the admin API", func() {
 		sut.WithoutSource()
 
 		Expect(sut.Get()).To(refuse(http.StatusNotFound, "the organization has no observability source"))
+		reply := sut.call(http.MethodPost, "/api/v1/queries", `{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"2026-12-22T09:00:00Z","until":"2026-12-22T10:00:00Z","stepSeconds":60}`)
+		Expect(reply).To(refuse(http.StatusConflict, "the organization has no observability source"))
 	})
 
 	It("answers no question once a source is saved that no adapter can ask yet", func() {
@@ -75,8 +88,11 @@ func forObservabilitySource() observabilitySourceSUT {
 
 func forObservabilitySourceWith(keys ...secrets.Key) observabilitySourceSUT {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/down/api/v1/query" {
+		switch r.URL.Path {
+		case "/down/api/v1/query":
 			w.WriteHeader(http.StatusInternalServerError)
+		case "/refuse/api/search/tags":
+			w.WriteHeader(http.StatusUnauthorized)
 		}
 	}))
 	DeferCleanup(backend.Close)
@@ -88,7 +104,8 @@ func forObservabilitySourceWith(keys ...secrets.Key) observabilitySourceSUT {
 }
 
 // observabilitySourceSUT is Eva, an admin of Acme, setting up its source with
-// parts at a backend that answers everything, but a path under /down.
+// parts at a backend that answers everything, but a path under /down fails
+// and one under /refuse refuses the token.
 type observabilitySourceSUT struct {
 	browserSUT
 

@@ -48,6 +48,9 @@ var _ = Describe("A source", func() {
 		sut.source.Traces.User = strings.Repeat("u", 101)
 		Expect(sut.PartOf(sut.Check())).To(Equal("traces"))
 
+		sut.source.Traces.User = "team:a"
+		Expect(sut.PartOf(sut.Check())).To(Equal("traces"), "a colon ends the user of a login with a password")
+
 		sut.source.Traces.User = "a user"
 		err := sut.Check()
 

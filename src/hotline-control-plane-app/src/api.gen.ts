@@ -691,7 +691,7 @@ export interface paths {
          * Save the observability source
          * @description It takes the place of the one before. Each part first answers a small question with its user and
          *     the token, and the source is refused with a `422` at that part's address when one does not
-         *     answer or refuses them; an empty answer will do. The control plane reads metrics as
+         *     answer, and at the token when one refuses the user and token; an empty answer will do. The control plane reads metrics as
          *     Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
          *     with the user and the token as its password, otherwise with the token alone. It gets a `503`
          *     when the control plane was started without a key for secrets.
@@ -1602,7 +1602,7 @@ export interface components {
         /** @enum {string} */
         ProxyView: "attention" | "connected" | "notConnected";
         /** @description Where one kind of the source's data is read back. */
-        SourcePart: {
+        ObservabilitySourcePart: {
             /** @description An `http` or `https` address, with no user name, password or query. */
             address: string;
             /** @description Who the control plane logs in as, with the token as the password. Empty logs in with the token alone. */
@@ -1611,17 +1611,17 @@ export interface components {
         NewObservabilitySource: {
             /** @description Where the proxies' OTLP exporter sends records, traces and metrics. */
             pushAddress: string;
-            metrics: components["schemas"]["SourcePart"];
-            logs: components["schemas"]["SourcePart"];
-            traces: components["schemas"]["SourcePart"];
+            metrics: components["schemas"]["ObservabilitySourcePart"];
+            logs: components["schemas"]["ObservabilitySourcePart"];
+            traces: components["schemas"]["ObservabilitySourcePart"];
             /** @description What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown. */
             token: string;
         };
         ObservabilitySource: {
             pushAddress: string;
-            metrics: components["schemas"]["SourcePart"];
-            logs: components["schemas"]["SourcePart"];
-            traces: components["schemas"]["SourcePart"];
+            metrics: components["schemas"]["ObservabilitySourcePart"];
+            logs: components["schemas"]["ObservabilitySourcePart"];
+            traces: components["schemas"]["ObservabilitySourcePart"];
             /** @description Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read. */
             inMemory: boolean;
             /**

@@ -5,16 +5,14 @@ import (
 	"errors"
 	"net/url"
 	"strings"
-	"time"
 	"unicode"
-	"uuid"
 )
 
 // What Source.Check refuses. A part's error comes as a PartError.
 var (
 	ErrPushAddress = errors.New("the push address is an http or https address of at most 500 characters, with no user name, password, query or fragment")
 	ErrAddress     = errors.New("an address is an http or https address of at most 500 characters, with no user name, password, query or fragment")
-	ErrUser        = errors.New("a user is at most 100 letters, digits or signs, and no space")
+	ErrUser        = errors.New("a user is at most 100 letters, digits or signs, with no space or colon")
 	ErrToken       = errors.New("a token is 1 to 10,000 letters, digits or signs, and no space")
 )
 
@@ -28,15 +26,10 @@ const (
 // their records, traces and metrics, and where the control plane reads them
 // back. Each organization has at most one (Peter, 2026-12-24, Q67).
 type Source struct {
-	Organization uuid.UUID
 	// PushAddress is where the proxies' OTLP exporter sends all three.
 	PushAddress string
 	// Metrics, Logs and Traces are where each is read back.
 	Metrics, Logs, Traces Part
-	// InMemory says it is the one kept in memory, for a demo or tests only.
-	InMemory bool
-	SavedBy  uuid.UUID
-	SavedAt  time.Time
 }
 
 // Part is where one kind of the source's data is read back. The control plane
@@ -77,7 +70,8 @@ func (p Part) check(name string) error {
 	switch {
 	case !isAddress(p.Address):
 		return &PartError{name, ErrAddress}
-	case len(p.User) > mostUser || !isPlain(p.User):
+	// A user name with a colon cannot log in with a password (RFC 7617).
+	case len(p.User) > mostUser || !isPlain(p.User) || strings.Contains(p.User, ":"):
 		return &PartError{name, ErrUser}
 	}
 	return nil
