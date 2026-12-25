@@ -68,7 +68,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		}))
 		Expect(sut.Asked()).To(ConsistOf("POST /prom/api/v1/query_range as 123:glc_token"))
 		Expect(sut.Form()).To(Equal(map[string][]string{
-			"query": {`sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]))`},
+			"query": {`sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90))`},
 			"start": {"1798200060"}, "end": {"1798200180"}, "step": {"60"},
 		}), "each point is the minute before its time, and the ids are found as they are")
 	})
@@ -91,7 +91,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		Entry("failing", http.StatusBadRequest, `{"status":"error","error":"parse error"}`, observability.ErrUnreachable),
 		Entry("in other words", http.StatusOK, `{"status":"success","data":{"resultType":"vector","result":[]}}`, observability.ErrUnreachable),
 		Entry("not in JSON", http.StatusOK, `<html>`, observability.ErrUnreachable),
-		Entry("too long to read", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[]}}`+strings.Repeat(" ", 4<<20), observability.ErrUnreachable),
+		Entry("too long to read", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[]}}`+strings.Repeat(" ", 4<<20) /* past the 4 MiB the adapter reads */, observability.ErrUnreachable),
 		Entry("with a value that is no number", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"service_instance_id":"run-1"},"values":[[1798200060,"many"]]}]}}`, observability.ErrUnreachable),
 	)
 
@@ -130,6 +130,7 @@ type backendsSUT struct {
 func (s *backendsSUT) WithPartAnswering(part string, status int) *backendsSUT {
 	// Where the backend answers each part.
 	pathOf := map[string]string{"metrics": "/prom/api/v1/", "logs": "/loki/api/v1/labels", "traces": "/tempo/api/search/tags"}
+	Expect(pathOf).WithOffset(1).To(HaveKey(part))
 	s.backend.status[pathOf[part]] = status
 	return s
 }

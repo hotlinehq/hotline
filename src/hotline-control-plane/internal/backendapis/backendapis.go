@@ -26,22 +26,26 @@ import (
 const largest = 4 << 20
 
 // lookBack is how far back Prometheus looks for the two last counts of a
-// proxy, whose difference is the rate of the minute: a proxy sends its counts
-// once a minute, so one that sends at most every two minutes is never missed.
+// proxy, whose difference is the rate of the minute. A proxy sends its counts
+// once a minute, so a late one is not missed.
 const lookBack = "4m"
 
-// Client asks the source of one organization with its token. It is a value
-// so that it answers as every adapter of package observability does, with
-// Answer(ctx, question).
+// fresh is how old the last count of a proxy may be for a minute to have a
+// point: a minute and a half, as a proxy sends once a minute, so a proxy
+// that stopped has no point in the minutes after, as the source in memory
+// has none.
+const fresh = "90"
+
+// Client asks one organization's source with its token.
 type Client struct {
-	client *http.Client
+	http   *http.Client
 	source observability.Source
 	token  string
 }
 
 // New makes the adapter for a source that passed Check, asked through client.
 func New(client *http.Client, source observability.Source, token string) *Client {
-	return &Client{client: client, source: source, token: token}
+	return &Client{http: client, source: source, token: token}
 }
 
 // Test asks each part a small question with the user and the token (Q69).
@@ -101,22 +105,25 @@ func (c *Client) Answer(ctx context.Context, question observability.Question) ([
 // query is the requests a second of each proxy, summed over all attributes
 // of its metric http.client.requests, as Grafana Cloud names it from OTLP. The
 // rate is that between the last two counts, so a point is the minute before
-// it, as observability.Point says, and not an average of several. Ids are
-// found as they are written, whatever signs they have.
+// it, as observability.Point says, and not an average of several; a proxy whose
+// last count is not fresh has none. The first minute of a series has no rate,
+// as there is no count before it. Ids are found as they are written, whatever
+// signs they have.
 func query(ids []string) string {
 	quoted := make([]string, len(ids))
 	for n, id := range ids {
 		quoted[n] = regexp.QuoteMeta(id)
 	}
 	// Go quotes a text as PromQL reads it.
-	return "sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~" + strconv.Quote(strings.Join(quoted, "|")) + "}[" + lookBack + "]))"
+	counts := "http_client_requests_total{service_instance_id=~" + strconv.Quote(strings.Join(quoted, "|")) + "}"
+	return "sum by (service_instance_id) (irate(" + counts + "[" + lookBack + "]) and (time() - timestamp(" + counts + ") < " + fresh + "))"
 }
 
 // ask sends a request with the user and the token, and gives the answer's
 // body. A part that does not answer is ErrUnreachable, with the reason.
 func (c *Client) ask(request *http.Request, user string) ([]byte, error) {
 	logIn(request, user, c.token)
-	response, err := c.client.Do(request)
+	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%s)", observability.ErrUnreachable, err.Error())
 	}
