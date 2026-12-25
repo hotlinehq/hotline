@@ -200,7 +200,8 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 
 // added gives the calls a count since a start adds, and false when it adds
 // none: it is no later than the series' last count, or the first of a series
-// that started before the Source did, or of one series too many.
+// that started before the Source did or more than keep before now, or of one
+// series too many.
 func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count float64, at, now time.Time) (float64, bool) {
 	all := m.totals[instance]
 	if all == nil {
