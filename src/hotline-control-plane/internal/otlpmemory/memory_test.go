@@ -40,7 +40,31 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2, 0}), "a series that started in its first minute counts from zero")
 	})
 
-	It("count nothing for the first count of a series that started before it was heard of", func() {
+	It("count all of the first count of a series that started after the source did", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.since(8, 59, sut.calls(9, 0, 90)))
+
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1.5}), "started 30 seconds before the minute of its first count")
+	})
+
+	It("count all of a series that started after the source did, whichever of its counts comes first", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 1, 90)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 30)))
+
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1.5}), "the earlier count, late, adds nothing more")
+	})
+
+	It("count nothing for the first count of a series that started more than two hours ago", func() {
+		sut := forMemory()
+		sut.now = sut.minute(11, 30)
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(11, 29, 6000)), sut.since(9, 0, sut.calls(11, 30, 6060)))
+
+		Expect(sut.Last("run-1")).To(Equal(observability.Point{At: sut.minute(11, 30), Value: 1}))
+		Expect(sut.Count("run-1")).To(Equal(1))
+	})
+
+	It("count nothing for the first count of a series that started before the source did", func() {
 		sut := forMemory()
 		sut.Sends("run-1", cumulative, sut.calls(9, 0, 6000), sut.calls(9, 1, 6060))
 
@@ -137,7 +161,7 @@ var _ = Describe("Metrics kept in memory", func() {
 		sut.Sends("run-2", delta, sut.calls(11, 0, 60))
 		sut.now = sut.minute(9, 30)
 		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 1, 120)))
-		Expect(sut.PointsOf("run-1")).To(BeEmpty(), "the earlier count is forgotten too, so the next adds nothing")
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{2}), "the earlier count is forgotten too, so the next adds all since its start")
 	})
 
 	It("leave out other metrics, and those of no proxy", func() {
@@ -187,9 +211,11 @@ const (
 	unspecified = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_UNSPECIFIED
 )
 
+// forMemory is a source started at 8:30, at 9:30 now.
 func forMemory() *memorySUT {
-	s := &memorySUT{now: time.Date(2026, 12, 25, 9, 30, 0, 0, time.UTC)}
+	s := &memorySUT{now: time.Date(2026, 12, 25, 8, 30, 0, 0, time.UTC)}
 	s.memory = otlpmemory.New(func() time.Time { return s.now })
+	s.now = s.minute(9, 30)
 	s.server = httptest.NewServer(s.memory)
 	DeferCleanup(s.server.Close)
 	return s
@@ -211,12 +237,30 @@ func (s *memorySUT) Sends(instance string, temporality metricspb.AggregationTemp
 
 // Asks asks for the requests per second of the proxies from 9:00 until 10:00.
 func (s *memorySUT) Asks(instances ...string) []observability.Series {
+	return s.asksFrom(9, instances...)
+}
+
+func (s *memorySUT) asksFrom(hour int, instances ...string) []observability.Series {
 	answer, err := s.memory.Answer(context.Background(), observability.Question{
 		Measure: observability.RequestsPerSecond, ServiceInstanceIDs: instances,
-		From: s.minute(9, 0), Until: s.minute(10, 0), Step: time.Minute,
+		From: s.minute(hour, 0), Until: s.minute(hour+1, 0), Step: time.Minute,
 	})
-	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return answer
+}
+
+// Last is the last point of one proxy from 11:00 until 12:00.
+func (s *memorySUT) Last(instance string) observability.Point {
+	answer := s.asksFrom(11, instance)
+	Expect(answer).WithOffset(1).To(HaveLen(1))
+	return answer[0].Points[len(answer[0].Points)-1]
+}
+
+// Count is how many points one proxy has from 11:00 until 12:00.
+func (s *memorySUT) Count(instance string) int {
+	answer := s.asksFrom(11, instance)
+	Expect(answer).WithOffset(1).To(HaveLen(1))
+	return len(answer[0].Points)
 }
 
 // Minutes is when the points of one proxy start, from 9:00 until 10:00.

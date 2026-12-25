@@ -41,6 +41,9 @@ const (
 // paths /v1/metrics, /v1/logs and /v1/traces: it keeps only the metrics.
 type Source struct {
 	now func() time.Time
+	// started is when it started: a series that started before counted calls
+	// it never heard of.
+	started time.Time
 
 	mu sync.Mutex
 	// calls is how many calls each proxy made, by its service.instance.id,
@@ -65,7 +68,7 @@ type total struct {
 
 // New is an empty Source that tells the time with now.
 func New(now func() time.Time) *Source {
-	return &Source{now: now, calls: map[string]map[time.Time]float64{}, totals: map[string]map[series]total{}}
+	return &Source{now: now, started: now(), calls: map[string]map[time.Time]float64{}, totals: map[string]map[series]total{}}
 }
 
 func (m *Source) proxies() map[string]bool {
@@ -166,9 +169,10 @@ func (m *Source) take(data *metricspb.MetricsData) {
 
 // add adds the calls of one point. A point that counts the calls of its
 // send adds them all. A point that counts since a start adds what came since
-// the series' last count, or all when the series started in its minute or
-// again since: a series it hears of later adds nothing at first, as its
-// count holds the calls of minutes before.
+// the series' last count, or all when the series started again, or started
+// after the Source did and within keep: the first count of a series that
+// started before adds nothing, as it holds calls the Source never heard of
+// or forgot.
 func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
 	count := point.GetAsDouble() + float64(point.GetAsInt())
 	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
@@ -180,7 +184,7 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
 		var counted bool
-		if calls, counted = m.since(instance, point, count, at); !counted {
+		if calls, counted = m.added(instance, point, count, at); !counted {
 			return
 		}
 	default:
@@ -194,10 +198,10 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 	minutes[at.Truncate(minute)] += calls
 }
 
-// since gives the calls a count since a start adds, and false when it adds
-// none: it is no later than the series' last count, or of a series that
-// started before it was heard of, or one too many.
-func (m *Source) since(instance string, point *metricspb.NumberDataPoint, count float64, at time.Time) (float64, bool) {
+// added gives the calls a count since a start adds, and false when it adds
+// none: it is no later than the series' last count, or the first of a series
+// that started before the Source did, or of one series too many.
+func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count float64, at time.Time) (float64, bool) {
 	all := m.totals[instance]
 	if all == nil {
 		all = map[series]total{}
@@ -216,17 +220,24 @@ func (m *Source) since(instance string, point *metricspb.NumberDataPoint, count 
 	switch {
 	case seen && before.count <= count:
 		return count - before.count, true
-	case seen || !start.Before(at.Truncate(minute)):
+	case seen || !start.Before(later(m.started, at.Add(-keep))):
 		return count, true
 	}
 	return 0, false
 }
 
-// forget drops the minutes before since, and the counts sent before it.
-func (m *Source) forget(since time.Time) {
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// forget drops the minutes before before, and the counts sent before it.
+func (m *Source) forget(before time.Time) {
 	for instance, minutes := range m.calls {
 		for minute := range minutes {
-			if minute.Before(since) {
+			if minute.Before(before) {
 				delete(minutes, minute)
 			}
 		}
@@ -236,7 +247,7 @@ func (m *Source) forget(since time.Time) {
 	}
 	for instance, all := range m.totals {
 		for key, last := range all {
-			if last.at.Before(since) {
+			if last.at.Before(before) {
 				delete(all, key)
 			}
 		}

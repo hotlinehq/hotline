@@ -17,24 +17,35 @@ import (
 // sendTraffic has each sample proxy send the calls it made to the
 // observability source in memory at address, as a proxy sends
 // http.client.requests: first a send for each minute of the last hour, then
-// one each minute.
+// one each minute. Each counts from its first send.
 func (d *demo) sendTraffic(ctx context.Context, address string) {
-	started := time.Now().Add(-time.Hour).Truncate(time.Minute)
-	totals := map[string]int64{}
-	for at := started; at.Before(time.Now()); at = at.Add(time.Minute) {
-		d.send(ctx, address, started, at, totals)
+	first := time.Now().Add(-time.Hour).Truncate(time.Minute)
+	counts := map[string]*count{}
+	for at := first; at.Before(time.Now()); at = at.Add(time.Minute) {
+		d.send(ctx, address, at, counts)
 	}
 	for at := range time.Tick(time.Minute) {
-		d.send(ctx, address, started, at, totals)
+		d.send(ctx, address, at, counts)
 	}
 }
 
-func (d *demo) send(ctx context.Context, address string, started, at time.Time, totals map[string]int64) {
+// count is the calls of a sample proxy since it started.
+type count struct {
+	started time.Time
+	calls   int64
+}
+
+func (d *demo) send(ctx context.Context, address string, at time.Time, counts map[string]*count) {
 	d.mu.Lock()
 	var data metricspb.MetricsData
 	for _, s := range d.added {
 		instance := s.report.ServiceInstanceID
-		totals[instance] += int64(60 * perSecond(instance, at))
+		c := counts[instance]
+		if c == nil {
+			c = &count{started: at}
+			counts[instance] = c
+		}
+		c.calls += int64(60 * perSecond(instance, at))
 		data.ResourceMetrics = append(data.ResourceMetrics, &metricspb.ResourceMetrics{
 			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{text("service.name", "hotline-proxy"), text("service.instance.id", instance)}},
 			ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: []*metricspb.Metric{{
@@ -42,8 +53,8 @@ func (d *demo) send(ctx context.Context, address string, started, at time.Time, 
 				Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
 					AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE, IsMonotonic: true,
 					DataPoints: []*metricspb.NumberDataPoint{{
-						StartTimeUnixNano: uint64(started.UnixNano()), TimeUnixNano: uint64(at.UnixNano()),
-						Value: &metricspb.NumberDataPoint_AsInt{AsInt: totals[instance]},
+						StartTimeUnixNano: uint64(c.started.UnixNano()), TimeUnixNano: uint64(at.UnixNano()),
+						Value: &metricspb.NumberDataPoint_AsInt{AsInt: c.calls},
 					}},
 				}},
 			}}}},
