@@ -540,7 +540,7 @@ a.row:hover {
 
 /* A list with the names of its columns above it. */
 .proxies {
-  --columns: minmax(0, 1.4fr) minmax(0, 0.8fr) 180px 150px 18px;
+  --columns: minmax(0, 1.4fr) minmax(0, 0.8fr) 210px 150px 18px;
 }
 
 /* The requests a second of a proxy: a small chart and the amount beside it. */
@@ -551,6 +551,12 @@ a.row:hover {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.rate .amount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 svg.rate {

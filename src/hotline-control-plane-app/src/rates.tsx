@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { isRefused, messageOf, runQuery } from './api.ts';
 import { useAsked } from './asking.ts';
-import type { Point } from './read.ts';
+import type { Point, ProxySeries } from './read.ts';
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -13,53 +13,88 @@ const hour = 60 * minute;
 // after a question about that minute.
 const askedAgain = 2;
 
-// Rates are what the source said of the proxies of one page, by their
-// service.instance.id, a point a minute in the hour before until.
+// Rates are what the source said of the proxies last asked of it, by their
+// service.instance.id, a point a minute in the hour before until. why is empty
+// when it answered, and says why there is no data when it did not.
 export interface Rates {
+  organization: string;
   asked: string;
   until: number;
   points: ReadonlyMap<string, Point[]>;
+  why: string;
 }
 
-// useRates asks for the last hour at once, and then each minute only for the
-// minutes since, so a page of proxies is one question a minute. why is empty
-// while the source answers, and says why there is no data when it does not.
-export function useRates(organization: string, ids: readonly string[]): { rates: Rates | undefined; why: string } {
-  // asked tells the pages apart: their proxies are asked again from the start.
-  const asked = JSON.stringify(ids);
+// useRates asks for the last hour of a page's proxies at once, and then each
+// minute only for the minutes since, so a page is one question a minute. A
+// proxy new to the page, such as one that just connected, has the whole hour
+// asked again at once, while the others keep their charts.
+export function useRates(organization: string, ids: readonly string[]): Rates | undefined {
+  // asked is the page's proxies, each once and in one order, as one text, so
+  // that the list fetched again every 5 seconds is a new question only when
+  // other proxies are on it.
+  const asked = JSON.stringify([...new Set(ids)].toSorted());
   const kept = useRef<Rates | undefined>(undefined);
-  const { answer, error } = useAsked(
+  const { answer } = useAsked(
     useCallback(async (): Promise<Rates> => {
-      const until = Math.floor(Date.now() / minute) * minute;
-      const first = until - hour;
-      const before = kept.current?.asked === asked ? kept.current : undefined;
-      const from = Math.max(first, (before?.until ?? first) - askedAgain * minute);
       const parsed: unknown = JSON.parse(asked);
       const serviceInstanceIds = Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
-      const points = new Map<string, Point[]>();
-      if (serviceInstanceIds.length > 0) {
-        const { series } = await runQuery(organization, {
-          measure: 'requestsPerSecond',
-          serviceInstanceIds,
-          from: new Date(from).toISOString(),
-          until: new Date(until).toISOString(),
-          stepSeconds: minute / 1000,
-        });
-        for (const id of serviceInstanceIds) {
-          const older = (before?.points.get(id) ?? []).filter(
-            ({ at }) => Date.parse(at) >= first && Date.parse(at) < from,
-          );
-          const newer = series.find((each) => each.serviceInstanceId === id)?.points ?? [];
-          points.set(id, [...older, ...newer]);
-        }
+      const until = Math.floor(Date.now() / minute) * minute;
+      const before = kept.current?.organization === organization ? kept.current : undefined;
+      const from = fromOf(before, serviceInstanceIds, until);
+      try {
+        const { series } =
+          serviceInstanceIds.length === 0
+            ? { series: [] }
+            : await runQuery(organization, {
+                measure: 'requestsPerSecond',
+                serviceInstanceIds,
+                from: new Date(from).toISOString(),
+                until: new Date(until).toISOString(),
+                stepSeconds: minute / 1000,
+              });
+        const points = merged(before?.points, series, serviceInstanceIds, from, until);
+        kept.current = { organization, asked, until, points, why: '' };
+      } catch (error) {
+        kept.current = { organization, asked, until: 0, points: new Map(), why: whyNot(error) };
       }
-      kept.current = { asked, until, points };
       return kept.current;
     }, [organization, asked]),
     60,
   );
-  if (error !== undefined) return { rates: undefined, why: whyNot(error) };
-  return { rates: answer?.asked === asked ? answer : undefined, why: '' };
+  if (answer?.organization !== organization) return undefined;
+  // Why another page got no answer says nothing of this one.
+  if (answer.why !== '' && answer.asked !== asked) return undefined;
+  return answer;
+}
+
+// fromOf is the first minute to ask: the start of the hour when a proxy is
+// new, or the last question went unanswered, otherwise the last minutes again.
+function fromOf(before: Rates | undefined, ids: readonly string[], until: number): number {
+  const first = until - hour;
+  if (before === undefined || ids.some((id) => !before.points.has(id))) return first;
+  return Math.max(first, before.until - askedAgain * minute);
+}
+
+// merged gives each proxy asked its points of the hour before until: those it
+// had from before from, then those of the answer.
+function merged(
+  before: ReadonlyMap<string, Point[]> | undefined,
+  series: readonly ProxySeries[],
+  ids: readonly string[],
+  from: number,
+  until: number,
+): Map<string, Point[]> {
+  const first = until - hour;
+  const isOlder = ({ at }: Point): boolean => Date.parse(at) >= first && Date.parse(at) < from;
+  return new Map(
+    ids.map((id) => [
+      id,
+      [
+        ...(before?.get(id) ?? []).filter(isOlder),
+        ...(series.find((each) => each.serviceInstanceId === id)?.points ?? []),
+      ],
+    ]),
+  );
 }
 
 function whyNot(error: unknown): string {
@@ -72,19 +107,19 @@ const amount = new Intl.NumberFormat(undefined, { notation: 'compact', maximumSi
 const timeOf = (at: string): string => new Date(at).toLocaleTimeString(undefined, { timeStyle: 'short' });
 
 // Rate is the cell of one proxy: its chart, or why it has none.
-export function Rate({ id, rates, why }: { id: string; rates: Rates | undefined; why: string }): JSX.Element {
+export function Rate({ id, rates }: { id: string; rates: Rates | undefined }): JSX.Element {
   return (
     <span className="below rate" data-name="Requests a second">
-      <RateOf id={id} rates={rates} why={why} />
+      <RateOf id={id} rates={rates} />
     </span>
   );
 }
 
-function RateOf({ id, rates, why }: { id: string; rates: Rates | undefined; why: string }): JSX.Element {
+function RateOf({ id, rates }: { id: string; rates: Rates | undefined }): JSX.Element {
   if (id === '') return <span className="soft">No telemetry ID</span>;
-  if (why !== '') return <span className="soft">No data</span>;
-  if (rates === undefined) return <span className="soft">Asking</span>;
-  const points = rates.points.get(id) ?? [];
+  if (rates?.why !== undefined && rates.why !== '') return <span className="soft">No data</span>;
+  const points = rates?.points.get(id);
+  if (rates === undefined || points === undefined) return <span className="soft">Asking</span>;
   if (points.length === 0) return <span className="soft">Nothing sent</span>;
   return <Chart points={points} until={rates.until} />;
 }

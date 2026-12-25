@@ -63,7 +63,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
     30,
   );
   const [open, setOpen] = useState('');
-  const { rates, why } = useRates(
+  const rates = useRates(
     organization.id,
     (page?.proxies ?? []).flatMap(({ serviceInstanceId }) => (serviceInstanceId === '' ? [] : [serviceInstanceId])),
   );
@@ -124,7 +124,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
           </label>
           {page !== undefined && (
             <>
-              {why !== '' && <Note kind="failed">{why}</Note>}
+              {rates !== undefined && rates.why !== '' && <Note kind="failed">{rates.why}</Note>}
               <Table of="proxies" names={{ Tags: '', ID: 'wide', 'Requests a second': 'below', State: '' }}>
                 {page.proxies.map((proxy) => (
                   <Row
@@ -133,7 +133,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
                     token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
                     tokenName={tokenName(proxy, tokens)}
                     config={<ConfigOf place={place} proxy={proxy} configs={configs} />}
-                    rate={<Rate id={proxy.serviceInstanceId} rates={rates} why={why} />}
+                    rate={<Rate id={proxy.serviceInstanceId} rates={rates} />}
                     isOpen={open === proxy.id}
                     turn={() => {
                       setOpen(open === proxy.id ? '' : proxy.id);

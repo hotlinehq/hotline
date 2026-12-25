@@ -181,9 +181,10 @@ export class Hotline {
   }
 
   // sourceAnswers stands in for the organization's observability source: each
-  // proxy asked of it made perSecond requests a second in each minute asked. It
-  // gives the questions, as they come.
-  async sourceAnswers(perSecond: (minute: Date) => number): Promise<Query[]> {
+  // proxy asked of it made perSecond requests a second in each minute asked,
+  // and sent nothing in a minute without. Each proxy has its number in the
+  // question. It gives the questions, as they come.
+  async sourceAnswers(perSecond: (minute: Date, proxy: number) => number | undefined): Promise<Query[]> {
     const asked: Query[] = [];
     await this.page.route('**/api/v1/queries', async (route) => {
       const query = queryOf(route.request().postDataJSON());
@@ -192,9 +193,12 @@ export class Hotline {
       for (let at = Date.parse(query.from); at < Date.parse(query.until); at += 60_000) {
         minutes.push(new Date(at).toISOString());
       }
-      const series = query.serviceInstanceIds.map((serviceInstanceId) => ({
+      const series = query.serviceInstanceIds.map((serviceInstanceId, proxy) => ({
         serviceInstanceId,
-        points: minutes.map((at) => ({ at, value: perSecond(new Date(at)) })),
+        points: minutes.flatMap((at) => {
+          const value = perSecond(new Date(at), proxy);
+          return value === undefined ? [] : [{ at, value }];
+        }),
       }));
       await route.fulfill({ json: { series } });
     });
