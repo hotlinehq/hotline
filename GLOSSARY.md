@@ -255,6 +255,10 @@ _Avoid_: spool, spill file, buffer, segment
 Numbers about the proxy itself (calls in flight, queue lengths, drops), sent only when the `telemetry` section names a collector.
 _Avoid_: proxy metrics, internal metrics, self-monitoring, "the `telemetry` destination" (say "the `telemetry` section": it is not an exporter)
 
+**Observability source**:
+The backend an organization's proxies send records, traces and metrics to, which the control plane asks questions of, such as how many calls a second each proxy made. One per organization. Each kind of backend is reached through an adapter.
+_Avoid_: data source, telemetry backend
+
 ## Checking calls against the vendor's spec
 
 **Spec**:

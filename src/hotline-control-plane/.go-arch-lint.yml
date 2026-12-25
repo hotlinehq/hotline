@@ -35,9 +35,11 @@ components:
   integrations: { in: internal/integrations }
   loginservice: { in: internal/loginservice }
   naming: { in: internal/naming }
+  observability: { in: internal/observability }
   opampserver: { in: internal/opampserver }
   openid: { in: internal/openid }
   operation: { in: internal/operation }
+  otlpmemory: { in: internal/otlpmemory }
   postgres: { in: internal/postgres }
   postgrestest: { in: internal/postgres/postgrestest }
   pretendgoogle: { in: internal/googlelogin/pretendgoogle }
@@ -113,6 +115,9 @@ deps:
   openid:
     mayDependOn:
       - accounts
+  otlpmemory:
+    mayDependOn:
+      - observability
   postgres:
     mayDependOn:
       - accounts

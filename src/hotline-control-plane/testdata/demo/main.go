@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/loginservice"
 	"hotline-control-plane/internal/opampserver"
+	"hotline-control-plane/internal/otlpmemory"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/secrets"
@@ -48,13 +50,14 @@ const (
 func main() {
 	address := flag.String("address", "127.0.0.1:8090", "where the app listens")
 	opampAddress := flag.String("opamp-address", "127.0.0.1:4320", "where proxies connect")
+	otlpAddress := flag.String("otlp-address", "127.0.0.1:4318", "where the observability source in memory takes OTLP over HTTP")
 	googleFile := flag.String("google-client-file", "", "the client file of Google, to log in with Google")
 	googleEmail := flag.String("google-email", "", "the email of the Google account that is an admin of Acme")
 	pretend := flag.Bool("pretend-google", false, "log in with a pretend Google and a pretend login service, for the app's tests")
 	flag.Parse()
 	google, err := openGoogle(*googleFile, *pretend, *address)
 	if err == nil {
-		err = run(*address, *opampAddress, google, *googleEmail, *pretend)
+		err = run(*address, *opampAddress, *otlpAddress, google, *googleEmail, *pretend)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -77,7 +80,7 @@ func openGoogle(file string, pretend bool, address string) (adminapi.Google, err
 	return googlelogin.New(content, googlelogin.Real(), time.Now)
 }
 
-func run(address, opampAddress string, google adminapi.Google, googleEmail string, pretend bool) error {
+func run(address, opampAddress, otlpAddress string, google adminapi.Google, googleEmail string, pretend bool) error {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
@@ -129,6 +132,17 @@ func run(address, opampAddress string, google adminapi.Google, googleEmail strin
 	go func() {
 		ended <- (&http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: time.Minute}).ListenAndServe()
 	}()
+	// It listens before the sample proxies send, so they lose no call.
+	otlp, err := net.Listen("tcp", otlpAddress)
+	if err != nil {
+		return err
+	}
+	// uncaught: a server's loop, which catches a panic in a call.
+	go func() {
+		ended <- (&http.Server{Handler: otlpmemory.New(time.Now), ReadHeaderTimeout: time.Minute}).Serve(otlp)
+	}()
+	// uncaught: a panic ends the demo.
+	go d.sendTraffic(ctx, otlpAddress)
 	fmt.Printf("Open http://%s and log in as %s with the password: %s\n", address, email, password)
 	if google != nil && googleEmail != "" {
 		fmt.Printf("Or log in with Google as %s\n", googleEmail)
