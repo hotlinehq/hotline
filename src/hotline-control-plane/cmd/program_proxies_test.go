@@ -7,9 +7,12 @@ import (
 	"cmp"
 	"encoding/json/v2"
 	"errors"
+	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -26,7 +30,12 @@ import (
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
 
+	"hotline-control-plane/internal/accounts"
+	"hotline-control-plane/internal/observability"
+	"hotline-control-plane/internal/observabilitysource"
+	"hotline-control-plane/internal/postgres"
 	"hotline-control-plane/internal/postgres/postgrestest"
+	"hotline-control-plane/internal/secrets"
 )
 
 // Here the real Hotline proxy connects to the real control plane. The idle
@@ -62,7 +71,7 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 	It("is counted for its organization and state, for a collector", func() {
 		collector := forCollector()
 		sut := forControlPlaneWith("OTEL_EXPORTER_OTLP_ENDPOINT="+collector.URL, "OTEL_METRIC_EXPORT_INTERVAL=100")
-		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + listeningOn(sut.FreePort()))
+		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + sut.ListeningOn(sut.FreePort()))
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 
 		Eventually(collector.Proxies).WithTimeout(20 * time.Second).Should(Equal(map[string]int64{
@@ -106,13 +115,13 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 		sut := forControlPlane()
 		sut.HasShopWithStripe()
 		first, second := sut.FreePort(), sut.FreePort()
-		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + listeningOn(first))
+		config := sut.CreateProxyConfig(`"tags":{"env":"prod"},` + sut.ListeningOn(first))
 		proxy := sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
 		Expect(callThrough(first)).To(Succeed())
 		Expect(healthOf("/readyz")).To(Equal(http.StatusOK))
 
-		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,"tags":{"env":"prod"},`+listeningOn(second)+`}`)
+		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,"tags":{"env":"prod"},`+sut.ListeningOn(second)+`}`)
 
 		Eventually(func() error { return callThrough(second) }).WithTimeout(20 * time.Second).Should(Succeed())
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(And(HaveField("State", "applied"), HaveField("ConfigVersion", BeEquivalentTo(2)))))
@@ -160,13 +169,13 @@ var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Se
 	It("goes on with what it has when it cannot use a new version, and says why", func() {
 		sut := forControlPlane()
 		used := sut.FreePort()
-		config := sut.CreateProxyConfig(listeningOn(used))
+		config := sut.CreateProxyConfig(sut.ListeningOn(used))
 		sut.StartProxy("ws", sut.CreateToken(), "env=prod")
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
 		taken := listen()
 		DeferCleanup(taken.Close)
 
-		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,`+listeningOn(taken.Addr().String())+`}`)
+		sut.Call(http.MethodPut, "/api/v1/proxy-configs/"+config, `{"name":"prod","version":1,`+sut.ListeningOn(taken.Addr().String())+`}`)
 
 		Eventually(sut.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(And(HaveField("State", "failed"), HaveField("Problem", ContainSubstring("address already in use")))))
 		Expect(callThrough(used)).To(Succeed())
@@ -190,6 +199,8 @@ type controlPlaneSUT struct {
 	programSUT
 
 	database, session, organization string
+	// pushAddress is where the observability source of Acme takes OTLP.
+	pushAddress string
 	// api is the ID of the api that HasAPIWithVendor made.
 	api string
 	// portsTried is how many ports FreePort has looked at.
@@ -206,13 +217,14 @@ func forControlPlaneWith(environment ...string) *controlPlaneSUT {
 		Should(gexec.Exit(0))
 	sut := &controlPlaneSUT{database: database}
 	sut.programSUT = forCommand(append(os.Environ(), append(environment, "DATABASE="+database)...),
-		withDatabase([]string{"run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort()}))
+		withDatabase([]string{"run", "--address", sut.FreePort(), "--opamp-address", sut.FreePort(), "--secrets-key-file", keyFile("source")}))
 
 	sut.LogIn("eva@acme.example")
 	sut.organization = sut.Call(http.MethodPost, "/api/v1/organizations", `{"name":"Acme"}`)["id"].(string)
 	invited := sut.Call(http.MethodPost, "/api/v1/organizations/"+sut.organization+"/first-admin", `{"email":"jan@acme.example"}`)
 	sut.Call(http.MethodPost, "/api/v1/invitation/accept", `{"token":"`+invited["token"].(string)+`","password":"correct horse battery"}`)
 	sut.LogIn("jan@acme.example")
+	sut.hasSource()
 	return sut
 }
 
@@ -273,7 +285,10 @@ func (s *controlPlaneSUT) Call(method, path, body string) map[string]any {
 	reply, err := http.DefaultClient.Do(request)
 	Expect(err).NotTo(HaveOccurred())
 	defer func() { _ = reply.Body.Close() }()
-	Expect(reply.StatusCode).To(BeNumerically("<", 300), method+" "+path)
+	if reply.StatusCode >= 300 {
+		refusal, _ := io.ReadAll(reply.Body)
+		Fail(method + " " + path + ": " + reply.Status + ": " + string(refusal))
+	}
 	var answer map[string]any
 	if reply.StatusCode != http.StatusNoContent {
 		Expect(json.UnmarshalRead(reply.Body, &answer)).To(Succeed())
@@ -291,9 +306,39 @@ func (s *controlPlaneSUT) CreateProxyConfig(content string) string {
 	return s.Call(http.MethodPost, "/api/v1/proxy-configs", `{"name":"prod",`+content+`}`)["id"].(string)
 }
 
-// listeningOn is what a proxy config has whose proxies listen on one address.
-func listeningOn(address string) string {
-	return `"listeners":{"apps":{"address":"tcp://` + address + `"}},"exporters":[{"console":{}}]`
+// ListeningOn is what a proxy config has whose proxies listen on one address.
+func (s *controlPlaneSUT) ListeningOn(address string) string {
+	return `"listeners":{"apps":{"address":"tcp://` + address + `"}},"exporters":[` + s.toSource() + `]`
+}
+
+// toSource is an exporter that sends all a proxy tells to the observability
+// source of Acme.
+func (s *controlPlaneSUT) toSource() string {
+	return `{"otlp":{"endpoint":"` + s.pushAddress + `","queueFolder":"` + GinkgoT().TempDir() + `","queueDisk":"64MiB"}}`
+}
+
+// hasSource saves the observability source of Acme, where a backend of the
+// test takes and answers everything. The program itself only reaches sources
+// on the internet, so the test saves it in the database as the program would.
+func (s *controlPlaneSUT) hasSource() {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+		}
+	}))
+	DeferCleanup(backend.Close)
+	store, err := postgres.Open(s.database)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	DeferCleanup(store.Close)
+	key, err := secrets.ParseKey(keyOf("source"))
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	jan, err := accounts.New(store, time.Now).UserByEmail(GinkgoT().Context(), "jan@acme.example")
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	part := observability.Part{Address: backend.URL}
+	sources := observabilitysource.New(secrets.New(store, time.Now, key), http.DefaultTransport, time.Now, slog.New(slog.DiscardHandler))
+	Expect(sources.Save(GinkgoT().Context(), jan.ID, uuid.MustParse(s.organization), observability.Source{PushAddress: backend.URL, Metrics: part, Logs: part, Traces: part}, "token")).
+		WithOffset(1).To(Succeed())
+	s.pushAddress = backend.URL
 }
 
 // HasShopWithStripe registers a shop that uses Stripe.
@@ -328,7 +373,7 @@ type runningProxy struct{ address, folder string }
 // StartProxyWithCalls starts a real proxy that takes calls.
 func (s *controlPlaneSUT) StartProxyWithCalls() runningProxy {
 	proxy := runningProxy{address: s.FreePort(), folder: GinkgoT().TempDir()}
-	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}}]`)
+	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}},` + s.toSource() + `]`)
 	s.StartProxy("ws", s.CreateToken(), "env=prod")
 	Eventually(s.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
 	return proxy

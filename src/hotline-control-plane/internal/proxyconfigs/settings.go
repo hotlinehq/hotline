@@ -3,6 +3,7 @@ package proxyconfigs
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	proxyconfig "hotline-proxy-config"
@@ -40,9 +41,10 @@ func (s Settings) file() file {
 }
 
 // problems says what is wrong with the settings, with the rules of the proxy
-// itself. What only the machine of the proxy can tell is not known here, such as
+// itself, and then whether they send to the observability source at
+// pushAddress. What only the machine of the proxy can tell is not known here, such as
 // whether the file of a certificate is there.
-func (s Settings) problems() []string {
+func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
@@ -60,7 +62,31 @@ func (s Settings) problems() []string {
 			problems = append(problems, strings.TrimSuffix(inOneLine.ReplaceAllString(warning, ""), " and is ignored"))
 		}
 	}
+	if len(problems) == 0 && !s.sendAllTo(pushAddress) {
+		problems = append(problems, "no otlp exporter sends logs, traces and metrics to "+pushAddress+", where the organization's observability source takes them")
+	}
 	return problems
+}
+
+// sendAllTo says whether an OTLP exporter sends logs, traces and metrics to an
+// address, so that the observability source there has all a proxy tells
+// (Peter, 2026-12-24, Q65 and Q66). An endpoint that the proxy reads on its own
+// machine is not known here, so it is none.
+func (s Settings) sendAllTo(address string) bool {
+	return slices.ContainsFunc(s.Exporters, func(exporter map[string]any) bool {
+		otlp, _ := exporter["otlp"].(map[string]any)
+		endpoint, _ := otlp["endpoint"].(string)
+		if strings.TrimSuffix(endpoint, "/") != strings.TrimSuffix(address, "/") {
+			return false
+		}
+		named := otlp["signals"]
+		if named == nil {
+			// The proxy sends all three when none are named.
+			return true
+		}
+		signals, _ := named.([]any)
+		return slices.Contains(signals, any("logs")) && slices.Contains(signals, any("traces")) && slices.Contains(signals, any("metrics"))
+	})
 }
 
 // inOneLine is where a warning has the number of its line. We write all in one.

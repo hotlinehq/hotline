@@ -728,6 +728,11 @@ export interface paths {
          *     proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
          *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
          *
+         *     One OTLP exporter sends logs, traces and metrics to the push address of the organization's
+         *     observability source, written out as its `endpoint`, with `signals` not set or naming all
+         *     three, or `null`; without it the reply is a `422`. Without a source it is a `409`: set one up
+         *     first. Without a key for secrets, to read the source with, it is a `503`.
+         *
          *     When a proxy could have the tags of another proxy config too, and that has as many, the
          *     reply is a `409`. So it is when another one has the name, and when the organization has 100
          *     proxy configs already.
@@ -755,6 +760,7 @@ export interface paths {
          *     and nothing changes. To go back, send what an older version has, with the newest `version`.
          *     A proxy that cannot use the new version goes on with the config it has. The list of proxies
          *     says so, and why.
+         *     It needs the exporter to the observability source as a new proxy config does.
          */
         put: operations["changeProxyConfig"];
         post?: never;
@@ -3320,7 +3326,7 @@ export interface operations {
                      *           "exporters": [
                      *             {
                      *               "otlp": {
-                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "endpoint": "https://otlp.acme.example/otlp",
                      *                 "headers": {
                      *                   "Authorization": {
                      *                     "env": "OTLP_AUTHORIZATION"
@@ -3375,7 +3381,7 @@ export interface operations {
                  *       "exporters": [
                  *         {
                  *           "otlp": {
-                 *             "endpoint": "https://telemetry.acme.example:4318",
+                 *             "endpoint": "https://otlp.acme.example/otlp",
                  *             "headers": {
                  *               "Authorization": {
                  *                 "env": "OTLP_AUTHORIZATION"
@@ -3422,7 +3428,7 @@ export interface operations {
                      *       "exporters": [
                      *         {
                      *           "otlp": {
-                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "endpoint": "https://otlp.acme.example/otlp",
                      *             "headers": {
                      *               "Authorization": {
                      *                 "env": "OTLP_AUTHORIZATION"
@@ -3484,7 +3490,7 @@ export interface operations {
                      *       "exporters": [
                      *         {
                      *           "otlp": {
-                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "endpoint": "https://otlp.acme.example/otlp",
                      *             "headers": {
                      *               "Authorization": {
                      *                 "env": "OTLP_AUTHORIZATION"
@@ -3539,7 +3545,7 @@ export interface operations {
                  *       "exporters": [
                  *         {
                  *           "otlp": {
-                 *             "endpoint": "https://telemetry.acme.example:4318",
+                 *             "endpoint": "https://otlp.acme.example/otlp",
                  *             "headers": {
                  *               "Authorization": {
                  *                 "env": "OTLP_AUTHORIZATION"
@@ -3587,7 +3593,7 @@ export interface operations {
                      *       "exporters": [
                      *         {
                      *           "otlp": {
-                     *             "endpoint": "https://telemetry.acme.example:4318",
+                     *             "endpoint": "https://otlp.acme.example/otlp",
                      *             "headers": {
                      *               "Authorization": {
                      *                 "env": "OTLP_AUTHORIZATION"
@@ -3672,7 +3678,7 @@ export interface operations {
                      *           "exporters": [
                      *             {
                      *               "otlp": {
-                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "endpoint": "https://otlp.acme.example/otlp",
                      *                 "headers": {
                      *                   "Authorization": {
                      *                     "env": "OTLP_AUTHORIZATION"
@@ -3709,7 +3715,7 @@ export interface operations {
                      *           "exporters": [
                      *             {
                      *               "otlp": {
-                     *                 "endpoint": "https://telemetry.acme.example:4318",
+                     *                 "endpoint": "https://otlp.acme.example/otlp",
                      *                 "headers": {
                      *                   "Authorization": {
                      *                     "env": "OTLP_AUTHORIZATION"

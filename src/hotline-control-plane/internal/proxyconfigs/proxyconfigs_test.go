@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"runtime"
 	"strconv"
 	"strings"
@@ -96,6 +97,51 @@ var _ = Describe("A proxy config", func() {
 		Expect(err).To(MatchError(proxyconfigs.ErrNameTaken))
 	})
 
+	It("is refused while the organization has no observability source to send to", func() {
+		sut := forAcme()
+		sut.HasNoSource()
+
+		_, err := sut.Create("stage", nil, settings("tcp://:8080"))
+
+		Expect(err).To(MatchError(proxyconfigs.ErrNoSource))
+	})
+
+	It("says why it cannot tell where the organization's proxies send", func() {
+		sut := forAcme()
+		sut.SourceCannotBeRead()
+
+		_, err := sut.Create("stage", nil, settings("tcp://:8080"))
+
+		Expect(err).To(MatchError(errUnreadable))
+	})
+
+	DescribeTable("needs an OTLP exporter that sends logs, traces and metrics to the push address of the source",
+		func(exporter map[string]any, sends bool) {
+			sut := forAcme()
+			config := settings("tcp://:8080")
+			config.Exporters = []map[string]any{{"console": map[string]any{}}, {"otlp": exporter}}
+
+			_, err := sut.Create("stage", nil, config)
+
+			if sends {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{
+				"no otlp exporter sends logs, traces and metrics to http://127.0.0.1:4318, where the organization's observability source takes them",
+			}}))
+		},
+		Entry("all three, as none are named", toSource(nil), true),
+		Entry("all three, named", toSource(map[string]any{"signals": []any{"metrics", "logs", "traces"}}), true),
+		Entry("with a slash at the end", toSource(map[string]any{"endpoint": "http://127.0.0.1:4318/"}), true),
+		Entry("all three, as signals is null", toSource(map[string]any{"signals": nil}), true),
+		Entry("as a list that is not one of JSON", toSource(map[string]any{"signals": []string{"logs"}}), false),
+		Entry("as what the proxy reads on its machine", toSource(map[string]any{"signals": map[string]any{"env": "SIGNALS"}, "queueFolder": map[string]any{"env": "QUEUE"}}), false),
+		Entry("not metrics", toSource(map[string]any{"signals": []any{"logs", "traces"}}), false),
+		Entry("elsewhere", toSource(map[string]any{"endpoint": "http://127.0.0.1:4319"}), false),
+		Entry("to an endpoint the proxy reads on its machine", toSource(map[string]any{"endpoint": map[string]any{"env": "COLLECTOR"}}), false),
+	)
+
 	DescribeTable("is refused when it is not clear which of two a proxy gets",
 		func(tags map[string]string, isClear bool) {
 			sut := forAcme()
@@ -151,7 +197,8 @@ var _ = Describe("A proxy config", func() {
 		Expect(json.Unmarshal([]byte(`{
 			"certs":{"site":{"cert":"/etc/hotline/site.pem","key":"/etc/hotline/site.key"}},
 			"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},
-			"exporters":[{"otlp":{"endpoint":{"env":"COLLECTOR"},"headers":{"Authorization":{"env":"TOKEN"},"x":{"file":"/run/x"}},"queueFolder":"q","queueDisk":"1GiB"}}]
+			"exporters":[{"otlp":{"endpoint":{"env":"COLLECTOR"},"headers":{"Authorization":{"env":"TOKEN"},"x":{"file":"/run/x"}},"queueFolder":"q","queueDisk":"1GiB"}},
+				{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"r","queueDisk":"1GiB"}}]
 		}`), &found)).To(Succeed())
 
 		_, err := forAcme().Create("stage", nil, found)
@@ -177,7 +224,7 @@ var _ = Describe("The config of a proxy", func() {
 
 		config := sut.ConfigOf(map[string]string{"env": "stage", "zone": "eu"})
 
-		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`))
+		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}]}`))
 		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: stage.ID, Version: 1}))
 		Expect(sut.ConfigOf(map[string]string{"env": "stage"})).To(BeIdenticalTo(config))
 		Expect(sut.ConfigOf(map[string]string{"env": "prod"}).ProxyConfig).NotTo(Equal(stage.ID))
@@ -438,6 +485,9 @@ type proxyConfigsSUT struct {
 	now       *time.Time
 	store     *frailStore
 	customers *integrations.Integrations
+
+	pushAddress    string
+	pushAddressErr error
 }
 
 // LastFileIsInMemory says whether somebody still holds the spec file that was
@@ -454,7 +504,7 @@ func (s *proxyConfigsSUT) IsSent(tags map[string]string) {
 }
 
 func forAcme() *proxyConfigsSUT {
-	sut := &proxyConfigsSUT{store: &frailStore{Store: inmemory.New()}, now: new(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))}
+	sut := &proxyConfigsSUT{store: &frailStore{Store: inmemory.New()}, now: new(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)), pushAddress: "http://127.0.0.1:4318"}
 	users := accounts.New(sut.store, sut.clock)
 	acme, err := users.CreateOrganization(context.Background(), "Acme")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
@@ -462,7 +512,7 @@ func forAcme() *proxyConfigsSUT {
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
 	sut.acme, sut.eva = acme.ID, eva.ID
-	sut.ProxyConfigs, sut.customers = proxyconfigs.New(sut.store, sut.clock), integrations.New(sut.store, sut.clock)
+	sut.ProxyConfigs, sut.customers = proxyconfigs.New(sut.store, sut.clock, sut.pushAddressOf), integrations.New(sut.store, sut.clock)
 	return sut
 }
 
@@ -472,15 +522,39 @@ func (s *proxyConfigsSUT) Pass(time time.Duration) { *s.now = s.now.Add(time) }
 
 // AnotherControlPlane is one with the same store, which knows nothing yet.
 func (s *proxyConfigsSUT) AnotherControlPlane() *proxyconfigs.ProxyConfigs {
-	return proxyconfigs.New(s.store, s.clock)
+	return proxyconfigs.New(s.store, s.clock, s.pushAddressOf)
 }
 
-// settings are those of a proxy that listens at an address.
+// settings are those of a proxy that listens at an address, and sends to the
+// observability source of Acme.
 func settings(address string) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: map[string]any{"apps": map[string]any{"address": address}},
-		Exporters: []map[string]any{{"console": map[string]any{}}},
+		Exporters: []map[string]any{{"otlp": toSource(nil)}},
 	}
+}
+
+// toSource is an OTLP exporter to the observability source of Acme, with some
+// settings changed.
+func toSource(changed map[string]any) map[string]any {
+	exporter := map[string]any{"endpoint": "http://127.0.0.1:4318", "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB"}
+	maps.Copy(exporter, changed)
+	return exporter
+}
+
+// errUnreadable is why the push address of Acme cannot be read, when it cannot.
+var errUnreadable = errors.New("the observability source cannot be read")
+
+// HasNoSource takes the observability source of Acme away.
+func (s *proxyConfigsSUT) HasNoSource() { s.pushAddress = "" }
+
+// SourceCannotBeRead makes reading the push address of Acme fail.
+func (s *proxyConfigsSUT) SourceCannotBeRead() { s.pushAddressErr = errUnreadable }
+
+// pushAddressOf is where the proxies of an organization send their telemetry.
+func (s *proxyConfigsSUT) pushAddressOf(_ context.Context, organization uuid.UUID) (string, error) {
+	Expect(organization).WithOffset(1).To(Equal(s.acme))
+	return s.pushAddress, s.pushAddressErr
 }
 
 func (s *proxyConfigsSUT) Create(name string, tags map[string]string, settings proxyconfigs.Settings) (proxyconfigs.ProxyConfig, error) {

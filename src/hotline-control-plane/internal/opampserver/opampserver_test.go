@@ -600,7 +600,7 @@ func forAcme() *serverSUT {
 	eva, err := users.CreateUser(context.Background(), "eva@acme.example")
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	Expect(users.AddMember(context.Background(), acme.ID, eva.ID, accounts.Admin)).WithOffset(1).To(Succeed())
-	sut.acme, sut.eva, sut.Proxies = acme.ID, eva.ID, proxies.New(sut.store, proxyconfigs.New(sut.store, time.Now), time.Now)
+	sut.acme, sut.eva, sut.Proxies = acme.ID, eva.ID, proxies.New(sut.store, proxyconfigs.New(sut.store, time.Now, toTheSource), time.Now)
 	sut.token, sut.secret, err = sut.CreateToken(context.Background(), sut.eva, sut.acme, "prod", map[string]string{"env": "prod"})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	sut.start("127.0.0.1:0")
@@ -609,25 +609,31 @@ func forAcme() *serverSUT {
 
 // HasProxyConfig makes a proxy config for proxies with some tags.
 func (s *serverSUT) HasProxyConfig(tags map[string]string) proxyconfigs.ProxyConfig {
-	config, err := proxyconfigs.New(s.store, time.Now).Create(context.Background(), s.eva, s.acme, "prod", tags, listeningAt("tcp://:8080"))
+	config, err := proxyconfigs.New(s.store, time.Now, toTheSource).Create(context.Background(), s.eva, s.acme, "prod", tags, listeningAt("tcp://:8080"))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return config
 }
 
 func (s *serverSUT) ChangeProxyConfig(config proxyconfigs.ProxyConfig, address string) {
-	_, err := proxyconfigs.New(s.store, time.Now).Change(context.Background(), s.eva, s.acme, config.ID, config.Version, config.Name, config.Tags, listeningAt(address))
+	_, err := proxyconfigs.New(s.store, time.Now, toTheSource).Change(context.Background(), s.eva, s.acme, config.ID, config.Version, config.Name, config.Tags, listeningAt(address))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 }
 
 func (s *serverSUT) DeleteProxyConfig(config proxyconfigs.ProxyConfig) {
-	Expect(proxyconfigs.New(s.store, time.Now).Delete(context.Background(), s.eva, s.acme, config.ID)).WithOffset(1).To(Succeed())
+	Expect(proxyconfigs.New(s.store, time.Now, toTheSource).Delete(context.Background(), s.eva, s.acme, config.ID)).WithOffset(1).To(Succeed())
 }
 
 func listeningAt(address string) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: map[string]any{"apps": map[string]any{"address": address}},
-		Exporters: []map[string]any{{"console": map[string]any{}}},
+		Exporters: []map[string]any{{"otlp": map[string]any{"endpoint": "https://otlp.acme.example/otlp", "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB"}}},
 	}
+}
+
+// toTheSource is where the observability source of each organization takes
+// what its proxies tell.
+func toTheSource(context.Context, uuid.UUID) (string, error) {
+	return "https://otlp.acme.example/otlp", nil
 }
 
 // HasAPI makes an api that an integration has, and gives the name that a config
@@ -657,7 +663,7 @@ func (s *serverSUT) customers() *integrations.Integrations {
 // AnotherControlPlane is one with the same store.
 func (s *serverSUT) AnotherControlPlane() *serverSUT {
 	other := *s
-	other.Proxies = proxies.New(s.store, proxyconfigs.New(s.store, time.Now), time.Now)
+	other.Proxies = proxies.New(s.store, proxyconfigs.New(s.store, time.Now, toTheSource), time.Now)
 	other.start("127.0.0.1:0")
 	return &other
 }

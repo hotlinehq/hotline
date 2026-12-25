@@ -308,7 +308,9 @@ const specWorkEvery = 5 * time.Second
 // database that cannot be used yet does not stop it: it is alive and not ready
 // until the database can.
 func serve(ctx context.Context, about *resource.Resource, address, opampAddress, opampURL string, google adminapi.Google, keys []secrets.Key, shutdownTimeout time.Duration, store *postgres.Store, logger *slog.Logger) error {
-	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now)
+	kept := secrets.New(secrets.Store(store), time.Now, keys...)
+	sources := observabilitysource.New(observabilitysource.Secrets(kept), specfetch.PublicOnly(), time.Now, logger)
+	configs := proxyconfigs.New(proxyconfigs.Store(store), time.Now, sources.PushAddress)
 	fleet := proxies.New(proxies.Store(store), proxies.Configs(configs), time.Now)
 	stopMetrics, err := sendMetrics(ctx, about, fleet)
 	if err != nil {
@@ -325,9 +327,7 @@ func serve(ctx context.Context, about *resource.Resource, address, opampAddress,
 	}
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
 	users := accounts.New(accounts.Store(store), time.Now)
-	kept := secrets.New(secrets.Store(store), time.Now, keys...)
 	services := loginservice.New(users, loginservice.Secrets(kept), specfetch.PublicOnly(), time.Now, logger)
-	sources := observabilitysource.New(observabilitysource.Secrets(kept), specfetch.PublicOnly(), time.Now, logger)
 	api := adminapi.Handler(store.Ready, users, google, services, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), sources, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)

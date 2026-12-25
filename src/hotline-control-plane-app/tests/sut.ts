@@ -38,7 +38,13 @@ function queryOf(body: unknown): Query {
   };
 }
 
-const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [{ console: {} }] };
+// toSource is an exporter that sends all a proxy tells to the observability
+// source in memory of the demo. A proxy config needs one.
+export const toSource = {
+  otlp: { endpoint: 'http://127.0.0.1:4322', queueFolder: '/var/lib/hotline/queue', queueDisk: '1GiB' },
+};
+
+const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [toSource] };
 
 export class Hotline {
   readonly page: Page;

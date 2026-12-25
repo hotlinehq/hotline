@@ -8,25 +8,30 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 
+	"hotline-control-plane/internal/observabilitysource"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
 )
 
 const proxyConfigsPath = "/api/v1/proxy-configs"
 
+// toSource are exporters that send all a proxy tells to the observability
+// source in memory.
+const toSource = `[{"otlp":{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"/var/lib/hotline/queue","queueDisk":"1GiB"}}]`
+
 var _ = Describe("Proxy configs through the admin API", func() {
 	It("are saved version by version, and logged with who did it", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 
-		added := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","tags":{"env":"prod"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`)
+		added := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","tags":{"env":"prod"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`}`)
 
 		Expect(added.Code).To(Equal(http.StatusCreated), added.Body.String())
 		id := partOf(added, "id")
-		Expect(added.Body).To(MatchJSON(`{"id":"` + id + `","name":"prod","tags":{"env":"prod"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}],"version":1,"savedAt":"2026-12-22T12:00:00Z"}`))
-		changed := jan.call(http.MethodPut, proxyConfigsPath+"/"+id, `{"name":"production","version":1,"listeners":{"apps":{"address":"tcp://:8443","connect":{"cert":"apps"}}},"certs":{"apps":{"cert":"/etc/hotline/apps.crt","key":"/etc/hotline/apps.key"}},"exporters":[{"console":{}}]}`)
+		Expect(added.Body).To(MatchJSON(`{"id":"` + id + `","name":"prod","tags":{"env":"prod"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":` + toSource + `,"version":1,"savedAt":"2026-12-22T12:00:00Z"}`))
+		changed := jan.call(http.MethodPut, proxyConfigsPath+"/"+id, `{"name":"production","version":1,"listeners":{"apps":{"address":"tcp://:8443","connect":{"cert":"apps"}}},"certs":{"apps":{"cert":"/etc/hotline/apps.crt","key":"/etc/hotline/apps.key"}},"exporters":`+toSource+`}`)
 		Expect(changed.Code).To(Equal(http.StatusOK), changed.Body.String())
-		Expect(changed.Body).To(MatchJSON(`{"id":"` + id + `","name":"production","tags":{},"listeners":{"apps":{"address":"tcp://:8443","connect":{"cert":"apps"}}},"certs":{"apps":{"cert":"/etc/hotline/apps.crt","key":"/etc/hotline/apps.key"}},"exporters":[{"console":{}}],"version":2,"savedAt":"2026-12-22T12:00:00Z"}`))
+		Expect(changed.Body).To(MatchJSON(`{"id":"` + id + `","name":"production","tags":{},"listeners":{"apps":{"address":"tcp://:8443","connect":{"cert":"apps"}}},"certs":{"apps":{"cert":"/etc/hotline/apps.crt","key":"/etc/hotline/apps.key"}},"exporters":` + toSource + `,"version":2,"savedAt":"2026-12-22T12:00:00Z"}`))
 		Expect(jan.call(http.MethodGet, proxyConfigsPath+"/"+id, "").Body).To(MatchJSON(changed.Body.String()))
 		Expect(jan.call(http.MethodGet, proxyConfigsPath, "").Body).To(MatchJSON(`{"proxyConfigs":[` + changed.Body.String() + `]}`))
 		Expect(jan.call(http.MethodGet, proxyConfigsPath+"/"+id+"/versions", "").Body).To(MatchJSON(`{"versions":[` + changed.Body.String() + `,` + added.Body.String() + `]}`))
@@ -45,7 +50,7 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		id := jan.HasProxyConfig("prod")
-		const settings = `"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]`
+		const settings = `"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":` + toSource
 		post := func(body string) any { return jan.call(http.MethodPost, proxyConfigsPath, body) }
 
 		Expect(post(`{"name":" ",` + settings + `}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.name"`))
@@ -68,6 +73,27 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		Expect(problem.Errors[0].Place).To(Equal("body"))
 	})
 
+	It("are refused unless they send all a proxy tells to the organization's observability source", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		const listening = `"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}}`
+
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}]}`)).To(refuse(http.StatusUnprocessableEntity,
+			"no otlp exporter sends logs, traces and metrics to https://otlp.acme.example/otlp"))
+
+		sut.WithoutSource()
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":`+toSource+`}`)).To(refuse(http.StatusServiceUnavailable, observabilitysource.ErrNoKey.Error()),
+			"without a key for secrets, no source can be read")
+	})
+
+	It("are refused while the organization has no observability source", func() {
+		sut := forObservabilitySource()
+		sut.WithoutSource()
+
+		Expect(sut.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`}`)).
+			To(refuse(http.StatusConflict, proxyconfigs.ErrNoSource.Error()))
+	})
+
 	It("show at each proxy which one it has, in which version", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
@@ -84,7 +110,7 @@ var _ = Describe("Proxy configs through the admin API", func() {
 
 // HasProxyConfig adds a proxy config that is for every proxy, and gives its ID.
 func (s browserSUT) HasProxyConfig(name string) string {
-	added := s.call(http.MethodPost, proxyConfigsPath, `{"name":"`+name+`","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`)
+	added := s.call(http.MethodPost, proxyConfigsPath, `{"name":"`+name+`","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`}`)
 	Expect(added.Code).WithOffset(1).To(Equal(http.StatusCreated), added.Body.String())
 	return partOf(added, "id")
 }

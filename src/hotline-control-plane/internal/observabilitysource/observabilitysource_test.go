@@ -137,6 +137,33 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(err).To(MatchError(observabilitysource.ErrNoSource))
 	})
 
+	It("is where the organization's proxies send, and nowhere while there is none", func() {
+		sut := forSources()
+		Expect(sut.PushAddressOfAcme()).To(BeEmpty())
+
+		Expect(sut.Save(sut.Working())).To(Succeed())
+
+		Expect(sut.PushAddressOfAcme()).To(Equal(sut.Working().PushAddress))
+	})
+
+	It("has no push address to tell without a key for secrets", func() {
+		sut := forSourcesWithoutKey()
+
+		_, err := sut.PushAddress(context.Background(), sut.acme.ID)
+
+		Expect(err).To(MatchError(observabilitysource.ErrNoKey))
+	})
+
+	It("says why its push address cannot be read", func() {
+		sut := forSources()
+		Expect(sut.Save(sut.Working())).To(Succeed())
+
+		sut.StartsWithAnotherKey()
+
+		_, err := sut.PushAddress(context.Background(), sut.acme.ID)
+		Expect(err).To(MatchError(secrets.ErrUnreadable))
+	})
+
 	It("says when what is kept is not a source", func() {
 		sut := forSources()
 
@@ -165,7 +192,7 @@ var _ = Describe("The observability source in memory", func() {
 		_, err := sut.SourceOfAcme()
 
 		Expect(err).To(MatchError(observabilitysource.ErrNoSource), "it is no saved source")
-		pushAddress, isThere := sut.InMemory()
+		pushAddress, isThere := sut.StandsIn(err)
 		Expect(isThere).To(BeTrue())
 		Expect(pushAddress).To(Equal("http://127.0.0.1:4318"))
 		Expect(sut.Ask()).To(HaveLen(1))
@@ -177,10 +204,20 @@ var _ = Describe("The observability source in memory", func() {
 		Expect(sut.Ask()).To(HaveLen(1))
 	})
 
+	It("takes the telemetry of each organization's proxies, until one saves a source", func() {
+		sut := forSourcesWithoutKey().WithSourceInMemory()
+		Expect(sut.PushAddressOfAcme()).To(Equal("http://127.0.0.1:4318"))
+
+		sut = forSources().WithSourceInMemory()
+		Expect(sut.Save(sut.Working())).To(Succeed())
+
+		Expect(sut.PushAddressOfAcme()).To(Equal(sut.Working().PushAddress))
+	})
+
 	It("is not there unless the program sets it up", func() {
 		sut := forSources()
 
-		_, isThere := sut.InMemory()
+		_, isThere := sut.StandsIn(observabilitysource.ErrNoSource)
 
 		Expect(isThere).To(BeFalse())
 	})
@@ -288,6 +325,13 @@ func (s *sourcesSUT) SaveAsViewer(source observability.Source) error {
 func (s *sourcesSUT) SourceOfAcme() (observability.Source, error) {
 	source, _, err := s.Source(context.Background(), s.acme.ID)
 	return source, err
+}
+
+// PushAddressOfAcme is where the proxies of Acme send their telemetry.
+func (s *sourcesSUT) PushAddressOfAcme() string {
+	address, err := s.PushAddress(context.Background(), s.acme.ID)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return address
 }
 
 func (s *sourcesSUT) StartsWithoutKey() { s.Sources = s.with() }

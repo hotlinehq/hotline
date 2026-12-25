@@ -27,6 +27,7 @@ var (
 	ErrNotFound   = errors.New("no such proxy config")
 	ErrTooMany    = errors.New("an organization has at most 100 proxy configs: delete one that no proxy needs")
 	ErrOldVersion = errors.New("somebody saved a newer version of this proxy config: look at it, and change that one")
+	ErrNoSource   = errors.New("the organization has no observability source for its proxies to send to: set one up first")
 )
 
 // SettingsError says what is wrong with the settings of a proxy config.
@@ -119,8 +120,9 @@ type Store interface {
 
 // ProxyConfigs keeps the proxy configs of all organizations.
 type ProxyConfigs struct {
-	store Store
-	now   func() time.Time
+	store       Store
+	now         func() time.Time
+	pushAddress func(context.Context, uuid.UUID) (string, error)
 
 	// mu guards current, what proxies get now, by organization, and forgotAt.
 	mu      sync.Mutex
@@ -129,9 +131,11 @@ type ProxyConfigs struct {
 	forgotAt time.Time
 }
 
-// New makes ProxyConfigs over a store, with now as its clock.
-func New(store Store, now func() time.Time) *ProxyConfigs {
-	return &ProxyConfigs{store: store, now: now, current: map[uuid.UUID]*current{}}
+// New makes ProxyConfigs over a store, with now as its clock. Each proxy config
+// sends its telemetry to where pushAddress says the observability source of its
+// organization takes it, "" when there is none (Peter, 2026-12-24, Q65 and Q66).
+func New(store Store, now func() time.Time, pushAddress func(ctx context.Context, organization uuid.UUID) (string, error)) *ProxyConfigs {
+	return &ProxyConfigs{store: store, now: now, pushAddress: pushAddress, current: map[uuid.UUID]*current{}}
 }
 
 // Create adds a proxy config, whose first version proxies get at once.
@@ -153,7 +157,14 @@ func (p *ProxyConfigs) save(ctx context.Context, by uuid.UUID, config ProxyConfi
 	if !naming.FitTags(config.Tags) {
 		return ProxyConfig{}, ErrTags
 	}
-	if problems := config.Settings.problems(); len(problems) > 0 {
+	address, err := p.pushAddress(ctx, config.Organization)
+	if err != nil {
+		return ProxyConfig{}, err
+	}
+	if address == "" {
+		return ProxyConfig{}, ErrNoSource
+	}
+	if problems := config.Settings.problems(address); len(problems) > 0 {
 		return ProxyConfig{}, &SettingsError{problems}
 	}
 	config.Name = name

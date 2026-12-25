@@ -917,7 +917,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigList' }
-              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createProxyConfig
@@ -933,6 +933,11 @@ paths:
         proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
         of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
 
+        One OTLP exporter sends logs, traces and metrics to the push address of the organization's
+        observability source, written out as its `endpoint`, with `signals` not set or naming all
+        three, or `null`; without it the reply is a `422`. Without a source it is a `409`: set one up
+        first. Without a key for secrets, to read the source with, it is a `503`.
+
         When a proxy could have the tags of another proxy config too, and that has as many, the
         reply is a `409`. So it is when another one has the name, and when the organization has 100
         proxy configs already.
@@ -942,14 +947,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }] }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }] }
       responses:
         '201':
           description: The proxy config.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}:
     get:
@@ -965,7 +970,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeProxyConfig
@@ -977,6 +982,7 @@ paths:
         and nothing changes. To go back, send what an older version has, with the newest `version`.
         A proxy that cannot use the new version goes on with the config it has. The list of proxies
         says so, and why.
+        It needs the exporter to the observability source as a new proxy config does.
       security: [{ session: [admin], organization: [] }, { apiKey: ['proxy-configs:write'] }]
       parameters:
         - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -985,14 +991,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ChangedProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1 }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteProxyConfig
@@ -1023,7 +1029,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
-              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://telemetry.acme.example:4318', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-tokens:
     get:

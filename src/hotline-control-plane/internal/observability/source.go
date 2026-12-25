@@ -10,8 +10,8 @@ import (
 
 // What Source.Check refuses. A part's error comes as a PartError.
 var (
-	ErrPushAddress = errors.New("the push address is an http or https address of at most 500 characters, with no user name, password, query or fragment")
-	ErrAddress     = errors.New("an address is an http or https address of at most 500 characters, with no user name, password, query or fragment")
+	ErrPushAddress = errors.New("the push address is an http or https address of at most 500 characters, with no @, query or fragment")
+	ErrAddress     = errors.New("an address is an http or https address of at most 500 characters, with no @, query or fragment")
 	ErrUser        = errors.New("a user is at most 100 letters, digits or signs, with no space or colon")
 	ErrToken       = errors.New("a token is 1 to 10,000 letters, digits or signs, and no space")
 )
@@ -77,10 +77,13 @@ func (p Part) check(name string) error {
 	return nil
 }
 
+// isAddress says whether a text is an address on the web that a proxy config
+// may name too: the control plane refuses an endpoint with an @ anywhere in it,
+// as what stands before one may be a password (proxyconfigs, secretsIn).
 func isAddress(text string) bool {
 	address, err := url.Parse(text)
 	return err == nil && len(text) <= mostAddress && (address.Scheme == "http" || address.Scheme == "https") &&
-		address.Host != "" && address.User == nil && address.RawQuery == "" && !strings.Contains(text, "#") && isPlain(text)
+		address.Host != "" && address.RawQuery == "" && !strings.ContainsAny(text, "#@") && isPlain(text)
 }
 
 // isPlain says whether a text has only letters, digits and signs, which go in

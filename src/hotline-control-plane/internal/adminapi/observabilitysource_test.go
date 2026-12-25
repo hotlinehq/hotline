@@ -16,7 +16,7 @@ import (
 var _ = Describe("The observability source through the admin API", func() {
 	It("is the one in memory until an admin saves another, which is shown without its token", func() {
 		sut := forObservabilitySource()
-		Expect(sut.Get().Body).To(MatchJSON(`{"pushAddress":"http://127.0.0.1:4318","metrics":{"address":"","user":""},"logs":{"address":"","user":""},"traces":{"address":"","user":""},"inMemory":true}`))
+		Expect(sut.Get().Body).To(MatchJSON(`{"pushAddress":"https://otlp.acme.example/otlp","metrics":{"address":"","user":""},"logs":{"address":"","user":""},"traces":{"address":"","user":""},"inMemory":true}`))
 
 		Expect(sut.Save(nil).Code).To(Equal(http.StatusNoContent))
 
