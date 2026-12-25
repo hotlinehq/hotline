@@ -32,6 +32,8 @@ import type {
   ProxyView,
   ProxyConfig,
   ProxyToken,
+  Query,
+  QueryAnswer,
   Read,
   RecoveryLogin,
   Role,
@@ -284,6 +286,10 @@ export async function allProxies(organization: string, after = ''): Promise<Prox
   if (page.next === undefined) return page.proxies;
   return [...page.proxies, ...(await allProxies(organization, page.next))];
 }
+
+// runQuery asks the organization's observability source.
+export const runQuery = (organization: string, query: Query): Promise<QueryAnswer> =>
+  inside(organization).ask('/api/v1/queries', query, read.queryAnswer);
 
 const proxyConfigPath = (id: string): string => `/api/v1/proxy-configs/${encodeURIComponent(id)}`;
 

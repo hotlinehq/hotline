@@ -540,7 +540,42 @@ a.row:hover {
 
 /* A list with the names of its columns above it. */
 .proxies {
-  --columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px 18px;
+  --columns: minmax(0, 1.4fr) minmax(0, 0.8fr) 210px 150px 18px;
+}
+
+/* The requests a second of a proxy: a small chart and the amount beside it. */
+.rate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rate .amount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+svg.rate {
+  width: 100px;
+  height: 24px;
+  overflow: visible;
+}
+
+svg.rate path {
+  fill: none;
+  stroke: var(--main);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg.rate .seen {
+  stroke: var(--edge);
+  stroke-width: 1;
 }
 
 .tokens {
@@ -987,6 +1022,10 @@ dd {
 
   .proxies {
     --columns: minmax(0, 1fr) 140px 18px;
+  }
+
+  .proxies .row > .rate {
+    grid-row: 2;
   }
 
   .users {

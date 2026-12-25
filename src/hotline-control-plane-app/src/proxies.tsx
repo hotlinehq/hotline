@@ -4,6 +4,7 @@ import { listProxies, listProxyConfigs, listProxyTokens, messageOf } from './api
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import type { Place } from './place.ts';
+import { Rate, useRates } from './rates.tsx';
 import { Icon, Note, StateOf, Table, TagList, Title } from './parts.tsx';
 import type { Proxy, ProxyConfig, ProxyPage, ProxyToken, ProxyView } from './read.ts';
 
@@ -62,6 +63,10 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
     30,
   );
   const [open, setOpen] = useState('');
+  const rates = useRates(
+    organization.id,
+    (page?.proxies ?? []).flatMap(({ serviceInstanceId }) => (serviceInstanceId === '' ? [] : [serviceInstanceId])),
+  );
 
   return (
     <>
@@ -119,7 +124,8 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
           </label>
           {page !== undefined && (
             <>
-              <Table of="proxies" names={{ Tags: '', ID: 'wide', State: '' }}>
+              {rates !== undefined && rates.why !== '' && <Note kind="failed">{rates.why}</Note>}
+              <Table of="proxies" names={{ Tags: '', ID: 'wide', 'Requests a second': 'below', State: '' }}>
                 {page.proxies.map((proxy) => (
                   <Row
                     key={proxy.id}
@@ -127,6 +133,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
                     token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
                     tokenName={tokenName(proxy, tokens)}
                     config={<ConfigOf place={place} proxy={proxy} configs={configs} />}
+                    rate={<Rate id={proxy.serviceInstanceId} rates={rates} />}
                     isOpen={open === proxy.id}
                     turn={() => {
                       setOpen(open === proxy.id ? '' : proxy.id);
@@ -185,16 +192,18 @@ interface RowProps {
   token: ProxyToken | undefined;
   tokenName: string;
   config: JSX.Element;
+  rate: JSX.Element;
   isOpen: boolean;
   turn: () => void;
 }
 
-function Row({ proxy, token, tokenName: name, config, isOpen, turn }: RowProps): JSX.Element {
+function Row({ proxy, token, tokenName: name, config, rate, isOpen, turn }: RowProps): JSX.Element {
   return (
     <li>
       <button type="button" className="row" aria-expanded={isOpen} onClick={turn}>
         <TagList tags={proxy.tags} none="No tags" />
         <code className="soft wide">{proxy.id.slice(-12)}</code>
+        {rate}
         <StateOf proxy={proxy} />
         <Icon of="down" />
       </button>

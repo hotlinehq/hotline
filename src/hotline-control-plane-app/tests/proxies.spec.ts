@@ -139,3 +139,161 @@ test('fit the screen', async ({ hotline }) => {
 
   expect(tooWide).toBeLessThanOrEqual(0);
 });
+
+test('show the requests a second of each over the last hour, asked once for the page', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  await hotline.proxyConnects(token, { app: 'billing' });
+  const asked = await hotline.sourceAnswers((minute) => minute.getUTCMinutes() + 10);
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.row('app=checkout')).toContainText('39/s');
+  await expect(hotline.row('app=billing').locator('svg.rate')).toHaveAttribute(
+    'aria-label',
+    'Requests a second in the last hour: now 39, at most 69',
+  );
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({
+    measure: 'requestsPerSecond',
+    from: '2026-12-25T08:30:00.000Z',
+    until: '2026-12-25T09:30:00.000Z',
+    stepSeconds: 60,
+  });
+  expect(asked[0]?.serviceInstanceIds).toHaveLength(2);
+});
+
+test('ask each minute only for the new minutes, and the two before them again', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  const asked = await hotline.sourceAnswers((minute) => {
+    if (minute.getUTCHours() === 8 && minute.getUTCMinutes() === 45) return 80;
+    return minute.getUTCMinutes() === 30 ? 50 : 5;
+  });
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await expect(hotline.row('app=checkout')).toContainText('5/s');
+
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout').locator('svg.rate')).toHaveAttribute(
+    'aria-label',
+    'Requests a second in the last hour: now 50, at most 80',
+  );
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toMatchObject({ from: '2026-12-25T09:28:00.000Z', until: '2026-12-25T09:31:00.000Z' });
+});
+
+test('ask the whole hour at once for a proxy that comes, and keep the charts of the others', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  const asked = await hotline.sourceAnswers(() => 7);
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await expect(hotline.row('app=checkout')).toContainText('7/s');
+
+  await hotline.proxyConnects(token, { app: 'billing' });
+  await hotline.page.clock.runFor(5_000);
+
+  await expect(hotline.row('app=billing')).toContainText('7/s');
+  await expect(hotline.row('app=checkout')).toContainText('7/s');
+  expect(asked).toHaveLength(2);
+  expect(asked[1]?.from).toBe('2026-12-25T08:30:00.000Z');
+  expect(asked[1]?.serviceInstanceIds).toHaveLength(2);
+});
+
+test('break the line at a minute without a point, and say when a proxy sent nothing', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  await hotline.proxyConnects(token, { app: 'billing' });
+  await hotline.sourceAnswers((minute, proxy) => (proxy === 0 || minute.getUTCMinutes() === 0 ? undefined : 3));
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.rows().filter({ hasText: 'Nothing sent' })).toHaveCount(1);
+  const path = hotline.rows().locator('svg.rate path');
+  await expect(path).toHaveAttribute('d', /^M[^M]*M[^M]*$/);
+});
+
+test('say there is no data, and why once, when the observability source does not answer', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  await hotline.proxyConnects(token, { app: 'billing' });
+  await hotline.sourceRefuses(502, 'the observability source did not answer');
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.rows().filter({ hasText: 'No data' })).toHaveCount(2);
+  await expect(hotline.page.getByRole('alert')).toHaveText('The observability source did not answer.');
+});
+
+test('show the chart again, and no reason, once the observability source answers again', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceAnswers(() => 7);
+  await hotline.sourceRefuses(502, 'the observability source did not answer', 1);
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await expect(hotline.row('app=checkout')).toContainText('No data');
+
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout')).toContainText('7/s');
+  await expect(hotline.page.getByRole('alert')).toHaveCount(0);
+});
+
+test('show a late count of the minute under the pointer as soon as it comes', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  let late = false;
+  await hotline.sourceAnswers(() => (late ? 9 : 4));
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline
+    .row('app=checkout')
+    .locator('svg.rate')
+    .hover({ position: { x: 99, y: 12 } });
+  await expect(hotline.row('app=checkout')).toContainText(/\d{1,2}:\d{2}.*4\/s/);
+
+  late = true;
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout')).toContainText(/\d{1,2}:\d{2}.*9\/s/);
+});
+
+test('say why there is no data when the organization has no observability source', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceRefuses(409, 'the organization has no observability source');
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.row('app=checkout')).toContainText('No data');
+  await expect(hotline.page.getByRole('alert')).toHaveText('The organization has no observability source.');
+});
+
+test('show the time and amount of a minute under the pointer, within the line', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceAnswers(() => 123_456);
+  await hotline.as('admin');
+  await hotline.follow('Proxies');
+  const chart = hotline.row('app=checkout').locator('svg.rate');
+
+  await chart.hover({ position: { x: 50, y: 12 } });
+
+  await expect(hotline.row('app=checkout')).toContainText(/\d{1,2}:\d{2}.*123K\/s/);
+  const tooWide = await hotline.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(tooWide).toBeLessThanOrEqual(0);
+});
+
+test('ask the observability source of the control plane', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.as('viewer');
+  const answered = hotline.page.waitForResponse('**/api/v1/queries');
+  await hotline.follow('Proxies');
+
+  expect((await answered).status()).toBe(200);
+  await expect(hotline.row('app=checkout')).not.toContainText('No data');
+});
