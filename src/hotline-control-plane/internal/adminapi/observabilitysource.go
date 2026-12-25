@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"hotline-control-plane/internal/observability"
-	"hotline-control-plane/internal/observabilitysource"
 )
 
 func (a api) GetObservabilitySource(ctx context.Context, _ GetObservabilitySourceRequest) (ObservabilitySource, error) {
@@ -42,7 +41,7 @@ func sourceRefused(err error) error {
 	if !isPart {
 		return refused(err)
 	}
-	if errors.Is(err, observabilitysource.ErrRefusedToken) {
+	if errors.Is(err, observability.ErrRefusedToken) {
 		return brokenRule("body.token", err)
 	}
 	if errors.Is(err, observability.ErrUser) {

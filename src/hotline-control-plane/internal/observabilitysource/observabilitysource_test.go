@@ -53,14 +53,14 @@ var _ = Describe("An organization's observability source", func() {
 		sut := forSources()
 		sut.backend.down = "/loki/api/v1/labels"
 		err := sut.Save(sut.Working())
-		Expect(err).To(MatchError(observabilitysource.ErrUnreachable))
+		Expect(err).To(MatchError(observability.ErrUnreachable))
 		Expect(err).To(MatchError(ContainSubstring("logs: ")))
 		Expect(sut.log).To(gbytes.Say(`observability source did not pass its test.*part=logs.*status 500`))
 
 		sut.backend.down = ""
 		sut.backend.token = "another"
 		err = sut.Save(sut.Working())
-		Expect(err).To(MatchError(observabilitysource.ErrRefusedToken))
+		Expect(err).To(MatchError(observability.ErrRefusedToken))
 		Expect(err).To(MatchError(ContainSubstring("metrics: ")))
 
 		_, err = sut.SourceOfAcme()
@@ -73,7 +73,7 @@ var _ = Describe("An organization's observability source", func() {
 
 		err := sut.Save(sut.Working())
 
-		Expect(err).To(MatchError(observabilitysource.ErrUnreachable))
+		Expect(err).To(MatchError(observability.ErrUnreachable))
 		Expect(err).To(MatchError(ContainSubstring("traces: ")))
 		Expect(sut.log).To(gbytes.Say(`part=traces.*unexpected EOF`))
 	})
@@ -90,14 +90,14 @@ var _ = Describe("An organization's observability source", func() {
 	It("is not reached on our own network", func() {
 		sut := forSourcesOnTheInternet()
 
-		Expect(sut.Save(sut.Working())).To(MatchError(observabilitysource.ErrUnreachable))
+		Expect(sut.Save(sut.Working())).To(MatchError(observability.ErrUnreachable))
 	})
 
 	It("is not reached through a redirect, which would take the token elsewhere", func() {
 		sut := forSources()
 		sut.backend.redirect = true
 
-		Expect(sut.Save(sut.Working())).To(MatchError(observabilitysource.ErrUnreachable))
+		Expect(sut.Save(sut.Working())).To(MatchError(observability.ErrUnreachable))
 	})
 
 	It("cannot be saved or read without a key for secrets", func() {
@@ -120,13 +120,13 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(sut.SaveAsViewer(sut.Working())).To(MatchError(accounts.ErrNotAdmin))
 	})
 
-	It("answers no question while no adapter can ask it", func() {
+	It("answers questions from its metrics, with the user and the token", func() {
 		sut := forSources()
 		Expect(sut.Save(sut.Working())).To(Succeed())
 
-		_, err := sut.Ask()
+		Expect(sut.Ask()).To(BeEmpty())
 
-		Expect(err).To(MatchError(observabilitysource.ErrNoAdapter))
+		Expect(sut.Asked()).To(ContainElement("POST /prom/api/v1/query_range as 123:glc_token"))
 	})
 
 	It("answers no question while there is none", func() {
@@ -226,8 +226,7 @@ var _ = Describe("The observability source in memory", func() {
 		sut := forSources().WithSourceInMemory()
 		Expect(sut.Save(sut.Working())).To(Succeed())
 
-		_, err := sut.Ask()
-		Expect(err).To(MatchError(observabilitysource.ErrNoAdapter))
+		Expect(sut.Ask()).To(BeEmpty(), "the saved source heard of no proxy")
 	})
 })
 
@@ -384,7 +383,7 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "100")
 		_, _ = w.Write([]byte(`{"status":`))
 	default:
-		_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
 	}
 }
 

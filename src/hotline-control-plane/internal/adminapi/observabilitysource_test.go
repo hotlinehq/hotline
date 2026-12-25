@@ -69,14 +69,24 @@ var _ = Describe("The observability source through the admin API", func() {
 		Expect(reply).To(refuse(http.StatusConflict, "the organization has no observability source"))
 	})
 
-	It("answers no question once a source is saved that no adapter can ask yet", func() {
+	It("answers questions from the metrics of the source that is saved", func() {
 		sut := forObservabilitySource()
 		Expect(sut.Save(nil).Code).To(Equal(http.StatusNoContent))
 
 		reply := sut.call(http.MethodPost, "/api/v1/queries", `{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"2026-12-22T09:00:00Z","until":"2026-12-22T10:00:00Z","stepSeconds":60}`)
 
+		Expect(reply.Code).To(Equal(http.StatusOK), reply.Body.String())
+		Expect(reply.Body).To(MatchJSON(`{"series":[{"serviceInstanceId":"run-1","points":[{"at":"2026-12-22T09:00:00Z","value":1.5}]}]}`))
+	})
+
+	It("says when the source that is saved does not answer, and why in the log", func() {
+		sut := forObservabilitySource()
+		Expect(sut.Save(map[string]any{"metrics": map[string]string{"address": sut.backend.URL + "/silent", "user": "123"}}).Code).To(Equal(http.StatusNoContent))
+
+		reply := sut.call(http.MethodPost, "/api/v1/queries", `{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"2026-12-22T09:00:00Z","until":"2026-12-22T10:00:00Z","stepSeconds":60}`)
+
 		Expect(reply).To(refuse(http.StatusBadGateway, "the observability source did not answer"))
-		Expect(sut.log).To(gbytes.Say(`error="no adapter can ask this observability source yet"`))
+		Expect(sut.log).To(gbytes.Say(`error="metrics: nothing answers at this address`))
 	})
 })
 
@@ -93,6 +103,9 @@ func forObservabilitySourceWith(keys ...secrets.Key) observabilitySourceSUT {
 			w.WriteHeader(http.StatusInternalServerError)
 		case "/refuse/api/search/tags":
 			w.WriteHeader(http.StatusUnauthorized)
+		case "/prom/api/v1/query_range":
+			// The rate at the end of the first minute.
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"service_instance_id":"run-1"},"values":[[1797930060,"1.5"]]}]}}`))
 		}
 	}))
 	DeferCleanup(backend.Close)

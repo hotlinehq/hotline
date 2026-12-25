@@ -16,6 +16,13 @@ var (
 	ErrToken       = errors.New("a token is 1 to 10,000 letters, digits or signs, and no space")
 )
 
+// What an adapter says when a source does not answer. A part that fails comes
+// as a PartError around one of them.
+var (
+	ErrUnreachable  = errors.New("nothing answers at this address as this part of an observability source does")
+	ErrRefusedToken = errors.New("it refuses the user and token")
+)
+
 const (
 	mostAddress = 500
 	mostUser    = 100

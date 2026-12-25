@@ -28,6 +28,7 @@ components:
   accounts: { in: internal/accounts }
   adminapi: { in: internal/adminapi }
   apikeys: { in: internal/apikeys }
+  backendapis: { in: internal/backendapis }
   browserapp: { in: internal/browserapp }
   cmd: { in: cmd }
   googlelogin: { in: internal/googlelogin }
@@ -74,6 +75,9 @@ deps:
   apikeys:
     mayDependOn:
       - naming
+  backendapis:
+    mayDependOn:
+      - observability
   cmd:
     mayDependOn:
       - accounts
@@ -115,6 +119,7 @@ deps:
       - openid
   observabilitysource:
     mayDependOn:
+      - backendapis
       - observability
       - secrets
   opampserver:

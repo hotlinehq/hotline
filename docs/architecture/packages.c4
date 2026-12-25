@@ -478,6 +478,14 @@ model {
         path 'internal/observabilitysource'
       }
     }
+    backendapis = package 'backendapis' {
+      #network
+      description 'The adapter for an observability source of Prometheus, Loki and Tempo, as Grafana Cloud is: tests it and asks its metrics'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/backendapis'
+      }
+    }
     otlpmemory = package 'otlpmemory' {
       #storage #test-only
       description 'An observability source in memory, which takes the OTLP proxies send, for the tests and the demo'
@@ -630,6 +638,8 @@ model {
   controlPlane.otlpmemory -[imports]-> controlPlane.observability
   controlPlane.observabilitysource -[imports]-> controlPlane.observability
   controlPlane.observabilitysource -[imports]-> controlPlane.secrets
+  controlPlane.backendapis -[imports]-> controlPlane.observability
+  controlPlane.observabilitysource -[imports]-> controlPlane.backendapis
   controlPlane.adminapi -[imports]-> controlPlane.observabilitysource
   controlPlane.cmd -[imports]-> controlPlane.observabilitysource
   controlPlane.inmemory -[imports]-> controlPlane.accounts
