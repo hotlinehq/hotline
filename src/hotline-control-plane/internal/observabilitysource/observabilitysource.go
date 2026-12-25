@@ -190,10 +190,11 @@ func (s *Sources) Source(ctx context.Context, organization uuid.UUID) (observabi
 	}, saved.SavedAt, nil
 }
 
-// InMemory is where the source in memory takes OTLP, when there is one: it
-// stands in for the source of each organization that has none.
-func (s *Sources) InMemory() (pushAddress string, isThere bool) {
-	if s.inMemory == nil {
+// StandsIn says whether the source in memory is an organization's, whose own
+// source could not be read with err, and where it takes OTLP: it is when there
+// is one in memory, and none to read.
+func (s *Sources) StandsIn(err error) (pushAddress string, does bool) {
+	if s.inMemory == nil || !IsNone(err) {
 		return "", false
 	}
 	return s.inMemory.pushAddress, true
@@ -203,18 +204,14 @@ func (s *Sources) InMemory() (pushAddress string, isThere bool) {
 // to its source, or else to the one in memory. It is "" when there is neither.
 func (s *Sources) PushAddress(ctx context.Context, organization uuid.UUID) (string, error) {
 	saved, err := s.read(ctx, organization)
-	if s.standsIn(err) {
-		return s.inMemory.pushAddress, nil
+	if address, does := s.StandsIn(err); does {
+		return address, nil
 	}
 	if errors.Is(err, ErrNoSource) {
 		return "", nil
 	}
 	return saved.PushAddress, err
 }
-
-// standsIn says whether the source in memory is the organization's, as reading
-// its own failed with err: there is one in memory, and none to read.
-func (s *Sources) standsIn(err error) bool { return IsNone(err) && s.inMemory != nil }
 
 // IsNone says whether an error of Source means the organization has no
 // source to read: none was saved, or there is no key to read one with.
@@ -241,7 +238,7 @@ func (s *Sources) read(ctx context.Context, organization uuid.UUID) (kept, error
 // Answer asks the organization's own source a question that passed Check.
 func (s *Sources) Answer(ctx context.Context, organization uuid.UUID, question observability.Question) ([]observability.Series, error) {
 	_, err := s.read(ctx, organization)
-	if s.standsIn(err) {
+	if _, does := s.StandsIn(err); does {
 		return s.inMemory.answerer.Answer(ctx, question)
 	}
 	if err != nil {

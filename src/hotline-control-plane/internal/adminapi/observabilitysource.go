@@ -10,7 +10,7 @@ import (
 
 func (a api) GetObservabilitySource(ctx context.Context, _ GetObservabilitySourceRequest) (ObservabilitySource, error) {
 	source, savedAt, err := a.sources.Source(ctx, organizationIn(ctx))
-	if pushAddress, isThere := a.sources.InMemory(); observabilitysource.IsNone(err) && isThere {
+	if pushAddress, standsIn := a.sources.StandsIn(err); standsIn {
 		return ObservabilitySource{PushAddress: pushAddress, InMemory: true}, nil
 	}
 	if err != nil {

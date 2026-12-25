@@ -192,7 +192,7 @@ var _ = Describe("The observability source in memory", func() {
 		_, err := sut.SourceOfAcme()
 
 		Expect(err).To(MatchError(observabilitysource.ErrNoSource), "it is no saved source")
-		pushAddress, isThere := sut.InMemory()
+		pushAddress, isThere := sut.StandsIn(err)
 		Expect(isThere).To(BeTrue())
 		Expect(pushAddress).To(Equal("http://127.0.0.1:4318"))
 		Expect(sut.Ask()).To(HaveLen(1))
@@ -217,7 +217,7 @@ var _ = Describe("The observability source in memory", func() {
 	It("is not there unless the program sets it up", func() {
 		sut := forSources()
 
-		_, isThere := sut.InMemory()
+		_, isThere := sut.StandsIn(observabilitysource.ErrNoSource)
 
 		Expect(isThere).To(BeFalse())
 	})

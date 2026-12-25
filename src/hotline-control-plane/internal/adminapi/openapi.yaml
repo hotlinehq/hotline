@@ -935,7 +935,8 @@ paths:
 
         One OTLP exporter sends logs, traces and metrics to the push address of the organization's
         observability source, written out as its `endpoint`, with `signals` not set or naming all
-        three; without it the reply is a `422`. Without a source it is a `409`: set one up first.
+        three, or `null`; without it the reply is a `422`. Without a source it is a `409`: set one up
+        first. Without a key for secrets, to read the source with, it is a `503`.
 
         When a proxy could have the tags of another proxy config too, and that has as many, the
         reply is a `409`. So it is when another one has the name, and when the organization has 100
