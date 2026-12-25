@@ -189,6 +189,7 @@ function proxy(value: unknown): Proxy {
     proxyTokenId: text(o['proxyTokenId']),
     tags: tags(o['tags']),
     version: text(o['version']),
+    serviceInstanceId: text(o['serviceInstanceId']),
     connected: yesNo(o['connected']),
     lastSeenAt: text(o['lastSeenAt']),
     state: oneOf(o['state'], ['sent', 'applied', 'idle', 'orphaned', 'failed', 'refused']),

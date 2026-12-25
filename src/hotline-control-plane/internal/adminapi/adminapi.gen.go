@@ -384,6 +384,7 @@ type Proxy struct {
 	ProxyConfigID      *uuid.UUID `json:"proxyConfigId,omitzero"`
 	ProxyConfigVersion *int       `json:"proxyConfigVersion,omitzero"`
 	ProxyTokenID       uuid.UUID  `json:"proxyTokenId"`
+	ServiceInstanceID  string     `json:"serviceInstanceId"`
 	State              ProxyState `json:"state"`
 	Tags               Tags       `json:"tags"`
 	Version            string     `json:"version"`

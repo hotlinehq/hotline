@@ -487,8 +487,11 @@ func reportOf(message *protobufs.AgentToServer) proxies.Report {
 			}
 		}
 		for _, attribute := range about.GetIdentifyingAttributes() {
-			if attribute.GetKey() == "service.version" {
+			switch attribute.GetKey() {
+			case "service.version":
 				report.Version = attribute.GetValue().GetStringValue()
+			case "service.instance.id":
+				report.ServiceInstanceID = attribute.GetValue().GetStringValue()
 			}
 		}
 	}

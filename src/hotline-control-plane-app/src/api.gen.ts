@@ -1516,6 +1516,8 @@ export interface components {
             tags: components["schemas"]["Tags"];
             /** @description The version of the proxy program. */
             version: string;
+            /** @description The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none. */
+            serviceInstanceId: string;
             connected: boolean;
             /**
              * Format: date-time
@@ -2964,7 +2966,7 @@ export interface operations {
             query?: {
                 /** @description Only those connected that need attention, as they failed, were refused or are orphaned; only those connected; or only those not connected. All when it is left out. */
                 view?: components["schemas"]["ProxyView"];
-                /** @description Words that are each in the ID or in a tag written name=value, in any case of letters. */
+                /** @description Words that are each in the ID, its `service.instance.id` or a tag written name=value, in any case of letters. */
                 search?: string;
                 /** @description The `next` of the page before. Send the same `view` and `search` with it. */
                 after?: string;
@@ -2993,6 +2995,7 @@ export interface operations {
                      *             "env": "prod"
                      *           },
                      *           "version": "0.9.0",
+                     *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
                      *           "connected": true,
                      *           "lastSeenAt": "2027-01-01T12:00:00Z",
                      *           "state": "applied",

@@ -360,7 +360,7 @@ func (d *demo) check(ctx context.Context, by, organization uuid.UUID, upload spe
 }
 
 func (d *demo) connect(ctx context.Context, token proxies.Token, tags map[string]string, problem string, gone bool) (proxies.Report, error) {
-	report := proxies.Report{Proxy: uuid.NewV7(), Connection: uuid.NewV7(), Tags: tags, Version: "0.9.0"}
+	report := proxies.Report{Proxy: uuid.NewV7(), Connection: uuid.NewV7(), Tags: tags, Version: "0.9.0", ServiceInstanceID: uuid.NewV7().String()}
 	s := sample{token, report, problem}
 	if !gone {
 		d.mu.Lock()
