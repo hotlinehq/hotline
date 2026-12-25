@@ -18,3 +18,4 @@ src/hotline-control-plane/internal/browserapp/dist/*
 .metrics/
 # A "go build ./cmd" run inside src/hotline-proxy writes the program here.
 src/hotline-proxy/cmd/cmd
+src/hotline-control-plane/demo

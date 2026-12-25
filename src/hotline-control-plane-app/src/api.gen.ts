@@ -674,6 +674,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/observability-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See the observability source
+         * @description Where the organization's proxies send their records, traces and metrics, and where the control
+         *     plane reads them back. The token is never shown. It is a `404` while the organization has none.
+         */
+        get: operations["getObservabilitySource"];
+        /**
+         * Save the observability source
+         * @description It takes the place of the one before. Each part first answers a small question with its user and
+         *     the token, and the source is refused with a `422` at that part's address when one does not
+         *     answer or refuses them; an empty answer will do. The control plane reads metrics as
+         *     Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
+         *     with the user and the token as its password, otherwise with the token alone. It gets a `503`
+         *     when the control plane was started without a key for secrets.
+         */
+        put: operations["saveObservabilitySource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-configs": {
         parameters: {
             query?: never;
@@ -1571,6 +1601,35 @@ export interface components {
         };
         /** @enum {string} */
         ProxyView: "attention" | "connected" | "notConnected";
+        /** @description Where one kind of the source's data is read back. */
+        SourcePart: {
+            /** @description An `http` or `https` address, with no user name, password or query. */
+            address: string;
+            /** @description Who the control plane logs in as, with the token as the password. Empty logs in with the token alone. */
+            user: string;
+        };
+        NewObservabilitySource: {
+            /** @description Where the proxies' OTLP exporter sends records, traces and metrics. */
+            pushAddress: string;
+            metrics: components["schemas"]["SourcePart"];
+            logs: components["schemas"]["SourcePart"];
+            traces: components["schemas"]["SourcePart"];
+            /** @description What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown. */
+            token: string;
+        };
+        ObservabilitySource: {
+            pushAddress: string;
+            metrics: components["schemas"]["SourcePart"];
+            logs: components["schemas"]["SourcePart"];
+            traces: components["schemas"]["SourcePart"];
+            /** @description Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read. */
+            inMemory: boolean;
+            /**
+             * Format: date-time
+             * @description When an admin saved it. It is left out for the one in memory.
+             */
+            savedAt?: string;
+        };
         /**
          * @description What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
          * @enum {string}
@@ -3135,6 +3194,87 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["QueryAnswer"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getObservabilitySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "pushAddress": "https://otlp.acme.example/otlp",
+                     *       "metrics": {
+                     *         "address": "https://prometheus.acme.example/api/prom",
+                     *         "user": "123456"
+                     *       },
+                     *       "logs": {
+                     *         "address": "https://loki.acme.example",
+                     *         "user": "234567"
+                     *       },
+                     *       "traces": {
+                     *         "address": "https://tempo.acme.example",
+                     *         "user": "345678"
+                     *       },
+                     *       "inMemory": false,
+                     *       "savedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ObservabilitySource"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveObservabilitySource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "pushAddress": "https://otlp.acme.example/otlp",
+                 *       "metrics": {
+                 *         "address": "https://prometheus.acme.example/api/prom",
+                 *         "user": "123456"
+                 *       },
+                 *       "logs": {
+                 *         "address": "https://loki.acme.example",
+                 *         "user": "234567"
+                 *       },
+                 *       "traces": {
+                 *         "address": "https://tempo.acme.example",
+                 *         "user": "345678"
+                 *       },
+                 *       "token": "glc_secret"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewObservabilitySource"];
+            };
+        };
+        responses: {
+            /** @description It is saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

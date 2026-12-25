@@ -256,7 +256,7 @@ Numbers about the proxy itself (calls in flight, queue lengths, drops), sent onl
 _Avoid_: proxy metrics, internal metrics, self-monitoring, "the `telemetry` destination" (say "the `telemetry` section": it is not an exporter)
 
 **Observability source**:
-The backend an organization's proxies send records, traces and metrics to, which the control plane asks questions of, such as how many calls a second each proxy made. One per organization. Each kind of backend is reached through an adapter.
+The backend an organization's proxies send records, traces and metrics to, which the control plane asks questions of, such as how many calls a second each proxy made. One per organization. Each kind of backend is reached through an adapter. It has a push address, where the proxies' OTLP exporter sends all three, and three parts, metrics, logs and traces, each an address where the control plane reads that kind back.
 _Avoid_: data source, telemetry backend
 
 **Query**:

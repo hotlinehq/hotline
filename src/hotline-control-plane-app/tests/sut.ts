@@ -215,6 +215,18 @@ export class Hotline {
     );
   }
 
+  // fillsSource fills the form of an observability source with the demo's
+  // pretend backend, metrics as a user and the rest with the token alone.
+  async fillsSource({ token }: { token: string }): Promise<void> {
+    const backend = 'http://127.0.0.1:8091/demo/backend';
+    await this.page.getByRole('textbox', { name: 'Push address' }).fill('https://otlp.acme.example/otlp');
+    await this.page.getByLabel('Metrics address').fill(`${backend}/prometheus`);
+    await this.page.getByLabel('Metrics user').fill('123456');
+    await this.page.getByLabel('Logs address').fill(`${backend}/loki`);
+    await this.page.getByLabel('Traces address').fill(`${backend}/tempo`);
+    await this.page.getByLabel('Token', { exact: true }).fill(token);
+  }
+
   // hasProxyConfig makes a proxy config as another program does.
   async hasProxyConfig(name: string, tags: Tags = {}, settings: object = plainSettings): Promise<void> {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
