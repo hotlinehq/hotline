@@ -230,6 +230,21 @@ test('say there is no data, and why once, when the observability source does not
   await expect(hotline.page.getByRole('alert')).toHaveText('The observability source did not answer.');
 });
 
+test('show the chart again, and no reason, once the observability source answers again', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceAnswers(() => 7);
+  await hotline.sourceRefuses(502, 'the observability source did not answer', 1);
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await expect(hotline.row('app=checkout')).toContainText('No data');
+
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout')).toContainText('7/s');
+  await expect(hotline.page.getByRole('alert')).toHaveCount(0);
+});
+
 test('say why there is no data when the organization has no observability source', async ({ hotline }) => {
   await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
   await hotline.sourceRefuses(409, 'the organization has no observability source');

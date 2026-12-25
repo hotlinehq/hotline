@@ -34,6 +34,9 @@ export function useRates(organization: string, ids: readonly string[]): Rates | 
   // other proxies are on it.
   const asked = JSON.stringify([...new Set(ids)].toSorted());
   const kept = useRef<Rates | undefined>(undefined);
+  // latest numbers the questions, so that a slow answer to an earlier one,
+  // such as of another page, never takes the place of what is kept.
+  const latest = useRef(0);
   const { answer } = useAsked(
     useCallback(async (): Promise<Rates> => {
       const parsed: unknown = JSON.parse(asked);
@@ -41,6 +44,9 @@ export function useRates(organization: string, ids: readonly string[]): Rates | 
       const until = Math.floor(Date.now() / minute) * minute;
       const before = kept.current?.organization === organization ? kept.current : undefined;
       const from = fromOf(before, serviceInstanceIds, until);
+      latest.current += 1;
+      const number = latest.current;
+      let got: Rates;
       try {
         const { series } =
           serviceInstanceIds.length === 0
@@ -53,11 +59,12 @@ export function useRates(organization: string, ids: readonly string[]): Rates | 
                 stepSeconds: minute / 1000,
               });
         const points = merged(before?.points, series, serviceInstanceIds, from, until);
-        kept.current = { organization, asked, until, points, why: '' };
+        got = { organization, asked, until, points, why: '' };
       } catch (error) {
-        kept.current = { organization, asked, until: 0, points: new Map(), why: whyNot(error) };
+        got = { organization, asked, until: 0, points: new Map(), why: whyNot(error) };
       }
-      return kept.current;
+      if (number === latest.current) kept.current = got;
+      return got;
     }, [organization, asked]),
     60,
   );

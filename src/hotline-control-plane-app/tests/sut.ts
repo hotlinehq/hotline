@@ -206,10 +206,12 @@ export class Hotline {
   }
 
   // sourceRefuses has the control plane refuse each question for the
-  // observability source, with a reason.
-  async sourceRefuses(status: number, reason: string): Promise<void> {
-    await this.page.route('**/api/v1/queries', (route) =>
-      route.fulfill({ status, json: { title: 'Refused', status, detail: reason } }),
+  // observability source, with a reason: each, or only the next few.
+  async sourceRefuses(status: number, reason: string, times = Infinity): Promise<void> {
+    await this.page.route(
+      '**/api/v1/queries',
+      (route) => route.fulfill({ status, json: { title: 'Refused', status, detail: reason } }),
+      { times },
     );
   }
 
