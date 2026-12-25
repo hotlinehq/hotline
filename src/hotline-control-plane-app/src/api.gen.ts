@@ -650,6 +650,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the observability source a question
+         * @description Asks the organization's observability source one question in our own words, and gives its
+         *     answer. It gives a series for each proxy that has points, in the order of the question,
+         *     and a point only for a minute the source heard of: a missing point is not a zero. It is
+         *     a `409` while the organization has no observability source, and a `502` when the source does
+         *     not answer.
+         */
+        post: operations["runQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-configs": {
         parameters: {
             query?: never;
@@ -1395,7 +1419,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "metrics:read";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1547,6 +1571,46 @@ export interface components {
         };
         /** @enum {string} */
         ProxyView: "attention" | "connected" | "notConnected";
+        /**
+         * @description What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+         * @enum {string}
+         */
+        Measure: "requestsPerSecond";
+        /** @description A question about some proxies, a point a step, in whole minutes. */
+        Query: {
+            measure: components["schemas"]["Measure"];
+            /** @description The proxies, each once, by the `service.instance.id` of their metrics, as `listProxies` gives it. At most a page of the list. */
+            serviceInstanceIds: string[];
+            /**
+             * Format: date-time
+             * @description The first minute, on a whole minute.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description The end, on a whole minute, which is left out. At most a day after `from`.
+             */
+            until: string;
+            /** @description How long each point is. */
+            stepSeconds: number;
+        };
+        QueryAnswer: {
+            series: components["schemas"]["Series"][];
+        };
+        Series: {
+            serviceInstanceId: string;
+            /** @description In the order of their time. */
+            points: components["schemas"]["Point"][];
+        };
+        Point: {
+            /**
+             * Format: date-time
+             * @description When its step starts.
+             */
+            at: string;
+            /** Format: double */
+            value: number;
+        };
         /** @description How many proxies each view has, of those seen in the last 7 days. */
         ProxyCounts: {
             all: number;
@@ -3014,6 +3078,61 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ProxyPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    runQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "measure": "requestsPerSecond",
+                 *       "serviceInstanceIds": [
+                 *         "0197f3a0-0000-7000-8000-000000000006"
+                 *       ],
+                 *       "from": "2027-01-01T11:00:00Z",
+                 *       "until": "2027-01-01T12:00:00Z",
+                 *       "stepSeconds": 60
+                 *     }
+                 */
+                "application/json": components["schemas"]["Query"];
+            };
+        };
+        responses: {
+            /** @description The answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "series": [
+                     *         {
+                     *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
+                     *           "points": [
+                     *             {
+                     *               "at": "2027-01-01T11:00:00Z",
+                     *               "value": 2.5
+                     *             },
+                     *             {
+                     *               "at": "2027-01-01T11:01:00Z",
+                     *               "value": 3
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["QueryAnswer"];
                 };
             };
             default: components["responses"]["Problem"];

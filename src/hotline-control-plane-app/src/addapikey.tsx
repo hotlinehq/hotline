@@ -11,8 +11,10 @@ import type { Capability, CreatedApiKey } from './read.ts';
 
 const verbs = ['Read', 'Write', 'Delete'] as const;
 
-// things are what a key may be for, each with a capability for each verb there is.
-const things: readonly { name: string; path: string; can: readonly Capability[] }[] = [
+// things are what a key may be for, each with a capability for each verb there
+// is. A program reads each at its path with a GET, unless it is asked about with
+// a POST elsewhere, as metrics are at queries.
+const things: readonly { name: string; path: string; can: readonly Capability[]; asked?: true }[] = [
   {
     name: 'Integrations',
     path: 'integrations',
@@ -26,6 +28,7 @@ const things: readonly { name: string; path: string; can: readonly Capability[] 
     path: 'proxy-configs',
     can: ['proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete'],
   },
+  { name: 'Metrics', path: 'metrics', can: ['metrics:read'], asked: true },
 ];
 
 export function AddApiKey({ place }: { place: Place }): JSX.Element {
@@ -136,7 +139,9 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
 
 function Made({ place, made }: { place: Place; made: CreatedApiKey }): JSX.Element {
   const address = `${window.location.origin}/api/v1`;
-  const readable = things.find(({ can: [read] }) => read !== undefined && made.apiKey.capabilities.includes(read));
+  const readable = things.find(
+    ({ asked, can: [read] }) => asked === undefined && read !== undefined && made.apiKey.capabilities.includes(read),
+  );
   return (
     <>
       <Note kind="refused">

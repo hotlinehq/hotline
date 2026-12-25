@@ -46,6 +46,25 @@ test('an admin deletes an API key, and it works no more', async ({ hotline, requ
   expect(answer.status()).toBe(401);
 });
 
+test('a key to read metrics asks the observability source', async ({ hotline, request }) => {
+  await hotline.as('admin');
+  const { key, address } = await hotline.hasApiKey('Charts', 'Read metrics');
+  await expect(hotline.page.getByLabel('the command', { exact: true })).toHaveCount(0);
+
+  const now = new Date();
+  now.setUTCSeconds(0, 0);
+  const query = {
+    measure: 'requestsPerSecond',
+    serviceInstanceIds: ['run-1'],
+    from: new Date(now.getTime() - 3_600_000).toISOString(),
+    until: now.toISOString(),
+    stepSeconds: 60,
+  };
+  const answer = await request.post(`${address}queries`, { headers: { Authorization: `Bearer ${key}` }, data: query });
+  expect(answer.status()).toBe(200);
+  expect(await answer.json()).toEqual({ series: [] });
+});
+
 test('a name that is taken and a day that is over are told beside their fields', async ({ hotline }) => {
   await hotline.as('admin');
   await hotline.hasApiKey('Shop', 'Read specs');

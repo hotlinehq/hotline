@@ -64,6 +64,7 @@ deps:
       - apikeys
       - integrations
       - loginservice
+      - observability
       - operation
       - proxies
       - proxyconfigs

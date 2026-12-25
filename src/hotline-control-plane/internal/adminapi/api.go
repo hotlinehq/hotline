@@ -12,6 +12,7 @@ import (
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/loginservice"
+	"hotline-control-plane/internal/observability"
 	"hotline-control-plane/internal/operation"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
@@ -22,9 +23,10 @@ import (
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it. google is nil when nobody
-// set up the login with it.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, services *loginservice.Services, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, google, services, fleet, apiSpecs, customers, configs, keys, newFileTurns(), opampURL, logger}), logger)
+// set up the login with it, and sources nil while there is no observability
+// source.
+func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, services *loginservice.Services, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, sources Observability, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, google, services, fleet, apiSpecs, customers, configs, keys, sources, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -56,9 +58,11 @@ type api struct {
 	customers *integrations.Integrations
 	configs   *proxyconfigs.ProxyConfigs
 	keys      *apikeys.Keys
-	files     *fileTurns
-	opampURL  string
-	logger    *slog.Logger
+	// observability is nil while there is no source to ask.
+	observability Observability
+	files         *fileTurns
+	opampURL      string
+	logger        *slog.Logger
 }
 
 // refused is the reply to what the domain refuses. Any other error stays as
@@ -97,6 +101,11 @@ func refused(err error) error {
 		return brokenRule("body.tags", err)
 	case errors.Is(err, apikeys.ErrEnd):
 		return brokenRule("body.endsAt", err)
+	// The schema of a query already refuses any other measure and step.
+	case errors.Is(err, observability.ErrProxies):
+		return brokenRule("body.serviceInstanceIds", err)
+	case errors.Is(err, observability.ErrTime):
+		return brokenRule("body.from", err)
 	case errors.Is(err, integrations.ErrHosts):
 		return brokenRule("body.hosts", err)
 	case errors.Is(err, integrations.ErrNoSpec):

@@ -325,7 +325,7 @@ func serve(ctx context.Context, about *resource.Resource, address, opampAddress,
 	apiSpecs := specs.New(specs.Store(store), time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch)
 	users := accounts.New(accounts.Store(store), time.Now)
 	services := loginservice.New(users, loginservice.Secrets(secrets.New(secrets.Store(store), time.Now, keys...)), specfetch.PublicOnly(), time.Now, logger)
-	api := adminapi.Handler(store.Ready, users, google, services, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), opampURL, logger)
+	api := adminapi.Handler(store.Ready, users, google, services, fleet, apiSpecs, integrations.New(integrations.Store(store), time.Now), configs, apikeys.New(apikeys.Store(store), time.Now), nil, opampURL, logger)
 	admin := newServer(browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie), logger)
 	proxyConnections := opampserver.New(fleet, logger)
 	opamp := newServer(proxyConnections.Handler, logger)
