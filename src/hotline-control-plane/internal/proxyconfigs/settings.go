@@ -79,9 +79,13 @@ func (s Settings) sendAllTo(address string) bool {
 		if strings.TrimSuffix(endpoint, "/") != strings.TrimSuffix(address, "/") {
 			return false
 		}
-		signals, named := otlp["signals"].([]any)
-		// The proxy sends all three when none are named.
-		return !named || (slices.Contains(signals, any("logs")) && slices.Contains(signals, any("traces")) && slices.Contains(signals, any("metrics")))
+		named := otlp["signals"]
+		if named == nil {
+			// The proxy sends all three when none are named.
+			return true
+		}
+		signals, _ := named.([]any)
+		return slices.Contains(signals, any("logs")) && slices.Contains(signals, any("traces")) && slices.Contains(signals, any("metrics"))
 	})
 }
 

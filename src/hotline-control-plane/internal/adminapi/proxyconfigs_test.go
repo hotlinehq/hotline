@@ -8,6 +8,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 
+	"hotline-control-plane/internal/observabilitysource"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
 )
@@ -81,7 +82,16 @@ var _ = Describe("Proxy configs through the admin API", func() {
 			"no otlp exporter sends logs, traces and metrics to https://otlp.acme.example/otlp"))
 
 		sut.WithoutSource()
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":`+toSource+`}`)).To(refuse(http.StatusConflict, proxyconfigs.ErrNoSource.Error()))
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":`+toSource+`}`)).To(refuse(http.StatusServiceUnavailable, observabilitysource.ErrNoKey.Error()),
+			"without a key for secrets, no source can be read")
+	})
+
+	It("are refused while the organization has no observability source", func() {
+		sut := forObservabilitySource()
+		sut.WithoutSource()
+
+		Expect(sut.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`}`)).
+			To(refuse(http.StatusConflict, proxyconfigs.ErrNoSource.Error()))
 	})
 
 	It("show at each proxy which one it has, in which version", func() {

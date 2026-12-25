@@ -203,12 +203,18 @@ func (s *Sources) InMemory() (pushAddress string, isThere bool) {
 // to its source, or else to the one in memory. It is "" when there is neither.
 func (s *Sources) PushAddress(ctx context.Context, organization uuid.UUID) (string, error) {
 	saved, err := s.read(ctx, organization)
-	if IsNone(err) {
-		address, _ := s.InMemory()
-		return address, nil
+	if s.standsIn(err) {
+		return s.inMemory.pushAddress, nil
+	}
+	if errors.Is(err, ErrNoSource) {
+		return "", nil
 	}
 	return saved.PushAddress, err
 }
+
+// standsIn says whether the source in memory is the organization's, as reading
+// its own failed with err: there is one in memory, and none to read.
+func (s *Sources) standsIn(err error) bool { return IsNone(err) && s.inMemory != nil }
 
 // IsNone says whether an error of Source means the organization has no
 // source to read: none was saved, or there is no key to read one with.
@@ -235,7 +241,7 @@ func (s *Sources) read(ctx context.Context, organization uuid.UUID) (kept, error
 // Answer asks the organization's own source a question that passed Check.
 func (s *Sources) Answer(ctx context.Context, organization uuid.UUID, question observability.Question) ([]observability.Series, error) {
 	_, err := s.read(ctx, organization)
-	if IsNone(err) && s.inMemory != nil {
+	if s.standsIn(err) {
 		return s.inMemory.answerer.Answer(ctx, question)
 	}
 	if err != nil {

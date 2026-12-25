@@ -99,12 +99,13 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	kept := secrets.New(store, time.Now, key)
 	source := otlpmemory.New(time.Now)
 	// Each organization has the source in memory, unless an admin saves another.
-	sources := observabilitysource.New(kept, transport, time.Now, logger).WithInMemory("http://"+otlpAddress, source)
+	pushAddress := "http://" + otlpAddress
+	sources := observabilitysource.New(kept, transport, time.Now, logger).WithInMemory(pushAddress, source)
 	configs := proxyconfigs.New(store, time.Now, sources.PushAddress)
 	d := demo{
 		fleet:       proxies.New(store, configs, time.Now),
 		configs:     configs,
-		pushAddress: "http://" + otlpAddress,
+		pushAddress: pushAddress,
 		specs:       specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
 		shops:       integrations.New(store, time.Now),
 		keys:        apikeys.New(store, time.Now),

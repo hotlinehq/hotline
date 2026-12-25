@@ -146,6 +146,14 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(sut.PushAddressOfAcme()).To(Equal(sut.Working().PushAddress))
 	})
 
+	It("has no push address to tell without a key for secrets", func() {
+		sut := forSourcesWithoutKey()
+
+		_, err := sut.PushAddress(context.Background(), sut.acme.ID)
+
+		Expect(err).To(MatchError(observabilitysource.ErrNoKey))
+	})
+
 	It("says why its push address cannot be read", func() {
 		sut := forSources()
 		Expect(sut.Save(sut.Working())).To(Succeed())

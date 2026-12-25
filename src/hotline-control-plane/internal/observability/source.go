@@ -77,10 +77,13 @@ func (p Part) check(name string) error {
 	return nil
 }
 
+// isAddress says whether a text is an address on the web that a proxy config
+// may name too: one with an @ is refused there, as what stands before it may be
+// a password.
 func isAddress(text string) bool {
 	address, err := url.Parse(text)
 	return err == nil && len(text) <= mostAddress && (address.Scheme == "http" || address.Scheme == "https") &&
-		address.Host != "" && address.User == nil && address.RawQuery == "" && !strings.Contains(text, "#") && isPlain(text)
+		address.Host != "" && address.RawQuery == "" && !strings.ContainsAny(text, "#@") && isPlain(text)
 }
 
 // isPlain says whether a text has only letters, digits and signs, which go in

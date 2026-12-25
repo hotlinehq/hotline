@@ -26,7 +26,7 @@ var _ = Describe("A source", func() {
 
 	It("has a push address on the web", func() {
 		sut := forSource()
-		for _, address := range []string{"", "otlp.acme.example", "ftp://otlp.acme.example", "https://", "https://user:password@otlp.acme.example", "https://otlp.acme.example/?key=1", "https://otlp.acme.example/#top", "https://otlp.acme.example/" + strings.Repeat("a", 500)} {
+		for _, address := range []string{"", "otlp.acme.example", "ftp://otlp.acme.example", "https://", "https://user:password@otlp.acme.example", "https://otlp.acme.example/tenant@eu/otlp", "https://otlp.acme.example/?key=1", "https://otlp.acme.example/#top", "https://otlp.acme.example/" + strings.Repeat("a", 500)} {
 			sut.source.PushAddress = address
 
 			Expect(sut.Check()).To(MatchError(observability.ErrPushAddress), address)
