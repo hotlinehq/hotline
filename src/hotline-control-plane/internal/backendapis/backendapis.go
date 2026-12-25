@@ -25,41 +25,43 @@ import (
 // is near a megabyte as Prometheus writes it.
 const largest = 4 << 20
 
-// rateOver is the time Prometheus works out a rate over. A proxy sends its
-// counts once a minute, and a rate needs two of them, so it is four times
-// that, as Prometheus advises.
-const rateOver = "4m"
+// lookBack is how far back Prometheus looks for the two last counts of a
+// proxy, whose difference is the rate of the minute: a proxy sends its counts
+// once a minute, so one that sends at most every two minutes is never missed.
+const lookBack = "4m"
 
-// Backends is the source of one organization, read with its token.
-type Backends struct {
+// Client asks the source of one organization with its token. It is a value
+// so that it answers as every adapter of package observability does, with
+// Answer(ctx, question).
+type Client struct {
 	client *http.Client
 	source observability.Source
 	token  string
 }
 
 // New makes the adapter for a source that passed Check, asked through client.
-func New(client *http.Client, source observability.Source, token string) *Backends {
-	return &Backends{client: client, source: source, token: token}
+func New(client *http.Client, source observability.Source, token string) *Client {
+	return &Client{client: client, source: source, token: token}
 }
 
 // Test asks each part a small question with the user and the token (Q69).
 // An empty answer will do. A part that fails comes as an
 // observability.PartError around ErrUnreachable or ErrRefusedToken, with the
 // reason, which is for the log only.
-func (b *Backends) Test(ctx context.Context) error {
+func (c *Client) Test(ctx context.Context) error {
 	for _, test := range []struct {
 		name string
 		part observability.Part
 		path string
 	}{
 		// Each asks for little: a number, and the names of labels or tags.
-		{"metrics", b.source.Metrics, "/api/v1/query?query=vector(1)"},
-		{"logs", b.source.Logs, "/loki/api/v1/labels"},
-		{"traces", b.source.Traces, "/api/search/tags"},
+		{"metrics", c.source.Metrics, "/api/v1/query?query=vector(1)"},
+		{"logs", c.source.Logs, "/loki/api/v1/labels"},
+		{"traces", c.source.Traces, "/api/search/tags"},
 	} {
 		// Check took only addresses that parse, and so does each with the path.
 		request, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(test.part.Address, "/")+test.path, http.NoBody)
-		if _, err := b.ask(request, test.part.User); err != nil {
+		if _, err := c.ask(request, test.part.User); err != nil {
 			return &observability.PartError{Part: test.name, Err: err}
 		}
 	}
@@ -69,7 +71,7 @@ func (b *Backends) Test(ctx context.Context) error {
 // Answer asks Prometheus about all proxies of a question that passed Check at
 // once. The point of a minute is the rate at its end, so the range starts a
 // step after the question does.
-func (b *Backends) Answer(ctx context.Context, question observability.Question) ([]observability.Series, error) {
+func (c *Client) Answer(ctx context.Context, question observability.Question) ([]observability.Series, error) {
 	form := url.Values{
 		"query": {query(question.ServiceInstanceIDs)},
 		"start": {strconv.FormatInt(question.From.Add(question.Step).Unix(), 10)},
@@ -77,9 +79,9 @@ func (b *Backends) Answer(ctx context.Context, question observability.Question) 
 		"step":  {strconv.Itoa(int(question.Step.Seconds()))},
 	}
 	// A page of ids is too long for an address, so it goes as a form.
-	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(b.source.Metrics.Address, "/")+"/api/v1/query_range", strings.NewReader(form.Encode()))
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.source.Metrics.Address, "/")+"/api/v1/query_range", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	body, err := b.ask(request, b.source.Metrics.User)
+	body, err := c.ask(request, c.source.Metrics.User)
 	if err != nil {
 		return nil, &observability.PartError{Part: "metrics", Err: err}
 	}
@@ -97,28 +99,30 @@ func (b *Backends) Answer(ctx context.Context, question observability.Question) 
 }
 
 // query is the requests a second of each proxy, summed over all attributes
-// of its metric http.client.requests, as Grafana Cloud names it from OTLP. Ids
-// are found as they are written, whatever signs they have.
+// of its metric http.client.requests, as Grafana Cloud names it from OTLP. The
+// rate is that between the last two counts, so a point is the minute before
+// it, as observability.Point says, and not an average of several. Ids are
+// found as they are written, whatever signs they have.
 func query(ids []string) string {
 	quoted := make([]string, len(ids))
 	for n, id := range ids {
 		quoted[n] = regexp.QuoteMeta(id)
 	}
 	// Go quotes a text as PromQL reads it.
-	return "sum by (service_instance_id) (rate(http_client_requests_total{service_instance_id=~" + strconv.Quote(strings.Join(quoted, "|")) + "}[" + rateOver + "]))"
+	return "sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~" + strconv.Quote(strings.Join(quoted, "|")) + "}[" + lookBack + "]))"
 }
 
 // ask sends a request with the user and the token, and gives the answer's
 // body. A part that does not answer is ErrUnreachable, with the reason.
-func (b *Backends) ask(request *http.Request, user string) ([]byte, error) {
-	logIn(request, user, b.token)
-	response, err := b.client.Do(request)
+func (c *Client) ask(request *http.Request, user string) ([]byte, error) {
+	logIn(request, user, c.token)
+	response, err := c.client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%s)", observability.ErrUnreachable, err.Error())
 	}
 	defer func() { _ = response.Body.Close() }()
 	// An answer that stops short, or stalls until the time is up, is no answer.
-	body, read := io.ReadAll(io.LimitReader(response.Body, largest))
+	body, read := io.ReadAll(io.LimitReader(response.Body, largest+1))
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return nil, fmt.Errorf("%w (status %d)", observability.ErrRefusedToken, response.StatusCode)
@@ -126,6 +130,8 @@ func (b *Backends) ask(request *http.Request, user string) ([]byte, error) {
 		return nil, fmt.Errorf("%w (status %d)", observability.ErrUnreachable, response.StatusCode)
 	case read != nil:
 		return nil, fmt.Errorf("%w (%s)", observability.ErrUnreachable, read.Error())
+	case len(body) > largest:
+		return nil, fmt.Errorf("%w (an answer of more than %d bytes)", observability.ErrUnreachable, largest)
 	}
 	return body, nil
 }

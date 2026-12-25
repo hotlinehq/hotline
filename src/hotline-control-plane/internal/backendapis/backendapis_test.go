@@ -33,8 +33,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 
 	DescribeTable("fails its test at the part that does not answer, or refuses the token",
 		func(status int, part string, is error) {
-			sut := forBackends()
-			sut.backend.status[part] = status
+			sut := forBackends().WithPartAnswering(part, status)
 
 			err := sut.Test(context.Background())
 
@@ -42,25 +41,23 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 			Expect(err).To(MatchError(ContainSubstring(strconv.Itoa(status))), "the reason is there for the log")
 			failed, isPart := errors.AsType[*observability.PartError](err)
 			Expect(isPart).To(BeTrue())
-			Expect(failed.Part).To(Equal(map[string]string{"/prom/api/v1/query": "metrics", "/loki/api/v1/labels": "logs", "/tempo/api/search/tags": "traces"}[part]))
+			Expect(failed.Part).To(Equal(part))
 		},
-		Entry("metrics, down", http.StatusInternalServerError, "/prom/api/v1/query", observability.ErrUnreachable),
-		Entry("logs, refusing", http.StatusUnauthorized, "/loki/api/v1/labels", observability.ErrRefusedToken),
-		Entry("traces, forbidding", http.StatusForbidden, "/tempo/api/search/tags", observability.ErrRefusedToken),
+		Entry("metrics, down", http.StatusInternalServerError, "metrics", observability.ErrUnreachable),
+		Entry("logs, refusing", http.StatusUnauthorized, "logs", observability.ErrRefusedToken),
+		Entry("traces, forbidding", http.StatusForbidden, "traces", observability.ErrRefusedToken),
 	)
 
 	It("fails its test when an answer stops short", func() {
-		sut := forBackends()
-		sut.backend.short = true
+		sut := forBackends().StoppingShort()
 
 		Expect(sut.Test(context.Background())).To(MatchError(observability.ErrUnreachable))
 	})
 
 	It("answers the requests a second of each proxy with one question to Prometheus, a point a minute", func() {
-		sut := forBackends()
-		sut.backend.answer = `{"status":"success","data":{"resultType":"matrix","result":[
+		sut := forBackends().Answering(`{"status":"success","data":{"resultType":"matrix","result":[
 			{"metric":{"service_instance_id":"run-2"},"values":[[1798200060,"0.5"],[1798200120,"NaN"],[1798200180,"2"]]},
-			{"metric":{"service_instance_id":"run-1"},"values":[[1798200120,"1.25"]]}]}}`
+			{"metric":{"service_instance_id":"run-1"},"values":[[1798200120,"1.25"]]}]}}`)
 
 		answer, err := sut.Answer(context.Background(), sut.Question("run-1", "run-2", `a"b\c|.*`))
 
@@ -70,8 +67,8 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 			{ServiceInstanceID: "run-2", Points: []observability.Point{{At: sut.minute(0), Value: 0.5}, {At: sut.minute(2), Value: 2}}},
 		}))
 		Expect(sut.Asked()).To(ConsistOf("POST /prom/api/v1/query_range as 123:glc_token"))
-		Expect(sut.backend.form).To(Equal(map[string][]string{
-			"query": {`sum by (service_instance_id) (rate(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]))`},
+		Expect(sut.Form()).To(Equal(map[string][]string{
+			"query": {`sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]))`},
 			"start": {"1798200060"}, "end": {"1798200180"}, "step": {"60"},
 		}), "each point is the minute before its time, and the ids are found as they are")
 	})
@@ -84,9 +81,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 
 	DescribeTable("says when Prometheus gives no answer",
 		func(status int, answer string, is error) {
-			sut := forBackends()
-			sut.backend.status["/prom/api/v1/query_range"] = status
-			sut.backend.answer = answer
+			sut := forBackends().WithPartAnswering("metrics", status).Answering(answer)
 
 			_, err := sut.Answer(context.Background(), sut.Question("run-1"))
 
@@ -96,12 +91,12 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		Entry("failing", http.StatusBadRequest, `{"status":"error","error":"parse error"}`, observability.ErrUnreachable),
 		Entry("in other words", http.StatusOK, `{"status":"success","data":{"resultType":"vector","result":[]}}`, observability.ErrUnreachable),
 		Entry("not in JSON", http.StatusOK, `<html>`, observability.ErrUnreachable),
+		Entry("too long to read", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[]}}`+strings.Repeat(" ", 4<<20), observability.ErrUnreachable),
 		Entry("with a value that is no number", http.StatusOK, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"service_instance_id":"run-1"},"values":[[1798200060,"many"]]}]}}`, observability.ErrUnreachable),
 	)
 
 	It("says when Prometheus cannot be reached", func() {
-		sut := forBackends()
-		sut.backend.Close()
+		sut := forBackends().Gone()
 
 		_, err := sut.Answer(context.Background(), sut.Question("run-1"))
 
@@ -119,16 +114,49 @@ func forBackends() *backendsSUT {
 		Logs:        observability.Part{Address: sut.backend.URL + "/", User: "456"},
 		Traces:      observability.Part{Address: sut.backend.URL + "/tempo"},
 	}
-	sut.Backends = backendapis.New(sut.backend.Client(), source, "glc_token")
+	sut.Client = backendapis.New(sut.backend.Client(), source, "glc_token")
 	return sut
 }
 
 // backendsSUT is a source whose parts are all at one backend: two log in
 // with a user, the third with the token alone.
 type backendsSUT struct {
-	*backendapis.Backends
+	*backendapis.Client
 
 	backend *backend
+}
+
+// WithPartAnswering makes a part answer with a status.
+func (s *backendsSUT) WithPartAnswering(part string, status int) *backendsSUT {
+	// Where the backend answers each part.
+	pathOf := map[string]string{"metrics": "/prom/api/v1/", "logs": "/loki/api/v1/labels", "traces": "/tempo/api/search/tags"}
+	s.backend.status[pathOf[part]] = status
+	return s
+}
+
+// Answering makes every part answer with a body.
+func (s *backendsSUT) Answering(body string) *backendsSUT {
+	s.backend.answer = body
+	return s
+}
+
+// StoppingShort makes every answer stop before its end.
+func (s *backendsSUT) StoppingShort() *backendsSUT {
+	s.backend.short = true
+	return s
+}
+
+// Gone makes the backend stop answering at all.
+func (s *backendsSUT) Gone() *backendsSUT {
+	s.backend.Close()
+	return s
+}
+
+// Form is what the last question to Prometheus sent.
+func (s *backendsSUT) Form() map[string][]string {
+	s.backend.mu.Lock()
+	defer s.backend.mu.Unlock()
+	return s.backend.form
 }
 
 // minute is the minute n after the one a question starts.
@@ -148,7 +176,7 @@ func (s *backendsSUT) Asked() []string {
 }
 
 // backend answers each path as Prometheus, Loki and Tempo do, with status when
-// one is set for it.
+// one is set for it or for what it starts with.
 type backend struct {
 	*httptest.Server
 
@@ -181,8 +209,18 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{}"))
 		return
 	}
-	if status := b.status[r.URL.Path]; status != 0 {
+	if status := b.statusOf(r.URL.Path); status != 0 {
 		w.WriteHeader(status)
 	}
 	_, _ = w.Write([]byte(cmp.Or(b.answer, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)))
+}
+
+// statusOf is the status set for the path, or for what it starts with.
+func (b *backend) statusOf(path string) int {
+	for start, status := range b.status {
+		if strings.HasPrefix(path, start) {
+			return status
+		}
+	}
+	return 0
 }
