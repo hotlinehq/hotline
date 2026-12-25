@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"math"
@@ -28,10 +29,11 @@ const (
 	keep = 2 * time.Hour
 	// minute is how long each count of calls is.
 	minute = time.Minute
-	// mostProxies and mostSeries bound what it keeps: proxies, and series of
-	// counts since a start of each.
-	mostProxies = 10000
-	mostSeries  = 1000
+	// mostProxies, mostSeries and mostAllSeries bound what it keeps: proxies,
+	// series of each, and series of all.
+	mostProxies   = 10000
+	mostSeries    = 1000
+	mostAllSeries = 100000
 	// mostBody is the most a request may hold, packed or not.
 	mostBody = 4 << 20
 	requests = "http.client.requests"
@@ -49,14 +51,20 @@ type Source struct {
 	// calls is how many calls each proxy made, by its service.instance.id,
 	// in each minute, by when the minute starts.
 	calls map[string]map[time.Time]float64
-	// totals is the last count of each series that counts from its start,
-	// to learn how many calls came since, by proxy.
+	// totals is the last point of each series, by proxy: to leave out a
+	// point sent again, and to learn how many calls a count since a start
+	// adds.
 	totals map[string]map[series]total
+	// series is how many series totals holds.
+	series int
 }
 
-// series is one series of counts of a proxy that grow from its start.
+// series is one series of counts of a proxy: by a hash of its attributes,
+// so a key is small whatever they hold, and for a count since a start, by
+// its start.
 type series struct {
-	attributes string
+	attributes [sha256.Size]byte
+	sinceStart bool
 	start      uint64
 }
 
@@ -173,22 +181,35 @@ func (m *Source) take(data *metricspb.MetricsData) {
 // after the Source did and within the keep before now, so none of its
 // counts can have been forgotten: the first count of a series that started
 // before adds nothing, as it holds calls the Source never heard of or forgot.
+// Either adds nothing when it is no later than the series' last point, as a
+// send that is tried again, or of one series too many.
 func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
 	count := point.GetAsDouble() + float64(point.GetAsInt())
 	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
 	if math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || at.Before(now.Add(-keep)) || at.After(now.Add(minute)) {
 		return
 	}
-	calls := count
+	key := series{attributes: keyOf(point.GetAttributes())}
 	switch temporality {
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
-		var counted bool
-		if calls, counted = m.added(instance, point, count, at, now); !counted {
-			return
-		}
+		key.sinceStart, key.start = true, point.GetStartTimeUnixNano()
 	default:
 		return
+	}
+	before, seen, later := m.remember(instance, key, total{count: count, at: at})
+	if !later {
+		return
+	}
+	calls := count
+	if key.sinceStart {
+		start := time.Unix(0, int64(key.start)).UTC() //nolint:gosec // as for at.
+		switch {
+		case seen && before.count <= count:
+			calls = count - before.count
+		case !seen && start.Before(latest(m.started, now.Add(-keep))):
+			return
+		}
 	}
 	minutes := m.calls[instance]
 	if minutes == nil {
@@ -198,36 +219,29 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 	minutes[at.Truncate(minute)] += calls
 }
 
-// added gives the calls a count since a start adds, and false when it adds
-// none: it is no later than the series' last count, or the first of a series
-// that started before the Source did or more than keep before now, or of one
-// series too many.
-func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count float64, at, now time.Time) (float64, bool) {
+// remember keeps the last point of a series, and gives the one before, if
+// any. It keeps nothing and gives false when the point is no later than the
+// one before, or is the first of one series too many.
+func (m *Source) remember(instance string, key series, last total) (total, bool, bool) {
 	all := m.totals[instance]
 	if all == nil {
 		all = map[series]total{}
 		m.totals[instance] = all
 	}
-	key := series{attributes: keyOf(point.GetAttributes()), start: point.GetStartTimeUnixNano()}
 	before, seen := all[key]
 	switch {
-	case seen && !at.After(before.at):
-		return 0, false
-	case !seen && len(all) >= mostSeries:
-		return 0, false
+	case seen && !last.at.After(before.at):
+		return before, seen, false
+	case !seen && (len(all) >= mostSeries || m.series >= mostAllSeries):
+		return before, seen, false
+	case !seen:
+		m.series++
 	}
-	all[key] = total{count: count, at: at}
-	start := time.Unix(0, int64(key.start)).UTC() //nolint:gosec // as for at.
-	switch {
-	case seen && before.count <= count:
-		return count - before.count, true
-	case seen || !start.Before(later(m.started, now.Add(-keep))):
-		return count, true
-	}
-	return 0, false
+	all[key] = last
+	return before, seen, true
 }
 
-func later(a, b time.Time) time.Time {
+func latest(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a
 	}
@@ -250,6 +264,7 @@ func (m *Source) forget(before time.Time) {
 		for key, last := range all {
 			if last.at.Before(before) {
 				delete(all, key)
+				m.series--
 			}
 		}
 		if len(all) == 0 {
@@ -290,9 +305,9 @@ func textOf(attributes []*commonpb.KeyValue, key string) string {
 }
 
 // keyOf is the same for the same attributes in any order.
-func keyOf(attributes []*commonpb.KeyValue) string {
+func keyOf(attributes []*commonpb.KeyValue) [sha256.Size]byte {
 	sorted := slices.SortedFunc(slices.Values(attributes), func(a, b *commonpb.KeyValue) int { return cmp.Compare(a.GetKey(), b.GetKey()) })
 	// Marshalling a message of only these fields cannot fail.
 	key, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&commonpb.KeyValueList{Values: sorted})
-	return string(key)
+	return sha256.Sum256(key)
 }

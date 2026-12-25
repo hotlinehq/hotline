@@ -91,6 +91,15 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2, 1}))
 	})
 
+	It("count calls sent again only once", func() {
+		sut := forMemory()
+		sut.Sends("run-1", delta, sut.calls(9, 0, 60), sut.withRoute("/orders", sut.calls(9, 0, 60)))
+		sut.Sends("run-1", delta, sut.calls(9, 0, 60), sut.withRoute("/orders", sut.calls(9, 0, 60)))
+		sut.Sends("run-1", delta, sut.calls(9, 1, 120))
+
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{2, 2}))
+	})
+
 	It("leave out counts that are no counts", func() {
 		sut := forMemory()
 		sut.Sends("run-1", delta, sut.calls(9, 0, 60), sut.calls(9, 0, -60), sut.valued(math.NaN(), sut.calls(9, 0, 0)),
@@ -108,10 +117,19 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.Minutes("run-1")).To(Equal([]time.Time{sut.minute(9, 0)}))
 	})
 
+	It("take at most 100000 series of all proxies", func() {
+		sut := forMemory()
+		sut.SendsMany(0, 50, 1000)
+		sut.SendsMany(50, 51, 1000)
+
+		Expect(sut.PointsOf("run-99")).To(Equal([]float64{1000}))
+		Expect(sut.Asks("run-100")).To(BeEmpty())
+	})
+
 	It("take at most 10000 proxies, and 1000 series of each", func() {
 		sut := forMemory()
-		sut.SendsMany(10001, 1)
-		sut.SendsMany(1, 1001)
+		sut.SendsMany(0, 10001, 1)
+		sut.SendsMany(0, 1, 1001)
 
 		Expect(sut.Asks("run-10000")).To(BeEmpty())
 		Expect(sut.PointsOf("run-9999")).To(Equal([]float64{1}))
@@ -272,11 +290,11 @@ func (s *memorySUT) Minutes(instance string) []time.Time {
 	return minutes
 }
 
-// SendsMany sends a count since 9:00, at 9:00, for each of proxies run-0,
-// run-1 and so on, with the series of each told apart by a route.
-func (s *memorySUT) SendsMany(proxies, series int) {
+// SendsMany sends a count since 9:00, at 9:00, for each of proxies run-first,
+// and on, with the series of each told apart by a route.
+func (s *memorySUT) SendsMany(first, proxies, series int) {
 	var data metricspb.MetricsData
-	for proxy := range proxies {
+	for proxy := first; proxy < first+proxies; proxy++ {
 		metric := s.since(9, 0, s.calls(9, 0, 60))
 		points := metric.GetSum().GetDataPoints()
 		metric.GetSum().DataPoints = nil
