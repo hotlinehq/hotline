@@ -45,7 +45,7 @@ func (a api) ListProxies(ctx context.Context, request ListProxiesRequest) (Proxy
 		All: counts.All, Attention: counts.Attention, Connected: counts.Connected, NotConnected: counts.NotConnected,
 	}, Proxies: each(page, func(p proxies.Proxy) Proxy {
 		reply := Proxy{
-			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, Connected: p.Connection != uuid.Nil(),
+			ID: p.ID, ProxyTokenID: p.Token, Tags: p.Tags, Version: p.Version, InstanceID: p.InstanceID, Connected: p.Connection != uuid.Nil(),
 			LastSeenAt: p.LastSeenAt, State: ProxyState(p.State), Problem: p.Problem,
 		}
 		if p.ProxyConfig != uuid.Nil() {

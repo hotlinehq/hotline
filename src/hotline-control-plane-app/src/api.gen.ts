@@ -1516,6 +1516,8 @@ export interface components {
             tags: components["schemas"]["Tags"];
             /** @description The version of the proxy program. */
             version: string;
+            /** @description The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none. */
+            instanceId: string;
             connected: boolean;
             /**
              * Format: date-time
@@ -2993,6 +2995,7 @@ export interface operations {
                      *             "env": "prod"
                      *           },
                      *           "version": "0.9.0",
+                     *           "instanceId": "0197f3a0-0000-7000-8000-000000000006",
                      *           "connected": true,
                      *           "lastSeenAt": "2027-01-01T12:00:00Z",
                      *           "state": "applied",

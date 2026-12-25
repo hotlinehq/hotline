@@ -106,7 +106,7 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		acme, _ := sut.Company("Acme")
 		proxy := sut.Proxy(acme, noon())
 		proxy.Token, proxy.Connection, proxy.LastSeenAt = uuid.NewV7(), uuid.NewV7(), noon().Add(time.Minute)
-		proxy.Tags, proxy.Version = map[string]string{"env": "staging"}, "0.9.1"
+		proxy.Tags, proxy.Version, proxy.InstanceID = map[string]string{"env": "staging"}, "0.9.1", "run-7"
 		proxy.State, proxy.Problem, proxy.Config = proxies.Failed, "line one\nline two", proxies.Hash{1}
 		proxy.Took, proxy.ProxyConfig, proxy.ProxyConfigVersion = proxies.Hash{2}, uuid.NewV7(), 3
 

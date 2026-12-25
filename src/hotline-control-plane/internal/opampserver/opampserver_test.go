@@ -45,6 +45,7 @@ var _ = Describe("A proxy that connects", func() {
 
 				Expect(proxy.Configs()).To(Equal([]string{proxies.IdleConfig}))
 				Expect(sut.Listed()).To(And(HaveField("Tags", map[string]string{"env": "prod"}), HaveField("Version", "0.9.0"),
+					HaveField("InstanceID", "instance-of-"+proxy.id.String()),
 					HaveField("ID", proxy.id), HaveField("Connection", Not(Equal(uuid.Nil())))))
 				Expect(sut.log).To(gbytes.Say(`msg="proxy connected for the first time" organization.id=` + sut.acme.String() +
 					` proxy_token.id=` + sut.token.ID.String() + ` proxy.id=` + proxy.id.String() + ` client.address=127.0.0.1\n`))
@@ -832,7 +833,9 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 	if scheme == "http" {
 		p.OpAMPClient = client.NewHTTP(nil)
 	}
-	about := &protobufs.AgentDescription{IdentifyingAttributes: []*protobufs.KeyValue{text("service.version", "0.9.0")}}
+	about := &protobufs.AgentDescription{IdentifyingAttributes: []*protobufs.KeyValue{
+		text("service.version", "0.9.0"), text("service.instance.id", "instance-of-"+p.id.String()),
+	}}
 	for name, value := range tags {
 		about.NonIdentifyingAttributes = append(about.NonIdentifyingAttributes, text(name, value))
 	}

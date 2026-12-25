@@ -127,6 +127,9 @@ type Proxy struct {
 	Token   uuid.UUID
 	Tags    map[string]string
 	Version string
+	// InstanceID is the service.instance.id its records, traces and metrics
+	// carry, which a query of its telemetry finds it by.
+	InstanceID string
 	// Connection is the ID of its connection, uuid.Nil() when it has none.
 	Connection uuid.UUID
 	LastSeenAt time.Time
@@ -146,9 +149,11 @@ type Proxy struct {
 // Report is what a proxy says. It may leave out what it said before.
 type Report struct {
 	Proxy, Connection uuid.UUID
-	// Tags and Version belong together. Tags is nil when both are left out.
-	Tags    map[string]string
-	Version string
+	// Tags, Version and InstanceID belong together. Tags is nil when all are
+	// left out.
+	Tags       map[string]string
+	Version    string
+	InstanceID string
 	// Config is the config the proxy took, or did not for the Problem. It is
 	// the zero hash when left out.
 	Config  Hash
@@ -250,11 +255,11 @@ type Filter struct {
 	Most  int
 }
 
-// SearchText is what a search looks in: the ID and each tag written
-// name=value, in small letters. It is made here and not by a store, as which
+// SearchText is what a search looks in: the ID, the instance ID and each tag
+// written name=value, in small letters. It is made here and not by a store, as which
 // small letters a database knows depends on how it was set up.
 func (p Proxy) SearchText() string {
-	said := []string{p.ID.String()}
+	said := []string{p.ID.String(), p.InstanceID}
 	for _, name := range slices.Sorted(maps.Keys(p.Tags)) {
 		said = append(said, name+"="+p.Tags[name])
 	}
@@ -352,7 +357,7 @@ func (p *Proxies) Report(ctx context.Context, token Token, report Report) (Proxy
 	after := before
 	after.ID, after.Organization, after.Token, after.Connection = report.Proxy, token.Organization, token.ID, report.Connection
 	if report.Tags != nil {
-		after.Tags, after.Version = report.Tags, cut(report.Version, 100)
+		after.Tags, after.Version, after.InstanceID = report.Tags, cut(report.Version, 100), cut(report.InstanceID, 100)
 	}
 	unfit := unfitTags(after.Tags)
 	if unfit != "" {

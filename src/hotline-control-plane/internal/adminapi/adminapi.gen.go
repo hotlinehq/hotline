@@ -379,6 +379,7 @@ type PasswordLink struct {
 type Proxy struct {
 	Connected          bool       `json:"connected"`
 	ID                 uuid.UUID  `json:"id"`
+	InstanceID         string     `json:"instanceId"`
 	LastSeenAt         time.Time  `json:"lastSeenAt"`
 	Problem            string     `json:"problem"`
 	ProxyConfigID      *uuid.UUID `json:"proxyConfigId,omitzero"`

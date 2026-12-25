@@ -221,6 +221,10 @@ function Row({ proxy, token, tokenName: name, config, isOpen, turn }: RowProps):
               <dd>{proxy.version === '' ? 'Not said' : proxy.version}</dd>
             </div>
             <div>
+              <dt>In its telemetry</dt>
+              <dd>{proxy.instanceId === '' ? 'Not said' : <code>{`service.instance.id=${proxy.instanceId}`}</code>}</dd>
+            </div>
+            <div>
               <dt>Last seen</dt>
               <dd>{proxy.connected ? 'Now' : new Date(proxy.lastSeenAt).toLocaleString()}</dd>
             </div>

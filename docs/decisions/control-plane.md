@@ -247,6 +247,7 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - The page shows 50 with Next and Previous, and remembers the pages before to go back. It no longer puts those that need attention first: their tab does that. Pages that need every proxy, such as a token's proxies, follow the pages to the last, as one call gave them all before.
     - It is the first step toward a small chart of each proxy's requests per second on each line of the list, which needs the list to stay small.
     - Revisit if users miss the attention-first order in the tab of all proxies, or need to jump to a page by number.
+    - **Each proxy keeps the `service.instance.id` it says over OpAMP** (Peter, 2026-12-24, rule 19 of the observability source), which its records, traces and metrics carry, so a chart finds its numbers. It is a second ID next to the one OpAMP knows it by, both made at the proxy's start. A proxy config of the control plane has no labels, so nothing changes it there. The page shows it, and a search finds it.
 
 ## Tripwires
 

@@ -834,7 +834,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyPage' }
-              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }], next: 0197f3a0-0000-7000-8000-000000000005, counts: { all: 120, attention: 0, connected: 110, notConnected: 10 } }
+              example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, instanceId: 0197f3a0-0000-7000-8000-000000000006, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }], next: 0197f3a0-0000-7000-8000-000000000005, counts: { all: 120, attention: 0, connected: 110, notConnected: 10 } }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs:
     get:
@@ -1826,12 +1826,13 @@ components:
       enum: [sent, applied, idle, orphaned, failed, refused]
     Proxy:
       type: object
-      required: [id, proxyTokenId, tags, version, connected, lastSeenAt, state, problem]
+      required: [id, proxyTokenId, tags, version, instanceId, connected, lastSeenAt, state, problem]
       properties:
         id: { type: string, format: uuid, description: The proxy chooses it when it starts. }
         proxyTokenId: { type: string, format: uuid, description: The proxy token it connected with. That may be deleted by now. }
         tags: { $ref: '#/components/schemas/Tags' }
         version: { type: string, description: The version of the proxy program. }
+        instanceId: { type: string, description: 'The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none.' }
         connected: { type: boolean }
         lastSeenAt: { type: string, format: date-time, description: To within half a minute. }
         state: { $ref: '#/components/schemas/ProxyState' }

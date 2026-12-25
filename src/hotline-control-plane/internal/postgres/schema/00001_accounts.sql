@@ -189,6 +189,8 @@ CREATE TABLE proxies (
     proxy_token_id uuid NOT NULL,
     tags jsonb NOT NULL,
     version text NOT NULL,
+    -- The service.instance.id of its telemetry, empty when it said none.
+    instance_id text NOT NULL,
     -- All zeros for none.
     connection_id uuid NOT NULL,
     last_seen_at timestamptz NOT NULL,

@@ -77,7 +77,7 @@ var _ = Describe("Proxies through the admin API", func() {
 		id := sut.ConnectProxy(acme, map[string]string{"env": "staging"})
 
 		Expect(jan.call(http.MethodGet, "/api/v1/proxies", "").Body).To(MatchJSON(`{"proxies":[{
-			"id":"` + id + `","proxyTokenId":"` + token + `","tags":{"env":"staging"},"version":"0.9.0","connected":true,"lastSeenAt":"2026-12-22T12:00:00Z",
+			"id":"` + id + `","proxyTokenId":"` + token + `","tags":{"env":"staging"},"version":"0.9.0","instanceId":"","connected":true,"lastSeenAt":"2026-12-22T12:00:00Z",
 			"state":"refused","problem":"the proxy token asks for the tag env=prod, and the proxy has env=staging"}],
 			"counts":{"all":1,"attention":1,"connected":1,"notConnected":0}}`))
 	})
