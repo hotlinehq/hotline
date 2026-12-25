@@ -67,6 +67,17 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(err).To(MatchError(observabilitysource.ErrNoSource))
 	})
 
+	It("is refused when a part's answer stops short", func() {
+		sut := forSources()
+		sut.backend.cut = "/api/search/tags"
+
+		err := sut.Save(sut.Working())
+
+		Expect(err).To(MatchError(observabilitysource.ErrUnreachable))
+		Expect(err).To(MatchError(ContainSubstring("traces: ")))
+		Expect(sut.log).To(gbytes.Say(`part=traces.*unexpected EOF`))
+	})
+
 	It("is refused when it is wrong, before a part is asked", func() {
 		sut := forSources()
 		source := sut.Working()
@@ -304,6 +315,8 @@ type backend struct {
 	token    string
 	down     string
 	redirect bool
+	// cut is a path whose answer stops before its end.
+	cut string
 }
 
 func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -323,6 +336,9 @@ func (b *backend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == b.down:
 		w.WriteHeader(http.StatusInternalServerError)
+	case r.URL.Path == b.cut:
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte(`{"status":`))
 	default:
 		_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
 	}

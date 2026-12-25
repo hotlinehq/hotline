@@ -152,13 +152,16 @@ func (s *Sources) test(ctx context.Context, p observability.Part, path, token st
 	if err != nil {
 		return fmt.Errorf("%w (%s)", ErrUnreachable, err.Error())
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, largest))
+	// An answer that stops short, or stalls until the time is up, is no answer.
+	_, read := io.Copy(io.Discard, io.LimitReader(response.Body, largest))
 	_ = response.Body.Close()
 	switch {
 	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
 		return ErrRefusedToken
 	case response.StatusCode/100 != 2:
 		return fmt.Errorf("%w (status %d)", ErrUnreachable, response.StatusCode)
+	case read != nil:
+		return fmt.Errorf("%w (%s)", ErrUnreachable, read.Error())
 	}
 	return nil
 }
