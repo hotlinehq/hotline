@@ -156,10 +156,12 @@ type browserSUT struct {
 }
 
 type browser struct {
-	handler   http.Handler
-	users     *accounts.Accounts
-	proxies   *proxies.Proxies
-	configs   *proxyconfigs.ProxyConfigs
+	handler http.Handler
+	users   *accounts.Accounts
+	proxies *proxies.Proxies
+	configs *proxyconfigs.ProxyConfigs
+	// sources are those of the handler that serve made last.
+	sources   *observabilitysource.Sources
 	specs     *specs.Specs
 	customers *integrations.Integrations
 	keys      *apikeys.Keys
@@ -189,7 +191,10 @@ func forBrowserWith(google adminapi.Google) browserSUT { return forBrowserAnd(go
 func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...secrets.Key) browserSUT {
 	b := &browser{store: &frailStore{Store: inmemory.New()}, log: gbytes.NewBuffer(), now: new(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))}
 	b.users = accounts.New(b.store, func() time.Time { return *b.now })
-	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now })
+	// Proxy configs send to the source that the handler is served with.
+	b.configs = proxyconfigs.New(b.store, func() time.Time { return *b.now }, func(ctx context.Context, organization uuid.UUID) (string, error) {
+		return b.sources.PushAddress(ctx, organization)
+	})
 	b.proxies = proxies.New(b.store, b.configs, func() time.Time { return *b.now })
 	b.specs = specs.New(b.store, func() time.Time { return *b.now }, checkBySample, joinSample, compareSample, fetchSample)
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
@@ -198,11 +203,11 @@ func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...
 	kept := secrets.New(b.store, func() time.Time { return *b.now }, keys...)
 	services := loginservice.New(b.users, kept, transport, time.Now, logger)
 	b.serve = func(source observabilitysource.Answerer) http.Handler {
-		sources := observabilitysource.New(kept, transport, func() time.Time { return *b.now }, logger)
+		b.sources = observabilitysource.New(kept, transport, func() time.Time { return *b.now }, logger)
 		if source != nil {
-			sources = sources.WithInMemory("http://127.0.0.1:4318", source)
+			b.sources = b.sources.WithInMemory("https://otlp.acme.example/otlp", source)
 		}
-		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, sources, "wss://hotline.acme.example/v1/opamp", logger)
+		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, b.sources, "wss://hotline.acme.example/v1/opamp", logger)
 	}
 	b.source = &pretendSource{}
 	b.handler = b.serve(b.source)

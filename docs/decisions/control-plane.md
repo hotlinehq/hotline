@@ -277,3 +277,9 @@ The requirements are `control-plane/administration/requirements.md` in the proje
     - In the demo and the tests each organization that saved none has the source in memory, at the demo's OTLP address, and the page says so. It is no saved source: the domain's `Source` has no flag for it.
     - Without a key for secrets no source can be saved or read, and that is said, not shown as "no source".
     - Revisit if a source needs a token for each part, or a customer's backend can only be reached on a private network.
+
+48. **A proxy config is saved only when the organization has an observability source, and an OTLP exporter of it sends logs, traces and metrics to the source's push address** (Peter, 2026-12-24, rules 5 to 7 of the observability source). Without a source, saving is a `409`, which says to set one up first. Without such an exporter it is a `422` that names the push address, checked once the proxy's own rules find nothing else wrong. The endpoint must be written out, the same as the push address but for a slash at the end: one the proxy reads from a variable or a file is not known to the control plane, so it does not count. The exporter's `signals` are not set, or name all three. Other exporters may stand beside it.
+    - In the demo and the tests the source in memory counts as the organization's, until it saves one.
+    - Proxy configs saved before stay as they are; the next change to one has to add the exporter.
+    - The program's own tests save a source in the database as the program would, with a backend of the test, as the program only reaches sources on the internet.
+    - Revisit if a proxy has to send some signals elsewhere, or an organization's proxies need a push address of their own each.

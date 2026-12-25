@@ -85,13 +85,29 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	store := inmemory.New()
-	configs := proxyconfigs.New(store, time.Now)
+	transport := specfetch.PublicOnly()
+	var service *pretendgoogle.Google
+	if pretend {
+		service = pretendgoogle.NewHTTPS()
+		transport = service.Client().Transport
+	}
+	// The secrets are gone with the demo, and so is the key.
+	key, err := secrets.ParseKey(base64.StdEncoding.EncodeToString(random(32)))
+	if err != nil {
+		return err
+	}
+	kept := secrets.New(store, time.Now, key)
+	source := otlpmemory.New(time.Now)
+	// Each organization has the source in memory, unless an admin saves another.
+	sources := observabilitysource.New(kept, transport, time.Now, logger).WithInMemory("http://"+otlpAddress, source)
+	configs := proxyconfigs.New(store, time.Now, sources.PushAddress)
 	d := demo{
-		fleet:   proxies.New(store, configs, time.Now),
-		configs: configs,
-		specs:   specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
-		shops:   integrations.New(store, time.Now),
-		keys:    apikeys.New(store, time.Now),
+		fleet:       proxies.New(store, configs, time.Now),
+		configs:     configs,
+		pushAddress: "http://" + otlpAddress,
+		specs:       specs.New(store, time.Now, speccheck.Check, speccheck.Join, specdiff.Compare, specfetch.New(specfetch.PublicOnly()).Fetch),
+		shops:       integrations.New(store, time.Now),
+		keys:        apikeys.New(store, time.Now),
 	}
 	users := accounts.New(store, time.Now)
 	// uncaught: a panic ends the demo, which holds nothing worth keeping.
@@ -104,10 +120,7 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /demo/proxies", d.addProxy)
-	transport := specfetch.PublicOnly()
 	if pretend {
-		service := pretendgoogle.NewHTTPS()
-		transport = service.Client().Transport
 		// A pretend Prometheus, Loki and Tempo at once, for an observability source
 		// set up by hand: it answers whoever has the token glc_demo.
 		mux.HandleFunc("GET /demo/backend/", func(w http.ResponseWriter, r *http.Request) {
@@ -125,16 +138,7 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 			_ = json.MarshalWrite(w, map[string]string{"provider": service.Addresses().Issuer, "clientId": pretendgoogle.ClientID, "clientSecret": pretendgoogle.ClientSecret})
 		})
 	}
-	// The secrets are gone with the demo, and so is the key.
-	key, err := secrets.ParseKey(base64.StdEncoding.EncodeToString(random(32)))
-	if err != nil {
-		return err
-	}
-	kept := secrets.New(store, time.Now, key)
 	services := loginservice.New(users, kept, transport, time.Now, logger)
-	source := otlpmemory.New(time.Now)
-	// Each organization has the source in memory, unless an admin saves another.
-	sources := observabilitysource.New(kept, transport, time.Now, logger).WithInMemory("http://"+otlpAddress, source)
 	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, sources, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
@@ -182,6 +186,9 @@ type demo struct {
 	shops   *integrations.Integrations
 	keys    *apikeys.Keys
 	configs *proxyconfigs.ProxyConfigs
+	// pushAddress is where the source in memory takes OTLP, which the proxy
+	// configs send to.
+	pushAddress string
 
 	mu    sync.Mutex
 	added []sample
@@ -281,7 +288,7 @@ func (d *demo) addProxyConfigs(ctx context.Context, by, organization uuid.UUID) 
 		if _, err := d.configs.Create(ctx, by, organization, env, map[string]string{"env": env}, proxyconfigs.Settings{
 			Listeners: map[string]any{"apps": map[string]any{"address": "tcp://:8080"}},
 			Exporters: []map[string]any{{"otlp": map[string]any{
-				"endpoint": "https://telemetry-" + env + ".acme.example:4318",
+				"endpoint": d.pushAddress,
 				"headers":  map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}}, "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB",
 			}}},
 		}); err != nil {

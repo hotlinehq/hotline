@@ -1,4 +1,4 @@
-import { expect, test } from './sut.ts';
+import { expect, test, toSource } from './sut.ts';
 
 test('an admin adds a proxy config, and sees what goes where before it does', async ({ hotline }) => {
   const token = await hotline.token('all');
@@ -17,7 +17,7 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   await page.getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
   await page.getByLabel('File of its key').fill('/etc/hotline/ca-key.pem');
   await page.getByLabel('Calls with https').selectOption('ours');
-  await page.getByLabel('Address of the collector').fill('https://collector.acme.example:4318');
+  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
   await hotline.press('Add a header, such as a login');
   await page.getByLabel('Header', { exact: true }).fill('Authorization');
   await page.getByLabel('Name of the variable or the file').fill('OTLP_AUTHORIZATION');
@@ -110,7 +110,7 @@ test('settings without a field stay when another one changes', async ({ hotline 
       exporters: [
         {
           otlp: {
-            endpoint: 'https://collector.acme.example:4318',
+            endpoint: 'http://127.0.0.1:4322',
             compression: 'gzip',
             queueFolder: '/queue',
             queueDisk: '1GiB',
@@ -137,7 +137,7 @@ test('what a proxy reads from a variable stays, and nothing is there twice', asy
     {
       listeners: { apps: { address: { env: 'ADDRESS' }, connect: { cert: 'ours' } } },
       certs: { ours: { cert: { env: 'CA_FILE' }, key: '/ca-key.pem' } },
-      exporters: [{ otlp: { endpoint: { env: 'COLLECTOR' }, queueFolder: '/queue', queueDisk: '1GiB' } }],
+      exporters: [{ otlp: { endpoint: { env: 'COLLECTOR' }, queueFolder: '/queue', queueDisk: '1GiB' } }, toSource],
     },
   );
   await hotline.as('admin');

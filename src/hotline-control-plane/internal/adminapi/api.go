@@ -137,7 +137,7 @@ func refused(err error) error {
 		accounts.ErrNameTaken, accounts.ErrEmailTaken, accounts.ErrAlreadyMember, accounts.ErrLastAdmin, accounts.ErrHasAdmin, accounts.ErrNotAlone, accounts.ErrLoginNameTaken, accounts.ErrLoginNameUsed,
 		proxies.ErrNameTaken, apikeys.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrNotConverted, specs.ErrNotJoined, specs.ErrNotCompared, specs.ErrOtherSpec, specs.ErrNotReady, specs.ErrChecking, specs.ErrReady,
 		integrations.ErrAPINameTaken, integrations.ErrAPIUsed, integrations.ErrHostUsed,
-		proxyconfigs.ErrNameTaken, proxyconfigs.ErrOldVersion, proxyconfigs.ErrTooMany,
+		proxyconfigs.ErrNameTaken, proxyconfigs.ErrOldVersion, proxyconfigs.ErrTooMany, proxyconfigs.ErrNoSource,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}

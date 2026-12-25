@@ -199,6 +199,17 @@ func (s *Sources) InMemory() (pushAddress string, isThere bool) {
 	return s.inMemory.pushAddress, true
 }
 
+// PushAddress is where the proxies of an organization send their telemetry:
+// to its source, or else to the one in memory. It is "" when there is neither.
+func (s *Sources) PushAddress(ctx context.Context, organization uuid.UUID) (string, error) {
+	saved, err := s.read(ctx, organization)
+	if IsNone(err) {
+		address, _ := s.InMemory()
+		return address, nil
+	}
+	return saved.PushAddress, err
+}
+
 // IsNone says whether an error of Source means the organization has no
 // source to read: none was saved, or there is no key to read one with.
 func IsNone(err error) bool { return errors.Is(err, ErrNoSource) || errors.Is(err, ErrNoKey) }
