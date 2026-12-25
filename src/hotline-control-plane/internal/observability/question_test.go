@@ -1,0 +1,86 @@
+package observability_test
+
+import (
+	"strconv"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"hotline-control-plane/internal/observability"
+)
+
+var _ = Describe("A question", func() {
+	It("is asked for the requests per second of a page of proxies, a point a minute", func() {
+		sut := forQuestion()
+
+		Expect(sut.Check()).To(Succeed())
+	})
+
+	It("names what it counts", func() {
+		sut := forQuestion()
+		sut.question.Measure = "bytesPerSecond"
+
+		Expect(sut.Check()).To(MatchError(observability.ErrMeasure))
+	})
+
+	It("asks for 1 to 500 proxies", func() {
+		sut := forQuestion()
+		sut.question.ServiceInstanceIDs = nil
+		Expect(sut.Check()).To(MatchError(observability.ErrProxies))
+
+		sut.question.ServiceInstanceIDs = sut.proxies(501)
+		Expect(sut.Check()).To(MatchError(observability.ErrProxies))
+
+		sut.question.ServiceInstanceIDs = sut.proxies(500)
+		Expect(sut.Check()).To(Succeed())
+	})
+
+	It("has a point a minute", func() {
+		sut := forQuestion()
+		sut.question.Step = time.Second
+
+		Expect(sut.Check()).To(MatchError(observability.ErrStep))
+	})
+
+	It("asks for whole minutes, at most a day of them", func() {
+		sut := forQuestion()
+		sut.question.Until = sut.question.After
+		Expect(sut.Check()).To(MatchError(observability.ErrTime), "no time at all")
+
+		sut = forQuestion()
+		sut.question.After = sut.question.After.Add(time.Second)
+		Expect(sut.Check()).To(MatchError(observability.ErrTime), "not on a minute")
+
+		sut = forQuestion()
+		sut.question.Until = sut.question.After.Add(24*time.Hour + time.Minute)
+		Expect(sut.Check()).To(MatchError(observability.ErrTime), "more than a day")
+
+		sut.question.Until = sut.question.After.Add(24 * time.Hour)
+		Expect(sut.Check()).To(Succeed())
+	})
+})
+
+func forQuestion() *questionSUT {
+	after := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	return &questionSUT{question: observability.Question{
+		Measure: observability.RequestsPerSecond, ServiceInstanceIDs: []string{"run-1", "run-2"},
+		After: after, Until: after.Add(time.Hour), Step: time.Minute,
+	}}
+}
+
+type questionSUT struct {
+	question observability.Question
+}
+
+func (s *questionSUT) Check() error {
+	return s.question.Check()
+}
+
+func (s *questionSUT) proxies(count int) []string {
+	ids := make([]string, count)
+	for i := range ids {
+		ids[i] = "run-" + strconv.Itoa(i)
+	}
+	return ids
+}

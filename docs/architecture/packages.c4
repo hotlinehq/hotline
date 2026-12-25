@@ -462,6 +462,22 @@ model {
         path 'internal/postgres/postgrestest'
       }
     }
+    observability = package 'observability' {
+      #domain
+      description 'Questions to the observability source of an organization, in our own words, and what an adapter to one answers'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/observability'
+      }
+    }
+    otlpmemory = package 'otlpmemory' {
+      #storage #test-only
+      description 'An observability source in memory, which takes the OTLP proxies send, for the tests and the demo'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/otlpmemory'
+      }
+    }
     inmemory = package 'inmemory' {
       #storage #test-only
       description 'Keeps everything in memory, for the tests'
@@ -602,6 +618,7 @@ model {
   controlPlane.postgres -[imports]-> controlPlane.apikeys
   controlPlane.postgres -[imports]-> controlPlane.secrets
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
+  controlPlane.otlpmemory -[imports]-> controlPlane.observability
   controlPlane.inmemory -[imports]-> controlPlane.accounts
   controlPlane.inmemory -[imports]-> controlPlane.proxies
   controlPlane.inmemory -[imports]-> controlPlane.specs
