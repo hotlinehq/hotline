@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -131,9 +132,14 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	go func() {
 		ended <- (&http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: time.Minute}).ListenAndServe()
 	}()
+	// It listens before the sample proxies send, so they lose no call.
+	otlp, err := net.Listen("tcp", otlpAddress)
+	if err != nil {
+		return err
+	}
 	// uncaught: a server's loop, which catches a panic in a call.
 	go func() {
-		ended <- (&http.Server{Addr: otlpAddress, Handler: otlpmemory.New(time.Now), ReadHeaderTimeout: time.Minute}).ListenAndServe()
+		ended <- (&http.Server{Handler: otlpmemory.New(time.Now), ReadHeaderTimeout: time.Minute}).Serve(otlp)
 	}()
 	// uncaught: a panic ends the demo.
 	go d.sendTraffic(ctx, otlpAddress)

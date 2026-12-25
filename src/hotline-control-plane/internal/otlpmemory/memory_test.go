@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,24 +35,69 @@ var _ = Describe("Metrics kept in memory", func() {
 
 	It("answer it for a proxy that sends its calls since it started", func() {
 		sut := forMemory()
-		sut.Sends("run-1", cumulative, sut.calls(9, 0, 60), sut.calls(9, 1, 180), sut.calls(9, 2, 180))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 60)), sut.since(9, 0, sut.calls(9, 1, 180)), sut.since(9, 0, sut.calls(9, 2, 180)))
 
-		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2, 0}))
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2, 0}), "a series that started in its first minute counts from zero")
+	})
+
+	It("count nothing for the first count of a series that started before it was heard of", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.calls(9, 0, 6000), sut.calls(9, 1, 6060))
+
+		Expect(sut.Asks("run-1")).To(Equal([]observability.Series{{ServiceInstanceID: "run-1", Points: []observability.Point{
+			{At: sut.minute(9, 1), Value: 1},
+		}}}))
 	})
 
 	It("count from zero again when a proxy starts over", func() {
 		sut := forMemory()
-		sut.Sends("run-1", cumulative, sut.calls(9, 0, 600))
-		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 1, 60)))
-		sut.Sends("run-1", cumulative, sut.calls(9, 2, 120))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 600)))
+		sut.Sends("run-1", cumulative, sut.since(9, 1, sut.calls(9, 1, 60)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 2, 120)))
 
 		Expect(sut.PointsOf("run-1")).To(Equal([]float64{10, 1, 2}), "a series of a new start, and one that counts less")
 	})
 
+	It("count a count sent again late only once", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 60)), sut.since(9, 0, sut.calls(9, 1, 180)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 60)), sut.since(9, 0, sut.calls(9, 1, 180)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 2, 240)))
+
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2, 1}))
+	})
+
+	It("leave out counts that are no counts", func() {
+		sut := forMemory()
+		sut.Sends("run-1", delta, sut.calls(9, 0, 60), sut.calls(9, 0, -60), sut.valued(math.NaN(), sut.calls(9, 0, 0)),
+			sut.valued(math.Inf(1), sut.calls(9, 0, 0)), sut.notMonotonic(sut.calls(9, 0, 60)))
+		sut.Sends("run-1", unspecified, sut.calls(9, 0, 60))
+
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1}))
+	})
+
+	It("take only points of the last two hours, and none from the future", func() {
+		sut := forMemory()
+		sut.now = sut.minute(10, 30)
+		sut.Sends("run-1", delta, sut.calls(8, 29, 60), sut.calls(9, 0, 60), sut.calls(10, 31, 60), sut.calls(23, 0, 60))
+
+		Expect(sut.Minutes("run-1")).To(Equal([]time.Time{sut.minute(9, 0)}))
+	})
+
+	It("take at most 10000 proxies, and 1000 series of each", func() {
+		sut := forMemory()
+		sut.SendsMany(10001, 1)
+		sut.SendsMany(1, 1001)
+
+		Expect(sut.Asks("run-10000")).To(BeEmpty())
+		Expect(sut.PointsOf("run-9999")).To(Equal([]float64{1}))
+		Expect(sut.PointsOf("run-0")).To(Equal([]float64{1000}), "the calls of 1000 series, as the first came twice")
+	})
+
 	It("know a series by its attributes in any order", func() {
 		sut := forMemory()
-		sut.Sends("run-1", cumulative, sut.withAttributes(sut.calls(9, 0, 60), "http.route", "/orders", "http.request.method", "GET"))
-		sut.Sends("run-1", cumulative, sut.withAttributes(sut.calls(9, 1, 180), "http.request.method", "GET", "http.route", "/orders"))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.withAttributes(sut.calls(9, 0, 60), "http.route", "/orders", "http.request.method", "GET")))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.withAttributes(sut.calls(9, 1, 180), "http.request.method", "GET", "http.route", "/orders")))
 
 		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2}))
 	})
@@ -83,13 +130,14 @@ var _ = Describe("Metrics kept in memory", func() {
 		sut := forMemory()
 		sut.now = sut.minute(9, 0)
 		sut.Sends("run-1", delta, sut.calls(9, 0, 60))
-		sut.Sends("run-1", cumulative, sut.calls(9, 0, 60))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 0, 60)))
 		sut.now = sut.minute(11, 1)
+		Expect(sut.Asks("run-1")).To(BeEmpty(), "it answers nothing older")
+
 		sut.Sends("run-2", delta, sut.calls(11, 0, 60))
 		sut.now = sut.minute(9, 30)
-		sut.Sends("run-1", cumulative, sut.calls(9, 1, 120))
-
-		Expect(sut.PointsOf("run-1")).To(Equal([]float64{2}), "the earlier count is forgotten too")
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 1, 120)))
+		Expect(sut.PointsOf("run-1")).To(BeEmpty(), "the earlier count is forgotten too, so the next adds nothing")
 	})
 
 	It("leave out other metrics, and those of no proxy", func() {
@@ -134,8 +182,9 @@ var _ = Describe("Metrics kept in memory", func() {
 })
 
 const (
-	delta      = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA
-	cumulative = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	delta       = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA
+	cumulative  = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE
+	unspecified = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_UNSPECIFIED
 )
 
 func forMemory() *memorySUT {
@@ -149,7 +198,7 @@ func forMemory() *memorySUT {
 // memorySUT is the in-memory source, as proxies send to it over HTTP and the
 // control plane asks it questions.
 type memorySUT struct {
-	memory *otlpmemory.Memory
+	memory *otlpmemory.Source
 	server *httptest.Server
 	now    time.Time
 }
@@ -164,10 +213,45 @@ func (s *memorySUT) Sends(instance string, temporality metricspb.AggregationTemp
 func (s *memorySUT) Asks(instances ...string) []observability.Series {
 	answer, err := s.memory.Answer(context.Background(), observability.Question{
 		Measure: observability.RequestsPerSecond, ServiceInstanceIDs: instances,
-		After: s.minute(9, 0), Until: s.minute(10, 0), Step: time.Minute,
+		From: s.minute(9, 0), Until: s.minute(10, 0), Step: time.Minute,
 	})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return answer
+}
+
+// Minutes is when the points of one proxy start, from 9:00 until 10:00.
+func (s *memorySUT) Minutes(instance string) []time.Time {
+	var minutes []time.Time
+	for _, series := range s.Asks(instance) {
+		for _, point := range series.Points {
+			minutes = append(minutes, point.At)
+		}
+	}
+	return minutes
+}
+
+// SendsMany sends a count since 9:00, at 9:00, for each of proxies run-0,
+// run-1 and so on, with the series of each told apart by a route.
+func (s *memorySUT) SendsMany(proxies, series int) {
+	var data metricspb.MetricsData
+	for proxy := range proxies {
+		metric := s.since(9, 0, s.calls(9, 0, 60))
+		points := metric.GetSum().GetDataPoints()
+		metric.GetSum().DataPoints = nil
+		for route := range series {
+			point := proto.CloneOf(points[0])
+			point.Attributes = []*commonpb.KeyValue{text("http.route", "/"+strconv.Itoa(route))}
+			metric.GetSum().DataPoints = append(metric.GetSum().DataPoints, point)
+		}
+		metric.GetSum().AggregationTemporality = cumulative
+		data.ResourceMetrics = append(data.ResourceMetrics, &metricspb.ResourceMetrics{
+			Resource:     &resourcepb.Resource{Attributes: []*commonpb.KeyValue{text("service.instance.id", "run-"+strconv.Itoa(proxy))}},
+			ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: []*metricspb.Metric{metric}}},
+		})
+	}
+	body, err := proto.Marshal(&data)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	Expect(s.Post("/v1/metrics", body, "")).WithOffset(1).To(Equal(http.StatusOK))
 }
 
 // PointsOf is the values of the points of one proxy, from 9:00 until 10:00.
@@ -247,6 +331,16 @@ func (*memorySUT) double(metric *metricspb.Metric) *metricspb.Metric {
 	point := metric.GetSum().GetDataPoints()[0]
 	point.Attributes = []*commonpb.KeyValue{text("http.route", "/double")}
 	point.Value = &metricspb.NumberDataPoint_AsDouble{AsDouble: float64(point.GetAsInt())}
+	return metric
+}
+
+func (*memorySUT) valued(value float64, metric *metricspb.Metric) *metricspb.Metric {
+	metric.GetSum().GetDataPoints()[0].Value = &metricspb.NumberDataPoint_AsDouble{AsDouble: value}
+	return metric
+}
+
+func (*memorySUT) notMonotonic(metric *metricspb.Metric) *metricspb.Metric {
+	metric.GetSum().IsMonotonic = false
 	return metric
 }
 

@@ -24,13 +24,16 @@ var _ = Describe("A question", func() {
 		Expect(sut.Check()).To(MatchError(observability.ErrMeasure))
 	})
 
-	It("asks for 1 to 500 proxies", func() {
+	It("asks for 1 to 500 different proxies", func() {
 		sut := forQuestion()
 		sut.question.ServiceInstanceIDs = nil
 		Expect(sut.Check()).To(MatchError(observability.ErrProxies))
 
 		sut.question.ServiceInstanceIDs = sut.proxies(501)
 		Expect(sut.Check()).To(MatchError(observability.ErrProxies))
+
+		sut.question.ServiceInstanceIDs = []string{"run-1", "run-1"}
+		Expect(sut.Check()).To(MatchError(observability.ErrProxies), "the same proxy twice")
 
 		sut.question.ServiceInstanceIDs = sut.proxies(500)
 		Expect(sut.Check()).To(Succeed())
@@ -45,27 +48,27 @@ var _ = Describe("A question", func() {
 
 	It("asks for whole minutes, at most a day of them", func() {
 		sut := forQuestion()
-		sut.question.Until = sut.question.After
+		sut.question.Until = sut.question.From
 		Expect(sut.Check()).To(MatchError(observability.ErrTime), "no time at all")
 
 		sut = forQuestion()
-		sut.question.After = sut.question.After.Add(time.Second)
+		sut.question.From = sut.question.From.Add(time.Second)
 		Expect(sut.Check()).To(MatchError(observability.ErrTime), "not on a minute")
 
 		sut = forQuestion()
-		sut.question.Until = sut.question.After.Add(24*time.Hour + time.Minute)
+		sut.question.Until = sut.question.From.Add(24*time.Hour + time.Minute)
 		Expect(sut.Check()).To(MatchError(observability.ErrTime), "more than a day")
 
-		sut.question.Until = sut.question.After.Add(24 * time.Hour)
+		sut.question.Until = sut.question.From.Add(24 * time.Hour)
 		Expect(sut.Check()).To(Succeed())
 	})
 })
 
 func forQuestion() *questionSUT {
-	after := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	from := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
 	return &questionSUT{question: observability.Question{
 		Measure: observability.RequestsPerSecond, ServiceInstanceIDs: []string{"run-1", "run-2"},
-		After: after, Until: after.Add(time.Hour), Step: time.Minute,
+		From: from, Until: from.Add(time.Hour), Step: time.Minute,
 	}}
 }
 

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"slices"
 	"sync"
@@ -25,14 +26,20 @@ import (
 const (
 	// keep is how long it keeps what it heard.
 	keep = 2 * time.Hour
+	// minute is how long each count of calls is.
+	minute = time.Minute
+	// mostProxies and mostSeries bound what it keeps: proxies, and series of
+	// counts since a start of each.
+	mostProxies = 10000
+	mostSeries  = 1000
 	// mostBody is the most a request may hold, packed or not.
 	mostBody = 4 << 20
 	requests = "http.client.requests"
 )
 
-// Memory keeps the calls of each proxy. It is an http.Handler for the OTLP
+// Source keeps the calls of each proxy. It is an http.Handler for the OTLP
 // paths /v1/metrics, /v1/logs and /v1/traces: it keeps only the metrics.
-type Memory struct {
+type Source struct {
 	now func() time.Time
 
 	mu sync.Mutex
@@ -40,28 +47,39 @@ type Memory struct {
 	// in each minute, by when the minute starts.
 	calls map[string]map[time.Time]float64
 	// totals is the last count of each series that counts from its start,
-	// to learn how many calls came since.
-	totals map[series]total
+	// to learn how many calls came since, by proxy.
+	totals map[string]map[series]total
 }
 
-// series is one series of counts that grow from its start.
+// series is one series of counts of a proxy that grow from its start.
 type series struct {
-	instance   string
 	attributes string
 	start      uint64
 }
 
+// total is the count of a series as it was sent at.
 type total struct {
 	count float64
 	at    time.Time
 }
 
-// New is an empty Memory that tells the time with now.
-func New(now func() time.Time) *Memory {
-	return &Memory{now: now, calls: map[string]map[time.Time]float64{}, totals: map[series]total{}}
+// New is an empty Source that tells the time with now.
+func New(now func() time.Time) *Source {
+	return &Source{now: now, calls: map[string]map[time.Time]float64{}, totals: map[string]map[series]total{}}
 }
 
-func (m *Memory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (m *Source) proxies() map[string]bool {
+	known := map[string]bool{}
+	for instance := range m.calls {
+		known[instance] = true
+	}
+	for instance := range m.totals {
+		known[instance] = true
+	}
+	return known
+}
+
+func (m *Source) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || (r.URL.Path != "/v1/metrics" && r.URL.Path != "/v1/logs" && r.URL.Path != "/v1/traces") {
 		http.NotFound(w, r)
 		return
@@ -120,22 +138,24 @@ func statusOf(err error) int {
 
 // take adds the calls of http.client.requests to the minute each point was
 // sent in, and forgets what is older than keep.
-func (m *Memory) take(data *metricspb.MetricsData) {
+func (m *Source) take(data *metricspb.MetricsData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
 	m.forget(now.Add(-keep))
+	known := m.proxies()
 	for _, resource := range data.GetResourceMetrics() {
 		instance := textOf(resource.GetResource().GetAttributes(), "service.instance.id")
-		if instance == "" {
+		if instance == "" || (!known[instance] && len(known) >= mostProxies) {
 			continue
 		}
+		known[instance] = true
 		for _, scope := range resource.GetScopeMetrics() {
 			for _, metric := range scope.GetMetrics() {
-				if metric.GetName() != requests {
+				sum := metric.GetSum()
+				if metric.GetName() != requests || !sum.GetIsMonotonic() {
 					continue
 				}
-				sum := metric.GetSum()
 				for _, point := range sum.GetDataPoints() {
 					m.add(instance, sum.GetAggregationTemporality(), point, now)
 				}
@@ -144,29 +164,66 @@ func (m *Memory) take(data *metricspb.MetricsData) {
 	}
 }
 
-func (m *Memory) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
+// add adds the calls of one point. A point that counts the calls of its
+// send adds them all. A point that counts since a start adds what came since
+// the series' last count, or all when the series started in its minute or
+// again since: a series it hears of later adds nothing at first, as its
+// count holds the calls of minutes before.
+func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
 	count := point.GetAsDouble() + float64(point.GetAsInt())
-	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is asked for.
+	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
+	if math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || at.Before(now.Add(-keep)) || at.After(now.Add(minute)) {
+		return
+	}
 	calls := count
-	if temporality == metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
-		key := series{instance: instance, attributes: keyOf(point.GetAttributes()), start: point.GetStartTimeUnixNano()}
-		// A series seen before counts what came since; a series that counts
-		// less started again.
-		if before, seen := m.totals[key]; seen && before.count <= count {
-			calls = count - before.count
+	switch temporality {
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
+		var counted bool
+		if calls, counted = m.since(instance, point, count, at); !counted {
+			return
 		}
-		m.totals[key] = total{count: count, at: now}
+	default:
+		return
 	}
 	minutes := m.calls[instance]
 	if minutes == nil {
 		minutes = map[time.Time]float64{}
 		m.calls[instance] = minutes
 	}
-	minutes[at.Truncate(time.Minute)] += calls
+	minutes[at.Truncate(minute)] += calls
 }
 
-// forget drops the minutes before since, and the counts not heard of since.
-func (m *Memory) forget(since time.Time) {
+// since gives the calls a count since a start adds, and false when it adds
+// none: it is no later than the series' last count, or of a series that
+// started before it was heard of, or one too many.
+func (m *Source) since(instance string, point *metricspb.NumberDataPoint, count float64, at time.Time) (float64, bool) {
+	all := m.totals[instance]
+	if all == nil {
+		all = map[series]total{}
+		m.totals[instance] = all
+	}
+	key := series{attributes: keyOf(point.GetAttributes()), start: point.GetStartTimeUnixNano()}
+	before, seen := all[key]
+	switch {
+	case seen && !at.After(before.at):
+		return 0, false
+	case !seen && len(all) >= mostSeries:
+		return 0, false
+	}
+	all[key] = total{count: count, at: at}
+	start := time.Unix(0, int64(key.start)).UTC() //nolint:gosec // as for at.
+	switch {
+	case seen && before.count <= count:
+		return count - before.count, true
+	case seen || !start.Before(at.Truncate(minute)):
+		return count, true
+	}
+	return 0, false
+}
+
+// forget drops the minutes before since, and the counts sent before it.
+func (m *Source) forget(since time.Time) {
 	for instance, minutes := range m.calls {
 		for minute := range minutes {
 			if minute.Before(since) {
@@ -177,24 +234,30 @@ func (m *Memory) forget(since time.Time) {
 			delete(m.calls, instance)
 		}
 	}
-	for key, last := range m.totals {
-		if last.at.Before(since) {
-			delete(m.totals, key)
+	for instance, all := range m.totals {
+		for key, last := range all {
+			if last.at.Before(since) {
+				delete(all, key)
+			}
+		}
+		if len(all) == 0 {
+			delete(m.totals, instance)
 		}
 	}
 }
 
 // Answer gives the requests per second of each proxy in each minute it heard
-// of from the question's After until its Until.
-func (m *Memory) Answer(_ context.Context, question observability.Question) ([]observability.Series, error) {
+// of from the question's From until its Until.
+func (m *Source) Answer(_ context.Context, question observability.Question) ([]observability.Series, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.forget(m.now().Add(-keep))
 	var answer []observability.Series
 	for _, instance := range question.ServiceInstanceIDs {
 		var points []observability.Point
-		for minute, calls := range m.calls[instance] {
-			if !minute.Before(question.After) && minute.Before(question.Until) {
-				points = append(points, observability.Point{At: minute, Value: calls / question.Step.Seconds()})
+		for at, calls := range m.calls[instance] {
+			if !at.Before(question.From) && at.Before(question.Until) {
+				points = append(points, observability.Point{At: at, Value: calls / minute.Seconds()})
 			}
 		}
 		if len(points) > 0 {
