@@ -13,6 +13,7 @@ import { Integrations } from './integrations.tsx';
 import { Invitations } from './invitations.tsx';
 import { Organizations } from './organizations.tsx';
 import { LoginServicePage, NewCodes } from './loginservice.tsx';
+import { ObservabilitySourcePage } from './observabilitysource.tsx';
 import type { SwitchedOn } from './loginservice.tsx';
 import { NoPage } from './nopage.tsx';
 import { Icon, Note, Title } from './parts.tsx';
@@ -152,6 +153,7 @@ const pages = [
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
   { path: 'api-keys', title: 'API keys', icon: 'key' },
   { path: 'login-service', title: 'Login service', icon: 'login' },
+  { path: 'observability-source', title: 'Observability', icon: 'source' },
 ] as const;
 
 // organizationsPath is the server admin's page. It is about no one organization.
@@ -303,6 +305,8 @@ function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
     case 'login-service':
       if (place.isAdmin) return <LoginServicePage key={place.organization.id} place={place} switchedOn={switchedOn} />;
       return <NoPage />;
+    case 'observability-source':
+      return <ObservabilitySourcePage key={place.organization.id} place={place} />;
     case 'invitations':
       return <Invitations key={place.organization.id} place={place} />;
     default: {

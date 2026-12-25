@@ -19,6 +19,7 @@ export default defineConfig({
         'apikeys.spec.ts',
         'integrations.spec.ts',
         'loginservice.spec.ts',
+        'observabilitysource.spec.ts',
         'proxies.spec.ts',
         'specs.spec.ts',
         'specchanges.spec.ts',

@@ -36,6 +36,7 @@ components:
   loginservice: { in: internal/loginservice }
   naming: { in: internal/naming }
   observability: { in: internal/observability }
+  observabilitysource: { in: internal/observabilitysource }
   opampserver: { in: internal/opampserver }
   openid: { in: internal/openid }
   operation: { in: internal/operation }
@@ -65,6 +66,7 @@ deps:
       - integrations
       - loginservice
       - observability
+      - observabilitysource
       - operation
       - proxies
       - proxyconfigs
@@ -81,6 +83,7 @@ deps:
       - googlelogin
       - integrations
       - loginservice
+      - observabilitysource
       - opampserver
       - postgres
       - proxies
@@ -110,6 +113,10 @@ deps:
     mayDependOn:
       - accounts
       - openid
+  observabilitysource:
+    mayDependOn:
+      - observability
+      - secrets
   opampserver:
     mayDependOn:
       - proxies

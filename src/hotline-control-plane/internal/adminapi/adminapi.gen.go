@@ -316,6 +316,15 @@ type NewMember struct {
 	Role  Role   `json:"role"`
 }
 
+// NewObservabilitySource defines model for NewObservabilitySource.
+type NewObservabilitySource struct {
+	Logs        ObservabilitySourcePart `json:"logs"`
+	Metrics     ObservabilitySourcePart `json:"metrics"`
+	PushAddress string                  `json:"pushAddress"`
+	Token       string                  `json:"token"`
+	Traces      ObservabilitySourcePart `json:"traces"`
+}
+
 // NewOrganization defines model for NewOrganization.
 type NewOrganization struct {
 	Name string `json:"name"`
@@ -351,6 +360,22 @@ type NewSpec struct {
 // NewSpecVersion defines model for NewSpecVersion.
 type NewSpecVersion struct {
 	From *SpecSource `json:"from,omitzero"`
+}
+
+// ObservabilitySource defines model for ObservabilitySource.
+type ObservabilitySource struct {
+	InMemory    bool                    `json:"inMemory"`
+	Logs        ObservabilitySourcePart `json:"logs"`
+	Metrics     ObservabilitySourcePart `json:"metrics"`
+	PushAddress string                  `json:"pushAddress"`
+	SavedAt     *time.Time              `json:"savedAt,omitzero"`
+	Traces      ObservabilitySourcePart `json:"traces"`
+}
+
+// ObservabilitySourcePart Where one kind of the source's data is read back.
+type ObservabilitySourcePart struct {
+	Address string `json:"address"`
+	User    string `json:"user"`
 }
 
 // OpampServer Where proxies connect. OpAMP is the protocol they speak with the control plane.
@@ -665,6 +690,10 @@ type Operations interface {
 	ChangeRole(ctx context.Context, request ChangeRoleRequest) error
 	// CreatePasswordLink answers POST /api/v1/members/{userId}/password-link: Make a password link
 	CreatePasswordLink(ctx context.Context, request CreatePasswordLinkRequest) (PasswordLink, error)
+	// GetObservabilitySource answers GET /api/v1/observability-source: See the observability source
+	GetObservabilitySource(ctx context.Context, request GetObservabilitySourceRequest) (ObservabilitySource, error)
+	// SaveObservabilitySource answers PUT /api/v1/observability-source: Save the observability source
+	SaveObservabilitySource(ctx context.Context, request SaveObservabilitySourceRequest) error
 	// GetOpampServer answers GET /api/v1/opamp-server: See where proxies connect
 	GetOpampServer(ctx context.Context, request GetOpampServerRequest) (OpampServer, error)
 	// ListOrganizations answers GET /api/v1/organizations: List all organizations
@@ -909,6 +938,15 @@ type CreatePasswordLinkRequest struct {
 	UserID uuid.UUID
 }
 
+// GetObservabilitySourceRequest is what a call of GET /api/v1/observability-source holds.
+type GetObservabilitySourceRequest struct {
+}
+
+// SaveObservabilitySourceRequest is what a call of PUT /api/v1/observability-source holds.
+type SaveObservabilitySourceRequest struct {
+	Body NewObservabilitySource
+}
+
 // GetOpampServerRequest is what a call of GET /api/v1/opamp-server holds.
 type GetOpampServerRequest struct {
 }
@@ -1105,6 +1143,8 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/members/{userId}", readRemoveMember, api.RemoveMember)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("PUT /api/v1/members/{userId}", readChangeRole, api.ChangeRole)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
+		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/observability-source", 200, readGetObservabilitySource, api.GetObservabilitySource)),
+		operation.WithSession(api.Member, "admin", operation.NoContent("PUT /api/v1/observability-source", readSaveObservabilitySource, api.SaveObservabilitySource)),
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/opamp-server", 200, readGetOpampServer, api.GetOpampServer)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
@@ -1415,6 +1455,41 @@ var readChangeRole = operation.Request[ChangeRoleRequest](
 var readCreatePasswordLink = operation.Request[CreatePasswordLinkRequest](
 	operation.RequiredPath("userId", operation.UUID(),
 		func(v *CreatePasswordLinkRequest, x uuid.UUID) { v.UserID = x }),
+)
+
+// readGetObservabilitySource reads and checks a call of GET /api/v1/observability-source.
+var readGetObservabilitySource = operation.Request[GetObservabilitySourceRequest]()
+
+// readSaveObservabilitySource reads and checks a call of PUT /api/v1/observability-source.
+var readSaveObservabilitySource = operation.Request[SaveObservabilitySourceRequest](
+	operation.Body(operation.Object(
+		operation.Required("logs", operation.Object(
+			operation.Required("address", operation.Text(operation.MaxLength(500)),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
+			operation.Required("user", operation.Text(operation.MaxLength(100)),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
+		),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Logs = x }),
+		operation.Required("metrics", operation.Object(
+			operation.Required("address", operation.Text(operation.MaxLength(500)),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
+			operation.Required("user", operation.Text(operation.MaxLength(100)),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
+		),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Metrics = x }),
+		operation.Required("pushAddress", operation.Text(operation.MaxLength(500)),
+			func(v *NewObservabilitySource, x string) { v.PushAddress = x }),
+		operation.Required("token", operation.Text(operation.MaxLength(10000)),
+			func(v *NewObservabilitySource, x string) { v.Token = x }),
+		operation.Required("traces", operation.Object(
+			operation.Required("address", operation.Text(operation.MaxLength(500)),
+				func(v *ObservabilitySourcePart, x string) { v.Address = x }),
+			operation.Required("user", operation.Text(operation.MaxLength(100)),
+				func(v *ObservabilitySourcePart, x string) { v.User = x }),
+		),
+			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Traces = x }),
+	),
+		func(v *SaveObservabilitySourceRequest, x NewObservabilitySource) { v.Body = x }),
 )
 
 // readGetOpampServer reads and checks a call of GET /api/v1/opamp-server.

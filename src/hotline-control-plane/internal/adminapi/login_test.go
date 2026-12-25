@@ -21,6 +21,7 @@ import (
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/loginservice"
+	"hotline-control-plane/internal/observabilitysource"
 	"hotline-control-plane/internal/proxies"
 	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/secrets"
@@ -163,9 +164,10 @@ type browser struct {
 	customers *integrations.Integrations
 	keys      *apikeys.Keys
 	source    *pretendSource
-	// serve makes a handler with the source, or with no observability
-	// source when it is nil.
-	serve  func(source adminapi.Observability) http.Handler
+	// serve makes a handler where each organization that saved no
+	// observability source has one in memory that answers as source does, or has
+	// none when it is nil.
+	serve  func(source observabilitysource.Answerer) http.Handler
 	store  *frailStore
 	log    *gbytes.Buffer
 	now    *time.Time // shared by the browsers of one test
@@ -193,9 +195,14 @@ func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...
 	b.customers = integrations.New(b.store, func() time.Time { return *b.now })
 	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
 	logger := slog.New(slog.NewTextHandler(b.log, nil))
-	services := loginservice.New(b.users, secrets.New(b.store, func() time.Time { return *b.now }, keys...), transport, time.Now, logger)
-	b.serve = func(source adminapi.Observability) http.Handler {
-		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, source, "wss://hotline.acme.example/v1/opamp", logger)
+	kept := secrets.New(b.store, func() time.Time { return *b.now }, keys...)
+	services := loginservice.New(b.users, kept, transport, time.Now, logger)
+	b.serve = func(source observabilitysource.Answerer) http.Handler {
+		sources := observabilitysource.New(kept, transport, func() time.Time { return *b.now }, logger)
+		if source != nil {
+			sources = sources.WithInMemory("http://127.0.0.1:4318", source)
+		}
+		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, sources, "wss://hotline.acme.example/v1/opamp", logger)
 	}
 	b.source = &pretendSource{}
 	b.handler = b.serve(b.source)

@@ -22,7 +22,9 @@ import type {
   NewIntegration,
   NewInvitation,
   NewLoginService,
+  NewObservabilitySource,
   NewProxyConfig,
+  ObservabilitySource,
   OpampServer,
   OpenInvitation,
   Organization,
@@ -286,6 +288,17 @@ export async function allProxies(organization: string, after = ''): Promise<Prox
   if (page.next === undefined) return page.proxies;
   return [...page.proxies, ...(await allProxies(organization, page.next))];
 }
+
+const observabilitySourcePath = '/api/v1/observability-source';
+
+// getObservabilitySource is the organization's source, a 404 while it has none.
+export const getObservabilitySource = (organization: string): Promise<ObservabilitySource> =>
+  inside(organization).get(observabilitySourcePath, read.observabilitySource);
+
+// saveObservabilitySource tests each part of the source, and saves it once all
+// three answered.
+export const saveObservabilitySource = (organization: string, source: NewObservabilitySource): Promise<void> =>
+  inside(organization).act('PUT', observabilitySourcePath, source);
 
 // runQuery asks the organization's observability source.
 export const runQuery = (organization: string, query: Query): Promise<QueryAnswer> =>

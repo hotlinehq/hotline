@@ -470,6 +470,14 @@ model {
         path 'internal/observability'
       }
     }
+    observabilitysource = package 'observabilitysource' {
+      #network
+      description 'Keeps the observability source of each organization, tests it on save, and asks it'
+      metadata {
+        module 'hotline-control-plane'
+        path 'internal/observabilitysource'
+      }
+    }
     otlpmemory = package 'otlpmemory' {
       #storage #test-only
       description 'An observability source in memory, which takes the OTLP proxies send, for the tests and the demo'
@@ -620,6 +628,10 @@ model {
   controlPlane.postgres -[imports]-> controlPlane.secrets
   controlPlane.postgrestest -[imports]-> controlPlane.postgres
   controlPlane.otlpmemory -[imports]-> controlPlane.observability
+  controlPlane.observabilitysource -[imports]-> controlPlane.observability
+  controlPlane.observabilitysource -[imports]-> controlPlane.secrets
+  controlPlane.adminapi -[imports]-> controlPlane.observabilitysource
+  controlPlane.cmd -[imports]-> controlPlane.observabilitysource
   controlPlane.inmemory -[imports]-> controlPlane.accounts
   controlPlane.inmemory -[imports]-> controlPlane.proxies
   controlPlane.inmemory -[imports]-> controlPlane.specs

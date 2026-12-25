@@ -50,6 +50,9 @@ export type Query = Schemas['Query'];
 export type QueryAnswer = Schemas['QueryAnswer'];
 export type ProxySeries = Schemas['ProxySeries'];
 export type Point = Schemas['Point'];
+export type ObservabilitySourcePart = Schemas['ObservabilitySourcePart'];
+export type ObservabilitySource = Schemas['ObservabilitySource'];
+export type NewObservabilitySource = Schemas['NewObservabilitySource'];
 
 export type Read<T> = (value: unknown) => T;
 
@@ -322,6 +325,23 @@ export function loginServiceState(value: unknown): LoginServiceState {
     recoveryCodesLeft: count(o['recoveryCodesLeft']),
     ...(o['current'] === undefined ? {} : { current: loginService(o['current']) }),
     ...(o['untested'] === undefined ? {} : { untested: loginService(o['untested']) }),
+  };
+}
+
+function observabilitySourcePart(value: unknown): ObservabilitySourcePart {
+  const o = record(value);
+  return { address: text(o['address']), user: text(o['user']) };
+}
+
+export function observabilitySource(value: unknown): ObservabilitySource {
+  const o = record(value);
+  return {
+    pushAddress: text(o['pushAddress']),
+    metrics: observabilitySourcePart(o['metrics']),
+    logs: observabilitySourcePart(o['logs']),
+    traces: observabilitySourcePart(o['traces']),
+    inMemory: yesNo(o['inMemory']),
+    ...(o['savedAt'] === undefined ? {} : { savedAt: text(o['savedAt']) }),
   };
 }
 

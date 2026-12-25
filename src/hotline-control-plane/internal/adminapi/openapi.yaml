@@ -865,6 +865,45 @@ paths:
               schema: { $ref: '#/components/schemas/QueryAnswer' }
               example: { series: [{ serviceInstanceId: 0197f3a0-0000-7000-8000-000000000006, points: [{ at: '2027-01-01T11:00:00Z', value: 2.5 }, { at: '2027-01-01T11:01:00Z', value: 3 }] }] }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/observability-source:
+    get:
+      operationId: getObservabilitySource
+      tags: [Metrics]
+      summary: See the observability source
+      description: |-
+        Where the organization's proxies send their records, traces and metrics, and where the control
+        plane reads them back. The token is never shown. It is a `404` while the organization has none.
+      security: [{ session: [viewer], organization: [] }]
+      responses:
+        '200':
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ObservabilitySource' }
+              example: { pushAddress: 'https://otlp.acme.example/otlp', metrics: { address: 'https://prometheus.acme.example/api/prom', user: '123456' }, logs: { address: 'https://loki.acme.example', user: '234567' }, traces: { address: 'https://tempo.acme.example', user: '345678' }, inMemory: false, savedAt: '2027-01-01T12:00:00Z' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: saveObservabilitySource
+      tags: [Metrics]
+      summary: Save the observability source
+      description: |-
+        It takes the place of the one before. Each part first answers a small question with its user and
+        the token, and the source is refused with a `422` at that part's address when one does not
+        answer, and at the token when one refuses the user and token; an empty answer will do. The control plane reads metrics as
+        Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
+        with the user and the token as its password, otherwise with the token alone. It gets a `503`
+        when the control plane was started without a key for secrets.
+      security: [{ session: [admin], organization: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewObservabilitySource' }
+            example: { pushAddress: 'https://otlp.acme.example/otlp', metrics: { address: 'https://prometheus.acme.example/api/prom', user: '123456' }, logs: { address: 'https://loki.acme.example', user: '234567' }, traces: { address: 'https://tempo.acme.example', user: '345678' }, token: glc_secret }
+      responses:
+        '204':
+          description: It is saved.
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs:
     get:
       operationId: listProxyConfigs
@@ -1881,6 +1920,32 @@ components:
     ProxyView:
       type: string
       enum: [attention, connected, notConnected]
+    ObservabilitySourcePart:
+      type: object
+      description: Where one kind of the source's data is read back.
+      required: [address, user]
+      properties:
+        address: { type: string, maxLength: 500, description: 'An `http` or `https` address, with no user name, password or query.' }
+        user: { type: string, maxLength: 100, description: 'Who the control plane logs in as, with the token as the password. Empty logs in with the token alone.' }
+    NewObservabilitySource:
+      type: object
+      required: [pushAddress, metrics, logs, traces, token]
+      properties:
+        pushAddress: { type: string, maxLength: 500, description: "Where the proxies' OTLP exporter sends records, traces and metrics." }
+        metrics: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        logs: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        traces: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        token: { type: string, maxLength: 10000, description: 'What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown.' }
+    ObservabilitySource:
+      type: object
+      required: [pushAddress, metrics, logs, traces, inMemory]
+      properties:
+        pushAddress: { type: string }
+        metrics: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        logs: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        traces: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        inMemory: { type: boolean, description: 'Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read.' }
+        savedAt: { type: string, format: date-time, description: 'When an admin saved it. It is left out for the one in memory.' }
     Measure:
       type: string
       description: 'What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.'

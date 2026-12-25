@@ -6,14 +6,9 @@ import (
 	"time"
 
 	"hotline-control-plane/internal/observability"
+	"hotline-control-plane/internal/observabilitysource"
 	"hotline-control-plane/internal/operation"
 )
-
-// Observability answers questions about what the proxies did, from an
-// observability source.
-type Observability interface {
-	Answer(ctx context.Context, question observability.Question) ([]observability.Series, error)
-}
 
 func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer, error) {
 	query := request.Body
@@ -24,10 +19,10 @@ func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer
 	if err := question.Check(); err != nil {
 		return QueryAnswer{}, refused(err)
 	}
-	if a.observability == nil {
-		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusConflict, Detail: "the organization has no observability source"}
+	answer, err := a.sources.Answer(ctx, organizationIn(ctx), question)
+	if observabilitysource.IsNone(err) {
+		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
 	}
-	answer, err := a.observability.Answer(ctx, question)
 	if err != nil {
 		a.logger.WarnContext(ctx, "observability source did not answer", "error", err.Error())
 		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusBadGateway, Detail: "the observability source did not answer"}

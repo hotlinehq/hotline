@@ -31,6 +31,7 @@ import (
 	"hotline-control-plane/internal/inmemory"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/loginservice"
+	"hotline-control-plane/internal/observabilitysource"
 	"hotline-control-plane/internal/opampserver"
 	"hotline-control-plane/internal/otlpmemory"
 	"hotline-control-plane/internal/proxies"
@@ -107,6 +108,19 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	if pretend {
 		service := pretendgoogle.NewHTTPS()
 		transport = service.Client().Transport
+		// A pretend Prometheus, Loki and Tempo at once, for an observability source
+		// set up by hand: it answers whoever has the token glc_demo.
+		mux.HandleFunc("GET /demo/backend/", func(w http.ResponseWriter, r *http.Request) {
+			_, token, hasUser := r.BasicAuth()
+			if !hasUser {
+				token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			}
+			if token != "glc_demo" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+		})
 		mux.HandleFunc("GET /demo/login-service", func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.MarshalWrite(w, map[string]string{"provider": service.Addresses().Issuer, "clientId": pretendgoogle.ClientID, "clientSecret": pretendgoogle.ClientSecret})
 		})
@@ -116,10 +130,12 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	if err != nil {
 		return err
 	}
-	services := loginservice.New(users, secrets.New(store, time.Now, key), transport, time.Now, logger)
-	// One source for every organization: the demo has no other.
+	kept := secrets.New(store, time.Now, key)
+	services := loginservice.New(users, kept, transport, time.Now, logger)
 	source := otlpmemory.New(time.Now)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, source, "ws://"+opampAddress+"/v1/opamp", logger)
+	// Each organization has the source in memory, unless an admin saves another.
+	sources := observabilitysource.New(kept, transport, time.Now, logger).WithInMemory("http://"+otlpAddress, source)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, sources, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
