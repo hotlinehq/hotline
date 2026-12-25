@@ -138,7 +138,9 @@ const edge = 2;
 
 // Chart draws a line of the points, broken where a minute has none.
 function Chart({ points, until }: { points: Point[]; until: number }): JSX.Element {
-  const [seen, setSeen] = useState<Point | undefined>();
+  // pointed is the minute under the pointer. Its point is found in the points
+  // of now, so a refresh that changes that minute shows at once.
+  const [pointed, setPointed] = useState<number | undefined>();
   const first = until - hour;
   const most = Math.max(...points.map(({ value }) => value));
   const x = (at: string): number => ((Date.parse(at) - first) / hour) * width;
@@ -150,6 +152,7 @@ function Chart({ points, until }: { points: Point[]; until: number }): JSX.Eleme
     })
     .join(' ');
   const last = points.at(-1) ?? { at: '', value: 0 };
+  const seen = points.find((point) => Date.parse(point.at) === pointed);
   const shown = seen ?? last;
   return (
     <>
@@ -162,11 +165,10 @@ function Chart({ points, until }: { points: Point[]; until: number }): JSX.Eleme
         aria-label={`Requests a second in the last hour: now ${amount.format(last.value)}, at most ${amount.format(most)}`}
         onPointerMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
-          const at = first + Math.floor(((event.clientX - box.left) / box.width) * 60) * minute;
-          setSeen(points.find((point) => Date.parse(point.at) === at));
+          setPointed(first + Math.floor(((event.clientX - box.left) / box.width) * 60) * minute);
         }}
         onPointerLeave={() => {
-          setSeen(undefined);
+          setPointed(undefined);
         }}
       >
         {seen !== undefined && <line className="seen" x1={x(seen.at)} x2={x(seen.at)} y1={0} y2={height} />}

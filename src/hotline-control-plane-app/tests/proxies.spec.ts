@@ -245,6 +245,25 @@ test('show the chart again, and no reason, once the observability source answers
   await expect(hotline.page.getByRole('alert')).toHaveCount(0);
 });
 
+test('show a late count of the minute under the pointer as soon as it comes', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  let late = false;
+  await hotline.sourceAnswers(() => (late ? 9 : 4));
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline
+    .row('app=checkout')
+    .locator('svg.rate')
+    .hover({ position: { x: 99, y: 12 } });
+  await expect(hotline.row('app=checkout')).toContainText(/\d{1,2}:\d{2}.*4\/s/);
+
+  late = true;
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout')).toContainText(/\d{1,2}:\d{2}.*9\/s/);
+});
+
 test('say why there is no data when the organization has no observability source', async ({ hotline }) => {
   await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
   await hotline.sourceRefuses(409, 'the organization has no observability source');
