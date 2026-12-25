@@ -117,23 +117,36 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.Minutes("run-1")).To(Equal([]time.Time{sut.minute(9, 0)}))
 	})
 
-	It("take at most 100000 series of all proxies", func() {
+	It("count the calls of a send that comes late", func() {
 		sut := forMemory()
-		sut.SendsMany(0, 50, 1000)
-		sut.SendsMany(50, 51, 1000)
+		sut.Sends("run-1", delta, sut.calls(9, 1, 120))
+		sut.Sends("run-1", delta, sut.calls(9, 0, 60))
 
-		Expect(sut.PointsOf("run-99")).To(Equal([]float64{1000}))
-		Expect(sut.Asks("run-100")).To(BeEmpty())
+		Expect(sut.PointsOf("run-1")).To(Equal([]float64{1, 2}))
 	})
 
-	It("take at most 10000 proxies, and 1000 series of each", func() {
+	It("remember at most 500000 points of all proxies, and again once they are forgotten", func() {
+		sut := forMemory()
+		for proxy := range 10 {
+			sut.SendsMany(proxy, 1, 50000)
+		}
+		sut.SendsMany(10, 1, 1)
+		Expect(sut.Asks("run-9")).To(HaveLen(1))
+		Expect(sut.Asks("run-10")).To(BeEmpty())
+
+		sut.now = sut.minute(11, 31)
+		sut.SendsMany(10, 1, 1)
+		Expect(sut.asksFrom(11, "run-10")).To(HaveLen(1))
+	})
+
+	It("take at most 10000 proxies, and remember 50000 points of each", func() {
 		sut := forMemory()
 		sut.SendsMany(0, 10001, 1)
-		sut.SendsMany(0, 1, 1001)
+		sut.SendsMany(0, 1, 50001)
 
 		Expect(sut.Asks("run-10000")).To(BeEmpty())
 		Expect(sut.PointsOf("run-9999")).To(Equal([]float64{1}))
-		Expect(sut.PointsOf("run-0")).To(Equal([]float64{1000}), "the calls of 1000 series, as the first came twice")
+		Expect(sut.PointsOf("run-0")).To(Equal([]float64{50000}), "the calls of 50000 series, as the first came twice")
 	})
 
 	It("know a series by its attributes in any order", func() {
@@ -290,12 +303,14 @@ func (s *memorySUT) Minutes(instance string) []time.Time {
 	return minutes
 }
 
-// SendsMany sends a count since 9:00, at 9:00, for each of proxies run-first,
-// and on, with the series of each told apart by a route.
+// SendsMany sends a count since the minute before now, at that minute, for
+// each of proxies run-first and on, with the series of each told apart by a
+// route.
 func (s *memorySUT) SendsMany(first, proxies, series int) {
 	var data metricspb.MetricsData
+	before := s.now.Add(-time.Minute)
 	for proxy := first; proxy < first+proxies; proxy++ {
-		metric := s.since(9, 0, s.calls(9, 0, 60))
+		metric := s.since(before.Hour(), before.Minute(), s.calls(before.Hour(), before.Minute(), 60))
 		points := metric.GetSum().GetDataPoints()
 		metric.GetSum().DataPoints = nil
 		for route := range series {

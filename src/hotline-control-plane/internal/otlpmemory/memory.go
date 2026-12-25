@@ -29,11 +29,11 @@ const (
 	keep = 2 * time.Hour
 	// minute is how long each count of calls is.
 	minute = time.Minute
-	// mostProxies, mostSeries and mostAllSeries bound what it keeps: proxies,
-	// series of each, and series of all.
-	mostProxies   = 10000
-	mostSeries    = 1000
-	mostAllSeries = 100000
+	// mostProxies, mostKept and mostAllKept bound what it keeps: proxies, and
+	// the points it remembers of each and of all.
+	mostProxies = 10000
+	mostKept    = 50000
+	mostAllKept = 500000
 	// mostBody is the most a request may hold, packed or not.
 	mostBody = 4 << 20
 	requests = "http.client.requests"
@@ -51,21 +51,21 @@ type Source struct {
 	// calls is how many calls each proxy made, by its service.instance.id,
 	// in each minute, by when the minute starts.
 	calls map[string]map[time.Time]float64
-	// totals is the last point of each series, by proxy: to leave out a
-	// point sent again, and to learn how many calls a count since a start
-	// adds.
+	// totals is, by proxy, the last point of each series that counts since a
+	// start, to learn how many calls it adds and leave out one sent late, and
+	// each point of the calls of a send, to leave out one sent again.
 	totals map[string]map[series]total
-	// series is how many series totals holds.
-	series int
+	// kept is how many points totals holds.
+	kept int
 }
 
-// series is one series of counts of a proxy: by a hash of its attributes,
-// so a key is small whatever they hold, and for a count since a start, by
-// its start.
+// series is one series of counts of a proxy, by a hash of its attributes,
+// so a key is small whatever they hold, and by its start. For the calls of a
+// send, it is one point of the series, also by its time.
 type series struct {
 	attributes [sha256.Size]byte
 	sinceStart bool
-	start      uint64
+	start, at  uint64
 }
 
 // total is the count of a series as it was sent at.
@@ -181,19 +181,20 @@ func (m *Source) take(data *metricspb.MetricsData) {
 // after the Source did and within the keep before now, so none of its
 // counts can have been forgotten: the first count of a series that started
 // before adds nothing, as it holds calls the Source never heard of or forgot.
-// Either adds nothing when it is no later than the series' last point, as a
-// send that is tried again, or of one series too many.
+// Either adds nothing when it was sent before, as a send that is tried
+// again, or is one point too many to remember.
 func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
 	count := point.GetAsDouble() + float64(point.GetAsInt())
 	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
 	if math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || at.Before(now.Add(-keep)) || at.After(now.Add(minute)) {
 		return
 	}
-	key := series{attributes: keyOf(point.GetAttributes())}
+	key := series{attributes: keyOf(point.GetAttributes()), start: point.GetStartTimeUnixNano()}
 	switch temporality {
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
+		key.at = point.GetTimeUnixNano()
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
-		key.sinceStart, key.start = true, point.GetStartTimeUnixNano()
+		key.sinceStart = true
 	default:
 		return
 	}
@@ -221,7 +222,8 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 
 // remember keeps the last point of a series, and gives the one before, if
 // any. It keeps nothing and gives false when the point is no later than the
-// one before, or is the first of one series too many.
+// one before (for the calls of a send, when it is the same point), or is one
+// too many.
 func (m *Source) remember(instance string, key series, last total) (total, bool, bool) {
 	all := m.totals[instance]
 	if all == nil {
@@ -232,10 +234,10 @@ func (m *Source) remember(instance string, key series, last total) (total, bool,
 	switch {
 	case seen && !last.at.After(before.at):
 		return before, seen, false
-	case !seen && (len(all) >= mostSeries || m.series >= mostAllSeries):
+	case !seen && (len(all) >= mostKept || m.kept >= mostAllKept):
 		return before, seen, false
 	case !seen:
-		m.series++
+		m.kept++
 	}
 	all[key] = last
 	return before, seen, true
@@ -264,7 +266,7 @@ func (m *Source) forget(before time.Time) {
 		for key, last := range all {
 			if last.at.Before(before) {
 				delete(all, key)
-				m.series--
+				m.kept--
 			}
 		}
 		if len(all) == 0 {
