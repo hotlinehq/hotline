@@ -16,9 +16,6 @@ type Observability interface {
 }
 
 func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer, error) {
-	if a.observability == nil {
-		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusConflict, Detail: "the organization has no observability source"}
-	}
 	query := request.Body
 	question := observability.Question{
 		Measure: observability.Measure(query.Measure), ServiceInstanceIDs: query.ServiceInstanceIds,
@@ -26,6 +23,9 @@ func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer
 	}
 	if err := question.Check(); err != nil {
 		return QueryAnswer{}, refused(err)
+	}
+	if a.observability == nil {
+		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusConflict, Detail: "the organization has no observability source"}
 	}
 	answer, err := a.observability.Answer(ctx, question)
 	if err != nil {

@@ -57,11 +57,12 @@ var _ = Describe("Queries through the admin API", func() {
 		Expect(sut.log).To(gbytes.Say(`msg="observability source did not answer" error="connection refused by 10.0.0.7"`))
 	})
 
-	It("say when the organization has no observability source", func() {
+	It("say when the organization has no observability source, after what is wrong with the question", func() {
 		sut := forQueries()
 		sut.WithoutSource()
 
 		Expect(sut.Ask(`"serviceInstanceIds":["run-1"]`)).To(refuse(http.StatusConflict, "the organization has no observability source"))
+		Expect(sut.Ask(`"serviceInstanceIds":["run-1","run-1"]`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.serviceInstanceIds"`), "a wrong question is told first")
 	})
 })
 

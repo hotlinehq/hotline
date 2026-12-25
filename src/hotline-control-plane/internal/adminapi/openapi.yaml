@@ -848,7 +848,7 @@ paths:
         Asks the organization's observability source one question in our own words, and gives its
         answer. It gives a series for each proxy that has points, in the order of the question,
         and a point only for a minute the source heard of: a missing point is not a zero. It is
-        a `409` while the organization has no observability source, and a `502` when the source does
+        a `409` while the organization has no observability source, once the question is right, and a `502` when the source does
         not answer.
       security: [{ session: [viewer], organization: [] }, { apiKey: ['metrics:read'] }]
       requestBody:
