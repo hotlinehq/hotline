@@ -451,6 +451,12 @@ type ProxyPage struct {
 	Proxies []Proxy     `json:"proxies"`
 }
 
+// ProxySeries The points of one proxy.
+type ProxySeries struct {
+	Points            []Point `json:"points"`
+	ServiceInstanceID string  `json:"serviceInstanceId"`
+}
+
 // ProxyState What became of the config the proxy was sent.
 // `sent`: the proxy has not answered yet.
 // `applied`: it runs the config.
@@ -487,7 +493,7 @@ type Query struct {
 
 // QueryAnswer defines model for QueryAnswer.
 type QueryAnswer struct {
-	Series []Series `json:"series"`
+	Series []ProxySeries `json:"series"`
 }
 
 // RecoveryCodes defines model for RecoveryCodes.
@@ -503,12 +509,6 @@ type RecoveryLogin struct {
 
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
-
-// Series defines model for Series.
-type Series struct {
-	Points            []Point `json:"points"`
-	ServiceInstanceID string  `json:"serviceInstanceId"`
-}
 
 // SpecDifference defines model for SpecDifference.
 type SpecDifference struct {

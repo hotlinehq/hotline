@@ -32,8 +32,8 @@ func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer
 		a.logger.WarnContext(ctx, "observability source did not answer", "error", err.Error())
 		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusBadGateway, Detail: "the observability source did not answer"}
 	}
-	return QueryAnswer{Series: each(answer, func(series observability.Series) Series {
-		return Series{ServiceInstanceID: series.ServiceInstanceID, Points: each(series.Points, func(point observability.Point) Point {
+	return QueryAnswer{Series: each(answer, func(series observability.Series) ProxySeries {
+		return ProxySeries{ServiceInstanceID: series.ServiceInstanceID, Points: each(series.Points, func(point observability.Point) Point {
 			return Point{At: point.At, Value: point.Value}
 		})}
 	})}, nil

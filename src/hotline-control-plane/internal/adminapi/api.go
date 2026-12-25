@@ -23,10 +23,10 @@ import (
 // log, and so does everything that matters for security, with no secret in it.
 // ready says why calls cannot be taken now, if they cannot, and opampURL is
 // where proxies connect, empty when nobody set it. google is nil when nobody
-// set up the login with it, and sources nil while there is no observability
+// set up the login with it, and source nil while there is no observability
 // source.
-func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, services *loginservice.Services, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, sources Observability, opampURL string, logger *slog.Logger) http.Handler {
-	operations := operation.Handler(Routes(api{ready, users, google, services, fleet, apiSpecs, customers, configs, keys, sources, newFileTurns(), opampURL, logger}), logger)
+func Handler(ready func(context.Context) error, users *accounts.Accounts, google Google, services *loginservice.Services, fleet *proxies.Proxies, apiSpecs *specs.Specs, customers *integrations.Integrations, configs *proxyconfigs.ProxyConfigs, keys *apikeys.Keys, source Observability, opampURL string, logger *slog.Logger) http.Handler {
+	operations := operation.Handler(Routes(api{ready, users, google, services, fleet, apiSpecs, customers, configs, keys, source, newFileTurns(), opampURL, logger}), logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// It is no address when the server listens on no network, and then
 		// all such callers count as one.
@@ -104,8 +104,12 @@ func refused(err error) error {
 	// The schema of a query already refuses any other measure and step.
 	case errors.Is(err, observability.ErrProxies):
 		return brokenRule("body.serviceInstanceIds", err)
-	case errors.Is(err, observability.ErrTime):
+	case errors.Is(err, observability.ErrFrom):
 		return brokenRule("body.from", err)
+	case errors.Is(err, observability.ErrUntil):
+		return brokenRule("body.until", err)
+	case errors.Is(err, observability.ErrPoints):
+		return brokenRule("body", err)
 	case errors.Is(err, integrations.ErrHosts):
 		return brokenRule("body.hosts", err)
 	case errors.Is(err, integrations.ErrNoSpec):

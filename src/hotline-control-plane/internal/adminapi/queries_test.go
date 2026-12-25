@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,8 +39,11 @@ var _ = Describe("Queries through the admin API", func() {
 		sut := forQueries()
 
 		Expect(sut.Ask(`"serviceInstanceIds":["run-1","run-1"]`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.serviceInstanceIds"`))
-		Expect(sut.AskFrom("2026-12-22T09:00:30Z")).To(refuse(http.StatusUnprocessableEntity, `"place":"body.from"`))
-		Expect(sut.source.asked).To(BeEmpty())
+		Expect(sut.AskBetween("2026-12-22T09:00:30Z", "2026-12-22T10:00:00Z")).To(refuse(http.StatusUnprocessableEntity, `"place":"body.from"`))
+		Expect(sut.AskBetween("2026-12-22T09:00:00Z", "2026-12-22T10:00:30Z")).To(refuse(http.StatusUnprocessableEntity, `"place":"body.until"`))
+		Expect(sut.AskBetween("2026-12-22T09:00:00Z", "2026-12-23T09:00:00Z")).To(HaveField("Code", http.StatusOK), "a day of one proxy")
+		Expect(sut.AskMany(61)).To(refuse(http.StatusUnprocessableEntity, `"place":"body"`), "more than an hour of 500 proxies")
+		Expect(sut.source.asked).To(HaveLen(1), "only the day of one proxy is asked")
 	})
 
 	It("say when the source does not answer, and log why", func() {
@@ -80,10 +85,21 @@ func (s queriesSUT) Ask(proxies string) *httptest.ResponseRecorder {
 		`{"measure":"requestsPerSecond",`+proxies+`,"from":"2026-12-22T09:00:00Z","until":"2026-12-22T10:00:00Z","stepSeconds":60}`)
 }
 
-// AskFrom asks about one proxy from a time until 10:00.
-func (s queriesSUT) AskFrom(from string) *httptest.ResponseRecorder {
+// AskBetween asks about one proxy from a time until another.
+func (s queriesSUT) AskBetween(from, until string) *httptest.ResponseRecorder {
 	return s.call(http.MethodPost, "/api/v1/queries",
-		`{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"`+from+`","until":"2026-12-22T10:00:00Z","stepSeconds":60}`)
+		`{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"`+from+`","until":"`+until+`","stepSeconds":60}`)
+}
+
+// AskMany asks about 500 proxies from 9:00 for a number of minutes.
+func (s queriesSUT) AskMany(minutes int) *httptest.ResponseRecorder {
+	proxies := make([]string, 500)
+	for i := range proxies {
+		proxies[i] = `"run-` + strconv.Itoa(i) + `"`
+	}
+	until := s.nine.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339)
+	return s.call(http.MethodPost, "/api/v1/queries",
+		`{"measure":"requestsPerSecond","serviceInstanceIds":[`+strings.Join(proxies, ",")+`],"from":"2026-12-22T09:00:00Z","until":"`+until+`","stepSeconds":60}`)
 }
 
 var errRefused = errors.New("connection refused")

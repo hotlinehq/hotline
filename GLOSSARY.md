@@ -259,6 +259,10 @@ _Avoid_: proxy metrics, internal metrics, self-monitoring, "the `telemetry` dest
 The backend an organization's proxies send records, traces and metrics to, which the control plane asks questions of, such as how many calls a second each proxy made. One per organization. Each kind of backend is reached through an adapter.
 _Avoid_: data source, telemetry backend
 
+**Query**:
+One question asked of the organization's observability source, sent to `POST /api/v1/queries`, such as the calls a second of a page of proxies. In the code it is an `observability.Question`.
+_Avoid_: raw query, PromQL (no backend's own query language passes through)
+
 ## Checking calls against the vendor's spec
 
 **Spec**:

@@ -1898,7 +1898,7 @@ components:
           maxItems: 500
           items: { type: string, minLength: 1, maxLength: 100 }
         from: { type: string, format: date-time, description: 'The first minute, on a whole minute.' }
-        until: { type: string, format: date-time, description: 'The end, on a whole minute, which is left out. At most a day after `from`.' }
+        until: { type: string, format: date-time, description: 'The end, on a whole minute, which is left out. At most a day after `from`, and at most 30,000 points in all, the proxies times the minutes: an hour of 500 proxies.' }
         stepSeconds: { type: integer, minimum: 60, maximum: 60, description: How long each point is. }
     QueryAnswer:
       type: object
@@ -1906,9 +1906,10 @@ components:
       properties:
         series:
           type: array
-          items: { $ref: '#/components/schemas/Series' }
-    Series:
+          items: { $ref: '#/components/schemas/ProxySeries' }
+    ProxySeries:
       type: object
+      description: The points of one proxy.
       required: [serviceInstanceId, points]
       properties:
         serviceInstanceId: { type: string }

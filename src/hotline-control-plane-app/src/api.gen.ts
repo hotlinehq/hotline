@@ -1588,16 +1588,17 @@ export interface components {
             from: string;
             /**
              * Format: date-time
-             * @description The end, on a whole minute, which is left out. At most a day after `from`.
+             * @description The end, on a whole minute, which is left out. At most a day after `from`, and at most 30,000 points in all, the proxies times the minutes: an hour of 500 proxies.
              */
             until: string;
             /** @description How long each point is. */
             stepSeconds: number;
         };
         QueryAnswer: {
-            series: components["schemas"]["Series"][];
+            series: components["schemas"]["ProxySeries"][];
         };
-        Series: {
+        /** @description The points of one proxy. */
+        ProxySeries: {
             serviceInstanceId: string;
             /** @description In the order of their time. */
             points: components["schemas"]["Point"][];
