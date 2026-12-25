@@ -158,10 +158,8 @@ var _ = Describe("Metrics kept in memory", func() {
 		sut.now = sut.minute(11, 1)
 		Expect(sut.Asks("run-1")).To(BeEmpty(), "it answers nothing older")
 
-		sut.Sends("run-2", delta, sut.calls(11, 0, 60))
-		sut.now = sut.minute(9, 30)
-		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 1, 120)))
-		Expect(sut.PointsOf("run-1")).To(Equal([]float64{2}), "the earlier count is forgotten too, so the next adds all since its start")
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.calls(9, 59, 120)))
+		Expect(sut.Asks("run-1")).To(BeEmpty(), "the earlier count is forgotten too, so a late count adds nothing, not all since its start")
 	})
 
 	It("leave out other metrics, and those of no proxy", func() {

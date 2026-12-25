@@ -40,12 +40,14 @@ func (d *demo) send(ctx context.Context, address string, at time.Time, counts ma
 	var data metricspb.MetricsData
 	for _, s := range d.added {
 		instance := s.report.ServiceInstanceID
-		c := counts[instance]
-		if c == nil {
-			c = &count{started: at}
-			counts[instance] = c
+		// Its first send counts none, as a proxy's first send counts the calls
+		// since its start.
+		if c := counts[instance]; c == nil {
+			counts[instance] = &count{started: at}
+		} else {
+			c.calls += int64(60 * perSecond(instance, at))
 		}
-		c.calls += int64(60 * perSecond(instance, at))
+		c := counts[instance]
 		data.ResourceMetrics = append(data.ResourceMetrics, &metricspb.ResourceMetrics{
 			Resource: &resourcepb.Resource{Attributes: []*commonpb.KeyValue{text("service.name", "hotline-proxy"), text("service.instance.id", instance)}},
 			ScopeMetrics: []*metricspb.ScopeMetrics{{Metrics: []*metricspb.Metric{{

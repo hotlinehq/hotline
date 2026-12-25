@@ -170,9 +170,9 @@ func (m *Source) take(data *metricspb.MetricsData) {
 // add adds the calls of one point. A point that counts the calls of its
 // send adds them all. A point that counts since a start adds what came since
 // the series' last count, or all when the series started again, or started
-// after the Source did and within keep: the first count of a series that
-// started before adds nothing, as it holds calls the Source never heard of
-// or forgot.
+// after the Source did and within the keep before now, so none of its
+// counts can have been forgotten: the first count of a series that started
+// before adds nothing, as it holds calls the Source never heard of or forgot.
 func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
 	count := point.GetAsDouble() + float64(point.GetAsInt())
 	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
@@ -184,7 +184,7 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
 	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
 		var counted bool
-		if calls, counted = m.added(instance, point, count, at); !counted {
+		if calls, counted = m.added(instance, point, count, at, now); !counted {
 			return
 		}
 	default:
@@ -201,7 +201,7 @@ func (m *Source) add(instance string, temporality metricspb.AggregationTemporali
 // added gives the calls a count since a start adds, and false when it adds
 // none: it is no later than the series' last count, or the first of a series
 // that started before the Source did, or of one series too many.
-func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count float64, at time.Time) (float64, bool) {
+func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count float64, at, now time.Time) (float64, bool) {
 	all := m.totals[instance]
 	if all == nil {
 		all = map[series]total{}
@@ -220,7 +220,7 @@ func (m *Source) added(instance string, point *metricspb.NumberDataPoint, count 
 	switch {
 	case seen && before.count <= count:
 		return count - before.count, true
-	case seen || !start.Before(later(m.started, at.Add(-keep))):
+	case seen || !start.Before(later(m.started, now.Add(-keep))):
 		return count, true
 	}
 	return 0, false
