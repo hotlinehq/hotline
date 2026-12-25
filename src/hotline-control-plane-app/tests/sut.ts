@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
 import { apis, createdProxyToken, integration, proxyConfigs, recoveryCodes } from '../src/read.ts';
-import type { Tags } from '../src/read.ts';
+import type { Query, Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
 const serverAdmin = { email: 'eva@acme.example', password };
@@ -21,6 +21,21 @@ function textAt(value: unknown, name: string): string {
   const found: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined;
   if (typeof found !== 'string') throw new TypeError(`no ${name} in the answer`);
   return found;
+}
+
+// queryOf reads a question for the observability source, as the control plane
+// takes it.
+function queryOf(body: unknown): Query {
+  const ids: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'serviceInstanceIds') : undefined;
+  const steps: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'stepSeconds') : undefined;
+  expect(textAt(body, 'measure')).toBe('requestsPerSecond');
+  return {
+    measure: 'requestsPerSecond',
+    serviceInstanceIds: Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [],
+    from: textAt(body, 'from'),
+    until: textAt(body, 'until'),
+    stepSeconds: typeof steps === 'number' ? steps : 0,
+  };
 }
 
 const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [{ console: {} }] };
@@ -163,6 +178,35 @@ export class Hotline {
   // proxyConnects makes the control plane believe that a proxy connected.
   async proxyConnects(token: string, tags: Record<string, string> = {}, problem = ''): Promise<void> {
     await this.call('/demo/proxies', { token, tags, problem });
+  }
+
+  // sourceAnswers stands in for the organization's observability source: each
+  // proxy asked of it made perSecond requests a second in each minute asked. It
+  // gives the questions, as they come.
+  async sourceAnswers(perSecond: (minute: Date) => number): Promise<Query[]> {
+    const asked: Query[] = [];
+    await this.page.route('**/api/v1/queries', async (route) => {
+      const query = queryOf(route.request().postDataJSON());
+      asked.push(query);
+      const minutes: string[] = [];
+      for (let at = Date.parse(query.from); at < Date.parse(query.until); at += 60_000) {
+        minutes.push(new Date(at).toISOString());
+      }
+      const series = query.serviceInstanceIds.map((serviceInstanceId) => ({
+        serviceInstanceId,
+        points: minutes.map((at) => ({ at, value: perSecond(new Date(at)) })),
+      }));
+      await route.fulfill({ json: { series } });
+    });
+    return asked;
+  }
+
+  // sourceRefuses has the control plane refuse each question for the
+  // observability source, with a reason.
+  async sourceRefuses(status: number, reason: string): Promise<void> {
+    await this.page.route('**/api/v1/queries', (route) =>
+      route.fulfill({ status, json: { title: 'Refused', status, detail: reason } }),
+    );
   }
 
   // hasProxyConfig makes a proxy config as another program does.

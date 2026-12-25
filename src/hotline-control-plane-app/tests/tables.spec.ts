@@ -7,7 +7,7 @@ test('every table says what its columns are, and where there is little room what
   await hotline.proxyConnects(await hotline.token('prod', { env: 'prod' }), { env: 'prod' });
   await hotline.as('admin');
   await hotline.follow('Proxies');
-  expect(await hotline.columns()).toEqual(isMobile ? ['Tags', 'State'] : ['Tags', 'ID', 'State']);
+  expect(await hotline.columns()).toEqual(isMobile ? ['Tags', 'State'] : ['Tags', 'ID', 'Requests a second', 'State']);
 
   await hotline.hasProxyConfig('prod', { env: 'prod' });
   await hotline.follow('Proxy configs');

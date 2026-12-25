@@ -139,3 +139,64 @@ test('fit the screen', async ({ hotline }) => {
 
   expect(tooWide).toBeLessThanOrEqual(0);
 });
+
+test('show the requests a second of each over the last hour, asked once for the page', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  await hotline.proxyConnects(token, { app: 'billing' });
+  const asked = await hotline.sourceAnswers((minute) => minute.getUTCMinutes() + 10);
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.row('app=checkout')).toContainText('39/s');
+  await expect(hotline.row('app=billing').locator('svg.rate')).toHaveAttribute(
+    'aria-label',
+    'Requests a second in the last hour: now 39, at most 69',
+  );
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({
+    measure: 'requestsPerSecond',
+    from: '2026-12-25T08:30:00.000Z',
+    until: '2026-12-25T09:30:00.000Z',
+    stepSeconds: 60,
+  });
+  expect(asked[0]?.serviceInstanceIds).toHaveLength(2);
+});
+
+test('ask each minute only for the new minutes, and the two before them again', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  const asked = await hotline.sourceAnswers((minute) => (minute.getUTCMinutes() === 30 ? 100 : 5));
+  await hotline.page.clock.install({ time: new Date('2026-12-25T09:30:20Z') });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await expect(hotline.row('app=checkout')).toContainText('5/s');
+
+  await hotline.page.clock.runFor(60_000);
+
+  await expect(hotline.row('app=checkout')).toContainText('100/s');
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toMatchObject({ from: '2026-12-25T09:28:00.000Z', until: '2026-12-25T09:31:00.000Z' });
+});
+
+test('say there is no data, and why once, when the observability source does not answer', async ({ hotline }) => {
+  const token = await hotline.token('all');
+  await hotline.proxyConnects(token, { app: 'checkout' });
+  await hotline.proxyConnects(token, { app: 'billing' });
+  await hotline.sourceRefuses(502, 'the observability source did not answer');
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.rows().filter({ hasText: 'No data' })).toHaveCount(2);
+  await expect(hotline.page.getByRole('alert')).toHaveText('The observability source did not answer.');
+});
+
+test('ask the observability source of the control plane', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.as('viewer');
+  const answered = hotline.page.waitForResponse('**/api/v1/queries');
+  await hotline.follow('Proxies');
+
+  expect((await answered).status()).toBe(200);
+  await expect(hotline.row('app=checkout')).not.toContainText('No data');
+});

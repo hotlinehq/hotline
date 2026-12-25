@@ -46,6 +46,10 @@ export type SpecDownloadLink = Schemas['SpecDownloadLink'];
 export type SpecVersion = Schemas['SpecVersion'];
 export type StartedSpecVersion = Schemas['StartedSpecVersion'];
 export type BrokenRule = Schemas['BrokenRule'];
+export type Query = Schemas['Query'];
+export type QueryAnswer = Schemas['QueryAnswer'];
+export type ProxySeries = Schemas['ProxySeries'];
+export type Point = Schemas['Point'];
 
 export type Read<T> = (value: unknown) => T;
 
@@ -231,6 +235,18 @@ export function proxyPage(value: unknown): ProxyPage {
     ...(o['next'] === undefined ? {} : { next: text(o['next']) }),
   };
 }
+
+function point(value: unknown): Point {
+  const o = record(value);
+  return { at: text(o['at']), value: count(o['value']) };
+}
+
+function proxySeries(value: unknown): ProxySeries {
+  const o = record(value);
+  return { serviceInstanceId: text(o['serviceInstanceId']), points: each(o['points'], point) };
+}
+
+export const queryAnswer: Read<QueryAnswer> = (value) => ({ series: each(record(value)['series'], proxySeries) });
 
 function proxyToken(value: unknown): ProxyToken {
   const o = record(value);
