@@ -596,6 +596,7 @@ model {
   controlPlane.cmd -[imports]-> controlPlane.opampserver
   controlPlane.opampserver -[imports]-> controlPlane.proxies
   controlPlane.adminapi -[imports]-> controlPlane.operation
+  controlPlane.adminapi -[imports]-> controlPlane.observability
   controlPlane.adminapi -[imports]-> controlPlane.accounts
   controlPlane.googlelogin -[imports]-> controlPlane.accounts
   controlPlane.googlelogin -[imports]-> controlPlane.openid

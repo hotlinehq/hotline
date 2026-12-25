@@ -11,21 +11,26 @@ import type { Capability, CreatedApiKey } from './read.ts';
 
 const verbs = ['Read', 'Write', 'Delete'] as const;
 
-// things are what a key may be for, each with a capability for each verb there is.
-const things: readonly { name: string; path: string; can: readonly Capability[] }[] = [
+// things are what a key may be for, by the first word of their capabilities,
+// each with a capability for each verb there is, and the path a program reads
+// them at with a GET, if it does.
+const things: readonly { name: string; thing: string; can: readonly Capability[]; readAt?: string }[] = [
   {
     name: 'Integrations',
-    path: 'integrations',
+    thing: 'integrations',
+    readAt: 'integrations',
     can: ['integrations:read', 'integrations:write', 'integrations:delete'],
   },
-  { name: 'Apis', path: 'apis', can: ['apis:read', 'apis:write', 'apis:delete'] },
-  { name: 'Specs', path: 'specs', can: ['specs:read', 'specs:write'] },
-  { name: 'Proxies', path: 'proxies', can: ['proxies:read'] },
+  { name: 'Apis', thing: 'apis', can: ['apis:read', 'apis:write', 'apis:delete'], readAt: 'apis' },
+  { name: 'Specs', thing: 'specs', can: ['specs:read', 'specs:write'], readAt: 'specs' },
+  { name: 'Proxies', thing: 'proxies', can: ['proxies:read'], readAt: 'proxies' },
   {
     name: 'Proxy configs',
-    path: 'proxy-configs',
+    thing: 'proxy-configs',
+    readAt: 'proxy-configs',
     can: ['proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete'],
   },
+  { name: 'Metrics', thing: 'metrics', can: ['metrics:read'] },
 ];
 
 export function AddApiKey({ place }: { place: Place }): JSX.Element {
@@ -80,7 +85,7 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
         <legend>What may it do?</legend>
         <Table of="capabilities" names={{ 'In this organization': '', Read: '', Write: '', Delete: '' }}>
           {things.map((thing) => (
-            <li key={thing.path}>
+            <li key={thing.thing}>
               <div className="row">
                 <b>{thing.name}</b>
                 {verbs.map((verb, at) => {
@@ -90,7 +95,7 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
                     <label key={verb}>
                       <input
                         type="checkbox"
-                        aria-label={`${verb} ${thing.path}`}
+                        aria-label={`${verb} ${thing.thing}`}
                         checked={chosen.includes(capability)}
                         onChange={(event) => {
                           setChosen(
@@ -136,7 +141,9 @@ function Choose({ place, made }: { place: Place; made: (key: CreatedApiKey) => v
 
 function Made({ place, made }: { place: Place; made: CreatedApiKey }): JSX.Element {
   const address = `${window.location.origin}/api/v1`;
-  const readable = things.find(({ can: [read] }) => read !== undefined && made.apiKey.capabilities.includes(read));
+  const readable = things.find(
+    ({ readAt, can: [read] }) => readAt !== undefined && read !== undefined && made.apiKey.capabilities.includes(read),
+  );
   return (
     <>
       <Note kind="refused">
@@ -152,7 +159,7 @@ function Made({ place, made }: { place: Place; made: CreatedApiKey }): JSX.Eleme
       {readable !== undefined && (
         <>
           <h2>Try it beside that file</h2>
-          <Copied label="the command" text={callCommand(`${address}/${readable.path}`)} />
+          <Copied label="the command" text={callCommand(`${address}/${readable.readAt ?? ''}`)} />
         </>
       )}
       <div className="acts end">

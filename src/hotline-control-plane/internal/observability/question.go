@@ -21,7 +21,9 @@ var (
 	ErrMeasure = errors.New("a question asks for requestsPerSecond")
 	ErrProxies = errors.New("a question is about 1 to 500 different proxies")
 	ErrStep    = errors.New("a question has a point a minute")
-	ErrTime    = errors.New("a question is about whole minutes, more than none and at most a day")
+	ErrFrom    = errors.New("a question starts on a whole minute")
+	ErrUntil   = errors.New("a question ends on a whole minute, after it starts and at most a day after")
+	ErrPoints  = errors.New("a question asks for at most 30000 points, its proxies times its minutes")
 )
 
 // Measure is what a question counts.
@@ -36,6 +38,9 @@ const (
 	// adminapi/openapi.yaml), so a chart asks about a whole page at once.
 	mostProxies = 500
 	mostTime    = 24 * time.Hour
+	// mostPoints is an hour of a page of the proxies list, as a chart asks
+	// for: the answer stays near a megabyte.
+	mostPoints = mostProxies * 60
 )
 
 // Question asks for a measure of each of some proxies, a point a step,
@@ -58,9 +63,12 @@ func (q Question) Check() error {
 		return ErrProxies
 	case q.Step != time.Minute:
 		return ErrStep
-	case !q.From.Before(q.Until) || q.Until.Sub(q.From) > mostTime ||
-		!q.From.Equal(q.From.Truncate(q.Step)) || !q.Until.Equal(q.Until.Truncate(q.Step)):
-		return ErrTime
+	case !q.From.Equal(q.From.Truncate(q.Step)):
+		return ErrFrom
+	case !q.From.Before(q.Until) || q.Until.Sub(q.From) > mostTime || !q.Until.Equal(q.Until.Truncate(q.Step)):
+		return ErrUntil
+	case len(q.ServiceInstanceIDs)*int(q.Until.Sub(q.From)/q.Step) > mostPoints:
+		return ErrPoints
 	}
 	return nil
 }

@@ -258,6 +258,7 @@ function capability(value: unknown): Capability {
     'proxy-configs:read',
     'proxy-configs:write',
     'proxy-configs:delete',
+    'metrics:read',
   ]);
 }
 

@@ -57,8 +57,9 @@ var _ = Describe("Every operation of the admin API", func() {
 			_, inHeader := o.Security[0]["organization"]
 			Expect(inHeader).To(Equal(o.OfMembers()), o.ID)
 			Expect(o.InPath()).To(Or(BeFalse(), Equal(o.Role() == "serverAdmin")), o.ID)
-			// A download link is signed and not stored, so making one changes nothing.
-			if o.Role() == "viewer" && o.ID != "createSpecDownloadLink" {
+			// A download link is signed and not stored, so making one changes
+			// nothing, and nor does asking a question.
+			if o.Role() == "viewer" && o.ID != "createSpecDownloadLink" && o.ID != "runQuery" {
 				Expect(o.method).To(Equal(http.MethodGet), "a viewer changes nothing: "+o.ID)
 			}
 		}
@@ -71,11 +72,14 @@ var _ = Describe("Every operation of the admin API", func() {
 				continue
 			}
 			verb := verbs[o.method]
-			// It gives a link to read a file with.
-			if o.ID == "createSpecDownloadLink" {
+			// It gives a link to read a file with, and an answer.
+			if o.ID == "createSpecDownloadLink" || o.ID == "runQuery" {
 				verb = "read"
 			}
 			thing := strings.Split(o.path, "/")[3]
+			if thing == "queries" {
+				thing = "metrics"
+			}
 			if thing == "spec-versions" {
 				thing = "specs"
 			}

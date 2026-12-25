@@ -20,6 +20,7 @@ const (
 	IntegrationsDelete Capability = "integrations:delete"
 	IntegrationsRead   Capability = "integrations:read"
 	IntegrationsWrite  Capability = "integrations:write"
+	MetricsRead        Capability = "metrics:read"
 	ProxiesRead        Capability = "proxies:read"
 	ProxyConfigsDelete Capability = "proxy-configs:delete"
 	ProxyConfigsRead   Capability = "proxy-configs:read"
@@ -31,6 +32,11 @@ const (
 // The values of HealthStatus.
 const (
 	Ok HealthStatus = "ok"
+)
+
+// The values of Measure.
+const (
+	RequestsPerSecond Measure = "requestsPerSecond"
 )
 
 // The values of ProxyState.
@@ -241,6 +247,9 @@ type Me struct {
 	ServerAdmin bool         `json:"serverAdmin"`
 }
 
+// Measure What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+type Measure string
+
 // Member A user in an organization.
 type Member struct {
 	Email string    `json:"email"`
@@ -375,6 +384,12 @@ type PasswordLink struct {
 	Token  string    `json:"token"`
 }
 
+// Point defines model for Point.
+type Point struct {
+	At    time.Time `json:"at"`
+	Value float64   `json:"value"`
+}
+
 // Proxy defines model for Proxy.
 type Proxy struct {
 	Connected          bool       `json:"connected"`
@@ -436,6 +451,12 @@ type ProxyPage struct {
 	Proxies []Proxy     `json:"proxies"`
 }
 
+// ProxySeries The points of one proxy.
+type ProxySeries struct {
+	Points            []Point `json:"points"`
+	ServiceInstanceID string  `json:"serviceInstanceId"`
+}
+
 // ProxyState What became of the config the proxy was sent.
 // `sent`: the proxy has not answered yet.
 // `applied`: it runs the config.
@@ -460,6 +481,20 @@ type ProxyTokenList struct {
 
 // ProxyView defines model for ProxyView.
 type ProxyView string
+
+// Query A question about some proxies, a point a step, in whole minutes.
+type Query struct {
+	From               time.Time `json:"from"`
+	Measure            Measure   `json:"measure"`
+	ServiceInstanceIds []string  `json:"serviceInstanceIds"`
+	StepSeconds        int       `json:"stepSeconds"`
+	Until              time.Time `json:"until"`
+}
+
+// QueryAnswer defines model for QueryAnswer.
+type QueryAnswer struct {
+	Series []ProxySeries `json:"series"`
+}
 
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
@@ -662,6 +697,8 @@ type Operations interface {
 	CreateProxyToken(ctx context.Context, request CreateProxyTokenRequest) (CreatedProxyToken, error)
 	// DeleteProxyToken answers DELETE /api/v1/proxy-tokens/{proxyTokenId}: Delete a proxy token
 	DeleteProxyToken(ctx context.Context, request DeleteProxyTokenRequest) error
+	// RunQuery answers POST /api/v1/queries: Ask the observability source a question
+	RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer, error)
 	// CreateRecoveryCodes answers POST /api/v1/recovery-codes: Make new recovery codes
 	CreateRecoveryCodes(ctx context.Context, request CreateRecoveryCodesRequest) (RecoveryCodes, error)
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
@@ -953,6 +990,11 @@ type DeleteProxyTokenRequest struct {
 	ProxyTokenID uuid.UUID
 }
 
+// RunQueryRequest is what a call of POST /api/v1/queries holds.
+type RunQueryRequest struct {
+	Body Query
+}
+
 // CreateRecoveryCodesRequest is what a call of POST /api/v1/recovery-codes holds.
 type CreateRecoveryCodesRequest struct {
 }
@@ -1079,6 +1121,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
+		operation.WithSessionOrKey(api.APIKey, "metrics:read", api.Member, "viewer", operation.Reply("POST /api/v1/queries", 200, readRunQuery, api.RunQuery)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/recovery-codes", 201, readCreateRecoveryCodes, api.CreateRecoveryCodes)),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
@@ -1103,7 +1146,7 @@ var readListAPIKeys = operation.Request[ListAPIKeysRequest]()
 // readCreateAPIKey reads and checks a call of POST /api/v1/api-keys.
 var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
 	operation.Body(operation.Object(
-		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete"), operation.MinItems(1), operation.MaxItems(100)),
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
 			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
 		operation.Optional("endsAt", operation.DateTime(),
 			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
@@ -1506,6 +1549,23 @@ var readCreateProxyToken = operation.Request[CreateProxyTokenRequest](
 var readDeleteProxyToken = operation.Request[DeleteProxyTokenRequest](
 	operation.RequiredPath("proxyTokenId", operation.UUID(),
 		func(v *DeleteProxyTokenRequest, x uuid.UUID) { v.ProxyTokenID = x }),
+)
+
+// readRunQuery reads and checks a call of POST /api/v1/queries.
+var readRunQuery = operation.Request[RunQueryRequest](
+	operation.Body(operation.Object(
+		operation.Required("from", operation.DateTime(),
+			func(v *Query, x time.Time) { v.From = x }),
+		operation.Required("measure", operation.Enum[Measure]("requestsPerSecond"),
+			func(v *Query, x Measure) { v.Measure = x }),
+		operation.Required("serviceInstanceIds", operation.List(operation.Text(operation.MinLength(1), operation.MaxLength(100)), operation.MinItems(1), operation.MaxItems(500)),
+			func(v *Query, x []string) { v.ServiceInstanceIds = x }),
+		operation.Required("stepSeconds", operation.Integer(operation.Min(60), operation.Max(60)),
+			func(v *Query, x int) { v.StepSeconds = x }),
+		operation.Required("until", operation.DateTime(),
+			func(v *Query, x time.Time) { v.Until = x }),
+	),
+		func(v *RunQueryRequest, x Query) { v.Body = x }),
 )
 
 // readCreateRecoveryCodes reads and checks a call of POST /api/v1/recovery-codes.

@@ -162,10 +162,14 @@ type browser struct {
 	specs     *specs.Specs
 	customers *integrations.Integrations
 	keys      *apikeys.Keys
-	store     *frailStore
-	log       *gbytes.Buffer
-	now       *time.Time // shared by the browsers of one test
-	cookie    *http.Cookie
+	source    *pretendSource
+	// serve makes a handler with the source, or with no observability
+	// source when it is nil.
+	serve  func(source adminapi.Observability) http.Handler
+	store  *frailStore
+	log    *gbytes.Buffer
+	now    *time.Time // shared by the browsers of one test
+	cookie *http.Cookie
 	// organizations are what the calls are for: one, none, or two by mistake. Join
 	// chooses the first one of the user, and JoinEva the one it makes.
 	organizations []string
@@ -190,7 +194,11 @@ func forBrowserAnd(google adminapi.Google, transport http.RoundTripper, keys ...
 	b.keys = apikeys.New(b.store, func() time.Time { return *b.now })
 	logger := slog.New(slog.NewTextHandler(b.log, nil))
 	services := loginservice.New(b.users, secrets.New(b.store, func() time.Time { return *b.now }, keys...), transport, time.Now, logger)
-	b.handler = adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, "wss://hotline.acme.example/v1/opamp", logger)
+	b.serve = func(source adminapi.Observability) http.Handler {
+		return adminapi.Handler(func(context.Context) error { return nil }, b.users, google, services, b.proxies, b.specs, b.customers, b.configs, b.keys, source, "wss://hotline.acme.example/v1/opamp", logger)
+	}
+	b.source = &pretendSource{}
+	b.handler = b.serve(b.source)
 	return browserSUT{b}
 }
 
@@ -203,6 +211,9 @@ func forBrowserOfEva() browserSUT {
 }
 
 func (s browserSUT) After(time time.Duration) { *s.now = s.now.Add(time) }
+
+// WithoutSource has the organizations no observability source.
+func (s browserSUT) WithoutSource() { s.handler = s.serve(nil) }
 
 // CreateEva makes Eva, the server admin.
 func (s browserSUT) CreateEva() {

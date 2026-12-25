@@ -46,19 +46,37 @@ var _ = Describe("A question", func() {
 		Expect(sut.Check()).To(MatchError(observability.ErrStep))
 	})
 
-	It("asks for whole minutes, at most a day of them", func() {
+	It("starts on a whole minute", func() {
+		sut := forQuestion()
+		sut.question.From = sut.question.From.Add(time.Second)
+
+		Expect(sut.Check()).To(MatchError(observability.ErrFrom))
+	})
+
+	It("ends on a whole minute, after it starts, and at most a day after", func() {
 		sut := forQuestion()
 		sut.question.Until = sut.question.From
-		Expect(sut.Check()).To(MatchError(observability.ErrTime), "no time at all")
+		Expect(sut.Check()).To(MatchError(observability.ErrUntil), "no time at all")
 
-		sut = forQuestion()
-		sut.question.From = sut.question.From.Add(time.Second)
-		Expect(sut.Check()).To(MatchError(observability.ErrTime), "not on a minute")
+		sut.question.Until = sut.question.From.Add(time.Hour + time.Second)
+		Expect(sut.Check()).To(MatchError(observability.ErrUntil), "not on a minute")
 
-		sut = forQuestion()
 		sut.question.Until = sut.question.From.Add(24*time.Hour + time.Minute)
-		Expect(sut.Check()).To(MatchError(observability.ErrTime), "more than a day")
+		Expect(sut.Check()).To(MatchError(observability.ErrUntil), "more than a day")
 
+		sut.question.Until = sut.question.From.Add(24 * time.Hour)
+		Expect(sut.Check()).To(Succeed())
+	})
+
+	It("asks for at most an hour of 500 proxies, or as many points", func() {
+		sut := forQuestion()
+		sut.question.ServiceInstanceIDs = sut.proxies(500)
+		Expect(sut.Check()).To(Succeed())
+
+		sut.question.Until = sut.question.Until.Add(time.Minute)
+		Expect(sut.Check()).To(MatchError(observability.ErrPoints))
+
+		sut.question.ServiceInstanceIDs = sut.proxies(20)
 		sut.question.Until = sut.question.From.Add(24 * time.Hour)
 		Expect(sut.Check()).To(Succeed())
 	})

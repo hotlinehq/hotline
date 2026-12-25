@@ -117,7 +117,9 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 		return err
 	}
 	services := loginservice.New(users, secrets.New(store, time.Now, key), transport, time.Now, logger)
-	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, "ws://"+opampAddress+"/v1/opamp", logger)
+	// One source for every organization: the demo has no other.
+	source := otlpmemory.New(time.Now)
+	api := adminapi.Handler(func(context.Context) error { return nil }, users, google, services, d.fleet, d.specs, d.shops, d.configs, d.keys, source, "ws://"+opampAddress+"/v1/opamp", logger)
 	mux.Handle("/", browserapp.Handler(browserapp.Files(), api, adminapi.SessionCookie))
 
 	connections := opampserver.New(d.fleet, logger)
@@ -139,7 +141,7 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	}
 	// uncaught: a server's loop, which catches a panic in a call.
 	go func() {
-		ended <- (&http.Server{Handler: otlpmemory.New(time.Now), ReadHeaderTimeout: time.Minute}).Serve(otlp)
+		ended <- (&http.Server{Handler: source, ReadHeaderTimeout: time.Minute}).Serve(otlp)
 	}()
 	// uncaught: a panic ends the demo.
 	go d.sendTraffic(ctx, otlpAddress)

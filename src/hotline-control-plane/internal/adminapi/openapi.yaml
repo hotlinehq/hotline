@@ -62,6 +62,8 @@ tags:
     description: The apis of vendors, and which customers of the organization use them.
   - name: Proxies
     description: The Hotline proxies that connect to the control plane, what lets them, and the configs they get.
+  - name: Metrics
+    description: What the proxies did, asked of the organization's observability source, where they send their records, traces and metrics.
   - name: Specs
     description: The API specs of an organization, written in OpenAPI 3 or AsyncAPI 3.
   - name: API keys
@@ -836,6 +838,32 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyPage' }
               example: { proxies: [{ id: 0197f3a0-0000-7000-8000-000000000005, proxyTokenId: 0197f3a0-0000-7000-8000-000000000004, tags: { env: prod }, version: 0.9.0, serviceInstanceId: 0197f3a0-0000-7000-8000-000000000006, connected: true, lastSeenAt: '2027-01-01T12:00:00Z', state: applied, problem: '', proxyConfigId: 0197f3a0-0000-7000-8000-00000000000c, proxyConfigVersion: 1 }], next: 0197f3a0-0000-7000-8000-000000000005, counts: { all: 120, attention: 0, connected: 110, notConnected: 10 } }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/queries:
+    post:
+      operationId: runQuery
+      tags: [Metrics]
+      summary: Ask the observability source a question
+      description: |-
+        Asks the organization's observability source one question in our own words, and gives its
+        answer. It gives a series for each proxy that has points, in the order of the question,
+        and a point only for a minute the source heard of: a missing point is not a zero. It is
+        a `409` while the organization has no observability source, once the question is right, and a `502` when the source does
+        not answer.
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['metrics:read'] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Query' }
+            example: { measure: requestsPerSecond, serviceInstanceIds: [0197f3a0-0000-7000-8000-000000000006], from: '2027-01-01T11:00:00Z', until: '2027-01-01T12:00:00Z', stepSeconds: 60 }
+      responses:
+        '200':
+          description: The answer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryAnswer' }
+              example: { series: [{ serviceInstanceId: 0197f3a0-0000-7000-8000-000000000006, points: [{ at: '2027-01-01T11:00:00Z', value: 2.5 }, { at: '2027-01-01T11:01:00Z', value: 3 }] }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs:
     get:
@@ -1718,7 +1746,7 @@ components:
     Capability:
       type: string
       description: One thing that a program with an API key may do.
-      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete']
+      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete', 'metrics:read']
     NewApiKey:
       type: object
       required: [name, capabilities]
@@ -1853,6 +1881,48 @@ components:
     ProxyView:
       type: string
       enum: [attention, connected, notConnected]
+    Measure:
+      type: string
+      description: 'What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.'
+      enum: [requestsPerSecond]
+    Query:
+      type: object
+      description: A question about some proxies, a point a step, in whole minutes.
+      required: [measure, serviceInstanceIds, from, until, stepSeconds]
+      properties:
+        measure: { $ref: '#/components/schemas/Measure' }
+        serviceInstanceIds:
+          type: array
+          description: 'The proxies, each once, by the `service.instance.id` of their metrics, as `listProxies` gives it. At most a page of the list.'
+          minItems: 1
+          maxItems: 500
+          items: { type: string, minLength: 1, maxLength: 100 }
+        from: { type: string, format: date-time, description: 'The first minute, on a whole minute.' }
+        until: { type: string, format: date-time, description: 'The end, on a whole minute, which is left out. At most a day after `from`, and at most 30,000 points in all, the proxies times the minutes: an hour of 500 proxies.' }
+        stepSeconds: { type: integer, minimum: 60, maximum: 60, description: How long each point is. }
+    QueryAnswer:
+      type: object
+      required: [series]
+      properties:
+        series:
+          type: array
+          items: { $ref: '#/components/schemas/ProxySeries' }
+    ProxySeries:
+      type: object
+      description: The points of one proxy.
+      required: [serviceInstanceId, points]
+      properties:
+        serviceInstanceId: { type: string }
+        points:
+          type: array
+          description: In the order of their time.
+          items: { $ref: '#/components/schemas/Point' }
+    Point:
+      type: object
+      required: [at, value]
+      properties:
+        at: { type: string, format: date-time, description: When its step starts. }
+        value: { type: number, format: double }
     ProxyCounts:
       description: How many proxies each view has, of those seen in the last 7 days.
       type: object
