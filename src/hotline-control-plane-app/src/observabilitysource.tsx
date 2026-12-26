@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
   Refused,
@@ -194,8 +194,8 @@ function SetUp({ place, before, saved }: SetUpProps): JSX.Element {
           setToken={(token) => {
             setSource({ ...source, token });
           }}
-          filled={(found) => {
-            setSource({ ...found, token: source.token });
+          filled={(found, token) => {
+            setSource({ ...found, token });
             setIsByHand(true);
           }}
         />
@@ -210,7 +210,8 @@ interface GrafanaCloudFormProps {
   setStack: (stack: string) => void;
   token: string;
   setToken: (token: string) => void;
-  filled: (source: StackSource) => void;
+  // filled takes the source found and the token that found it.
+  filled: (source: StackSource, token: string) => void;
 }
 
 // GrafanaCloudForm asks Grafana Cloud for the source of a stack. The token
@@ -219,14 +220,24 @@ interface GrafanaCloudFormProps {
 function GrafanaCloudForm({ place, stack, setStack, token, setToken, filled }: GrafanaCloudFormProps): JSX.Element {
   const { busy, error, run } = useAction();
   const wrong = (field: string): string => (error instanceof Refused ? error.of(`body.${field}`) : '');
-  const isShown = wrong('stack') !== '' || wrong('token') !== '';
+  const isWrongShown = wrong('stack') !== '' || wrong('token') !== '';
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
   return (
     <form
       className="card"
       onSubmit={(event) => {
         event.preventDefault();
         run(async () => {
-          filled(await lookUpGrafanaCloudStack(place.organization.id, stack, token));
+          const found = await lookUpGrafanaCloudStack(place.organization.id, stack, token);
+          // An answer that comes after the admin went to the other tile would
+          // replace what they typed there.
+          if (isOpen.current) filled(found, token);
         });
       }}
     >
@@ -243,6 +254,7 @@ function GrafanaCloudForm({ place, stack, setStack, token, setToken, filled }: G
         maxLength={63}
         autoComplete="off"
         required
+        disabled={busy}
         onChange={(event) => {
           setStack(event.target.value.trim());
         }}
@@ -256,11 +268,12 @@ function GrafanaCloudForm({ place, stack, setStack, token, setToken, filled }: G
         maxLength={10_000}
         autoComplete="off"
         required
+        disabled={busy}
         onChange={(event) => {
           setToken(event.target.value.trim());
         }}
       />
-      {error !== undefined && !isShown && <Note kind="failed">{messageOf(error)}</Note>}
+      {error !== undefined && !isWrongShown && <Note kind="failed">{messageOf(error)}</Note>}
       <div className="acts end">
         <button type="submit" className="go" disabled={busy}>
           Fill in from Grafana Cloud

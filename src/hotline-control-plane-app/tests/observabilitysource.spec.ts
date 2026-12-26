@@ -81,3 +81,37 @@ test('says when Grafana Cloud has no such stack, or refuses the token', async ({
   await hotline.looksUpStack('demo', 'wrong');
   await hotline.reads('this is no token that Grafana Cloud knows');
 });
+
+test('an answer of Grafana Cloud that comes after the admin went on by hand changes nothing', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Observability');
+  await hotline.press('Set up your own');
+  const answered = Promise.withResolvers<void>();
+  const asked = new Promise<void>((resolve) => {
+    void hotline.page.route('**/api/v1/observability-source/grafana-cloud', async (route) => {
+      resolve();
+      const response = await route.fetch();
+      await answered.promise;
+      await route.fulfill({ response });
+    });
+  });
+
+  await hotline.looksUpStack('demo', 'glc_demo');
+  await asked;
+  await expect(hotline.page.getByLabel('Grafana Cloud token'), 'it is not changed while it is asked').toBeDisabled();
+  await hotline.page.getByRole('radio', { name: /^By hand/ }).check();
+  await hotline.page.getByLabel('Logs address').fill('https://loki.acme.example');
+  const late = hotline.page.waitForResponse('**/api/v1/observability-source/grafana-cloud');
+  answered.resolve();
+  await late;
+  // The page reads the answer after it comes: give it a few frames to.
+  await hotline.page.evaluate(
+    async () =>
+      new Promise((resolve) => {
+        setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 100);
+      }),
+  );
+
+  await expect(hotline.page.getByLabel('Logs address')).toHaveValue('https://loki.acme.example');
+  await expect(hotline.page.getByLabel('Metrics address')).toHaveValue('');
+});
