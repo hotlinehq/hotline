@@ -904,6 +904,34 @@ paths:
         '204':
           description: It is saved.
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/observability-source/grafana-cloud:
+    post:
+      operationId: lookUpGrafanaCloudStack
+      tags: [Metrics]
+      summary: Fill in the observability source from a stack of Grafana Cloud
+      description: |-
+        Grafana Cloud tells the addresses and user numbers of the stack's metrics, logs and traces, and
+        where its proxies push to. The answer is the source to save with the same token, and nothing is
+        saved yet: look at it, then save it. The token needs the scope `stacks:read` for this; to read
+        the stack later it needs `metrics:read`, `logs:read` and `traces:read` too. It is a `422` at the
+        stack when Grafana Cloud has none of that name that the token may read, at the token when
+        Grafana Cloud does not know it or it may not read stacks, and a `502` when Grafana Cloud does
+        not answer.
+      security: [{ session: [admin], organization: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GrafanaCloudStack' }
+            example: { stack: acme, token: glc_secret }
+      responses:
+        '200':
+          description: The source of the stack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StackSource' }
+              example: { pushAddress: 'https://otlp-gateway-prod-eu-west-2.grafana.net/otlp', metrics: { address: 'https://prometheus-prod-24-prod-eu-west-2.grafana.net/api/prom', user: '1234567' }, logs: { address: 'https://logs-prod-012.grafana.net', user: '765432' }, traces: { address: 'https://tempo-prod-10-prod-eu-west-2.grafana.net/tempo', user: '345678' } }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs:
     get:
       operationId: listProxyConfigs
@@ -1933,6 +1961,21 @@ components:
       properties:
         address: { type: string, maxLength: 500, description: 'An `http` or `https` address, with no user name, password or query.' }
         user: { type: string, maxLength: 100, description: 'Who the control plane logs in as, with the token as the password. Empty logs in with the token alone.' }
+    GrafanaCloudStack:
+      type: object
+      required: [stack, token]
+      properties:
+        stack: { type: string, maxLength: 63, description: 'The name of the stack, the part before `.grafana.net`.' }
+        token: { type: string, maxLength: 10000, description: 'A token of a Grafana Cloud access policy with the scope `stacks:read`.' }
+    StackSource:
+      type: object
+      description: The source of a stack of Grafana Cloud, to save with a token.
+      required: [pushAddress, metrics, logs, traces]
+      properties:
+        pushAddress: { type: string }
+        metrics: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        logs: { $ref: '#/components/schemas/ObservabilitySourcePart' }
+        traces: { $ref: '#/components/schemas/ObservabilitySourcePart' }
     NewObservabilitySource:
       type: object
       required: [pushAddress, metrics, logs, traces, token]

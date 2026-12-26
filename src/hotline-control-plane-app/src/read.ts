@@ -53,6 +53,7 @@ export type Point = Schemas['Point'];
 export type ObservabilitySourcePart = Schemas['ObservabilitySourcePart'];
 export type ObservabilitySource = Schemas['ObservabilitySource'];
 export type NewObservabilitySource = Schemas['NewObservabilitySource'];
+export type StackSource = Schemas['StackSource'];
 
 export type Read<T> = (value: unknown) => T;
 
@@ -342,6 +343,16 @@ export function observabilitySource(value: unknown): ObservabilitySource {
     traces: observabilitySourcePart(o['traces']),
     inMemory: yesNo(o['inMemory']),
     ...(o['savedAt'] === undefined ? {} : { savedAt: text(o['savedAt']) }),
+  };
+}
+
+export function stackSource(value: unknown): StackSource {
+  const o = record(value);
+  return {
+    pushAddress: text(o['pushAddress']),
+    metrics: observabilitySourcePart(o['metrics']),
+    logs: observabilitySourcePart(o['logs']),
+    traces: observabilitySourcePart(o['traces']),
   };
 }
 

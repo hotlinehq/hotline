@@ -704,6 +704,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/observability-source/grafana-cloud": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill in the observability source from a stack of Grafana Cloud
+         * @description Grafana Cloud tells the addresses and user numbers of the stack's metrics, logs and traces, and
+         *     where its proxies push to. The answer is the source to save with the same token, and nothing is
+         *     saved yet: look at it, then save it. The token needs the scope `stacks:read` for this; to read
+         *     the stack later it needs `metrics:read`, `logs:read` and `traces:read` too. It is a `422` at the
+         *     stack when Grafana Cloud has none of that name that the token may read, at the token when
+         *     Grafana Cloud does not know it or it may not read stacks, and a `502` when Grafana Cloud does
+         *     not answer.
+         */
+        post: operations["lookUpGrafanaCloudStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-configs": {
         parameters: {
             query?: never;
@@ -1613,6 +1639,19 @@ export interface components {
             address: string;
             /** @description Who the control plane logs in as, with the token as the password. Empty logs in with the token alone. */
             user: string;
+        };
+        GrafanaCloudStack: {
+            /** @description The name of the stack, the part before `.grafana.net`. */
+            stack: string;
+            /** @description A token of a Grafana Cloud access policy with the scope `stacks:read`. */
+            token: string;
+        };
+        /** @description The source of a stack of Grafana Cloud, to save with a token. */
+        StackSource: {
+            pushAddress: string;
+            metrics: components["schemas"]["ObservabilitySourcePart"];
+            logs: components["schemas"]["ObservabilitySourcePart"];
+            traces: components["schemas"]["ObservabilitySourcePart"];
         };
         NewObservabilitySource: {
             /** @description Where the proxies' OTLP exporter sends records, traces and metrics. */
@@ -3281,6 +3320,54 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookUpGrafanaCloudStack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "stack": "acme",
+                 *       "token": "glc_secret"
+                 *     }
+                 */
+                "application/json": components["schemas"]["GrafanaCloudStack"];
+            };
+        };
+        responses: {
+            /** @description The source of the stack. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "pushAddress": "https://otlp-gateway-prod-eu-west-2.grafana.net/otlp",
+                     *       "metrics": {
+                     *         "address": "https://prometheus-prod-24-prod-eu-west-2.grafana.net/api/prom",
+                     *         "user": "1234567"
+                     *       },
+                     *       "logs": {
+                     *         "address": "https://logs-prod-012.grafana.net",
+                     *         "user": "765432"
+                     *       },
+                     *       "traces": {
+                     *         "address": "https://tempo-prod-10-prod-eu-west-2.grafana.net/tempo",
+                     *         "user": "345678"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StackSource"];
+                };
             };
             default: components["responses"]["Problem"];
         };

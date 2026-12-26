@@ -169,6 +169,12 @@ type GoogleLogin struct {
 	State      string  `json:"state"`
 }
 
+// GrafanaCloudStack defines model for GrafanaCloudStack.
+type GrafanaCloudStack struct {
+	Stack string `json:"stack"`
+	Token string `json:"token"`
+}
+
 // Health The control plane is well. One that is not gives a problem, or no answer.
 type Health struct {
 	Status HealthStatus `json:"status"`
@@ -606,6 +612,14 @@ type SpecVersionList struct {
 	Versions []SpecVersion `json:"versions"`
 }
 
+// StackSource The source of a stack of Grafana Cloud, to save with a token.
+type StackSource struct {
+	Logs        ObservabilitySourcePart `json:"logs"`
+	Metrics     ObservabilitySourcePart `json:"metrics"`
+	PushAddress string                  `json:"pushAddress"`
+	Traces      ObservabilitySourcePart `json:"traces"`
+}
+
 // StartedLogin defines model for StartedLogin.
 type StartedLogin struct {
 	Secret string `json:"secret"`
@@ -694,6 +708,8 @@ type Operations interface {
 	GetObservabilitySource(ctx context.Context, request GetObservabilitySourceRequest) (ObservabilitySource, error)
 	// SaveObservabilitySource answers PUT /api/v1/observability-source: Save the observability source
 	SaveObservabilitySource(ctx context.Context, request SaveObservabilitySourceRequest) error
+	// LookUpGrafanaCloudStack answers POST /api/v1/observability-source/grafana-cloud: Fill in the observability source from a stack of Grafana Cloud
+	LookUpGrafanaCloudStack(ctx context.Context, request LookUpGrafanaCloudStackRequest) (StackSource, error)
 	// GetOpampServer answers GET /api/v1/opamp-server: See where proxies connect
 	GetOpampServer(ctx context.Context, request GetOpampServerRequest) (OpampServer, error)
 	// ListOrganizations answers GET /api/v1/organizations: List all organizations
@@ -947,6 +963,11 @@ type SaveObservabilitySourceRequest struct {
 	Body NewObservabilitySource
 }
 
+// LookUpGrafanaCloudStackRequest is what a call of POST /api/v1/observability-source/grafana-cloud holds.
+type LookUpGrafanaCloudStackRequest struct {
+	Body GrafanaCloudStack
+}
+
 // GetOpampServerRequest is what a call of GET /api/v1/opamp-server holds.
 type GetOpampServerRequest struct {
 }
@@ -1145,6 +1166,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/members/{userId}/password-link", 201, readCreatePasswordLink, api.CreatePasswordLink)),
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/observability-source", 200, readGetObservabilitySource, api.GetObservabilitySource)),
 		operation.WithSession(api.Member, "admin", operation.NoContent("PUT /api/v1/observability-source", readSaveObservabilitySource, api.SaveObservabilitySource)),
+		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/observability-source/grafana-cloud", 200, readLookUpGrafanaCloudStack, api.LookUpGrafanaCloudStack)),
 		operation.WithSession(api.Session, "", operation.Reply("GET /api/v1/opamp-server", 200, readGetOpampServer, api.GetOpampServer)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("GET /api/v1/organizations", 200, readListOrganizations, api.ListOrganizations)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
@@ -1490,6 +1512,17 @@ var readSaveObservabilitySource = operation.Request[SaveObservabilitySourceReque
 			func(v *NewObservabilitySource, x ObservabilitySourcePart) { v.Traces = x }),
 	),
 		func(v *SaveObservabilitySourceRequest, x NewObservabilitySource) { v.Body = x }),
+)
+
+// readLookUpGrafanaCloudStack reads and checks a call of POST /api/v1/observability-source/grafana-cloud.
+var readLookUpGrafanaCloudStack = operation.Request[LookUpGrafanaCloudStackRequest](
+	operation.Body(operation.Object(
+		operation.Required("stack", operation.Text(operation.MaxLength(63)),
+			func(v *GrafanaCloudStack, x string) { v.Stack = x }),
+		operation.Required("token", operation.Text(operation.MaxLength(10000)),
+			func(v *GrafanaCloudStack, x string) { v.Token = x }),
+	),
+		func(v *LookUpGrafanaCloudStackRequest, x GrafanaCloudStack) { v.Body = x }),
 )
 
 // readGetOpampServer reads and checks a call of GET /api/v1/opamp-server.
