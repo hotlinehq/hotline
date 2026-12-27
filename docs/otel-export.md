@@ -340,7 +340,7 @@ Metrics about the proxy itself, sent only to the `telemetry` section and never m
 
 - Calls: `http.server.active_requests`, `http.server.request.duration` and `hotline.app_tls.failures`.
 - Each exporter: `hotline.exporter.queue.size`, `hotline.exporter.queue.oldest.age`, `hotline.exporter.queue.disk.usage`, `hotline.exporter.sent` and `hotline.exporter.dropped`.
-- Config and certificates: `hotline.config.reload_failed` and `hotline.certificate.not_after`.
+- Certificates: `hotline.certificate.not_after`.
 - The Go runtime's standard set, such as `go.memory.used` and `go.goroutine.count`.
 
 Any of them can be turned off with `telemetry.disable`. Units, labels and details: [proxy-telemetry.md](proxy-telemetry.md).

@@ -38,7 +38,6 @@ func OwnMetrics() []string {
 		"hotline.exporter.queue.disk.usage",
 		"hotline.exporter.sent",
 		"hotline.exporter.dropped",
-		"hotline.config.reload_failed",
 		"hotline.certificate.not_after",
 		"go.memory.used",
 		"go.memory.allocated",

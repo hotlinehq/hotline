@@ -2,11 +2,9 @@ Feature: The proxy's own telemetry
   The proxy sends numbers about itself as OpenTelemetry metrics to the
   telemetry section only, never mixed with the records of vendor calls:
   calls in flight, how long calls take, failed TLS setups with apps, each
-  exporter, config reloads, certificates and the Go runtime: 16 metrics
-  (Peter, 2026-11-01). Standard names where OpenTelemetry has one,
+  exporter, certificates and the Go runtime (Peter, 2026-11-01). Standard names where OpenTelemetry has one,
   hotline. for our own. Every metric has a description and a unit that
-  Grafana can chart; a 1 or 0 gauge has no unit, so its Prometheus name
-  gets no _ratio ending. No number is
+  Grafana can chart. No number is
   split by integration, vendor, host, URL or route, so a proxy with a
   million integrations sends as few numbers as one with one (Peter,
   2026-10-31). Every metric can be turned off by name.
@@ -153,25 +151,12 @@ Feature: The proxy's own telemetry
     When a call ends
     Then hotline.exporter.dropped counts 2 for that exporter, hotline.signal record and hotline.drop.reason send_failed
 
-  Scenario: The config at start
+  Scenario: No number about the config is sent
+    A failed reload is a warning in the log, and the proxy tells the
+    control plane over OpAMP with the reason (Peter, 2026-12-27).
     When the proxy starts
-    Then hotline.config.reload_failed is 0
-    And the telemetry receiver gets no metric hotline.config.info
+    Then the telemetry receiver gets no metric hotline.config.info
     And the telemetry receiver gets no metric hotline.config.reloads
-
-  Scenario: A failed reload stays visible
-    Given the proxy runs
-    When the config file changes so that it is not valid YAML
-    And the proxy checks its files
-    Then hotline.config.reload_failed turns 1
-
-  Scenario: A good reload after a failed one clears the failure
-    Given the proxy runs
-    And the config file changes so that it is not valid YAML
-    And the proxy checks its files
-    When the config file changes so that talon-shop-b also uses Talon.One
-    And the proxy checks its files
-    Then hotline.config.reload_failed turns 0
 
   Scenario: The proxy's own certificate
     The expiry is a time in seconds since 1970, so an alert reads "expires
@@ -241,8 +226,6 @@ Feature: The proxy's own telemetry
     And the telemetry receiver gets no metric go.config.gogc
 
   Scenario Outline: Each metric has its unit and a description
-    A 1 or 0 gauge has no unit, so Prometheus adds no _ratio to its name
-    (Peter, 2026-11-01).
     Given the proxy port takes TLS
     When a call ends
     Then the telemetry receiver gets <name> with unit "<unit>" and a description
@@ -254,7 +237,6 @@ Feature: The proxy's own telemetry
       | hotline.exporter.queue.size       | {item}      |
       | hotline.exporter.queue.oldest.age | s           |
       | hotline.exporter.sent             | {item}      |
-      | hotline.config.reload_failed      |             |
       | hotline.certificate.not_after     | s           |
       | go.memory.used                    | By          |
       | go.goroutine.count                | {goroutine} |
@@ -273,19 +255,19 @@ Feature: The proxy's own telemetry
   Scenario: One metric turned off
     Given the telemetry section turns off http.server.request.duration
     When a call ends
-    Then the telemetry receiver gets the metric hotline.config.reload_failed
+    Then the telemetry receiver gets the metric hotline.spec_check.queue.size
     And the telemetry receiver gets no metric http.server.request.duration
 
   Scenario: A group of metrics turned off with a star
     Given the telemetry section turns off go.*
     When the proxy starts
     Then the telemetry receiver gets no metric starting with go.
-    And the telemetry receiver gets the metric hotline.config.reload_failed
+    And the telemetry receiver gets the metric hotline.spec_check.queue.size
 
   Scenario: A name that matches none of the proxy's metrics is a warning
-    Given the telemetry section turns off hotline.config.reload_faild
+    Given the telemetry section turns off hotline.spec_check.queue.siez
     When the proxy starts
-    Then the proxy logs a warning naming hotline.config.reload_faild
+    Then the proxy logs a warning naming hotline.spec_check.queue.siez
     And the proxy runs
 
   Scenario: Without a telemetry section nothing of the proxy's own is sent

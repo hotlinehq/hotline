@@ -40,8 +40,12 @@ Working out counts and latencies from the records on the fly is an optimisation 
 
 `hotline.exporter.up` is removed: a receiver that is down never gets the 0, and the lost and waiting counts already show a failing exporter. The reason is in [docs/proxy-telemetry.md](../proxy-telemetry.md). The tripwire below guards it. Revisit if an exporter can fail in a way that loses nothing and leaves no item waiting.
 
+## No reload state (Peter, 2026-12-27)
+
+`hotline.config.reload_failed` is removed: the control plane learns of a failed config over OpAMP, with the reason, so its details need no metric, and the log keeps the warning. The reason is in [docs/proxy-telemetry.md](../proxy-telemetry.md). Revisit if proxies with a config file and no control plane need a failed reload on a board.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: no proxy code names `hotline.requests`.
-- Confirmation: no proxy code names `hotline.exporter.up` (2026-12-27).
+- Confirmation: no proxy code names `hotline.exporter.up` or `hotline.config.reload_failed` (2026-12-27).
 - Revisit if: see the Revisit if lines in the decisions above.

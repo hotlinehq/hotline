@@ -1,10 +1,10 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` and `hotline.config.reload_failed` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
 
 ## What it does
 
-The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, always as running totals) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter lost records", "a reload failed" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
+The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, always as running totals) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter lost records" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
 
 ```yaml
 telemetry:
@@ -20,7 +20,7 @@ telemetry:
 
 No number is split by integration, vendor, host, URL or route: a proxy may hold a million integrations and call any vendor, and the numbers stay as few as with one. Labels come only from short fixed lists (the 4 ingresses, status codes, error types, signals, drop reasons) or from the config's few exporters and certificates. The detail for each integration stays in the records, for the control plane.
 
-Every metric is sent with a description, its help text in Grafana, and a unit Grafana can chart: seconds (`s`), bytes (`By`), or a word in braces naming what is counted, such as `{request}`. A gauge that is 1 or 0 has no unit, so its Prometheus name gets no `_ratio` ending (Peter, 2026-11-01). The last column is the name Grafana Cloud shows: dots become underscores, a unit adds `_seconds` or `_bytes`, and a counter adds `_total`.
+Every metric is sent with a description, its help text in Grafana, and a unit Grafana can chart: seconds (`s`), bytes (`By`), or a word in braces naming what is counted, such as `{request}`. The last column is the name Grafana Cloud shows: dots become underscores, a unit adds `_seconds` or `_bytes`, and a counter adds `_total`.
 
 | Metric | Kind | Unit | Labels | What it says | In Grafana |
 |---|---|---|---|---|---|
@@ -32,7 +32,6 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | `hotline.exporter.queue.disk.usage` | up and down count | `By` | `hotline.exporter`, `hotline.signal` | bytes the exporter's disk queue files take, for exporters with a `queueFolder` | `hotline_exporter_queue_disk_usage_bytes` |
 | `hotline.exporter.sent` | count | `{item}` | `hotline.exporter`, `hotline.signal` | records or spans delivered | `hotline_exporter_sent_total` |
 | `hotline.exporter.dropped` | count | `{item}` | `hotline.exporter`, `hotline.signal`, `hotline.drop.reason` (`queue_full`, `send_failed`) | records or spans lost: the queue overflowed, or the receiver refused the send or could not be reached | `hotline_exporter_dropped_total` |
-| `hotline.config.reload_failed` | gauge, 1 or 0 | none | none | 1 while the last reload failed and the proxy still runs the config before it | `hotline_config_reload_failed` |
 | `hotline.certificate.not_after` | gauge | `s` | `hotline.certificate.use` (`<listener>.<part>`, such as `apps.tls`, `apps.connect` or `admin.tls`, or `ledger.signing`) | when the proxy's own certificate, the CONNECT certificate authority or the batch signing authority expires, in seconds since 1970 | `hotline_certificate_not_after_seconds` |
 | `hotline.spec_check.queue.memory.usage` | up and down count | `By` | none | memory the bodies of spec checks waiting for a worker hold now; at most `specChecks.queueMemory` | `hotline_spec_check_queue_memory_usage_bytes` |
 | `hotline.spec_check.queue.size` | up and down count | `{check}` | none | spec checks waiting for a worker now | `hotline_spec_check_queue_size` |
@@ -49,7 +48,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 
 **Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version` and `service.instance.id`, which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
 
-**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); a failed reload as a red or green tile; days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
+**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
 
 ## Reworked (Peter, 2026-11-01)
 
@@ -60,7 +59,7 @@ The first set had 27 metrics, many overlapping. Reworked to 14:
 - **`http.server.request.duration`** is split by ingress, status code and error type only; method and scheme are gone.
 - **`hotline.proxy.overhead` is gone:** every record and trace already carries the proxy's own time on each call.
 - **The ten `otel.sdk.*` metrics and `hotline.exporter.state` are replaced by four `hotline.exporter.*` ones,** named after the config's word, `exporters`, all with the same exporter label, so one exporter's numbers line up on one board row. The queue's capacity is gone: it is the `queueSize` setting.
-- **Config is one 1 or 0 gauge,** `hotline.config.reload_failed`; `hotline.config.restart_needed` went once no setting needed a restart (2026-12-20). `hotline.config.info`, `hotline.config.reloads` and `hotline.config.reload.last_success` are gone, and so are the TLS and CONNECT flags, which are in the config.
+- **Config was one 1 or 0 gauge, removed on 2026-12-27 (see below),** `hotline.config.reload_failed`; `hotline.config.restart_needed` went once no setting needed a restart (2026-12-20). `hotline.config.info`, `hotline.config.reloads` and `hotline.config.reload.last_success` are gone, and so are the TLS and CONNECT flags, which are in the config.
 - **Five Go numbers,** not eight: `go.memory.allocated` was added on 2026-11-02 for the load test. `go.memory.allocations`, `go.processor.limit` and `go.config.gogc` are not sent.
 - **Every metric has a description and a unit** Grafana can chart.
 
@@ -70,7 +69,7 @@ Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 
 1. **Removed on 2026-12-27, see below.** **An exporter's state is a 1 or 0 gauge,** next to the counts of sent and lost records, like HAProxy's server state and Envoy's `server.live`. No time of the last good send.
 2. **The queue and send numbers use OpenTelemetry's SDK metric names,** though the standard still marks them "development". If the standard renames them, we follow and say so in the release notes. Numbers with no standard name use `hotline.`.
-3. **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
+3. **Removed on 2026-12-27, see below.** **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
 4. **Without a `telemetry` section nothing of the proxy's own is sent,** and the proxy logs one warning at start, like a missing admin port. The numbers are still measured, so a section added on a reload gets the totals since the start (2026-12-20).
 5. **The proxy's own time is a small histogram,** `hotline.proxy.overhead`, by ingress only, in seconds (Peter first asked for microseconds, then for seconds so it reads like the standard histograms on one board).
 6. **Each call's total time is the standard `http.server.request.duration`,** in seconds, with the standard's labels. `http.route` is left out on purpose: for the proxy it is the vendor's route, and grows with apis.
@@ -85,3 +84,7 @@ Chosen without a question: the certificate expiry is a time, not "days left", so
 ## No exporter state (Peter, 2026-12-27)
 
 `hotline.exporter.up` is no longer sent. When the receiver is down, its state cannot reach it, so the number says nothing in the one case it was made for. A failing exporter shows in `hotline.exporter.dropped`, `hotline.exporter.queue.size` and `hotline.exporter.queue.oldest.age`, and the control plane sees a proxy that sends nothing by the data that stops arriving. A config that names it in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.
+
+## No reload state (Peter, 2026-12-27)
+
+`hotline.config.reload_failed` is no longer sent. A proxy run by the control plane tells it over OpAMP whether each config was applied or failed, with the reason, and the control plane shows that; it needs no data in the observability source. A failed reload is still a warning in the log. A proxy with a config file and no control plane shows a failed reload only in its log. A config that names the metric in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.
