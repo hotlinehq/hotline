@@ -57,14 +57,23 @@ func (c *Client) Test(ctx context.Context) error {
 		name string
 		part observability.Part
 		path string
+		// form, when set, is asked as a form.
+		form url.Values
 	}{
-		// Each asks for little: a number, and the names of labels or tags.
-		{"metrics", c.source.Metrics, "/api/v1/query?query=vector(1)"},
-		{"logs", c.source.Logs, "/loki/api/v1/labels"},
-		{"traces", c.source.Traces, "/api/search/tags"},
+		// Metrics are asked the query of a chart, for a proxy that is none,
+		// so a backend that cannot read it fails here and not at every
+		// chart; logs and traces the names of labels or tags.
+		{"metrics", c.source.Metrics, "/api/v1/query", url.Values{"query": {query([]string{"none"})}}},
+		{"logs", c.source.Logs, "/loki/api/v1/labels", nil},
+		{"traces", c.source.Traces, "/api/search/tags", nil},
 	} {
 		// Check took only addresses that parse, and so does each with the path.
-		request, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(test.part.Address, "/")+test.path, http.NoBody)
+		address := strings.TrimSuffix(test.part.Address, "/") + test.path
+		request, _ := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+		if test.form != nil {
+			request, _ = http.NewRequestWithContext(ctx, http.MethodPost, address, strings.NewReader(test.form.Encode()))
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
 		if _, err := c.ask(request, test.part.User); err != nil {
 			return &observability.PartError{Part: test.name, Err: err}
 		}
@@ -103,21 +112,55 @@ func (c *Client) Answer(ctx context.Context, question observability.Question) ([
 }
 
 // query is the requests a second of each proxy, summed over all attributes
-// of its metric http.client.requests, as Grafana Cloud names it from OTLP. The
-// rate is that between the last two counts, so a point is the minute before
-// it, as observability.Point says, and not an average of several; a proxy whose
-// last count is not fresh has none. The first minute of a series has no rate,
-// as there is no count before it. Ids are found as they are written, whatever
-// signs they have.
+// of its metric http.client.requests. The rate is that between the last two
+// counts, so a point is the minute before it, as observability.Point says, and
+// not an average of several; a proxy whose last count is not fresh has none.
+// The first minute of a series has no rate, as there is no count before it.
+// Ids are found as they are written, whatever signs they have.
+//
+// A backend writes the OpenTelemetry names its own way (decision 51): every
+// name with dots or with underscores, and a counter with _total or without. The
+// query sums each spelling on its own and keeps the first that has a proxy,
+// so a backend that has two spellings of one proxy at once counts it once.
+// Each proxy is answered as service_instance_id.
 func query(ids []string) string {
 	quoted := make([]string, len(ids))
 	for n, id := range ids {
 		quoted[n] = regexp.QuoteMeta(id)
 	}
 	// Go quotes a text as PromQL reads it.
-	counts := "http_client_requests_total{service_instance_id=~" + strconv.Quote(strings.Join(quoted, "|")) + "}"
-	return "sum by (service_instance_id) (irate(" + counts + "[" + lookBack + "]) and (time() - timestamp(" + counts + ") < " + fresh + "))"
+	pattern := strconv.Quote(strings.Join(quoted, "|"))
+	id := underscored(instanceID)
+	var each []string
+	for _, keepsDots := range []bool{false, true} {
+		metric, label := underscored(requests), id
+		if keepsDots {
+			metric, label = requests, strconv.Quote(instanceID)
+		}
+		for _, name := range []string{metric + "_total", metric} {
+			counts := "{__name__=" + strconv.Quote(name) + ", " + label + "=~" + pattern + "}"
+			rates := "irate(" + counts + "[" + lookBack + "]) and (time() - timestamp(" + counts + ") < " + fresh + ")"
+			if keepsDots {
+				rates = "label_replace(" + rates + `, "` + id + `", "$1", ` + label + `, "(.*)")`
+			}
+			each = append(each, "sum by ("+id+") ("+rates+")")
+		}
+	}
+	// Each proxy has one series in each spelling, and or keeps the first.
+	return strings.Join(each, " or ")
 }
+
+// The OpenTelemetry names the query reads: the proxies' counter, which a
+// backend may write with _total, and the attribute that tells one proxy from
+// another. A metric with a unit would come with it too, such as _seconds.
+const (
+	requests   = "http.client.requests"
+	instanceID = "service.instance.id"
+)
+
+// underscored is a name as most backends write it, with underscores for the
+// dots, as Grafana Cloud and Prometheus do by default.
+func underscored(name string) string { return strings.ReplaceAll(name, ".", "_") }
 
 // ask sends a request with the user and the token, and gives the answer's
 // body. A part that does not answer is ErrUnreachable, with the reason.
@@ -180,7 +223,7 @@ func seriesIn(body []byte, step time.Duration) ([]observability.Series, error) {
 	}
 	var all []observability.Series
 	for _, result := range answer.Data.Result {
-		series := observability.Series{ServiceInstanceID: result.Metric["service_instance_id"]}
+		series := observability.Series{ServiceInstanceID: result.Metric[underscored(instanceID)]}
 		for _, value := range result.Values {
 			at, isTime := value[0].(float64)
 			text, isText := value[1].(string)

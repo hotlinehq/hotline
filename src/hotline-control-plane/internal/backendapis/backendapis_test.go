@@ -25,10 +25,11 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		Expect(sut.Test(context.Background())).To(Succeed())
 
 		Expect(sut.Asked()).To(ConsistOf(
-			"GET /prom/api/v1/query?query=vector(1) as 123:glc_token",
+			"POST /prom/api/v1/query as 123:glc_token",
 			"GET /loki/api/v1/labels as 456:glc_token",
 			"GET /tempo/api/search/tags with glc_token",
 		))
+		Expect(sut.Form()["query"]).To(ConsistOf(ContainSubstring(`"service.instance.id"=~"none"`)), "metrics are asked the query of a chart")
 	})
 
 	DescribeTable("fails its test at the part that does not answer, or refuses the token",
@@ -44,6 +45,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 			Expect(failed.Part).To(Equal(part))
 		},
 		Entry("metrics, down", http.StatusInternalServerError, "metrics", observability.ErrUnreachable),
+		Entry("metrics, unable to read the query", http.StatusBadRequest, "metrics", observability.ErrUnreachable),
 		Entry("logs, refusing", http.StatusUnauthorized, "logs", observability.ErrRefusedToken),
 		Entry("traces, forbidding", http.StatusForbidden, "traces", observability.ErrRefusedToken),
 	)
@@ -68,7 +70,7 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		}))
 		Expect(sut.Asked()).To(ConsistOf("POST /prom/api/v1/query_range as 123:glc_token"))
 		Expect(sut.Form()).To(Equal(map[string][]string{
-			"query": {`sum by (service_instance_id) (irate(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp(http_client_requests_total{service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90))`},
+			"query": {`sum by (service_instance_id) (irate({__name__="http_client_requests_total", service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp({__name__="http_client_requests_total", service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90)) or sum by (service_instance_id) (irate({__name__="http_client_requests", service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp({__name__="http_client_requests", service_instance_id=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90)) or sum by (service_instance_id) (label_replace(irate({__name__="http.client.requests_total", "service.instance.id"=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp({__name__="http.client.requests_total", "service.instance.id"=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90), "service_instance_id", "$1", "service.instance.id", "(.*)")) or sum by (service_instance_id) (label_replace(irate({__name__="http.client.requests", "service.instance.id"=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}[4m]) and (time() - timestamp({__name__="http.client.requests", "service.instance.id"=~"run-1|run-2|a\"b\\\\c\\|\\.\\*"}) < 90), "service_instance_id", "$1", "service.instance.id", "(.*)"))`},
 			"start": {"1798200060"}, "end": {"1798200180"}, "step": {"60"},
 		}), "each point is the minute before its time, and the ids are found as they are")
 	})

@@ -139,7 +139,7 @@ func run(address, opampAddress, otlpAddress string, google adminapi.Google, goog
 	if pretend {
 		// A pretend Prometheus, Loki and Tempo at once, for an observability source
 		// set up by hand: it answers whoever has the token glc_demo.
-		mux.HandleFunc("GET /demo/backend/", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("/demo/backend/", func(w http.ResponseWriter, r *http.Request) {
 			_, token, hasUser := r.BasicAuth()
 			if !hasUser {
 				token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

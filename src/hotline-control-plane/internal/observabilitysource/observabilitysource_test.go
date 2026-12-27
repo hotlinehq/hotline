@@ -30,7 +30,7 @@ var _ = Describe("An organization's observability source", func() {
 		Expect(sut.Save(sut.Working())).To(Succeed())
 
 		Expect(sut.Asked()).To(ConsistOf(
-			"GET /prom/api/v1/query?query=vector(1) as 123:glc_token",
+			"POST /prom/api/v1/query as 123:glc_token",
 			"GET /loki/api/v1/labels as 456:glc_token",
 			"GET /api/search/tags with glc_token",
 		))
