@@ -54,7 +54,7 @@ A set of labels nobody used sends nothing.
 The first set had 27 metrics, many overlapping. Reworked to 14:
 
 - **No unit on the 1 or 0 gauges,** so Prometheus adds no `_ratio`.
-- **`http.server.active_requests` stays,** by ingress only: it shows calls stuck on a vendor that hangs, which the duration histogram only sees once they end.
+- **`http.server.active_requests` stays,** by ingress only: it shows calls stuck on a vendor that hangs, which a duration histogram (now the call metric `http.client.request.duration`) only sees once they end.
 - **`http.server.request.duration`**, removed on 2026-12-27 (see below), was split by ingress, status code and error type only; method and scheme are gone.
 - **`hotline.proxy.overhead` is gone:** every record and trace already carries the proxy's own time on each call.
 - **The ten `otel.sdk.*` metrics and `hotline.exporter.state` are replaced by four `hotline.exporter.*` ones,** named after the config's word, `exporters`, all with the same exporter label, so one exporter's numbers line up on one board row. The queue's capacity is gone: it is the `queueSize` setting.
@@ -90,4 +90,4 @@ Chosen without a question: the certificate expiry is a time, not "days left", so
 
 ## No server duration (Peter, 2026-12-27)
 
-`http.server.request.duration` is no longer sent. It held the same time as the call metric `http.client.request.duration`, the record's `hotline.timing.total_us`, and that one now carries `hotline.ingress` too, so a chart of one proxy's slowest calls has a line per ingress from it, with finer buckets and the slowest call of each series as an exemplar. What is lost is the split of the time by status and error type; `http.client.requests` still counts calls by both. A config that names it in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.
+`http.server.request.duration` is no longer sent. It held the same time as the call metric `http.client.request.duration`, the record's `hotline.timing.total_us`, and that one now carries `hotline.ingress` too, so a chart of one proxy's slowest calls has a line per ingress from it, with finer buckets and the slowest call of each series as an exemplar. What is lost is the split of the time by status and error type; `http.client.requests` still counts calls by both. The time now goes to the OTLP exporters that send metrics, not to the `telemetry` section, so a proxy with no such exporter has no latency number. A config that names it in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.

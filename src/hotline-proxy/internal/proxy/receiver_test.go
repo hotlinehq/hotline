@@ -92,7 +92,6 @@ type receivedPoint struct {
 	// value is a sum's or gauge's value, or a histogram's total.
 	value  float64
 	count  uint64
-	bounds []float64
 	// exemplarTraces are the trace ids, in hex, of a histogram's exemplars:
 	// the calls kept as examples of its buckets, and exemplarSpans their
 	// span ids.
@@ -461,7 +460,7 @@ func pointsOf(m *metrics.Metric) []receivedPoint {
 		}
 		points = append(points, receivedPoint{
 			name: m.GetName(), unit: m.GetUnit(), description: m.GetDescription(), kind: "histogram", attrs: values(dp.GetAttributes()),
-			value: dp.GetSum(), count: dp.GetCount(), bounds: dp.GetExplicitBounds(), exemplarTraces: traces,
+			value: dp.GetSum(), count: dp.GetCount(), exemplarTraces: traces,
 		})
 	}
 	return points

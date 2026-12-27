@@ -73,7 +73,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		return nil
 	})
 
-	sc.Step(`^the telemetry receiver gets the (?:metric|histogram) (\S+)$`, func(name string) error {
+	sc.Step(`^the telemetry receiver gets the metric (\S+)$`, func(name string) error {
 		_, err := sut.ownPoints(name)
 		return err
 	})

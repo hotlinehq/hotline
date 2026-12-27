@@ -10,7 +10,7 @@ The Hotline proxy sits between your apps and those vendors. For every call it:
 - times each step (DNS lookup, connect, TLS, waiting for the vendor) as an OpenTelemetry trace;
 - writes a record of the call, with secrets taken out, and copies the values your spec marks under `hotline.recorded.*`;
 - signs the records in batches, with keys it makes itself or under your own certificate authority, so they can't be quietly changed later;
-- counts the calls and how long they took, as two OpenTelemetry metrics, `http.client.requests` and `http.client.request.duration`, by integration, host, route and method;
+- counts the calls and how long they took, as two OpenTelemetry metrics, `http.client.requests` and `http.client.request.duration`, by integration, host, route and method, and the duration also by ingress;
 - sends it all over OTLP (the OpenTelemetry protocol) to the tools you already use, such as Grafana. When the collector is busy or down, the records wait in a queue, on disk if you name a folder, and go out in order once it is back.
 
 Apps reach the proxy through the ingress that suits them: as an HTTP proxy, with `CONNECT`, as a SOCKS5 proxy, with the vendor address in the path, by Host header, or by a transparent redirect. Signed AWS calls stay valid.

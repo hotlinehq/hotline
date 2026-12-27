@@ -207,7 +207,7 @@ func (t *Table) Collect(now time.Time) []*metrics.Metric {
 		out = append(out, &metrics.Metric{
 			Name: DurationName, Unit: "s",
 			Description: "How long each call took, as the app sees it: from when the call reached the proxy " +
-				"until the last byte went back to the app, by integration, host, route and method.",
+				"until the last byte went back to the app, by integration, host, route, method and ingress.",
 			Data: &metrics.Metric_ExponentialHistogram{ExponentialHistogram: durations},
 		})
 	}

@@ -32,13 +32,10 @@ Feature: The proxy's own telemetry
     And it has no label but hotline.ingress
     And once the call ends it is 0
 
-  Scenario: The time of each call is not one of the proxy's own numbers
-    The call metric http.client.request.duration has the same time, by
-    ingress too, and records and traces carry it for every call (Peter,
-    2026-11-01 and 2026-12-27).
+  Scenario: The proxy's own time per call is not a metric
+    Records and traces already carry it for every call (Peter, 2026-11-01).
     When an app makes a forward proxy GET call over http and the vendor answers 200
-    Then the telemetry receiver gets no metric http.server.request.duration
-    And the telemetry receiver gets no metric hotline.proxy.overhead
+    Then the telemetry receiver gets no metric hotline.proxy.overhead
 
   Scenario: The proxy's own numbers go out once a minute
     Unless telemetry.otlp.metricInterval says otherwise (Peter,
@@ -295,7 +292,7 @@ Feature: The proxy's own telemetry
       And the proxy checks its files
       Then the telemetry sends soon carry deployment.environment.name staging in their resource
 
-    Scenario: A telemetry section added on a reload gets the totals since the start
+    Scenario: A telemetry section added on a reload keeps counting from the start
       Without a telemetry section the numbers are still measured.
       Given a config with no telemetry section
       And a vendor that keeps the call waiting

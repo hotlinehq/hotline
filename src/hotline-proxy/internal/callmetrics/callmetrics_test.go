@@ -108,6 +108,7 @@ var _ = Describe("Measuring how long calls take", func() {
 		sut.Call(withError(stripeCall(502, 0.75), "connection_timeout"))
 		got := sut.Send()
 		Expect(got.Metric("http.client.request.duration").GetUnit()).To(Equal("s"))
+		Expect(got.Metric("http.client.request.duration").GetDescription()).To(HaveSuffix("by integration, host, route, method and ingress."))
 		durations := got.Durations()
 		Expect(durations).To(HaveLen(1))
 		Expect(durations[0].labels).To(Equal(stripeLabels("")))
