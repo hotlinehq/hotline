@@ -90,8 +90,8 @@ type receivedPoint struct {
 	temporality metrics.AggregationTemporality
 	attrs       map[string]any
 	// value is a sum's or gauge's value, or a histogram's total.
-	value  float64
-	count  uint64
+	value float64
+	count uint64
 	// exemplarTraces are the trace ids, in hex, of a histogram's exemplars:
 	// the calls kept as examples of its buckets, and exemplarSpans their
 	// span ids.
