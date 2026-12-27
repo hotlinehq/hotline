@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -100,10 +99,9 @@ func sendCallMetrics(t *httpTransport, timeout time.Duration) func(context.Conte
 }
 
 // countCallMetrics counts the data points of each send in
-// hotline.exporter.sent or hotline.exporter.dropped, and keeps whether the
-// exporter is up.
-func countCallMetrics(stats sendStats, labels attribute.Set, up *atomic.Int64) func(context.Context, int, error) {
+// hotline.exporter.sent or hotline.exporter.dropped.
+func countCallMetrics(stats sendStats, labels attribute.Set) func(context.Context, int, error) {
 	return func(ctx context.Context, points int, err error) {
-		measured(ctx, stats.sent, stats.dropped, points, labels, err, up)
+		measured(ctx, stats.sent, stats.dropped, points, labels, err)
 	}
 }

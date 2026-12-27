@@ -33,7 +33,6 @@ func OwnMetrics() []string {
 		"http.server.active_requests",
 		"http.server.request.duration",
 		"hotline.app_tls.failures",
-		"hotline.exporter.up",
 		"hotline.exporter.queue.size",
 		"hotline.exporter.queue.oldest.age",
 		"hotline.exporter.queue.disk.usage",

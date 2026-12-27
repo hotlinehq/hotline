@@ -36,6 +36,10 @@ Working out counts and latencies from the records on the fly is an optimisation 
 7. The proxy keeps the series itself, `internal/callmetrics` with the histogram in `internal/exponential`, instead of the OpenTelemetry SDK, which cannot forget an idle series. The histogram's tests are ported from the SDK and from go-expohisto; where they disagree, the SDK wins: a very small number gets its true bucket, and a number that would need a scale below -10 is refused. (Q14)
 8. Revisit if: series counts grow past what the stack's pricing covers, or the control plane computes the metrics from the records on the fly.
 
+## No exporter state (Peter, 2026-12-27)
+
+`hotline.exporter.up` is removed: a receiver that is down never gets the 0, and the lost and waiting counts already show a failing exporter. The reason is in [docs/proxy-telemetry.md](../proxy-telemetry.md). The scenario "No up or down state is sent for an exporter" in `telemetry.feature` guards it. Revisit if an exporter can fail in a way that loses nothing and leaves no item waiting.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: no proxy code names `hotline.requests`.

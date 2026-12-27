@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -88,10 +87,6 @@ type exporter struct {
 	queue     *Queue
 	spans     *Queue
 	transport *httpTransport
-	// up is 1 while sends work, 0 from a failed send until one works, and
-	// place names the exporter in the proxy's own numbers.
-	up    *atomic.Int64
-	place attribute.Set
 	// lock holds the exporter's queueFolder, when it has one, until
 	// Release puts what waits on disk and sets onDisk.
 	folder string
@@ -106,8 +101,6 @@ type exporter struct {
 type fileExporter struct {
 	queue  *Queue
 	writer *fileWriter
-	up     *atomic.Int64
-	place  attribute.Set
 }
 
 // fileInterval is how long a call line waits at most before it is
@@ -179,12 +172,10 @@ func New(setup Setup) (*Exporters, error) {
 			s.closeFiles()
 			return sendingNowhere(asked), err
 		}
-		up := &atomic.Int64{}
-		up.Store(1)
 		label := attribute.String("hotline.exporter", e.Path)
 		setup := QueueSetup{
 			ItemName: "records", ExporterName: e.Path, Size: fileQueueSize, Memory: e.QueueMemory, Interval: fileInterval,
-			Logger: logger, ExporterUp: up,
+			Logger: logger,
 			Counts: QueueCounts{Sent: stats.sent, Dropped: stats.dropped, Labels: attribute.NewSet(label, attribute.String("hotline.signal", "record"))},
 			Send:   func(_ context.Context, lines [][]byte) error { return writer.write(lines) },
 			Close:  func(context.Context) error { return writer.close() },
@@ -192,15 +183,11 @@ func New(setup Setup) (*Exporters, error) {
 		s.files = append(s.files, fileExporter{
 			queue:  newMemoryQueue(setup),
 			writer: writer,
-			up:     up,
-			place:  attribute.NewSet(label),
 		})
 	}
 	for _, e := range exporters {
 		t := newHTTPTransport(e, tlsFor(e, roots), setup.Dialer, service.Version)
-		up := &atomic.Int64{}
-		up.Store(1)
-		setup := QueueSetup{ExporterName: e.Endpoint, Size: e.QueueSize, Logger: logger, ExporterUp: up}
+		setup := QueueSetup{ExporterName: e.Endpoint, Size: e.QueueSize, Logger: logger}
 		setup.Counts.Sent, setup.Counts.Dropped = stats.sent, stats.dropped
 		logSetup := setup
 		logSetup.ItemName = "records"
@@ -211,7 +198,7 @@ func New(setup Setup) (*Exporters, error) {
 		spanSetup.Counts.Labels = signalLabels(e, "span")
 		spanSetup.Interval = e.TraceInterval
 		spanSetup.Count = spansIn
-		d := exporter{transport: t, up: up, place: attribute.NewSet(exporterLabel(e))}
+		d := exporter{transport: t}
 		var err error
 		logSetup.Disk, spanSetup.Disk, err = d.openDisk(e)
 		if err == nil && e.Logs {
@@ -230,7 +217,7 @@ func New(setup Setup) (*Exporters, error) {
 				table: callmetrics.New(callmetrics.Settings{Delta: m.Delta, DropIdleAfter: m.DropIdleAfter, MaxSeries: m.MaxSeries}, clockOf.Now()),
 				clock: clockOf, interval: m.Interval, resource: written, logger: logger, endpoint: e.Endpoint,
 				send:    sendCallMetrics(t, timing.Timeout),
-				counted: countCallMetrics(stats, signalLabels(e, "metric"), up),
+				counted: countCallMetrics(stats, signalLabels(e, "metric")),
 			}
 			d.calls.start()
 		}
@@ -257,12 +244,10 @@ func New(setup Setup) (*Exporters, error) {
 		})
 	}
 	if console != nil {
-		up := &atomic.Int64{}
-		up.Store(1)
 		label := attribute.String("hotline.exporter", "console")
 		s.console = newConsole(console, out, QueueSetup{
 			ItemName: "calls", ExporterName: "console", Size: consoleQueueSize, Interval: fileInterval, Eager: true,
-			Logger: logger, ExporterUp: up,
+			Logger: logger,
 			Counts: QueueCounts{Sent: stats.sent, Dropped: stats.dropped, Labels: attribute.NewSet(label, attribute.String("hotline.signal", "record"))},
 		})
 	}

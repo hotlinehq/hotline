@@ -153,16 +153,11 @@ Feature: The proxy's own telemetry
     When a call ends
     Then hotline.exporter.dropped counts 2 for that exporter, hotline.signal record and hotline.drop.reason send_failed
 
-  Scenario: An exporter that works shows as up
+  Scenario: No up or down state is sent for an exporter
+    The state could not reach a receiver that is down, and the lost and
+    sent counts already show a failing exporter (Peter, 2026-12-27).
     When a call ends
-    Then hotline.exporter.up is 1 for that exporter
-
-  Scenario: An exporter that is down shows as down, and up again once it works
-    Given a product exporter that is down
-    When a call ends
-    Then hotline.exporter.up turns 0 for that exporter
-    When the exporter comes back and another call ends
-    Then hotline.exporter.up turns 1 for that exporter
+    Then the telemetry receiver gets no metric hotline.exporter.up
 
   Scenario: The config at start
     When the proxy starts
@@ -262,7 +257,6 @@ Feature: The proxy's own telemetry
       | name                              | unit        |
       | http.server.active_requests       | {request}   |
       | http.server.request.duration      | s           |
-      | hotline.exporter.up               |             |
       | hotline.exporter.queue.size       | {item}      |
       | hotline.exporter.queue.oldest.age | s           |
       | hotline.exporter.sent             | {item}      |
@@ -285,19 +279,19 @@ Feature: The proxy's own telemetry
   Scenario: One metric turned off
     Given the telemetry section turns off http.server.request.duration
     When a call ends
-    Then the telemetry receiver gets the metric hotline.exporter.up
+    Then the telemetry receiver gets the metric hotline.config.reload_failed
     And the telemetry receiver gets no metric http.server.request.duration
 
   Scenario: A group of metrics turned off with a star
     Given the telemetry section turns off go.*
     When the proxy starts
     Then the telemetry receiver gets no metric starting with go.
-    And the telemetry receiver gets the metric hotline.exporter.up
+    And the telemetry receiver gets the metric hotline.config.reload_failed
 
   Scenario: A name that matches none of the proxy's metrics is a warning
-    Given the telemetry section turns off hotline.exporter.upp
+    Given the telemetry section turns off hotline.config.reload_faild
     When the proxy starts
-    Then the proxy logs a warning naming hotline.exporter.upp
+    Then the proxy logs a warning naming hotline.config.reload_faild
     And the proxy runs
 
   Scenario: Without a telemetry section nothing of the proxy's own is sent

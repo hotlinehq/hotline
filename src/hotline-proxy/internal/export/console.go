@@ -65,7 +65,6 @@ func newConsole(e *proxyconfig.ConsoleExporter, out Console, setup QueueSetup) *
 		return err
 	}
 	c.queue = newMemoryQueue(setup)
-	c.up, c.place = setup.ExporterUp, attribute.NewSet(attribute.String("hotline.exporter", "console"))
 	return c
 }
 

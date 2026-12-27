@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -204,7 +203,7 @@ func (s *diskQueueSUT) start() (*export.Queue, error) {
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return export.NewQueue(export.QueueSetup{
 		ItemName: "records", Size: s.size, Interval: time.Hour, Logger: slog.New(slog.NewTextHandler(s.logs, nil)),
-		Counts: export.QueueCounts{Sent: counter, Dropped: counter}, ExporterUp: &atomic.Int64{}, Send: s.collect,
+		Counts: export.QueueCounts{Sent: counter, Dropped: counter}, Send: s.collect,
 		Disk: export.QueueDisk{Folder: s.dir, Budget: queuefiles.NewBudget(s.limit)},
 	})
 }

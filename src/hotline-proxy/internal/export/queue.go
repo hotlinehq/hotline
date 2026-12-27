@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -36,11 +35,10 @@ type Queue struct {
 	interval time.Duration
 	logger   *slog.Logger
 	// sent and dropped count what the queue did, with labels naming the
-	// exporter and the signal; up is the exporter's state.
+	// exporter and the signal.
 	sent    metric.Int64Counter
 	dropped metric.Int64Counter
 	labels  attribute.Set
-	up      *atomic.Int64
 
 	// memory, when above zero, is how many bytes the waiting items may
 	// hold, and held how many they hold now.
@@ -81,7 +79,7 @@ type Queue struct {
 
 // QueueSetup is what a queue needs: where it sends, how many items it
 // holds and how often it sends, and where it reports what it did. Send,
-// Size, Interval, Logger, Counts and ExporterUp must be set. A zero
+// Size, Interval, Logger and Counts must be set. A zero
 // Memory is no limit on bytes, a false Eager sends in batches, and an
 // empty Close closes nothing.
 type QueueSetup struct {
@@ -102,8 +100,6 @@ type QueueSetup struct {
 	Eager  bool
 	Logger *slog.Logger
 	Counts QueueCounts
-	// ExporterUp is the exporter's state, shared by its queues.
-	ExporterUp *atomic.Int64
 	// Send sends one batch; Close closes the sender once the queue stops.
 	Send  func(context.Context, [][]byte) error
 	Close func(context.Context) error
@@ -183,7 +179,6 @@ func buildQueue(s QueueSetup) *Queue {
 		sent:       s.Counts.Sent,
 		dropped:    s.Counts.Dropped,
 		labels:     s.Counts.Labels,
-		up:         s.ExporterUp,
 		// The places past size are kept for the ledger's batch records.
 		ring:       make([][]byte, s.Size+batchRecordReserve),
 		queuedAt:   make([]time.Time, s.Size+batchRecordReserve),
@@ -391,11 +386,10 @@ func (q *Queue) send(ctx context.Context, all bool) error {
 		// The batch is kept for the next send; let go of what it held.
 		clear(batch)
 		if busyErr(err) {
-			q.up.Store(0)
 			return err
 		}
 		q.remove(items)
-		measured(ctx, q.sent, q.dropped, n, q.labels, err, q.up)
+		measured(ctx, q.sent, q.dropped, n, q.labels, err)
 		if err != nil {
 			q.mu.Lock()
 			q.failed.count += n
@@ -428,11 +422,10 @@ func (q *Queue) sendDisk(ctx context.Context) error {
 		err := q.export(ctx, q.batch)
 		clear(q.batch)
 		if busyErr(err) {
-			q.up.Store(0)
 			return err
 		}
 		q.disk.taken(at)
-		measured(ctx, q.sent, q.dropped, n, q.labels, err, q.up)
+		measured(ctx, q.sent, q.dropped, n, q.labels, err)
 		if err != nil {
 			q.mu.Lock()
 			q.failed.count += n
