@@ -31,7 +31,6 @@ type telemetryFile struct {
 func OwnMetrics() []string {
 	return []string{
 		"http.server.active_requests",
-		"http.server.request.duration",
 		"hotline.app_tls.failures",
 		"hotline.exporter.queue.size",
 		"hotline.exporter.queue.oldest.age",

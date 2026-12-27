@@ -26,10 +26,11 @@ Feature: Call metrics
     Then the receiver gets http.client.requests 1 with the record's hotline.integration.state, server.address, http.request.method and http.response.status_code
 
   Scenario: The duration is an exponential histogram in seconds
-    The histogram has no status and no error.type, so it has fewer series
-    than the count.
+    The histogram has no status and no error.type, and has the ingress,
+    so a chart of one proxy's slowest calls has a line per ingress
+    (Peter, 2026-12-27).
     When a call ends
-    Then the receiver gets http.client.request.duration with the record's hotline.integration.id, server.address, url.template and http.request.method
+    Then the receiver gets http.client.request.duration with the record's hotline.integration.id, server.address, url.template, http.request.method and hotline.ingress
     And the duration is an exponential histogram in s of 1 call, whose sum is the record's hotline.timing.total_us in seconds
     And the duration holds the call's trace id and span id as an exemplar
 

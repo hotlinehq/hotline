@@ -324,10 +324,10 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 | Metric | Kind | Attributes |
 |---|---|---|
 | `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
-| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method` |
+| `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `hotline.ingress` |
 
 - Every call is counted, minimal records too. An attribute the record does not have is left out: a minimal record has no `url.template`, and `error.type` is only on a failed call, as the convention says.
-- The duration is the record's `hotline.timing.total_us`: the call's time as the app sees it. The histogram has no status and no `error.type`, so it has fewer series than the count; the convention puts both on it, a small difference kept on purpose.
+- The duration is the record's `hotline.timing.total_us`: the call's time as the app sees it. The histogram has no status and no `error.type`, so it has fewer series than the count; the convention puts both on it, a small difference kept on purpose. It has `hotline.ingress`, which the count leaves out, so one proxy's slowest calls chart by ingress (Peter, 2026-12-27).
 - The histogram is OpenTelemetry's base-2 exponential histogram: at most 160 buckets, starting at the finest scale and halving the detail when values spread wider. Grafana Cloud stores it as a native histogram.
 - Each series keeps, per send, the slowest call of a sampled trace as an exemplar, with its trace id and span id, so the worst call links to its trace.
 - A series is one set of attributes. One with no call for `dropIdleSeriesAfter` (10 minutes) is forgotten; a later call starts it again at 0, with a new start time. `dropIdleSeriesAfter` must be longer than `metricInterval`.
@@ -338,7 +338,7 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 
 Metrics about the proxy itself, sent only to the `telemetry` section and never mixed with the records and traces above. Without a `telemetry` section, it is measured but not sent, and a section added on a reload gets the totals since the start. No number is split by integration, vendor, host or route, so their count stays small however many integrations there are.
 
-- Calls: `http.server.active_requests`, `http.server.request.duration` and `hotline.app_tls.failures`.
+- Calls: `http.server.active_requests` and `hotline.app_tls.failures`.
 - Each exporter: `hotline.exporter.queue.size`, `hotline.exporter.queue.oldest.age`, `hotline.exporter.queue.disk.usage`, `hotline.exporter.sent` and `hotline.exporter.dropped`.
 - Certificates: `hotline.certificate.not_after`.
 - The Go runtime's standard set, such as `go.memory.used` and `go.goroutine.count`.

@@ -15,7 +15,7 @@ Feature: The proxy's own telemetry
 
   Scenario: Own data goes only to the telemetry section
     When a call ends
-    Then the telemetry receiver gets the metric http.server.request.duration
+    Then the telemetry receiver gets the metric http.server.active_requests
     And the telemetry receiver gets no log records
     And the product receiver gets no metric
 
@@ -23,7 +23,7 @@ Feature: The proxy's own telemetry
     Grafana Cloud keeps no instrumentation scope, so the namespace is how a
     query tells Hotline's metrics apart (Peter, 2026-12-19).
     When a call ends
-    Then the telemetry receiver gets http.server.request.duration with service.namespace hotline in its resource
+    Then the telemetry receiver gets http.server.active_requests with service.namespace hotline in its resource
 
   Scenario: Calls in flight, by ingress only
     Given a vendor that keeps the call waiting
@@ -32,31 +32,12 @@ Feature: The proxy's own telemetry
     And it has no label but hotline.ingress
     And once the call ends it is 0
 
-  Scenario: The time each call takes, as the standard measures it
+  Scenario: The time of each call is not one of the proxy's own numbers
+    The call metric http.client.request.duration has the same time, by
+    ingress too, and records and traces carry it for every call (Peter,
+    2026-11-01 and 2026-12-27).
     When an app makes a forward proxy GET call over http and the vendor answers 200
-    Then the telemetry receiver gets the histogram http.server.request.duration with unit s
-    And its range limits are 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5 and 10
-    And it counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
-    And it has no label but http.response.status_code, error.type and hotline.ingress
-
-  Scenario: A bucket keeps one of its calls as an example
-    An exemplar is one call's trace id kept in the bucket the call fell
-    in, so Grafana can open that call's trace from the chart. Each
-    bucket keeps the latest call it got, and only a sampled trace can be
-    one (Peter, 2026-12-08, Q31).
-    When an app makes a forward proxy GET call over http and the vendor answers 200
-    Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
-    And its bucket holds an exemplar with the call's trace id
-
-  Scenario: A call the proxy fails names its error type
-    Given the vendor's name does not resolve
-    When an app makes a forward proxy GET call over http
-    Then http.server.request.duration counts 1 call with error.type dns_error
-
-  Scenario: The proxy's own time per call is not a metric
-    Records and traces already carry it for every call (Peter, 2026-11-01).
-    When an app makes a forward proxy GET call over http and the vendor answers 200
-    Then the telemetry receiver gets the histogram http.server.request.duration
+    Then the telemetry receiver gets no metric http.server.request.duration
     And the telemetry receiver gets no metric hotline.proxy.overhead
 
   Scenario: The proxy's own numbers go out once a minute
@@ -67,7 +48,7 @@ Feature: The proxy's own telemetry
     Given the telemetry section does not set metricInterval
     When a call ends
     Then the telemetry receiver gets no metric within a second
-    And the telemetry receiver gets the metric http.server.request.duration once the proxy stops
+    And the telemetry receiver gets the metric http.server.active_requests once the proxy stops
 
   Scenario Outline: Settings of the products' exporters mean nothing for telemetry
     The telemetry section gets only the proxy's own metrics, so the
@@ -233,7 +214,6 @@ Feature: The proxy's own telemetry
     Examples:
       | name                              | unit        |
       | http.server.active_requests       | {request}   |
-      | http.server.request.duration      | s           |
       | hotline.exporter.queue.size       | {item}      |
       | hotline.exporter.queue.oldest.age | s           |
       | hotline.exporter.sent             | {item}      |
@@ -253,10 +233,10 @@ Feature: The proxy's own telemetry
     Then the telemetry receiver gets hotline.exporter.dropped with unit "{item}" and a description
 
   Scenario: One metric turned off
-    Given the telemetry section turns off http.server.request.duration
+    Given the telemetry section turns off http.server.active_requests
     When a call ends
     Then the telemetry receiver gets the metric hotline.spec_check.queue.size
-    And the telemetry receiver gets no metric http.server.request.duration
+    And the telemetry receiver gets no metric http.server.active_requests
 
   Scenario: A group of metrics turned off with a star
     Given the telemetry section turns off go.*
@@ -286,7 +266,7 @@ Feature: The proxy's own telemetry
       Given the proxy runs
       When the config file changes so that the telemetry section goes to another receiver
       And the proxy checks its files
-      Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
+      Then the telemetry receiver gets the metric http.server.active_requests
       And the old telemetry receiver gets no more sends
 
     Scenario: The old receiver gets the numbers up to the reload
@@ -294,7 +274,7 @@ Feature: The proxy's own telemetry
       And the proxy runs
       When the config file changes so that the telemetry section goes to another receiver
       And the proxy checks its files
-      Then the old telemetry receiver got http.server.request.duration counting 1 call
+      Then the old telemetry receiver got the metric http.server.active_requests
 
     Scenario: A reload turns off a metric
       Given the proxy runs
@@ -318,10 +298,12 @@ Feature: The proxy's own telemetry
     Scenario: A telemetry section added on a reload gets the totals since the start
       Without a telemetry section the numbers are still measured.
       Given a config with no telemetry section
-      When a call ends
+      And a vendor that keeps the call waiting
+      When an app starts a forward proxy GET call over http
       And the config file changes so that a telemetry section is added
       And the proxy checks its files
-      Then http.server.request.duration counts 1 call for http.response.status_code 200 and hotline.ingress forward_proxy
+      Then http.server.active_requests is 1 for hotline.ingress forward_proxy
+      And once the call ends it is 0
 
     Scenario: A telemetry section removed on a reload stops the sends
       Given the proxy runs

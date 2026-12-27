@@ -7,14 +7,14 @@ import (
 )
 
 // The label sets of the proxy's numbers are kept, not made again for each
-// call. Making a set sorts and hashes its labels, and the proxy made one for every call, though
-// few different ones come: the numbers are split by ingresses, status codes
-// and error types, never by anything that grows with each call (Peter,
+// call. Making a set sorts and hashes its labels, and the proxy made one
+// for every call, though few different ones come: the numbers are split by
+// ingresses, never by anything that grows with each call (Peter,
 // 2026-10-31). The store still does not trust them to stay few, so a
 // label that one day comes from the app cannot fill the memory.
 
-// room is how many labels a kept set holds at most, more than the three a
-// call's duration carries; a list of more is made fresh each time.
+// room is how many labels a kept set holds at most, more than the one
+// ingress of calls in flight; a list of more is made fresh each time.
 const room = 5
 
 // most is how many sets are kept at most, about 2.5 MB. A full store starts

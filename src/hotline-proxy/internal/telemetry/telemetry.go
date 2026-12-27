@@ -16,12 +16,11 @@ import (
 // proxy serves (Peter, 2026-10-31). Each has a description and a unit
 // Grafana can chart (Peter, 2026-11-01).
 type Own struct {
-	meter    metric.Meter
-	active   metric.Int64UpDownCounter
-	duration metric.Float64Histogram
-	appTLS   metric.Int64Counter
-	dropped  metric.Int64Counter
-	caught   metric.Int64Counter
+	meter   metric.Meter
+	active  metric.Int64UpDownCounter
+	appTLS  metric.Int64Counter
+	dropped metric.Int64Counter
+	caught  metric.Int64Counter
 	// waits, unknown and notConfirmed count calls by what the control plane
 	// said of their integration ID.
 	waits        metric.Int64UpDownCounter
@@ -38,10 +37,6 @@ func New(meter metric.Meter) *Own {
 	o.active, _ = meter.Int64UpDownCounter("http.server.active_requests", metric.WithUnit("{request}"),
 		metric.WithDescription("Calls from apps that the proxy has started and not yet finished. "+
 			"A number that keeps growing means calls are stuck, often on a vendor that does not answer."))
-	o.duration, _ = meter.Float64Histogram("http.server.request.duration", metric.WithUnit("s"),
-		metric.WithDescription("How long each call took, as the app sees it: from when the call reached the proxy "+
-			"until the last byte went back to the app. Vendor time included."),
-		metric.WithExplicitBucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10))
 	o.appTLS, _ = meter.Int64Counter("hotline.app_tls.failures", metric.WithUnit("{connection}"),
 		metric.WithDescription("App connections that failed to set up TLS with the proxy, before any call was made, "+
 			"so no record exists for them. error.type says why, such as an app that does not trust the proxy's certificate."))
@@ -116,23 +111,6 @@ func (o *Own) Unknown() { o.unknown.Add(context.Background(), 1) }
 // NotConfirmed counts a call whose integration ID the control plane could not
 // confirm in time.
 func (o *Own) NotConfirmed() { o.notConfirmed.Add(context.Background(), 1) }
-
-// MeasureCall measures a finished call's total time from its record, by ingress,
-// status code and error type.
-func (o *Own) MeasureCall(ctx context.Context, attrs []attribute.KeyValue) {
-	// Room for the three on the stack, so the list costs no memory to make.
-	labels := make([]attribute.KeyValue, 0, 3)
-	var total int64
-	for _, kv := range attrs {
-		switch kv.Key {
-		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey, "hotline.ingress":
-			labels = append(labels, kv)
-		case "hotline.timing.total_us":
-			total = kv.Value.AsInt64()
-		}
-	}
-	o.duration.Record(ctx, float64(total)/1e6, metric.WithAttributeSet(o.labels.Set(labels...)))
-}
 
 // TLSFailed counts an app connection whose TLS setup failed, inside a
 // tunnel or, with no ingress, on the TLS port.

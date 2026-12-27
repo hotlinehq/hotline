@@ -44,8 +44,12 @@ Working out counts and latencies from the records on the fly is an optimisation 
 
 `hotline.config.reload_failed` is removed: the control plane learns of a failed config over OpAMP, with the reason, so its details need no metric, and the log keeps the warning. The reason is in [docs/proxy-telemetry.md](../proxy-telemetry.md). Revisit if proxies with a config file and no control plane need a failed reload on a board.
 
+## No server duration, and the ingress on the call duration (Peter, 2026-12-27)
+
+`http.server.request.duration` is removed, and `http.client.request.duration` gets `hotline.ingress`. Both held the record's `hotline.timing.total_us`, so one histogram is enough; the call one has finer buckets and exemplars, and the ingress gives the control plane's chart of a proxy's slowest calls a line per ingress (proxy health Q81 and Q87). Its exemplars stay as they were: the slowest call of each series, per send. The split of the time by status and error type is lost; the count keeps both. This replaces decision 9 above, and point 2 of the call metrics gains the ingress on the histogram. Revisit if the ingress grows the call series past what the stack's pricing covers.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: no proxy code names `hotline.requests`.
-- Confirmation: no proxy code names `hotline.exporter.up` or `hotline.config.reload_failed` (2026-12-27).
+- Confirmation: no proxy code names `hotline.exporter.up`, `hotline.config.reload_failed` or `http.server.request.duration` (2026-12-27).
 - Revisit if: see the Revisit if lines in the decisions above.

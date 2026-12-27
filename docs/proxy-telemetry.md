@@ -1,6 +1,6 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` and `hotline.config.reload_failed` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/internal/telemetry/telemetry.go`, `src/hotline-proxy/internal/export/own.go` and `src/hotline-proxy-config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up`, `hotline.config.reload_failed` and `http.server.request.duration` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/internal/telemetry/telemetry.go`, `src/hotline-proxy/internal/export/own.go` and `src/hotline-proxy-config/telemetry.go`.
 
 ## What it does
 
@@ -13,7 +13,7 @@ telemetry:
     resource:                 # optional; labels on every metric
       service.name: payments-proxy
       deployment.environment.name: prod
-  disable: [http.server.request.duration, go.*]   # optional; metrics to turn off
+  disable: [http.server.active_requests, go.*]   # optional; metrics to turn off
 ```
 
 ## What is sent
@@ -25,7 +25,6 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | Metric | Kind | Unit | Labels | What it says | In Grafana |
 |---|---|---|---|---|---|
 | `http.server.active_requests` | up and down count | `{request}` | `hotline.ingress` | calls from apps that the proxy has started and not yet finished; one that keeps growing means calls are stuck, often on a vendor that does not answer | `http_server_active_requests` |
-| `http.server.request.duration` | histogram | `s` | `hotline.ingress`, `http.response.status_code`, `error.type` | how long each call took, as the app sees it, from arrival until the last byte went back to the app; vendor time included | `http_server_request_duration_seconds` |
 | `hotline.app_tls.failures` | count | `{connection}` | `error.type`, and `hotline.ingress=connect` inside a tunnel | app connections that failed to set up TLS with the proxy, before any call, so no record exists for them | `hotline_app_tls_failures_total` |
 | `hotline.exporter.queue.size` | up and down count | `{item}` | `hotline.exporter`, `hotline.signal` (`record`, `span`) | records or spans waiting to be sent | `hotline_exporter_queue_size` |
 | `hotline.exporter.queue.oldest.age` | gauge | `s` | `hotline.exporter`, `hotline.signal` | how long the oldest record or span waiting for the exporter, in memory or on disk, has waited; 0 when none waits | `hotline_exporter_queue_oldest_age_seconds` |
@@ -44,11 +43,11 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 
 `error.type` on a call is the record's error type, such as `dns_error`. On a failed TLS setup it is `tls_untrusted_by_app` (the app refused the certificate), `plain_http` (plain HTTP on the TLS port), `tls_version` (only TLS versions the proxy does not take) or `tls_handshake_failed`.
 
-`http.server.request.duration` has the standard's suggested ranges, 0.005 to 10 seconds (14 limits). A set of labels nobody used sends nothing.
+A set of labels nobody used sends nothing.
 
 **Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version` and `service.instance.id`, which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
 
-**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
+**Charts this allows.** Calls in flight per ingress; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
 
 ## Reworked (Peter, 2026-11-01)
 
@@ -56,7 +55,7 @@ The first set had 27 metrics, many overlapping. Reworked to 14:
 
 - **No unit on the 1 or 0 gauges,** so Prometheus adds no `_ratio`.
 - **`http.server.active_requests` stays,** by ingress only: it shows calls stuck on a vendor that hangs, which the duration histogram only sees once they end.
-- **`http.server.request.duration`** is split by ingress, status code and error type only; method and scheme are gone.
+- **`http.server.request.duration`**, removed on 2026-12-27 (see below), was split by ingress, status code and error type only; method and scheme are gone.
 - **`hotline.proxy.overhead` is gone:** every record and trace already carries the proxy's own time on each call.
 - **The ten `otel.sdk.*` metrics and `hotline.exporter.state` are replaced by four `hotline.exporter.*` ones,** named after the config's word, `exporters`, all with the same exporter label, so one exporter's numbers line up on one board row. The queue's capacity is gone: it is the `queueSize` setting.
 - **Config was one 1 or 0 gauge, removed on 2026-12-27 (see below),** `hotline.config.reload_failed`; `hotline.config.restart_needed` went once no setting needed a restart (2026-12-20). `hotline.config.info`, `hotline.config.reloads` and `hotline.config.reload.last_success` are gone, and so are the TLS and CONNECT flags, which are in the config.
@@ -72,7 +71,7 @@ Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 3. **Replaced by the 2026-11-01 rework; since 2026-12-27 no config metric is left, see below.** **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
 4. **Without a `telemetry` section nothing of the proxy's own is sent,** and the proxy logs one warning at start, like a missing admin port. The numbers are still measured, so a section added on a reload gets the totals since the start (2026-12-20).
 5. **The proxy's own time is a small histogram,** `hotline.proxy.overhead`, by ingress only, in seconds (Peter first asked for microseconds, then for seconds so it reads like the standard histograms on one board).
-6. **Each call's total time is the standard `http.server.request.duration`,** in seconds, with the standard's labels. `http.route` is left out on purpose: for the proxy it is the vendor's route, and grows with apis.
+6. **Removed on 2026-12-27, see below.** **Each call's total time is the standard `http.server.request.duration`,** in seconds, with the standard's labels. `http.route` is left out on purpose: for the proxy it is the vendor's route, and grows with apis.
 7. **The warnings about dropped records stay** (once a minute per exporter, and once at shutdown), so `kubectl logs` still shows a problem when the telemetry receiver is down or not set up. So do the reload warnings.
 8. **The Go runtime numbers are sent,** from `go.opentelemetry.io/contrib/instrumentation/runtime` (Apache-2.0, the OpenTelemetry project).
 9. **Every metric can be turned off on its own** with `telemetry.disable`: exact names, or a name ending in `*` for every name that starts with what is before it. A turned off metric is not sent; it is still measured, so turning it on again on a reload gives its total since the start (2026-12-20). A name that matches none of ours is a config warning, so a typo is seen.
@@ -88,3 +87,7 @@ Chosen without a question: the certificate expiry is a time, not "days left", so
 ## No reload state (Peter, 2026-12-27)
 
 `hotline.config.reload_failed` is no longer sent. A proxy run by the control plane tells it over OpAMP whether each config was applied or failed, with the reason, and the control plane shows that; it needs no data in the observability source. A failed reload is still a warning in the log. A proxy with a config file and no control plane shows a failed reload only in its log. A config that names the metric in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.
+
+## No server duration (Peter, 2026-12-27)
+
+`http.server.request.duration` is no longer sent. It held the same time as the call metric `http.client.request.duration`, the record's `hotline.timing.total_us`, and that one now carries `hotline.ingress` too, so a chart of one proxy's slowest calls has a line per ingress from it, with finer buckets and the slowest call of each series as an exemplar. What is lost is the split of the time by status and error type; `http.client.requests` still counts calls by both. A config that names it in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.
