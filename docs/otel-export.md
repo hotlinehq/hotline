@@ -339,7 +339,7 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 Metrics about the proxy itself, sent only to the `telemetry` section and never mixed with the records and traces above. Without a `telemetry` section, it is measured but not sent, and a section added on a reload gets the totals since the start. No number is split by integration, vendor, host or route, so their count stays small however many integrations there are.
 
 - Calls: `http.server.active_requests`, `http.server.request.duration` and `hotline.app_tls.failures`.
-- Each exporter: `hotline.exporter.queue.size`, `hotline.exporter.sent` and `hotline.exporter.dropped`.
+- Each exporter: `hotline.exporter.queue.size`, `hotline.exporter.queue.oldest.age`, `hotline.exporter.queue.disk.usage`, `hotline.exporter.sent` and `hotline.exporter.dropped`.
 - Config and certificates: `hotline.config.reload_failed` and `hotline.certificate.not_after`.
 - The Go runtime's standard set, such as `go.memory.used` and `go.goroutine.count`.
 

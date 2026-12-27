@@ -307,7 +307,8 @@ func dropReason(set attribute.Set, reason string) metric.MeasurementOption {
 	return metric.WithAttributes(append(set.ToSlice(), attribute.String("hotline.drop.reason", reason))...)
 }
 
-// measured counts n sent or lost, and keeps the state of the exporter.
+// measured counts n items as sent, or as dropped with reason send_failed
+// when err is set.
 func measured(ctx context.Context, sent, dropped metric.Int64Counter, n int, set attribute.Set, err error) {
 	if err != nil {
 		dropped.Add(ctx, int64(n), dropReason(set, "send_failed"))

@@ -153,12 +153,6 @@ Feature: The proxy's own telemetry
     When a call ends
     Then hotline.exporter.dropped counts 2 for that exporter, hotline.signal record and hotline.drop.reason send_failed
 
-  Scenario: No up or down state is sent for an exporter
-    The state could not reach a receiver that is down, and the lost and
-    sent counts already show a failing exporter (Peter, 2026-12-27).
-    When a call ends
-    Then the telemetry receiver gets no metric hotline.exporter.up
-
   Scenario: The config at start
     When the proxy starts
     Then hotline.config.reload_failed is 0

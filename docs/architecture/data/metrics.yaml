@@ -210,18 +210,6 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/export/own.go
-- name: hotline.exporter.up
-  instrument: gauge
-  unit: ""
-  brief: "1 while sends to this exporter work, 0 from the first failed send until one works again."
-  stability: development
-  attributes:
-  - ref: hotline.exporter
-    requirement_level: required
-  annotations:
-    hotline:
-      sent_to: [telemetry]
-      code: internal/export/own.go
 - name: hotline.integration.not_confirmed
   instrument: counter
   unit: "{call}"
