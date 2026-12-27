@@ -2,7 +2,8 @@ Feature: The proxy's own telemetry
   The proxy sends numbers about itself as OpenTelemetry metrics to the
   telemetry section only, never mixed with the records of vendor calls:
   calls in flight, how long calls take, failed TLS setups with apps, each
-  exporter, certificates and the Go runtime (Peter, 2026-11-01). Standard names where OpenTelemetry has one,
+  exporter, certificates and the Go runtime (Peter, 2026-11-01,
+  2026-12-27). Standard names where OpenTelemetry has one,
   hotline. for our own. Every metric has a description and a unit that
   Grafana can chart. No number is
   split by integration, vendor, host, URL or route, so a proxy with a
@@ -155,8 +156,7 @@ Feature: The proxy's own telemetry
     A failed reload is a warning in the log, and the proxy tells the
     control plane over OpAMP with the reason (Peter, 2026-12-27).
     When the proxy starts
-    Then the telemetry receiver gets no metric hotline.config.info
-    And the telemetry receiver gets no metric hotline.config.reloads
+    Then the telemetry receiver gets no metric starting with hotline.config.
 
   Scenario: The proxy's own certificate
     The expiry is a time in seconds since 1970, so an alert reads "expires

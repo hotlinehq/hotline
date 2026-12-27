@@ -1,6 +1,6 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` and `hotline.config.reload_failed` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` and `hotline.config.reload_failed` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/internal/telemetry/telemetry.go`, `src/hotline-proxy/internal/export/own.go` and `src/hotline-proxy-config/telemetry.go`.
 
 ## What it does
 
@@ -69,7 +69,7 @@ Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 
 1. **Removed on 2026-12-27, see below.** **An exporter's state is a 1 or 0 gauge,** next to the counts of sent and lost records, like HAProxy's server state and Envoy's `server.live`. No time of the last good send.
 2. **The queue and send numbers use OpenTelemetry's SDK metric names,** though the standard still marks them "development". If the standard renames them, we follow and say so in the release notes. Numbers with no standard name use `hotline.`.
-3. **Removed on 2026-12-27, see below.** **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
+3. **Replaced by the 2026-11-01 rework; since 2026-12-27 no config metric is left, see below.** **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
 4. **Without a `telemetry` section nothing of the proxy's own is sent,** and the proxy logs one warning at start, like a missing admin port. The numbers are still measured, so a section added on a reload gets the totals since the start (2026-12-20).
 5. **The proxy's own time is a small histogram,** `hotline.proxy.overhead`, by ingress only, in seconds (Peter first asked for microseconds, then for seconds so it reads like the standard histograms on one board).
 6. **Each call's total time is the standard `http.server.request.duration`,** in seconds, with the standard's labels. `http.route` is left out on purpose: for the proxy it is the vendor's route, and grows with apis.

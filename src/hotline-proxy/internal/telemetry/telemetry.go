@@ -11,11 +11,10 @@ import (
 
 // Own are the numbers the proxy keeps about itself, for the telemetry
 // exporter: calls in flight, how long calls take, failed TLS setups with
-// apps, config reloads and certificates. No number is split by
-// integration, vendor, host, URL or route, so they stay few however many
-// integrations a proxy serves (Peter, 2026-10-31). Each has a description
-// and a unit Grafana can chart; a 1 or 0 gauge has none, so its Prometheus
-// name gets no _ratio ending (Peter, 2026-11-01).
+// apps, certificates and spec checks. No number is split by integration,
+// vendor, host, URL or route, so they stay few however many integrations a
+// proxy serves (Peter, 2026-10-31). Each has a description and a unit
+// Grafana can chart (Peter, 2026-11-01).
 type Own struct {
 	meter    metric.Meter
 	active   metric.Int64UpDownCounter

@@ -9,7 +9,7 @@ Full wording in [docs/proxy-config-reload.md](../proxy-config-reload.md).
 3. Watched: exactly the files the last load read or tried to read; a missing overlay is watched until it arrives.
 4. Live: integrations, apis, specs, overlays, keys, trace settings, certificates. Restart: listen addresses, adding or removing listen.tls or listen.connect, exporters (Envoy's split). *Replaced by decision 9 (2026-12-20): listeners, the admin port and exporters change live too.*
 5. `hotline.config.version` = config file name + `+` + first 12 hex of a SHA-256 over the config, specs and overlays (not keys or certificates).
-6. A failed reload is a warning in the log, and counted in the proxy's own telemetry (since 2026-10-31).
+6. A failed reload is a warning in the log, and a proxy run by the control plane reports it there over OpAMP. It was also counted in the proxy's own telemetry from 2026-10-31 until 2026-12-27, when `hotline.config.reload_failed` was removed (Peter).
 
 ## Config from the control plane (Peter, 2026-12-20)
 
