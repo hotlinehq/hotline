@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -251,14 +250,12 @@ func newSendStats(meter metric.Meter) sendStats {
 }
 
 // observeExporters sends, for every exporter, how many items wait in
-// its queues and whether its last send worked, until the registration it
+// its queues and how long the oldest has waited, until the registration it
 // gives is undone.
 func observeExporters(meter metric.Meter, exporters []exporter, files []fileExporter) metric.Registration {
 	size, _ := meter.Int64ObservableUpDownCounter("hotline.exporter.queue.size", metric.WithUnit("{item}"),
 		metric.WithDescription("Records or spans waiting to be sent to this exporter. "+
 			"A queue that keeps growing will soon drop items."))
-	up, _ := meter.Int64ObservableGauge("hotline.exporter.up",
-		metric.WithDescription("1 while sends to this exporter work, 0 from the first failed send until one works again."))
 	age, _ := meter.Float64ObservableGauge("hotline.exporter.queue.oldest.age", metric.WithUnit("s"),
 		metric.WithDescription("How long the oldest item waiting for this exporter, in memory or on disk, has waited; 0 when none waits."))
 	disk, _ := meter.Int64ObservableUpDownCounter("hotline.exporter.queue.disk.usage", metric.WithUnit("By"),
@@ -285,14 +282,12 @@ func observeExporters(meter metric.Meter, exporters []exporter, files []fileExpo
 					observe(o, q)
 				}
 			}
-			o.ObserveInt64(up, d.up.Load(), metric.WithAttributeSet(d.place))
 		}
 		for _, f := range files {
 			observe(o, f.queue)
-			o.ObserveInt64(up, f.up.Load(), metric.WithAttributeSet(f.place))
 		}
 		return nil
-	}, size, up, age, disk)
+	}, size, age, disk)
 	return observing
 }
 
@@ -312,14 +307,13 @@ func dropReason(set attribute.Set, reason string) metric.MeasurementOption {
 	return metric.WithAttributes(append(set.ToSlice(), attribute.String("hotline.drop.reason", reason))...)
 }
 
-// measured counts n sent or lost, and keeps the state of the exporter.
-func measured(ctx context.Context, sent, dropped metric.Int64Counter, n int, set attribute.Set, err error, up *atomic.Int64) {
+// measured counts n items as sent, or as dropped with reason send_failed
+// when err is set.
+func measured(ctx context.Context, sent, dropped metric.Int64Counter, n int, set attribute.Set, err error) {
 	if err != nil {
-		up.Store(0)
 		dropped.Add(ctx, int64(n), dropReason(set, "send_failed"))
 		return
 	}
-	up.Store(1)
 	sent.Add(ctx, int64(n), metric.WithAttributeSet(set))
 }
 

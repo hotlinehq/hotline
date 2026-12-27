@@ -118,8 +118,9 @@ Feature: The code still follows the decision log
       And the package internal/export declares no type named Sink
       And the package ../hotline-proxy-config declares no type named Intercept
 
-    Scenario: proxy-telemetry. No request counter to exporters
+    Scenario: proxy-telemetry. No request counter to exporters, and no exporter state
       Then no proxy code holds "hotline.requests"
+      And no proxy code holds "hotline.exporter.up"
 
     Scenario: spec-checks. A content's place has its own type, and reading stops 64 levels deep
       Then the proxy code in ../hotline-spec/spec/schemacheck.go holds "type ContentIndex int"

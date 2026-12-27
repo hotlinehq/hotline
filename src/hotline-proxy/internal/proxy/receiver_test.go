@@ -137,8 +137,6 @@ type receiverSetup struct {
 	path string
 	// tls, when set, makes the receiver accept only TLS, with this setup.
 	tls *tls.Config
-	// listener, when set, is where the receiver listens.
-	listener net.Listener
 	// http2 offers HTTP/2 over TLS; h2c takes HTTP/2 on a plain port.
 	http2 bool
 	h2c   bool
@@ -204,10 +202,7 @@ func newReceiver() *receiver {
 }
 
 func newReceiverWith(setup receiverSetup) *receiver {
-	listener := setup.listener
-	if listener == nil {
-		listener = listenLocal()
-	}
+	listener := listenLocal()
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	r := &receiver{
 		endpoint: "http://" + listener.Addr().String(), section: cmp.Or(setup.section, exportersSection),

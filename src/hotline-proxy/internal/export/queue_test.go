@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -128,7 +127,6 @@ func (s *queueSUT) start(size int, count func([]byte) int) {
 		Interval:     time.Hour,
 		Logger:       slog.New(slog.NewTextHandler(s.logs, nil)),
 		Counts:       export.QueueCounts{Sent: counter, Dropped: counter},
-		ExporterUp:   &atomic.Int64{},
 		Send:         s.recordBatch,
 	})
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

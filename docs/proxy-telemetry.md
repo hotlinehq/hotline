@@ -1,10 +1,10 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14). Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/own.go`, `internal/export/own.go` and `internal/config/telemetry.go`.
 
 ## What it does
 
-The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, always as running totals) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter has been down for 5 minutes", "a reload failed" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
+The proxy sends numbers about itself as OpenTelemetry metrics (numbers sent once a minute, or as often as `telemetry.otlp.metricInterval` says, always as running totals) to the collector the `telemetry` section names, and nowhere else: never mixed with the records and counts of vendor calls. An operator builds a Grafana board and alerts on them, such as "an exporter lost records", "a reload failed" or "the certificate expires within 7 days". This replaces a detail page on `/readyz` (health checks, decision 5).
 
 ```yaml
 telemetry:
@@ -27,7 +27,6 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 | `http.server.active_requests` | up and down count | `{request}` | `hotline.ingress` | calls from apps that the proxy has started and not yet finished; one that keeps growing means calls are stuck, often on a vendor that does not answer | `http_server_active_requests` |
 | `http.server.request.duration` | histogram | `s` | `hotline.ingress`, `http.response.status_code`, `error.type` | how long each call took, as the app sees it, from arrival until the last byte went back to the app; vendor time included | `http_server_request_duration_seconds` |
 | `hotline.app_tls.failures` | count | `{connection}` | `error.type`, and `hotline.ingress=connect` inside a tunnel | app connections that failed to set up TLS with the proxy, before any call, so no record exists for them | `hotline_app_tls_failures_total` |
-| `hotline.exporter.up` | gauge, 1 or 0 | none | `hotline.exporter` | 1 while sends to the exporter work, 0 from the first failed send until one works again | `hotline_exporter_up` |
 | `hotline.exporter.queue.size` | up and down count | `{item}` | `hotline.exporter`, `hotline.signal` (`record`, `span`) | records or spans waiting to be sent | `hotline_exporter_queue_size` |
 | `hotline.exporter.queue.oldest.age` | gauge | `s` | `hotline.exporter`, `hotline.signal` | how long the oldest record or span waiting for the exporter, in memory or on disk, has waited; 0 when none waits | `hotline_exporter_queue_oldest_age_seconds` |
 | `hotline.exporter.queue.disk.usage` | up and down count | `By` | `hotline.exporter`, `hotline.signal` | bytes the exporter's disk queue files take, for exporters with a `queueFolder` | `hotline_exporter_queue_disk_usage_bytes` |
@@ -50,7 +49,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 
 **Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version` and `service.instance.id`, which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
 
-**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter up or down, its queue, and the share of items lost (`dropped` against `sent`); a failed reload as a red or green tile; days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
+**Charts this allows.** Calls in flight per ingress; slow calls per ingress and status; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); a failed reload as a red or green tile; days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
 
 ## Reworked (Peter, 2026-11-01)
 
@@ -69,7 +68,7 @@ The first set had 27 metrics, many overlapping. Reworked to 14:
 
 Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 
-1. **An exporter's state is a 1 or 0 gauge,** next to the counts of sent and lost records, like HAProxy's server state and Envoy's `server.live`. No time of the last good send.
+1. **Removed on 2026-12-27, see below.** **An exporter's state is a 1 or 0 gauge,** next to the counts of sent and lost records, like HAProxy's server state and Envoy's `server.live`. No time of the last good send.
 2. **The queue and send numbers use OpenTelemetry's SDK metric names,** though the standard still marks them "development". If the standard renames them, we follow and say so in the release notes. Numbers with no standard name use `hotline.`.
 3. **The config's state is a count plus two 1 or 0 gauges:** `hotline.config.reloads`, `hotline.config.reload.last_success` (as Prometheus does) and `hotline.config.restart_needed`. A change put back as it was clears `restart_needed`, as it is compared with the config the proxy started with.
 4. **Without a `telemetry` section nothing of the proxy's own is sent,** and the proxy logs one warning at start, like a missing admin port. The numbers are still measured, so a section added on a reload gets the totals since the start (2026-12-20).
@@ -82,3 +81,7 @@ Changed by the rework above where they name metrics: decisions 1, 2, 3, 5 and 8.
 11. **Profile pages are off by default.** `telemetry.pprof: true` serves Go's profile pages (`/debug/pprof/`, `/debug/vars`) on the admin port, for finding why a proxy is slow, with a warning at start because the admin port has no password. It changes on a reload, with the admin port. Details: [decisions/profile-pages.md](decisions/profile-pages.md).
 
 Chosen without a question: the certificate expiry is a time, not "days left", so it does not change every day; telemetry is sent on the same timing as the exporters; when the telemetry receiver itself is down only the warning lines show it.
+
+## No exporter state (Peter, 2026-12-27)
+
+`hotline.exporter.up` is no longer sent. When the receiver is down, its state cannot reach it, so the number says nothing in the one case it was made for. A failing exporter shows in `hotline.exporter.dropped`, `hotline.exporter.queue.size` and `hotline.exporter.queue.oldest.age`, and the control plane sees a proxy that sends nothing by the data that stops arriving. A config that names it in `telemetry.disable` now gets the warning for a name that matches none of the proxy's metrics.

@@ -2,11 +2,9 @@ package proxy_test
 
 import (
 	"cmp"
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"net"
 	"net/http"
 	"runtime"
 	"slices"
@@ -282,9 +280,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	})
 
 	sc.Step(`^(\S+) (?:is|turns) (\d+) for (.+)$`, func(name string, want int, labels string) error {
-		if labels == "that exporter" {
-			labels = sut.exporterLabels()
-		}
 		sut.lastMetric = name
 		return sut.ownValue(name, labels, float64(want))
 	})
@@ -393,20 +388,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			sut.otlp.first().answerNextLogExports(answer{status: http.StatusBadRequest})
 		}
 		return nil
-	})
-	sc.Step(`^a product exporter that is down$`, func() error {
-		sut.otlp.first().stop()
-		// Nothing listens there yet.
-		sut.otlp.replaceFirst(&receiver{endpoint: "http://" + sut.proxy.ports.take()})
-		return nil
-	})
-	sc.Step(`^the exporter comes back and another call ends$`, func() error {
-		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", strings.TrimPrefix(sut.otlp.first().endpoint, "http://"))
-		if err != nil {
-			return err
-		}
-		sut.otlp.replaceFirst(newReceiverWith(receiverSetup{listener: l}))
-		return sut.app.defaultCall()
 	})
 
 	sc.Step(`^(hotline\.config\.\S+) (?:is|turns) (\d+)$`, func(name string, want int) error {
