@@ -129,15 +129,6 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/telemetry/telemetry.go
-- name: hotline.config.reload_failed
-  instrument: gauge
-  unit: ""
-  brief: "1 while the last reload of the config files failed and the proxy still runs the config before it, else 0."
-  stability: development
-  annotations:
-    hotline:
-      sent_to: [telemetry]
-      code: internal/telemetry/telemetry.go
 - name: hotline.exporter.dropped
   instrument: counter
   unit: "{item}"
