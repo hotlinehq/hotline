@@ -48,6 +48,10 @@ Working out counts and latencies from the records on the fly is an optimisation 
 
 `http.server.request.duration` is removed, and `http.client.request.duration` gets `hotline.ingress`. Both held the record's `hotline.timing.total_us`, so one histogram is enough; the call one has finer buckets and exemplars, and the ingress gives the control plane's chart of a proxy's slowest calls a line per ingress (proxy health Q81 and Q87). Its exemplars stay as they were: the slowest call of each series, per send. The split of the time by status and error type is lost; the count keeps both. The time now goes only to OTLP exporters whose `signals` include `metrics`, not to the `telemetry` section: a proxy with no such exporter has no latency number. Proxy configs of the control plane always have one (decision 48 of the control plane). This replaces decision 9 above, and point 2 of the call metrics gains the ingress on the histogram. Revisit if the ingress grows the call series past what the stack's pricing covers, or a proxy with no metrics exporter needs its latency on a health board.
 
+## Processor time (Peter, 2026-12-27)
+
+`process.cpu.time` is sent to `telemetry`, as the standard names it (a release candidate there): seconds the processor spent on the proxy since it started, by `cpu.mode` `user` and `system`. The proxy details chart reads its rate, the share of one processor in use (proxy health Q83). The Go runtime module has no processor time, and the contrib host module would bring a library that reads the system's own files, so the proxy reads it with one system call, `getrusage`, the same on Linux and macOS, where it runs. Revisit if the proxy is built for Windows, which has no such call, or the standard renames it.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: no proxy code names `hotline.requests`.

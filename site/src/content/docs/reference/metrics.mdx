@@ -11,7 +11,7 @@ import MetricsTable from '../../../components/MetricsTable.astro';
 Hotline sends two groups of metrics, to two different places:
 
 - **Call metrics**, about the calls your apps make to vendors. Every OTLP exporter gets them, next to the records and spans.
-- **Hotline's own health numbers**, about the proxy itself: its exporters, its config, its certificates and its memory. Only the `telemetry` section's collector gets them.
+- **Hotline's own health numbers**, about the proxy itself: its exporters, its certificates, its memory and its processor time. Only the `telemetry` section's collector gets them.
 
 The two never mix, so a board of vendor calls and a board of the proxy's health can live in different places.
 

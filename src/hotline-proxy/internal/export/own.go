@@ -80,6 +80,7 @@ func NewOwn(t *proxyconfig.Telemetry, roots *x509.CertPool, service Service, tim
 		roots: roots, service: service, timing: timing,
 		changed: make(chan struct{}, 1), stop: onetime.NewEvent(), done: make(chan struct{}),
 	}
+	startProcessorTime(o.meter)
 	// uncaught: the loop only reads the proxy's own numbers and sends them.
 	go o.run(o.senderFor(t))
 	return o

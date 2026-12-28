@@ -283,6 +283,16 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
+	sc.Step(`^(\S+) has numbers for (.+)$`, func(name, labels string) error {
+		points, err := sut.ownPoints(name)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(points, func(p receivedPoint) bool { return matches(p, parseLabels(labels)) }) {
+			return failf("%s has no numbers for %s", name, labels)
+		}
+		return nil
+	})
 	sc.Step(`^(\S+) has no numbers for (.+)$`, func(name, labels string) error {
 		points, err := sut.ownPoints(name)
 		if err != nil {

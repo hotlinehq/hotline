@@ -43,6 +43,7 @@ func OwnMetrics() []string {
 		"go.memory.limit",
 		"go.memory.gc.goal",
 		"go.goroutine.count",
+		"process.cpu.time",
 	}
 }
 

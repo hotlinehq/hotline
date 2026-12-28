@@ -203,6 +203,16 @@ Feature: The proxy's own telemetry
     And the telemetry receiver gets no metric go.processor.limit
     And the telemetry receiver gets no metric go.config.gogc
 
+  Scenario: The processor time the proxy used
+    process.cpu.time, as the standard names it: the seconds the processor
+    spent on the proxy since it started, in user code and in the system. The
+    proxy details chart reads it as a rate, the share of a processor in use
+    (Peter, 2026-12-27, proxy health Q83).
+    When the proxy starts
+    Then process.cpu.time has numbers for cpu.mode user
+    And process.cpu.time has numbers for cpu.mode system
+    And it has no label but cpu.mode
+
   Scenario Outline: Each metric has its unit and a description
     Given the proxy port takes TLS
     When a call ends
@@ -218,6 +228,7 @@ Feature: The proxy's own telemetry
       | go.memory.used                    | By          |
       | go.goroutine.count                | {goroutine} |
       | go.memory.allocated               | By          |
+      | process.cpu.time                  | s           |
 
   Scenario: Failed TLS setups have their unit and a description
     Given the proxy port takes TLS
