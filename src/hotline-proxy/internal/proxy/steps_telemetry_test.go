@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"math"
 	"net/http"
 	"runtime"
 	"slices"
@@ -288,7 +289,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	})
 	sc.Step(`^the system says the proxy used (\S+) seconds in its own code and (\S+) seconds in the system$`, func(user, system float64) error {
 		sut.proxy.addOption(func(o *proxy.Options) {
-			o.ProcessorTime = export.InMemoryProcessorTime(time.Duration(user*float64(time.Second)), time.Duration(system*float64(time.Second)))
+			o.ProcessorTime = export.InMemoryProcessorTime(time.Duration(math.Round(user*float64(time.Second))), time.Duration(math.Round(system*float64(time.Second))))
 		})
 		return nil
 	})
