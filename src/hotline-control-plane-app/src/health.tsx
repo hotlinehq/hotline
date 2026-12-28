@@ -160,34 +160,44 @@ function bytes(value: number): string {
   return `${compact.format(scaled)} ${units[n] ?? 'B'}`;
 }
 
-// durations are the parts of a Go duration, such as 1m30s, in milliseconds.
-const durations: Record<string, number> = { ms: 1, s: 1000, m: minute, h: hour };
+// units are those of a Go duration, such as 1m30s, in milliseconds.
+const units: Record<string, number> = { ns: 1e-6, us: 1e-3, µs: 1e-3, μs: 1e-3, ms: 1, s: 1000, m: minute, h: hour };
 
 // intervalOf is how often a proxy config has the proxy send its own numbers:
-// its telemetry.otlp.metricInterval, a minute when not set or not known.
+// its telemetry.otlp.metricInterval, read as Go reads a duration, and a
+// minute when it is not set or not known.
 function intervalOf(config: ProxyConfig | undefined): number {
   const otlp: unknown = config?.telemetry?.['otlp'];
   const text: unknown = typeof otlp === 'object' && otlp !== null ? Reflect.get(otlp, 'metricInterval') : undefined;
-  if (typeof text !== 'string' || !/^(\d+(\.\d+)?(ms|s|m|h))+$/.test(text)) return minute;
-  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)];
-  const length = parts.reduce((all, [, amount = '0', unit = 's']) => all + Number(amount) * (durations[unit] ?? 0), 0);
-  return length > 0 ? length : minute;
+  const part = /(\d+\.?\d*|\.\d+)(ns|us|µs|μs|ms|s|m|h)/gy;
+  if (typeof text !== 'string') return minute;
+  const unsigned = text.replace(/^\+/, '');
+  let length = 0;
+  let read = 0;
+  for (const [whole, amount = '0', unit = 's'] of unsigned.matchAll(part)) {
+    length += Number(amount) * (units[unit] ?? 0);
+    read += whole.length;
+  }
+  return read === unsigned.length && length > 0 ? length : minute;
 }
 
 // sendsHealth says whether a proxy config has the proxy send its own numbers.
 const sendsHealth = (config: ProxyConfig): boolean => typeof config.telemetry?.['otlp'] === 'object';
 
 // useRunning is the version of its proxy config that a proxy runs, when it
-// has one and it is known.
+// has one and it is known: a proxy whose newest one failed, or that has not
+// answered yet, runs another one. A saved version never changes, so it is
+// asked for once an hour only.
 function useRunning(organization: string, proxy: Proxy): ProxyConfig | undefined {
-  const { proxyConfigId: config, proxyConfigVersion: version } = proxy;
+  const { proxyConfigId: config, proxyConfigVersion: version, state } = proxy;
+  const runs = state === 'applied' || state === 'orphaned';
   const { answer } = useAsked(
     useCallback(async () => {
-      if (config === undefined) return undefined;
+      if (config === undefined || !runs) return undefined;
       const versions = await listProxyConfigVersions(organization, config);
       return versions.find((each) => each.version === version);
-    }, [organization, config, version]),
-    60,
+    }, [organization, config, version, runs]),
+    3600,
   );
   return answer;
 }
@@ -458,7 +468,9 @@ function Now({ organization, proxy, interval }: { organization: string; proxy: P
   // after this minute, so a send in it counts.
   const recent = useCallback((): Range => {
     const until = Math.floor(Date.now() / minute) * minute + minute;
-    return { from: until - Math.max(10 * minute, Math.ceil((4 * interval) / minute) * minute), until, step: minute };
+    // At most a week, as a question of a point a minute holds 11,000 at most.
+    const length = Math.min(7 * day, Math.max(10 * minute, Math.ceil((4 * interval) / minute) * minute));
+    return { from: until - length, until, step: minute };
   }, [interval]);
   const sent = useAnswer(organization, id, 'lastSentAt', recent, 30);
   const certificates = useAnswer(organization, id, 'certificateExpiry', recent, 60);

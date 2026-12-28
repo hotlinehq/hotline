@@ -1,7 +1,8 @@
 // What a proxy config says, as a form shows it and as two versions are compared.
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
-type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters' | 'telemetry'>;
+// A version saved before a telemetry section was needed has none.
+type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> & Partial<Pick<NewProxyConfig, 'telemetry'>>;
 type Values = Record<string, unknown>;
 
 // key tells the lines of a form apart while their text changes. more is JSON, with the
@@ -38,10 +39,11 @@ export interface ExporterLine {
   queueFolder: string;
   queueDisk: string;
   more: string;
-  // health says that the proxy's own numbers go to this collector too, as
-  // the telemetry section, each so often: a minute when every is empty (Q98).
-  health: boolean;
-  every: string;
+  // sendsTelemetry says that the proxy's own numbers go to this collector
+  // too, as the telemetry section, each metricInterval: a minute when it is
+  // empty (Q98).
+  sendsTelemetry: boolean;
+  metricInterval: string;
 }
 
 export interface SettingLines {
@@ -63,8 +65,8 @@ export const newExporter = (key: number): ExporterLine => ({
   queueFolder: `/var/lib/hotline/queue/${key + 1}`,
   queueDisk: '1GiB',
   more: '',
-  health: false,
-  every: '',
+  sendsTelemetry: false,
+  metricInterval: '',
 });
 
 export const newListener = (key: number): ListenerLine => ({ key, name: '', address: '', authority: '', more: '' });
@@ -72,7 +74,7 @@ export const newListener = (key: number): ListenerLine => ({ key, name: '', addr
 export const newSettings: SettingLines = {
   listeners: [{ ...newListener(0), name: 'apps', address: 'tcp://:8080' }],
   certs: [],
-  exporters: [{ ...newExporter(0), health: true }],
+  exporters: [{ ...newExporter(0), sendsTelemetry: true }],
   telemetry: {},
 };
 
@@ -109,34 +111,42 @@ export function settingLinesOf({ listeners, certs = {}, exporters, telemetry = {
       const { texts, rest } = taken(pair, ['cert', 'key']);
       return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
     }),
-    ...healthIn(lines, telemetry),
+    ...telemetryLinesOf(lines, telemetry),
   };
 }
 
-// healthIn ticks the collector that the telemetry section sends to, at the
-// same address with the same headers. A section that sends elsewhere stays
-// as it is.
-function healthIn(lines: ExporterLine[], telemetry: Values): { exporters: ExporterLine[]; telemetry: Values } {
+// telemetryLinesOf ticks the collector that the telemetry section sends to,
+// at the same address, a slash at the end aside, with the same headers. A
+// section that sends elsewhere stays as it is.
+function telemetryLinesOf(lines: ExporterLine[], telemetry: Values): { exporters: ExporterLine[]; telemetry: Values } {
   const { otlp, ...others } = telemetry;
   const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
   const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
   delete rest['headers'];
   const sameHeaders = (line: ExporterLine): boolean =>
-    headers !== undefined && JSON.stringify(sentIn(line.headers)) === JSON.stringify(sentIn(headers));
+    headers !== undefined && JSON.stringify(headersIn(line.headers)) === JSON.stringify(headersIn(headers));
   const at = lines.findIndex(
-    (line) => line.kind === 'otlp' && line.endpoint !== '' && line.endpoint === texts['endpoint'] && sameHeaders(line),
+    (line) =>
+      line.kind === 'otlp' &&
+      line.endpoint !== '' &&
+      sameAddress(line.endpoint, textOf(texts['endpoint'])) &&
+      sameHeaders(line),
   );
   if (at === -1) return { exporters: lines, telemetry };
   return {
     exporters: lines.map((line, n) =>
-      n === at ? { ...line, health: true, every: textOf(texts['metricInterval']) } : line,
+      n === at ? { ...line, sendsTelemetry: true, metricInterval: textOf(texts['metricInterval']) } : line,
     ),
     telemetry: Object.keys(rest).length === 0 ? others : { ...others, otlp: rest },
   };
 }
 
-const sentIn = (headers: HeaderLine[]): Values =>
-  Object.fromEntries(headers.map(({ name, from, where }) => [name.trim(), { [from]: where.trim() }]));
+// sameAddress compares two addresses as the control plane does.
+const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === b.replace(/\/$/, '');
+
+// headersIn are the headers of lines, each with where the proxy finds its value.
+const headersIn = (headers: HeaderLine[]): Values =>
+  named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
 
 function exporterLineOf(exporter: Values, key: number): ExporterLine {
   const [kind, ...others] = Object.keys(exporter);
@@ -155,8 +165,8 @@ function exporterLineOf(exporter: Values, key: number): ExporterLine {
     queueFolder: textOf(texts['queueFolder']),
     queueDisk: textOf(texts['queueDisk']),
     more: jsonOf(rest),
-    health: false,
-    every: '',
+    sendsTelemetry: false,
+    metricInterval: '',
   };
 }
 
@@ -216,7 +226,12 @@ function named<T extends { name: string }>(lines: readonly T[], what: string, re
 }
 
 // settingsIn gives what the lines say, or throws a WrongLine.
-export function settingsIn({ listeners, certs, exporters, telemetry }: SettingLines): Settings {
+export function settingsIn({
+  listeners,
+  certs,
+  exporters,
+  telemetry,
+}: SettingLines): Required<Pick<Settings, 'telemetry'>> & Settings {
   const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
     const of = `the certificate “${name}”`;
     return joined(valuesIn(more, of), { cert: cert.trim(), key: keyFile.trim() }, of);
@@ -238,18 +253,26 @@ export function settingsIn({ listeners, certs, exporters, telemetry }: SettingLi
 }
 
 // telemetryIn is the telemetry section: the ticked collector's address and
-// headers, how often, and the rest it had before.
-function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<Settings, 'telemetry'> {
-  const ticked = exporters.filter(({ kind, health }) => kind === 'otlp' && health);
+// headers, how often, and the settings with no field. The tick owns the
+// address, the headers and how often, so none of an earlier section stays.
+function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<NewProxyConfig, 'telemetry'> {
+  const ticked = exporters.filter(({ kind, sendsTelemetry }) => kind === 'otlp' && sendsTelemetry);
   if (ticked.length > 1) throw new WrongLine('The proxy can send its own health numbers to one place only.');
   const [line] = ticked;
-  if (line === undefined) return Object.keys(telemetry).length === 0 ? {} : { telemetry };
-  const kept = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
-  const every = line.every.trim();
+  // Without a tick it is what it was, maybe nothing, which the control
+  // plane refuses with why.
+  if (line === undefined) return { telemetry };
+  const {
+    endpoint: _endpoint,
+    headers: _headers,
+    metricInterval: _interval,
+    ...kept
+  } = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
+  const every = line.metricInterval.trim();
   const otlp = {
     ...kept,
     endpoint: line.endpoint.trim(),
-    ...(line.headers.length === 0 ? {} : { headers: sentIn(line.headers) }),
+    ...(line.headers.length === 0 ? {} : { headers: headersIn(line.headers) }),
     ...(every === '' ? {} : { metricInterval: every }),
   };
   return { telemetry: { ...telemetry, otlp } };
@@ -259,9 +282,8 @@ function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: E
   const rest = valuesIn(more, of);
   if (kind === 'other') return rest;
   if (kind === 'console') return { console: rest };
-  const sent = named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
   const typed = { endpoint: endpoint.trim(), queueFolder: queueFolder.trim(), queueDisk: queueDisk.trim() };
-  return { otlp: joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: sent }) }, of) };
+  return { otlp: joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: headersIn(headers) }) }, of) };
 }
 
 type Content = Settings & { name: string; tags?: Tags };

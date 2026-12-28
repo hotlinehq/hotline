@@ -245,6 +245,14 @@ var _ = Describe("A proxy config", func() {
 })
 
 var _ = Describe("The config of a proxy", func() {
+	It("is the same as before for a proxy config saved before a telemetry section was needed", func() {
+		sut := forAcme()
+		sut.SavedBeforeTelemetry("all")
+
+		Expect(string(sut.ConfigOf(nil).Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}]}`),
+			"so its proxies do not load it again")
+	})
+
 	It("is the proxy config with the most of its tags, in the words of the proxy's config file", func() {
 		sut := forAcme()
 		sut.Has("all", nil)
@@ -603,6 +611,16 @@ func (s *proxyConfigsSUT) Change(id uuid.UUID, version int, name string, tags ma
 }
 
 // Has makes a proxy config the test only needs to be there.
+// SavedBeforeTelemetry is a proxy config for every proxy, as one was saved
+// before it needed a telemetry section: with none.
+func (s *proxyConfigsSUT) SavedBeforeTelemetry(name string) {
+	old := settings("tcp://:8080")
+	old.Telemetry = nil
+	Expect(s.store.SaveProxyConfig(context.Background(), s.eva, proxyconfigs.ProxyConfig{
+		ID: uuid.NewV7(), Organization: s.acme, Name: name, Tags: map[string]string{}, Settings: old, Version: 1, SavedAt: *s.now,
+	})).WithOffset(1).To(Succeed())
+}
+
 func (s *proxyConfigsSUT) Has(name string, tags map[string]string) proxyconfigs.ProxyConfig {
 	config, err := s.Create(name, tags, settings("tcp://:8080"))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

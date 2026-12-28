@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { apis, createdProxyToken, integration, proxyConfigs, recoveryCodes } from '../src/read.ts';
+import { apis, createdProxyToken, integration, proxyConfigs, proxyConfigVersions, recoveryCodes } from '../src/read.ts';
 import type { ProxySeries, Query, Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
@@ -285,6 +285,16 @@ export class Hotline {
   }
 
   // hasProxyConfig makes a proxy config as another program does.
+  // versionsSavedBeforeTelemetry has the versions of proxy configs read as
+  // if they were saved before a telemetry section was needed: with none.
+  async versionsSavedBeforeTelemetry(): Promise<void> {
+    await this.page.route('**/api/v1/proxy-configs/*/versions', async (route) => {
+      const response = await route.fetch();
+      const versions = proxyConfigVersions(await response.json()).map(({ telemetry: _none, ...version }) => version);
+      await route.fulfill({ response, json: { versions } });
+    });
+  }
+
   async hasProxyConfig(name: string, tags: Tags = {}, settings: object = plainSettings): Promise<void> {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }

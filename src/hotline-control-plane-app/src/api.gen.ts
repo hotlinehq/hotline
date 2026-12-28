@@ -1544,7 +1544,7 @@ export interface components {
             certs?: components["schemas"]["ProxyCerts"];
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
-            telemetry?: components["schemas"]["ProxyTelemetry"];
+            telemetry: components["schemas"]["ProxyTelemetry"];
         };
         ChangedProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1555,7 +1555,7 @@ export interface components {
             certs?: components["schemas"]["ProxyCerts"];
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
-            telemetry?: components["schemas"]["ProxyTelemetry"];
+            telemetry: components["schemas"]["ProxyTelemetry"];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };

@@ -60,7 +60,7 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		Expect(post(`{"name":"other",` + settings + `}`)).To(refuse(http.StatusConflict, "of the proxy config “prod” too"))
 		Expect(jan.call(http.MethodPut, proxyConfigsPath+"/"+id, `{"name":"prod","version":2,`+settings+`}`)).To(refuse(http.StatusConflict, "newer version"))
 
-		broken := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"a","listeners":{"apps":{"address":"8080"},"more":{"adress":"tcp://:1"}},"exporters":[]}`)
+		broken := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"a","listeners":{"apps":{"address":"8080"},"more":{"adress":"tcp://:1"}},"exporters":[],"telemetry":{}}`)
 		Expect(broken.Code).To(Equal(http.StatusUnprocessableEntity))
 		var problem struct {
 			Detail string `json:"detail"`
@@ -79,10 +79,11 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		const listening = `"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}}`
 
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}]}`)).To(refuse(http.StatusUnprocessableEntity,
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"no otlp exporter sends logs, traces and metrics to https://otlp.acme.example/otlp"))
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"q","queueDisk":"1GiB"}}]}`)).To(refuse(http.StatusUnprocessableEntity,
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"q","queueDisk":"1GiB"}}],"telemetry":{}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"the telemetry section does not send the proxy's own health numbers to https://otlp.acme.example/otlp"), "the proxy's details would have none")
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[]}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.telemetry"`))
 
 		sut.WithoutSource()
 		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":`+toSource+`}`)).To(refuse(http.StatusServiceUnavailable, observabilitysource.ErrNoKey.Error()),

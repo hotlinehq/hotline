@@ -121,7 +121,15 @@ test('settings without a field stay when another one changes', async ({ hotline 
         },
         { console: {} },
       ],
-      telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322', headers: { A: { file: '/a' } }, metricInterval: '30s' } },
+      telemetry: {
+        otlp: {
+          endpoint: 'http://127.0.0.1:4322',
+          headers: { A: { file: '/a' } },
+          metricInterval: '30s',
+          compression: 'gzip',
+        },
+        disable: ['go.memory.gc.goal'],
+      },
     },
   );
   await hotline.as('admin');
@@ -155,7 +163,32 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   await ticks.last().uncheck();
   await hotline.press('Review');
   await hotline.press('Send to proxies');
-  await hotline.reads(/The telemetry section does not send the proxy's own health numbers to http:\/\/127\.0\.0\.1:4322/);
+  await hotline.reads(
+    /The telemetry section does not send the proxy's own health numbers to http:\/\/127\.0\.0\.1:4322/,
+  );
+});
+
+test('a tick sends to the collector as it is, with none of the headers and how often from before', async ({
+  hotline,
+}) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [toSource],
+      telemetry: { otlp: { ...ownToSource.otlp, headers: { A: { env: 'A' } }, metricInterval: '5m' } },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const tick = hotline.page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" });
+  await expect(tick).not.toBeChecked();
+  await tick.check();
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText(['telemetry.otlp.headers.A.envANone', 'telemetry.otlp.metricInterval5mNone']);
 });
 
 test('what a proxy reads from a variable stays, and nothing is there twice', async ({ hotline }) => {

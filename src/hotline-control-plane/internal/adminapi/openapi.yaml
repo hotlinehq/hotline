@@ -1870,7 +1870,7 @@ components:
       additionalProperties: true
     NewProxyConfig:
       type: object
-      required: [name, listeners, exporters]
+      required: [name, listeners, exporters, telemetry]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For users to read, on one line. Spaces around it are dropped.' }
         tags:
@@ -1882,7 +1882,7 @@ components:
         telemetry: { $ref: '#/components/schemas/ProxyTelemetry' }
     ChangedProxyConfig:
       type: object
-      required: [name, listeners, exporters, version]
+      required: [name, listeners, exporters, telemetry, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For users to read, on one line. Spaces around it are dropped.' }
         tags:

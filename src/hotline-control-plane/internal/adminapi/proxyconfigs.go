@@ -49,11 +49,11 @@ func (a api) ListProxyConfigVersions(ctx context.Context, request ListProxyConfi
 	return ProxyConfigVersionList{Versions: each(versions, proxyConfigOf)}, refused(err)
 }
 
-func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter, telemetry *ProxyTelemetry) proxyconfigs.Settings {
+func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter, telemetry ProxyTelemetry) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: listeners, Certs: orZero(certs),
 		Exporters: each(exporters, func(e ProxyExporter) map[string]any { return e }),
-		Telemetry: orZero(telemetry),
+		Telemetry: telemetry,
 	}
 }
 

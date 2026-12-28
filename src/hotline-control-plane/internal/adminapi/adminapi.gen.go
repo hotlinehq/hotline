@@ -146,7 +146,7 @@ type ChangedProxyConfig struct {
 	Listeners ProxyListeners  `json:"listeners"`
 	Name      string          `json:"name"`
 	Tags      *Tags           `json:"tags,omitzero"`
-	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
+	Telemetry ProxyTelemetry  `json:"telemetry"`
 	Version   int             `json:"version"`
 }
 
@@ -378,7 +378,7 @@ type NewProxyConfig struct {
 	Listeners ProxyListeners  `json:"listeners"`
 	Name      string          `json:"name"`
 	Tags      *Tags           `json:"tags,omitzero"`
-	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
+	Telemetry ProxyTelemetry  `json:"telemetry"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -1631,8 +1631,8 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x string) { v.Name = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
-		operation.Optional("telemetry", operation.AnyObject[ProxyTelemetry](),
-			func(v *NewProxyConfig, x *ProxyTelemetry) { v.Telemetry = x }),
+		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
+			func(v *NewProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
 	),
 		func(v *CreateProxyConfigRequest, x NewProxyConfig) { v.Body = x }),
 )
@@ -1664,8 +1664,8 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x string) { v.Name = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
-		operation.Optional("telemetry", operation.AnyObject[ProxyTelemetry](),
-			func(v *ChangedProxyConfig, x *ProxyTelemetry) { v.Telemetry = x }),
+		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
+			func(v *ChangedProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
 		operation.Required("version", operation.Integer(operation.Min(1)),
 			func(v *ChangedProxyConfig, x int) { v.Version = x }),
 	),
