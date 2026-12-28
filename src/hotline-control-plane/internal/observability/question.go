@@ -24,7 +24,7 @@ var (
 	ErrStep    = errors.New("a question has a point a minute, or each whole number of minutes from 5")
 	ErrFrom    = errors.New("a question starts on a whole minute")
 	ErrUntil   = errors.New("a question ends a whole number of steps after it starts, and at most 31 days after")
-	ErrPoints  = errors.New("a question asks for at most 30000 points, its proxies times its steps")
+	ErrPoints  = errors.New("a question asks for at most 30000 points, its proxies times its steps, and at most 11000 steps")
 )
 
 // Measure is what a question asks for.
@@ -153,6 +153,9 @@ const (
 	// mostPoints is an hour of a page of the proxies list, as a chart asks
 	// for: the answer stays near a megabyte.
 	mostPoints = mostProxies * 60
+	// mostSteps is the most points Prometheus and Mimir answer for one
+	// series: a week of a point a minute is more.
+	mostSteps = 11000
 	// shortestWide is the shortest step longer than a minute: a proxy sends
 	// once a minute, so a step this long holds several sends to read a
 	// growth from, as one of a minute does with the sends before it.
@@ -184,7 +187,7 @@ func (q Question) Check() error {
 		return ErrFrom
 	case !q.From.Before(q.Until) || q.Until.Sub(q.From) > mostTime || q.Until.Sub(q.From)%q.Step != 0:
 		return ErrUntil
-	case len(q.ServiceInstanceIDs)*int(q.Until.Sub(q.From)/q.Step) > mostPoints:
+	case int(q.Until.Sub(q.From)/q.Step) > mostSteps || len(q.ServiceInstanceIDs)*int(q.Until.Sub(q.From)/q.Step) > mostPoints:
 		return ErrPoints
 	}
 	return nil

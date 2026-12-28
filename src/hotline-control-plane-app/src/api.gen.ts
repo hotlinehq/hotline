@@ -1708,7 +1708,7 @@ export interface components {
             from: string;
             /**
              * Format: date-time
-             * @description The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes.
+             * @description The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes. At most 11,000 steps, as Prometheus answers no more for one line: about a week a point a minute.
              */
             until: string;
             /** @description How long each point is: 60, a point a minute, or a whole number of minutes from 5, which reads every send in it. */

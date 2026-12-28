@@ -245,7 +245,8 @@ func worked(way observability.Way, selector string, step time.Duration, by []str
 	case observability.Slowest5Percent:
 		rates := "rate(" + selector + window + ")"
 		if perMinute {
-			rates = "rate(" + selector + "[" + lookBack + "])"
+			// As a growth: from the last two sends, of a proxy still sending.
+			rates = "irate(" + selector + "[" + lookBack + "])" + fresh
 		}
 		if buckets {
 			return "histogram_quantile(0.95, sum by (le, " + strings.Join(by, ", ") + ") (" + renamed(rates) + "))"

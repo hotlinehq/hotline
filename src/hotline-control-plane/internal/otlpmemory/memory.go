@@ -17,6 +17,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,9 @@ const (
 	// minute is how long each count of calls is.
 	minute = time.Minute
 	// mostProxies, mostKept and mostAllKept bound what it keeps: proxies, and
-	// the points it remembers of each and of all.
+	// the values it holds of each and of all. A minute of a line, each series
+	// of a gauge in it, the last point of a series and each bucket of a
+	// histogram are one value each.
 	mostProxies = 10000
 	mostKept    = 50000
 	mostAllKept = 500000
@@ -58,15 +61,20 @@ type Source struct {
 	minutes map[string]map[line]map[time.Time]*cell
 	// totals is, by proxy, the last point of each series that counts since a
 	// start, to learn what it adds and leave out one sent late, and each point
-	// of the counts of a send and of a gauge, to leave out one sent again.
+	// of the counts of a send, to leave out one sent again.
 	totals map[string]map[series]total
-	// kept is how many points totals holds.
-	kept int
+	// held is how many values it holds of each proxy, and allHeld of all.
+	held    map[string]int
+	allHeld int
+	// forgot is when it last forgot what is older than keep, as a send
+	// forgets at most once a minute.
+	forgot time.Time
 }
 
 // line is one line of a measure: its metric, and the values of the
-// attributes the measure splits it by, in the reading's order, each ended
-// with a zero byte.
+// attributes the measure splits it by, in the reading's order, each quoted
+// as Go quotes a string and ended by a zero byte, which a quoted value
+// never holds, so any value comes back as it was.
 type line struct {
 	metric, labels string
 }
@@ -82,8 +90,7 @@ type cell struct {
 
 // series is one series of a proxy, by a hash of its metric's name and its
 // attributes, so a key is small whatever they hold, and by its start. For
-// the counts of a send and for a gauge, it is one point of the series, also
-// by its time.
+// the counts of a send, it is one point of the series, also by its time.
 type series struct {
 	attributes [sha256.Size]byte
 	sinceStart bool
@@ -103,7 +110,7 @@ func New(now func() time.Time) *Source {
 	for _, measure := range observability.Measures() {
 		readings[measure.Reads().Metric] = measure.Reads()
 	}
-	return &Source{now: now, started: now(), readings: readings, minutes: map[string]map[line]map[time.Time]*cell{}, totals: map[string]map[series]total{}}
+	return &Source{now: now, started: now(), readings: readings, minutes: map[string]map[line]map[time.Time]*cell{}, totals: map[string]map[series]total{}, held: map[string]int{}}
 }
 
 func (m *Source) proxies() map[string]bool {
@@ -180,7 +187,9 @@ func (m *Source) take(data *metricspb.MetricsData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
-	m.forget(now.Add(-keep))
+	if now.Sub(m.forgot) >= minute {
+		m.forget(now.Add(-keep))
+	}
 	known := m.proxies()
 	for _, resource := range data.GetResourceMetrics() {
 		instance := textOf(resource.GetResource().GetAttributes(), "service.instance.id")
@@ -259,7 +268,9 @@ func (m *Source) add(instance string, reading observability.Reading, temporality
 			return
 		}
 	}
-	m.cellOf(instance, reading, point.GetAttributes(), at).growth += growth
+	if into, has := m.cellOf(instance, reading, point.GetAttributes(), at); has {
+		into.growth += growth
+	}
 }
 
 // addCounted adds the values one point of a histogram counted, as add adds a
@@ -286,27 +297,36 @@ func (m *Source) addCounted(instance string, reading observability.Reading, temp
 			return
 		}
 	}
-	into := m.cellOf(instance, reading, point.GetAttributes(), at)
-	into.counted = into.counted.with(counted)
+	into, has := m.cellOf(instance, reading, point.GetAttributes(), at)
+	if !has {
+		return
+	}
+	sum := into.counted.with(counted)
+	if more := sizeOf(sum) - sizeOf(into.counted); m.holds(instance, more) {
+		into.counted = sum
+	}
 }
 
 // addValue keeps one point of a gauge as the highest and lowest of its
-// series in its minute, unless it was sent before or is one too many.
+// series in its minute, unless its series is one too many. A point sent
+// again changes neither.
 func (m *Source) addValue(instance string, reading observability.Reading, point *metricspb.NumberDataPoint, now time.Time) {
 	value := point.GetAsDouble() + float64(point.GetAsInt())
 	at, fits := timeOf(point.GetTimeUnixNano(), now)
 	if math.IsNaN(value) || math.IsInf(value, 0) || !fits {
 		return
 	}
-	key, _ := seriesOf(reading.Metric, point.GetAttributes(), 0, point.GetTimeUnixNano(), metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA)
-	if _, _, later := m.remember(instance, key, total{count: value, at: at}); !later {
+	into, has := m.cellOf(instance, reading, point.GetAttributes(), at)
+	if !has {
 		return
 	}
-	into := m.cellOf(instance, reading, point.GetAttributes(), at)
 	if into.highest == nil {
 		into.highest, into.lowest = map[[sha256.Size]byte]float64{}, map[[sha256.Size]byte]float64{}
 	}
 	whole := keyOf(reading.Metric, point.GetAttributes())
+	if _, known := into.highest[whole]; !known && !m.holds(instance, 1) {
+		return
+	}
 	if highest, ok := into.highest[whole]; !ok || value > highest {
 		into.highest[whole] = value
 	}
@@ -344,18 +364,20 @@ func (m *Source) startedBefore(start uint64, now time.Time) bool {
 	return time.Unix(0, int64(start)).UTC().Before(latest(m.started, now.Add(-keep))) //nolint:gosec // as for timeOf.
 }
 
-// cellOf is the cell of the line a point belongs to in the minute of at.
-func (m *Source) cellOf(instance string, reading observability.Reading, attributes []*commonpb.KeyValue, at time.Time) *cell {
-	var labels strings.Builder
+// cellOf is the cell of the line a point belongs to in the minute of at,
+// and false when it is new and one too many.
+func (m *Source) cellOf(instance string, reading observability.Reading, attributes []*commonpb.KeyValue, at time.Time) (*cell, bool) {
+	values := make([]string, 0, len(reading.SplitBy))
 	for _, name := range reading.SplitBy {
-		labels.WriteString(textOf(attributes, name) + "\x00")
+		values = append(values, strconv.Quote(textOf(attributes, name)))
 	}
+	labels := strings.Join(values, "\x00")
 	lines := m.minutes[instance]
 	if lines == nil {
 		lines = map[line]map[time.Time]*cell{}
 		m.minutes[instance] = lines
 	}
-	key := line{metric: reading.Metric, labels: labels.String()}
+	key := line{metric: reading.Metric, labels: labels}
 	cells := lines[key]
 	if cells == nil {
 		cells = map[time.Time]*cell{}
@@ -363,10 +385,41 @@ func (m *Source) cellOf(instance string, reading observability.Reading, attribut
 	}
 	into := cells[at.Truncate(minute)]
 	if into == nil {
+		if !m.holds(instance, 1) {
+			return nil, false
+		}
 		into = &cell{}
 		cells[at.Truncate(minute)] = into
 	}
-	return into
+	return into, true
+}
+
+// holds takes more values for a proxy, or gives some back when more is
+// below 0, and false when they are too many.
+func (m *Source) holds(instance string, more int) bool {
+	if more > 0 && (m.held[instance]+more > mostKept || m.allHeld+more > mostAllKept) {
+		return false
+	}
+	m.held[instance] += more
+	m.allHeld += more
+	if m.held[instance] == 0 {
+		delete(m.held, instance)
+	}
+	return true
+}
+
+// sizeOf is how many values a histogram holds: its buckets.
+func sizeOf(counted *buckets) int {
+	if counted == nil {
+		return 0
+	}
+	return len(counted.counts)
+}
+
+// sizeOfCell is how many values a cell holds: itself, a gauge's series and a
+// histogram's buckets.
+func sizeOfCell(each *cell) int {
+	return 1 + len(each.highest) + sizeOf(each.counted)
 }
 
 // remember keeps the last point of a series, and gives the one before, if
@@ -380,13 +433,12 @@ func (m *Source) remember(instance string, key series, last total) (total, bool,
 		m.totals[instance] = all
 	}
 	before, seen := all[key]
-	switch {
-	case seen && !last.at.After(before.at):
+	more := 1 + sizeOf(last.counted)
+	if seen {
+		more = sizeOf(last.counted) - sizeOf(before.counted)
+	}
+	if (seen && !last.at.After(before.at)) || !m.holds(instance, more) {
 		return before, seen, false
-	case !seen && (len(all) >= mostKept || m.kept >= mostAllKept):
-		return before, seen, false
-	case !seen:
-		m.kept++
 	}
 	all[key] = last
 	return before, seen, true
@@ -401,10 +453,12 @@ func latest(a, b time.Time) time.Time {
 
 // forget drops the minutes before before, and the points sent before it.
 func (m *Source) forget(before time.Time) {
+	m.forgot = m.now()
 	for instance, lines := range m.minutes {
 		for key, cells := range lines {
-			for minute := range cells {
+			for minute, each := range cells {
 				if minute.Before(before) {
+					m.holds(instance, -sizeOfCell(each))
 					delete(cells, minute)
 				}
 			}
@@ -419,8 +473,8 @@ func (m *Source) forget(before time.Time) {
 	for instance, all := range m.totals {
 		for key, last := range all {
 			if last.at.Before(before) {
+				m.holds(instance, -1-sizeOf(last.counted))
 				delete(all, key)
-				m.kept--
 			}
 		}
 		if len(all) == 0 {
@@ -461,7 +515,8 @@ func labelsOf(reading observability.Reading, key line) map[string]string {
 	labels := map[string]string{}
 	values := strings.Split(key.labels, "\x00")
 	for n, name := range reading.SplitBy {
-		labels[name] = values[n]
+		// cellOf quoted each value, so it unquotes.
+		labels[name], _ = strconv.Unquote(values[n])
 	}
 	return labels
 }
@@ -514,6 +569,10 @@ func gauged(way observability.Way, cells []*cell) (float64, bool) {
 	var result float64
 	has := false
 	for _, each := range cells {
+		// A minute whose one series did not fit holds no value.
+		if len(each.highest) == 0 {
+			continue
+		}
 		var value float64
 		switch way {
 		case observability.HighestSum:

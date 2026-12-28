@@ -139,14 +139,15 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.asksFrom(11, "run-10")).To(HaveLen(1))
 	})
 
-	It("take at most 10000 proxies, and remember 50000 points of each", func() {
+	It("take at most 10000 proxies, and hold 50000 values of each", func() {
 		sut := forMemory()
 		sut.SendsMany(0, 10001, 1)
 		sut.SendsMany(0, 1, 50001)
 
 		Expect(sut.Asks("run-10000")).To(BeEmpty())
 		Expect(sut.PointsOf("run-9999")).To(Equal([]float64{1}))
-		Expect(sut.PointsOf("run-0")).To(Equal([]float64{50000}), "the calls of 50000 series, as the first came twice")
+		Expect(sut.PointsOf("run-0")).To(Equal([]float64{49999}),
+			"the calls of 49999 series: each last point is a value, and so is their minute, and the first came twice")
 	})
 
 	It("know a series by its attributes in any order", func() {
@@ -198,13 +199,60 @@ var _ = Describe("Metrics kept in memory", func() {
 		sut.Sends("run-1", cumulative,
 			sut.upDown("http.server.active_requests", 9, 0, 3, "hotline.ingress", "connect"),
 			sut.upDown("http.server.active_requests", 9, 0, 5, "hotline.ingress", "forward_proxy"))
-		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 0, 4, "hotline.ingress", "connect"))
+		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 0, 3, "hotline.ingress", "connect"))
 		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 2, 2, "hotline.ingress", "connect"))
 
 		Expect(sut.AsksFor(observability.CallsInProgress, time.Minute, "run-1")).To(Equal([]observability.Series{
 			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "connect"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 3}, {At: sut.minute(9, 2), Value: 2}}},
 			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "forward_proxy"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 5}}},
-		}), "the point sent again at 9:00 is left out, whatever it holds")
+		}), "the point sent again at 9:00 changes nothing")
+	})
+
+	It("hold at most 50000 values of a proxy over all its minutes, each minute of a line and each series in it being one", func() {
+		sut := forMemory()
+		var lines []*metricspb.Metric
+		for n := range 30000 {
+			lines = append(lines, sut.upDown("http.server.active_requests", 9, 0, 1, "hotline.ingress", strconv.Itoa(n)))
+		}
+		sut.Sends("run-1", cumulative, lines...)
+		for n, line := range lines {
+			lines[n] = sut.upDown("http.server.active_requests", 9, 1, 1, "hotline.ingress", line.GetSum().GetDataPoints()[0].GetAttributes()[0].GetValue().GetStringValue())
+		}
+		sut.Sends("run-1", cumulative, lines...)
+
+		answer := sut.AsksFor(observability.CallsInProgress, time.Minute, "run-1")
+		Expect(answer).To(HaveLen(25000), "each line's first minute holds the minute and its series")
+		Expect(answer[0].Points).To(HaveLen(1), "no room is left for 9:01")
+	})
+
+	It("leave out a new series or histogram when its minute fits but the rest does not", func() {
+		sut := forMemory()
+		var lines []*metricspb.Metric
+		for n := range 24998 {
+			lines = append(lines, sut.upDown("http.server.active_requests", 9, 0, 1, "hotline.ingress", strconv.Itoa(n)))
+		}
+		lines = append(lines,
+			sut.upDown("http.server.active_requests", 9, 0, 1, "hotline.ingress", "both", "server.port", "1"),
+			sut.upDown("http.server.active_requests", 9, 0, 1, "hotline.ingress", "both", "server.port", "2"))
+		sut.Sends("run-1", cumulative, lines...)
+		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 1, 7, "hotline.ingress", "late"))
+		Expect(sut.AsksFor(observability.CallsInProgress, time.Minute, "run-1")).To(HaveLen(24999), "the late line's minute is the last value, and its series does not fit")
+
+		sut.Sends("run-2", cumulative, lines...)
+		sut.Sends("run-2", cumulative, sut.since(9, 1, sut.durations(9, 1)))
+		Expect(sut.AsksFor(observability.SlowestCallSeconds, time.Minute, "run-2")).To(BeEmpty(), "its last point is the last value, and its minute does not fit")
+	})
+
+	It("answer a line split by values that hold any character as they were sent", func() {
+		sut := forMemory()
+		sut.Sends("run-1", delta,
+			sut.counter("hotline.exporter.dropped", 9, 0, 1, "hotline.exporter", "a\x00", "hotline.drop.reason", "b"),
+			sut.counter("hotline.exporter.dropped", 9, 0, 2, "hotline.exporter", "a", "hotline.drop.reason", "\x00b"))
+
+		Expect(sut.AsksFor(observability.RecordsLost, time.Minute, "run-1")).To(ConsistOf(
+			observability.Series{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.exporter": "a\x00", "hotline.drop.reason": "b"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 1}}},
+			observability.Series{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.exporter": "a", "hotline.drop.reason": "\x00b"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 2}}},
+		))
 	})
 
 	It("add up a gauge's series where the measure asks for it, and take the lowest where it asks for that", func() {

@@ -2029,7 +2029,7 @@ components:
           maxItems: 500
           items: { type: string, minLength: 1, maxLength: 100 }
         from: { type: string, format: date-time, description: 'The first minute, on a whole minute.' }
-        until: { type: string, format: date-time, description: 'The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes.' }
+        until: { type: string, format: date-time, description: 'The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes. At most 11,000 steps, as Prometheus answers no more for one line: about a week a point a minute.' }
         stepSeconds: { type: integer, minimum: 60, maximum: 2678400, description: 'How long each point is: 60, a point a minute, or a whole number of minutes from 5, which reads every send in it.' }
     QueryAnswer:
       type: object

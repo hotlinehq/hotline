@@ -128,6 +128,12 @@ var _ = Describe("A question", func() {
 		sut.question.ServiceInstanceIDs = []string{"run-1"}
 		sut.question.Until = sut.question.From.Add(31 * 24 * time.Hour)
 		Expect(sut.Check()).To(MatchError(observability.ErrPoints), "a month, a point a minute")
+
+		sut.question.Until = sut.question.From.Add(11000 * time.Minute)
+		Expect(sut.Check()).To(Succeed(), "as many steps as Prometheus answers")
+
+		sut.question.Until = sut.question.From.Add(8 * 24 * time.Hour)
+		Expect(sut.Check()).To(MatchError(observability.ErrPoints), "8 days of one proxy a point a minute, more steps than Prometheus answers")
 	})
 })
 

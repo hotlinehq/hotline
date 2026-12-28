@@ -14,8 +14,13 @@ const (
 	mostScale  = 20
 	leastScale = -10
 	// mostBuckets is the most buckets a histogram may have, more than the 160
-	// the proxy sends, so one sent with more is left out.
+	// the proxy sends, so one sent with more is left out. Two histograms
+	// added up get wider buckets until they fit in as many.
 	mostBuckets = 1000
+	// mostPower is the highest power of 2 a bucket's bound may be, and the
+	// lowest its minus: far past any duration in seconds, and small enough
+	// that a bound and an index never overflow.
+	mostPower = 64
 )
 
 // buckets is what an exponential histogram counted: at its scale, values
@@ -30,12 +35,21 @@ type buckets struct {
 }
 
 // bucketsOf is what a point counted, and false for a point that cannot be
-// read: one with values below 0, a scale out of bounds, or too many
-// buckets. Durations are never below 0.
+// read: one with values below 0, a scale out of bounds, too many buckets,
+// or buckets with bounds past 2 to the power mostPower or its minus.
+// Durations are never below 0.
 func bucketsOf(point *metricspb.ExponentialHistogramDataPoint) (*buckets, bool) {
 	positive := point.GetPositive()
 	if point.GetScale() > mostScale || point.GetScale() < leastScale || len(point.GetNegative().GetBucketCounts()) > 0 ||
 		len(positive.GetBucketCounts()) > mostBuckets {
+		return nil, false
+	}
+	// At scale s, bucket i starts at 2 to the power i times 2 to the power
+	// -s, so the indexes within the bounds are at most mostPower times 2 to
+	// the power s. Below scale -6 a bucket is wider than that, and only the
+	// zero bucket is read.
+	most := int64(mostPower) << max(point.GetScale(), 0) >> max(-point.GetScale(), 0)
+	if first := int64(positive.GetOffset()); first < -most || first+int64(len(positive.GetBucketCounts())) > most {
 		return nil, false
 	}
 	return &buckets{scale: point.GetScale(), zero: point.GetZeroCount(), offset: positive.GetOffset(), counts: slices.Clone(positive.GetBucketCounts())}, true
@@ -58,7 +72,8 @@ func (b *buckets) at(scale int32) *buckets {
 	return down
 }
 
-// with is what both counted, at the smaller scale of the two.
+// with is what both counted, at the smaller scale of the two, or smaller
+// still until all fits in mostBuckets.
 func (b *buckets) with(other *buckets) *buckets {
 	switch {
 	case other == nil:
@@ -67,6 +82,9 @@ func (b *buckets) with(other *buckets) *buckets {
 		return other
 	}
 	scale := min(b.scale, other.scale)
+	for scale > leastScale && spanOf(scale, b, other) > mostBuckets {
+		scale--
+	}
 	one, two := b.at(scale), other.at(scale)
 	sum := &buckets{scale: scale, zero: one.zero + two.zero}
 	if len(one.counts) == 0 {
@@ -85,6 +103,24 @@ func (b *buckets) with(other *buckets) *buckets {
 		}
 	}
 	return sum
+}
+
+// spanOf is how many buckets the buckets of both take at a scale no larger
+// than theirs, from the first of either to the last.
+func spanOf(scale int32, histograms ...*buckets) int64 {
+	first, last := int64(math.MaxInt64), int64(math.MinInt64)
+	for _, b := range histograms {
+		if len(b.counts) == 0 {
+			continue
+		}
+		shift := b.scale - scale
+		first = min(first, int64(b.offset>>shift))
+		last = max(last, int64((b.offset+int32(len(b.counts))-1)>>shift)) //nolint:gosec // at most mostBuckets.
+	}
+	if first > last {
+		return 0
+	}
+	return last - first + 1
 }
 
 // since is what b counted after before did, of the same series counting
@@ -141,6 +177,8 @@ func (b *buckets) quantile(q float64) (float64, bool) {
 	if count := b.counts[n]; count > 0 {
 		share = min(1, (rank-seen)/float64(count))
 	}
-	base := math.Exp2(math.Exp2(-float64(b.scale)))
-	return math.Pow(base, float64(b.offset)+float64(n)+share), true
+	// At scale s the bound at index i is 2 to the power i times 2 to the
+	// power -s. bucketsOf keeps the bounds near 2 to the power mostPower, and
+	// adding up widens a bucket at most to scale -6, so it is never infinite.
+	return math.Exp2((float64(b.offset) + float64(n) + share) * math.Exp2(-float64(b.scale))), true
 }
