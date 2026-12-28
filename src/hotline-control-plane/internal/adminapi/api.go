@@ -101,7 +101,9 @@ func refused(err error) error {
 		return brokenRule("body.tags", err)
 	case errors.Is(err, apikeys.ErrEnd):
 		return brokenRule("body.endsAt", err)
-	// The schema of a query already refuses any other measure and step.
+	// The schema of a query already refuses any other measure.
+	case errors.Is(err, observability.ErrStep):
+		return brokenRule("body.stepSeconds", err)
 	case errors.Is(err, observability.ErrProxies):
 		return brokenRule("body.serviceInstanceIds", err)
 	case errors.Is(err, observability.ErrFrom):

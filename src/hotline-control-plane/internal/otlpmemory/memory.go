@@ -1,7 +1,8 @@
 // Package otlpmemory is an observability source kept in memory, for tests,
 // the demo and trying Hotline on one computer, never for real use. It takes
-// the OTLP that proxies send over HTTP, keeps how many calls each proxy made
-// in each minute of the last two hours, and answers questions about them.
+// the OTLP that proxies send over HTTP, keeps each minute of the last two
+// hours of the metrics the measures of package observability read, and
+// answers questions about them.
 package otlpmemory
 
 import (
@@ -10,10 +11,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,52 +40,75 @@ const (
 	mostAllKept = 500000
 	// mostBody is the most a request may hold, packed or not.
 	mostBody = 4 << 20
-	requests = "http.client.requests"
 )
 
-// Source keeps the calls of each proxy. It is an http.Handler for the OTLP
+// Source keeps the metrics of each proxy. It is an http.Handler for the OTLP
 // paths /v1/metrics, /v1/logs and /v1/traces: it keeps only the metrics.
 type Source struct {
 	now func() time.Time
-	// started is when it started: a series that started before counted calls
+	// started is when it started: a series that started before counted what
 	// it never heard of.
 	started time.Time
+	// readings are what the measures read, by the metric they read.
+	readings map[string]observability.Reading
 
 	mu sync.Mutex
-	// calls is how many calls each proxy made, by its service.instance.id,
-	// in each minute, by when the minute starts.
-	calls map[string]map[time.Time]float64
+	// minutes are, for each proxy by its service.instance.id, what each line
+	// of a measure holds in each minute, by when the minute starts.
+	minutes map[string]map[line]map[time.Time]*cell
 	// totals is, by proxy, the last point of each series that counts since a
-	// start, to learn how many calls it adds and leave out one sent late, and
-	// each point of the calls of a send, to leave out one sent again.
+	// start, to learn what it adds and leave out one sent late, and each point
+	// of the counts of a send and of a gauge, to leave out one sent again.
 	totals map[string]map[series]total
 	// kept is how many points totals holds.
 	kept int
 }
 
-// series is one series of counts of a proxy, by a hash of its attributes,
-// so a key is small whatever they hold, and by its start. For the calls of a
-// send, it is one point of the series, also by its time.
+// line is one line of a measure: its metric, and the values of the
+// attributes the measure splits it by, in the reading's order, each ended
+// with a zero byte.
+type line struct {
+	metric, labels string
+}
+
+// cell is what one line holds in one minute: a counter's growth, each
+// series' highest and lowest of a gauge, by series, or the values a
+// histogram counted.
+type cell struct {
+	growth          float64
+	highest, lowest map[[sha256.Size]byte]float64
+	counted         *buckets
+}
+
+// series is one series of a proxy, by a hash of its metric's name and its
+// attributes, so a key is small whatever they hold, and by its start. For
+// the counts of a send and for a gauge, it is one point of the series, also
+// by its time.
 type series struct {
 	attributes [sha256.Size]byte
 	sinceStart bool
 	start, at  uint64
 }
 
-// total is the count of a series as it was sent at.
+// total is the count, or the histogram, of a series as it was sent at.
 type total struct {
-	count float64
-	at    time.Time
+	count   float64
+	counted *buckets
+	at      time.Time
 }
 
 // New is an empty Source that tells the time with now.
 func New(now func() time.Time) *Source {
-	return &Source{now: now, started: now(), calls: map[string]map[time.Time]float64{}, totals: map[string]map[series]total{}}
+	readings := map[string]observability.Reading{}
+	for _, measure := range observability.Measures() {
+		readings[measure.Reads().Metric] = measure.Reads()
+	}
+	return &Source{now: now, started: now(), readings: readings, minutes: map[string]map[line]map[time.Time]*cell{}, totals: map[string]map[series]total{}}
 }
 
 func (m *Source) proxies() map[string]bool {
 	known := map[string]bool{}
-	for instance := range m.calls {
+	for instance := range m.minutes {
 		known[instance] = true
 	}
 	for instance := range m.totals {
@@ -147,8 +174,8 @@ func statusOf(err error) int {
 	return http.StatusBadRequest
 }
 
-// take adds the calls of http.client.requests to the minute each point was
-// sent in, and forgets what is older than keep.
+// take keeps the points of the metrics the measures read, each in the
+// minute it was sent in, and forgets what is older than keep.
 func (m *Source) take(data *metricspb.MetricsData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -163,66 +190,188 @@ func (m *Source) take(data *metricspb.MetricsData) {
 		known[instance] = true
 		for _, scope := range resource.GetScopeMetrics() {
 			for _, metric := range scope.GetMetrics() {
-				sum := metric.GetSum()
-				if metric.GetName() != requests || !sum.GetIsMonotonic() {
-					continue
-				}
-				for _, point := range sum.GetDataPoints() {
-					m.add(instance, sum.GetAggregationTemporality(), point, now)
-				}
+				m.takeMetric(instance, metric, now)
 			}
 		}
 	}
 }
 
-// add adds the calls of one point. A point that counts the calls of its
-// send adds them all. A point that counts since a start adds what came since
-// the series' last count, or all when the series started again, or started
-// after the Source did and within the keep before now, so none of its
-// counts can have been forgotten: the first count of a series that started
-// before adds nothing, as it holds calls the Source never heard of or forgot.
-// Either adds nothing when it was sent before, as a send that is tried
-// again, or is one point too many to remember.
-func (m *Source) add(instance string, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
-	count := point.GetAsDouble() + float64(point.GetAsInt())
-	at := time.Unix(0, int64(point.GetTimeUnixNano())).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
-	if math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || at.Before(now.Add(-keep)) || at.After(now.Add(minute)) {
+// takeMetric keeps the points of one metric, if a measure reads it and it is
+// of the kind the measure reads: a counter for a growth, a gauge or a sum
+// that goes up and down for a gauge's values, an exponential histogram for
+// the slowest calls.
+func (m *Source) takeMetric(instance string, metric *metricspb.Metric, now time.Time) {
+	reading, read := m.readings[metric.GetName()]
+	if !read {
 		return
 	}
-	key := series{attributes: keyOf(point.GetAttributes()), start: point.GetStartTimeUnixNano()}
-	switch temporality {
-	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
-		key.at = point.GetTimeUnixNano()
-	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
-		key.sinceStart = true
+	switch reading.Way {
+	case observability.PerSecond, observability.Count:
+		if sum := metric.GetSum(); sum.GetIsMonotonic() {
+			for _, point := range sum.GetDataPoints() {
+				m.add(instance, reading, sum.GetAggregationTemporality(), point, now)
+			}
+		}
+	case observability.Slowest5Percent:
+		histogram := metric.GetExponentialHistogram()
+		for _, point := range histogram.GetDataPoints() {
+			m.addCounted(instance, reading, histogram.GetAggregationTemporality(), point, now)
+		}
 	default:
+		points := metric.GetGauge().GetDataPoints()
+		if sum := metric.GetSum(); sum != nil && !sum.GetIsMonotonic() {
+			points = sum.GetDataPoints()
+		}
+		for _, point := range points {
+			m.addValue(instance, reading, point, now)
+		}
+	}
+}
+
+// add adds the growth of one point of a counter. A point that counts the
+// growth of its send adds it all. A point that counts since a start adds
+// what came since the series' last count, or all when the series started
+// again, or started after the Source did and within the keep before now, so
+// none of its counts can have been forgotten: the first count of a series
+// that started before adds nothing, as it holds what the Source never heard
+// of or forgot. Either adds nothing when it was sent before, as a send that
+// is tried again, or is one point too many to remember.
+func (m *Source) add(instance string, reading observability.Reading, temporality metricspb.AggregationTemporality, point *metricspb.NumberDataPoint, now time.Time) {
+	count := point.GetAsDouble() + float64(point.GetAsInt())
+	at, fits := timeOf(point.GetTimeUnixNano(), now)
+	if math.IsNaN(count) || math.IsInf(count, 0) || count < 0 || !fits {
+		return
+	}
+	key, known := seriesOf(reading.Metric, point.GetAttributes(), point.GetStartTimeUnixNano(), point.GetTimeUnixNano(), temporality)
+	if !known {
 		return
 	}
 	before, seen, later := m.remember(instance, key, total{count: count, at: at})
 	if !later {
 		return
 	}
-	calls := count
+	growth := count
 	if key.sinceStart {
-		start := time.Unix(0, int64(key.start)).UTC() //nolint:gosec // as for at.
 		switch {
 		case seen && before.count <= count:
-			calls = count - before.count
-		case !seen && start.Before(latest(m.started, now.Add(-keep))):
+			growth = count - before.count
+		case !seen && m.startedBefore(key.start, now):
 			return
 		}
 	}
-	minutes := m.calls[instance]
-	if minutes == nil {
-		minutes = map[time.Time]float64{}
-		m.calls[instance] = minutes
+	m.cellOf(instance, reading, point.GetAttributes(), at).growth += growth
+}
+
+// addCounted adds the values one point of a histogram counted, as add adds a
+// counter's growth.
+func (m *Source) addCounted(instance string, reading observability.Reading, temporality metricspb.AggregationTemporality, point *metricspb.ExponentialHistogramDataPoint, now time.Time) {
+	counted, valid := bucketsOf(point)
+	at, fits := timeOf(point.GetTimeUnixNano(), now)
+	if !valid || !fits {
+		return
 	}
-	minutes[at.Truncate(minute)] += calls
+	key, known := seriesOf(reading.Metric, point.GetAttributes(), point.GetStartTimeUnixNano(), point.GetTimeUnixNano(), temporality)
+	if !known {
+		return
+	}
+	before, seen, later := m.remember(instance, key, total{counted: counted, at: at})
+	if !later {
+		return
+	}
+	if key.sinceStart {
+		switch {
+		case seen:
+			counted = counted.since(before.counted)
+		case m.startedBefore(key.start, now):
+			return
+		}
+	}
+	into := m.cellOf(instance, reading, point.GetAttributes(), at)
+	into.counted = into.counted.with(counted)
+}
+
+// addValue keeps one point of a gauge as the highest and lowest of its
+// series in its minute, unless it was sent before or is one too many.
+func (m *Source) addValue(instance string, reading observability.Reading, point *metricspb.NumberDataPoint, now time.Time) {
+	value := point.GetAsDouble() + float64(point.GetAsInt())
+	at, fits := timeOf(point.GetTimeUnixNano(), now)
+	if math.IsNaN(value) || math.IsInf(value, 0) || !fits {
+		return
+	}
+	key, _ := seriesOf(reading.Metric, point.GetAttributes(), 0, point.GetTimeUnixNano(), metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA)
+	if _, _, later := m.remember(instance, key, total{count: value, at: at}); !later {
+		return
+	}
+	into := m.cellOf(instance, reading, point.GetAttributes(), at)
+	if into.highest == nil {
+		into.highest, into.lowest = map[[sha256.Size]byte]float64{}, map[[sha256.Size]byte]float64{}
+	}
+	whole := keyOf(reading.Metric, point.GetAttributes())
+	if highest, ok := into.highest[whole]; !ok || value > highest {
+		into.highest[whole] = value
+	}
+	if lowest, ok := into.lowest[whole]; !ok || value < lowest {
+		into.lowest[whole] = value
+	}
+}
+
+// timeOf is when a point was sent, and whether it is within the keep before
+// now and at most a minute ahead.
+func timeOf(nanoseconds uint64, now time.Time) (time.Time, bool) {
+	at := time.Unix(0, int64(nanoseconds)).UTC() //nolint:gosec // a time past 2262 is cut, and nothing that far is taken.
+	return at, !at.Before(now.Add(-keep)) && !at.After(now.Add(minute))
+}
+
+// seriesOf is the key of a point: the series and its start when it counts
+// since a start, the point itself when it counts its send. Neither kind
+// of temporality is unknown.
+func seriesOf(metric string, attributes []*commonpb.KeyValue, start, at uint64, temporality metricspb.AggregationTemporality) (series, bool) {
+	key := series{attributes: keyOf(metric, attributes), start: start}
+	switch temporality {
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_DELTA:
+		key.at = at
+	case metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE:
+		key.sinceStart = true
+	default:
+		return key, false
+	}
+	return key, true
+}
+
+// startedBefore says whether a series started before the Source did, or more
+// than the keep before now, so its first count holds what it never heard of.
+func (m *Source) startedBefore(start uint64, now time.Time) bool {
+	return time.Unix(0, int64(start)).UTC().Before(latest(m.started, now.Add(-keep))) //nolint:gosec // as for timeOf.
+}
+
+// cellOf is the cell of the line a point belongs to in the minute of at.
+func (m *Source) cellOf(instance string, reading observability.Reading, attributes []*commonpb.KeyValue, at time.Time) *cell {
+	var labels strings.Builder
+	for _, name := range reading.SplitBy {
+		labels.WriteString(textOf(attributes, name) + "\x00")
+	}
+	lines := m.minutes[instance]
+	if lines == nil {
+		lines = map[line]map[time.Time]*cell{}
+		m.minutes[instance] = lines
+	}
+	key := line{metric: reading.Metric, labels: labels.String()}
+	cells := lines[key]
+	if cells == nil {
+		cells = map[time.Time]*cell{}
+		lines[key] = cells
+	}
+	into := cells[at.Truncate(minute)]
+	if into == nil {
+		into = &cell{}
+		cells[at.Truncate(minute)] = into
+	}
+	return into
 }
 
 // remember keeps the last point of a series, and gives the one before, if
 // any. It keeps nothing and gives false when the point is no later than the
-// one before (for the calls of a send, when it is the same point), or is one
+// one before (for a point of a send, when it is the same point), or is one
 // too many.
 func (m *Source) remember(instance string, key series, last total) (total, bool, bool) {
 	all := m.totals[instance]
@@ -250,16 +399,21 @@ func latest(a, b time.Time) time.Time {
 	return b
 }
 
-// forget drops the minutes before before, and the counts sent before it.
+// forget drops the minutes before before, and the points sent before it.
 func (m *Source) forget(before time.Time) {
-	for instance, minutes := range m.calls {
-		for minute := range minutes {
-			if minute.Before(before) {
-				delete(minutes, minute)
+	for instance, lines := range m.minutes {
+		for key, cells := range lines {
+			for minute := range cells {
+				if minute.Before(before) {
+					delete(cells, minute)
+				}
+			}
+			if len(cells) == 0 {
+				delete(lines, key)
 			}
 		}
-		if len(minutes) == 0 {
-			delete(m.calls, instance)
+		if len(lines) == 0 {
+			delete(m.minutes, instance)
 		}
 	}
 	for instance, all := range m.totals {
@@ -275,26 +429,113 @@ func (m *Source) forget(before time.Time) {
 	}
 }
 
-// Answer gives the requests per second of each proxy in each minute it heard
+// Answer gives the measure of each line of each proxy in each step it heard
 // of from the question's From until its Until.
 func (m *Source) Answer(_ context.Context, question observability.Question) ([]observability.Series, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.forget(m.now().Add(-keep))
+	reading := question.Measure.Reads()
 	var answer []observability.Series
 	for _, instance := range question.ServiceInstanceIDs {
-		var points []observability.Point
-		for at, calls := range m.calls[instance] {
-			if !at.Before(question.From) && at.Before(question.Until) {
-				points = append(points, observability.Point{At: at, Value: calls / minute.Seconds()})
+		var lines []observability.Series
+		for key, cells := range m.minutes[instance] {
+			if key.metric != reading.Metric {
+				continue
+			}
+			if points := pointsOf(reading.Way, cells, question); len(points) > 0 {
+				lines = append(lines, observability.Series{ServiceInstanceID: instance, Labels: labelsOf(reading, key), Points: points})
 			}
 		}
-		if len(points) > 0 {
-			slices.SortFunc(points, func(a, b observability.Point) int { return a.At.Compare(b.At) })
-			answer = append(answer, observability.Series{ServiceInstanceID: instance, Points: points})
-		}
+		slices.SortFunc(lines, func(a, b observability.Series) int { return cmp.Compare(fmt.Sprint(a.Labels), fmt.Sprint(b.Labels)) })
+		answer = append(answer, lines...)
 	}
 	return answer, nil
+}
+
+// labelsOf are the values a line is split by, by their attributes' names.
+func labelsOf(reading observability.Reading, key line) map[string]string {
+	if len(reading.SplitBy) == 0 {
+		return nil
+	}
+	labels := map[string]string{}
+	values := strings.Split(key.labels, "\x00")
+	for n, name := range reading.SplitBy {
+		labels[name] = values[n]
+	}
+	return labels
+}
+
+// pointsOf works out a line's point of each step that has a minute.
+func pointsOf(way observability.Way, cells map[time.Time]*cell, question observability.Question) []observability.Point {
+	steps := map[time.Time][]*cell{}
+	for at, each := range cells {
+		if !at.Before(question.From) && at.Before(question.Until) {
+			step := question.From.Add(at.Sub(question.From) / question.Step * question.Step)
+			steps[step] = append(steps[step], each)
+		}
+	}
+	var points []observability.Point
+	for step, each := range steps {
+		if value, has := measured(way, each, question.Step); has {
+			points = append(points, observability.Point{At: step, Value: value})
+		}
+	}
+	slices.SortFunc(points, func(a, b observability.Point) int { return a.At.Compare(b.At) })
+	return points
+}
+
+// measured is the measure of the minutes of one step.
+func measured(way observability.Way, cells []*cell, step time.Duration) (float64, bool) {
+	switch way {
+	case observability.PerSecond, observability.Count:
+		var growth float64
+		for _, each := range cells {
+			growth += each.growth
+		}
+		if way == observability.PerSecond {
+			return growth / step.Seconds(), true
+		}
+		return growth, true
+	case observability.Slowest5Percent:
+		var counted *buckets
+		for _, each := range cells {
+			counted = counted.with(each.counted)
+		}
+		return counted.quantile(0.95)
+	default:
+		return gauged(way, cells)
+	}
+}
+
+// gauged is a gauge's highest or lowest in the minutes of one step: of its
+// series together, the highest or lowest one, or their highest added up.
+func gauged(way observability.Way, cells []*cell) (float64, bool) {
+	var result float64
+	has := false
+	for _, each := range cells {
+		var value float64
+		switch way {
+		case observability.HighestSum:
+			for _, highest := range each.highest {
+				value += highest
+			}
+		case observability.Lowest:
+			value = slices.Min(slices.Collect(maps.Values(each.lowest)))
+		default:
+			value = slices.Max(slices.Collect(maps.Values(each.highest)))
+		}
+		switch {
+		case !has:
+			result = value
+		case way == observability.Lowest:
+			result = min(result, value)
+		default:
+			result = max(result, value)
+		}
+		has = true
+	}
+	return result, has
 }
 
 func textOf(attributes []*commonpb.KeyValue, key string) string {
@@ -306,10 +547,10 @@ func textOf(attributes []*commonpb.KeyValue, key string) string {
 	return ""
 }
 
-// keyOf is the same for the same attributes in any order.
-func keyOf(attributes []*commonpb.KeyValue) [sha256.Size]byte {
+// keyOf is the same for the same metric and attributes, in any order.
+func keyOf(metric string, attributes []*commonpb.KeyValue) [sha256.Size]byte {
 	sorted := slices.SortedFunc(slices.Values(attributes), func(a, b *commonpb.KeyValue) int { return cmp.Compare(a.GetKey(), b.GetKey()) })
 	// Marshalling a message of only these fields cannot fail.
 	key, _ := proto.MarshalOptions{Deterministic: true}.Marshal(&commonpb.KeyValueList{Values: sorted})
-	return sha256.Sum256(key)
+	return sha256.Sum256(append([]byte(metric+"\x00"), key...))
 }

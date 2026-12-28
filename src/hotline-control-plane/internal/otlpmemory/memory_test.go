@@ -193,6 +193,92 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.Asks("run-1")).To(BeEmpty(), "the earlier count is forgotten too, so a late count adds nothing, not all since its start")
 	})
 
+	It("answer a gauge's highest in each minute, a line for each value of the attribute that splits it", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.upDown("http.server.active_requests", 9, 0, 3, "hotline.ingress", "connect"),
+			sut.upDown("http.server.active_requests", 9, 0, 5, "hotline.ingress", "forward_proxy"))
+		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 0, 4, "hotline.ingress", "connect"))
+		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 2, 2, "hotline.ingress", "connect"))
+
+		Expect(sut.AsksFor(observability.CallsInProgress, time.Minute, "run-1")).To(Equal([]observability.Series{
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "connect"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 3}, {At: sut.minute(9, 2), Value: 2}}},
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "forward_proxy"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 5}}},
+		}), "the point sent again at 9:00 is left out, whatever it holds")
+	})
+
+	It("add up a gauge's series where the measure asks for it, and take the lowest where it asks for that", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.gauge("go.memory.used", 9, 0, 100, "go.memory.type", "stack"),
+			sut.gauge("go.memory.used", 9, 0, 900, "go.memory.type", "other"),
+			sut.gauge("hotline.certificate.not_after", 9, 0, 2000, "hotline.certificate.use", "proxy.tls"),
+			sut.gauge("hotline.certificate.not_after", 9, 1, 1000, "hotline.certificate.use", "proxy.tls"))
+
+		Expect(sut.ValuesOf(observability.MemoryUsedBytes, time.Minute, "run-1")).To(Equal([]float64{1000}))
+		Expect(sut.ValuesOf(observability.CertificateExpiry, 5*time.Minute, "run-1")).To(Equal([]float64{1000}))
+	})
+
+	It("count a counter's growth over each step, and its growth a second", func() {
+		sut := forMemory()
+		sut.Sends("run-1", delta,
+			sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"),
+			sut.counter("hotline.panics.caught", 9, 3, 2, "hotline.panic.place", "check"),
+			sut.counter("hotline.panics.caught", 9, 7, 4, "hotline.panic.place", "check"),
+			sut.counter("process.cpu.time", 9, 0, 30, "cpu.mode", "user"),
+			sut.counter("process.cpu.time", 9, 0, 15, "cpu.mode", "system"))
+
+		Expect(sut.ValuesOf(observability.PanicsCaught, 5*time.Minute, "run-1")).To(Equal([]float64{3, 4}), "9:00 to 9:05, then 9:05 to 9:10")
+		Expect(sut.ValuesOf(observability.ProcessorsInUse, time.Minute, "run-1")).To(Equal([]float64{0.75}), "45 seconds of a processor in a minute")
+	})
+
+	It("work out how long the slowest 5 percent of calls took from the histograms of the minutes", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.durations(9, 0, 0, 0, 0)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.durations(9, 1, 0, 18, 2)))
+		sut.Sends("run-1", cumulative, sut.since(9, 0, sut.durations(9, 1, 0, 18, 2)))
+
+		Expect(sut.ValuesOf(observability.SlowestCallSeconds, time.Minute, "run-1")).To(
+			HaveExactElements(BeNumerically("~", math.Sqrt2, 0.001)),
+			"of the 20 calls 18 took 0.5 to 1 second and 2 took 1 to 2; the 19th is half way into the last bucket, which grows twofold, so at 1 times the square root of 2; the send tried again counts once")
+	})
+
+	It("take the highest of the minutes of a wider step", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.gauge("hotline.exporter.queue.oldest.age", 9, 0, 2, "hotline.exporter", "otlp", "hotline.signal", "record"),
+			sut.gauge("hotline.exporter.queue.oldest.age", 9, 0, 7, "hotline.exporter", "otlp", "hotline.signal", "span"),
+			sut.gauge("hotline.exporter.queue.oldest.age", 9, 1, 9, "hotline.exporter", "otlp", "hotline.signal", "record"),
+			sut.gauge("hotline.exporter.queue.oldest.age", 9, 2, 1, "hotline.exporter", "otlp", "hotline.signal", "record"))
+
+		Expect(sut.ValuesOf(observability.OldestWaitSeconds, 5*time.Minute, "run-1")).To(Equal([]float64{9}))
+	})
+
+	It("leave out gauge values that are no numbers, and metrics no measure reads", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.gauge("go.memory.used", 9, 0, math.NaN()),
+			sut.gauge("go.memory.used", 9, 1, math.Inf(1)),
+			sut.counter("http.client.open_connections", 9, 0, 3))
+
+		Expect(sut.ValuesOf(observability.MemoryUsedBytes, time.Minute, "run-1")).To(BeEmpty())
+	})
+
+	It("leave out histograms it cannot read, from the future, of no kind of count, or of a series that started before it", func() {
+		sut := forMemory()
+		negative := sut.durations(9, 0, 1)
+		negative.GetExponentialHistogram().GetDataPoints()[0].Negative = &metricspb.ExponentialHistogramDataPoint_Buckets{BucketCounts: []uint64{1}}
+		fine := sut.durations(9, 0, 1)
+		fine.GetExponentialHistogram().GetDataPoints()[0].Scale = 21
+		late := sut.durations(9, 40, 1)
+		unknown := sut.durations(9, 1, 1)
+		unknown.GetExponentialHistogram().AggregationTemporality = metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_UNSPECIFIED
+		started := sut.since(7, 0, sut.durations(9, 2, 1))
+		sut.Sends("run-1", cumulative, negative, fine, late, unknown, started)
+
+		Expect(sut.AsksFor(observability.SlowestCallSeconds, time.Minute, "run-1")).To(BeEmpty())
+	})
+
 	It("leave out other metrics, and those of no proxy", func() {
 		sut := forMemory()
 		sut.Sends("run-1", delta, sut.named("http.client.request.duration", sut.calls(9, 0, 60)))
@@ -329,6 +415,74 @@ func (s *memorySUT) SendsMany(first, proxies, series int) {
 	Expect(s.Post("/v1/metrics", body, "")).WithOffset(1).To(Equal(http.StatusOK))
 }
 
+// AsksFor asks for a measure of the proxies from 9:00 until 10:00.
+func (s *memorySUT) AsksFor(measure observability.Measure, step time.Duration, instances ...string) []observability.Series {
+	answer, err := s.memory.Answer(context.Background(), observability.Question{
+		Measure: measure, ServiceInstanceIDs: instances, From: s.minute(9, 0), Until: s.minute(10, 0), Step: step,
+	})
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	return answer
+}
+
+// ValuesOf is the values of the points of a measure from 9:00 until 10:00.
+func (s *memorySUT) ValuesOf(measure observability.Measure, step time.Duration, instances ...string) []float64 {
+	var values []float64
+	for _, series := range s.AsksFor(measure, step, instances...) {
+		for _, point := range series.Points {
+			values = append(values, point.Value)
+		}
+	}
+	return values
+}
+
+// gauge is a point of a gauge, sent at 30 seconds past the minute, with the
+// attributes as name and value pairs.
+func (s *memorySUT) gauge(name string, hour, minute int, value float64, pairs ...string) *metricspb.Metric {
+	return &metricspb.Metric{Name: name, Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
+		DataPoints: []*metricspb.NumberDataPoint{s.point(hour, minute, value, pairs...)},
+	}}}
+}
+
+// upDown is a point of a sum that goes up and down, as Prometheus keeps a
+// gauge.
+func (s *memorySUT) upDown(name string, hour, minute int, value float64, pairs ...string) *metricspb.Metric {
+	return &metricspb.Metric{Name: name, Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
+		DataPoints: []*metricspb.NumberDataPoint{s.point(hour, minute, value, pairs...)},
+	}}}
+}
+
+// counter is a point of a counter, as calls is one of http.client.requests.
+func (s *memorySUT) counter(name string, hour, minute int, value float64, pairs ...string) *metricspb.Metric {
+	return &metricspb.Metric{Name: name, Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
+		IsMonotonic: true, DataPoints: []*metricspb.NumberDataPoint{s.point(hour, minute, value, pairs...)},
+	}}}
+}
+
+func (s *memorySUT) point(hour, minute int, value float64, pairs ...string) *metricspb.NumberDataPoint {
+	point := &metricspb.NumberDataPoint{
+		StartTimeUnixNano: uint64(s.minute(8, 0).UnixNano()),
+		TimeUnixNano:      uint64(s.minute(hour, minute).Add(30 * time.Second).UnixNano()),
+		Value:             &metricspb.NumberDataPoint_AsDouble{AsDouble: value},
+	}
+	for pair := range slices.Chunk(pairs, 2) {
+		point.Attributes = append(point.Attributes, text(pair[0], pair[len(pair)-1]))
+	}
+	return point
+}
+
+// durations is a point of http.client.request.duration at scale 0, whose
+// buckets hold values up to 0.5, 1 and 2 seconds: those with offset -2.
+func (s *memorySUT) durations(hour, minute int, counts ...uint64) *metricspb.Metric {
+	return &metricspb.Metric{Name: "http.client.request.duration", Data: &metricspb.Metric_ExponentialHistogram{ExponentialHistogram: &metricspb.ExponentialHistogram{
+		AggregationTemporality: cumulative,
+		DataPoints: []*metricspb.ExponentialHistogramDataPoint{{
+			StartTimeUnixNano: uint64(s.minute(8, 0).UnixNano()),
+			TimeUnixNano:      uint64(s.minute(hour, minute).Add(30 * time.Second).UnixNano()),
+			Positive:          &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: -2, BucketCounts: counts},
+		}},
+	}}}
+}
+
 // PointsOf is the values of the points of one proxy, from 9:00 until 10:00.
 func (s *memorySUT) PointsOf(instance string) []float64 {
 	var values []float64
@@ -385,7 +539,12 @@ func (s *memorySUT) calls(hour, minute int, count int64) *metricspb.Metric {
 }
 
 func (s *memorySUT) since(hour, minute int, metric *metricspb.Metric) *metricspb.Metric {
-	metric.GetSum().GetDataPoints()[0].StartTimeUnixNano = uint64(s.minute(hour, minute).UnixNano())
+	start := uint64(s.minute(hour, minute).UnixNano())
+	if histogram := metric.GetExponentialHistogram(); histogram != nil {
+		histogram.GetDataPoints()[0].StartTimeUnixNano = start
+		return metric
+	}
+	metric.GetSum().GetDataPoints()[0].StartTimeUnixNano = start
 	return metric
 }
 

@@ -846,8 +846,9 @@ paths:
       summary: Ask the observability source a question
       description: |-
         Asks the organization's observability source one question in our own words, and gives its
-        answer. It gives a series for each proxy that has points, in the order of the question,
-        and a point only for a minute the source heard of: a missing point is not a zero. It is
+        answer. It gives a series for each proxy that has points, in the order of the question, or
+        one for each line of a proxy when the measure is split, and a point only for a step the
+        source heard of: a missing point is not a zero. It is
         a `409` while the organization has no observability source, once the question is right, and a `502` when the source does
         not answer.
       security: [{ session: [viewer], organization: [] }, { apiKey: ['metrics:read'] }]
@@ -1997,11 +1998,27 @@ components:
         savedAt: { type: string, format: date-time, description: 'When an admin saved it. It is left out for the one in memory.' }
     Measure:
       type: string
-      description: 'What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.'
-      enum: [requestsPerSecond]
+      description: |-
+        What a query asks for, each read from one of the proxy's own metrics. A measure split by an attribute has a line for each of its values, named in the series' `labels`.
+
+        - `requestsPerSecond`: calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+        - `callsInProgress`: the most calls apps had waiting on the proxy at once, from `http.server.active_requests`, by `hotline.ingress`.
+        - `slowestCallSeconds`: the time 95 percent of calls took at most, from the histogram `http.client.request.duration`, by `hotline.ingress`.
+        - `appTLSFailures`: TLS setups from apps that failed, from `hotline.app_tls.failures`, by `error.type`.
+        - `recordsLost`: records and spans an exporter let go, from `hotline.exporter.dropped`, by `hotline.exporter` and `hotline.drop.reason`.
+        - `oldestWaitSeconds`: the longest the oldest item in an exporter's queue had waited, from `hotline.exporter.queue.oldest.age`, by `hotline.exporter`.
+        - `certificateExpiry`: when a certificate expires, in seconds since 1970, from `hotline.certificate.not_after`, by `hotline.certificate.use`.
+        - `specChecksSkipped`: spec checks skipped because the proxy was too busy, from `hotline.spec_check.dropped`.
+        - `panicsCaught`: panics the proxy caught, from `hotline.panics.caught`, by `hotline.panic.place`.
+        - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
+        - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
+        - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
+
+        A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step.
+      enum: [requestsPerSecond, callsInProgress, slowestCallSeconds, appTLSFailures, recordsLost, oldestWaitSeconds, certificateExpiry, specChecksSkipped, panicsCaught, memoryUsedBytes, memoryLimitBytes, processorsInUse]
     Query:
       type: object
-      description: A question about some proxies, a point a step, in whole minutes.
+      description: A question about some proxies, a point a step, in whole minutes. A step as long as the whole time asks for one point, such as a count over it.
       required: [measure, serviceInstanceIds, from, until, stepSeconds]
       properties:
         measure: { $ref: '#/components/schemas/Measure' }
@@ -2012,8 +2029,8 @@ components:
           maxItems: 500
           items: { type: string, minLength: 1, maxLength: 100 }
         from: { type: string, format: date-time, description: 'The first minute, on a whole minute.' }
-        until: { type: string, format: date-time, description: 'The end, on a whole minute, which is left out. At most a day after `from`, and at most 30,000 points in all, the proxies times the minutes: an hour of 500 proxies.' }
-        stepSeconds: { type: integer, minimum: 60, maximum: 60, description: How long each point is. }
+        until: { type: string, format: date-time, description: 'The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes.' }
+        stepSeconds: { type: integer, minimum: 60, maximum: 2678400, description: 'How long each point is: 60, a point a minute, or a whole number of minutes from 5, which reads every send in it.' }
     QueryAnswer:
       type: object
       required: [series]
@@ -2023,10 +2040,14 @@ components:
           items: { $ref: '#/components/schemas/ProxySeries' }
     ProxySeries:
       type: object
-      description: The points of one proxy.
+      description: The points of one proxy, or of one line of it when the measure is split.
       required: [serviceInstanceId, points]
       properties:
         serviceInstanceId: { type: string }
+        labels:
+          type: object
+          description: 'The values of the attributes the measure is split by, by their OpenTelemetry names, such as `{"hotline.ingress": "connect"}`. Left out when the measure is not split.'
+          additionalProperties: { type: string }
         points:
           type: array
           description: In the order of their time.

@@ -28,8 +28,16 @@ func (a api) RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer
 		return QueryAnswer{}, &operation.ProblemError{Status: http.StatusBadGateway, Detail: "the observability source did not answer"}
 	}
 	return QueryAnswer{Series: each(answer, func(series observability.Series) ProxySeries {
-		return ProxySeries{ServiceInstanceID: series.ServiceInstanceID, Points: each(series.Points, func(point observability.Point) Point {
+		return ProxySeries{ServiceInstanceID: series.ServiceInstanceID, Labels: labelsOf(series), Points: each(series.Points, func(point observability.Point) Point {
 			return Point{At: point.At, Value: point.Value}
 		})}
 	})}, nil
+}
+
+// labelsOf is what splits a series, left out when nothing does.
+func labelsOf(series observability.Series) *map[string]string {
+	if len(series.Labels) == 0 {
+		return nil
+	}
+	return &series.Labels
 }

@@ -75,6 +75,50 @@ var _ = Describe("An observability source of Prometheus, Loki and Tempo", func()
 		}), "each point is the minute before its time, and the ids are found as they are")
 	})
 
+	It("answers a measure split by an attribute with a line for each of its values", func() {
+		sut := forBackends().Answering(`{"status":"success","data":{"resultType":"matrix","result":[
+			{"metric":{"service_instance_id":"run-1","hotline_ingress":"forward_proxy"},"values":[[1798200060,"3"]]},
+			{"metric":{"service_instance_id":"run-1","hotline_ingress":"connect"},"values":[[1798200060,"1"]]}]}}`)
+
+		answer, err := sut.Answer(context.Background(), sut.QuestionOf(observability.CallsInProgress, time.Minute, "run-1"))
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(answer).To(Equal([]observability.Series{
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "connect"}, Points: []observability.Point{{At: sut.minute(0), Value: 1}}},
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "forward_proxy"}, Points: []observability.Point{{At: sut.minute(0), Value: 3}}},
+		}), "in the order of their labels")
+		Expect(sut.Form()["query"]).To(ConsistOf(SatisfyAll(
+			HavePrefix(`max by (service_instance_id, hotline_ingress) (max_over_time({__name__="http_server_active_requests", service_instance_id=~"run-1"}[90s])) or `),
+			ContainSubstring(`"hotline_ingress", "$1", "hotline.ingress", "(.*)"`),
+		)), "the highest in the last minute and a half, with the ingress renamed where the backend keeps dots")
+	})
+
+	DescribeTable("reads each measure as its metric's kind says",
+		func(measure observability.Measure, step time.Duration, first string) {
+			sut := forBackends()
+
+			_, err := sut.Answer(context.Background(), sut.QuestionOf(measure, step, "run-1"))
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(sut.Form()["query"]).To(ConsistOf(HavePrefix(first)))
+			Expect(sut.Form()["step"]).To(ConsistOf(strconv.Itoa(int(step.Seconds()))))
+		},
+		Entry("a count a minute, from the last two counts", observability.PanicsCaught, time.Minute,
+			`sum by (service_instance_id, hotline_panic_place) (irate({__name__="hotline_panics_caught_total", service_instance_id=~"run-1"}[4m]) * 60 and (time() - timestamp({__name__="hotline_panics_caught_total", service_instance_id=~"run-1"}) < 90)) or `),
+		Entry("a count of a wide step, from every send in it", observability.SpecChecksSkipped, 15*time.Minute,
+			`sum by (service_instance_id) (increase({__name__="hotline_spec_check_dropped_total", service_instance_id=~"run-1"}[15m])) or `),
+		Entry("a rate of a wide step, with the unit's suffix", observability.ProcessorsInUse, 15*time.Minute,
+			`sum by (service_instance_id) (rate({__name__="process_cpu_time_seconds_total", service_instance_id=~"run-1"}[15m])) or `),
+		Entry("the slowest 5 percent, from a native histogram first", observability.SlowestCallSeconds, time.Minute,
+			`histogram_quantile(0.95, sum by (service_instance_id, hotline_ingress) (rate({__name__="http_client_request_duration_seconds", service_instance_id=~"run-1"}[4m]))) or histogram_quantile(0.95, sum by (le, service_instance_id, hotline_ingress) (rate({__name__="http_client_request_duration_seconds_bucket", service_instance_id=~"run-1"}[4m]))) or `),
+		Entry("memory, its kinds added up", observability.MemoryUsedBytes, 5*time.Minute,
+			`sum by (service_instance_id) (max_over_time({__name__="go_memory_used_bytes", service_instance_id=~"run-1"}[5m])) or `),
+		Entry("the certificate that expires first", observability.CertificateExpiry, time.Minute,
+			`min by (service_instance_id, hotline_certificate_use) (min_over_time({__name__="hotline_certificate_not_after_seconds", service_instance_id=~"run-1"}[90s])) or `),
+		Entry("lost records, by exporter and reason", observability.RecordsLost, time.Hour,
+			`sum by (service_instance_id, hotline_exporter, hotline_drop_reason) (increase({__name__="hotline_exporter_dropped_total", service_instance_id=~"run-1"}[60m])) or `),
+	)
+
 	It("answers nothing for proxies it heard nothing of", func() {
 		sut := forBackends()
 
@@ -170,6 +214,11 @@ func (*backendsSUT) minute(n int) time.Time {
 // Question asks for three minutes of some proxies.
 func (s *backendsSUT) Question(ids ...string) observability.Question {
 	return observability.Question{Measure: observability.RequestsPerSecond, ServiceInstanceIDs: ids, From: s.minute(0), Until: s.minute(3), Step: time.Minute}
+}
+
+// QuestionOf asks for a measure of some proxies over three steps.
+func (s *backendsSUT) QuestionOf(measure observability.Measure, step time.Duration, ids ...string) observability.Question {
+	return observability.Question{Measure: measure, ServiceInstanceIDs: ids, From: s.minute(0), Until: s.minute(0).Add(3 * step), Step: step}
 }
 
 func (s *backendsSUT) Asked() []string {
