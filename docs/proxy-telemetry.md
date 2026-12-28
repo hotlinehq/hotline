@@ -1,6 +1,6 @@
 # The proxy's own telemetry
 
-Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up`, `hotline.config.reload_failed` and `http.server.request.duration` removed on 2026-12-27. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/internal/telemetry/telemetry.go`, `src/hotline-proxy/internal/export/own.go` and `src/hotline-proxy-config/telemetry.go`.
+Agreed with Peter on 2026-10-31, reworked with him on 2026-11-01 (from 27 metrics to 14), and `hotline.exporter.up`, `hotline.config.reload_failed` and `http.server.request.duration` removed on 2026-12-27, and `process.cpu.time` added. Tests: `src/hotline-proxy/internal/proxy/features/telemetry.feature`. Code: `src/hotline-proxy/internal/telemetry/telemetry.go`, `src/hotline-proxy/internal/export/own.go`, `src/hotline-proxy/internal/export/cpu.go` and `src/hotline-proxy-config/telemetry.go`.
 
 ## What it does
 

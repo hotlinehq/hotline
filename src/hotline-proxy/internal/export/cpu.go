@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
 // startProcessorTime sends process.cpu.time, as the standard names it: the
@@ -16,8 +17,8 @@ import (
 // have no processor time, and the proxy runs only on Linux and macOS, where
 // the system call that reads it is the same.
 func startProcessorTime(meter metric.Meter) {
-	user := metric.WithAttributeSet(attribute.NewSet(attribute.String("cpu.mode", "user")))
-	system := metric.WithAttributeSet(attribute.NewSet(attribute.String("cpu.mode", "system")))
+	user := metric.WithAttributeSet(attribute.NewSet(semconv.CPUModeUser))
+	system := metric.WithAttributeSet(attribute.NewSet(semconv.CPUModeSystem))
 	// The name, unit and callback are fixed and valid, so there is no error
 	// to handle.
 	_, _ = meter.Float64ObservableCounter("process.cpu.time", metric.WithUnit("s"),

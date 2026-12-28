@@ -283,6 +283,22 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
+	sc.Step(`^(\S+) is some seconds for (.+), at most the processors' time since the tests started$`, func(name, labels string) error {
+		points, err := sut.ownPoints(name)
+		if err != nil {
+			return err
+		}
+		// The proxy runs in the test program, so its processor time is the
+		// program's: above 0 once it has worked, and at most every processor
+		// busy since the program started.
+		most := time.Since(testsStarted).Seconds() * float64(runtime.NumCPU())
+		for _, p := range points {
+			if matches(p, parseLabels(labels)) && (p.value <= 0 || p.value > most) {
+				return failf("%s is %v for %s, want above 0 and at most %v", name, p.value, labels, most)
+			}
+		}
+		return nil
+	})
 	sc.Step(`^(\S+) has numbers for (.+)$`, func(name, labels string) error {
 		points, err := sut.ownPoints(name)
 		if err != nil {
@@ -411,6 +427,15 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			return err
 		}
 		return sut.proxy.warned(name)
+	})
+	sc.Step(`^the proxy logs no warning naming (\S+)$`, func(name string) error {
+		if err := sut.proxy.start(); err != nil {
+			return err
+		}
+		if sut.proxy.warned(name) == nil {
+			return failf("a warning names %s; the log is %s", name, sut.proxy.logs.String())
+		}
+		return nil
 	})
 	sc.Step(`^the proxy logs a warning that its own telemetry is not sent$`, func() error {
 		return sut.proxy.warned("telemetry is not sent")
@@ -542,6 +567,9 @@ func expiry(cert tls.Certificate) float64 {
 	parsed, _ := x509.ParseCertificate(cert.Certificate[0])
 	return float64(parsed.NotAfter.Unix())
 }
+
+// testsStarted is about when the test program started.
+var testsStarted = time.Now()
 
 // splitList splits "a, b and c" into its items.
 func splitList(list string) []string {

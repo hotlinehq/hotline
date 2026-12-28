@@ -209,9 +209,15 @@ Feature: The proxy's own telemetry
     proxy details chart reads it as a rate, the share of a processor in use
     (Peter, 2026-12-27, proxy health Q83).
     When the proxy starts
-    Then process.cpu.time has numbers for cpu.mode user
+    Then process.cpu.time is some seconds for cpu.mode user, at most the processors' time since the tests started
     And process.cpu.time has numbers for cpu.mode system
     And it has no label but cpu.mode
+
+  Scenario: The processor time can be turned off
+    Given the telemetry section turns off process.cpu.time
+    When the proxy starts
+    Then the telemetry receiver gets no metric process.cpu.time
+    And the proxy logs no warning naming process.cpu.time
 
   Scenario Outline: Each metric has its unit and a description
     Given the proxy port takes TLS
