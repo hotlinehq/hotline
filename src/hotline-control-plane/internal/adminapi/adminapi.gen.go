@@ -36,7 +36,19 @@ const (
 
 // The values of Measure.
 const (
-	RequestsPerSecond Measure = "requestsPerSecond"
+	AppTLSFailures     Measure = "appTLSFailures"
+	CallsInProgress    Measure = "callsInProgress"
+	CertificateExpiry  Measure = "certificateExpiry"
+	LastSentAt         Measure = "lastSentAt"
+	MemoryLimitBytes   Measure = "memoryLimitBytes"
+	MemoryUsedBytes    Measure = "memoryUsedBytes"
+	OldestWaitSeconds  Measure = "oldestWaitSeconds"
+	PanicsCaught       Measure = "panicsCaught"
+	ProcessorsInUse    Measure = "processorsInUse"
+	RecordsLost        Measure = "recordsLost"
+	RequestsPerSecond  Measure = "requestsPerSecond"
+	SlowestCallSeconds Measure = "slowestCallSeconds"
+	SpecChecksSkipped  Measure = "specChecksSkipped"
 )
 
 // The values of ProxyState.
@@ -253,7 +265,23 @@ type Me struct {
 	ServerAdmin bool         `json:"serverAdmin"`
 }
 
-// Measure What a query counts. `requestsPerSecond` is how many calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+// Measure What a query asks for, each read from one of the proxy's own metrics. A measure split by an attribute has a line for each of its values, named in the series' `labels`.
+//
+// - `requestsPerSecond`: calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+// - `callsInProgress`: the most calls apps had waiting on the proxy at once, from `http.server.active_requests`, by `hotline.ingress`.
+// - `slowestCallSeconds`: the time 95 percent of calls took at most, from the histogram `http.client.request.duration`, by `hotline.ingress`.
+// - `appTLSFailures`: TLS setups from apps that failed, from `hotline.app_tls.failures`, by `error.type`.
+// - `recordsLost`: records and spans an exporter let go, from `hotline.exporter.dropped`, by `hotline.exporter` and `hotline.drop.reason`.
+// - `oldestWaitSeconds`: the longest the oldest item in an exporter's queue had waited, from `hotline.exporter.queue.oldest.age`, by `hotline.exporter`.
+// - `certificateExpiry`: when a certificate expires, in seconds since 1970, from `hotline.certificate.not_after`, by `hotline.certificate.use`.
+// - `specChecksSkipped`: spec checks skipped because the proxy was too busy, from `hotline.spec_check.dropped`.
+// - `panicsCaught`: panics the proxy caught, from `hotline.panics.caught`, by `hotline.panic.place`.
+// - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
+// - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
+// - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
+// - `lastSentAt`: when the proxy last sent its own metrics, in seconds since 1970: the time of its newest `go.goroutine.count`, which comes with every send. A point may carry a send from before its step, so take the newest of all.
+//
+// A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step; memory is its kinds added up at each minute, then the highest of those totals.
 type Measure string
 
 // Member A user in an organization.
@@ -482,10 +510,11 @@ type ProxyPage struct {
 	Proxies []Proxy     `json:"proxies"`
 }
 
-// ProxySeries The points of one proxy.
+// ProxySeries The points of one proxy, or of one line of it when the measure is split.
 type ProxySeries struct {
-	Points            []Point `json:"points"`
-	ServiceInstanceID string  `json:"serviceInstanceId"`
+	Labels            *map[string]string `json:"labels,omitzero"`
+	Points            []Point            `json:"points"`
+	ServiceInstanceID string             `json:"serviceInstanceId"`
 }
 
 // ProxyState What became of the config the proxy was sent.
@@ -513,7 +542,7 @@ type ProxyTokenList struct {
 // ProxyView defines model for ProxyView.
 type ProxyView string
 
-// Query A question about some proxies, a point a step, in whole minutes.
+// Query A question about some proxies, a point a step, in whole minutes. A step as long as the whole time asks for one point, such as a count over it.
 type Query struct {
 	From               time.Time `json:"from"`
 	Measure            Measure   `json:"measure"`
@@ -1664,11 +1693,11 @@ var readRunQuery = operation.Request[RunQueryRequest](
 	operation.Body(operation.Object(
 		operation.Required("from", operation.DateTime(),
 			func(v *Query, x time.Time) { v.From = x }),
-		operation.Required("measure", operation.Enum[Measure]("requestsPerSecond"),
+		operation.Required("measure", operation.Enum[Measure]("requestsPerSecond", "callsInProgress", "slowestCallSeconds", "appTLSFailures", "recordsLost", "oldestWaitSeconds", "certificateExpiry", "specChecksSkipped", "panicsCaught", "memoryUsedBytes", "memoryLimitBytes", "processorsInUse", "lastSentAt"),
 			func(v *Query, x Measure) { v.Measure = x }),
 		operation.Required("serviceInstanceIds", operation.List(operation.Text(operation.MinLength(1), operation.MaxLength(100)), operation.MinItems(1), operation.MaxItems(500)),
 			func(v *Query, x []string) { v.ServiceInstanceIds = x }),
-		operation.Required("stepSeconds", operation.Integer(operation.Min(60), operation.Max(60)),
+		operation.Required("stepSeconds", operation.Integer(operation.Min(60), operation.Max(2.6784e+06)),
 			func(v *Query, x int) { v.StepSeconds = x }),
 		operation.Required("until", operation.DateTime(),
 			func(v *Query, x time.Time) { v.Until = x }),

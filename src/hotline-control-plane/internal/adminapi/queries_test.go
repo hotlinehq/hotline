@@ -29,6 +29,34 @@ var _ = Describe("Queries through the admin API", func() {
 		}}))
 	})
 
+	It("answer a measure of the details with a line for each value it is split by, a point a wider step", func() {
+		sut := forQueries()
+		sut.source.series = []observability.Series{{
+			ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "connect"},
+			Points: []observability.Point{{At: sut.nine, Value: 3}},
+		}}
+
+		reply := sut.AskFor("callsInProgress", "2026-12-22T09:00:00Z", "2026-12-29T09:00:00Z", 900)
+
+		Expect(reply.Body).To(MatchJSON(`{"series":[{"serviceInstanceId":"run-1","labels":{"hotline.ingress":"connect"},"points":[{"at":"2026-12-22T09:00:00Z","value":3}]}]}`))
+		Expect(sut.source.asked).To(Equal([]observability.Question{{
+			Measure: observability.CallsInProgress, ServiceInstanceIDs: []string{"run-1"},
+			From: sut.nine, Until: sut.nine.Add(7 * 24 * time.Hour), Step: 15 * time.Minute,
+		}}))
+	})
+
+	It("take every measure of package observability, a step a minute or from 5 minutes, up to 31 days", func() {
+		sut := forQueries()
+		for _, measure := range observability.Measures() {
+			Expect(sut.AskFor(string(measure), "2026-12-22T09:00:00Z", "2026-12-22T10:00:00Z", 60)).To(HaveField("Code", http.StatusOK), string(measure))
+		}
+		Expect(sut.AskFor("bytesPerSecond", "2026-12-22T09:00:00Z", "2026-12-22T10:00:00Z", 60)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.measure"`))
+		Expect(sut.AskFor("callsInProgress", "2026-12-22T09:00:00Z", "2026-12-22T10:00:00Z", 120)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.stepSeconds"`))
+		Expect(sut.AskFor("callsInProgress", "2026-12-01T00:00:00Z", "2027-01-01T00:00:00Z", 900)).To(HaveField("Code", http.StatusOK), "a month of 31 days")
+		Expect(sut.AskFor("callsInProgress", "2026-12-01T00:00:00Z", "2027-01-01T00:15:00Z", 900)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.until"`))
+		Expect(sut.AskFor("appTLSFailures", "2026-12-22T09:00:00Z", "2026-12-23T09:00:00Z", 86400)).To(HaveField("Code", http.StatusOK), "a count over the whole day")
+	})
+
 	It("answer with no series when no proxy has points", func() {
 		sut := forQueries()
 
@@ -90,6 +118,12 @@ func (s queriesSUT) Ask(proxies string) *httptest.ResponseRecorder {
 func (s queriesSUT) AskBetween(from, until string) *httptest.ResponseRecorder {
 	return s.call(http.MethodPost, "/api/v1/queries",
 		`{"measure":"requestsPerSecond","serviceInstanceIds":["run-1"],"from":"`+from+`","until":"`+until+`","stepSeconds":60}`)
+}
+
+// AskFor asks for a measure of one proxy, a point a step of seconds.
+func (s queriesSUT) AskFor(measure, from, until string, stepSeconds int) *httptest.ResponseRecorder {
+	return s.call(http.MethodPost, "/api/v1/queries",
+		`{"measure":"`+measure+`","serviceInstanceIds":["run-1"],"from":"`+from+`","until":"`+until+`","stepSeconds":`+strconv.Itoa(stepSeconds)+`}`)
 }
 
 // AskMany asks about 500 proxies from 9:00 for a number of minutes.

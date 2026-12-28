@@ -5,6 +5,7 @@
 package backendapis
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -82,11 +83,11 @@ func (c *Client) Test(ctx context.Context) error {
 }
 
 // Answer asks Prometheus about all proxies of a question that passed Check at
-// once. The point of a minute is the rate at its end, so the range starts a
+// once. The point of a step is the measure at its end, so the range starts a
 // step after the question does.
 func (c *Client) Answer(ctx context.Context, question observability.Question) ([]observability.Series, error) {
 	form := url.Values{
-		"query": {query(question.ServiceInstanceIDs)},
+		"query": {queryOf(question.Measure.Reads(), question.ServiceInstanceIDs, question.Step)},
 		"start": {strconv.FormatInt(question.From.Add(question.Step).Unix(), 10)},
 		"end":   {strconv.FormatInt(question.Until.Unix(), 10)},
 		"step":  {strconv.Itoa(int(question.Step.Seconds()))},
@@ -98,65 +99,185 @@ func (c *Client) Answer(ctx context.Context, question observability.Question) ([
 	if err != nil {
 		return nil, &observability.PartError{Part: "metrics", Err: err}
 	}
-	answer, err := seriesIn(body, question.Step)
+	answer, err := seriesIn(body, question.Step, question.Measure.Reads().SplitBy)
 	if err != nil {
 		return nil, &observability.PartError{Part: "metrics", Err: err}
 	}
-	// In the question's order, as observability says.
+	// In the question's order, as observability says, and the lines of a
+	// proxy by their labels, so the same answer comes in the same order.
 	order := make(map[string]int, len(question.ServiceInstanceIDs))
 	for n, id := range question.ServiceInstanceIDs {
 		order[id] = n
 	}
-	slices.SortFunc(answer, func(a, b observability.Series) int { return order[a.ServiceInstanceID] - order[b.ServiceInstanceID] })
+	slices.SortFunc(answer, func(a, b observability.Series) int {
+		return cmp.Or(order[a.ServiceInstanceID]-order[b.ServiceInstanceID], cmp.Compare(fmt.Sprint(a.Labels), fmt.Sprint(b.Labels)))
+	})
 	return answer, nil
 }
 
-// query is the requests a second of each proxy, summed over all attributes
-// of its metric http.client.requests. The rate is that between the last two
-// counts, so a point is the minute before it, as observability.Point says, and
-// not an average of several; a proxy whose last count is not fresh has none.
-// The first minute of a series has no rate, as there is no count before it.
+// query is the requests a second of each proxy, as the first chart asks.
+func query(ids []string) string {
+	return queryOf(observability.RequestsPerSecond.Reads(), ids, time.Minute)
+}
+
+// queryOf is the query of a measure for some proxies, a point a step.
+//
+// A point a minute reads the last sends before it: the growth of a counter
+// between the last two counts, so a point is the minute before it, as
+// observability.Point says, and not an average of several, and a proxy whose
+// last count is not fresh has none. The first minute of a series has no
+// growth, as there is no count before it. A gauge's point is the highest or
+// lowest it sent in the minute and a half before, so a send a little late is
+// not missed. A wider step reads all the sends inside it.
+//
 // Ids are found as they are written, whatever signs they have.
 //
 // A backend writes the OpenTelemetry names its own way (decision 51): every
-// name with dots or with underscores, and a counter with _total or without. The
-// query sums each spelling on its own and keeps the first that has a proxy,
-// so a backend that has two spellings of one proxy at once counts it once.
-// Each proxy is answered as service_instance_id.
-func query(ids []string) string {
+// name with dots or with underscores, a counter with _total or without, and
+// a unit with its suffix, such as _seconds, or without. The query works out
+// each spelling on its own and keeps the first that has a proxy's line, so a
+// backend that has two spellings of one proxy at once counts it once. Each
+// proxy is answered as service_instance_id, and each label it is split by
+// with underscores too.
+func queryOf(reading observability.Reading, ids []string, step time.Duration) string {
 	quoted := make([]string, len(ids))
 	for n, id := range ids {
 		quoted[n] = regexp.QuoteMeta(id)
 	}
 	// Go quotes a text as PromQL reads it.
 	pattern := strconv.Quote(strings.Join(quoted, "|"))
-	id := underscored(instanceID)
+	by := []string{underscored(instanceID)}
+	for _, label := range reading.SplitBy {
+		by = append(by, underscored(label))
+	}
 	var each []string
 	for _, keepsDots := range []bool{false, true} {
-		metric, label := underscored(requests), id
-		if keepsDots {
-			metric, label = requests, strconv.Quote(instanceID)
-		}
-		for _, name := range []string{metric + "_total", metric} {
-			counts := "{__name__=" + strconv.Quote(name) + ", " + label + "=~" + pattern + "}"
-			rates := "irate(" + counts + "[" + lookBack + "]) and (time() - timestamp(" + counts + ") < " + fresh + ")"
+		spell := func(name string) string {
 			if keepsDots {
-				rates = "label_replace(" + rates + `, "` + id + `", "$1", ` + label + `, "(.*)")`
+				return name
 			}
-			each = append(each, "sum by ("+id+") ("+rates+")")
+			return underscored(name)
+		}
+		label := underscored(instanceID)
+		if keepsDots {
+			label = strconv.Quote(instanceID)
+		}
+		// renamed gives the labels of a backend that keeps dots the names
+		// with underscores, which the sums are by.
+		renamed := func(expression string) string {
+			if !keepsDots {
+				return expression
+			}
+			for _, name := range append([]string{instanceID}, reading.SplitBy...) {
+				expression = "label_replace(" + expression + `, "` + underscored(name) + `", "$1", ` + strconv.Quote(name) + `, "(.*)")`
+			}
+			return expression
+		}
+		for _, name := range namesOf(spell(reading.Metric), reading) {
+			selector := "{__name__=" + strconv.Quote(name) + ", " + label + "=~" + pattern + "}"
+			each = append(each, worked(reading.Way, selector, step, by, renamed, strings.HasSuffix(name, "_bucket")))
 		}
 	}
-	// Each proxy has one series in each spelling, and or keeps the first.
+	// Each line has one series in each spelling, and or keeps the first.
 	return strings.Join(each, " or ")
 }
 
-// The OpenTelemetry names the query reads: the proxies' counter, which a
-// backend may write with _total, and the attribute that tells one proxy from
-// another. A metric with a unit would come with it too, such as _seconds.
-const (
-	requests   = "http.client.requests"
-	instanceID = "service.instance.id"
-)
+// namesOf are the spellings a backend may give a metric: with its unit's
+// suffix or without, then for a counter with _total or without, and for a
+// histogram as it is, a native one, or in buckets, a classic one.
+func namesOf(metric string, reading observability.Reading) []string {
+	bases := []string{metric}
+	if suffix := unitSuffix(reading.Unit); suffix != "" {
+		bases = []string{metric + suffix, metric}
+	}
+	var names []string
+	for _, base := range bases {
+		switch reading.Way {
+		case observability.PerSecond, observability.Count:
+			names = append(names, base+"_total", base)
+		case observability.Slowest5Percent:
+			names = append(names, base, base+"_bucket")
+		default:
+			names = append(names, base)
+		}
+	}
+	return names
+}
+
+// unitSuffix is the suffix backends add for a unit of the measures.
+func unitSuffix(unit string) string {
+	switch unit {
+	case "s":
+		return "_seconds"
+	case "By":
+		return "_bytes"
+	}
+	return ""
+}
+
+// worked is the PromQL of one spelling: the measure of each line in each step,
+// summed or picked over the attributes the measure is not split by.
+func worked(way observability.Way, selector string, step time.Duration, by []string, renamed func(string) string, buckets bool) string {
+	window, perMinute := "["+promDuration(step)+"]", step == time.Minute
+	fresh := " and (time() - timestamp(" + selector + ") < " + fresh + ")"
+	growth := "rate(" + selector + window + ")"
+	if perMinute {
+		growth = "irate(" + selector + "[" + lookBack + "])" + fresh
+	}
+	gauge := selector + window
+	if perMinute {
+		gauge = selector + "[90s]"
+	}
+	sumBy := "sum by (" + strings.Join(by, ", ") + ")"
+	switch way {
+	case observability.Count:
+		count := "increase(" + selector + window + ")"
+		if perMinute {
+			count = "irate(" + selector + "[" + lookBack + "]) * 60" + fresh
+		}
+		return sumBy + " (" + renamed(count) + ")"
+	case observability.Highest:
+		return "max by (" + strings.Join(by, ", ") + ") (" + renamed("max_over_time("+gauge+")") + ")"
+	case observability.HighestSum:
+		// The kinds are added up at each minute's last values first, so the
+		// highest of a wider step is a total the proxy held at once.
+		total := sumBy + " (" + renamed("last_over_time("+selector+"[90s])") + ")"
+		if perMinute {
+			return total
+		}
+		return "max_over_time((" + total + ")" + "[" + promDuration(step) + ":1m])"
+	case observability.NewestTime:
+		// timestamp is the time of the newest point of the five minutes
+		// before; a wider step takes the newest of its minutes.
+		newest := "max by (" + strings.Join(by, ", ") + ") (" + renamed("timestamp("+selector+")") + ")"
+		if perMinute {
+			return newest
+		}
+		return "max_over_time((" + newest + ")[" + promDuration(step) + ":1m])"
+	case observability.Lowest:
+		return "min by (" + strings.Join(by, ", ") + ") (" + renamed("min_over_time("+gauge+")") + ")"
+	case observability.Slowest5Percent:
+		rates := "rate(" + selector + window + ")"
+		if perMinute {
+			// As a growth: from the last two sends, of a proxy still sending.
+			rates = "irate(" + selector + "[" + lookBack + "])" + fresh
+		}
+		if buckets {
+			return "histogram_quantile(0.95, sum by (le, " + strings.Join(by, ", ") + ") (" + renamed(rates) + "))"
+		}
+		return "histogram_quantile(0.95, " + sumBy + " (" + renamed(rates) + "))"
+	default:
+		return sumBy + " (" + renamed(growth) + ")"
+	}
+}
+
+// promDuration writes a step of whole minutes as PromQL does.
+func promDuration(step time.Duration) string {
+	return strconv.Itoa(int(step.Minutes())) + "m"
+}
+
+// The OpenTelemetry name of the attribute that tells one proxy from another.
+const instanceID = "service.instance.id"
 
 // underscored is a name as most backends write it, with underscores for the
 // dots, as Grafana Cloud and Prometheus do by default.
@@ -202,7 +323,8 @@ type rangeAnswer struct {
 	Data   struct {
 		ResultType string `json:"resultType"`
 		Result     []struct {
-			// Metric has the labels of a series: service_instance_id alone.
+			// Metric has the labels of a series: service_instance_id, and
+			// those the measure is split by.
 			Metric map[string]string `json:"metric"`
 			// Values are each a time in seconds and a number as text.
 			Values [][2]any `json:"values"`
@@ -211,9 +333,9 @@ type rangeAnswer struct {
 }
 
 // seriesIn reads the series of an answer, each point at the start of the
-// step whose rate it is. A step without a number has no point. An answer that
+// step it measures, with the labels the measure is split by. A step without a number has no point. An answer that
 // is not a matrix of numbers is ErrUnreachable, with the reason.
-func seriesIn(body []byte, step time.Duration) ([]observability.Series, error) {
+func seriesIn(body []byte, step time.Duration, splitBy []string) ([]observability.Series, error) {
 	var answer rangeAnswer
 	if err := json.Unmarshal(body, &answer); err != nil {
 		return nil, fmt.Errorf("%w (%s)", observability.ErrUnreachable, err.Error())
@@ -224,6 +346,12 @@ func seriesIn(body []byte, step time.Duration) ([]observability.Series, error) {
 	var all []observability.Series
 	for _, result := range answer.Data.Result {
 		series := observability.Series{ServiceInstanceID: result.Metric[underscored(instanceID)]}
+		for _, label := range splitBy {
+			if series.Labels == nil {
+				series.Labels = map[string]string{}
+			}
+			series.Labels[label] = result.Metric[underscored(label)]
+		}
 		for _, value := range result.Values {
 			at, isTime := value[0].(float64)
 			text, isText := value[1].(string)

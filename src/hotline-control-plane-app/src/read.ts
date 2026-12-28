@@ -247,7 +247,9 @@ function point(value: unknown): Point {
 
 function proxySeries(value: unknown): ProxySeries {
   const o = record(value);
-  return { serviceInstanceId: text(o['serviceInstanceId']), points: each(o['points'], point) };
+  const series: ProxySeries = { serviceInstanceId: text(o['serviceInstanceId']), points: each(o['points'], point) };
+  if (o['labels'] !== undefined) series.labels = tags(o['labels']);
+  return series;
 }
 
 export const queryAnswer: Read<QueryAnswer> = (value) => ({ series: each(record(value)['series'], proxySeries) });
