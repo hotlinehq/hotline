@@ -340,11 +340,11 @@ var _ = Describe("Metrics kept in memory", func() {
 		sut.Sends("run-1", delta,
 			sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", long),
 			sut.counter("hotline.panics.caught", 9, 0, 2, "hotline.panic.place", long+"b"))
-		longest := strings.Repeat("b", 100)
+		longest := strings.Repeat("é", 100)
 		sut.Sends(longest, delta, sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"))
-		sut.Sends(longest+"b", delta, sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"))
+		sut.Sends(longest+"é", delta, sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"))
 
-		Expect(sut.AsksFor(observability.PanicsCaught, time.Minute, "run-1", longest, longest+"b")).To(Equal([]observability.Series{
+		Expect(sut.AsksFor(observability.PanicsCaught, time.Minute, "run-1", longest, longest+"é")).To(Equal([]observability.Series{
 			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.panic.place": long[:255]}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 3}}},
 			{ServiceInstanceID: longest, Labels: map[string]string{"hotline.panic.place": "check"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 1}}},
 		}), "values cut to the same 256 bytes, before a character that does not fit, fall in one line")

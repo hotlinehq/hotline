@@ -52,8 +52,8 @@ const (
 	// counts above, the text it holds stays within a few hundred megabytes
 	// whatever a sender sends.
 	mostLabel = 256
-	// mostID is the longest proxy id it takes, the longest a question can
-	// name (serviceInstanceIds in adminapi/openapi.yaml), so an id no one
+	// mostID is the most characters of a proxy id it takes, the most a
+	// question can name (serviceInstanceIds in adminapi/openapi.yaml), so an id no one
 	// can ask about takes no place of a proxy.
 	mostID = 100
 )
@@ -216,7 +216,7 @@ func (m *Source) take(data *metricspb.MetricsData) {
 	known := m.proxies()
 	for _, resource := range data.GetResourceMetrics() {
 		instance := textOf(resource.GetResource().GetAttributes(), "service.instance.id")
-		if instance == "" || len(instance) > mostID || (!known[instance] && len(known) >= mostProxies) {
+		if instance == "" || utf8.RuneCountInString(instance) > mostID || (!known[instance] && len(known) >= mostProxies) {
 			continue
 		}
 		known[instance] = true
