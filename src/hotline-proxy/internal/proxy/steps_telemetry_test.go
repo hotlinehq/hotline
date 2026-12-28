@@ -297,10 +297,18 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			return err
 		}
 		most := time.Duration(usage.Utime.Nano()).Seconds()
+		checked := 0
 		for _, p := range points {
-			if matches(p, parseLabels(labels)) && (p.value <= 0 || p.value > most) {
+			if !matches(p, parseLabels(labels)) {
+				continue
+			}
+			checked++
+			if p.value <= 0 || p.value > most {
 				return failf("%s is %v for %s, want above 0 and at most %v", name, p.value, labels, most)
 			}
+		}
+		if checked == 0 {
+			return failf("%s has no numbers for %s", name, labels)
 		}
 		return nil
 	})
