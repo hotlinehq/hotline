@@ -208,9 +208,10 @@ Feature: The proxy's own telemetry
     spent on the proxy since it started, in user code and in the system. The
     proxy details chart reads it as a rate, the share of a processor in use
     (Peter, 2026-12-27, proxy health Q83).
+    Given the system says the proxy used 1.5 seconds in its own code and 0.25 seconds in the system
     When the proxy starts
-    Then process.cpu.time is some seconds for cpu.mode user, at most what the tests used by now
-    And process.cpu.time has numbers for cpu.mode system
+    Then process.cpu.time is 1.5 for cpu.mode user
+    And process.cpu.time is 0.25 for cpu.mode system
     And it has no label but cpu.mode
 
   Scenario: The processor time can be turned off

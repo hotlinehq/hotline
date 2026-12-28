@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/cucumber/godog"
 	metrics "go.opentelemetry.io/proto/slim/otlp/metrics/v1"
+
+	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/proxy"
 )
 
 func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
@@ -284,43 +286,15 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
-	sc.Step(`^(\S+) is some seconds for (.+), at most what the tests used by now$`, func(name, labels string) error {
-		points, err := sut.ownPoints(name)
-		if err != nil {
-			return err
-		}
-		// The proxy runs in the test program, so its processor time is the
-		// program's: above 0 once it has worked, and at most what the
-		// program has used by now.
-		var usage syscall.Rusage
-		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
-			return err
-		}
-		most := time.Duration(usage.Utime.Nano()).Seconds()
-		checked := 0
-		for _, p := range points {
-			if !matches(p, parseLabels(labels)) {
-				continue
-			}
-			checked++
-			if p.value <= 0 || p.value > most {
-				return failf("%s is %v for %s, want above 0 and at most %v", name, p.value, labels, most)
-			}
-		}
-		if checked == 0 {
-			return failf("%s has no numbers for %s", name, labels)
-		}
+	sc.Step(`^the system says the proxy used (\S+) seconds in its own code and (\S+) seconds in the system$`, func(user, system float64) error {
+		sut.proxy.addOption(func(o *proxy.Options) {
+			o.ProcessorTime = export.InMemoryProcessorTime(time.Duration(user*float64(time.Second)), time.Duration(system*float64(time.Second)))
+		})
 		return nil
 	})
-	sc.Step(`^(\S+) has numbers for (.+)$`, func(name, labels string) error {
-		points, err := sut.ownPoints(name)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(points, func(p receivedPoint) bool { return matches(p, parseLabels(labels)) }) {
-			return failf("%s has no numbers for %s", name, labels)
-		}
-		return nil
+	sc.Step(`^(\S+) is (\d+\.\d+) for (.+)$`, func(name string, want float64, labels string) error {
+		sut.lastMetric = name
+		return sut.ownValue(name, labels, want)
 	})
 	sc.Step(`^(\S+) has no numbers for (.+)$`, func(name, labels string) error {
 		points, err := sut.ownPoints(name)

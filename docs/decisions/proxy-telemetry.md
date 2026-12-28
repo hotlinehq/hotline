@@ -50,7 +50,7 @@ Working out counts and latencies from the records on the fly is an optimisation 
 
 ## Processor time (Peter, 2026-12-27)
 
-`process.cpu.time` is sent to `telemetry`, as the standard names it (a release candidate there): seconds the processor spent on the proxy since it started, by `cpu.mode` `user` and `system`. The proxy details chart reads its rate, the share of one processor in use (proxy health Q83). The Go runtime module has no processor time, and the contrib host module would bring a library that reads the system's own files, so the proxy reads it with one system call, `getrusage`, the same on Linux and macOS, where it runs. Revisit if the proxy is built for Windows, which has no such call, or the standard renames it.
+`process.cpu.time` is sent to `telemetry`, as the standard names it (a release candidate there): seconds the processor spent on the proxy since it started, by `cpu.mode` `user` and `system`. The proxy details chart reads its rate, the share of one processor in use (proxy health Q83). The Go runtime module has no processor time, and the contrib host module would bring a library that reads the system's own files, so the proxy reads it with one system call, `getrusage`, the same on Linux and macOS, where it runs. It reads it through a small adapter, `Options.ProcessorTime`, with two versions: the system's reading, and one in memory that holds given numbers, so the scenarios check the exact seconds sent from outside the proxy (Peter, 2026-12-28, proxy health Q95). Revisit if the proxy is built for Windows, which has no such call, or the standard renames it.
 
 ## Tripwires (2026-11-25)
 
