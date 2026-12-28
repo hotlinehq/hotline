@@ -35,6 +35,7 @@ function healthy(query: Query): ProxySeries[] {
     certificateExpiry: [line({ 'hotline.certificate.use': 'proxy.tls' }, (now.getTime() + 12.5 * day) / 1000)],
     specChecksSkipped: [],
     panicsCaught: [],
+    lastSentAt: [line(undefined, (now.getTime() - 20_000) / 1000)],
   };
   return lines[query.measure];
 }
@@ -123,32 +124,50 @@ test('say there is no data yet in each chart, and why when the source does not a
     'The observability source did not answer.',
   );
   await expect(health.getByRole('region', { name: 'Last data received' })).toContainText('Not known');
+  await expect(health.getByRole('region', { name: 'Certificates' })).toContainText(
+    'Not knownThe observability source did not answer.',
+  );
+  await expect(health.getByRole('region', { name: 'Oldest waiting record' })).toContainText(
+    'Not knownThe observability source did not answer.',
+  );
 });
 
-// lastSent has the source's newest point of the processor time at a time.
+// lastSent has the source's newest send of the proxy at a time.
 function lastSent(at: string): (query: Query) => ProxySeries[] {
   return (query) =>
-    query.measure === 'processorsInUse'
-      ? [{ serviceInstanceId: query.serviceInstanceIds[0] ?? '', points: [{ at, value: 0.1 }] }]
+    query.measure === 'lastSentAt'
+      ? [
+          {
+            serviceInstanceId: query.serviceInstanceIds[0] ?? '',
+            // A point is the minute the send came in; its value is the send.
+            points: [{ at: `${at.slice(0, 17)}00Z`, value: Date.parse(at) / 1000 }],
+          },
+        ]
       : [];
 }
 
-for (const [at, state] of [
-  ['2026-12-25T09:29:00Z', 'fine'],
-  ['2026-12-25T09:28:00Z', 'warn'],
-  ['2026-12-25T09:26:00Z', 'bad'],
+// A proxy sends each minute; at 9:30:20 a send is missing once it is more
+// than 15 seconds late.
+for (const [at, state, detail] of [
+  ['2026-12-25T09:29:40Z', 'fine', 'Just now'],
+  ['2026-12-25T09:29:00Z', 'warn', '1 minute ago'],
+  ['2026-12-25T09:27:00Z', 'bad', '3 minutes ago'],
 ] as const) {
-  test(`mark the last data ${state} when its newest point is at ${at.slice(11, 16)}, a send a minute`, async ({
+  test(`mark the last data ${state} when the newest send was at ${at.slice(11, 19)}, a send a minute`, async ({
     hotline,
   }) => {
     await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
-    await hotline.sourceKnows(lastSent(at));
+    const asked = await hotline.sourceKnows(lastSent(at));
     await hotline.page.clock.install({ time: now });
     await hotline.as('viewer');
     await hotline.follow('Proxies');
     await hotline.row('app=checkout').getByRole('button').click();
 
     await expect(hotline.page.getByRole('region', { name: 'Last data received' })).toHaveClass(new RegExp(state));
+    await expect(hotline.page.getByRole('region', { name: 'Last data received' })).toContainText(detail);
+    expect(asked.find(({ measure }) => measure === 'lastSentAt')).toMatchObject({
+      until: '2026-12-25T09:31:00.000Z',
+    });
   });
 }
 

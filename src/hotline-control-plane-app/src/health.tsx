@@ -419,14 +419,13 @@ function Exporters({ lost }: { lost: Answer | undefined }): JSX.Element {
 function Now({ organization, proxy, interval }: { organization: string; proxy: Proxy; interval: number }): JSX.Element {
   const id = proxy.serviceInstanceId;
   // recent is long enough to hold more than three sends, so a proxy that
-  // missed three still has a last point, and at least ten minutes.
+  // missed three still has a last point, and at least ten minutes. It ends
+  // after this minute, so a send in it counts.
   const recent = useCallback((): Range => {
-    const until = Math.floor(Date.now() / minute) * minute;
+    const until = Math.floor(Date.now() / minute) * minute + minute;
     return { from: until - Math.max(10 * minute, Math.ceil((4 * interval) / minute) * minute), until, step: minute };
   }, [interval]);
-  // The processor time is a counter: a point of it is the minute a send came
-  // in, where a gauge in Prometheus also fills the minute after.
-  const sent = useAnswer(organization, id, 'processorsInUse', recent, 60);
+  const sent = useAnswer(organization, id, 'lastSentAt', recent, 30);
   const certificates = useAnswer(organization, id, 'certificateExpiry', recent, 60);
   const waits = useAnswer(organization, id, 'oldestWaitSeconds', recent, 60);
   return (
@@ -439,27 +438,30 @@ function Now({ organization, proxy, interval }: { organization: string; proxy: P
   );
 }
 
-// LastData is when the newest point of the proxy's own numbers came, amber
-// after one missed send and red after three (Q90).
+// late is how late a send may come before it counts as missed: the time it
+// takes to reach the observability source.
+const late = 15_000;
+
+// LastData is when the proxy last sent, amber after one missed send and red
+// after three (Q90).
 function LastData({ answer, interval }: { answer: Answer | undefined; interval: number }): JSX.Element {
   if (answer === undefined) return <Tile title="Last data received" state="" value="Asking" />;
   if (answer.why !== '') return <Tile title="Last data received" state="bad" value="Not known" detail={answer.why} />;
-  const newest = Math.max(...answer.series.flatMap(({ points }) => points.map(({ at }) => Date.parse(at))));
+  // Each point's value is the time of the newest send in its minute, in
+  // seconds since 1970.
+  const newest = Math.max(...answer.series.flatMap(({ points }) => points.map(({ value }) => value * 1000)));
   if (!Number.isFinite(newest)) {
     return <Tile title="Last data received" state="bad" value="None lately" detail="It sends no health numbers." />;
   }
-  // A point is the minute a send came in. The question ends at the start of
-  // this minute, so a proxy that sends each minute has its newest point in
-  // the minute before: missed is how long after that one nothing came.
-  const missed = answer.range.until - (newest + minute);
-  const state = missed >= 3 * interval ? 'bad' : missed >= interval ? 'warn' : 'fine';
-  const ago = Math.max(Math.round((answer.at - newest) / minute), 0);
+  const since = answer.at - newest;
+  const state = since > 3 * interval + late ? 'bad' : since > interval + late ? 'warn' : 'fine';
+  const ago = Math.max(Math.round(since / minute), 0);
   return (
     <Tile
       title="Last data received"
       state={state}
       value={new Date(newest).toLocaleTimeString(undefined, { timeStyle: 'short' })}
-      detail={ago <= 1 ? 'Just now' : `${ago} minutes ago`}
+      detail={state === 'fine' ? 'Just now' : `${ago} minute${ago === 1 ? '' : 's'} ago`}
     />
   );
 }
@@ -487,6 +489,7 @@ function LastConfig({ proxy }: { proxy: Proxy }): JSX.Element {
 function Certificates({ answer }: { answer: Answer | undefined }): JSX.Element {
   const ends = [...lastOf(answer, 'hotline.certificate.use')].toSorted(([a], [b]) => a.localeCompare(b));
   if (answer === undefined) return <Tile title="Certificates" state="" value="Asking" />;
+  if (answer.why !== '') return <Tile title="Certificates" state="bad" value="Not known" detail={answer.why} />;
   if (ends.length === 0) return <Tile title="Certificates" state="" value="None" />;
   return (
     <section className="tile" aria-label="Certificates">
@@ -511,6 +514,8 @@ function Certificates({ answer }: { answer: Answer | undefined }): JSX.Element {
 function Waits({ answer }: { answer: Answer | undefined }): JSX.Element {
   const waits = [...lastOf(answer, 'hotline.exporter')].toSorted(([a], [b]) => a.localeCompare(b));
   if (answer === undefined) return <Tile title="Oldest waiting record" state="" value="Asking" />;
+  if (answer.why !== '')
+    return <Tile title="Oldest waiting record" state="bad" value="Not known" detail={answer.why} />;
   if (waits.length === 0) return <Tile title="Oldest waiting record" state="" value="No exporter" />;
   return (
     <section className="tile" aria-label="Oldest waiting record">

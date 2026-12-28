@@ -36,6 +36,7 @@ const measures: Query['measure'][] = [
   'memoryUsedBytes',
   'memoryLimitBytes',
   'processorsInUse',
+  'lastSentAt',
 ];
 
 // queryOf reads a question for the observability source, as the control plane

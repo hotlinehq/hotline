@@ -123,6 +123,7 @@ func own(instance string, at time.Time, c *count) []*metricspb.Metric {
 		withLabel(counter("process.cpu.time", c.started, at, c.processor[1]), "cpu.mode", "system"),
 		upDown("go.memory.used", at, float64(40<<20)+load*float64(1<<20), "go.memory.type", "other"),
 		upDown("go.memory.used", at, float64(2<<20), "go.memory.type", "stack"),
+		upDown("go.goroutine.count", at, 40+load/10),
 		gauge("hotline.certificate.not_after", at, float64(at.Add(time.Duration(5+seed%400)*24*time.Hour).Unix()), "hotline.certificate.use", "proxy.connect"),
 		gauge("hotline.exporter.queue.oldest.age", at, load/40, "hotline.exporter", exporter),
 		withLabel(withLabel(counter("hotline.exporter.dropped", c.started, at, float64(c.lost)), "hotline.exporter", exporter), "hotline.drop.reason", "queue_full"),
