@@ -1,0 +1,542 @@
+// The health of one proxy in its details: what it tells about itself over a
+// time the user picks, from the organization's observability source (proxy
+// health Q78 to Q94). Each chart asks its own question, as a panel of a
+// dashboard does.
+import { useCallback, useState } from 'react';
+import type { JSX } from 'react';
+import { isRefused, messageOf, runQuery } from './api.ts';
+import { useAsked } from './asking.ts';
+import { Chart } from './chart.tsx';
+import type { Line } from './chart.tsx';
+import type { Proxy, ProxySeries, Query } from './read.ts';
+
+type Measure = Query['measure'];
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+// mostBack is how far back a custom time may start (Peter, 2026-12-28, Q93).
+const mostBack = 30 * day;
+// shortest is the shortest custom time: a count over it is one step, and a
+// step longer than a minute is at least 5.
+const shortest = 5 * minute;
+
+// A choice is the last so many hours, or a custom time.
+type Choice = { hours: number } | { from: number; until: number };
+
+const quick = [1, 6, 12, 24];
+
+// A range is the time a question covers, in whole steps.
+export interface Range {
+  from: number;
+  until: number;
+  step: number;
+}
+
+// stepOf is the spacing of the points: a minute up to a day, 5 minutes up
+// to a week, 15 beyond, so a month is about 3,000 points a line.
+export function stepOf(length: number): number {
+  if (length <= day) return minute;
+  if (length <= 7 * day) return 5 * minute;
+  return 15 * minute;
+}
+
+// rangeOf is the time of a choice now, ending on a whole minute, and starting
+// a whole number of steps before.
+export function rangeOf(choice: Choice, now: number): Range {
+  const latest = Math.floor(now / minute) * minute;
+  const until = 'hours' in choice ? latest : Math.min(choice.until, latest);
+  const length = 'hours' in choice ? choice.hours * hour : until - choice.from;
+  const step = stepOf(length);
+  return { from: until - Math.ceil(length / step) * step, until, step };
+}
+
+interface Answer {
+  // at is when it was asked.
+  at: number;
+  range: Range;
+  series: ProxySeries[];
+  why: string;
+}
+
+// useAnswer asks one measure of one proxy over a range that ask works out
+// each time, again each minute while the range ends now.
+function useAnswer(
+  organization: string,
+  id: string,
+  measure: Measure,
+  ask: () => Range,
+  live: boolean,
+): Answer | undefined {
+  const { answer } = useAsked(
+    useCallback(async (): Promise<Answer> => {
+      const at = Date.now();
+      const range = ask();
+      try {
+        const { series } = await runQuery(organization, {
+          measure,
+          serviceInstanceIds: [id],
+          from: new Date(range.from).toISOString(),
+          until: new Date(range.until).toISOString(),
+          stepSeconds: range.step / 1000,
+        });
+        return { at, range, series, why: '' };
+      } catch (error) {
+        return {
+          at,
+          range,
+          series: [],
+          why: isRefused(error, 502) ? 'The observability source did not answer.' : messageOf(error),
+        };
+      }
+    }, [organization, id, measure, ask]),
+    live ? 60 : 3600,
+  );
+  return answer;
+}
+
+// linesOf are the lines of an answer, by the values that split them, in the
+// order of their names, so a line keeps its colour.
+function linesOf(answer: Answer | undefined, label = ''): Line[] {
+  return (answer?.series ?? [])
+    .map((series) => ({
+      name: nameOf(series, label),
+      points: series.points.map(({ at, value }) => ({ at: Date.parse(at), value })),
+    }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+function nameOf(series: ProxySeries, label: string): string {
+  const values = Object.values(series.labels ?? {}).filter((value) => value !== '');
+  if (values.length === 0) return label === '' ? 'all' : label;
+  return values.map((value) => value.replaceAll('_', ' ')).join(', ');
+}
+
+// totalsOf adds up the points of each series of a one-step count, by the
+// value of one label, and the values of another label within it.
+function totalsOf(answer: Answer | undefined, by: string, within: string): Map<string, Map<string, number>> {
+  const totals = new Map<string, Map<string, number>>();
+  for (const series of answer?.series ?? []) {
+    const key = series.labels?.[by] ?? '';
+    const part = series.labels?.[within] ?? '';
+    const sum = series.points.reduce((all, { value }) => all + value, 0);
+    const parts = totals.get(key) ?? new Map<string, number>();
+    parts.set(part, (parts.get(part) ?? 0) + sum);
+    totals.set(key, parts);
+  }
+  return totals;
+}
+
+// lastOf is the newest value of each series, by the value of one label.
+function lastOf(answer: Answer | undefined, by: string): Map<string, number> {
+  return new Map(
+    (answer?.series ?? []).flatMap((series) => {
+      const last = series.points.at(-1);
+      return last === undefined ? [] : [[series.labels?.[by] ?? '', last.value]];
+    }),
+  );
+}
+
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumSignificantDigits: 3 });
+const count = (value: number): string => compact.format(value);
+const cores = (value: number): string => (value === 0 ? '0' : value < 0.01 ? '<0.01' : value.toFixed(2));
+
+function seconds(value: number): string {
+  if (value === 0) return '0';
+  if (value < 1) return `${compact.format(value * 1000)} ms`;
+  if (value < 120) return `${compact.format(value)} s`;
+  return `${compact.format(value / 60)} min`;
+}
+
+function bytes(value: number): string {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let n = 0;
+  let scaled = value;
+  while (scaled >= 1024 && n < units.length - 1) {
+    scaled /= 1024;
+    n += 1;
+  }
+  return `${compact.format(scaled)} ${units[n] ?? 'B'}`;
+}
+
+interface HealthProps {
+  organization: string;
+  proxy: Proxy;
+  // interval is how often the proxy sends its own numbers, as its config says.
+  interval?: number;
+}
+
+export function Health({ organization, proxy, interval = minute }: HealthProps): JSX.Element {
+  const id = proxy.serviceInstanceId;
+  const [choice, setChoice] = useState<Choice>({ hours: 1 });
+  if (id === '') {
+    return (
+      <section className="health" aria-label="Health">
+        <h2>Health</h2>
+        <p className="soft">It has not said its service.instance.id, so its health numbers cannot be found.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="health" aria-label="Health">
+      <div className="head">
+        <h2>Health</h2>
+        <Picker choice={choice} pick={setChoice} />
+      </div>
+      <Now organization={organization} proxy={proxy} interval={interval} />
+      <Over key={JSON.stringify(choice)} organization={organization} id={id} choice={choice} />
+    </section>
+  );
+}
+
+// Picker takes the last hour, 6, 12 or 24 hours, or any time in the last 30
+// days (Q82, Q93).
+function Picker({ choice, pick }: { choice: Choice; pick: (choice: Choice) => void }): JSX.Element {
+  const [custom, setCustom] = useState(false);
+  const [now] = useState(() => Date.now());
+  const [from, setFrom] = useState(() => localOf(now - day));
+  const [until, setUntil] = useState(() => localOf(now));
+  const start = Date.parse(from);
+  const end = Date.parse(until);
+  const problem =
+    Number.isNaN(start) || Number.isNaN(end)
+      ? 'Pick a start and an end.'
+      : end - start < shortest
+        ? 'The end is at least 5 minutes after the start.'
+        : start < now - mostBack
+          ? 'The start is at most 30 days ago.'
+          : '';
+  return (
+    <div className="picker">
+      <fieldset className="tally small" aria-label="Time">
+        {quick.map((hours) => (
+          <button
+            key={hours}
+            type="button"
+            aria-pressed={'hours' in choice && choice.hours === hours && !custom}
+            onClick={() => {
+              setCustom(false);
+              pick({ hours });
+            }}
+          >
+            {hours === 1 ? 'Last hour' : `${hours} h`}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-pressed={custom || !('hours' in choice)}
+          onClick={() => {
+            setCustom(true);
+          }}
+        >
+          Custom
+        </button>
+      </fieldset>
+      {custom && (
+        <form
+          className="custom"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (problem === '') pick({ from: start, until: end });
+          }}
+        >
+          <label className="field">
+            From
+            <input
+              type="datetime-local"
+              value={from}
+              min={localOf(now - mostBack)}
+              max={localOf(now)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+              }}
+            />
+          </label>
+          <label className="field">
+            Until
+            <input
+              type="datetime-local"
+              value={until}
+              max={localOf(now)}
+              onChange={(event) => {
+                setUntil(event.target.value);
+              }}
+            />
+          </label>
+          <button type="submit" className="button" disabled={problem !== ''}>
+            Show
+          </button>
+          {problem !== '' && <span className="soft small">{problem}</span>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+// localOf is a time as a datetime-local field takes it, on a whole minute.
+function localOf(at: number): string {
+  const local = new Date(Math.floor(at / minute) * minute - new Date(at).getTimezoneOffset() * minute);
+  return local.toISOString().slice(0, 16);
+}
+
+// Over is everything that covers the picked time.
+function Over({ organization, id, choice }: { organization: string; id: string; choice: Choice }): JSX.Element {
+  const live = 'hours' in choice;
+  const range = useCallback(() => rangeOf(choice, Date.now()), [choice]);
+  const whole = useCallback(() => {
+    const { from, until } = rangeOf(choice, Date.now());
+    return { from, until, step: until - from };
+  }, [choice]);
+  const inProgress = useAnswer(organization, id, 'callsInProgress', range, live);
+  const slowest = useAnswer(organization, id, 'slowestCallSeconds', range, live);
+  const processors = useAnswer(organization, id, 'processorsInUse', range, live);
+  const used = useAnswer(organization, id, 'memoryUsedBytes', range, live);
+  const limit = useAnswer(organization, id, 'memoryLimitBytes', range, live);
+  const skipped = useAnswer(organization, id, 'specChecksSkipped', range, live);
+  const panics = useAnswer(organization, id, 'panicsCaught', range, live);
+  const tls = useAnswer(organization, id, 'appTLSFailures', whole, live);
+  const lost = useAnswer(organization, id, 'recordsLost', whole, live);
+  const [opened] = useState(() => Date.now());
+  const shown = inProgress?.range ?? rangeOf(choice, opened);
+  const frame = { from: shown.from, until: shown.until, step: shown.step, empty: 'No data yet' };
+  const memory = [...linesOf(used, 'used'), ...linesOf(limit, 'limit')];
+  const failures = totalsOf(tls, '', 'error.type').get('') ?? new Map<string, number>();
+  return (
+    <>
+      <div className="charts">
+        <Chart title="Calls in progress" lines={linesOf(inProgress)} format={count} why={inProgress?.why} {...frame} />
+        <Chart
+          title="Slowest 5 percent of calls"
+          lines={linesOf(slowest)}
+          format={seconds}
+          why={slowest?.why}
+          {...frame}
+        />
+        <Chart
+          title="Processors in use"
+          lines={linesOf(processors, 'cores')}
+          format={cores}
+          why={processors?.why}
+          {...frame}
+        />
+        <Chart
+          title="Memory"
+          lines={memory}
+          format={bytes}
+          base={1024}
+          why={used?.why}
+          note={memory.length > 0 && linesOf(limit).length === 0 ? 'No memory limit set.' : undefined}
+          {...frame}
+        />
+        <Chart
+          title="Spec checks skipped, too busy"
+          lines={linesOf(skipped, 'skipped')}
+          format={count}
+          why={skipped?.why}
+          {...frame}
+        />
+        <Chart title="Panics caught" lines={linesOf(panics)} format={count} why={panics?.why} {...frame} />
+      </div>
+      <div className="boxes">
+        <Counted title="TLS failures from apps" why={tls?.why} counts={failures} asked={tls !== undefined} />
+        <Exporters lost={lost} />
+      </div>
+    </>
+  );
+}
+
+// Counted is a count by reason, or a calm "None" (Q82).
+function Counted(props: {
+  title: string;
+  why: string | undefined;
+  counts: Map<string, number>;
+  asked: boolean;
+}): JSX.Element {
+  const { title, why, counts, asked } = props;
+  const some = [...counts].filter(([, value]) => value > 0).toSorted(([a], [b]) => a.localeCompare(b));
+  return (
+    <section className="box" aria-label={title}>
+      <h3>{title}</h3>
+      {why !== undefined && why !== '' && <p className="soft">{why}</p>}
+      {(why === undefined || why === '') && !asked && <p className="soft">Asking</p>}
+      {(why === undefined || why === '') && asked && some.length === 0 && <p className="fine">None</p>}
+      {some.length > 0 && (
+        <dl className="counts">
+          {some.map(([reason, value]) => (
+            <div key={reason}>
+              <dt>{reason === '' ? 'other' : reason.replaceAll('_', ' ')}</dt>
+              <dd className="bad">{count(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
+
+// Exporters shows each exporter that lost records over the picked time, by
+// reason, and how long its oldest waiting item has waited now (Q84).
+function Exporters({ lost }: { lost: Answer | undefined }): JSX.Element {
+  const losses = totalsOf(lost, 'hotline.exporter', 'hotline.drop.reason');
+  const some = [...losses].filter(([, reasons]) => [...reasons.values()].some((value) => value > 0));
+  return (
+    <section className="box" aria-label="Records lost">
+      <h3>Records lost</h3>
+      {lost?.why !== undefined && lost.why !== '' && <p className="soft">{lost.why}</p>}
+      {lost === undefined && <p className="soft">Asking</p>}
+      {lost?.why === '' && some.length === 0 && <p className="fine">None</p>}
+      {some.map(([exporter, reasons]) => (
+        <div key={exporter} className="exporter">
+          <code>{exporter}</code>
+          <dl className="counts">
+            {[...reasons]
+              .filter(([, value]) => value > 0)
+              .map(([reason, value]) => (
+                <div key={reason}>
+                  <dt>{reason.replaceAll('_', ' ')}</dt>
+                  <dd className="bad">{count(value)}</dd>
+                </div>
+              ))}
+          </dl>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// recent is the last ten minutes, for what is true now.
+const recent = (): Range => {
+  const until = Math.floor(Date.now() / minute) * minute;
+  return { from: until - 10 * minute, until, step: minute };
+};
+
+// Now is what is true of the proxy now, whatever time is picked: when it
+// last sent, its config, its certificates and its exporters' waits.
+function Now({ organization, proxy, interval }: { organization: string; proxy: Proxy; interval: number }): JSX.Element {
+  const id = proxy.serviceInstanceId;
+  const memory = useAnswer(organization, id, 'memoryUsedBytes', recent, true);
+  const certificates = useAnswer(organization, id, 'certificateExpiry', recent, true);
+  const waits = useAnswer(organization, id, 'oldestWaitSeconds', recent, true);
+  const newest = Math.max(
+    ...[memory, certificates, waits].flatMap((answer) =>
+      (answer?.series ?? []).flatMap(({ points }) => points.map(({ at }) => Date.parse(at))),
+    ),
+  );
+  return (
+    <div className="tiles">
+      <LastData newest={newest} interval={interval} now={memory?.at} why={memory?.why ?? ''} />
+      <LastConfig proxy={proxy} />
+      <Certificates answer={certificates} />
+      <Waits answer={waits} />
+    </div>
+  );
+}
+
+// LastData is when the newest point of the proxy's own numbers came, amber
+// after one missed send and red after three (Q90).
+function LastData(props: { newest: number; interval: number; now: number | undefined; why: string }): JSX.Element {
+  const { newest, interval, now, why } = props;
+  if (why !== '') return <Tile title="Last data received" state="bad" value="Not known" detail={why} />;
+  if (now === undefined) return <Tile title="Last data received" state="" value="Asking" />;
+  if (!Number.isFinite(newest)) {
+    return (
+      <Tile title="Last data received" state="bad" value="None in 10 minutes" detail="It sends no health numbers." />
+    );
+  }
+  // A point is the minute it starts; the proxy sent it at its end.
+  const age = now - (newest + minute);
+  const state = age > 3 * interval ? 'bad' : age > interval + minute ? 'warn' : 'fine';
+  const ago = Math.max(Math.round(age / minute), 0);
+  return (
+    <Tile
+      title="Last data received"
+      state={state}
+      value={new Date(newest + minute).toLocaleTimeString(undefined, { timeStyle: 'short' })}
+      detail={ago === 0 ? 'Just now' : `${ago} minute${ago === 1 ? '' : 's'} ago`}
+    />
+  );
+}
+
+// LastConfig is what the proxy said of its config over OpAMP (Q86).
+function LastConfig({ proxy }: { proxy: Proxy }): JSX.Element {
+  switch (proxy.state) {
+    case 'applied':
+      return <Tile title="Last config" state="fine" value="Applied" detail={`Version ${proxy.proxyConfigVersion}`} />;
+    case 'failed':
+      return <Tile title="Last config" state="bad" value="Failed" detail={proxy.problem} />;
+    case 'sent':
+      return <Tile title="Last config" state="" value="Sent" detail="No answer yet" />;
+    case 'refused':
+      return <Tile title="Last config" state="bad" value="Refused" detail={proxy.problem} />;
+    case 'orphaned':
+      return <Tile title="Last config" state="warn" value="No config for its tags" />;
+    case 'idle':
+      return <Tile title="Last config" state="" value="Idle" detail="No config for its tags" />;
+  }
+}
+
+// Certificates are the days left of each certificate, amber under 30 and red
+// under 7 (Q85).
+function Certificates({ answer }: { answer: Answer | undefined }): JSX.Element {
+  const ends = [...lastOf(answer, 'hotline.certificate.use')].toSorted(([a], [b]) => a.localeCompare(b));
+  if (answer === undefined) return <Tile title="Certificates" state="" value="Asking" />;
+  if (ends.length === 0) return <Tile title="Certificates" state="" value="None" />;
+  return (
+    <section className="tile" aria-label="Certificates">
+      <h3>Certificates</h3>
+      <dl className="counts">
+        {ends.map(([use, notAfter]) => {
+          const days = Math.floor((notAfter * 1000 - answer.at) / day);
+          const state = days < 7 ? 'bad' : days < 30 ? 'warn' : 'fine';
+          return (
+            <div key={use}>
+              <dt>{use}</dt>
+              <dd className={state}>{days < 0 ? 'Expired' : `${days} day${days === 1 ? '' : 's'} left`}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+// Waits is how long the oldest item waiting for each exporter has waited.
+function Waits({ answer }: { answer: Answer | undefined }): JSX.Element {
+  const waits = [...lastOf(answer, 'hotline.exporter')].toSorted(([a], [b]) => a.localeCompare(b));
+  if (answer === undefined) return <Tile title="Oldest waiting record" state="" value="Asking" />;
+  if (waits.length === 0) return <Tile title="Oldest waiting record" state="" value="No exporter" />;
+  return (
+    <section className="tile" aria-label="Oldest waiting record">
+      <h3>Oldest waiting record</h3>
+      <dl className="counts">
+        {waits.map(([exporter, wait]) => (
+          <div key={exporter}>
+            <dt>
+              <code>{exporter}</code>
+            </dt>
+            <dd className={wait > 60 ? 'warn' : ''}>{wait === 0 ? 'None waiting' : seconds(wait)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Tile(props: {
+  title: string;
+  state: '' | 'fine' | 'warn' | 'bad';
+  value: string;
+  detail?: string;
+}): JSX.Element {
+  const { title, state, value, detail } = props;
+  return (
+    <section className={`tile ${state}`} aria-label={title}>
+      <h3>{title}</h3>
+      <p className="value">
+        {state !== '' && <i className={`dot ${state}`} aria-hidden="true" />}
+        {value}
+      </p>
+      {detail !== undefined && detail !== '' && <p className="soft small said">{detail}</p>}
+    </section>
+  );
+}

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
 import { apis, createdProxyToken, integration, proxyConfigs, recoveryCodes } from '../src/read.ts';
-import type { Query, Tags } from '../src/read.ts';
+import type { ProxySeries, Query, Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
 const serverAdmin = { email: 'eva@acme.example', password };
@@ -23,14 +23,31 @@ function textAt(value: unknown, name: string): string {
   return found;
 }
 
+const measures: Query['measure'][] = [
+  'requestsPerSecond',
+  'callsInProgress',
+  'slowestCallSeconds',
+  'appTLSFailures',
+  'recordsLost',
+  'oldestWaitSeconds',
+  'certificateExpiry',
+  'specChecksSkipped',
+  'panicsCaught',
+  'memoryUsedBytes',
+  'memoryLimitBytes',
+  'processorsInUse',
+];
+
 // queryOf reads a question for the observability source, as the control plane
 // takes it.
 function queryOf(body: unknown): Query {
   const ids: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'serviceInstanceIds') : undefined;
   const steps: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'stepSeconds') : undefined;
-  expect(textAt(body, 'measure')).toBe('requestsPerSecond');
+  const named = textAt(body, 'measure');
+  const measure = measures.find((each) => each === named);
+  if (measure === undefined) throw new TypeError(`no measure ${named}`);
   return {
-    measure: 'requestsPerSecond',
+    measure,
     serviceInstanceIds: Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [],
     from: textAt(body, 'from'),
     until: textAt(body, 'until'),
@@ -194,6 +211,10 @@ export class Hotline {
     const asked: Query[] = [];
     await this.page.route('**/api/v1/queries', async (route) => {
       const query = queryOf(route.request().postDataJSON());
+      if (query.measure !== 'requestsPerSecond') {
+        await route.fulfill({ json: { series: [] } });
+        return;
+      }
       asked.push(query);
       const minutes: string[] = [];
       for (let at = Date.parse(query.from); at < Date.parse(query.until); at += 60_000) {
@@ -207,6 +228,19 @@ export class Hotline {
         }),
       }));
       await route.fulfill({ json: { series } });
+    });
+    return asked;
+  }
+
+  // sourceKnows stands in for the organization's observability source with
+  // answer, which gives the series of each question. It gives the questions,
+  // as they come.
+  async sourceKnows(answer: (query: Query) => ProxySeries[]): Promise<Query[]> {
+    const asked: Query[] = [];
+    await this.page.route('**/api/v1/queries', async (route) => {
+      const query = queryOf(route.request().postDataJSON());
+      asked.push(query);
+      await route.fulfill({ json: { series: answer(query) } });
     });
     return asked;
   }
