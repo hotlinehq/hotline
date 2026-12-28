@@ -49,7 +49,8 @@ func bucketsOf(point *metricspb.ExponentialHistogramDataPoint) (*buckets, bool) 
 	// the power s. Below scale -6 a bucket is wider than that, and only the
 	// zero bucket is read.
 	most := int64(mostPower) << max(point.GetScale(), 0) >> max(-point.GetScale(), 0)
-	if first := int64(positive.GetOffset()); first < -most || first+int64(len(positive.GetBucketCounts())) > most {
+	if first := int64(positive.GetOffset()); len(positive.GetBucketCounts()) > 0 &&
+		(first < -most || first+int64(len(positive.GetBucketCounts())) > most) {
 		return nil, false
 	}
 	return &buckets{scale: point.GetScale(), zero: point.GetZeroCount(), offset: positive.GetOffset(), counts: slices.Clone(positive.GetBucketCounts())}, true
@@ -73,13 +74,19 @@ func (b *buckets) at(scale int32) *buckets {
 }
 
 // with is what both counted, at the smaller scale of the two, or smaller
-// still until all fits in mostBuckets.
+// still until all fits in mostBuckets. One that counted only zeros keeps
+// the other's scale.
 func (b *buckets) with(other *buckets) *buckets {
 	switch {
 	case other == nil:
 		return b
 	case b == nil:
 		return other
+	case len(b.counts) == 0:
+		b, other = other, b
+	}
+	if len(other.counts) == 0 {
+		return &buckets{scale: b.scale, zero: b.zero + other.zero, offset: b.offset, counts: b.counts}
 	}
 	scale := min(b.scale, other.scale)
 	for scale > leastScale && spanOf(scale, b, other) > mostBuckets {
@@ -87,13 +94,6 @@ func (b *buckets) with(other *buckets) *buckets {
 	}
 	one, two := b.at(scale), other.at(scale)
 	sum := &buckets{scale: scale, zero: one.zero + two.zero}
-	if len(one.counts) == 0 {
-		one, two = two, one
-	}
-	if len(two.counts) == 0 {
-		sum.offset, sum.counts = one.offset, one.counts
-		return sum
-	}
 	sum.offset = min(one.offset, two.offset)
 	last := max(one.offset+int32(len(one.counts)), two.offset+int32(len(two.counts))) //nolint:gosec // as above.
 	sum.counts = make([]uint64, last-sum.offset)
@@ -106,28 +106,26 @@ func (b *buckets) with(other *buckets) *buckets {
 }
 
 // spanOf is how many buckets the buckets of both take at a scale no larger
-// than theirs, from the first of either to the last.
-func spanOf(scale int32, histograms ...*buckets) int64 {
-	first, last := int64(math.MaxInt64), int64(math.MinInt64)
-	for _, b := range histograms {
-		if len(b.counts) == 0 {
-			continue
-		}
-		shift := b.scale - scale
-		first = min(first, int64(b.offset>>shift))
-		last = max(last, int64((b.offset+int32(len(b.counts))-1)>>shift)) //nolint:gosec // at most mostBuckets.
-	}
-	if first > last {
-		return 0
-	}
+// than theirs, from the first of either to the last. Both have buckets.
+func spanOf(scale int32, one, two *buckets) int64 {
+	first := min(int64(one.offset>>(one.scale-scale)), int64(two.offset>>(two.scale-scale)))
+	last := max(one.lastAt(scale), two.lastAt(scale))
 	return last - first + 1
+}
+
+// lastAt is the index of its last bucket at a scale no larger than its own.
+func (b *buckets) lastAt(scale int32) int64 {
+	return int64((b.offset + int32(len(b.counts)) - 1) >> (b.scale - scale)) //nolint:gosec // at most mostBuckets.
 }
 
 // since is what b counted after before did, of the same series counting
 // since its start. When before counted more in any bucket the series
 // started again, and all of b is new.
 func (b *buckets) since(before *buckets) *buckets {
-	scale := min(b.scale, before.scale)
+	scale := b.scale
+	if len(before.counts) > 0 {
+		scale = min(scale, before.scale)
+	}
 	now, then := b.at(scale), before.at(scale)
 	if then.zero > now.zero {
 		return b
@@ -178,7 +176,8 @@ func (b *buckets) quantile(q float64) (float64, bool) {
 		share = min(1, (rank-seen)/float64(count))
 	}
 	// At scale s the bound at index i is 2 to the power i times 2 to the
-	// power -s. bucketsOf keeps the bounds near 2 to the power mostPower, and
-	// adding up widens a bucket at most to scale -6, so it is never infinite.
+	// power -s. bucketsOf keeps the bounds near 2 to the power mostPower and
+	// the scale of any bucket from -6, and adding up widens buckets only as
+	// far as the scale of either or scale 2, so it is never infinite.
 	return math.Exp2((float64(b.offset) + float64(n) + share) * math.Exp2(-float64(b.scale))), true
 }

@@ -36,13 +36,17 @@ const (
 	minute = time.Minute
 	// mostProxies, mostKept and mostAllKept bound what it keeps: proxies, and
 	// the values it holds of each and of all. A minute of a line, each series
-	// of a gauge in it, the last point of a series and each bucket of a
-	// histogram are one value each.
+	// of a gauge in it and the last point of a series are one value each, and
+	// so are each 8 buckets of a histogram, which take about as much room.
+	// A proxy's three ingresses of 160 buckets over two hours then hold
+	// about 7,300.
 	mostProxies = 10000
 	mostKept    = 50000
 	mostAllKept = 500000
 	// mostBody is the most a request may hold, packed or not.
 	mostBody = 4 << 20
+	// bucketsAValue is how many buckets of a histogram are one value.
+	bucketsAValue = 8
 )
 
 // Source keeps the metrics of each proxy. It is an http.Handler for the OTLP
@@ -285,7 +289,14 @@ func (m *Source) addCounted(instance string, reading observability.Reading, temp
 	if !known {
 		return
 	}
-	before, seen, later := m.remember(instance, key, total{counted: counted, at: at})
+	// Only a series that counts since a start reads its last point's
+	// buckets; a point of a send is kept only to leave it out when sent
+	// again.
+	last := total{at: at}
+	if key.sinceStart {
+		last.counted = counted
+	}
+	before, seen, later := m.remember(instance, key, last)
 	if !later {
 		return
 	}
@@ -371,26 +382,26 @@ func (m *Source) cellOf(instance string, reading observability.Reading, attribut
 	for _, name := range reading.SplitBy {
 		values = append(values, strconv.Quote(textOf(attributes, name)))
 	}
-	labels := strings.Join(values, "\x00")
+	key := line{metric: reading.Metric, labels: strings.Join(values, "\x00")}
+	if into := m.minutes[instance][key][at.Truncate(minute)]; into != nil {
+		return into, true
+	}
+	// A cell that does not fit leaves no line behind.
+	if !m.holds(instance, 1) {
+		return nil, false
+	}
 	lines := m.minutes[instance]
 	if lines == nil {
 		lines = map[line]map[time.Time]*cell{}
 		m.minutes[instance] = lines
 	}
-	key := line{metric: reading.Metric, labels: labels}
 	cells := lines[key]
 	if cells == nil {
 		cells = map[time.Time]*cell{}
 		lines[key] = cells
 	}
-	into := cells[at.Truncate(minute)]
-	if into == nil {
-		if !m.holds(instance, 1) {
-			return nil, false
-		}
-		into = &cell{}
-		cells[at.Truncate(minute)] = into
-	}
+	into := &cell{}
+	cells[at.Truncate(minute)] = into
 	return into, true
 }
 
@@ -408,12 +419,12 @@ func (m *Source) holds(instance string, more int) bool {
 	return true
 }
 
-// sizeOf is how many values a histogram holds: its buckets.
+// sizeOf is how many values a histogram holds: one for each 8 buckets.
 func sizeOf(counted *buckets) int {
 	if counted == nil {
 		return 0
 	}
-	return len(counted.counts)
+	return (len(counted.counts) + bucketsAValue - 1) / bucketsAValue
 }
 
 // sizeOfCell is how many values a cell holds: itself, a gauge's series and a

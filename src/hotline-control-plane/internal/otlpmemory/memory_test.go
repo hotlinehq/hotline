@@ -243,6 +243,35 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.AsksFor(observability.SlowestCallSeconds, time.Minute, "run-2")).To(BeEmpty(), "its last point is the last value, and its minute does not fit")
 	})
 
+	It("take new minutes of a proxy that held all it could once its old ones are forgotten", func() {
+		sut := forMemory()
+		sut.now = sut.minute(7, 59)
+		var lines []*metricspb.Metric
+		for n := range 30000 {
+			lines = append(lines, sut.upDown("http.server.active_requests", 7, 58, 1, "hotline.ingress", strconv.Itoa(n)))
+		}
+		sut.Sends("run-1", cumulative, lines...)
+		sut.now = sut.minute(9, 59)
+		sut.Sends("run-1", cumulative, sut.upDown("http.server.active_requests", 9, 59, 7, "hotline.ingress", "late"))
+
+		Expect(sut.AsksFor(observability.CallsInProgress, time.Minute, "run-1")).To(Equal([]observability.Series{
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.ingress": "late"}, Points: []observability.Point{{At: sut.minute(9, 59), Value: 7}}},
+		}))
+	})
+
+	It("keep the point of a histogram's send without its buckets, so a proxy sending deltas keeps two hours", func() {
+		sut := forMemory()
+		for at := range 120 {
+			sut.now = sut.minute(8, 0).Add(time.Duration(at+1) * time.Minute)
+			var series []*metricspb.Metric
+			for n := range 10 {
+				series = append(series, sut.sendsDurations(8, at, strconv.Itoa(n)))
+			}
+			sut.Sends("run-1", delta, series...)
+		}
+		Expect(sut.AsksFor(observability.SlowestCallSeconds, time.Minute, "run-1")).NotTo(BeEmpty())
+	})
+
 	It("answer a line split by values that hold any character as they were sent", func() {
 		sut := forMemory()
 		sut.Sends("run-1", delta,
@@ -529,6 +558,23 @@ func (s *memorySUT) durations(hour, minute int, counts ...uint64) *metricspb.Met
 			Positive:          &metricspb.ExponentialHistogramDataPoint_Buckets{Offset: -2, BucketCounts: counts},
 		}},
 	}}}
+}
+
+// sendsDurations is a point of http.client.request.duration that counts
+// only its send, at 30 seconds past the minute, one call in each of 160
+// buckets, as a proxy sends with delta set.
+func (s *memorySUT) sendsDurations(hour, minute int, ingress string) *metricspb.Metric {
+	counts := make([]uint64, 160)
+	for n := range counts {
+		counts[n] = 1
+	}
+	metric := s.durations(hour, minute, counts...)
+	metric.GetExponentialHistogram().AggregationTemporality = delta
+	point := metric.GetExponentialHistogram().GetDataPoints()[0]
+	point.Scale = 3
+	point.StartTimeUnixNano = uint64(s.minute(hour, minute).UnixNano())
+	point.Attributes = []*commonpb.KeyValue{text("hotline.ingress", ingress)}
+	return metric
 }
 
 // PointsOf is the values of the points of one proxy, from 9:00 until 10:00.

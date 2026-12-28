@@ -21,9 +21,9 @@ var _ = Describe("What a histogram counted", func() {
 	It("puts buckets below 1 into the wider bucket that holds them", func() {
 		sut := forBuckets()
 
-		sum := sut.Together(sut.Of(1, 0, -4, 1, 1), sut.Of(0, 0))
+		sum := sut.Together(sut.Of(1, 0, -4, 1, 1), sut.Of(0, 0, 0, 1))
 
-		Expect(sum).To(Equal(sut.Of(0, 0, -2, 2)), "at scale 1 buckets -4 and -3 both go into -2 at scale 0, as -1.5 rounds down")
+		Expect(sum).To(Equal(sut.Of(0, 0, -2, 2, 0, 1)), "at scale 1 buckets -4 and -3 both go into -2 at scale 0, as -1.5 rounds down")
 	})
 
 	It("is the other one when either counted nothing", func() {
@@ -34,7 +34,9 @@ var _ = Describe("What a histogram counted", func() {
 		Expect(sut.Together(nil, some)).To(BeIdenticalTo(some))
 		Expect(sut.Together(sut.Of(0, 1), some)).To(Equal(sut.Of(0, 2, 3, 2)), "one with only zeros")
 		Expect(sut.Together(some, sut.Of(0, 1))).To(Equal(sut.Of(0, 2, 3, 2)))
-		Expect(sut.Together(sut.Of(1, 1), sut.Of(0, 0))).To(Equal(sut.Of(0, 1)), "no buckets to go wider")
+		Expect(sut.Together(sut.Of(1, 1), sut.Of(0, 0))).To(Equal(sut.Of(0, 1)), "neither has buckets")
+		Expect(sut.Together(sut.Of(0, 0, 0, 2), sut.Of(leastScale, 3))).To(Equal(sut.Of(0, 3, 0, 2)), "only zeros at the widest scale keep the other's scale")
+		Expect(sut.GrewSince(sut.Of(0, 3, 0, 2), sut.Of(leastScale, 1))).To(Equal(sut.Of(0, 2, 0, 2)), "nor does an earlier count of only zeros")
 	})
 
 	It("gets wider buckets when two far apart would need too many", func() {
@@ -88,6 +90,7 @@ var _ = Describe("What a histogram counted", func() {
 		Entry("an offset that would overflow", int32(0), int32(math.MaxInt32-2), 5, false),
 		Entry("a bucket at a scale too wide for one", int32(leastScale), int32(0), 1, false),
 		Entry("no bucket at the widest scale", int32(leastScale), int32(0), 0, true),
+		Entry("no bucket, with an offset, at the widest scale", int32(leastScale), int32(5), 0, true),
 		Entry("a bucket at the widest scale that has one", int32(-6), int32(0), 1, true),
 	)
 
