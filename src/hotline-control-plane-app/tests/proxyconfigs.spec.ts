@@ -1,4 +1,4 @@
-import { expect, test, toSource } from './sut.ts';
+import { expect, ownToSource, test, toSource } from './sut.ts';
 
 test('an admin adds a proxy config, and sees what goes where before it does', async ({ hotline }) => {
   const token = await hotline.token('all');
@@ -26,6 +26,8 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
 
   await expect(hotline.row('listeners.apps.connect.cert')).toContainText('ours');
   await expect(hotline.row('exporters[1].otlp.headers.Authorization.env')).toContainText('OTLP_AUTHORIZATION');
+  await expect(hotline.row('telemetry.otlp.endpoint')).toContainText('http://127.0.0.1:4322');
+  await expect(hotline.row('telemetry.otlp.headers.Authorization.env')).toContainText('OTLP_AUTHORIZATION');
   await hotline.reads('It goes at once to 1 connected proxy.');
   await hotline.press('Send to proxies');
   await hotline.sees('prod');
@@ -119,6 +121,7 @@ test('settings without a field stay when another one changes', async ({ hotline 
         },
         { console: {} },
       ],
+      telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322', headers: { A: { file: '/a' } }, metricInterval: '30s' } },
     },
   );
   await hotline.as('admin');
@@ -130,6 +133,31 @@ test('settings without a field stay when another one changes', async ({ hotline 
   await expect(hotline.rows()).toHaveText('exporters[1].otlp.queueDisk1GiB2GiB');
 });
 
+test('the proxy sends its own health numbers to the collector ticked, so often, and to one only', async ({
+  hotline,
+}) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  const ticks = page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" });
+  await expect(ticks).toBeChecked();
+  await page.getByLabel('How often').fill('30s');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('telemetry.otlp.metricIntervalNone30s');
+
+  await hotline.press('Edit');
+  await hotline.press('Add a place');
+  await page.getByLabel('Address of the collector').last().fill('http://127.0.0.1:4399');
+  await ticks.last().check();
+  await expect(ticks.first()).not.toBeChecked();
+  await ticks.last().uncheck();
+  await hotline.press('Review');
+  await hotline.press('Send to proxies');
+  await hotline.reads(/The telemetry section does not send the proxy's own health numbers to http:\/\/127\.0\.0\.1:4322/);
+});
+
 test('what a proxy reads from a variable stays, and nothing is there twice', async ({ hotline }) => {
   await hotline.hasProxyConfig(
     'prod',
@@ -138,6 +166,7 @@ test('what a proxy reads from a variable stays, and nothing is there twice', asy
       listeners: { apps: { address: { env: 'ADDRESS' }, connect: { cert: 'ours' } } },
       certs: { ours: { cert: { env: 'CA_FILE' }, key: '/ca-key.pem' } },
       exporters: [{ otlp: { endpoint: { env: 'COLLECTOR' }, queueFolder: '/queue', queueDisk: '1GiB' } }, toSource],
+      telemetry: ownToSource,
     },
   );
   await hotline.as('admin');

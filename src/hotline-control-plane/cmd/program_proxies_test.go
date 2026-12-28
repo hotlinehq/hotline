@@ -308,7 +308,13 @@ func (s *controlPlaneSUT) CreateProxyConfig(content string) string {
 
 // ListeningOn is what a proxy config has whose proxies listen on one address.
 func (s *controlPlaneSUT) ListeningOn(address string) string {
-	return `"listeners":{"apps":{"address":"tcp://` + address + `"}},"exporters":[` + s.toSource() + `]`
+	return `"listeners":{"apps":{"address":"tcp://` + address + `"}},"exporters":[` + s.toSource() + `],` + s.ownToSource()
+}
+
+// ownToSource is the telemetry section that sends a proxy's own numbers to
+// the observability source of Acme.
+func (s *controlPlaneSUT) ownToSource() string {
+	return `"telemetry":{"otlp":{"endpoint":"` + s.pushAddress + `"}}`
 }
 
 // toSource is an exporter that sends all a proxy tells to the observability
@@ -373,7 +379,7 @@ type runningProxy struct{ address, folder string }
 // StartProxyWithCalls starts a real proxy that takes calls.
 func (s *controlPlaneSUT) StartProxyWithCalls() runningProxy {
 	proxy := runningProxy{address: s.FreePort(), folder: GinkgoT().TempDir()}
-	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}},` + s.toSource() + `]`)
+	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}},` + s.toSource() + `],` + s.ownToSource())
 	s.StartProxy("ws", s.CreateToken(), "env=prod")
 	Eventually(s.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
 	return proxy

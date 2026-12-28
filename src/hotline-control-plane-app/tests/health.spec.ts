@@ -1,4 +1,4 @@
-import { expect, test } from './sut.ts';
+import { expect, ownToSource, test, toSource } from './sut.ts';
 import type { ProxySeries, Query } from '../src/read.ts';
 
 const now = new Date('2026-12-25T09:30:20Z');
@@ -189,4 +189,52 @@ test('say why the memory limit is not known, rather than that there is none', as
 
   await expect(memory).toContainText('The observability source did not answer.');
   await expect(memory).not.toContainText('No memory limit set.');
+});
+
+test('read how often the proxy sends from the config it runs', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'all',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [toSource],
+      telemetry: { otlp: { ...ownToSource.otlp, metricInterval: '30s' } },
+    },
+  );
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceKnows(lastSent('2026-12-25T09:29:30Z'));
+  await hotline.page.clock.install({ time: now });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline.row('app=checkout').getByRole('button').click();
+
+  await expect(hotline.page.getByRole('region', { name: 'Last data received' })).toHaveClass(/warn/, {
+    timeout: 15_000,
+  });
+});
+
+test('say that the config a proxy runs sends none of its own health numbers', async ({ hotline }) => {
+  await hotline.hasProxyConfig('all');
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceKnows(healthy);
+  // A version saved before the telemetry section was needed has none.
+  await hotline.page.route('**/api/v1/proxy-configs/*/versions', async (route) => {
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const versions: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'versions') : [];
+    const older = Array.isArray(versions)
+      ? versions.map((version: unknown) => {
+          if (typeof version === 'object' && version !== null) Reflect.deleteProperty(version, 'telemetry');
+          return version;
+        })
+      : [];
+    await route.fulfill({ response, json: { versions: older } });
+  });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline.row('app=checkout').getByRole('button').click();
+
+  await expect(hotline.page.getByRole('region', { name: 'Health' }).getByRole('alert')).toContainText(
+    "Its proxy config, all version 1, sends none of the proxy's own health numbers.",
+  );
 });

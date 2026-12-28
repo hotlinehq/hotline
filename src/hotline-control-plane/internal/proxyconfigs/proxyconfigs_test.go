@@ -142,6 +142,33 @@ var _ = Describe("A proxy config", func() {
 		Entry("to an endpoint the proxy reads on its machine", toSource(map[string]any{"endpoint": map[string]any{"env": "COLLECTOR"}}), false),
 	)
 
+	DescribeTable("needs a telemetry section that sends the proxy's own numbers to the push address of the source",
+		func(telemetry map[string]any, problems ...string) {
+			sut := forAcme()
+			config := settings("tcp://:8080")
+			config.Telemetry = telemetry
+
+			_, err := sut.Create("stage", nil, config)
+
+			if len(problems) == 0 {
+				Expect(err).NotTo(HaveOccurred())
+				return
+			}
+			Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: problems}))
+		},
+		Entry("to the source", ownToSource(nil)),
+		Entry("with a slash at the end, and how often", ownToSource(map[string]any{"endpoint": "http://127.0.0.1:4318/", "metricInterval": "30s"})),
+		Entry("none", nil, "the telemetry section does not send the proxy's own health numbers to http://127.0.0.1:4318, where the organization's observability source takes them"),
+		Entry("elsewhere", ownToSource(map[string]any{"endpoint": "http://127.0.0.1:4319"}),
+			"the telemetry section does not send the proxy's own health numbers to http://127.0.0.1:4318, where the organization's observability source takes them"),
+		Entry("to an endpoint the proxy reads on its machine", ownToSource(map[string]any{"endpoint": map[string]any{"env": "COLLECTOR"}}),
+			"the telemetry section does not send the proxy's own health numbers to http://127.0.0.1:4318, where the organization's observability source takes them"),
+		Entry("with a secret written out", ownToSource(map[string]any{"headers": map[string]any{"Authorization": "Bearer secret"}}),
+			"telemetry.otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }"),
+		Entry("with a setting a proxy could not use", ownToSource(map[string]any{"metricInterval": "soon"}),
+			`telemetry.otlp: metricInterval "soon" must be a duration above zero, such as 15s`),
+	)
+
 	DescribeTable("is refused when it is not clear which of two a proxy gets",
 		func(tags map[string]string, isClear bool) {
 			sut := forAcme()
@@ -198,7 +225,8 @@ var _ = Describe("A proxy config", func() {
 			"certs":{"site":{"cert":"/etc/hotline/site.pem","key":"/etc/hotline/site.key"}},
 			"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},
 			"exporters":[{"otlp":{"endpoint":{"env":"COLLECTOR"},"headers":{"Authorization":{"env":"TOKEN"},"x":{"file":"/run/x"}},"queueFolder":"q","queueDisk":"1GiB"}},
-				{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"r","queueDisk":"1GiB"}}]
+				{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"r","queueDisk":"1GiB"}}],
+			"telemetry":{"otlp":{"endpoint":"http://127.0.0.1:4318","headers":{"Authorization":{"env":"TOKEN"}}}}
 		}`), &found)).To(Succeed())
 
 		_, err := forAcme().Create("stage", nil, found)
@@ -224,7 +252,7 @@ var _ = Describe("The config of a proxy", func() {
 
 		config := sut.ConfigOf(map[string]string{"env": "stage", "zone": "eu"})
 
-		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}]}`))
+		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}],"telemetry":{"otlp":{"endpoint":"http://127.0.0.1:4318","headers":{"Authorization":{"env":"OTLP_AUTHORIZATION"}}}}}`))
 		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: stage.ID, Version: 1}))
 		Expect(sut.ConfigOf(map[string]string{"env": "stage"})).To(BeIdenticalTo(config))
 		Expect(sut.ConfigOf(map[string]string{"env": "prod"}).ProxyConfig).NotTo(Equal(stage.ID))
@@ -531,7 +559,16 @@ func settings(address string) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: map[string]any{"apps": map[string]any{"address": address}},
 		Exporters: []map[string]any{{"otlp": toSource(nil)}},
+		Telemetry: ownToSource(nil),
 	}
+}
+
+// ownToSource is a telemetry section that sends the proxy's own numbers to
+// the observability source of Acme, with some settings changed.
+func ownToSource(changed map[string]any) map[string]any {
+	otlp := map[string]any{"endpoint": "http://127.0.0.1:4318", "headers": map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}}}
+	maps.Copy(otlp, changed)
+	return map[string]any{"otlp": otlp}
 }
 
 // toSource is an OTLP exporter to the observability source of Acme, with some

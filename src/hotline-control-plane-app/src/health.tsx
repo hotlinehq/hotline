@@ -4,11 +4,12 @@
 // dashboard does.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { isRefused, messageOf, runQuery } from './api.ts';
+import { isRefused, listProxyConfigVersions, messageOf, runQuery } from './api.ts';
 import { useAsked } from './asking.ts';
 import { Chart } from './chart.tsx';
 import type { Line } from './chart.tsx';
-import type { Proxy, ProxySeries, Query } from './read.ts';
+import { Note } from './parts.tsx';
+import type { Proxy, ProxyConfig, ProxySeries, Query } from './read.ts';
 
 type Measure = Query['measure'];
 
@@ -159,16 +160,43 @@ function bytes(value: number): string {
   return `${compact.format(scaled)} ${units[n] ?? 'B'}`;
 }
 
-interface HealthProps {
-  organization: string;
-  proxy: Proxy;
-  // interval is how often the proxy sends its own numbers, as its config says.
-  interval?: number;
+// durations are the parts of a Go duration, such as 1m30s, in milliseconds.
+const durations: Record<string, number> = { ms: 1, s: 1000, m: minute, h: hour };
+
+// intervalOf is how often a proxy config has the proxy send its own numbers:
+// its telemetry.otlp.metricInterval, a minute when not set or not known.
+function intervalOf(config: ProxyConfig | undefined): number {
+  const otlp: unknown = config?.telemetry?.['otlp'];
+  const text: unknown = typeof otlp === 'object' && otlp !== null ? Reflect.get(otlp, 'metricInterval') : undefined;
+  if (typeof text !== 'string' || !/^(\d+(\.\d+)?(ms|s|m|h))+$/.test(text)) return minute;
+  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)];
+  const length = parts.reduce((all, [, amount = '0', unit = 's']) => all + Number(amount) * (durations[unit] ?? 0), 0);
+  return length > 0 ? length : minute;
 }
 
-export function Health({ organization, proxy, interval = minute }: HealthProps): JSX.Element {
+// sendsHealth says whether a proxy config has the proxy send its own numbers.
+const sendsHealth = (config: ProxyConfig): boolean => typeof config.telemetry?.['otlp'] === 'object';
+
+// useRunning is the version of its proxy config that a proxy runs, when it
+// has one and it is known.
+function useRunning(organization: string, proxy: Proxy): ProxyConfig | undefined {
+  const { proxyConfigId: config, proxyConfigVersion: version } = proxy;
+  const { answer } = useAsked(
+    useCallback(async () => {
+      if (config === undefined) return undefined;
+      const versions = await listProxyConfigVersions(organization, config);
+      return versions.find((each) => each.version === version);
+    }, [organization, config, version]),
+    60,
+  );
+  return answer;
+}
+
+export function Health({ organization, proxy }: { organization: string; proxy: Proxy }): JSX.Element {
   const id = proxy.serviceInstanceId;
   const [choice, setChoice] = useState<Choice>({ hours: 1 });
+  const running = useRunning(organization, proxy);
+  const interval = intervalOf(running);
   if (id === '') {
     return (
       <section className="health" aria-label="Health">
@@ -183,6 +211,13 @@ export function Health({ organization, proxy, interval = minute }: HealthProps):
         <h2>Health</h2>
         <Picker choice={choice} pick={setChoice} />
       </div>
+      {running !== undefined && !sendsHealth(running) && (
+        <Note kind="failed">
+          {`Its proxy config, ${running.name} version ${running.version}, sends none of the proxy's own health numbers. `}
+          Change the config and tick “Also send the proxy&apos;s own health numbers here” at the collector of the
+          observability source.
+        </Note>
+      )}
       <Now organization={organization} proxy={proxy} interval={interval} />
       <Over key={JSON.stringify(choice)} organization={organization} id={id} choice={choice} />
     </section>

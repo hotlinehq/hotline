@@ -146,6 +146,7 @@ type ChangedProxyConfig struct {
 	Listeners ProxyListeners  `json:"listeners"`
 	Name      string          `json:"name"`
 	Tags      *Tags           `json:"tags,omitzero"`
+	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
 	Version   int             `json:"version"`
 }
 
@@ -377,6 +378,7 @@ type NewProxyConfig struct {
 	Listeners ProxyListeners  `json:"listeners"`
 	Name      string          `json:"name"`
 	Tags      *Tags           `json:"tags,omitzero"`
+	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -476,6 +478,7 @@ type ProxyConfig struct {
 	Name      string          `json:"name"`
 	SavedAt   time.Time       `json:"savedAt"`
 	Tags      Tags            `json:"tags"`
+	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
 	Version   int             `json:"version"`
 }
 
@@ -525,6 +528,9 @@ type ProxySeries struct {
 // `failed`: it goes on with what it ran before, and `problem` says why.
 // `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
 type ProxyState string
+
+// ProxyTelemetry Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set.
+type ProxyTelemetry map[string]any
 
 // ProxyToken defines model for ProxyToken.
 type ProxyToken struct {
@@ -1625,6 +1631,8 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x string) { v.Name = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
+		operation.Optional("telemetry", operation.AnyObject[ProxyTelemetry](),
+			func(v *NewProxyConfig, x *ProxyTelemetry) { v.Telemetry = x }),
 	),
 		func(v *CreateProxyConfigRequest, x NewProxyConfig) { v.Body = x }),
 )
@@ -1656,6 +1664,8 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x string) { v.Name = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
+		operation.Optional("telemetry", operation.AnyObject[ProxyTelemetry](),
+			func(v *ChangedProxyConfig, x *ProxyTelemetry) { v.Telemetry = x }),
 		operation.Required("version", operation.Integer(operation.Min(1)),
 			func(v *ChangedProxyConfig, x int) { v.Version = x }),
 	),

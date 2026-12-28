@@ -62,7 +62,15 @@ export const toSource = {
   otlp: { endpoint: 'http://127.0.0.1:4322', queueFolder: '/var/lib/hotline/queue', queueDisk: '1GiB' },
 };
 
-const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [toSource] };
+// ownToSource is the telemetry section that sends the proxy's own numbers to
+// the observability source.
+export const ownToSource = { otlp: { endpoint: 'http://127.0.0.1:4322' } };
+
+const plainSettings = {
+  listeners: { apps: { address: 'tcp://:8080' } },
+  exporters: [toSource],
+  telemetry: ownToSource,
+};
 
 export class Hotline {
   readonly page: Page;

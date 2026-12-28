@@ -1,7 +1,7 @@
 // What a proxy config says, as a form shows it and as two versions are compared.
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
-type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'>;
+type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters' | 'telemetry'>;
 type Values = Record<string, unknown>;
 
 // key tells the lines of a form apart while their text changes. more is JSON, with the
@@ -38,12 +38,19 @@ export interface ExporterLine {
   queueFolder: string;
   queueDisk: string;
   more: string;
+  // health says that the proxy's own numbers go to this collector too, as
+  // the telemetry section, each so often: a minute when every is empty (Q98).
+  health: boolean;
+  every: string;
 }
 
 export interface SettingLines {
   listeners: ListenerLine[];
   certs: CertLine[];
   exporters: ExporterLine[];
+  // telemetry holds what the telemetry section says besides the collector
+  // the form sends the proxy's own numbers to, so that none of it gets lost.
+  telemetry: Values;
 }
 
 export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-1, ...lines.map(({ key }) => key)) + 1;
@@ -56,6 +63,8 @@ export const newExporter = (key: number): ExporterLine => ({
   queueFolder: `/var/lib/hotline/queue/${key + 1}`,
   queueDisk: '1GiB',
   more: '',
+  health: false,
+  every: '',
 });
 
 export const newListener = (key: number): ListenerLine => ({ key, name: '', address: '', authority: '', more: '' });
@@ -63,7 +72,8 @@ export const newListener = (key: number): ListenerLine => ({ key, name: '', addr
 export const newSettings: SettingLines = {
   listeners: [{ ...newListener(0), name: 'apps', address: 'tcp://:8080' }],
   certs: [],
-  exporters: [newExporter(0)],
+  exporters: [{ ...newExporter(0), health: true }],
+  telemetry: {},
 };
 
 const isValues = (value: unknown): value is Values =>
@@ -82,7 +92,8 @@ function taken(from: unknown, names: readonly string[]): { texts: Values; rest: 
   };
 }
 
-export function settingLinesOf({ listeners, certs = {}, exporters }: Settings): SettingLines {
+export function settingLinesOf({ listeners, certs = {}, exporters, telemetry = {} }: Settings): SettingLines {
+  const lines = exporters.map(exporterLineOf);
   return {
     listeners: Object.entries(listeners).map(([name, listener], key) => {
       const { texts, rest } = taken(listener, ['address']);
@@ -98,9 +109,34 @@ export function settingLinesOf({ listeners, certs = {}, exporters }: Settings): 
       const { texts, rest } = taken(pair, ['cert', 'key']);
       return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
     }),
-    exporters: exporters.map(exporterLineOf),
+    ...healthIn(lines, telemetry),
   };
 }
+
+// healthIn ticks the collector that the telemetry section sends to, at the
+// same address with the same headers. A section that sends elsewhere stays
+// as it is.
+function healthIn(lines: ExporterLine[], telemetry: Values): { exporters: ExporterLine[]; telemetry: Values } {
+  const { otlp, ...others } = telemetry;
+  const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
+  const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
+  delete rest['headers'];
+  const sameHeaders = (line: ExporterLine): boolean =>
+    headers !== undefined && JSON.stringify(sentIn(line.headers)) === JSON.stringify(sentIn(headers));
+  const at = lines.findIndex(
+    (line) => line.kind === 'otlp' && line.endpoint !== '' && line.endpoint === texts['endpoint'] && sameHeaders(line),
+  );
+  if (at === -1) return { exporters: lines, telemetry };
+  return {
+    exporters: lines.map((line, n) =>
+      n === at ? { ...line, health: true, every: textOf(texts['metricInterval']) } : line,
+    ),
+    telemetry: Object.keys(rest).length === 0 ? others : { ...others, otlp: rest },
+  };
+}
+
+const sentIn = (headers: HeaderLine[]): Values =>
+  Object.fromEntries(headers.map(({ name, from, where }) => [name.trim(), { [from]: where.trim() }]));
 
 function exporterLineOf(exporter: Values, key: number): ExporterLine {
   const [kind, ...others] = Object.keys(exporter);
@@ -119,6 +155,8 @@ function exporterLineOf(exporter: Values, key: number): ExporterLine {
     queueFolder: textOf(texts['queueFolder']),
     queueDisk: textOf(texts['queueDisk']),
     more: jsonOf(rest),
+    health: false,
+    every: '',
   };
 }
 
@@ -178,7 +216,7 @@ function named<T extends { name: string }>(lines: readonly T[], what: string, re
 }
 
 // settingsIn gives what the lines say, or throws a WrongLine.
-export function settingsIn({ listeners, certs, exporters }: SettingLines): Settings {
+export function settingsIn({ listeners, certs, exporters, telemetry }: SettingLines): Settings {
   const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
     const of = `the certificate “${name}”`;
     return joined(valuesIn(more, of), { cert: cert.trim(), key: keyFile.trim() }, of);
@@ -195,7 +233,26 @@ export function settingsIn({ listeners, certs, exporters }: SettingLines): Setti
     }),
     ...(certs.length === 0 ? {} : { certs: pairs }),
     exporters: exporters.map((line, at) => exporterIn(line, `the place for records ${at + 1}`)),
+    ...telemetryIn(exporters, telemetry),
   };
+}
+
+// telemetryIn is the telemetry section: the ticked collector's address and
+// headers, how often, and the rest it had before.
+function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<Settings, 'telemetry'> {
+  const ticked = exporters.filter(({ kind, health }) => kind === 'otlp' && health);
+  if (ticked.length > 1) throw new WrongLine('The proxy can send its own health numbers to one place only.');
+  const [line] = ticked;
+  if (line === undefined) return Object.keys(telemetry).length === 0 ? {} : { telemetry };
+  const kept = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
+  const every = line.every.trim();
+  const otlp = {
+    ...kept,
+    endpoint: line.endpoint.trim(),
+    ...(line.headers.length === 0 ? {} : { headers: sentIn(line.headers) }),
+    ...(every === '' ? {} : { metricInterval: every }),
+  };
+  return { telemetry: { ...telemetry, otlp } };
 }
 
 function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: ExporterLine, of: string): Values {
@@ -210,7 +267,14 @@ function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: E
 type Content = Settings & { name: string; tags?: Tags };
 
 // placesOf gives each single setting with its place, in an order that stays the same.
-export function placesOf({ name, tags = {}, listeners, certs = {}, exporters }: Content): Map<string, string> {
+export function placesOf({
+  name,
+  tags = {},
+  listeners,
+  certs = {},
+  exporters,
+  telemetry = {},
+}: Content): Map<string, string> {
   const places = new Map([['name', name]]);
   const add = (place: string, value: unknown): void => {
     const inside: readonly [string, unknown][] = Array.isArray(value)
@@ -221,7 +285,7 @@ export function placesOf({ name, tags = {}, listeners, certs = {}, exporters }: 
     for (const [at, item] of inside) add(at, item);
     if (inside.length === 0) places.set(place, typeof value === 'string' ? value : JSON.stringify(value));
   };
-  for (const [place, value] of Object.entries({ tags, listeners, certs, exporters })) {
+  for (const [place, value] of Object.entries({ tags, listeners, certs, exporters, telemetry })) {
     if (Object.keys(value).length > 0) add(place, value);
   }
   return places;
@@ -236,7 +300,7 @@ export interface Difference {
 // differencesOf compares two versions. Without an older one all is new.
 export function differencesOf(before: Content | undefined, now: Content): Difference[] {
   const [old, latest] = [before === undefined ? new Map<string, string>() : placesOf(before), placesOf(now)];
-  const parts = ['name', 'tags', 'listeners', 'certs', 'exporters'];
+  const parts = ['name', 'tags', 'listeners', 'certs', 'exporters', 'telemetry'];
   const partOf = (place: string): number => parts.indexOf(/^\w+/.exec(place)?.[0] ?? '');
   return [...new Set([...latest.keys(), ...old.keys()])]
     .toSorted((a, b) => partOf(a) - partOf(b))

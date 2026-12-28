@@ -48,7 +48,7 @@ func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
-	problems := secretsIn("exporters", listOf(s.Exporters))
+	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
@@ -65,7 +65,20 @@ func (s Settings) problems(pushAddress string) []string {
 	if len(problems) == 0 && !s.sendAllTo(pushAddress) {
 		problems = append(problems, "no otlp exporter sends logs, traces and metrics to "+pushAddress+", where the organization's observability source takes them")
 	}
+	if len(problems) == 0 && !s.sendsOwnTo(pushAddress) {
+		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
+	}
 	return problems
+}
+
+// sendsOwnTo says whether the telemetry section sends the proxy's own
+// numbers to an address, so that the proxy's details can show them (Peter,
+// 2026-12-27, proxy health Q79). As for an exporter, an endpoint that the
+// proxy reads on its own machine is not known here.
+func (s Settings) sendsOwnTo(address string) bool {
+	otlp, _ := s.Telemetry["otlp"].(map[string]any)
+	endpoint, _ := otlp["endpoint"].(string)
+	return endpoint != "" && strings.TrimSuffix(endpoint, "/") == strings.TrimSuffix(address, "/")
 }
 
 // sendAllTo says whether an OTLP exporter sends logs, traces and metrics to an
@@ -96,6 +109,8 @@ var inOneLine = regexp.MustCompile(`^line \d+: `)
 // proxy would warn of every time it starts is a mistake here, such as the name
 // of a setting that is misspelt.
 func isExpected(warning string) bool {
+	// A missing telemetry section is a problem of its own, named after the
+	// rules of the proxy.
 	return strings.HasPrefix(warning, "there is no telemetry section") ||
 		strings.HasSuffix(warning, "so the proxy checks this section")
 }
