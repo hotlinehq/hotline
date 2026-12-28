@@ -14,7 +14,6 @@ import (
 	"hotline-proxy/internal/config"
 	"hotline-proxy/internal/export"
 	"hotline-proxy/internal/ingress"
-	"hotline-proxy/internal/telemetry"
 )
 
 // reloader loads the config again when asked to, and switches the proxy
@@ -27,7 +26,6 @@ type reloader struct {
 	clock     Clock
 	lookupEnv func(string) (string, bool)
 	logger    *slog.Logger
-	own       *telemetry.Own
 
 	// mu lets one check or reload run at a time.
 	mu sync.Mutex
@@ -106,7 +104,6 @@ func (p *Proxy) load() error {
 		for _, problem := range strings.Split(err.Error(), "\n") {
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", problem)
 		}
-		r.own.Reloaded(false)
 		return err
 	}
 	for _, w := range cfg.Warnings {
@@ -115,7 +112,6 @@ func (p *Proxy) load() error {
 	sockets, err := openSockets(context.Background(), p.ports, p.sockets, cfg)
 	if err != nil {
 		r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
-		r.own.Reloaded(false)
 		return err
 	}
 	// An idle proxy takes no new connections, but calls and tunnels may
@@ -149,7 +145,6 @@ func (p *Proxy) load() error {
 				}
 			}
 			r.logger.Warn("config reload failed, the old config stays in use", "problem", err.Error())
-			r.own.Reloaded(false)
 			return err
 		}
 	}
@@ -162,7 +157,6 @@ func (p *Proxy) load() error {
 	if !reflect.DeepEqual(old.Telemetry, cfg.Telemetry) {
 		p.telemetry.Change(cfg.Telemetry)
 	}
-	r.own.Reloaded(true)
 	r.logger.Info("config reloaded", "config_version", cfg.Label())
 	return nil
 }

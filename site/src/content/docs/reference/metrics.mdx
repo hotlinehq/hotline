@@ -29,7 +29,7 @@ Both follow OpenTelemetry's names for an HTTP client, as Hotline makes each call
 
 <MetricsTable sentTo="exporters" />
 
-The histogram has no status and no error, so it holds fewer series than the counter. Split the count by status to see errors, and the histogram by route to see what is slow.
+The histogram has no status and no error, and has the ingress, which the counter leaves out. Split the count by status to see errors, the histogram by route to see what is slow, and by ingress for one proxy's slowest calls per way in.
 
 **Where each attribute comes from**
 
@@ -39,6 +39,7 @@ The histogram has no status and no error, so it holds fewer series than the coun
 - `http.request.method`: `GET`, `POST` and so on.
 - `http.response.status_code`: the status the app got back.
 - `error.type`: why a call failed, such as `dns_error`, `connection_timeout` or `http_response_timeout`. Only on a call that failed.
+- `hotline.ingress`, on the histogram only: how the app reached Hotline, such as `forward_proxy` or `connect`.
 
 **Exemplars.** Each duration series keeps, for every send, the slowest call whose trace was sampled, with its trace id and span id. In Grafana this shows as a dot on the chart that opens that call's trace.
 
@@ -135,7 +136,7 @@ telemetry:
     endpoint: http://otel-collector.observability:4318
     metricInterval: 60s
     temporality: cumulative
-  disable: [http.server.request.duration, go.*]   # by exact name, or a name ending in *
+  disable: [http.server.active_requests, go.*]   # by exact name, or a name ending in *
 ```
 
 A name in `disable` that matches no metric is a config warning, so a typo shows. Without a `telemetry` section, no health numbers are measured or sent, and Hotline logs one warning at start.

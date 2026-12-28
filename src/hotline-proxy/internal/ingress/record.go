@@ -214,8 +214,6 @@ func (h *Services) recordThen(ctx context.Context, whose func() *owner, ended ti
 			recordCtx := trace.ContextWithSpanContext(context.WithoutCancel(ctx), call.Trace)
 			h.Notary.Record(recordCtx, o.cfg, o.integration.Name, call, vendor)
 			if call.Event == "" {
-				// Only a call has a total time to measure.
-				h.Own.MeasureCall(recordCtx, call.Attrs)
 				h.countOwner(o)
 			}
 		})

@@ -324,7 +324,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	for _, c := range cfg.Listeners {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
-	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger, own: own}
+	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger}
 	// From now on the own telemetry reads the listeners' and the admin
 	// port's certificates from a goroutine of its own, under partsMu, as
 	// a reload may change them.

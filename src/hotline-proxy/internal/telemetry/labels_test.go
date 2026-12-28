@@ -28,7 +28,7 @@ var _ = Describe("Kept label sets", func() {
 		Expect(sut.SetsKept()).To(Equal(2))
 	})
 
-	It("keeps a set of five labels, as the records counter has", func() {
+	It("keeps a set of five labels, the most it has room for", func() {
 		sut.forEmptyStore()
 		sut.SetOf(
 			attribute.String("hotline.integration.id", "shop"),

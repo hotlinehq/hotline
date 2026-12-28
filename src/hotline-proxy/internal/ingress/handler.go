@@ -100,9 +100,6 @@ type Counters interface {
 	Unknown()
 	NotConfirmed()
 	TLSFailed(errorType string, labels ...attribute.KeyValue)
-	// MeasureCall measures a finished call; ctx carries its trace, which
-	// becomes the exemplar of the call's bucket.
-	MeasureCall(ctx context.Context, attrs []attribute.KeyValue)
 }
 
 // Recorder puts a record in the ledger and hands it to the exporters,

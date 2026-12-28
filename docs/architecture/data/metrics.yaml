@@ -129,15 +129,6 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/telemetry/telemetry.go
-- name: hotline.config.reload_failed
-  instrument: gauge
-  unit: ""
-  brief: "1 while the last reload of the config files failed and the proxy still runs the config before it, else 0."
-  stability: development
-  annotations:
-    hotline:
-      sent_to: [telemetry]
-      code: internal/telemetry/telemetry.go
 - name: hotline.exporter.dropped
   instrument: counter
   unit: "{item}"
@@ -279,9 +270,11 @@ metrics:
 - name: http.client.request.duration
   instrument: histogram
   unit: "s"
-  brief: "How long each call took, as the app sees it: from when the call reached the proxy until the last byte went back to the app, by integration, host, route and method."
+  brief: "How long each call took, as the app sees it: from when the call reached the proxy until the last byte went back to the app, by integration, host, route, method and ingress."
   stability: development
   attributes:
+  - ref: hotline.ingress
+    requirement_level: required
   - ref: hotline.integration.id
     requirement_level: recommended
   - ref: hotline.integration.state
@@ -332,22 +325,6 @@ metrics:
   attributes:
   - ref: hotline.ingress
     requirement_level: required
-  annotations:
-    hotline:
-      sent_to: [telemetry]
-      code: internal/telemetry/telemetry.go
-- name: http.server.request.duration
-  instrument: histogram
-  unit: "s"
-  brief: "How long each call took, as the app sees it: from when the call reached the proxy until the last byte went back to the app. Vendor time included."
-  stability: development
-  attributes:
-  - ref: error.type
-    requirement_level: recommended
-  - ref: hotline.ingress
-    requirement_level: required
-  - ref: http.response.status_code
-    requirement_level: recommended
   annotations:
     hotline:
       sent_to: [telemetry]

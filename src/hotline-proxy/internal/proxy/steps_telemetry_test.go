@@ -73,7 +73,7 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		return nil
 	})
 
-	sc.Step(`^the telemetry receiver gets the (?:metric|histogram) (\S+)$`, func(name string) error {
+	sc.Step(`^the telemetry receiver gets the metric (\S+)$`, func(name string) error {
 		_, err := sut.ownPoints(name)
 		return err
 	})
@@ -83,16 +83,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		_, err := sut.ownPoints(b)
 		return err
-	})
-	sc.Step(`^the telemetry receiver gets the histogram (\S+) with unit (\S+)$`, func(name, unit string) error {
-		points, err := sut.ownPoints(name)
-		if err != nil {
-			return err
-		}
-		if points[0].kind != "histogram" || points[0].unit != unit {
-			return failf("%s is a %s with unit %q", name, points[0].kind, points[0].unit)
-		}
-		return nil
 	})
 	sc.Step(`^the telemetry receiver gets (\S+) with unit "([^"]*)" and a description$`, func(name, unit string) error {
 		points, err := sut.ownPoints(name)
@@ -214,18 +204,13 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			return nil
 		})
 	})
-	sc.Step(`^the (old )?telemetry receiver got (\S+) counting (\d+) calls?$`, func(old, name string, want uint64) error {
-		r := sut.receiver
-		if old != "" {
-			r = sut.retired[len(sut.retired)-1]
-		}
+	sc.Step(`^the old telemetry receiver got the metric (\S+)$`, func(name string) error {
+		r := sut.retired[len(sut.retired)-1]
 		return sut.proxy.eventually(func() error {
-			for _, p := range r.metricPoints() {
-				if p.name == name && p.count == want {
-					return nil
-				}
+			if slices.ContainsFunc(r.metricPoints(), func(p receivedPoint) bool { return p.name == name }) {
+				return nil
 			}
-			return failf("the receiver got no %s counting %d", name, want)
+			return failf("the old receiver got no %s", name)
 		})
 	})
 	sc.Step(`^the old telemetry receiver gets no more sends$`, func() error {
@@ -282,42 +267,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	sc.Step(`^(\S+) (?:is|turns) (\d+) for (.+)$`, func(name string, want int, labels string) error {
 		sut.lastMetric = name
 		return sut.ownValue(name, labels, float64(want))
-	})
-	sc.Step(`^(\S+) counts (\d+) calls? (?:for|with) (.+)$`, func(name string, want uint64, labels string) error {
-		if name == "it" {
-			name = sut.lastMetric
-		}
-		return sut.ownCount(name, labels, want)
-	})
-	sc.Step(`^its bucket holds an exemplar with the call's trace id$`, func() error {
-		return sut.proxy.eventually(func() error {
-			records := sut.otlp.first().got()
-			if len(records) == 0 {
-				return failf("no record yet")
-			}
-			call := records[0].traceID
-			for _, p := range sut.lastPoints(sut.lastMetric) {
-				if slices.Contains(p.exemplarTraces, call) {
-					return nil
-				}
-			}
-			return failf("%s has no exemplar with the trace id %s: %v", sut.lastMetric, call, sut.lastPoints(sut.lastMetric))
-		})
-	})
-	sc.Step(`^its range limits are (.+)$`, func(list string) error {
-		points, err := sut.ownPoints(sut.lastMetric)
-		if err != nil {
-			return err
-		}
-		var want []float64
-		for _, item := range splitList(list) {
-			f, _ := strconv.ParseFloat(item, 64)
-			want = append(want, f)
-		}
-		if !slices.Equal(points[0].bounds, want) {
-			return failf("%s has the range limits %v, want %v", sut.lastMetric, points[0].bounds, want)
-		}
-		return nil
 	})
 	sc.Step(`^it has no label but (.+)$`, func(list string) error {
 		allowed := splitList(list)
@@ -388,10 +337,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			sut.otlp.first().answerNextLogExports(answer{status: http.StatusBadRequest})
 		}
 		return nil
-	})
-
-	sc.Step(`^(hotline\.config\.\S+) (?:is|turns) (\d+)$`, func(name string, want int) error {
-		return sut.ownValue(name, "", float64(want))
 	})
 
 	sc.Step(`^the proxy port takes TLS(?: with a certificate that expires in (\d+) days)?$`, func(days string) error {
@@ -539,22 +484,10 @@ func (sut *telemetrySUT) ownValue(name, labels string, want float64) error {
 	})
 }
 
-// ownCount waits until a histogram has counted want calls with the labels.
-func (sut *telemetrySUT) ownCount(name, labels string, want uint64) error {
-	sut.lastMetric = name
-	return sut.proxy.eventually(func() error {
-		p, ok := sut.latest(name, parseLabels(labels))
-		if !ok || p.count != want {
-			return failf("%s counts %d for %q, want %d; got %v", name, p.count, labels, want, sut.lastPoints(name))
-		}
-		return nil
-	})
-}
-
 // noOwnMetric checks that no metric the test names arrived, once the
 // proxy's own numbers have been sent at least once.
 func (sut *telemetrySUT) noOwnMetric(unwanted func(string) bool) error {
-	if _, err := sut.ownPoints("hotline.config.reload_failed"); err != nil {
+	if _, err := sut.ownPoints("hotline.spec_check.queue.size"); err != nil {
 		return err
 	}
 	for _, p := range sut.receiver.metricPoints() {

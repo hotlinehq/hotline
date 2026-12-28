@@ -4,7 +4,8 @@
 //   - http.client.requests, a counter of calls by integration, host,
 //     route, method, status and error;
 //   - http.client.request.duration, an exponential histogram of how long
-//     calls took, in seconds, by integration, host, route and method.
+//     calls took, in seconds, by integration, host, route, method and
+//     ingress.
 //
 // A record that has no host or route is counted without it. A series, one
 // set of attributes of one metric, that gets no call for a while is
@@ -112,6 +113,10 @@ func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now tim
 			durationLabels = append(durationLabels, kv)
 		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey:
 			requestLabels = append(requestLabels, kv)
+		case "hotline.ingress":
+			// The ingress splits one proxy's durations, so a chart of its
+			// slowest calls has a line per ingress (Peter, 2026-12-27).
+			durationLabels = append(durationLabels, kv)
 		case "hotline.timing.total_us":
 			micros = kv.Value.AsInt64()
 		}
@@ -202,7 +207,7 @@ func (t *Table) Collect(now time.Time) []*metrics.Metric {
 		out = append(out, &metrics.Metric{
 			Name: DurationName, Unit: "s",
 			Description: "How long each call took, as the app sees it: from when the call reached the proxy " +
-				"until the last byte went back to the app, by integration, host, route and method.",
+				"until the last byte went back to the app, by integration, host, route, method and ingress.",
 			Data: &metrics.Metric_ExponentialHistogram{ExponentialHistogram: durations},
 		})
 	}

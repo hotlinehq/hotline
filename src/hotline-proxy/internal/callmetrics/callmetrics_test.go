@@ -108,6 +108,7 @@ var _ = Describe("Measuring how long calls take", func() {
 		sut.Call(withError(stripeCall(502, 0.75), "connection_timeout"))
 		got := sut.Send()
 		Expect(got.Metric("http.client.request.duration").GetUnit()).To(Equal("s"))
+		Expect(got.Metric("http.client.request.duration").GetDescription()).To(HaveSuffix("by integration, host, route, method and ingress."))
 		durations := got.Durations()
 		Expect(durations).To(HaveLen(1))
 		Expect(durations[0].labels).To(Equal(stripeLabels("")))
@@ -115,6 +116,25 @@ var _ = Describe("Measuring how long calls take", func() {
 		Expect(durations[0].sum).To(Equal(1.0))
 		Expect(durations[0].min).To(Equal(0.25))
 		Expect(durations[0].max).To(Equal(0.75))
+	})
+
+	It("splits the durations by ingress, which the count leaves out", func() {
+		sut := forTable()
+		forward, connect := stripeCall(200, 0.25), stripeCall(200, 0.5)
+		forward.attrs = append(forward.attrs, attribute.String("hotline.ingress", "forward_proxy"))
+		connect.attrs = append(connect.attrs, attribute.String("hotline.ingress", "connect"))
+		sut.Call(forward)
+		sut.Call(connect)
+		got := sut.Send()
+		var labels []map[string]string
+		for _, d := range got.Durations() {
+			labels = append(labels, d.labels)
+		}
+		Expect(labels).To(ConsistOf(
+			withLabel(stripeLabels(""), "hotline.ingress", "forward_proxy"),
+			withLabel(stripeLabels(""), "hotline.ingress", "connect"),
+		))
+		Expect(got.Requests()).To(ConsistOf(point{labels: stripeLabels("200"), value: 2}))
 	})
 
 	It("keeps buckets fine enough to tell 250 from 251 milliseconds", func() {
