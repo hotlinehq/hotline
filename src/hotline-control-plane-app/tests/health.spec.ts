@@ -4,7 +4,7 @@ import type { ProxySeries, Query } from '../src/read.ts';
 const now = new Date('2026-12-25T09:30:20Z');
 const day = 86_400_000;
 
-// minutesOf are the starts of the steps of a question.
+// stepsOf are the starts of the steps of a question.
 function stepsOf(query: Query): string[] {
   const steps: string[] = [];
   for (let at = Date.parse(query.from); at < Date.parse(query.until); at += query.stepSeconds * 1000) {
@@ -53,7 +53,7 @@ test('show the health of a proxy in its details, over the last hour', async ({ h
   await expect(health.getByRole('region', { name: 'Oldest waiting record' })).toContainText('2 s');
   await expect(health.getByRole('img', { name: /^Calls in progress: / })).toHaveAttribute(
     'aria-label',
-    'Calls in progress: connect now 4, forward proxy now 2',
+    'Calls in progress: connect last 4, forward proxy last 2',
   );
   await expect(health.getByRole('region', { name: 'Calls in progress' }).getByRole('listitem')).toHaveText([
     'connect4',
@@ -125,21 +125,49 @@ test('say there is no data yet in each chart, and why when the source does not a
   await expect(health.getByRole('region', { name: 'Last data received' })).toContainText('Not known');
 });
 
-test('mark the last data amber after a missed send, and red after three', async ({ hotline }) => {
+// lastSent has the source's newest point of the processor time at a time.
+function lastSent(at: string): (query: Query) => ProxySeries[] {
+  return (query) =>
+    query.measure === 'processorsInUse'
+      ? [{ serviceInstanceId: query.serviceInstanceIds[0] ?? '', points: [{ at, value: 0.1 }] }]
+      : [];
+}
+
+for (const [at, state] of [
+  ['2026-12-25T09:29:00Z', 'fine'],
+  ['2026-12-25T09:28:00Z', 'warn'],
+  ['2026-12-25T09:26:00Z', 'bad'],
+] as const) {
+  test(`mark the last data ${state} when its newest point is at ${at.slice(11, 16)}, a send a minute`, async ({
+    hotline,
+  }) => {
+    await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+    await hotline.sourceKnows(lastSent(at));
+    await hotline.page.clock.install({ time: now });
+    await hotline.as('viewer');
+    await hotline.follow('Proxies');
+    await hotline.row('app=checkout').getByRole('button').click();
+
+    await expect(hotline.page.getByRole('region', { name: 'Last data received' })).toHaveClass(new RegExp(state));
+  });
+}
+
+test('say why the memory limit is not known, rather than that there is none', async ({ hotline }) => {
   await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
-  // The source's newest point is 9:27, sent at 9:28: two minutes ago.
-  await hotline.sourceKnows((query) =>
-    query.measure === 'memoryUsedBytes'
-      ? [{ serviceInstanceId: query.serviceInstanceIds[0] ?? '', points: [{ at: '2026-12-25T09:27:00Z', value: 1 }] }]
-      : [],
-  );
-  await hotline.page.clock.install({ time: now });
+  await hotline.sourceKnows(healthy);
+  await hotline.page.route('**/api/v1/queries', async (route) => {
+    const body: unknown = route.request().postDataJSON();
+    if (typeof body === 'object' && body !== null && Reflect.get(body, 'measure') === 'memoryLimitBytes') {
+      await route.fulfill({ status: 502, json: { title: 'Refused', status: 502, detail: 'no answer' } });
+      return;
+    }
+    await route.fallback();
+  });
   await hotline.as('viewer');
   await hotline.follow('Proxies');
   await hotline.row('app=checkout').getByRole('button').click();
-  const last = hotline.page.getByRole('region', { name: 'Last data received' });
+  const memory = hotline.page.getByRole('region', { name: 'Memory' });
 
-  await expect(last).toHaveClass(/warn/);
-  await hotline.page.clock.runFor(2 * 60_000);
-  await expect(last).toHaveClass(/bad/);
+  await expect(memory).toContainText('The observability source did not answer.');
+  await expect(memory).not.toContainText('No memory limit set.');
 });

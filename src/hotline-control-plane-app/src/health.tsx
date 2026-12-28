@@ -27,7 +27,7 @@ type Choice = { hours: number } | { from: number; until: number };
 const quick = [1, 6, 12, 24];
 
 // A range is the time a question covers, in whole steps.
-export interface Range {
+interface Range {
   from: number;
   until: number;
   step: number;
@@ -35,7 +35,7 @@ export interface Range {
 
 // stepOf is the spacing of the points: a minute up to a day, 5 minutes up
 // to a week, 15 beyond, so a month is about 3,000 points a line.
-export function stepOf(length: number): number {
+function stepOf(length: number): number {
   if (length <= day) return minute;
   if (length <= 7 * day) return 5 * minute;
   return 15 * minute;
@@ -43,7 +43,7 @@ export function stepOf(length: number): number {
 
 // rangeOf is the time of a choice now, ending on a whole minute, and starting
 // a whole number of steps before.
-export function rangeOf(choice: Choice, now: number): Range {
+function rangeOf(choice: Choice, now: number): Range {
   const latest = Math.floor(now / minute) * minute;
   const until = 'hours' in choice ? latest : Math.min(choice.until, latest);
   const length = 'hours' in choice ? choice.hours * hour : until - choice.from;
@@ -60,13 +60,13 @@ interface Answer {
 }
 
 // useAnswer asks one measure of one proxy over a range that ask works out
-// each time, again each minute while the range ends now.
+// each time, and again every so many seconds.
 function useAnswer(
   organization: string,
   id: string,
   measure: Measure,
   ask: () => Range,
-  live: boolean,
+  every: number,
 ): Answer | undefined {
   const { answer } = useAsked(
     useCallback(async (): Promise<Answer> => {
@@ -90,7 +90,7 @@ function useAnswer(
         };
       }
     }, [organization, id, measure, ask]),
-    live ? 60 : 3600,
+    every,
   );
   return answer;
 }
@@ -139,7 +139,7 @@ function lastOf(answer: Answer | undefined, by: string): Map<string, number> {
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumSignificantDigits: 3 });
 const count = (value: number): string => compact.format(value);
-const cores = (value: number): string => (value === 0 ? '0' : value < 0.01 ? '<0.01' : value.toFixed(2));
+const cores = (value: number): string => (value === 0 ? '0' : compact.format(value));
 
 function seconds(value: number): string {
   if (value === 0) return '0';
@@ -193,9 +193,10 @@ export function Health({ organization, proxy, interval = minute }: HealthProps):
 // days (Q82, Q93).
 function Picker({ choice, pick }: { choice: Choice; pick: (choice: Choice) => void }): JSX.Element {
   const [custom, setCustom] = useState(false);
-  const [now] = useState(() => Date.now());
-  const [from, setFrom] = useState(() => localOf(now - day));
-  const [until, setUntil] = useState(() => localOf(now));
+  // now is when Custom was pressed, so the fields offer what is true then.
+  const [now, setNow] = useState(0);
+  const [from, setFrom] = useState('');
+  const [until, setUntil] = useState('');
   const start = Date.parse(from);
   const end = Date.parse(until);
   const problem =
@@ -226,6 +227,10 @@ function Picker({ choice, pick }: { choice: Choice; pick: (choice: Choice) => vo
           type="button"
           aria-pressed={custom || !('hours' in choice)}
           onClick={() => {
+            const pressed = Date.now();
+            setNow(pressed);
+            setFrom(localOf(pressed - day));
+            setUntil(localOf(pressed));
             setCustom(true);
           }}
         >
@@ -245,7 +250,7 @@ function Picker({ choice, pick }: { choice: Choice; pick: (choice: Choice) => vo
             <input
               type="datetime-local"
               value={from}
-              min={localOf(now - mostBack)}
+              min={localOf(now - mostBack + minute - 1)}
               max={localOf(now)}
               onChange={(event) => {
                 setFrom(event.target.value);
@@ -281,26 +286,29 @@ function localOf(at: number): string {
 
 // Over is everything that covers the picked time.
 function Over({ organization, id, choice }: { organization: string; id: string; choice: Choice }): JSX.Element {
-  const live = 'hours' in choice;
+  // A chart of the last hour moves each minute; a longer one each 5, as a
+  // minute changes little of it; a custom time, which ends in the past,
+  // once a day.
+  const every = 'hours' in choice ? (choice.hours === 1 ? 60 : 300) : 86_400;
   const range = useCallback(() => rangeOf(choice, Date.now()), [choice]);
   const whole = useCallback(() => {
     const { from, until } = rangeOf(choice, Date.now());
     return { from, until, step: until - from };
   }, [choice]);
-  const inProgress = useAnswer(organization, id, 'callsInProgress', range, live);
-  const slowest = useAnswer(organization, id, 'slowestCallSeconds', range, live);
-  const processors = useAnswer(organization, id, 'processorsInUse', range, live);
-  const used = useAnswer(organization, id, 'memoryUsedBytes', range, live);
-  const limit = useAnswer(organization, id, 'memoryLimitBytes', range, live);
-  const skipped = useAnswer(organization, id, 'specChecksSkipped', range, live);
-  const panics = useAnswer(organization, id, 'panicsCaught', range, live);
-  const tls = useAnswer(organization, id, 'appTLSFailures', whole, live);
-  const lost = useAnswer(organization, id, 'recordsLost', whole, live);
+  const inProgress = useAnswer(organization, id, 'callsInProgress', range, every);
+  const slowest = useAnswer(organization, id, 'slowestCallSeconds', range, every);
+  const processors = useAnswer(organization, id, 'processorsInUse', range, every);
+  const used = useAnswer(organization, id, 'memoryUsedBytes', range, every);
+  const limit = useAnswer(organization, id, 'memoryLimitBytes', range, every);
+  const skipped = useAnswer(organization, id, 'specChecksSkipped', range, every);
+  const panics = useAnswer(organization, id, 'panicsCaught', range, every);
+  const tls = useAnswer(organization, id, 'appTLSFailures', whole, every);
+  const lost = useAnswer(organization, id, 'recordsLost', whole, every);
   const [opened] = useState(() => Date.now());
   const shown = inProgress?.range ?? rangeOf(choice, opened);
   const frame = { from: shown.from, until: shown.until, step: shown.step, empty: 'No data yet' };
   const memory = [...linesOf(used, 'used'), ...linesOf(limit, 'limit')];
-  const failures = totalsOf(tls, '', 'error.type').get('') ?? new Map<string, number>();
+  const failures = new Map([...totalsOf(tls, 'error.type', '')].map(([reason, parts]) => [reason, parts.get('') ?? 0]));
   return (
     <>
       <div className="charts">
@@ -324,8 +332,10 @@ function Over({ organization, id, choice }: { organization: string; id: string; 
           lines={memory}
           format={bytes}
           base={1024}
-          why={used?.why}
-          note={memory.length > 0 && linesOf(limit).length === 0 ? 'No memory limit set.' : undefined}
+          why={used?.why === '' ? limit?.why : used?.why}
+          note={
+            memory.length > 0 && limit?.why === '' && limit.series.length === 0 ? 'No memory limit set.' : undefined
+          }
           {...frame}
         />
         <Chart
@@ -404,27 +414,24 @@ function Exporters({ lost }: { lost: Answer | undefined }): JSX.Element {
   );
 }
 
-// recent is the last ten minutes, for what is true now.
-const recent = (): Range => {
-  const until = Math.floor(Date.now() / minute) * minute;
-  return { from: until - 10 * minute, until, step: minute };
-};
-
 // Now is what is true of the proxy now, whatever time is picked: when it
 // last sent, its config, its certificates and its exporters' waits.
 function Now({ organization, proxy, interval }: { organization: string; proxy: Proxy; interval: number }): JSX.Element {
   const id = proxy.serviceInstanceId;
-  const memory = useAnswer(organization, id, 'memoryUsedBytes', recent, true);
-  const certificates = useAnswer(organization, id, 'certificateExpiry', recent, true);
-  const waits = useAnswer(organization, id, 'oldestWaitSeconds', recent, true);
-  const newest = Math.max(
-    ...[memory, certificates, waits].flatMap((answer) =>
-      (answer?.series ?? []).flatMap(({ points }) => points.map(({ at }) => Date.parse(at))),
-    ),
-  );
+  // recent is long enough to hold more than three sends, so a proxy that
+  // missed three still has a last point, and at least ten minutes.
+  const recent = useCallback((): Range => {
+    const until = Math.floor(Date.now() / minute) * minute;
+    return { from: until - Math.max(10 * minute, Math.ceil((4 * interval) / minute) * minute), until, step: minute };
+  }, [interval]);
+  // The processor time is a counter: a point of it is the minute a send came
+  // in, where a gauge in Prometheus also fills the minute after.
+  const sent = useAnswer(organization, id, 'processorsInUse', recent, 60);
+  const certificates = useAnswer(organization, id, 'certificateExpiry', recent, 60);
+  const waits = useAnswer(organization, id, 'oldestWaitSeconds', recent, 60);
   return (
     <div className="tiles">
-      <LastData newest={newest} interval={interval} now={memory?.at} why={memory?.why ?? ''} />
+      <LastData answer={sent} interval={interval} />
       <LastConfig proxy={proxy} />
       <Certificates answer={certificates} />
       <Waits answer={waits} />
@@ -434,25 +441,25 @@ function Now({ organization, proxy, interval }: { organization: string; proxy: P
 
 // LastData is when the newest point of the proxy's own numbers came, amber
 // after one missed send and red after three (Q90).
-function LastData(props: { newest: number; interval: number; now: number | undefined; why: string }): JSX.Element {
-  const { newest, interval, now, why } = props;
-  if (why !== '') return <Tile title="Last data received" state="bad" value="Not known" detail={why} />;
-  if (now === undefined) return <Tile title="Last data received" state="" value="Asking" />;
+function LastData({ answer, interval }: { answer: Answer | undefined; interval: number }): JSX.Element {
+  if (answer === undefined) return <Tile title="Last data received" state="" value="Asking" />;
+  if (answer.why !== '') return <Tile title="Last data received" state="bad" value="Not known" detail={answer.why} />;
+  const newest = Math.max(...answer.series.flatMap(({ points }) => points.map(({ at }) => Date.parse(at))));
   if (!Number.isFinite(newest)) {
-    return (
-      <Tile title="Last data received" state="bad" value="None in 10 minutes" detail="It sends no health numbers." />
-    );
+    return <Tile title="Last data received" state="bad" value="None lately" detail="It sends no health numbers." />;
   }
-  // A point is the minute it starts; the proxy sent it at its end.
-  const age = now - (newest + minute);
-  const state = age > 3 * interval ? 'bad' : age > interval + minute ? 'warn' : 'fine';
-  const ago = Math.max(Math.round(age / minute), 0);
+  // A point is the minute a send came in. The question ends at the start of
+  // this minute, so a proxy that sends each minute has its newest point in
+  // the minute before: missed is how long after that one nothing came.
+  const missed = answer.range.until - (newest + minute);
+  const state = missed >= 3 * interval ? 'bad' : missed >= interval ? 'warn' : 'fine';
+  const ago = Math.max(Math.round((answer.at - newest) / minute), 0);
   return (
     <Tile
       title="Last data received"
       state={state}
-      value={new Date(newest + minute).toLocaleTimeString(undefined, { timeStyle: 'short' })}
-      detail={ago === 0 ? 'Just now' : `${ago} minute${ago === 1 ? '' : 's'} ago`}
+      value={new Date(newest).toLocaleTimeString(undefined, { timeStyle: 'short' })}
+      detail={ago <= 1 ? 'Just now' : `${ago} minutes ago`}
     />
   );
 }

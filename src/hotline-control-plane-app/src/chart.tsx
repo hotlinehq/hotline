@@ -93,7 +93,7 @@ function Plot(props: ChartProps & { width: number }): JSX.Element {
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        aria-label={`${title}: ${lines.map((line) => `${line.name} now ${format(line.points.at(-1)?.value ?? 0)}`).join(', ')}`}
+        aria-label={`${title}: ${lines.map((line) => `${line.name} last ${format(line.points.at(-1)?.value ?? 0)}`).join(', ')}`}
         onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           const share = (event.clientX - rect.left - left) / inner;
@@ -176,7 +176,7 @@ function Plot(props: ChartProps & { width: number }): JSX.Element {
           ))}
         </div>
       )}
-      {!single && (
+      {
         <ul className="legend">
           {lines.map((line, n) => (
             <li key={line.name}>
@@ -186,7 +186,7 @@ function Plot(props: ChartProps & { width: number }): JSX.Element {
             </li>
           ))}
         </ul>
-      )}
+      }
     </>
   );
 }
@@ -227,7 +227,7 @@ function areaOf(line: Line, step: number, x: (at: number) => number, y: (value: 
 
 // yTicks are round values from 0 to at least most, three or four of them,
 // round in powers of base when it is given, such as 1024 for bytes.
-export function yTicks(most: number, base?: number): number[] {
+function yTicks(most: number, base?: number): number[] {
   if (most <= 0) return [0, 1];
   if (base !== undefined) {
     const unit = base ** Math.max(Math.floor(Math.log(most) / Math.log(base)), 0);
@@ -252,10 +252,20 @@ const spacings = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080].map(
 function xTicks(from: number, until: number, inner: number): { at: number; text: string }[] {
   const wanted = Math.max(Math.floor(inner / 90), 2);
   const spacing = spacings.find((each) => (until - from) / each <= wanted) ?? spacings.at(-1) ?? day;
-  const zone = new Date(from).getTimezoneOffset() * minute;
   const ticks = [];
+  if (spacing >= day) {
+    // Days go by the calendar, so a change of the clocks moves no tick off
+    // midnight.
+    const at = new Date(from);
+    at.setHours(24, 0, 0, 0);
+    for (; at.getTime() <= until; at.setDate(at.getDate() + spacing / day)) {
+      ticks.push({ at: at.getTime(), text: dayOf(at.getTime()) });
+    }
+    return ticks;
+  }
+  const zone = new Date(from).getTimezoneOffset() * minute;
   for (let at = Math.ceil((from - zone) / spacing) * spacing + zone; at <= until; at += spacing) {
-    ticks.push({ at, text: spacing >= day ? dayOf(at) : clockOf(at) });
+    ticks.push({ at, text: clockOf(at) });
   }
   return ticks;
 }
