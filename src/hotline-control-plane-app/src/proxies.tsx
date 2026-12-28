@@ -4,6 +4,7 @@ import { listProxies, listProxyConfigs, listProxyTokens, messageOf } from './api
 import { Link } from './address.tsx';
 import { useAsked } from './asking.ts';
 import type { Place } from './place.ts';
+import { Health } from './health.tsx';
 import { Rate, useRates } from './rates.tsx';
 import { Icon, Note, StateOf, Table, TagList, Title } from './parts.tsx';
 import type { Proxy, ProxyConfig, ProxyPage, ProxyToken, ProxyView } from './read.ts';
@@ -129,6 +130,7 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
                 {page.proxies.map((proxy) => (
                   <Row
                     key={proxy.id}
+                    organization={organization.id}
                     proxy={proxy}
                     token={tokens?.find((token) => token.id === proxy.proxyTokenId)}
                     tokenName={tokenName(proxy, tokens)}
@@ -188,6 +190,7 @@ function ConfigOf(props: { place: Place; proxy: Proxy; configs: ProxyConfig[] | 
 }
 
 interface RowProps {
+  organization: string;
   proxy: Proxy;
   token: ProxyToken | undefined;
   tokenName: string;
@@ -197,7 +200,7 @@ interface RowProps {
   turn: () => void;
 }
 
-function Row({ proxy, token, tokenName: name, config, rate, isOpen, turn }: RowProps): JSX.Element {
+function Row({ organization, proxy, token, tokenName: name, config, rate, isOpen, turn }: RowProps): JSX.Element {
   return (
     <li>
       <button type="button" className="row" aria-expanded={isOpen} onClick={turn}>
@@ -244,6 +247,7 @@ function Row({ proxy, token, tokenName: name, config, rate, isOpen, turn }: RowP
               <dd>{proxy.connected ? 'Now' : new Date(proxy.lastSeenAt).toLocaleString()}</dd>
             </div>
           </dl>
+          <Health organization={organization} proxy={proxy} />
         </div>
       )}
     </li>

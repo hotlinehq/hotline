@@ -1168,3 +1168,320 @@ whose text is smaller than 16px. */
     min-height: 48px;
   }
 }
+
+/* The health of a proxy in its details: charts and boxes on panels, with the
+categorical colours of the data-viz palette, each stepped for the dark page. */
+.health {
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --series-4: light-dark(#f2a600, #d28e05);
+  --series-5: light-dark(#ee7fac, #e24d8b);
+  --series-6: light-dark(#008a17, #0aac23);
+  --series-7: light-dark(#6a4ce2, #9887ef);
+  --series-8: light-dark(#ec4647, #eb6263);
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.health .head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.health h2 {
+  margin: 0;
+}
+
+.health h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.picker {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.picker .custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.tiles,
+.boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 12px;
+}
+
+.tile,
+.box,
+.chart {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.tile.warn {
+  border-color: var(--warn);
+}
+
+.tile.bad {
+  border-color: var(--bad);
+}
+
+.tile .value {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.tile .said {
+  margin: 0;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+
+.dot.fine,
+.counts dd.fine {
+  background-color: var(--fine);
+}
+
+.dot.warn {
+  background: var(--warn);
+}
+
+.dot.bad {
+  background: var(--bad);
+}
+
+.health .fine {
+  color: var(--fine);
+}
+
+.health .warn {
+  color: var(--warn);
+}
+
+.health .bad {
+  color: var(--bad);
+}
+
+.health .dot.fine,
+.health .dot.warn,
+.health .dot.bad {
+  color: transparent;
+}
+
+.counts dd.fine {
+  background: none;
+}
+
+.counts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.counts div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.counts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.exporter {
+  display: grid;
+  gap: 4px;
+}
+
+.box > p,
+.tile > p {
+  margin: 0;
+}
+
+.plot {
+  position: relative;
+  min-height: 168px;
+}
+
+.plot svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.plot .empty {
+  display: grid;
+  place-items: center;
+  height: 168px;
+  margin: 0;
+  color: var(--soft);
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+}
+
+.plot .grid line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.plot text {
+  fill: var(--soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plot .series .line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plot .seen line {
+  stroke: var(--edge);
+  stroke-dasharray: 3 3;
+}
+
+.plot circle {
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+.s1 {
+  --series: var(--series-1);
+}
+.s2 {
+  --series: var(--series-2);
+}
+.s3 {
+  --series: var(--series-3);
+}
+.s4 {
+  --series: var(--series-4);
+}
+.s5 {
+  --series: var(--series-5);
+}
+.s6 {
+  --series: var(--series-6);
+}
+.s7 {
+  --series: var(--series-7);
+}
+.s8 {
+  --series: var(--series-8);
+}
+
+.plot .series .line {
+  stroke: var(--series);
+}
+
+.plot circle {
+  fill: var(--series);
+}
+
+.key {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: var(--series);
+}
+
+.tip {
+  position: absolute;
+  top: 6px;
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.legend .soft {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.plot svg {
+  width: auto;
+  height: auto;
+  fill: none;
+  stroke: none;
+}
+
+.picker .tally {
+  grid-template-columns: repeat(5, auto);
+}
+
+.picker .tally button {
+  padding: 4px 12px;
+}
+
+.counts dt {
+  overflow-wrap: anywhere;
+}
+
+.counts dd {
+  white-space: nowrap;
+}
+
+.plot svg text {
+  stroke: none;
+}
