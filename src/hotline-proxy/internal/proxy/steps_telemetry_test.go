@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cucumber/godog"
@@ -283,15 +284,19 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
-	sc.Step(`^(\S+) is some seconds for (.+), at most the processors' time since the tests started$`, func(name, labels string) error {
+	sc.Step(`^(\S+) is some seconds for (.+), at most what the tests used by now$`, func(name, labels string) error {
 		points, err := sut.ownPoints(name)
 		if err != nil {
 			return err
 		}
 		// The proxy runs in the test program, so its processor time is the
-		// program's: above 0 once it has worked, and at most every processor
-		// busy since the program started.
-		most := time.Since(testsStarted).Seconds() * float64(runtime.NumCPU())
+		// program's: above 0 once it has worked, and at most what the
+		// program has used by now.
+		var usage syscall.Rusage
+		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+			return err
+		}
+		most := time.Duration(usage.Utime.Nano()).Seconds()
 		for _, p := range points {
 			if matches(p, parseLabels(labels)) && (p.value <= 0 || p.value > most) {
 				return failf("%s is %v for %s, want above 0 and at most %v", name, p.value, labels, most)
@@ -567,9 +572,6 @@ func expiry(cert tls.Certificate) float64 {
 	parsed, _ := x509.ParseCertificate(cert.Certificate[0])
 	return float64(parsed.NotAfter.Unix())
 }
-
-// testsStarted is about when the test program started.
-var testsStarted = time.Now()
 
 // splitList splits "a, b and c" into its items.
 func splitList(list string) []string {

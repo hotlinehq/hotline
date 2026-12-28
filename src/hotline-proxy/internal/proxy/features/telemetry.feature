@@ -209,7 +209,7 @@ Feature: The proxy's own telemetry
     proxy details chart reads it as a rate, the share of a processor in use
     (Peter, 2026-12-27, proxy health Q83).
     When the proxy starts
-    Then process.cpu.time is some seconds for cpu.mode user, at most the processors' time since the tests started
+    Then process.cpu.time is some seconds for cpu.mode user, at most what the tests used by now
     And process.cpu.time has numbers for cpu.mode system
     And it has no label but cpu.mode
 
