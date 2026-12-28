@@ -239,7 +239,21 @@ func worked(way observability.Way, selector string, step time.Duration, by []str
 	case observability.Highest:
 		return "max by (" + strings.Join(by, ", ") + ") (" + renamed("max_over_time("+gauge+")") + ")"
 	case observability.HighestSum:
-		return sumBy + " (" + renamed("max_over_time("+gauge+")") + ")"
+		// The kinds are added up at each minute's last values first, so the
+		// highest of a wider step is a total the proxy held at once.
+		total := sumBy + " (" + renamed("last_over_time("+selector+"[90s])") + ")"
+		if perMinute {
+			return total
+		}
+		return "max_over_time((" + total + ")" + "[" + promDuration(step) + ":1m])"
+	case observability.NewestTime:
+		// timestamp is the time of the newest point of the five minutes
+		// before; a wider step takes the newest of its minutes.
+		newest := "max by (" + strings.Join(by, ", ") + ") (" + renamed("timestamp("+selector+")") + ")"
+		if perMinute {
+			return newest
+		}
+		return "max_over_time((" + newest + ")[" + promDuration(step) + ":1m])"
 	case observability.Lowest:
 		return "min by (" + strings.Join(by, ", ") + ") (" + renamed("min_over_time("+gauge+")") + ")"
 	case observability.Slowest5Percent:

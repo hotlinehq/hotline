@@ -1691,11 +1691,12 @@ export interface components {
          *     - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
          *     - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
          *     - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
+         *     - `lastSentAt`: when the proxy last sent its own metrics, in seconds since 1970: the time of its newest `go.goroutine.count`, which comes with every send. A point may carry a send from before its step, so take the newest of all.
          *
-         *     A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step.
+         *     A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step; memory is its kinds added up at each minute, then the highest of those totals.
          * @enum {string}
          */
-        Measure: "requestsPerSecond" | "callsInProgress" | "slowestCallSeconds" | "appTLSFailures" | "recordsLost" | "oldestWaitSeconds" | "certificateExpiry" | "specChecksSkipped" | "panicsCaught" | "memoryUsedBytes" | "memoryLimitBytes" | "processorsInUse";
+        Measure: "requestsPerSecond" | "callsInProgress" | "slowestCallSeconds" | "appTLSFailures" | "recordsLost" | "oldestWaitSeconds" | "certificateExpiry" | "specChecksSkipped" | "panicsCaught" | "memoryUsedBytes" | "memoryLimitBytes" | "processorsInUse" | "lastSentAt";
         /** @description A question about some proxies, a point a step, in whole minutes. A step as long as the whole time asks for one point, such as a count over it. */
         Query: {
             measure: components["schemas"]["Measure"];

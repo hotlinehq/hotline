@@ -296,6 +296,60 @@ var _ = Describe("Metrics kept in memory", func() {
 		Expect(sut.ValuesOf(observability.CertificateExpiry, 5*time.Minute, "run-1")).To(Equal([]float64{1000}))
 	})
 
+	It("take the highest total of a gauge's series over a wider step, each minute added up first", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.gauge("go.memory.used", 9, 0, 100, "go.memory.type", "stack"),
+			sut.gauge("go.memory.used", 9, 0, 900, "go.memory.type", "other"))
+		sut.Sends("run-1", cumulative,
+			sut.gauge("go.memory.used", 9, 1, 900, "go.memory.type", "stack"),
+			sut.gauge("go.memory.used", 9, 1, 100, "go.memory.type", "other"))
+
+		Expect(sut.ValuesOf(observability.MemoryUsedBytes, 5*time.Minute, "run-1")).To(Equal([]float64{1000}), "not 1800, which the proxy never held")
+	})
+
+	It("add up the last value of each of a gauge's series in a minute of several sends", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative,
+			sut.gauge("go.memory.used", 9, 0, 900, "go.memory.type", "stack"),
+			sut.gauge("go.memory.used", 9, 0, 100, "go.memory.type", "other"))
+		sut.Sends("run-1", cumulative,
+			sut.later(sut.gauge("go.memory.used", 9, 0, 100, "go.memory.type", "stack")),
+			sut.later(sut.gauge("go.memory.used", 9, 0, 900, "go.memory.type", "other")))
+
+		Expect(sut.ValuesOf(observability.MemoryUsedBytes, time.Minute, "run-1")).To(Equal([]float64{1000}), "not 1800, which the proxy never held")
+	})
+
+	It("answer when a proxy last sent, the time of its newest point in each step", func() {
+		sut := forMemory()
+		sut.Sends("run-1", cumulative, sut.upDown("go.goroutine.count", 9, 0, 40))
+		sut.Sends("run-1", cumulative, sut.upDown("go.goroutine.count", 9, 1, 41))
+
+		Expect(sut.AsksFor(observability.LastSentAt, time.Minute, "run-1")).To(Equal([]observability.Series{
+			{ServiceInstanceID: "run-1", Points: []observability.Point{
+				{At: sut.minute(9, 0), Value: float64(sut.minute(9, 0).Add(30 * time.Second).Unix())},
+				{At: sut.minute(9, 1), Value: float64(sut.minute(9, 1).Add(30 * time.Second).Unix())},
+			}},
+		}), "in seconds since 1970")
+		Expect(sut.ValuesOf(observability.LastSentAt, 5*time.Minute, "run-1")).To(Equal([]float64{float64(sut.minute(9, 1).Add(30 * time.Second).Unix())}))
+	})
+
+	It("keep at most 256 bytes of a label's value, and leave out a proxy whose id is longer than a question can name", func() {
+		sut := forMemory()
+		long := strings.Repeat("a", 255) + "é" + strings.Repeat("a", 44)
+		sut.Sends("run-1", delta,
+			sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", long),
+			sut.counter("hotline.panics.caught", 9, 0, 2, "hotline.panic.place", long+"b"))
+		longest := strings.Repeat("b", 100)
+		sut.Sends(longest, delta, sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"))
+		sut.Sends(longest+"b", delta, sut.counter("hotline.panics.caught", 9, 0, 1, "hotline.panic.place", "check"))
+
+		Expect(sut.AsksFor(observability.PanicsCaught, time.Minute, "run-1", longest, longest+"b")).To(Equal([]observability.Series{
+			{ServiceInstanceID: "run-1", Labels: map[string]string{"hotline.panic.place": long[:255]}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 3}}},
+			{ServiceInstanceID: longest, Labels: map[string]string{"hotline.panic.place": "check"}, Points: []observability.Point{{At: sut.minute(9, 0), Value: 1}}},
+		}), "values cut to the same 256 bytes, before a character that does not fit, fall in one line")
+	})
+
 	It("count a counter's growth over each step, and its growth a second", func() {
 		sut := forMemory()
 		sut.Sends("run-1", delta,
@@ -533,6 +587,14 @@ func (s *memorySUT) counter(name string, hour, minute int, value float64, pairs 
 	return &metricspb.Metric{Name: name, Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
 		IsMonotonic: true, DataPoints: []*metricspb.NumberDataPoint{s.point(hour, minute, value, pairs...)},
 	}}}
+}
+
+// later is a gauge's point sent 15 seconds after the others of its minute.
+func (s *memorySUT) later(metric *metricspb.Metric) *metricspb.Metric {
+	for _, point := range metric.GetGauge().GetDataPoints() {
+		point.TimeUnixNano += uint64(15 * time.Second)
+	}
+	return metric
 }
 
 func (s *memorySUT) point(hour, minute int, value float64, pairs ...string) *metricspb.NumberDataPoint {

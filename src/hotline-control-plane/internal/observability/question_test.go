@@ -45,7 +45,7 @@ var _ = Describe("A question", func() {
 			sut.question.Measure = measure
 			Expect(sut.Check()).To(Succeed(), string(measure))
 		}
-		Expect(observability.Measures()).To(HaveLen(12))
+		Expect(observability.Measures()).To(HaveLen(13))
 	})
 
 	It("reads each measure from one of the proxy's metrics, and names what splits its lines", func() {

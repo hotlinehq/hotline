@@ -65,6 +65,10 @@ const (
 	// ProcessorsInUse is the processor time the proxy used each second: 1 is
 	// one processor kept busy.
 	ProcessorsInUse Measure = "processorsInUse"
+	// LastSentAt is when a proxy last sent its own metrics, in seconds since
+	// 1970: the time of its newest go.goroutine.count, which it sends with
+	// every send. A tile compares it with now to see sends that are missing.
+	LastSentAt Measure = "lastSentAt"
 )
 
 // Way is how a measure is worked out of its metric's points in a step.
@@ -87,6 +91,9 @@ const (
 	// Slowest5Percent is the time that 95 percent of a histogram's values
 	// are at most.
 	Slowest5Percent Way = "slowest5Percent"
+	// NewestTime is the time of a metric's newest point, in seconds since
+	// 1970, not its value.
+	NewestTime Way = "newestTime"
 )
 
 // Reading says what a measure reads: an OpenTelemetry metric with its unit,
@@ -114,6 +121,7 @@ func readings() []measureReading {
 		{MemoryUsedBytes, Reading{Metric: "go.memory.used", Unit: "By", Way: HighestSum}},
 		{MemoryLimitBytes, Reading{Metric: "go.memory.limit", Unit: "By", Way: Highest}},
 		{ProcessorsInUse, Reading{Metric: "process.cpu.time", Unit: "s", Way: PerSecond}},
+		{LastSentAt, Reading{Metric: "go.goroutine.count", Way: NewestTime}},
 	}
 }
 

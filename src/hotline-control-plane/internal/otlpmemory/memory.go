@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
@@ -47,6 +48,14 @@ const (
 	mostBody = 4 << 20
 	// bucketsAValue is how many buckets of a histogram are one value.
 	bucketsAValue = 8
+	// mostLabel is the most bytes of a label's value it keeps: with the
+	// counts above, the text it holds stays within a few hundred megabytes
+	// whatever a sender sends.
+	mostLabel = 256
+	// mostID is the longest proxy id it takes, the longest a question can
+	// name (serviceInstanceIds in adminapi/openapi.yaml), so an id no one
+	// can ask about takes no place of a proxy.
+	mostID = 100
 )
 
 // Source keeps the metrics of each proxy. It is an http.Handler for the OTLP
@@ -90,6 +99,16 @@ type cell struct {
 	growth          float64
 	highest, lowest map[[sha256.Size]byte]float64
 	counted         *buckets
+	// last is the newest point of each series of a gauge in the minute, and
+	// newest the time of the newest of them all.
+	last   map[[sha256.Size]byte]sample
+	newest time.Time
+}
+
+// sample is a value of a gauge at its time.
+type sample struct {
+	at    time.Time
+	value float64
 }
 
 // series is one series of a proxy, by a hash of its metric's name and its
@@ -192,12 +211,12 @@ func (m *Source) take(data *metricspb.MetricsData) {
 	defer m.mu.Unlock()
 	now := m.now()
 	if now.Sub(m.forgot) >= minute {
-		m.forget(now.Add(-keep))
+		m.forget(now)
 	}
 	known := m.proxies()
 	for _, resource := range data.GetResourceMetrics() {
 		instance := textOf(resource.GetResource().GetAttributes(), "service.instance.id")
-		if instance == "" || (!known[instance] && len(known) >= mostProxies) {
+		if instance == "" || len(instance) > mostID || (!known[instance] && len(known) >= mostProxies) {
 			continue
 		}
 		known[instance] = true
@@ -331,8 +350,11 @@ func (m *Source) addValue(instance string, reading observability.Reading, point 
 	if !has {
 		return
 	}
+	if at.After(into.newest) {
+		into.newest = at
+	}
 	if into.highest == nil {
-		into.highest, into.lowest = map[[sha256.Size]byte]float64{}, map[[sha256.Size]byte]float64{}
+		into.highest, into.lowest, into.last = map[[sha256.Size]byte]float64{}, map[[sha256.Size]byte]float64{}, map[[sha256.Size]byte]sample{}
 	}
 	whole := keyOf(reading.Metric, point.GetAttributes())
 	if _, known := into.highest[whole]; !known && !m.holds(instance, 1) {
@@ -343,6 +365,9 @@ func (m *Source) addValue(instance string, reading observability.Reading, point 
 	}
 	if lowest, ok := into.lowest[whole]; !ok || value < lowest {
 		into.lowest[whole] = value
+	}
+	if last, ok := into.last[whole]; !ok || !at.Before(last.at) {
+		into.last[whole] = sample{at: at, value: value}
 	}
 }
 
@@ -380,7 +405,7 @@ func (m *Source) startedBefore(start uint64, now time.Time) bool {
 func (m *Source) cellOf(instance string, reading observability.Reading, attributes []*commonpb.KeyValue, at time.Time) (*cell, bool) {
 	values := make([]string, 0, len(reading.SplitBy))
 	for _, name := range reading.SplitBy {
-		values = append(values, strconv.Quote(textOf(attributes, name)))
+		values = append(values, strconv.Quote(cut(textOf(attributes, name))))
 	}
 	key := line{metric: reading.Metric, labels: strings.Join(values, "\x00")}
 	if into := m.minutes[instance][key][at.Truncate(minute)]; into != nil {
@@ -462,9 +487,11 @@ func latest(a, b time.Time) time.Time {
 	return b
 }
 
-// forget drops the minutes before before, and the points sent before it.
-func (m *Source) forget(before time.Time) {
-	m.forgot = m.now()
+// forget drops the minutes more than the keep before now, and the points
+// sent before them.
+func (m *Source) forget(now time.Time) {
+	m.forgot = now
+	before := now.Add(-keep)
 	for instance, lines := range m.minutes {
 		for key, cells := range lines {
 			for minute, each := range cells {
@@ -499,7 +526,7 @@ func (m *Source) forget(before time.Time) {
 func (m *Source) Answer(_ context.Context, question observability.Question) ([]observability.Series, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.forget(m.now().Add(-keep))
+	m.forget(m.now())
 	reading := question.Measure.Reads()
 	var answer []observability.Series
 	for _, instance := range question.ServiceInstanceIDs {
@@ -569,6 +596,12 @@ func measured(way observability.Way, cells []*cell, step time.Duration) (float64
 			counted = counted.with(each.counted)
 		}
 		return counted.quantile(0.95)
+	case observability.NewestTime:
+		var newest time.Time
+		for _, each := range cells {
+			newest = latest(newest, each.newest)
+		}
+		return float64(newest.UnixMilli()) / 1000, true
 	default:
 		return gauged(way, cells)
 	}
@@ -587,8 +620,10 @@ func gauged(way observability.Way, cells []*cell) (float64, bool) {
 		var value float64
 		switch way {
 		case observability.HighestSum:
-			for _, highest := range each.highest {
-				value += highest
+			// The last of each series, as their highest may come at
+			// different times in the minute.
+			for _, last := range each.last {
+				value += last.value
 			}
 		case observability.Lowest:
 			value = slices.Min(slices.Collect(maps.Values(each.lowest)))
@@ -606,6 +641,20 @@ func gauged(way observability.Way, cells []*cell) (float64, bool) {
 		has = true
 	}
 	return result, has
+}
+
+// cut keeps at most mostLabel bytes of a label's value, so the text a
+// sender sends stays small in memory whatever it sends.
+func cut(value string) string {
+	if len(value) <= mostLabel {
+		return value
+	}
+	// It cuts before a character, not inside one.
+	n := mostLabel
+	for n > 0 && !utf8.RuneStart(value[n]) {
+		n--
+	}
+	return value[:n]
 }
 
 func textOf(attributes []*commonpb.KeyValue, key string) string {

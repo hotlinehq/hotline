@@ -39,6 +39,7 @@ const (
 	AppTLSFailures     Measure = "appTLSFailures"
 	CallsInProgress    Measure = "callsInProgress"
 	CertificateExpiry  Measure = "certificateExpiry"
+	LastSentAt         Measure = "lastSentAt"
 	MemoryLimitBytes   Measure = "memoryLimitBytes"
 	MemoryUsedBytes    Measure = "memoryUsedBytes"
 	OldestWaitSeconds  Measure = "oldestWaitSeconds"
@@ -278,8 +279,9 @@ type Me struct {
 // - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
 // - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
 // - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
+// - `lastSentAt`: when the proxy last sent its own metrics, in seconds since 1970: the time of its newest `go.goroutine.count`, which comes with every send. A point may carry a send from before its step, so take the newest of all.
 //
-// A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step.
+// A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step; memory is its kinds added up at each minute, then the highest of those totals.
 type Measure string
 
 // Member A user in an organization.
@@ -1691,7 +1693,7 @@ var readRunQuery = operation.Request[RunQueryRequest](
 	operation.Body(operation.Object(
 		operation.Required("from", operation.DateTime(),
 			func(v *Query, x time.Time) { v.From = x }),
-		operation.Required("measure", operation.Enum[Measure]("requestsPerSecond", "callsInProgress", "slowestCallSeconds", "appTLSFailures", "recordsLost", "oldestWaitSeconds", "certificateExpiry", "specChecksSkipped", "panicsCaught", "memoryUsedBytes", "memoryLimitBytes", "processorsInUse"),
+		operation.Required("measure", operation.Enum[Measure]("requestsPerSecond", "callsInProgress", "slowestCallSeconds", "appTLSFailures", "recordsLost", "oldestWaitSeconds", "certificateExpiry", "specChecksSkipped", "panicsCaught", "memoryUsedBytes", "memoryLimitBytes", "processorsInUse", "lastSentAt"),
 			func(v *Query, x Measure) { v.Measure = x }),
 		operation.Required("serviceInstanceIds", operation.List(operation.Text(operation.MinLength(1), operation.MaxLength(100)), operation.MinItems(1), operation.MaxItems(500)),
 			func(v *Query, x []string) { v.ServiceInstanceIds = x }),
