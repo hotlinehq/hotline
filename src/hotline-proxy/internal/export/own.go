@@ -60,8 +60,9 @@ type sender struct {
 }
 
 // NewOwn starts measuring the proxy's own numbers, with the Go runtime's
-// among them, and sends them as t says, if t is set.
-func NewOwn(t *proxyconfig.Telemetry, roots *x509.CertPool, service Service, timing Timing) *Own {
+// among them and the processor time that read says, and sends them as t
+// says, if t is set.
+func NewOwn(t *proxyconfig.Telemetry, roots *x509.CertPool, service Service, timing Timing, read ProcessorTime) *Own {
 	reader := sdkmetric.NewManualReader()
 	options := []sdkmetric.Option{sdkmetric.WithReader(reader)}
 	// Five of the runtime's numbers are enough (Peter, 2026-11-01), with
@@ -80,6 +81,7 @@ func NewOwn(t *proxyconfig.Telemetry, roots *x509.CertPool, service Service, tim
 		roots: roots, service: service, timing: timing,
 		changed: make(chan struct{}, 1), stop: onetime.NewEvent(), done: make(chan struct{}),
 	}
+	startProcessorTime(o.meter, read)
 	// uncaught: the loop only reads the proxy's own numbers and sends them.
 	go o.run(o.senderFor(t))
 	return o

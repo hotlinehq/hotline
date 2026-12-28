@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"math"
 	"net/http"
 	"runtime"
 	"slices"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/cucumber/godog"
 	metrics "go.opentelemetry.io/proto/slim/otlp/metrics/v1"
+
+	"hotline-proxy/internal/export"
+	"hotline-proxy/internal/proxy"
 )
 
 func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
@@ -283,6 +287,16 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 		}
 		return nil
 	})
+	sc.Step(`^the system says the proxy used (\S+) seconds in its own code and (\S+) seconds in the system$`, func(user, system float64) error {
+		sut.proxy.addOption(func(o *proxy.Options) {
+			o.ProcessorTime = export.InMemoryProcessorTime(time.Duration(math.Round(user*float64(time.Second))), time.Duration(math.Round(system*float64(time.Second))))
+		})
+		return nil
+	})
+	sc.Step(`^(\S+) is (\d+\.\d+) for (.+)$`, func(name string, want float64, labels string) error {
+		sut.lastMetric = name
+		return sut.ownValue(name, labels, want)
+	})
 	sc.Step(`^(\S+) has no numbers for (.+)$`, func(name, labels string) error {
 		points, err := sut.ownPoints(name)
 		if err != nil {
@@ -401,6 +415,15 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 			return err
 		}
 		return sut.proxy.warned(name)
+	})
+	sc.Step(`^the proxy logs no warning naming (\S+)$`, func(name string) error {
+		if err := sut.proxy.start(); err != nil {
+			return err
+		}
+		if sut.proxy.warned(name) == nil {
+			return failf("a warning names %s; the log is %s", name, sut.proxy.logs.String())
+		}
+		return nil
 	})
 	sc.Step(`^the proxy logs a warning that its own telemetry is not sent$`, func() error {
 		return sut.proxy.warned("telemetry is not sent")

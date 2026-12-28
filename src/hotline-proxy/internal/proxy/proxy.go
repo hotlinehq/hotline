@@ -105,6 +105,10 @@ type Options struct {
 	// ExportTimeout is how long one send to an exporter may take,
 	// retries included.
 	ExportTimeout time.Duration
+	// ProcessorTime reads the processor time the proxy has used, for
+	// process.cpu.time: export.SystemProcessorTime when not set, or
+	// export.InMemoryProcessorTime with fixed numbers.
+	ProcessorTime export.ProcessorTime
 	Version       string
 	InstanceID    string
 	// LookupEnv reads the environment, for secrets the config reads from
@@ -239,7 +243,11 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	}
 	service := export.Service{Version: o.Version, InstanceID: o.InstanceID}
 	timing := export.Timing{Timeout: o.ExportTimeout}
-	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing)
+	processorTime := o.ProcessorTime
+	if processorTime == nil {
+		processorTime = export.SystemProcessorTime
+	}
+	ownExport := export.NewOwn(cfg.Telemetry, o.RootCAs, service, timing, processorTime)
 	out := o.Console.export(o.LookupEnv)
 	exporters, err := newExporting(cfg, func(cfg *config.Config) (*export.Exporters, error) {
 		return export.New(export.Setup{

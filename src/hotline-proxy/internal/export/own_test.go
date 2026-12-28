@@ -76,7 +76,7 @@ func forOwn() *ownSUT {
 // once, and says whether the collector got the last numbers.
 func (s *ownSUT) changeThenStop() bool {
 	before := s.sends.Load()
-	own := export.NewOwn(nil, nil, export.Service{}, export.Timing{Timeout: 5 * time.Second})
+	own := export.NewOwn(nil, nil, export.Service{}, export.Timing{Timeout: 5 * time.Second}, export.SystemProcessorTime)
 	// A minute, so only the stop sends.
 	own.Change(s.section(time.Minute))
 	Expect(own.Shutdown(context.Background())).To(Succeed())
@@ -91,7 +91,7 @@ func (s *ownSUT) refusing() *ownSUT {
 
 // sendingEvery starts the pipeline with a section for this collector.
 func (s *ownSUT) sendingEvery(every time.Duration) *export.Own {
-	return export.NewOwn(s.section(every), nil, export.Service{}, export.Timing{Timeout: 5 * time.Second})
+	return export.NewOwn(s.section(every), nil, export.Service{}, export.Timing{Timeout: 5 * time.Second}, export.SystemProcessorTime)
 }
 
 // section is a telemetry section that sends to this collector.
