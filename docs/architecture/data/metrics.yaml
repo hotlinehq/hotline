@@ -3,6 +3,10 @@
 # and what its tests received: do not edit it by hand.
 file_format: definition/2
 attributes:
+- key: cpu.mode
+  type: string
+  brief: ""
+  stability: development
 - key: error.type
   type: string
   brief: ""
@@ -329,3 +333,15 @@ metrics:
     hotline:
       sent_to: [telemetry]
       code: internal/telemetry/telemetry.go
+- name: process.cpu.time
+  instrument: counter
+  unit: "s"
+  brief: "Seconds the processor spent on the proxy since it started, by cpu.mode: user for the proxy's own code, system for the work the system did for it. Its rate is the share of one processor the proxy uses."
+  stability: development
+  attributes:
+  - ref: cpu.mode
+    requirement_level: required
+  annotations:
+    hotline:
+      sent_to: [telemetry]
+      code: internal/export/cpu.go
