@@ -201,9 +201,12 @@ function useRunning(organization: string, proxy: Proxy): ProxyConfig | undefined
     }, [organization, config, version, runs]),
     known ? 3600 : 60,
   );
+  // An answer kept from before, when a later question failed, may be of the
+  // version the proxy ran before.
+  const current = answer !== undefined && answer.id === config && answer.version === version;
   // Set while drawing, as React allows for what an earlier draw found.
-  if (known !== (answer !== undefined)) setKnown(answer !== undefined);
-  return answer;
+  if (known !== current) setKnown(current);
+  return current ? answer : undefined;
 }
 
 export function Health({ organization, proxy }: { organization: string; proxy: Proxy }): JSX.Element {
