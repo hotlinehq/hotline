@@ -178,6 +178,8 @@ var _ = Describe("A proxy config", func() {
 			withDisabled("hotline.spec_check.dropped"), "telemetry.disable: hotline.spec_check.dropped turns off hotline.spec_check.dropped, which the proxy's details read"),
 		Entry("with the profile pages off", withPprof(false)),
 		Entry("with the profile pages null, as the proxy reads that as off", withPprof(nil)),
+		Entry("with the profile pages on as a word the proxy reads as true", withPprof("on"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
+		Entry("with the profile pages on as yes", withPprof("yes"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 		Entry("with the profile pages on, as the admin port has no password",
 			withPprof(true), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 	)

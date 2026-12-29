@@ -1,6 +1,7 @@
 package proxyconfigs
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"hotline-control-plane/internal/observability"
 
+	"go.yaml.in/yaml/v3"
 	proxyconfig "hotline-proxy-config"
 )
 
@@ -56,7 +58,7 @@ func (s Settings) problems(pushAddress string) []string {
 	// is doing, on an admin port without a password. One config of the
 	// control plane goes to every proxy of an organization, so it never turns
 	// them on (Peter, 2026-12-29, proxy health Q99).
-	if s.Telemetry["pprof"] == true {
+	if s.servesProfilePages() {
 		problems = append(problems, "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy")
 	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
@@ -79,6 +81,22 @@ func (s Settings) problems(pushAddress string) []string {
 		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
 	}
 	return problems
+}
+
+// servesProfilePages says whether the proxy would serve its profile pages,
+// read as the proxy reads its file: YAML takes words such as "on" and "yes"
+// as true, even quoted.
+func (s Settings) servesProfilePages() bool {
+	pprof, ok := s.Telemetry["pprof"]
+	if !ok {
+		return false
+	}
+	// It came as JSON, so it is written as JSON again.
+	written, _ := json.Marshal(pprof)
+	var on bool
+	// A value the proxy cannot read as on or off is refused by its own
+	// rules, with why.
+	return yaml.Unmarshal(written, &on) == nil && on
 }
 
 // detailsTurnedOff names each entry of telemetry.disable that turns off a

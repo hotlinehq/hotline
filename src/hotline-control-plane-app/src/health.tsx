@@ -2,7 +2,7 @@
 // time the user picks, from the organization's observability source (proxy
 // health Q78 to Q94). Each chart asks its own question, as a panel of a
 // dashboard does.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
 import { isRefused, listProxyConfigVersions, messageOf, runQuery } from './api.ts';
 import { useAsked } from './asking.ts';
@@ -201,7 +201,8 @@ function useRunning(organization: string, proxy: Proxy): ProxyConfig | undefined
     }, [organization, config, version, runs]),
     known ? 3600 : 60,
   );
-  useEffect(() => setKnown(answer !== undefined), [answer]);
+  // Set while drawing, as React allows for what an earlier draw found.
+  if (known !== (answer !== undefined)) setKnown(answer !== undefined);
   return answer;
 }
 

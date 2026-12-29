@@ -123,11 +123,8 @@ function telemetryLinesOf(lines: ExporterLine[], telemetry: Values): { exporters
   const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
   const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
   delete rest['headers'];
-  // Headers named twice are said only on review, so they are compared here
-  // as they are written.
-  const sent = (lines: HeaderLine[]): string =>
-    JSON.stringify(lines.map(({ name, from, where }) => [name.trim(), from, where.trim()]));
-  const sameHeaders = (line: ExporterLine): boolean => headers !== undefined && sent(line.headers) === sent(headers);
+  const sameHeaders = (line: ExporterLine): boolean =>
+    headers !== undefined && writtenAs(line.headers) === writtenAs(headers);
   const at = lines.findIndex(
     (line) =>
       line.kind === 'otlp' &&
@@ -143,6 +140,11 @@ function telemetryLinesOf(lines: ExporterLine[], telemetry: Values): { exporters
     telemetry: Object.keys(rest).length === 0 ? others : { ...others, otlp: rest },
   };
 }
+
+// writtenAs is how headers are written, to compare them: headers named
+// twice are said only on review, so this never throws.
+const writtenAs = (headers: HeaderLine[]): string =>
+  JSON.stringify(headers.map(({ name, from, where }) => [name.trim(), from, where.trim()]));
 
 // sameAddress compares two addresses as the control plane does.
 const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === b.replace(/\/$/, '');
