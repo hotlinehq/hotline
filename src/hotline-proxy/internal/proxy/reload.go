@@ -241,7 +241,7 @@ func (p *Proxy) drain(stop func(context.Context)) {
 // starts, on the socket of the old one if the address is the same, and
 // the old one is returned, to be stopped once it has answered.
 func (p *Proxy) readmin(cfg *config.Config) (stopOld func(context.Context)) {
-	if adminSetup(cfg) == p.adminShape {
+	if adminShape(cfg.Admin) == p.adminShape {
 		if p.adminTLS != nil {
 			p.adminTLS.Set(cfg.Admin.TLS)
 		}
@@ -259,12 +259,6 @@ func (p *Proxy) readmin(cfg *config.Config) (stopOld func(context.Context)) {
 		_ = oldServer.Shutdown(ctx)
 		<-oldServed
 	}
-}
-
-// adminSetup is what the admin server is built from: its address, whether
-// it takes TLS and how, and whether it serves the profile pages.
-func adminSetup(cfg *config.Config) string {
-	return fmt.Sprintf("%s pprof=%t", adminShape(cfg.Admin), cfg.Pprof)
 }
 
 // watched are the files a config's load read on this machine's disk: the

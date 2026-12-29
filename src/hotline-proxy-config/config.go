@@ -60,9 +60,6 @@ type Config[S any] struct {
 	// Telemetry, when set, is where the proxy sends numbers about itself;
 	// nil means they are not sent.
 	Telemetry *Telemetry `reload:"live"`
-	// Pprof turns on Go's profile pages (/debug/pprof/ and /debug/vars) on
-	// the admin port, from telemetry.pprof. Off unless set.
-	Pprof bool `reload:"live"`
 	// NotPassed applies to calls without a known integration ID, and to
 	// calls to a host outside the integration's apis.
 	NotPassed Settings `reload:"live"`
@@ -663,11 +660,10 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	l.section(func() { c.Records = l.records(f.Records.Transform) }, "records")
 	l.section(func() {
 		c.Telemetry = l.telemetry(f.Telemetry)
-		if f.Telemetry != nil && f.Telemetry.Pprof {
-			c.Pprof = true
-			if f.Admin == nil {
-				l.warnings = append(l.warnings, "telemetry.pprof is on but there is no admin address, so there are no profile pages")
-			}
+		if f.Telemetry != nil && f.Telemetry.Pprof != nil {
+			// The profile pages were turned on here until 2026-12-29, so a
+			// config of then still loads (Peter, proxy health Q101).
+			l.warnings = append(l.warnings, "telemetry.pprof no longer serves the profile pages: start the proxy with --profile-address, and the setting is ignored")
 		}
 	}, "telemetry")
 	l.section(func() {

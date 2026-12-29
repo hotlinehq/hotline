@@ -37,7 +37,7 @@ var (
 	errNoAllocated   = errors.New("the proxy has not sent go.memory.allocated to the telemetry destination")
 	errProxyStopped  = errors.New("the proxy stopped while starting")
 	errProxyNotReady = errors.New("the proxy was not ready within 20 seconds")
-	errNoProfile     = errors.New("the proxy serves no profile pages: its admin port needs telemetry.pprof, which an older build lacks")
+	errNoProfile     = errors.New("the proxy serves no profile pages: it needs --profile-address, which an older build lacks")
 	errNoMoreSpecs   = errors.New("no more specs")
 	errBadInterval   = errors.New("bad metric interval")
 	errBadOutage     = errors.New("bad outage")
@@ -72,7 +72,7 @@ type Config struct {
 	// proxy's metricInterval writes it ("1s"); empty means DefaultMetricInterval.
 	// Within a window the proxy keeps the latest value of a gauge and the
 	// total of a counter, so a long interval sends fewer points. It needs a
-	// proxy that serves its memory exactly (telemetry.pprof, which the runner turns on).
+	// proxy that serves its memory exactly (--profile-address, which the runner gives).
 	MetricInterval string
 	// MoreSpecs is a folder of specs (one folder each, as in specs/aws) that
 	// the proxy loads as well, besides Spec. Calls still go to Spec's api; the
@@ -80,7 +80,7 @@ type Config struct {
 	MoreSpecs string
 	// Profile adds one more proxy run after the repeats, not counted in the
 	// numbers, that saves a processor and a memory profile into the run
-	// folder. The proxy needs the telemetry.pprof setting, which the runner turns on.
+	// folder. The proxy needs --profile-address, which the runner gives.
 	Profile bool
 	// ProxyCPUs names the processor cores the proxy runs on, as taskset writes
 	// them ("0,1"); empty means any. With the rest of the load test (k6, the
@@ -441,7 +441,7 @@ func profileRun(p *proxyProcess, folder, duration string, load func(summary stri
 }
 
 // TotalAllocated is the proxy's total bytes handed out so far, read from the
-// page a proxy with telemetry.pprof on serves on its admin port at addr. It is exact at
+// page a proxy started with --profile-address serves at addr. It is exact at
 // once, unlike the telemetry number that lags up to 15 seconds.
 func TotalAllocated(addr string) (uint64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -692,8 +692,21 @@ func (w *prefixWriter) Write(p []byte) (int, error) {
 // ProxyArgs are the arguments the proxy is started with. The log level is
 // info, so what the proxy says about itself (starting, stopping, warnings)
 // shows in the job log, a line at a time.
-func ProxyArgs(conf, cert string) []string {
-	return []string{"run", "--config", conf, "--trust-file", cert, "--log-level", "info", "--drain-delay", "0s"}
+func ProxyArgs(conf, cert, profileAddr string) []string {
+	args := []string{"run", "--config", conf, "--trust-file", cert, "--log-level", "info", "--drain-delay", "0s"}
+	if profileAddr == "" {
+		return args
+	}
+	return append(args, "--profile-address", profileAddr)
+}
+
+// OffersProfileAddress says whether a built proxy takes --profile-address,
+// from the options its run command lists. A build from before 2026-12-29
+// does not, and would not start with it: make load-compare may measure one.
+func OffersProfileAddress(proxy string) bool {
+	// The command fails on purpose: -h lists the options and stops.
+	help, _ := exec.CommandContext(context.Background(), proxy, "run", "-h").CombinedOutput() //nolint:gosec // the proxy the person built
+	return strings.Contains(string(help), "-profile-address")
 }
 
 // KeepProxyLog copies the proxy's log (proxy.log in work) into the run
@@ -720,7 +733,7 @@ func CheckMetricInterval(interval string, exact bool) error {
 		return fmt.Errorf("%w: %q is not a duration", errBadInterval, interval)
 	}
 	if !exact && d > time.Second {
-		return fmt.Errorf("%w: a metric interval of %s needs a proxy with the telemetry.pprof setting, which serves its memory exactly; without it the interval must be 1s", errBadInterval, interval)
+		return fmt.Errorf("%w: a metric interval of %s needs a proxy started with --profile-address, which serves its memory exactly; without it the interval must be 1s", errBadInterval, interval)
 	}
 	return nil
 }
@@ -840,8 +853,8 @@ func SecondsToDrain(back time.Time, receiver *fakes.Receiver, limit time.Duratio
 type proxyProcess struct {
 	cmd  *exec.Cmd
 	addr string
-	// pprofAddr is where the proxy serves profiles, its admin address, when
-	// its telemetry section turns them on (telemetry.pprof).
+	// pprofAddr is where the proxy serves profiles, as the runner starts it
+	// with --profile-address.
 	pprofAddr string
 }
 
@@ -864,6 +877,12 @@ func startProxy(cfg Config, api, work string, vendorCert []byte, receiver *fakes
 	adminAddr, err := freeAddr()
 	if err != nil {
 		return nil, err
+	}
+	profileAddr := ""
+	if OffersProfileAddress(cfg.Proxy) {
+		if profileAddr, err = freeAddr(); err != nil {
+			return nil, err
+		}
 	}
 	cert := filepath.Join(work, "vendor.pem")
 	conf := filepath.Join(work, "hotline-proxy.yaml")
@@ -890,8 +909,7 @@ exporters:
   otlp:
     endpoint: http://%s%s
     metricInterval: %s
-%s  pprof: true
-apis:
+%sapis:
   %s:
     hosts: [localhost]
     spec: %q
@@ -905,7 +923,7 @@ apis:
 			return nil, err
 		}
 	}
-	program, programArgs := ProxyCommand(cfg.ProxyCPUs, cfg.Proxy, ProxyArgs(conf, cert))
+	program, programArgs := ProxyCommand(cfg.ProxyCPUs, cfg.Proxy, ProxyArgs(conf, cert, profileAddr))
 	cmd := exec.CommandContext(context.Background(), program, programArgs...) //nolint:gosec // the proxy the person built
 	logFile, err := os.Create(filepath.Join(work, "proxy.log"))               //nolint:gosec // in our own temporary folder
 	if err != nil {
@@ -921,7 +939,7 @@ apis:
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("the proxy could not be started: %w", err)
 	}
-	p := &proxyProcess{cmd: cmd, addr: proxyAddr, pprofAddr: adminAddr}
+	p := &proxyProcess{cmd: cmd, addr: proxyAddr, pprofAddr: profileAddr}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	deadline := time.Now().Add(20 * time.Second)

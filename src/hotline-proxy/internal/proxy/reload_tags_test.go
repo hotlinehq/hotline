@@ -48,7 +48,6 @@ func shownBy() []settingShown {
 		{"FileExporters", "A file exporter that is added gets the next calls"},
 		{"Console", "A console exporter changed on a reload prints the next calls its new way"},
 		{"Telemetry", "A reload sends the numbers to a new receiver"},
-		{"Pprof", "Lock waits are sampled only while the profile pages are on"},
 		{"NotPassed", "A not-passed entry changed on a reload applies to the next call"},
 		{"CheckQueueMemory", "A smaller cap applies on reload"},
 		{"MaxRecordedErrors", "A new cap applies on reload"},

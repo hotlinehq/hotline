@@ -22,8 +22,10 @@ type Telemetry struct {
 type telemetryFile struct {
 	OTLP    *exporterFile `yaml:"otlp"`
 	Disable []string      `yaml:"disable"`
-	// Pprof serves Go's profile pages on the admin port.
-	Pprof bool `yaml:"pprof"`
+	// Pprof turned on Go's profile pages until 2026-12-29, and is now only
+	// warned about: the command line serves them. Any value is read, so a
+	// config of then still loads.
+	Pprof any `yaml:"pprof"`
 }
 
 // OwnMetrics are the names of every metric the proxy sends about itself, so

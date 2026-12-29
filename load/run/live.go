@@ -27,7 +27,7 @@ var liveScript []byte
 var (
 	errNoLiveDelays = errors.New("k6 summary has no message_delay: was k6 built with load/k6ws (make k6)?")
 	errNoSessions   = errors.New("a live shape needs -sessions above 0")
-	errLiveInexact  = errors.New("a live shape needs a proxy that serves its memory exactly (telemetry.pprof)")
+	errLiveInexact  = errors.New("a live shape needs a proxy that serves its memory exactly (--profile-address)")
 	errLiveFailed   = errors.New("sessions failed")
 )
 

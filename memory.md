@@ -94,7 +94,7 @@ Open only the file for the topic at hand.
 - Config reload, and the config from the control plane over OpAMP (`--opamp-server`; the config is its own module, `src/hotline-proxy-config`; the whole config changes live, no setting needs a restart, and every config field has a `reload` tag; `ValidateWithoutMachine` checks a config for the control plane and touches nothing on the machine): [docs/decisions/config-reload.md](docs/decisions/config-reload.md)
 - Load test runner: [docs/decisions/load-runner.md](docs/decisions/load-runner.md)
 - Proxy telemetry: [docs/decisions/proxy-telemetry.md](docs/decisions/proxy-telemetry.md)
-- Profile pages on the admin port, `telemetry.pprof`, off by default: [docs/decisions/profile-pages.md](docs/decisions/profile-pages.md)
+- Profile pages only from the command line, `--profile-address`, off by default: [docs/decisions/profile-pages.md](docs/decisions/profile-pages.md)
 - Trace context: [docs/decisions/trace-context.md](docs/decisions/trace-context.md)
 - Own OTLP encoder for records and spans, `h2c`, and no more gRPC: [docs/decisions/otlp-encoder.md](docs/decisions/otlp-encoder.md)
 - Own forwarder, `Forwarder` in `internal/ingress` (was `internal/forward`), instead of Go's reverse proxy; one request copy: [docs/decisions/forwarder.md](docs/decisions/forwarder.md)

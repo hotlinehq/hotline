@@ -143,6 +143,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 	level := slog.LevelInfo
 	flags.TextVar(&level, "log-level", slog.LevelInfo, "the lowest level logged: debug, info, warn or error")
 	shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop may take (run only)")
+	profileAddress := flags.String("profile-address", "", "serve Go's profile pages at this address, such as 127.0.0.1:6060; they have no password, so keep it private (run only)")
 	drainDelay := flags.Duration("drain-delay", 5*time.Second, "how long new calls are still taken after the stop signal, while Kubernetes stops sending them; part of the shutdown timeout (run only)")
 	f := formatFlag(flags)
 	server := controlPlaneFlags(flags)
@@ -172,6 +173,10 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		}
 		logger.Info("config is valid", "config", *configPath)
 		return exitOK
+	}
+	if err := serveProfilePages(*profileAddress, logger); err != nil {
+		logger.Error(err.Error())
+		return exitFail
 	}
 	o := proxy.Options{
 		ConfigPath:    *configPath,

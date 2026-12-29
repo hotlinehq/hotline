@@ -176,19 +176,16 @@ var _ = Describe("A proxy config", func() {
 			withDisabled("hotline.panics.caught"), "telemetry.disable: hotline.panics.caught turns off hotline.panics.caught, which the proxy's details read"),
 		Entry("turning off the spec checks skipped, which the details read",
 			withDisabled("hotline.spec_check.dropped"), "telemetry.disable: hotline.spec_check.dropped turns off hotline.spec_check.dropped, which the proxy's details read"),
-		Entry("with the profile pages off", withPprof(false)),
-		Entry("with the profile pages null, as the proxy reads that as off", withPprof(nil)),
-		Entry("with the profile pages on as a word the proxy reads as true", withPprof("on"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
-		Entry("with the profile pages on as yes", withPprof("yes"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
-		Entry("with the profile pages off as a word", withPprof("off")),
-		Entry("with the profile pages read on the proxy's machine, as they may be on",
-			withPprof(map[string]any{"env": "PROFILE_PAGES"}), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 		Entry("turning off metrics read on the proxy's machine, as they may be read by the details",
 			withOwn("disable", map[string]any{"env": "DISABLED"}), "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"),
 		Entry("turning off a metric read on the proxy's machine, as it may be read by the details",
 			withDisabled(map[string]any{"env": "DISABLED"}), "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"),
-		Entry("with the profile pages on, as the admin port has no password",
-			withPprof(true), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
+		Entry("turning on the profile pages, which only a proxy's command line does",
+			withPprof(true), gone),
+		Entry("turning on the profile pages as a word the proxy read as true", withPprof("on"), gone),
+		Entry("turning off the profile pages, as the setting is gone", withPprof(false), gone),
+		Entry("with telemetry.pprof read on the proxy's machine, as it can turn nothing on and the proxy warns there",
+			withPprof(map[string]any{"env": "PROFILE_PAGES"})),
 	)
 
 	DescribeTable("is refused when it is not clear which of two a proxy gets",
@@ -609,8 +606,12 @@ func withDisabled(names ...any) map[string]any {
 	return telemetry
 }
 
-// withPprof is a telemetry section to the source that turns the profile
-// pages on or off.
+// gone is the proxy's warning for telemetry.pprof: only its command line
+// serves the profile pages (Peter, 2026-12-29, proxy health Q101).
+const gone = "telemetry.pprof no longer serves the profile pages: start the proxy with --profile-address, and the setting is ignored"
+
+// withPprof is a telemetry section to the source with telemetry.pprof, which
+// turned the profile pages on or off until 2026-12-29.
 func withPprof(on any) map[string]any { return withOwn("pprof", on) }
 
 // withOwn is a telemetry section to the source with one more setting.
