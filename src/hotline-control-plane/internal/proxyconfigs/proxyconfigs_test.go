@@ -180,6 +180,13 @@ var _ = Describe("A proxy config", func() {
 		Entry("with the profile pages null, as the proxy reads that as off", withPprof(nil)),
 		Entry("with the profile pages on as a word the proxy reads as true", withPprof("on"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 		Entry("with the profile pages on as yes", withPprof("yes"), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
+		Entry("with the profile pages off as a word", withPprof("off")),
+		Entry("with the profile pages read on the proxy's machine, as they may be on",
+			withPprof(map[string]any{"env": "PROFILE_PAGES"}), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
+		Entry("turning off metrics read on the proxy's machine, as they may be read by the details",
+			withOwn("disable", map[string]any{"env": "DISABLED"}), "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"),
+		Entry("turning off a metric read on the proxy's machine, as it may be read by the details",
+			withDisabled(map[string]any{"env": "DISABLED"}), "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"),
 		Entry("with the profile pages on, as the admin port has no password",
 			withPprof(true), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 	)
@@ -604,9 +611,12 @@ func withDisabled(names ...any) map[string]any {
 
 // withPprof is a telemetry section to the source that turns the profile
 // pages on or off.
-func withPprof(on any) map[string]any {
+func withPprof(on any) map[string]any { return withOwn("pprof", on) }
+
+// withOwn is a telemetry section to the source with one more setting.
+func withOwn(setting string, value any) map[string]any {
 	telemetry := ownToSource(nil)
-	telemetry["pprof"] = on
+	telemetry[setting] = value
 	return telemetry
 }
 

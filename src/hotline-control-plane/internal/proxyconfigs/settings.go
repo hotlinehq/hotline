@@ -84,20 +84,23 @@ func (s Settings) problems(pushAddress string) []string {
 	return problems
 }
 
-// servesProfilePages says whether the proxy would serve its profile pages,
+// servesProfilePages says whether the proxy may serve its profile pages,
 // read as the proxy reads its file: YAML takes words such as "on" and "yes"
-// as true, even quoted.
+// as true, even quoted, and a value read on the proxy's machine may be
+// either.
 func (s Settings) servesProfilePages() bool {
 	switch pprof := s.Telemetry["pprof"].(type) {
+	case nil:
+		return false
 	case bool:
 		return pprof
 	case string:
 		var on bool
-		return yaml.Unmarshal([]byte(strconv.Quote(pprof)), &on) == nil && on
+		return yaml.Unmarshal([]byte(strconv.Quote(pprof)), &on) != nil || on
 	default:
-		// Anything else the proxy cannot read as on or off, and its own
-		// rules refuse it, with why.
-		return false
+		// Such as { env: NAME }: what the proxy's machine holds may turn
+		// them on.
+		return true
 	}
 }
 
@@ -105,10 +108,18 @@ func (s Settings) servesProfilePages() bool {
 // metric the proxy's details read: without it a tile stays empty, or the
 // proxy looks silent while it sends (Peter, 2026-12-29, proxy health Q100).
 func (s Settings) detailsTurnedOff() []string {
-	disable, _ := s.Telemetry["disable"].([]any)
+	written := "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"
+	disable, isList := s.Telemetry["disable"].([]any)
+	if !isList && s.Telemetry["disable"] != nil {
+		return []string{written}
+	}
 	var problems []string
 	for _, entry := range disable {
-		pattern, _ := entry.(string)
+		pattern, isName := entry.(string)
+		if !isName {
+			problems = append(problems, written)
+			continue
+		}
 		var read []string
 		for _, measure := range observability.Measures() {
 			metric := measure.Reads().Metric
