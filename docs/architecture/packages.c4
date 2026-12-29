@@ -671,6 +671,7 @@ model {
   controlPlane.proxies -[imports]-> controlPlane.naming
   controlPlane.integrations -[imports]-> controlPlane.naming
   controlPlane.proxyconfigs -[imports]-> controlPlane.naming
+  controlPlane.proxyconfigs -[imports]-> controlPlane.observability
   controlPlane.proxyconfigs -[imports]-> controlPlane.proxies
   controlPlane.apikeys -[imports]-> controlPlane.naming
   controlPlane.speccheck -[imports]-> controlPlane.specs

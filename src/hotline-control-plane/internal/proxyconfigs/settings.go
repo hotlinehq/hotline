@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"hotline-control-plane/internal/observability"
+
 	proxyconfig "hotline-proxy-config"
 )
 
@@ -49,6 +51,7 @@ func (s Settings) problems(pushAddress string) []string {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
+	problems = append(problems, s.turnsOffDetails()...)
 	// The profile pages show the proxy's memory, its goroutines and what it
 	// is doing, on an admin port without a password. One config of the
 	// control plane goes to every proxy of an organization, so it never turns
@@ -74,6 +77,28 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	if len(problems) == 0 && !s.sendsOwnTo(pushAddress) {
 		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
+	}
+	return problems
+}
+
+// turnsOffDetails names each entry of telemetry.disable that turns off a
+// metric the proxy's details read: without it a tile stays empty, or the
+// proxy looks silent while it sends (Peter, 2026-12-29, proxy health Q100).
+func (s Settings) turnsOffDetails() []string {
+	disable, _ := s.Telemetry["disable"].([]any)
+	var problems []string
+	for _, entry := range disable {
+		pattern, _ := entry.(string)
+		var read []string
+		for _, measure := range observability.Measures() {
+			metric := measure.Reads().Metric
+			if slices.Contains(proxyconfig.OwnMetrics(), metric) && proxyconfig.Matches(pattern, metric) && !slices.Contains(read, metric) {
+				read = append(read, metric)
+			}
+		}
+		if len(read) > 0 {
+			problems = append(problems, "telemetry.disable: "+pattern+" turns off "+strings.Join(read, " and ")+", which the proxy's details read")
+		}
 	}
 	return problems
 }
