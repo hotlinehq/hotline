@@ -123,8 +123,11 @@ function telemetryLinesOf(lines: ExporterLine[], telemetry: Values): { exporters
   const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
   const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
   delete rest['headers'];
-  const sameHeaders = (line: ExporterLine): boolean =>
-    headers !== undefined && JSON.stringify(headersIn(line.headers)) === JSON.stringify(headersIn(headers));
+  // Headers named twice are said only on review, so they are compared here
+  // as they are written.
+  const sent = (lines: HeaderLine[]): string =>
+    JSON.stringify(lines.map(({ name, from, where }) => [name.trim(), from, where.trim()]));
+  const sameHeaders = (line: ExporterLine): boolean => headers !== undefined && sent(line.headers) === sent(headers);
   const at = lines.findIndex(
     (line) =>
       line.kind === 'otlp' &&

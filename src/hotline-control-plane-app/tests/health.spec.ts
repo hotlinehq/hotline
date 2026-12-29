@@ -213,6 +213,31 @@ test('read how often the proxy sends from the config it runs', async ({ hotline 
   });
 });
 
+test('ask again soon for the config a proxy runs when it could not be read', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'all',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [toSource],
+      telemetry: { otlp: { ...ownToSource.otlp, metricInterval: '5m' } },
+    },
+  );
+  await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });
+  await hotline.sourceKnows(lastSent('2026-12-25T09:27:20Z'));
+  await hotline.versionsFailOnce();
+  await hotline.page.clock.install({ time: now });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline.row('app=checkout').getByRole('button').click();
+  const lastData = hotline.page.getByRole('region', { name: 'Last data received' });
+  await expect(lastData).toHaveClass(/warn/, { timeout: 15_000 });
+
+  await hotline.page.clock.fastForward(61_000);
+
+  await expect(lastData).toHaveClass(/fine/);
+});
+
 test('say that the config a proxy runs sends none of its own health numbers', async ({ hotline }) => {
   await hotline.hasProxyConfig('all');
   await hotline.proxyConnects(await hotline.token('all'), { app: 'checkout' });

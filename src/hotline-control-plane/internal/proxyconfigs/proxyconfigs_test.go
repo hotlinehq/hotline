@@ -172,7 +172,12 @@ var _ = Describe("A proxy config", func() {
 			withDisabled("go.goroutine.count"), "telemetry.disable: go.goroutine.count turns off go.goroutine.count, which the proxy's details read"),
 		Entry("turning off a group that holds metrics the details read",
 			withDisabled("go.memory.*"), "telemetry.disable: go.memory.* turns off go.memory.used and go.memory.limit, which the proxy's details read"),
+		Entry("turning off the panics caught, which the details read",
+			withDisabled("hotline.panics.caught"), "telemetry.disable: hotline.panics.caught turns off hotline.panics.caught, which the proxy's details read"),
+		Entry("turning off the spec checks skipped, which the details read",
+			withDisabled("hotline.spec_check.dropped"), "telemetry.disable: hotline.spec_check.dropped turns off hotline.spec_check.dropped, which the proxy's details read"),
 		Entry("with the profile pages off", withPprof(false)),
+		Entry("with the profile pages null, as the proxy reads that as off", withPprof(nil)),
 		Entry("with the profile pages on, as the admin port has no password",
 			withPprof(true), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 	)
@@ -597,7 +602,7 @@ func withDisabled(names ...any) map[string]any {
 
 // withPprof is a telemetry section to the source that turns the profile
 // pages on or off.
-func withPprof(on bool) map[string]any {
+func withPprof(on any) map[string]any {
 	telemetry := ownToSource(nil)
 	telemetry["pprof"] = on
 	return telemetry
@@ -634,7 +639,6 @@ func (s *proxyConfigsSUT) Change(id uuid.UUID, version int, name string, tags ma
 	return s.ProxyConfigs.Change(context.Background(), s.eva, s.acme, id, version, name, tags, settings)
 }
 
-// Has makes a proxy config the test only needs to be there.
 // SavedBeforeTelemetry is a proxy config for every proxy, as one was saved
 // before it needed a telemetry section: with none.
 func (s *proxyConfigsSUT) SavedBeforeTelemetry(name string) {
@@ -645,6 +649,7 @@ func (s *proxyConfigsSUT) SavedBeforeTelemetry(name string) {
 	})).WithOffset(1).To(Succeed())
 }
 
+// Has makes a proxy config the test only needs to be there.
 func (s *proxyConfigsSUT) Has(name string, tags map[string]string) proxyconfigs.ProxyConfig {
 	config, err := s.Create(name, tags, settings("tcp://:8080"))
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())

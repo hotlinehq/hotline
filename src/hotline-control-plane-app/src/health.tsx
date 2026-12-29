@@ -2,7 +2,7 @@
 // time the user picks, from the organization's observability source (proxy
 // health Q78 to Q94). Each chart asks its own question, as a panel of a
 // dashboard does.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { isRefused, listProxyConfigVersions, messageOf, runQuery } from './api.ts';
 import { useAsked } from './asking.ts';
@@ -186,19 +186,22 @@ const sendsHealth = (config: ProxyConfig): boolean => typeof config.telemetry?.[
 
 // useRunning is the version of its proxy config that a proxy runs, when it
 // has one and it is known: a proxy whose newest one failed, or that has not
-// answered yet, runs another one. A saved version never changes, so it is
-// asked for once an hour only.
+// answered yet, runs another one. A saved version never changes, so once
+// known it is asked for once an hour only; until then, every minute, as a
+// question may fail.
 function useRunning(organization: string, proxy: Proxy): ProxyConfig | undefined {
   const { proxyConfigId: config, proxyConfigVersion: version, state } = proxy;
   const runs = state === 'applied' || state === 'orphaned';
+  const [known, setKnown] = useState(false);
   const { answer } = useAsked(
     useCallback(async () => {
       if (config === undefined || !runs) return undefined;
       const versions = await listProxyConfigVersions(organization, config);
       return versions.find((each) => each.version === version);
     }, [organization, config, version, runs]),
-    3600,
+    known ? 3600 : 60,
   );
+  useEffect(() => setKnown(answer !== undefined), [answer]);
   return answer;
 }
 

@@ -191,6 +191,24 @@ test('a tick sends to the collector as it is, with none of the headers and how o
   await expect(hotline.rows()).toHaveText(['telemetry.otlp.headers.A.envANone', 'telemetry.otlp.metricInterval5mNone']);
 });
 
+test('a config whose header names are the same but for spaces opens, and says so on review', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [{ otlp: { ...toSource.otlp, headers: { A: { env: 'A' }, 'A ': { env: 'B' } } } }],
+      telemetry: ownToSource,
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.press('Review');
+
+  await expect(hotline.page.getByRole('alert')).toContainText('Two headers have the name “A”.');
+});
+
 test('what a proxy reads from a variable stays, and nothing is there twice', async ({ hotline }) => {
   await hotline.hasProxyConfig(
     'prod',

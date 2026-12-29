@@ -52,6 +52,10 @@ Working out counts and latencies from the records on the fly is an optimisation 
 
 `process.cpu.time` is sent to `telemetry`, as the standard names it (a release candidate there): seconds the processor spent on the proxy since it started, by `cpu.mode` `user` and `system`. The proxy details chart reads its rate, the share of one processor in use (proxy health Q83). The Go runtime module has no processor time, and the contrib host module would bring a library that reads the system's own files, so the proxy reads it with one system call, `getrusage`, the same on Linux and macOS, where it runs. It reads it through a small adapter, `Options.ProcessorTime`, with two versions: the system's reading, and one in memory that holds given numbers, so the scenarios check the exact seconds sent from outside the proxy (Peter, 2026-12-28, proxy health Q95). Revisit if the proxy is built for Windows, which has no such call, or the standard renames it.
 
+## Every own metric can be named in `disable` (2026-12-29)
+
+The list of the proxy's own metrics, which `telemetry.disable` is checked against, missed the spec check, panic and integration metrics: naming one was warned about as matching nothing, though the proxy turned it off. The list now has them, and a scenario names each. The control plane reads the same list to refuse turning off a metric the proxy details read (control plane decision 53, Q100). Revisit if a new own metric is added: it goes on the list too.
+
 ## Tripwires (2026-11-25)
 
 - Confirmation: no proxy code names `hotline.requests`.

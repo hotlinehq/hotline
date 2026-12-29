@@ -284,7 +284,6 @@ export class Hotline {
     await this.press('Fill in from Grafana Cloud');
   }
 
-  // hasProxyConfig makes a proxy config as another program does.
   // versionsSavedBeforeTelemetry has the versions of proxy configs read as
   // if they were saved before a telemetry section was needed: with none.
   async versionsSavedBeforeTelemetry(): Promise<void> {
@@ -295,6 +294,15 @@ export class Hotline {
     });
   }
 
+  // versionsFailOnce has the first question for the versions of a proxy
+  // config fail, as on a network blip.
+  async versionsFailOnce(): Promise<void> {
+    await this.page.route('**/api/v1/proxy-configs/*/versions', (route) => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
+  }
+
+  // hasProxyConfig makes a proxy config as another program does.
   async hasProxyConfig(name: string, tags: Tags = {}, settings: object = plainSettings): Promise<void> {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }

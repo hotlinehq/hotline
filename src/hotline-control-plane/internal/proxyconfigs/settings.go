@@ -51,12 +51,12 @@ func (s Settings) problems(pushAddress string) []string {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
-	problems = append(problems, s.turnsOffDetails()...)
+	problems = append(problems, s.detailsTurnedOff()...)
 	// The profile pages show the proxy's memory, its goroutines and what it
 	// is doing, on an admin port without a password. One config of the
 	// control plane goes to every proxy of an organization, so it never turns
 	// them on (Peter, 2026-12-29, proxy health Q99).
-	if pprof, ok := s.Telemetry["pprof"]; ok && pprof != false {
+	if s.Telemetry["pprof"] == true {
 		problems = append(problems, "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy")
 	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
@@ -81,10 +81,10 @@ func (s Settings) problems(pushAddress string) []string {
 	return problems
 }
 
-// turnsOffDetails names each entry of telemetry.disable that turns off a
+// detailsTurnedOff names each entry of telemetry.disable that turns off a
 // metric the proxy's details read: without it a tile stays empty, or the
 // proxy looks silent while it sends (Peter, 2026-12-29, proxy health Q100).
-func (s Settings) turnsOffDetails() []string {
+func (s Settings) detailsTurnedOff() []string {
 	disable, _ := s.Telemetry["disable"].([]any)
 	var problems []string
 	for _, entry := range disable {
