@@ -166,7 +166,9 @@ var _ = Describe("A proxy config", func() {
 		Entry("with a secret written out", ownToSource(map[string]any{"headers": map[string]any{"Authorization": "Bearer secret"}}),
 			"telemetry.otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }"),
 		Entry("with a setting a proxy could not use", ownToSource(map[string]any{"metricInterval": "soon"}),
-			`telemetry.otlp: metricInterval "soon" must be a duration above zero, such as 15s`),
+			`telemetry.otlp: metricInterval "soon" must be a duration above zero, such as 15s`), Entry("with the profile pages off", withPprof(false)),
+		Entry("with the profile pages on, as the admin port has no password",
+			withPprof(true), "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy"),
 	)
 
 	DescribeTable("is refused when it is not clear which of two a proxy gets",
@@ -577,6 +579,14 @@ func ownToSource(changed map[string]any) map[string]any {
 	otlp := map[string]any{"endpoint": "http://127.0.0.1:4318", "headers": map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}}}
 	maps.Copy(otlp, changed)
 	return map[string]any{"otlp": otlp}
+}
+
+// withPprof is a telemetry section to the source that turns the profile
+// pages on or off.
+func withPprof(on bool) map[string]any {
+	telemetry := ownToSource(nil)
+	telemetry["pprof"] = on
+	return telemetry
 }
 
 // toSource is an OTLP exporter to the observability source of Acme, with some

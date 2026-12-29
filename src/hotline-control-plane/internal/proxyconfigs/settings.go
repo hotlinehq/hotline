@@ -49,6 +49,13 @@ func (s Settings) problems(pushAddress string) []string {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
+	// The profile pages show the proxy's memory, its goroutines and what it
+	// is doing, on an admin port without a password. One config of the
+	// control plane goes to every proxy of an organization, so it never turns
+	// them on (Peter, 2026-12-29, proxy health Q99).
+	if pprof, ok := s.Telemetry["pprof"]; ok && pprof != false {
+		problems = append(problems, "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy")
+	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
