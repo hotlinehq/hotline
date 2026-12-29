@@ -1,15 +1,16 @@
 package proxyconfigs
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"hotline-control-plane/internal/observability"
 
-	"go.yaml.in/yaml/v3"
 	proxyconfig "hotline-proxy-config"
 )
 
@@ -87,16 +88,17 @@ func (s Settings) problems(pushAddress string) []string {
 // read as the proxy reads its file: YAML takes words such as "on" and "yes"
 // as true, even quoted.
 func (s Settings) servesProfilePages() bool {
-	pprof, ok := s.Telemetry["pprof"]
-	if !ok {
+	switch pprof := s.Telemetry["pprof"].(type) {
+	case bool:
+		return pprof
+	case string:
+		var on bool
+		return yaml.Unmarshal([]byte(strconv.Quote(pprof)), &on) == nil && on
+	default:
+		// Anything else the proxy cannot read as on or off, and its own
+		// rules refuse it, with why.
 		return false
 	}
-	// It came as JSON, so it is written as JSON again.
-	written, _ := json.Marshal(pprof)
-	var on bool
-	// A value the proxy cannot read as on or off is refused by its own
-	// rules, with why.
-	return yaml.Unmarshal(written, &on) == nil && on
 }
 
 // detailsTurnedOff names each entry of telemetry.disable that turns off a
