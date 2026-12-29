@@ -125,7 +125,7 @@ A named port or socket file (a file on disk that programs on the same machine co
 _Avoid_: port (a listener may be a socket file), `listen` (the old section), endpoint, Unix socket
 
 **Admin port**:
-The proxy's own port for health checks (`/livez`, `/readyz`) and profile pages, set in the `admin` section. Never a listener, so apps cannot reach it by accident.
+The proxy's own port for health checks (`/livez`, `/readyz`), set in the `admin` section. Never the profile pages: only `--profile-address` serves them, at an address of their own. Never a listener, so apps cannot reach it by accident.
 _Avoid_: management port, metrics port
 
 **Cert**:

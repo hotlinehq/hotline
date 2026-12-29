@@ -332,7 +332,7 @@ func Run(cfg Config) (string, error) {
 	if d.settle == 0 {
 		d.settle = DefaultSettle
 	}
-	_, probe := TotalAllocated(p.pprofAddr)
+	_, probe := TotalAllocated(p.profileAddr)
 	d.exact = probe == nil
 	if err := CheckMetricInterval(cfg.metricInterval(), d.exact); err != nil {
 		return "", err
@@ -423,13 +423,13 @@ func profileRun(p *proxyProcess, folder, duration string, load func(summary stri
 	cpu, mutex := make(chan error, 1), make(chan error, 1)
 	go func() {
 		time.Sleep(2 * time.Second)
-		cpu <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/profile?seconds=%d", p.pprofAddr, seconds), filepath.Join(folder, "cpu.pprof"))
+		cpu <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/profile?seconds=%d", p.profileAddr, seconds), filepath.Join(folder, "cpu.pprof"))
 	}()
 	// The waits on locks over the same span: with seconds, the page gives
 	// only what changed in it, not every wait since the proxy started.
 	go func() {
 		time.Sleep(2 * time.Second)
-		mutex <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/mutex?seconds=%d", p.pprofAddr, seconds), filepath.Join(folder, "mutex.pprof"))
+		mutex <- FetchProfile(fmt.Sprintf("http://%s/debug/pprof/mutex?seconds=%d", p.profileAddr, seconds), filepath.Join(folder, "mutex.pprof"))
 	}()
 	if err := load(filepath.Join(folder, "proxy-summary.json")); err != nil {
 		return err
@@ -437,7 +437,7 @@ func profileRun(p *proxyProcess, folder, duration string, load func(summary stri
 	if err := errors.Join(<-cpu, <-mutex); err != nil {
 		return err
 	}
-	return FetchProfile("http://"+p.pprofAddr+"/debug/pprof/allocs", filepath.Join(folder, "allocs.pprof"))
+	return FetchProfile("http://"+p.profileAddr+"/debug/pprof/allocs", filepath.Join(folder, "allocs.pprof"))
 }
 
 // TotalAllocated is the proxy's total bytes handed out so far, read from the
@@ -700,12 +700,31 @@ func ProxyArgs(conf, cert, profileAddr string) []string {
 	return append(args, "--profile-address", profileAddr)
 }
 
+// pagesAt is where a proxy serves its profile pages: at the address given
+// with --profile-address, or on the admin port of a build from before it.
+func pagesAt(profileAddr, adminAddr string) string {
+	if profileAddr != "" {
+		return profileAddr
+	}
+	return adminAddr
+}
+
+// RetiredPprofYAML is the line of the telemetry section that turns on the
+// profile pages of a build from before --profile-address, on its admin port:
+// none for a build that takes the option, which only warns about it.
+func RetiredPprofYAML(offersProfileAddress bool) string {
+	if offersProfileAddress {
+		return ""
+	}
+	return "  pprof: true\n"
+}
+
 // OffersProfileAddress says whether a built proxy takes --profile-address,
 // from the options its run command lists. A build from before 2026-12-29
 // does not, and would not start with it: make load-compare may measure one.
 func OffersProfileAddress(proxy string) bool {
-	// The command fails on purpose: -h lists the options and stops.
-	help, _ := exec.CommandContext(context.Background(), proxy, "run", "-h").CombinedOutput() //nolint:gosec // the proxy the person built
+	// A build that cannot be asked offers nothing, and fails later with why.
+	help, _ := exec.CommandContext(context.Background(), proxy, "run", "-h").CombinedOutput()
 	return strings.Contains(string(help), "-profile-address")
 }
 
@@ -750,7 +769,7 @@ const DefaultSettle = 16 * time.Second
 func (d driver) measured(p *proxyProcess, receiver *fakes.Receiver, summary, duration string, repeat int) (Result, error) {
 	allocated := func() (uint64, bool) {
 		if d.exact {
-			n, err := TotalAllocated(p.pprofAddr)
+			n, err := TotalAllocated(p.profileAddr)
 			return n, err == nil
 		}
 		n, ok := receiver.Allocated()
@@ -853,9 +872,9 @@ func SecondsToDrain(back time.Time, receiver *fakes.Receiver, limit time.Duratio
 type proxyProcess struct {
 	cmd  *exec.Cmd
 	addr string
-	// pprofAddr is where the proxy serves profiles, as the runner starts it
-	// with --profile-address.
-	pprofAddr string
+	// profileAddr is where the proxy serves profiles: at --profile-address,
+	// or on the admin port for a build from before it.
+	profileAddr string
 }
 
 func freeAddr() (string, error) {
@@ -909,7 +928,7 @@ exporters:
   otlp:
     endpoint: http://%s%s
     metricInterval: %s
-%sapis:
+%s%sapis:
   %s:
     hosts: [localhost]
     spec: %q
@@ -917,7 +936,7 @@ exporters:
 %sintegrations:
   - id: bench-shop
     apis: [%s%s]
-`, adminAddr, proxyAddr, receiver.Addr, DiskQueueYAML(cfg.DiskQueue, work), receiver.Addr, fakes.TelemetryPath, cfg.metricInterval(), resource, api, spec, moreAPIs, api, moreNames)
+`, adminAddr, proxyAddr, receiver.Addr, DiskQueueYAML(cfg.DiskQueue, work), receiver.Addr, fakes.TelemetryPath, cfg.metricInterval(), resource, RetiredPprofYAML(profileAddr != ""), api, spec, moreAPIs, api, moreNames)
 	for path, data := range map[string][]byte{cert: vendorCert, conf: []byte(yaml)} {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return nil, err
@@ -939,7 +958,7 @@ exporters:
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("the proxy could not be started: %w", err)
 	}
-	p := &proxyProcess{cmd: cmd, addr: proxyAddr, pprofAddr: profileAddr}
+	p := &proxyProcess{cmd: cmd, addr: proxyAddr, profileAddr: pagesAt(profileAddr, adminAddr)}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	deadline := time.Now().Add(20 * time.Second)
