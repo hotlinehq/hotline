@@ -352,8 +352,8 @@ type API[S any] struct {
 type file struct {
 	// Listen and Certificate authorities are the old way to write ports and certificate authorities, read
 	// only to say they are ignored.
-	Listen     yaml.Node                `yaml:"listen"`
-	Issuers    yaml.Node                `yaml:"issuers"`
+	Listen  yaml.Node `yaml:"listen"`
+	Issuers yaml.Node `yaml:"issuers"`
 	// Admin is where the admin port was written until 2026-12-30, read
 	// only to say it is ignored.
 	Admin      yaml.Node                `yaml:"admin"`
@@ -1130,9 +1130,15 @@ func (l *loader) authorities(label, path string) []byte {
 
 func (l *loader) problem(format string, args ...any) {
 	if len(l.problems) <= mostProblems {
-		l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+		l.problems = append(l.problems, invalid{reason: fmt.Sprintf(format, args...)})
 	}
 }
+
+// invalid is a problem of the config: ErrInvalid, and what is wrong.
+type invalid struct{ reason string }
+
+func (e invalid) Error() string { return ErrInvalid.Error() + ": " + e.reason }
+func (invalid) Unwrap() error   { return ErrInvalid }
 
 // mostProblems is how many problems a refused config lists at most. A
 // small config can repeat one mistake millions of times, such as an api

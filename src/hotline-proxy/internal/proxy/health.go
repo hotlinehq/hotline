@@ -31,12 +31,13 @@ type Health struct {
 
 // ServeHealth opens the admin port at address, written tcp://host:port or
 // unix://path as a listener's address is, and answers the health checks
-// there. An empty address serves nothing, and gives a nil Health.
+// there. An empty address serves nothing, and gives a nil Health. An
+// address that cannot be read gives an error that is ErrWrongAddress.
 func ServeHealth(ctx context.Context, address string, lookupEnv func(string) (string, bool), logger *slog.Logger) (*Health, error) {
 	if address == "" {
 		return nil, nil //nolint:nilnil // no address, no health checks: not an error
 	}
-	network, at, err := proxyconfig.ListenAddress(adminFlag, address, lookupEnv)
+	network, at, err := proxyconfig.ListenAddress("--admin-address", address, lookupEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -70,21 +71,12 @@ func ServeHealth(ctx context.Context, address string, lookupEnv func(string) (st
 	return h, nil
 }
 
-// CheckAdminAddress says what is wrong with an admin address, nil when
-// nothing is. An empty one, which serves nothing, is right.
-func CheckAdminAddress(address string, lookupEnv func(string) (string, bool)) error {
-	if address == "" {
-		return nil
-	}
-	_, _, err := proxyconfig.ListenAddress(adminFlag, address, lookupEnv)
-	return err
-}
+// ErrWrongAddress is an admin address that cannot be read, a mistake on
+// the command line.
+var ErrWrongAddress = proxyconfig.ErrWrongAddress
 
-// adminFlag is the flag that sets the admin port, as errors name it.
-const adminFlag = "--admin-address"
-
-// Watch makes the checks answer for p from now on.
-func (h *Health) Watch(p *Proxy) {
+// AnswerFor makes the checks answer for p from now on.
+func (h *Health) AnswerFor(p *Proxy) {
 	if h != nil {
 		h.proxy.Store(p)
 	}

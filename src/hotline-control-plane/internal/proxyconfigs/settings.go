@@ -2,6 +2,8 @@ package proxyconfigs
 
 import (
 	"fmt"
+	"maps"
+	"net"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,9 +16,6 @@ import (
 const (
 	// fileName is the name a proxy knows its config file by.
 	fileName = "hotline-proxy.yaml"
-	// healthAddress is where a proxy answers health checks, whatever its proxy
-	// config has.
-	healthAddress = "tcp://:8081"
 	// mostSettings is how long the settings of one proxy config are. Checking
 	// them takes longer and longer the more there are.
 	mostSettings = 64 << 10
@@ -24,9 +23,6 @@ const (
 
 // file is a proxy's config file. JSON is YAML too, so the proxy reads it.
 type file struct {
-	Admin struct {
-		Address string `json:"address"`
-	} `json:"admin"`
 	Settings
 	APIs map[string]fileAPI `json:"apis,omitempty"`
 }
@@ -37,9 +33,7 @@ type fileAPI struct {
 }
 
 func (s Settings) file() file {
-	written := file{Settings: s}
-	written.Admin.Address = healthAddress
-	return written
+	return file{Settings: s}
 }
 
 // problems says what is wrong with the settings, with the rules of the proxy
@@ -52,6 +46,7 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
 	problems = append(problems, s.detailsTurnedOff()...)
+	problems = append(problems, s.onHealthPort()...)
 	if _, ok := s.Telemetry["pprof"]; ok {
 		// Only a proxy's command line turns on the profile pages now, but
 		// a proxy of an older build would still serve them from this, with
@@ -77,6 +72,25 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	if len(problems) == 0 && !s.sendsOwnTo(pushAddress) {
 		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
+	}
+	return problems
+}
+
+// healthPort is where a proxy answers health checks unless its command
+// line says otherwise, as --admin-address does.
+const healthPort = "8081"
+
+// onHealthPort names each listener on the health checks' port: the proxy
+// opens that port first, so the listener could never start.
+func (s Settings) onHealthPort() []string {
+	var problems []string
+	for _, name := range slices.Sorted(maps.Keys(s.Listeners)) {
+		listener, _ := s.Listeners[name].(map[string]any)
+		address, _ := listener["address"].(string)
+		hostPort, tcp := strings.CutPrefix(address, "tcp://")
+		if _, port, err := net.SplitHostPort(hostPort); tcp && err == nil && port == healthPort {
+			problems = append(problems, "listener "+name+": port "+healthPort+" is where proxies answer health checks")
+		}
 	}
 	return problems
 }

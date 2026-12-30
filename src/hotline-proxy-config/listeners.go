@@ -259,12 +259,16 @@ func (l *loader) address(label, address string) (network, rest string) {
 func ListenAddress(label, address string, lookupEnv func(string) (string, bool)) (network, rest string, err error) {
 	l := &loader{machine: &machine{lookupEnv: lookupEnv}}
 	network, rest = l.address(label, address)
-	if len(l.problems) > 0 {
+	var wrong invalid
+	if errors.As(errors.Join(l.problems...), &wrong) {
 		// The address is not a config's, so the error does not say it is.
-		return "", "", errors.New(strings.TrimPrefix(l.problems[0].Error(), ErrInvalid.Error()+": "))
+		return "", "", fmt.Errorf("%w: %s", ErrWrongAddress, wrong.reason)
 	}
 	return network, rest, nil
 }
+
+// ErrWrongAddress is an address on the command line that cannot be used.
+var ErrWrongAddress = errors.New("wrong address")
 
 // socketPath checks a socket file's path: absolute, or in the home folder,
 // and short enough for a socket file.

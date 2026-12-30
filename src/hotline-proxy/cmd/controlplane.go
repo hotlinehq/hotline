@@ -119,7 +119,7 @@ func serveFromServer(logger *slog.Logger, c *controlPlane, o proxy.Options, stop
 		logger.Info("hotline proxy stopped before it had a config", "signal", sig.String())
 		return exitOK
 	}
-	health.Watch(p)
+	health.AnswerFor(p)
 	asking, stopAsking := context.WithCancel(context.Background())
 	defer stopAsking()
 	// uncaught: it asks about IDs whose form was checked, and hands on what the

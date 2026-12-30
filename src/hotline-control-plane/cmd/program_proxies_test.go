@@ -38,8 +38,8 @@ import (
 	"hotline-control-plane/internal/secrets"
 )
 
-// Here the real Hotline proxy connects to the real control plane. The idle
-// config has the proxy answer health checks on port 8081, so these tests need
+// Here the real Hotline proxy connects to the real control plane. The proxy
+// answers health checks on port 8081 unless told otherwise, so these tests need
 // that port free, and only one proxy at a time runs the config.
 var _ = Describe("A real Hotline proxy at the hotline-control-plane program", Serial, func() {
 	for _, scheme := range []string{"ws", "http"} {

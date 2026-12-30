@@ -229,7 +229,7 @@ var _ = Describe("A proxy config", func() {
 		Entry("a misspelt setting", `{"listeners":{"apps":{"adress":"tcp://:9090","address":"tcp://:8080"}},"exporters":[{"console":{}}]}`,
 			"field adress is not a setting"),
 		Entry("the port of the health checks", `{"listeners":{"apps":{"address":"tcp://:8081"}},"exporters":[{"console":{}}]}`,
-			"admin and listener apps both use the address tcp://:8081"),
+			"listener apps: port 8081 is where proxies answer health checks"),
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers",
@@ -270,7 +270,7 @@ var _ = Describe("The config of a proxy", func() {
 		sut := forAcme()
 		sut.SavedBeforeTelemetry("all")
 
-		Expect(string(sut.ConfigOf(nil).Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}]}`),
+		Expect(string(sut.ConfigOf(nil).Text)).To(Equal(`{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}]}`),
 			"so its proxies do not load it again")
 	})
 
@@ -281,7 +281,7 @@ var _ = Describe("The config of a proxy", func() {
 
 		config := sut.ConfigOf(map[string]string{"env": "stage", "zone": "eu"})
 
-		Expect(string(config.Text)).To(Equal(`{"admin":{"address":"tcp://:8081"},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}],"telemetry":{"otlp":{"endpoint":"http://127.0.0.1:4318","headers":{"Authorization":{"env":"OTLP_AUTHORIZATION"}}}}}`))
+		Expect(string(config.Text)).To(Equal(`{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueDisk":"1GiB","queueFolder":"/var/lib/hotline/queue"}}],"telemetry":{"otlp":{"endpoint":"http://127.0.0.1:4318","headers":{"Authorization":{"env":"OTLP_AUTHORIZATION"}}}}}`))
 		Expect(config).To(Equal(&proxies.Config{Text: config.Text, Hash: config.Hash, ProxyConfig: stage.ID, Version: 1}))
 		Expect(sut.ConfigOf(map[string]string{"env": "stage"})).To(BeIdenticalTo(config))
 		Expect(sut.ConfigOf(map[string]string{"env": "prod"}).ProxyConfig).NotTo(Equal(stage.ID))

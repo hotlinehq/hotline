@@ -83,7 +83,7 @@ Feature: Health checks on the admin port
     Given a fake OTLP receiver
     And the config still names an admin port
     When the hotline-proxy program runs with integration test-shop for the test vendor
-    Then standard error says "--admin-address"
+    Then within 5 seconds standard error says "--admin-address"
     And GET /readyz on the admin port answers 200
     And nothing listens at the config's admin port
 

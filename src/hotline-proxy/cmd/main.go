@@ -175,25 +175,23 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		logger.Info("config is valid", "config", *configPath)
 		return exitOK
 	}
-	// The admin port is checked before anything opens, as a wrong value
-	// is a mistake on the command line.
-	if err := proxy.CheckAdminAddress(*adminAddress, os.LookupEnv); err != nil {
+	// The health checks answer from now on, for the program's whole life,
+	// so Kubernetes finds it alive, but not ready until a proxy runs.
+	health, err := proxy.ServeHealth(context.Background(), *adminAddress, os.LookupEnv, logger)
+	if errors.Is(err, proxy.ErrWrongAddress) {
 		_, _ = fmt.Fprintln(stderr, err)
 		flags.Usage()
 		return exitUsage
 	}
-	if err := serveProfilePages(*profileAddress, logger); err != nil {
-		logger.Error(err.Error())
-		return exitFail
-	}
-	// The health checks answer from now on, for the program's whole life,
-	// so Kubernetes finds it alive, but not ready until a proxy runs.
-	health, err := proxy.ServeHealth(context.Background(), *adminAddress, os.LookupEnv, logger)
 	if err != nil {
 		logger.Error("hotline proxy did not start", "problem", err.Error())
 		return exitFail
 	}
 	defer health.Close()
+	if err := serveProfilePages(*profileAddress, logger); err != nil {
+		logger.Error(err.Error())
+		return exitFail
+	}
 	o := proxy.Options{
 		ConfigPath:    *configPath,
 		Resolver:      net.DefaultResolver,
@@ -357,7 +355,7 @@ func serve(logger *slog.Logger, o proxy.Options, stop stopping, health *proxy.He
 		logProblems(logger, "hotline proxy did not start", err)
 		return exitFail
 	}
-	health.Watch(p)
+	health.AnswerFor(p)
 	return stopWhenAsked(logger, p, stop, signals, func() os.Signal { return watch(p, signals, reloads) })
 }
 
