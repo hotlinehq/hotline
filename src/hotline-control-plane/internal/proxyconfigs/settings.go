@@ -52,6 +52,13 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
 	problems = append(problems, s.detailsTurnedOff()...)
+	if _, ok := s.Telemetry["pprof"]; ok {
+		// Only a proxy's command line turns on the profile pages now, but
+		// a proxy of an older build would still serve them from this, with
+		// no password, and the control plane does not know which build a
+		// proxy runs (Peter, 2026-12-29, proxy health Q101).
+		problems = append(problems, "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting")
+	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
@@ -144,7 +151,10 @@ var inOneLine = regexp.MustCompile(`^line \d+: `)
 func isExpected(warning string) bool {
 	// A missing telemetry section is a problem of its own, named after the
 	// rules of the proxy.
+	// The control plane says why telemetry.pprof is refused itself, also
+	// when the section's warnings are left to the proxy.
 	return strings.HasPrefix(warning, "there is no telemetry section") ||
+		strings.HasPrefix(warning, "telemetry.pprof ") ||
 		strings.HasSuffix(warning, "so the proxy checks this section")
 }
 

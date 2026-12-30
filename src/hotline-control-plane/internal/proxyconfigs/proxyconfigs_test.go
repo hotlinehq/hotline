@@ -184,8 +184,10 @@ var _ = Describe("A proxy config", func() {
 			withPprof(true), gone),
 		Entry("turning on the profile pages as a word the proxy read as true", withPprof("on"), gone),
 		Entry("turning off the profile pages, as the setting is gone", withPprof(false), gone),
-		Entry("with telemetry.pprof read on the proxy's machine, as it can turn nothing on and the proxy warns there",
-			withPprof(map[string]any{"env": "PROFILE_PAGES"})),
+		Entry("with telemetry.pprof read on the proxy's machine, as an older proxy may still turn them on",
+			withPprof(map[string]any{"env": "PROFILE_PAGES"}), gone),
+		Entry("turning on the profile pages beside a header read on the proxy's machine, which hides the proxy's warning",
+			withHeaderFromMachine(withPprof(true)), gone),
 	)
 
 	DescribeTable("is refused when it is not clear which of two a proxy gets",
@@ -606,9 +608,18 @@ func withDisabled(names ...any) map[string]any {
 	return telemetry
 }
 
-// gone is the proxy's warning for telemetry.pprof: only its command line
-// serves the profile pages (Peter, 2026-12-29, proxy health Q101).
-const gone = "telemetry.pprof no longer serves the profile pages: start the proxy with --profile-address, and the setting is ignored"
+// gone is why telemetry.pprof is refused: only a proxy's command line serves
+// the profile pages (Peter, 2026-12-29, proxy health Q101), and a proxy of
+// an older build would still serve them from it.
+const gone = "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting"
+
+// withHeaderFromMachine adds a header the proxy reads on its own machine
+// to the telemetry section, so its warnings are left to the proxy.
+func withHeaderFromMachine(telemetry map[string]any) map[string]any {
+	otlp, _ := telemetry["otlp"].(map[string]any)
+	otlp["headers"] = map[string]any{"X-Team": map[string]any{"env": "TEAM"}}
+	return telemetry
+}
 
 // withPprof is a telemetry section to the source with telemetry.pprof, which
 // turned the profile pages on or off until 2026-12-29.
