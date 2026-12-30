@@ -118,14 +118,14 @@ Feature: Reloading the config without a restart
       And an app calls Talon.One as talon-shop-b
       Then record 1 and record 2 carry different hotline.config.version
 
-  Rule: Listeners and the admin port change at once
+  Rule: Listeners change at once
     A reload may change the whole config (Peter, 2026-12-20). A listener
     that keeps its name and shape stays as it is. One that moves, or gains
     or loses a part, is replaced: the new one takes over the port when the
     address stays, without closing it, and the old one finishes its calls,
     as at a stop. A port no listener uses any more is closed.
 
-    Scenario Outline: A listener or admin change is used at once
+    Scenario Outline: A listener change is used at once
       When the config file changes so that <change>, and talon-shop-b also uses Talon.One
       And the proxy checks its files
       And an app calls Talon.One as talon-shop-b
@@ -135,7 +135,6 @@ Feature: Reloading the config without a restart
       Examples:
         | change                                   | part                 |
         | the proxy listener moves to another port | listener proxy       |
-        | the admin port moves to another port     | the admin port       |
         | the connect part is added                | listener proxy       |
         | the transparent listener is added        | listener transparent |
         | the capture listener is added            | listener capture     |
@@ -154,19 +153,6 @@ Feature: Reloading the config without a restart
       When the config file changes so that the proxy listener moves to another port
       And the proxy checks its files
       Then the old port of listener proxy takes no more connections
-
-    Scenario: The admin port can be removed
-      When the config file changes so that the admin section is removed
-      And the proxy checks its files
-      And an app calls Talon.One as talon-shop-a
-      Then record 1 has url.template /v2/customer_sessions/{customerSessionId}
-
-    Scenario: The admin port can be added again
-      When the config file changes so that the admin section is removed
-      And the proxy checks its files
-      And the config file changes so that the admin section comes back on another port
-      And the proxy checks its files
-      Then the proxy logs that the admin port started
 
     Scenario: A listener whose socket cannot be opened leaves the old config in use
       When the config file changes so that a capture listener whose folder is a file is added
@@ -272,10 +258,10 @@ Feature: Reloading the config without a restart
       The new exporters are refused, the old ones start again, and a port
       the new config opened is closed again.
 
-      When the config file changes so that a file exporter whose folder lock cannot be opened is added and the admin port moves
+      When the config file changes so that a file exporter whose folder lock cannot be opened is added and the proxy listener moves
       And the proxy checks its files
       Then the proxy logs a warning that the reload failed, naming .lock
-      And nothing listens at the new admin port
+      And nothing listens at the new port of listener proxy
       And an app calls Talon.One as talon-shop-a
 
   Rule: The records labels change at once

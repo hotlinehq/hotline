@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"fmt"
 	proxyconfig "hotline-proxy-config"
 	"log/slog"
 	"maps"
@@ -161,7 +160,7 @@ func (p *Proxy) load() error {
 	return nil
 }
 
-// relisten moves the proxy to the listeners and admin port of cfg, which
+// relisten moves the proxy to the listeners of cfg, which
 // sockets are open for. A listener that keeps its name and shape stays as
 // it is and takes the new settings, such as a renewed certificate. One
 // that is new, or changed shape, starts on its socket, which it takes
@@ -206,8 +205,7 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 	for _, s := range unused {
 		_ = s.Close()
 	}
-	stopAdmin := p.readmin(cfg)
-	if len(replaced) == 0 && stopAdmin == nil {
+	if len(replaced) == 0 {
 		return
 	}
 	p.drain(func(ctx context.Context) {
@@ -215,9 +213,6 @@ func (p *Proxy) relisten(cfg *config.Config, sockets map[string]*ingress.Socket)
 			if err := li.Shutdown(ctx); err != nil {
 				p.logger.Warn("a replaced listener did not finish its calls in time", "listener", li.Name, "error", err.Error())
 			}
-		}
-		if stopAdmin != nil {
-			stopAdmin(ctx)
 		}
 	})
 }
@@ -234,31 +229,6 @@ func (p *Proxy) drain(stop func(context.Context)) {
 		defer p.drainsEnd.AfterFire(cancel)()
 		stop(ctx)
 	}()
-}
-
-// readmin moves the admin port to cfg's. With the same address and setup,
-// it stays and takes a renewed certificate; otherwise a new admin server
-// starts, on the socket of the old one if the address is the same, and
-// the old one is returned, to be stopped once it has answered.
-func (p *Proxy) readmin(cfg *config.Config) (stopOld func(context.Context)) {
-	if adminShape(cfg.Admin) == p.adminShape {
-		if p.adminTLS != nil {
-			p.adminTLS.Set(cfg.Admin.TLS)
-		}
-		return nil
-	}
-	oldServer, oldServed := p.admin, p.adminServed
-	p.startAdmin(cfg)
-	if cfg.Admin != nil {
-		p.logger.Info("admin port started", "address", cfg.Admin.Address)
-	}
-	if oldServer == nil {
-		return nil
-	}
-	return func(ctx context.Context) {
-		_ = oldServer.Shutdown(ctx)
-		<-oldServed
-	}
 }
 
 // watched are the files a config's load read on this machine's disk: the
@@ -287,12 +257,4 @@ func stat(files map[string]os.FileInfo) map[string]os.FileInfo {
 func same(a, b os.FileInfo) bool {
 	return a == nil && b == nil ||
 		a != nil && b != nil && os.SameFile(a, b) && a.ModTime().Equal(b.ModTime()) && a.Size() == b.Size()
-}
-
-// adminShape is what a reload cannot change on the admin port.
-func adminShape(a *proxyconfig.Admin) string {
-	if a == nil {
-		return ""
-	}
-	return fmt.Sprintf("%s tls=%t sign=%t", a.URL(), a.TLS != nil, a.TLS != nil && a.TLS.Sign)
 }

@@ -44,9 +44,8 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 
 	It("says which sections it leaves to the proxy", func() {
 		sut := forConfig(everyMachineSetting)
-		Expect(sut.Warnings()).To(ContainElements(
+		Expect(sut.Warnings()).To(ContainElement(
 			"exporters[0]: a setting is read on the proxy's machine, so the proxy checks this section",
-			"admin: a setting is read on the proxy's machine, so the proxy checks this section",
 		))
 	})
 
@@ -228,8 +227,8 @@ exporters: [{ console: {} }]
 	})
 
 	It("answers for a section that holds itself", func() {
-		sut := forConfig(namedConfig + "admin: &a { address: { env: A }, tls: *a }\n")
-		Expect(sut.Warnings()).To(ContainElement(HavePrefix("admin: a setting is read on the proxy's machine")))
+		sut := forConfig(namedConfig + "ledger: &a { signing: { cert: { env: A } }, x: *a }\n")
+		Expect(sut.Warnings()).To(ContainElement(HavePrefix("ledger: a setting is read on the proxy's machine")))
 	})
 })
 
@@ -241,7 +240,6 @@ const everyMachineSetting = `listeners:
 certs:
   ours: { cert: missing.crt, key: /etc/shadow }
 ledger: { signing: { cert: ours } }
-admin: { address: { file: secret.txt } }
 apis:
   a: { hosts: [a.example], spec: specs/a.yaml }
 integrations:

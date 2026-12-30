@@ -42,7 +42,7 @@ The control plane can also send how many proxies are in each state to a collecto
 
 A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days, or sooner once the organization has more than 10,000 proxies. A proxy may have up to 20 tags.
 
-A proxy answers health checks on port 8081, on every address of its machine: `/livez` says yes, and `/readyz` says no while it is idle. So two of them cannot run on one machine: the second shows `failed`, as the port is taken.
+A proxy answers health checks on port 8081, on every address of its machine, unless it is started with another `--admin-address`: `/livez` says yes, and `/readyz` says no while it is idle. So a second proxy on the same machine needs an `--admin-address` of its own, or it stops at once, as the port is taken.
 
 ## Asking about integrations
 
@@ -70,7 +70,7 @@ In the proxy's own metrics, `hotline.integration.waiting` is how many calls wait
 ## When the control plane is away
 
 - A proxy that runs keeps its config and its calls, and takes a new config once the control plane is back. So do integrations it knows. The records of calls with an ID it has not seen wait until then; if the proxy stops first, they have the ID and say `not_confirmed` in `hotline.integration.state`.
-- A proxy that starts waits for as long as it takes, and takes no calls meanwhile. After a second it answers health checks on port 8081, on every address of its machine: `/livez` says yes and `/readyz` says no.
+- A proxy that starts waits for as long as it takes, and takes no calls meanwhile. It answers health checks on its admin port from the start: `/livez` says yes and `/readyz` says no.
 
 ## When it does not connect
 

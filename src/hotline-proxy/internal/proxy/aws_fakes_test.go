@@ -287,7 +287,7 @@ func unchunk(data []byte) ([]byte, map[string]string) {
 }
 
 // shopConfig is testdata/aws/hotline-proxy.yaml with the given changes,
-// each to text the file holds once, its admin port free, and its specs,
+// each to text the file holds once, and its specs,
 // overlays and key read from where they are in the repo.
 func shopConfig(changes ...[2]string) (string, error) {
 	dir, err := filepath.Abs(filepath.Join("testdata", "aws"))
@@ -299,9 +299,6 @@ func shopConfig(changes ...[2]string) (string, error) {
 		return "", err
 	}
 	config := string(data)
-	changes = append(changes,
-		[2]string{"tcp://:8081", "tcp://127.0.0.1:0"},
-	)
 	for _, change := range changes {
 		if strings.Count(config, change[0]) != 1 {
 			return "", failf("the example config no longer has %s once", change[0])

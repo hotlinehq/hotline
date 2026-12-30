@@ -89,8 +89,13 @@ type program struct {
 	vendorURL string
 	untrusted string
 	proxyAddr string
-	adminAddr string
-	taken     net.Listener
+	// adminAddr is given to run as --admin-address, unless defaultAdmin
+	// leaves the flag out. configAdmin, when set, is an admin section the
+	// config still has, at that address.
+	adminAddr    string
+	defaultAdmin bool
+	configAdmin  string
+	taken        net.Listener
 	// tls makes the program's proxy port accept only TLS, with a
 	// certificate for hotline-proxy from the test certificate authority.
 	tls bool
@@ -356,7 +361,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		return p.waitForExit(10 * time.Second)
 	})
 	sc.Step(`^a config file with no listeners section and no exporters$`, func() error {
-		p.writeConfig(fmt.Sprintf("admin:\n  address: %q\n", "tcp://"+p.adminAddr))
+		p.writeConfig("specChecks: {}\n")
 		return nil
 	})
 	sc.Step(`^a config file with no listeners$`, func() error {
@@ -381,13 +386,29 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		p.taken = l
 		return err
 	})
-	sc.Step(`^nothing listens on the config's proxy address$`, func() error {
-		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", p.proxyAddr)
-		if err == nil {
-			_ = conn.Close()
-			return failf("something listens on %s", p.proxyAddr)
-		}
+	sc.Step(`^nothing listens on the config's proxy address$`, func() error { return nothingListens(p.proxyAddr) })
+	sc.Step(`^nothing listens at the admin port$`, func() error { return nothingListens(p.adminAddr) })
+	sc.Step(`^nothing listens at the config's admin port$`, func() error { return nothingListens(p.configAdmin) })
+	sc.Step(`^the config still names an admin port$`, func() error {
+		p.configAdmin = p.ports.take()
 		return nil
+	})
+	sc.Step(`^another program listens on the admin address$`, func() error {
+		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", p.adminAddr)
+		p.taken = l
+		return err
+	})
+	sc.Step(`^hotline-proxy runs with --admin-address (\S+)$`, func(address string) error {
+		if err := p.startProcess("run", "--config", "hotline-proxy.yaml", "--admin-address", address); err != nil {
+			return err
+		}
+		return p.waitForExit(10 * time.Second)
+	})
+	sc.Step(`^hotline-proxy runs with its admin address$`, func() error {
+		if err := p.startProcess("run", "--config", "hotline-proxy.yaml"); err != nil {
+			return err
+		}
+		return p.waitForExit(10 * time.Second)
 	})
 
 	// The fakes at its edges.
@@ -742,9 +763,19 @@ func (p *program) launch(flags ...string) error {
 	return p.launchUntil(p.proxyAddr, flags...)
 }
 
-// idleConfig is a config with no listeners: the admin port alone.
-func (p *program) idleConfig() string {
-	return fmt.Sprintf("admin:\n  address: %q\nlisteners: {}\n", "tcp://"+p.adminAddr)
+// idleConfig is a config with no listeners.
+func (*program) idleConfig() string {
+	return "listeners: {}\n"
+}
+
+// nothingListens fails when something takes connections at address.
+func nothingListens(address string) error {
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", address)
+	if err == nil {
+		_ = conn.Close()
+		return failf("something listens on %s", address)
+	}
+	return nil
 }
 
 // begin starts the program as launch does, and waits for nothing.
@@ -870,9 +901,11 @@ func (p *program) config(validateOnly bool) string {
 	if certs != "" {
 		certs = "certs:\n" + certs
 	}
-	return fmt.Sprintf(`admin:
-  address: %q
-%slisteners:
+	admin := ""
+	if p.configAdmin != "" {
+		admin = fmt.Sprintf("admin:\n  address: %q\n", "tcp://"+p.configAdmin)
+	}
+	return fmt.Sprintf(`%s%slisteners:
   proxy:
     address: %q
 %sexporters:
@@ -893,7 +926,7 @@ integrations:
     apis: [test-vendor]
   - id: not-passed
     allowInternalIPs: true
-`, "tcp://"+p.adminAddr, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, telemetry)
+`, admin, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, telemetry)
 }
 
 // configLabels are the hotline.config.version of each record, each checked
@@ -926,6 +959,10 @@ func (p *program) writeConfig(content string) {
 }
 
 func (p *program) startProcess(args ...string) error {
+	if len(args) > 0 && args[0] == "run" && !p.defaultAdmin && !slices.ContainsFunc(args, isAdminFlag) {
+		// Each scenario's own free port, so scenarios run side by side.
+		args = append(args, "--admin-address", "tcp://"+p.adminAddr)
+	}
 	p.process = exec.CommandContext(context.Background(), p.binary, args...) //nolint:gosec // the program under test
 	p.process.Dir = p.dir
 	if p.env != nil {
@@ -1271,4 +1308,9 @@ func (p *program) goRedirected() (*http.Response, error) {
 	}
 	defer t.CloseIdleConnections()
 	return t.RoundTrip(paymentRequest(p.vendorURL + paymentPath))
+}
+
+// isAdminFlag says whether arg sets --admin-address.
+func isAdminFlag(arg string) bool {
+	return arg == "--admin-address" || strings.HasPrefix(arg, "--admin-address=")
 }

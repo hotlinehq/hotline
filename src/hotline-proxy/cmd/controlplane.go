@@ -5,10 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -93,7 +90,7 @@ const goodbyeTimeout = time.Second
 // serveFromServer connects to the OpAMP server, starts the proxy on the
 // first config of it that starts, and serves until a stop signal, taking
 // each new config the server sends.
-func serveFromServer(logger *slog.Logger, c *controlPlane, o proxy.Options, stop stopping, signals, reloads <-chan os.Signal) int {
+func serveFromServer(logger *slog.Logger, c *controlPlane, o proxy.Options, stop stopping, health *proxy.Health, signals, reloads <-chan os.Signal) int {
 	roots, err := trustPool(c.trustFile)
 	if err != nil {
 		logger.Error("OpAMP trust file refused", "error", err.Error())
@@ -122,6 +119,7 @@ func serveFromServer(logger *slog.Logger, c *controlPlane, o proxy.Options, stop
 		logger.Info("hotline proxy stopped before it had a config", "signal", sig.String())
 		return exitOK
 	}
+	health.Watch(p)
 	asking, stopAsking := context.WithCancel(context.Background())
 	defer stopAsking()
 	// uncaught: it asks about IDs whose form was checked, and hands on what the
@@ -166,11 +164,6 @@ func receive(agent *opamp.Agent) (configs <-chan sent, letGo func()) {
 // there by then. It gives no proxy, but the signal, when asked to stop
 // first.
 func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sent, o proxy.Options, signals, reloads <-chan os.Signal) (*proxy.Proxy, os.Signal) {
-	health := waitingHealth{logger: logger}
-	defer health.close()
-	// Most proxies have their config at once, and never open the port.
-	late := time.NewTimer(time.Second)
-	defer late.Stop()
 	again := time.NewTicker(checkEvery)
 	defer again.Stop()
 	var hash []byte
@@ -179,9 +172,6 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 		select {
 		case sig := <-signals:
 			return nil, sig
-		case <-late.C:
-			health.open()
-			continue
 		case s := <-configs:
 			hash, refused = s.cfg.Hash, ""
 			o.Files, o.ConfigPath = nil, s.cfg.Path
@@ -195,19 +185,14 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 		case <-again.C:
 		}
 		if o.Files == nil {
-			// The port may have been taken before.
-			health.open()
 			continue
 		}
-		// The config may use the same port.
-		health.close()
 		o.AsksIntegrations = agent.CanAnswer()
 		p, err := proxy.Start(context.Background(), o)
 		if err == nil {
 			agent.Applied(hash, p.ConfigVersion())
 			return p, nil
 		}
-		health.open()
 		again.Reset(checkEvery)
 		if err.Error() != refused {
 			refused = err.Error()
@@ -215,59 +200,6 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 			agent.Failed(hash, err)
 		}
 	}
-}
-
-// waitingAddress is where a proxy with no config yet answers health
-// checks: the port of the control plane's idle config, and of our examples.
-const waitingAddress = ":8081"
-
-// waitingHealth answers health checks while the proxy has no config, which
-// names the admin port. /livez says yes, so that Kubernetes does not start
-// the proxy again and again, and /readyz says no, so it gets no calls.
-type waitingHealth struct {
-	logger *slog.Logger
-	// listener is the open port, nil while it is closed.
-	listener net.Listener
-	server   *http.Server
-	// failed is set once the port could not be opened, to say so once.
-	failed bool
-}
-
-func (h *waitingHealth) open() {
-	if h.listener != nil {
-		return
-	}
-	l, err := new(net.ListenConfig).Listen(context.Background(), "tcp", waitingAddress)
-	if err != nil {
-		if !h.failed {
-			h.failed = true
-			h.logger.Warn("no health checks while waiting for a config", "error", err.Error())
-		}
-		return
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "not ready: waiting for a config from the OpAMP server", http.StatusServiceUnavailable)
-	})
-	server := &http.Server{Handler: mux, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, ErrorLog: slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn)}
-	// Nobody may hold connections open here: the port opens without the
-	// operator choosing it.
-	server.SetKeepAlivesEnabled(false)
-	h.listener, h.server = l, server
-	// uncaught: a server's loop, which catches a panic in a call.
-	go func() { _ = server.Serve(l) }()
-}
-
-// close closes the port at once: a check cut short is asked again.
-func (h *waitingHealth) close() {
-	if h.listener == nil {
-		return
-	}
-	_ = h.server.Close()
-	// The server does not know its port yet when it was only just opened.
-	_ = h.listener.Close()
-	h.listener = nil
 }
 
 // watchServer keeps the config up to date until a stop signal comes, and

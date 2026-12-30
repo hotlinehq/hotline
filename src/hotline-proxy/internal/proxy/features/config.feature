@@ -190,7 +190,7 @@ Feature: Loading the config file
       | the not-passed entry has an apis list                 | apis          |
       | a field name has a typo, such as tlsOrigintion        | tlsOrigintion |
       | an integration changes tlsOrigination of an api it names | tlsOrigination |
-      | there is no admin address                             | admin         |
+      | the config still has an admin section                 | --admin-address |
       | the config still has a listen section                 | listen        |
       | the config still has an issuers section               | issuers       |
       | the telemetry section still has pprof turned on       | telemetry.pprof |
@@ -200,11 +200,6 @@ Feature: Loading the config file
 
   Scenario: A busy listen address
     Given another program listens on the proxy address
-    When the proxy loads the config
-    Then the proxy does not start, and says the address is in use
-
-  Scenario: A busy admin address
-    Given another program listens on the admin address
     When the proxy loads the config
     Then the proxy does not start, and says the address is in use
 

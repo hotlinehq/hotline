@@ -3,6 +3,7 @@ package proxyconfig
 import (
 	"cmp"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -55,7 +56,7 @@ func (l *Listener) Shape() string {
 		l.URL(), l.TCP, l.TLS != nil, l.TLS != nil && l.TLS.Sign, l.Connect != nil, l.Transparent != nil, l.Capture != nil, l.Socks5 != nil)
 }
 
-// ListenerTLS is the certificate a listener, or the admin port, shows apps:
+// ListenerTLS is the certificate a listener shows apps:
 // the pair as it is, or with Sign set, a certificate signed with it for
 // whatever name the app calls.
 type ListenerTLS struct {
@@ -71,16 +72,6 @@ type Connect struct {
 	Passthrough Passthrough `reload:"live"`
 }
 
-// Admin is the admin port: health checks, and the profile pages when on.
-type Admin struct {
-	Network string       `reload:"live"`
-	Address string       `reload:"live"`
-	TLS     *ListenerTLS `reload:"live"`
-}
-
-// URL is the admin port's address as the config writes it.
-func (a *Admin) URL() string { return a.Network + "://" + a.Address }
-
 // Listener finds a listener by name, nil when there is none.
 func (c *Config[S]) Listener(name string) *Listener {
 	for _, l := range c.Listeners {
@@ -89,12 +80,6 @@ func (c *Config[S]) Listener(name string) *Listener {
 		}
 	}
 	return nil
-}
-
-// adminFile is the admin section.
-type adminFile struct {
-	Address string    `yaml:"address"`
-	TLS     yaml.Node `yaml:"tls"`
 }
 
 // listenerFile is one entry of the listeners section. Its parts are nodes,
@@ -110,7 +95,7 @@ type listenerFile struct {
 	Socks5      yaml.Node `yaml:"socks5"`
 }
 
-// tlsFile is the tls part of a listener or of the admin port.
+// tlsFile is the tls part of a listener.
 type tlsFile struct {
 	Cert string `yaml:"cert"`
 	Mode string `yaml:"mode"`
@@ -267,6 +252,20 @@ func (l *loader) address(label, address string) (network, rest string) {
 	return "", ""
 }
 
+// ListenAddress reads an address the command line gives, such as the
+// admin port's, as a listener's address is read: tcp://host:port, or
+// unix://path with ~/ read from HOME as lookupEnv tells it. label names
+// the flag in the error.
+func ListenAddress(label, address string, lookupEnv func(string) (string, bool)) (network, rest string, err error) {
+	l := &loader{machine: &machine{lookupEnv: lookupEnv}}
+	network, rest = l.address(label, address)
+	if len(l.problems) > 0 {
+		// The address is not a config's, so the error does not say it is.
+		return "", "", errors.New(strings.TrimPrefix(l.problems[0].Error(), ErrInvalid.Error()+": "))
+	}
+	return network, rest, nil
+}
+
 // socketPath checks a socket file's path: absolute, or in the home folder,
 // and short enough for a socket file.
 func (l *loader) socketPath(label, path string) string {
@@ -299,21 +298,6 @@ func (l *loader) homeSocketPath(label, path string) string {
 		return ""
 	}
 	return path
-}
-
-// admin reads the admin section.
-func (l *loader) admin(f *adminFile, certs map[string]*TLS) *Admin {
-	if f == nil {
-		l.warnings = append(l.warnings, "there is no admin address, so the proxy has no health checks")
-		return nil
-	}
-	a := &Admin{}
-	a.Network, a.Address = l.address("admin", f.Address)
-	var t tlsFile
-	if l.part("admin: tls", f.TLS, &t) {
-		a.TLS = l.listenerTLS("admin: tls", t, "", certs)
-	}
-	return a
 }
 
 // listeners reads the listeners section, sorted by name.
@@ -454,13 +438,9 @@ func (l *loader) byPort(label, cert, mode string, passthrough []string, written 
 	}
 }
 
-// sameAddresses refuses two listeners, or a listener and the admin port,
-// on one address.
-func (l *loader) sameAddresses(admin *Admin, listeners []*Listener) {
+// sameAddresses refuses two listeners on one address.
+func (l *loader) sameAddresses(listeners []*Listener) {
 	seen := map[string]string{}
-	if admin != nil && admin.Address != "" {
-		seen[admin.URL()] = "admin"
-	}
 	for _, li := range listeners {
 		if li.Address == "" {
 			continue

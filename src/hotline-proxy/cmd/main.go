@@ -143,6 +143,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 	level := slog.LevelInfo
 	flags.TextVar(&level, "log-level", slog.LevelInfo, "the lowest level logged: debug, info, warn or error")
 	shutdownTimeout := flags.Duration("shutdown-timeout", 25*time.Second, "how long a stop may take (run only)")
+	adminAddress := flags.String("admin-address", "tcp://:8081", "answer the health checks /livez and /readyz here, over plain HTTP, as tcp://host:port or unix://path; empty for none (run only)")
 	profileAddress := flags.String("profile-address", "", "serve Go's profile pages at this address, such as 127.0.0.1:6060; they have no password, so keep it private (run only)")
 	drainDelay := flags.Duration("drain-delay", 5*time.Second, "how long new calls are still taken after the stop signal, while Kubernetes stops sending them; part of the shutdown timeout (run only)")
 	f := formatFlag(flags)
@@ -174,10 +175,25 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		logger.Info("config is valid", "config", *configPath)
 		return exitOK
 	}
+	// The admin port is checked before anything opens, as a wrong value
+	// is a mistake on the command line.
+	if err := proxy.CheckAdminAddress(*adminAddress, os.LookupEnv); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		flags.Usage()
+		return exitUsage
+	}
 	if err := serveProfilePages(*profileAddress, logger); err != nil {
 		logger.Error(err.Error())
 		return exitFail
 	}
+	// The health checks answer from now on, for the program's whole life,
+	// so Kubernetes finds it alive, but not ready until a proxy runs.
+	health, err := proxy.ServeHealth(context.Background(), *adminAddress, os.LookupEnv, logger)
+	if err != nil {
+		logger.Error("hotline proxy did not start", "problem", err.Error())
+		return exitFail
+	}
+	defer health.Close()
 	o := proxy.Options{
 		ConfigPath:    *configPath,
 		Resolver:      net.DefaultResolver,
@@ -195,9 +211,9 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 	}
 	stop := stopping{timeout: *shutdownTimeout, drainDelay: *drainDelay}
 	if server.server != "" {
-		return serveFromServer(logger, server, o, stop, signals, reloads)
+		return serveFromServer(logger, server, o, stop, health, signals, reloads)
 	}
-	return serve(logger, o, stop, signals, reloads)
+	return serve(logger, o, stop, health, signals, reloads)
 }
 
 // sourceProblem says what is wrong with where the config comes from: a
@@ -335,12 +351,13 @@ type stopping struct {
 // SIGHUP reloads the config at once. For the drain delay it still takes
 // new calls while /readyz says no, so Kubernetes has time to stop sending
 // them. A second signal cuts the stop short.
-func serve(logger *slog.Logger, o proxy.Options, stop stopping, signals, reloads <-chan os.Signal) int {
+func serve(logger *slog.Logger, o proxy.Options, stop stopping, health *proxy.Health, signals, reloads <-chan os.Signal) int {
 	p, err := proxy.Start(context.Background(), o)
 	if err != nil {
 		logProblems(logger, "hotline proxy did not start", err)
 		return exitFail
 	}
+	health.Watch(p)
 	return stopWhenAsked(logger, p, stop, signals, func() os.Signal { return watch(p, signals, reloads) })
 }
 

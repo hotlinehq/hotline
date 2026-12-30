@@ -11,7 +11,7 @@ Every port or socket file the proxy opens is a **listener**, written under `list
   - `capture`: the socket file the macOS capture app hands connections to (the old `listen.capture`).
   - `socks5`: apps greet the listener in SOCKS5 to reach a host ([proxy-socks5.md](proxy-socks5.md)).
 
-A listener with no part is a forward proxy port. `transparent`, `capture` and `socks5` each need a listener of their own. The admin port (health checks and profile pages) is its own `admin` section, never a listener, so apps never reach it by accident.
+A listener with no part is a forward proxy port. `transparent`, `capture` and `socks5` each need a listener of their own. The admin port, for the health checks, is never a listener, so apps never reach it by accident: only the command line sets it, with `--admin-address` ([proxy-health-checks.md](proxy-health-checks.md)).
 
 ## Certificates
 
@@ -25,10 +25,6 @@ A listener may name one `cert` for all its parts; a part's own `cert` wins. Whet
 ## A full example
 
 ```yaml
-admin:
-  address: tcp://127.0.0.1:8081
-  tls: { cert: internal }            # optional; plain HTTP without it
-
 certs:
   shop:     { cert: ./ca/shop.pem, key: ./ca/shop-key.pem }          # a certificate authority
   capture:  { cert: ./ca/capture.pem, key: ./ca/capture-key.pem }    # the Mac app's authority
@@ -89,7 +85,7 @@ The old `listen` section and `issuers` are not read any more; each gives a warni
 | Old | New |
 | --- | --- |
 | `listen.proxy: ":8080"` | a listener `apps: { address: tcp://:8080 }` |
-| `listen.admin: ":8081"` | `admin: { address: tcp://:8081 }` |
+| `listen.admin: ":8081"` | `--admin-address tcp://:8081` on the command line |
 | `listen.tls: { cert, key }` | a `certs` entry, and `tls: { cert: name }` on the listener |
 | `listen.connect: { issuer }` | `connect: { cert: name }` on the listener |
 | `listen.intercept: { address, issuer, ... }` | a listener with `transparent: { cert: name, ... }` |

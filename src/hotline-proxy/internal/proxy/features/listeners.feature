@@ -3,8 +3,9 @@ Feature: Listeners
   listeners section, with an address (tcp://host:port or unix://path), a
   protocol (http, the default, or tcp) and the parts it has: tls, connect,
   transparent or capture. A listener with no part is a forward proxy port.
-  The admin port is its own section, never a listener, so apps never reach
-  it by accident (Peter, 2026-11-13).
+  The admin port is never a listener, so apps never reach it by accident
+  (Peter, 2026-11-13): only the command line sets it, with --admin-address
+  (Peter, 2026-12-30).
 
   Certificates live in the certs section under a name. The place that uses
   one says how, with mode: sign makes a new certificate for each name an
@@ -125,33 +126,6 @@ Feature: Listeners
       Then the app gets "+PONG" back
       And the capture record has hotline.ingress capture, server.address pinned.example.com, hotline.intercept.mode passthrough and hotline.intercept.reason tcp
 
-  Rule: The admin port may take TLS
-
-    Scenario Outline: The health checks answer over TLS
-      Given the certs are:
-        """
-        team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
-        """
-      And the admin port has tls: <tls>
-      When a health check asks /readyz over TLS
-      Then it gets 200
-
-      Examples:
-        | tls                         |
-        | { cert: team }              |
-        | { cert: team, mode: serve } |
-        | { cert: shop, mode: sign }  |
-
-    Scenario: The admin port's TLS errors go to the proxy's log as warnings
-      Given the certs are:
-        """
-        team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
-        """
-      And the admin port has tls: { cert: team }
-      When something connects to the admin port and hangs up before TLS is set up
-      Then the proxy's HTTP server logged a warning about "TLS handshake error"
-
   Rule: The listeners are checked with the config
 
     Scenario Outline: A listener that cannot work stops the proxy at start
@@ -186,7 +160,6 @@ Feature: Listeners
         | apps: { address: "tcp://{apps}", capture: { cert: shop } }                          | listener apps: capture needs a unix:// socket file                              |
         | apps: { address: "tcp://{apps}", protocol: tcp, transparent: { cert: shop } }       | listener apps: with protocol tcp nothing is read                                |
         | apps: { address: "tcp://{apps}" }\nother: { address: "tcp://{apps}" }               | listener apps and listener other both use the address                           |
-        | apps: { address: "tcp://{admin}" }                                                  | admin and listener apps both use the address                                    |
 
     Scenario Outline: Settings a listener does not use start with a warning
       Given the listeners are:
@@ -200,11 +173,6 @@ Feature: Listeners
         | listener                                                                          | name                            |
         | apps: { address: "tcp://{apps}", cert: customer }                                 | cert is not used                |
         | apps: { address: "tcp://{apps}", connect: { cert: customer, passthru: [a.com] } } | field passthru is not a setting |
-
-    Scenario: The admin address is checked like a listener's
-      Given the admin port has the address "8081"
-      When the proxy loads the config
-      Then the proxy refuses the config, saying admin: address 8081 must start with tcp:// or unix://
 
     Scenario: A part written with nothing after it is on with its defaults
       Given the listeners are:
@@ -235,15 +203,3 @@ Feature: Listeners
       And the proxy checks its files
       And an app that trusts the interception certificate authority opens TLS to the listener apps asking for the name hotline.local
       Then the app sees a certificate for hotline.local signed by the second certificate authority
-
-    Scenario: A renewed admin certificate is used without a restart
-      Given the certs are:
-        """
-        team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
-        """
-      And the admin port has tls: { cert: team }
-      And the proxy starts
-      When the cert and key files are replaced with a certificate that expires in 120 days
-      And the proxy checks its files
-      And a health check asks /readyz over TLS
-      Then the admin port shows the renewed certificate

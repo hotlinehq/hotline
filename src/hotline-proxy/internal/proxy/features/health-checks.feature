@@ -2,8 +2,11 @@
 Feature: Health checks on the admin port
   Kubernetes asks two questions on the admin port, over plain HTTP: /livez,
   "is the process alive?", and /readyz, "should I send you calls?". A yes is
-  200, a no is 503. The admin port listens only once the config is loaded
-  and the proxy port listens, and /readyz says no from the first stop signal
+  200, a no is 503. Only the command line sets the admin port, with
+  --admin-address, tcp://:8081 unless set, and empty for none; no config
+  does, and it never takes TLS (Peter, 2026-12-30). It opens when the
+  program starts, before any config, and stays for the program's whole
+  life. /readyz says no until a config runs, from the first stop signal
   on, and while the proxy is idle: its config has no listeners, so it takes
   no calls (Peter, 2026-12-22). An exporter that is down never makes it say no. After the stop
   signal the proxy keeps taking new calls for --drain-delay (5 seconds
@@ -75,3 +78,35 @@ Feature: Health checks on the admin port
     And the program gets SIGTERM
     Then it exits with code 0
     And the receiver got no records
+
+  Scenario: An admin section in the config is ignored
+    Given a fake OTLP receiver
+    And the config still names an admin port
+    When the hotline-proxy program runs with integration test-shop for the test vendor
+    Then standard error says "--admin-address"
+    And GET /readyz on the admin port answers 200
+    And nothing listens at the config's admin port
+
+  Scenario: An empty admin address turns the health checks off
+    Given a fake OTLP receiver
+    And the hotline-proxy program runs with "--admin-address=" and integration test-shop for the test vendor
+    Then nothing listens at the admin port
+
+  Scenario Outline: A wrong admin address stops the program at once
+    Given a valid config file
+    When hotline-proxy runs with --admin-address <address>
+    Then it exits with code 2
+    And standard error says "<problem>"
+
+    Examples:
+      | address          | problem                                  |
+      | 8081             | must start with tcp:// or unix://        |
+      | tcp://127.0.0.1  | must be tcp://host:port                  |
+      | unix://admin.sock | a socket file must be an absolute path   |
+
+  Scenario: A busy admin address stops the program at once
+    Given a valid config file
+    And another program listens on the admin address
+    When hotline-proxy runs with its admin address
+    Then it exits with code 1
+    And standard error says "admin"
