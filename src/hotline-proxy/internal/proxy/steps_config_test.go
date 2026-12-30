@@ -519,7 +519,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", "    tlsOrigintion: false\n")))
 	case "there is no admin address":
 		sut.proxy.rawConfig = one("")
-	case "telemetry.pprof is on but there is no admin address":
+	case "the telemetry section still has pprof turned on":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"telemetry:\n  pprof: true\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "the config still has a listen section":
 		sut.proxy.rawConfig = "listen:\n  proxy: \"127.0.0.1:0\"\n" + one("")

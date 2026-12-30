@@ -108,7 +108,7 @@ jobs:
         if: ${{ inputs.compare_with == '' }}
         env:
           # One point a minute of the proxy's own numbers; make load builds the
-          # proxy as it ships, and the runner turns on telemetry.pprof, so the
+          # proxy as it ships, and the runner starts it with --profile-address, so the
           # memory is read exactly.
           HOTLINE_LOAD_METRIC_INTERVAL: 60s
           K6_PROMETHEUS_RW_SERVER_URL: ${{ secrets.K6_PROMETHEUS_RW_SERVER_URL }}

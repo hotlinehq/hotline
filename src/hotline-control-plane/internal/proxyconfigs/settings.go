@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 
 	"hotline-control-plane/internal/observability"
 
@@ -55,12 +52,12 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
 	problems = append(problems, s.detailsTurnedOff()...)
-	// The profile pages show the proxy's memory, its goroutines and what it
-	// is doing, on an admin port without a password. One config of the
-	// control plane goes to every proxy of an organization, so it never turns
-	// them on (Peter, 2026-12-29, proxy health Q99).
-	if s.servesProfilePages() {
-		problems = append(problems, "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy")
+	if _, ok := s.Telemetry["pprof"]; ok {
+		// Only a proxy's command line turns on the profile pages now, but
+		// a proxy of an older build would still serve them from this, with
+		// no password, and the control plane does not know which build a
+		// proxy runs (Peter, 2026-12-29, proxy health Q101).
+		problems = append(problems, "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting")
 	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
 	// There is no api in it yet, so no spec to build.
@@ -82,26 +79,6 @@ func (s Settings) problems(pushAddress string) []string {
 		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
 	}
 	return problems
-}
-
-// servesProfilePages says whether the proxy may serve its profile pages,
-// read as the proxy reads its file: YAML takes words such as "on" and "yes"
-// as true, even quoted, and a value read on the proxy's machine may be
-// either.
-func (s Settings) servesProfilePages() bool {
-	switch pprof := s.Telemetry["pprof"].(type) {
-	case nil:
-		return false
-	case bool:
-		return pprof
-	case string:
-		var on bool
-		return yaml.Unmarshal([]byte(strconv.Quote(pprof)), &on) != nil || on
-	default:
-		// Such as { env: NAME }: what the proxy's machine holds may turn
-		// them on.
-		return true
-	}
 }
 
 // detailsTurnedOff names each entry of telemetry.disable that turns off a
@@ -174,7 +151,10 @@ var inOneLine = regexp.MustCompile(`^line \d+: `)
 func isExpected(warning string) bool {
 	// A missing telemetry section is a problem of its own, named after the
 	// rules of the proxy.
+	// The control plane says why telemetry.pprof is refused itself, also
+	// when the section's warnings are left to the proxy.
 	return strings.HasPrefix(warning, "there is no telemetry section") ||
+		strings.HasPrefix(warning, "telemetry.pprof ") ||
 		strings.HasSuffix(warning, "so the proxy checks this section")
 }
 

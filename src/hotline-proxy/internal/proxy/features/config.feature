@@ -193,7 +193,7 @@ Feature: Loading the config file
       | there is no admin address                             | admin         |
       | the config still has a listen section                 | listen        |
       | the config still has an issuers section               | issuers       |
-      | telemetry.pprof is on but there is no admin address | telemetry.pprof |
+      | the telemetry section still has pprof turned on       | telemetry.pprof |
       | the config still has a version field                  | version       |
       | an exporter still sets protocol                       | protocol      |
       | an exporter without metrics sets temporality          | temporality   |

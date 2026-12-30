@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"expvar"
 	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/checks"
 	"hotline-proxy/internal/egress"
@@ -25,7 +24,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/pprof"
 	"runtime"
 	"slices"
 	"sync"
@@ -417,17 +415,8 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 		holder = ingress.NewTLSHolder(cfg.Admin.TLS, p.handler.HostCertificates, p.handler.Clock, p.logger)
 	}
 	p.partsMu.Lock()
-	p.admin, p.adminTLS, p.adminShape = nil, holder, adminSetup(cfg)
+	p.admin, p.adminTLS, p.adminShape = nil, holder, adminShape(cfg.Admin)
 	p.partsMu.Unlock()
-	// One wait on a lock in 100 is sampled while the profile pages can
-	// show it, so the mutex page shows which locks calls wait on. The
-	// setting is the whole program's, so a reload that takes the pages
-	// away sets it back.
-	sampled := 0
-	if cfg.Admin != nil && cfg.Pprof {
-		sampled = 100
-	}
-	runtime.SetMutexProfileFraction(sampled)
 	if cfg.Admin == nil {
 		return
 	}
@@ -435,15 +424,15 @@ func (p *Proxy) startAdmin(cfg *config.Config) {
 	if holder != nil {
 		l = tls.NewListener(l, holder.Config())
 	}
-	p.serveAdmin(l, p.logger, cfg.Pprof)
+	p.serveAdmin(l, p.logger)
 }
 
 // serveAdmin answers the health checks: /livez says the proxy is alive
 // while it answers at all, /readyz says it takes calls: not while the
 // config has no listeners, nor once the proxy starts to stop. Nothing else
-// is served there, and nothing there is recorded, except
-// Go's profile pages when telemetry.pprof is on.
-func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool) {
+// is served there, and nothing there is recorded. Go's profile pages never
+// are: only the command line serves them, at an address of their own.
+func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
@@ -459,15 +448,6 @@ func (p *Proxy) serveAdmin(l net.Listener, logger *slog.Logger, pprofPages bool)
 		}
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	if pprofPages {
-		// Off unless telemetry.pprof is set: the admin port has no password.
-		logger.Warn("telemetry.pprof is on: Go's profile pages are served on the admin port, keep it on a private network")
-		mux.HandleFunc("GET /debug/pprof/", pprof.Index)
-		mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
-		mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
-		mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
-		mux.Handle("GET /debug/vars", expvar.Handler())
-	}
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,

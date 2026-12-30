@@ -94,8 +94,11 @@ type program struct {
 	// tls makes the program's proxy port accept only TLS, with a
 	// certificate for hotline-proxy from the test certificate authority.
 	tls bool
-	// pprof turns on telemetry.pprof, the profile pages on the admin port.
-	pprof bool
+	// retiredPprofKey writes telemetry.pprof, which turned on the profile
+	// pages until 2026-12-29 and is now only warned about.
+	retiredPprofKey bool
+	// profileAddr, when set, starts the program with --profile-address.
+	profileAddr string
 	// env is added to the program's environment, such as SSL_CERT_FILE,
 	// which names the roots the computer trusts.
 	env []string
@@ -186,8 +189,32 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		}
 		return p.waitForExit(10 * time.Second)
 	})
-	sc.Step(`^the telemetry section turns on the profile pages$`, func() error {
-		p.pprof = true
+	sc.Step(`^the program is started with --profile-address$`, func() error {
+		p.profileAddr = p.ports.take()
+		return nil
+	})
+	sc.Step(`^the telemetry section still has pprof turned on$`, func() error {
+		p.retiredPprofKey = true
+		return nil
+	})
+	sc.Step(`^GET (\S+) at the profile address answers (\d+)$`, func(path string, status int) error {
+		got, _, err := p.ask(http.MethodGet, p.profileAddr, path)
+		if err != nil {
+			return err
+		}
+		if got != status {
+			return failf("GET %s at the profile address answered %d, want %d", path, got, status)
+		}
+		return nil
+	})
+	sc.Step(`^GET (\S+) at the profile address says "([^"]+)"$`, func(path, want string) error {
+		_, body, err := p.ask(http.MethodGet, p.profileAddr, path)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(body, want) {
+			return failf("GET %s at the profile address says %q, want %q in it", path, body, want)
+		}
 		return nil
 	})
 	sc.Step(`^the hotline-proxy program runs with integration test-shop for the test vendor$`, func() error {
@@ -704,6 +731,9 @@ func (p *program) run(flags ...string) error {
 // and the program's calls would then reach the test vendor directly.
 func (p *program) pickPorts() {
 	p.proxyAddr, p.adminAddr = p.ports.take(), p.ports.take()
+	if p.profileAddr != "" {
+		p.profileAddr = p.ports.take()
+	}
 }
 
 // launch starts the program with the config already written, trusting the
@@ -728,6 +758,9 @@ func (p *program) begin(flags ...string) error {
 		source = p.fromServer
 	}
 	args := append(append([]string{"run", "--trust-file", "authority.pem"}, source...), flags...)
+	if p.profileAddr != "" {
+		args = append(args, "--profile-address", p.profileAddr)
+	}
 	if !slices.Contains(flags, "--drain-delay") {
 		// Scenarios about other things stop at once, not after the
 		// usual wait for Kubernetes.
@@ -755,19 +788,26 @@ func (p *program) launchUntil(address string, flags ...string) error {
 	return failf("the program did not listen on %s:\n%s", address, p.stderr.String())
 }
 
-// askAdmin sends one request to the admin port and gives its status.
-func (p *program) askAdmin(method, path string) (int, error) {
-	req, err := http.NewRequestWithContext(context.Background(), method, "http://"+p.adminAddr+path, nil)
+// ask sends one request to address, and gives the status and the body it
+// answers.
+func (*program) ask(method, address, path string) (status int, body string, err error) {
+	req, err := http.NewRequestWithContext(context.Background(), method, "http://"+address+path, nil)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
-	return resp.StatusCode, nil
+	defer func() { _ = resp.Body.Close() }()
+	read, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(read), err
+}
+
+// askAdmin sends one request to the admin port and gives its status.
+func (p *program) askAdmin(method, path string) (int, error) {
+	status, _, err := p.ask(method, p.adminAddr, path)
+	return status, err
 }
 
 func (p *program) startVendors() {
@@ -822,7 +862,7 @@ func (p *program) config(validateOnly bool) string {
 	if p.console {
 		telemetry = "  - console: {}\n"
 	}
-	if p.pprof {
+	if p.retiredPprofKey {
 		telemetry += "telemetry:\n  pprof: true\n"
 	}
 	// The test vendor runs on this computer, an internal address, so the

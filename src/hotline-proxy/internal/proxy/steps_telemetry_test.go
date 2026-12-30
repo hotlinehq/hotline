@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,17 +58,6 @@ func telemetrySteps(sc *godog.ScenarioContext, sut *telemetrySUT) {
 	sc.Step(`^a config with no telemetry section$`, func() error {
 		sut.receiver.stop()
 		sut.receiver = nil
-		return nil
-	})
-	sc.Step(`^the telemetry section turns on the profile pages$`, func() error {
-		sut.telemetryPprof = true
-		return nil
-	})
-	sc.Step(`^lock waits are (not )?sampled$`, func(not string) error {
-		// -1 reads the setting without changing it.
-		if sampled := runtime.SetMutexProfileFraction(-1); (sampled == 0) != (not != "") {
-			return failf("one lock wait in %d is sampled", sampled)
-		}
 		return nil
 	})
 	sc.Step(`^the telemetry section turns off (\S+)$`, func(name string) error {
@@ -606,8 +594,6 @@ type telemetrySUT struct {
 	lastMetric string
 	// telemetryExtra are more lines for the telemetry section's otlp.
 	telemetryExtra string
-	// telemetryPprof turns on the profile pages in the telemetry section.
-	telemetryPprof bool
 	// unsetOwnInterval leaves the interval out of the telemetry section, so
 	// the default applies. Otherwise it is 20ms, to keep tests quick.
 	unsetOwnInterval bool
@@ -636,9 +622,6 @@ func (sut *telemetrySUT) Close() {
 // section is the config's telemetry section.
 func (sut *telemetrySUT) section() string {
 	if sut.receiver == nil || sut.removed {
-		if sut.telemetryPprof {
-			return "telemetry:\n  pprof: true\n"
-		}
 		return ""
 	}
 	var b strings.Builder
@@ -653,18 +636,13 @@ func (sut *telemetrySUT) section() string {
 		}
 		fmt.Fprintf(&b, "    - %q\n", name)
 	}
-	if sut.telemetryPprof {
-		b.WriteString("  pprof: true\n")
-	}
 	return b.String()
 }
 
-// turnOffMetrics turns off a metric in the telemetry section, and
-// turnOnProfilePages turns on the profile pages.
+// turnOffMetrics turns off a metric in the telemetry section.
 func (sut *telemetrySUT) turnOffMetrics(metric string) {
 	sut.telemetryDisable = append(sut.telemetryDisable, metric)
 }
-func (sut *telemetrySUT) turnOnProfilePages() { sut.telemetryPprof = true }
 
 // moveToAnotherReceiver sends the proxy's own numbers to a new receiver,
 // or adds the section when there was none; sendEvery20ms sets the

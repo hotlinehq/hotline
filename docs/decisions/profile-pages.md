@@ -11,7 +11,17 @@ Full wording in [features/profile-pages.feature](../../src/hotline-proxy/interna
 5. The load test turns it on by writing it into the config it generates. The old `-tags loadprofile` build and `HOTLINE_LOAD_PPROF_ADDR` are gone.
 6. Sending profiles to a profile store (Pyroscope) is not part of the proxy. OpenTelemetry has no stable profiles signal in the Go SDK yet, no vendor library and no Grafana Alloy in the product: OpenTelemetry stays the facade, and a Collector (contrib) is the only middle piece if one is needed. The load test may upload its saved files by itself later.
 
+## Only the command line turns them on (Peter, 2026-12-29, proxy health Q101)
+
+This replaces points 1 to 5 above.
+
+1. `--profile-address 127.0.0.1:6060` on `hotline-proxy run` serves the profile pages at that address, for the program's whole life. No config can turn them on, from a file or from a control plane, as one config of a control plane goes to many proxies.
+2. They are never on the admin port, whose address a config sets: the person who starts the proxy picks who can reach them, such as this machine only. The proxy logs a warning at start, as they have no password. An address it cannot listen on stops it at start.
+3. One wait on a lock in 100 is sampled while they are served, for the mutex page.
+4. `telemetry.pprof`, which turned them on until then, is only a warning that names the new option, so a config of then still loads. An empty value says nothing, so it is ignored without a warning.
+5. The load test starts the proxy with the option. A build from before it lacks the option, so the runner asks the build's help first and writes `telemetry.pprof: true` for an older one, which serves the pages on its admin port as it did.
+
 ## Tripwires (2026-11-25)
 
-- Confirmation: the profile pages are served only when `telemetry.pprof` is on, and the proxy then logs one warning (`serveAdmin` in `internal/proxy/proxy.go`).
-- Revisit if the admin port gets a password or client certificates, or the OpenTelemetry Go SDK gets a stable profiles signal.
+- Confirmation: the profile pages are served only with `--profile-address`, and the proxy then logs one warning (`serveProfilePages` in `cmd/profile.go`).
+- Revisit if the OpenTelemetry Go SDK gets a stable profiles signal, or the proxy runs where its command line cannot be changed.

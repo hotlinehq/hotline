@@ -243,7 +243,7 @@ var _ = Describe("Saving a profile from the proxy", func() {
 		page := httptest.NewServer(http.NotFoundHandler())
 		DeferCleanup(page.Close)
 		err := run.FetchProfile(page.URL+"/debug/pprof/allocs", filepath.Join(GinkgoT().TempDir(), "x"))
-		Expect(err).To(MatchError(ContainSubstring("telemetry.pprof")))
+		Expect(err).To(MatchError(ContainSubstring("--profile-address")))
 	})
 })
 
@@ -259,11 +259,11 @@ var _ = Describe("Reading memory handed out from the proxy's own page", func() {
 		Expect(got).To(Equal(uint64(123456789)))
 	})
 
-	It("says there is no page when the proxy has telemetry.pprof off or lacks it", func() {
+	It("says there is no page when the proxy was started without --profile-address or lacks it", func() {
 		page := httptest.NewServer(http.NotFoundHandler())
 		DeferCleanup(page.Close)
 		_, err := run.TotalAllocated(page.URL[len("http://"):])
-		Expect(err).To(MatchError(ContainSubstring("telemetry.pprof")))
+		Expect(err).To(MatchError(ContainSubstring("--profile-address")))
 	})
 
 	It("says there is no page when nothing listens", func() {
@@ -360,9 +360,34 @@ var _ = Describe("Keeping the proxy's log", func() {
 
 var _ = Describe("How the load test starts the proxy", func() {
 	It("asks for the info log level, so its starting and stopping show in the job log", func() {
-		args := run.ProxyArgs("hotline-proxy.yaml", "vendor.pem")
+		sut := forProxyStart()
+
+		args := sut.Args()
+
 		Expect(args).To(ContainElements("--log-level", "info"))
 		Expect(args).To(ContainElements("--config", "hotline-proxy.yaml", "--trust-file", "vendor.pem"))
+	})
+
+	It("serves the profile pages at an address of their own, as only the command line turns them on", func() {
+		sut := forProxyStart().forBuildWhoseHelpSays("  -profile-address string")
+
+		Expect(sut.Offers()).To(BeTrue())
+		Expect(sut.Args()).To(ContainElements("--profile-address", "127.0.0.1:6060"))
+		Expect(sut.TelemetryLine()).To(BeEmpty())
+	})
+
+	It("turns them on in the config of an older build, which would not start with an option it lacks", func() {
+		sut := forProxyStart().forBuildWhoseHelpSays("  -drain-delay duration")
+
+		Expect(sut.Offers()).To(BeFalse())
+		Expect(sut.Args()).NotTo(ContainElement("--profile-address"))
+		Expect(sut.TelemetryLine()).To(Equal("  pprof: true\n"))
+	})
+
+	It("takes a build that cannot be asked as one without the option", func() {
+		sut := forProxyStart().forNoBuild()
+
+		Expect(sut.Offers()).To(BeFalse())
 	})
 })
 
@@ -374,7 +399,7 @@ var _ = Describe("The proxy's metric interval in the load test", func() {
 
 	It("refuses a long interval when the memory has to come from the proxy's numbers", func() {
 		err := run.CheckMetricInterval("60s", false)
-		Expect(err).To(MatchError(ContainSubstring("telemetry.pprof")))
+		Expect(err).To(MatchError(ContainSubstring("--profile-address")))
 		Expect(run.CheckMetricInterval("1s", false)).To(Succeed())
 	})
 
@@ -442,3 +467,38 @@ var _ = Describe("Giving the proxy its own cores", func() {
 		Expect(args).To(Equal([]string{"-c", "0,1", "out/hotline-proxy", "-config", "c.yaml"}))
 	})
 })
+
+func forProxyStart() *proxyStartSUT {
+	return &proxyStartSUT{proxy: filepath.Join(GinkgoT().TempDir(), "none")}
+}
+
+// proxyStartSUT is how the runner starts a built proxy: the options it
+// passes, and the line of the telemetry section it writes.
+type proxyStartSUT struct {
+	proxy string
+}
+
+// forBuildWhoseHelpSays is a build whose run command lists one option, on
+// standard error as the proxy does.
+func (s *proxyStartSUT) forBuildWhoseHelpSays(line string) *proxyStartSUT {
+	s.proxy = filepath.Join(GinkgoT().TempDir(), "hotline-proxy")
+	Expect(os.WriteFile(s.proxy, []byte("#!/bin/sh\necho '"+line+"' >&2\n"), 0o700)).To(Succeed()) //nolint:gosec // a program of the test
+	return s
+}
+
+// forNoBuild is a path where no program is.
+func (s *proxyStartSUT) forNoBuild() *proxyStartSUT { return s }
+
+func (s *proxyStartSUT) Offers() bool { return run.OffersProfileAddress(s.proxy) }
+
+// Args are the options of the proxy, with the pages at 127.0.0.1:6060 when
+// the build offers them, or none when it does not, as the runner picks.
+func (s *proxyStartSUT) Args() []string {
+	address := ""
+	if s.Offers() {
+		address = "127.0.0.1:6060"
+	}
+	return run.ProxyArgs("hotline-proxy.yaml", "vendor.pem", address)
+}
+
+func (s *proxyStartSUT) TelemetryLine() string { return run.RetiredPprofYAML(s.Offers()) }

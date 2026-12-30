@@ -27,7 +27,7 @@ var liveScript []byte
 var (
 	errNoLiveDelays = errors.New("k6 summary has no message_delay: was k6 built with load/k6ws (make k6)?")
 	errNoSessions   = errors.New("a live shape needs -sessions above 0")
-	errLiveInexact  = errors.New("a live shape needs a proxy that serves its memory exactly (telemetry.pprof)")
+	errLiveInexact  = errors.New("a live shape needs a proxy that serves its memory exactly (--profile-address)")
 	errLiveFailed   = errors.New("sessions failed")
 )
 
@@ -207,7 +207,7 @@ func RunLive(cfg Config) (string, error) {
 	}
 	defer KeepProxyLog(work, dir)
 	defer p.stop()
-	if _, err := TotalAllocated(p.pprofAddr); err != nil {
+	if _, err := TotalAllocated(p.profileAddr); err != nil {
 		return "", errLiveInexact
 	}
 	scriptPath := filepath.Join(work, "live.js")
@@ -320,7 +320,7 @@ func (d liveDriver) k6run(summary, duration string, viaProxy bool, sessions int,
 // measured runs k6 through the proxy and reads the proxy's own cost and
 // what its records said.
 func (d liveDriver) measured(p *proxyProcess, receiver *fakes.Receiver, summary, duration string, sessions, repeat int) (LiveResult, error) {
-	alloc0, err := TotalAllocated(p.pprofAddr)
+	alloc0, err := TotalAllocated(p.profileAddr)
 	if err != nil {
 		return LiveResult{}, err
 	}
@@ -341,7 +341,7 @@ func (d liveDriver) measured(p *proxyProcess, receiver *fakes.Receiver, summary,
 	if err != nil {
 		return LiveResult{}, err
 	}
-	alloc1, err := TotalAllocated(p.pprofAddr)
+	alloc1, err := TotalAllocated(p.profileAddr)
 	if err != nil {
 		return LiveResult{}, err
 	}
