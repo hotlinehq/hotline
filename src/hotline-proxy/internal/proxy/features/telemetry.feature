@@ -259,6 +259,30 @@ Feature: The proxy's own telemetry
     Then the telemetry receiver gets no metric starting with go.
     And the telemetry receiver gets the metric hotline.spec_check.queue.size
 
+  Scenario Outline: Each metric the proxy sends about itself can be turned off by its name
+    The control plane refuses to turn off one its proxy details read, so a
+    name the proxy does not know would let that rule miss it (2026-12-29).
+    Given the telemetry section turns off <metric>
+    When the proxy starts
+    Then the telemetry receiver gets no metric <metric>
+    And the proxy logs no warning naming <metric>
+
+    Examples:
+      | metric                                |
+      | hotline.spec_check.dropped            |
+      | hotline.spec_check.queue.memory.usage |
+      | hotline.panics.caught                 |
+      | hotline.integration.waiting           |
+      | hotline.integration.unknown           |
+      | hotline.integration.not_confirmed     |
+
+  Scenario: The size of the spec check queue can be turned off by its name
+    The receiver checks its other metrics once this one has come, so only
+    the warning is checked here.
+    Given the telemetry section turns off hotline.spec_check.queue.size
+    When the proxy starts
+    Then the proxy logs no warning naming hotline.spec_check.queue.size
+
   Scenario: A name that matches none of the proxy's metrics is a warning
     Given the telemetry section turns off hotline.spec_check.queue.siez
     When the proxy starts

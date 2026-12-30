@@ -315,6 +315,10 @@ func (d *demo) addProxyConfigs(ctx context.Context, by, organization uuid.UUID) 
 				"endpoint": d.pushAddress,
 				"headers":  map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}}, "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB",
 			}}},
+			Telemetry: map[string]any{"otlp": map[string]any{
+				"endpoint": d.pushAddress,
+				"headers":  map[string]any{"Authorization": map[string]any{"env": "OTLP_AUTHORIZATION"}},
+			}},
 		}); err != nil {
 			return err
 		}

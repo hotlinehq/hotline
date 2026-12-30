@@ -58,7 +58,9 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   const [name, setName] = useState(from?.name ?? '');
   const [tags, setTags] = useState(() => linesOf(from?.tags ?? {}));
   const [lines, setLines] = useState(() => (from === undefined ? newSettings : settingLinesOf(from)));
-  const [reviewed, setReviewed] = useState<NewProxyConfig | undefined>(back);
+  const [reviewed, setReviewed] = useState<NewProxyConfig | undefined>(
+    back === undefined ? undefined : contentOf(back),
+  );
   const [wrong, setWrong] = useState('');
   const { busy, error, run } = useAction();
 
@@ -150,13 +152,23 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   );
 }
 
-// contentOf leaves out what only a saved version has.
-const contentOf = ({ name, tags = {}, listeners, certs, exporters }: NewProxyConfig): NewProxyConfig => ({
+// contentOf leaves out what only a saved version has. A version saved before
+// a telemetry section was needed has none, which the control plane refuses
+// with why.
+const contentOf = ({
+  name,
+  tags = {},
+  listeners,
+  certs,
+  exporters,
+  telemetry = {},
+}: Omit<NewProxyConfig, 'telemetry'> & Partial<Pick<NewProxyConfig, 'telemetry'>>): NewProxyConfig => ({
   name,
   tags,
   listeners,
   ...(certs === undefined ? {} : { certs }),
   exporters,
+  telemetry,
 });
 
 // Problems are all that a proxy would say about the settings, as they may be many.
@@ -379,6 +391,23 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
                 }}
               />
             )}
+            {line.kind === 'otlp' && (
+              <TelemetryTick
+                line={line}
+                change={(part) => {
+                  // The proxy sends its own numbers to one place only.
+                  setLines(
+                    lines.map((other) =>
+                      other.key === line.key
+                        ? { ...other, ...part }
+                        : part.sendsTelemetry === true
+                          ? { ...other, sendsTelemetry: false }
+                          : other,
+                    ),
+                  );
+                }}
+              />
+            )}
             <More
               of={line.more}
               open={line.kind === 'other'}
@@ -390,6 +419,42 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
         );
       })}
     </Section>
+  );
+}
+
+// TelemetryTick sends the proxy's own numbers to the collector too, so its
+// details can show them (Q79, Q98).
+function TelemetryTick({
+  line,
+  change,
+}: {
+  line: ExporterLine;
+  change: (part: Partial<ExporterLine>) => void;
+}): JSX.Element {
+  return (
+    <div className="fields">
+      <label className="pick">
+        <input
+          type="checkbox"
+          checked={line.sendsTelemetry}
+          onChange={(event) => {
+            change({ sendsTelemetry: event.target.checked });
+          }}
+        />
+        Also send the proxy&apos;s own health numbers here
+      </label>
+      {line.sendsTelemetry && (
+        <Field
+          label="How often"
+          hint="Such as 30s or 2m. Every minute when empty."
+          value={line.metricInterval}
+          placeholder="1m"
+          onChange={(event) => {
+            change({ metricInterval: event.target.value });
+          }}
+        />
+      )}
+    </div>
   );
 }
 

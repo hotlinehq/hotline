@@ -216,6 +216,7 @@ export function proxyConfig(value: unknown): ProxyConfig {
     listeners: record(o['listeners']),
     ...(o['certs'] === undefined ? {} : { certs: record(o['certs']) }),
     exporters: each(o['exporters'], record),
+    ...(o['telemetry'] === undefined ? {} : { telemetry: record(o['telemetry']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
   };

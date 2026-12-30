@@ -627,6 +627,7 @@ func listeningAt(address string) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: map[string]any{"apps": map[string]any{"address": address}},
 		Exporters: []map[string]any{{"otlp": map[string]any{"endpoint": "https://otlp.acme.example/otlp", "queueFolder": "/var/lib/hotline/queue", "queueDisk": "1GiB"}}},
+		Telemetry: map[string]any{"otlp": map[string]any{"endpoint": "https://otlp.acme.example/otlp"}},
 	}
 }
 

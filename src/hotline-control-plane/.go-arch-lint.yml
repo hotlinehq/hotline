@@ -158,6 +158,7 @@ deps:
   proxyconfigs:
     mayDependOn:
       - naming
+      - observability
       - proxies
   sampleapi:
     mayDependOn:

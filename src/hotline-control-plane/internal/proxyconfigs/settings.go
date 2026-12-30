@@ -4,7 +4,12 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"hotline-control-plane/internal/observability"
 
 	proxyconfig "hotline-proxy-config"
 )
@@ -48,7 +53,15 @@ func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
-	problems := secretsIn("exporters", listOf(s.Exporters))
+	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
+	problems = append(problems, s.detailsTurnedOff()...)
+	// The profile pages show the proxy's memory, its goroutines and what it
+	// is doing, on an admin port without a password. One config of the
+	// control plane goes to every proxy of an organization, so it never turns
+	// them on (Peter, 2026-12-29, proxy health Q99).
+	if s.servesProfilePages() {
+		problems = append(problems, "telemetry.pprof: the control plane does not turn on the profile pages, as the admin port has no password; turn them on in the file of one proxy")
+	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
@@ -65,7 +78,70 @@ func (s Settings) problems(pushAddress string) []string {
 	if len(problems) == 0 && !s.sendAllTo(pushAddress) {
 		problems = append(problems, "no otlp exporter sends logs, traces and metrics to "+pushAddress+", where the organization's observability source takes them")
 	}
+	if len(problems) == 0 && !s.sendsOwnTo(pushAddress) {
+		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
+	}
 	return problems
+}
+
+// servesProfilePages says whether the proxy may serve its profile pages,
+// read as the proxy reads its file: YAML takes words such as "on" and "yes"
+// as true, even quoted, and a value read on the proxy's machine may be
+// either.
+func (s Settings) servesProfilePages() bool {
+	switch pprof := s.Telemetry["pprof"].(type) {
+	case nil:
+		return false
+	case bool:
+		return pprof
+	case string:
+		var on bool
+		return yaml.Unmarshal([]byte(strconv.Quote(pprof)), &on) != nil || on
+	default:
+		// Such as { env: NAME }: what the proxy's machine holds may turn
+		// them on.
+		return true
+	}
+}
+
+// detailsTurnedOff names each entry of telemetry.disable that turns off a
+// metric the proxy's details read: without it a tile stays empty, or the
+// proxy looks silent while it sends (Peter, 2026-12-29, proxy health Q100).
+func (s Settings) detailsTurnedOff() []string {
+	written := "telemetry.disable: write each name out, as the control plane checks that the proxy's details still get theirs"
+	disable, isList := s.Telemetry["disable"].([]any)
+	if !isList && s.Telemetry["disable"] != nil {
+		return []string{written}
+	}
+	var problems []string
+	for _, entry := range disable {
+		pattern, isName := entry.(string)
+		if !isName {
+			problems = append(problems, written)
+			continue
+		}
+		var read []string
+		for _, measure := range observability.Measures() {
+			metric := measure.Reads().Metric
+			if slices.Contains(proxyconfig.OwnMetrics(), metric) && proxyconfig.Matches(pattern, metric) && !slices.Contains(read, metric) {
+				read = append(read, metric)
+			}
+		}
+		if len(read) > 0 {
+			problems = append(problems, "telemetry.disable: "+pattern+" turns off "+strings.Join(read, " and ")+", which the proxy's details read")
+		}
+	}
+	return problems
+}
+
+// sendsOwnTo says whether the telemetry section sends the proxy's own
+// numbers to an address, so that the proxy's details can show them (Peter,
+// 2026-12-27, proxy health Q79). As for an exporter, an endpoint that the
+// proxy reads on its own machine is not known here.
+func (s Settings) sendsOwnTo(address string) bool {
+	otlp, _ := s.Telemetry["otlp"].(map[string]any)
+	endpoint, _ := otlp["endpoint"].(string)
+	return endpoint != "" && strings.TrimSuffix(endpoint, "/") == strings.TrimSuffix(address, "/")
 }
 
 // sendAllTo says whether an OTLP exporter sends logs, traces and metrics to an
@@ -96,6 +172,8 @@ var inOneLine = regexp.MustCompile(`^line \d+: `)
 // proxy would warn of every time it starts is a mistake here, such as the name
 // of a setting that is misspelt.
 func isExpected(warning string) bool {
+	// A missing telemetry section is a problem of its own, named after the
+	// rules of the proxy.
 	return strings.HasPrefix(warning, "there is no telemetry section") ||
 		strings.HasSuffix(warning, "so the proxy checks this section")
 }

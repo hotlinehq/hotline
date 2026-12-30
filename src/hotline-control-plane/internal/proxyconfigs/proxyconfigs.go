@@ -67,6 +67,9 @@ type Settings struct {
 	Listeners map[string]any   `json:"listeners"`
 	Certs     map[string]any   `json:"certs,omitempty"`
 	Exporters []map[string]any `json:"exporters"`
+	// Telemetry is where proxies send their own numbers, as `telemetry` in a
+	// proxy's config file. A config saved before it was needed has none.
+	Telemetry map[string]any `json:"telemetry,omitempty"`
 }
 
 // UsedAPI is an api that integrations have.

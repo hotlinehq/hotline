@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test as base, expect } from '@playwright/test';
 import type { APIRequestContext, FrameLocator, Locator, Page } from '@playwright/test';
-import { apis, createdProxyToken, integration, proxyConfigs, recoveryCodes } from '../src/read.ts';
+import { apis, createdProxyToken, integration, proxyConfigs, proxyConfigVersions, recoveryCodes } from '../src/read.ts';
 import type { ProxySeries, Query, Tags } from '../src/read.ts';
 
 const password = 'correct horse battery';
@@ -62,7 +62,15 @@ export const toSource = {
   otlp: { endpoint: 'http://127.0.0.1:4322', queueFolder: '/var/lib/hotline/queue', queueDisk: '1GiB' },
 };
 
-const plainSettings = { listeners: { apps: { address: 'tcp://:8080' } }, exporters: [toSource] };
+// ownToSource is the telemetry section that sends the proxy's own numbers to
+// the observability source.
+export const ownToSource = { otlp: { endpoint: 'http://127.0.0.1:4322' } };
+
+const plainSettings = {
+  listeners: { apps: { address: 'tcp://:8080' } },
+  exporters: [toSource],
+  telemetry: ownToSource,
+};
 
 export class Hotline {
   readonly page: Page;
@@ -274,6 +282,24 @@ export class Hotline {
     await this.page.getByLabel('Stack', { exact: true }).fill(stack);
     await this.page.getByLabel('Grafana Cloud token').fill(token);
     await this.press('Fill in from Grafana Cloud');
+  }
+
+  // versionsSavedBeforeTelemetry has the versions of proxy configs read as
+  // if they were saved before a telemetry section was needed: with none.
+  async versionsSavedBeforeTelemetry(): Promise<void> {
+    await this.page.route('**/api/v1/proxy-configs/*/versions', async (route) => {
+      const response = await route.fetch();
+      const versions = proxyConfigVersions(await response.json()).map(({ telemetry: _none, ...version }) => version);
+      await route.fulfill({ response, json: { versions } });
+    });
+  }
+
+  // versionsFailOnce has the first question for the versions of a proxy
+  // config fail, as on a network blip.
+  async versionsFailOnce(): Promise<void> {
+    await this.page.route('**/api/v1/proxy-configs/*/versions', (route) => route.fulfill({ status: 500 }), {
+      times: 1,
+    });
   }
 
   // hasProxyConfig makes a proxy config as another program does.

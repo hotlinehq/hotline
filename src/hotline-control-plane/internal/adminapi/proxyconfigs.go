@@ -13,7 +13,7 @@ func (a api) ListProxyConfigs(ctx context.Context, _ ListProxyConfigsRequest) (P
 
 func (a api) CreateProxyConfig(ctx context.Context, request CreateProxyConfigRequest) (ProxyConfig, error) {
 	body := request.Body
-	created, err := a.configs.Create(ctx, byOf(ctx), organizationIn(ctx), body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters))
+	created, err := a.configs.Create(ctx, byOf(ctx), organizationIn(ctx), body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry))
 	return a.savedProxyConfig(ctx, created, err)
 }
 
@@ -24,7 +24,7 @@ func (a api) GetProxyConfig(ctx context.Context, request GetProxyConfigRequest) 
 
 func (a api) ChangeProxyConfig(ctx context.Context, request ChangeProxyConfigRequest) (ProxyConfig, error) {
 	body := request.Body
-	changed, err := a.configs.Change(ctx, byOf(ctx), organizationIn(ctx), request.ProxyConfigID, body.Version, body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters))
+	changed, err := a.configs.Change(ctx, byOf(ctx), organizationIn(ctx), request.ProxyConfigID, body.Version, body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry))
 	return a.savedProxyConfig(ctx, changed, err)
 }
 
@@ -49,10 +49,11 @@ func (a api) ListProxyConfigVersions(ctx context.Context, request ListProxyConfi
 	return ProxyConfigVersionList{Versions: each(versions, proxyConfigOf)}, refused(err)
 }
 
-func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter) proxyconfigs.Settings {
+func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter, telemetry ProxyTelemetry) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: listeners, Certs: orZero(certs),
 		Exporters: each(exporters, func(e ProxyExporter) map[string]any { return e }),
+		Telemetry: telemetry,
 	}
 }
 
@@ -64,6 +65,9 @@ func proxyConfigOf(c proxyconfigs.ProxyConfig) ProxyConfig {
 	}
 	if certs := ProxyCerts(c.Settings.Certs); len(certs) > 0 {
 		reply.Certs = &certs
+	}
+	if telemetry := ProxyTelemetry(c.Settings.Telemetry); len(telemetry) > 0 {
+		reply.Telemetry = &telemetry
 	}
 	return reply
 }

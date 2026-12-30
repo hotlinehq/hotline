@@ -1531,6 +1531,10 @@ export interface components {
         ProxyExporter: {
             [key: string]: unknown;
         };
+        /** @description Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set. */
+        ProxyTelemetry: {
+            [key: string]: unknown;
+        };
         NewProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
             name: string;
@@ -1540,6 +1544,7 @@ export interface components {
             certs?: components["schemas"]["ProxyCerts"];
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
+            telemetry: components["schemas"]["ProxyTelemetry"];
         };
         ChangedProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1550,6 +1555,7 @@ export interface components {
             certs?: components["schemas"]["ProxyCerts"];
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
+            telemetry: components["schemas"]["ProxyTelemetry"];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
@@ -1565,6 +1571,8 @@ export interface components {
             listeners: components["schemas"]["ProxyListeners"];
             certs?: components["schemas"]["ProxyCerts"];
             exporters: components["schemas"]["ProxyExporter"][];
+            /** @description Left out in a version saved before it was needed, whose proxies send none of their own numbers until it is changed. */
+            telemetry?: components["schemas"]["ProxyTelemetry"];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
@@ -3445,6 +3453,16 @@ export interface operations {
                      *               }
                      *             }
                      *           ],
+                     *           "telemetry": {
+                     *             "otlp": {
+                     *               "endpoint": "https://otlp.acme.example/otlp",
+                     *               "headers": {
+                     *                 "Authorization": {
+                     *                   "env": "OTLP_AUTHORIZATION"
+                     *                 }
+                     *               }
+                     *             }
+                     *           },
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -3499,7 +3517,17 @@ export interface operations {
                  *             "queueDisk": "1GiB"
                  *           }
                  *         }
-                 *       ]
+                 *       ],
+                 *       "telemetry": {
+                 *         "otlp": {
+                 *           "endpoint": "https://otlp.acme.example/otlp",
+                 *           "headers": {
+                 *             "Authorization": {
+                 *               "env": "OTLP_AUTHORIZATION"
+                 *             }
+                 *           }
+                 *         }
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["NewProxyConfig"];
@@ -3547,6 +3575,16 @@ export interface operations {
                      *           }
                      *         }
                      *       ],
+                     *       "telemetry": {
+                     *         "otlp": {
+                     *           "endpoint": "https://otlp.acme.example/otlp",
+                     *           "headers": {
+                     *             "Authorization": {
+                     *               "env": "OTLP_AUTHORIZATION"
+                     *             }
+                     *           }
+                     *         }
+                     *       },
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3609,6 +3647,16 @@ export interface operations {
                      *           }
                      *         }
                      *       ],
+                     *       "telemetry": {
+                     *         "otlp": {
+                     *           "endpoint": "https://otlp.acme.example/otlp",
+                     *           "headers": {
+                     *             "Authorization": {
+                     *               "env": "OTLP_AUTHORIZATION"
+                     *             }
+                     *           }
+                     *         }
+                     *       },
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3664,6 +3712,16 @@ export interface operations {
                  *           }
                  *         }
                  *       ],
+                 *       "telemetry": {
+                 *         "otlp": {
+                 *           "endpoint": "https://otlp.acme.example/otlp",
+                 *           "headers": {
+                 *             "Authorization": {
+                 *               "env": "OTLP_AUTHORIZATION"
+                 *             }
+                 *           }
+                 *         }
+                 *       },
                  *       "version": 1
                  *     }
                  */
@@ -3712,6 +3770,16 @@ export interface operations {
                      *           }
                      *         }
                      *       ],
+                     *       "telemetry": {
+                     *         "otlp": {
+                     *           "endpoint": "https://otlp.acme.example/otlp",
+                     *           "headers": {
+                     *             "Authorization": {
+                     *               "env": "OTLP_AUTHORIZATION"
+                     *             }
+                     *           }
+                     *         }
+                     *       },
                      *       "version": 2,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3797,6 +3865,16 @@ export interface operations {
                      *               }
                      *             }
                      *           ],
+                     *           "telemetry": {
+                     *             "otlp": {
+                     *               "endpoint": "https://otlp.acme.example/otlp",
+                     *               "headers": {
+                     *                 "Authorization": {
+                     *                   "env": "OTLP_AUTHORIZATION"
+                     *                 }
+                     *               }
+                     *             }
+                     *           },
                      *           "version": 2,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         },
@@ -3834,6 +3912,16 @@ export interface operations {
                      *               }
                      *             }
                      *           ],
+                     *           "telemetry": {
+                     *             "otlp": {
+                     *               "endpoint": "https://otlp.acme.example/otlp",
+                     *               "headers": {
+                     *                 "Authorization": {
+                     *                   "env": "OTLP_AUTHORIZATION"
+                     *                 }
+                     *               }
+                     *             }
+                     *           },
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         }
