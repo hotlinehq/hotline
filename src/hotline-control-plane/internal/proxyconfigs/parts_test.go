@@ -136,6 +136,7 @@ var _ = Describe("A certificate", func() {
 
 		Expect(err).To(MatchError(MatchRegexp(`: proxy config “stage”: they have 6[0-9]{4} bytes, and may have 65536$`)))
 		Expect(sut.Get(context.Background(), sut.acme, stage.ID)).To(Equal(stage))
+		Expect(sut.GetPart(context.Background(), sut.acme, proxyconfigs.Certificate, shown.ID)).To(Equal(shown))
 	})
 
 	It("is not changed over a version that somebody saved in the meantime, or when it is not there", func() {
