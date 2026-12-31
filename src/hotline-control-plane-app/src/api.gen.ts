@@ -4,5254 +4,5283 @@
  */
 
 export interface paths {
-    "/livez": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check that it runs
-         * @description For a program that starts the control plane again when it hangs, such
-         *     as Kubernetes. It says nothing of what the control plane depends on.
-         */
-        get: operations["getLiveness"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+  '/livez': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/readyz": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Check that it can take calls
-         * @description For a program that decides where calls go, such as Kubernetes. It
-         *     gives a `503` while the control plane cannot use its database, or the
-         *     database has no schema this version works with. Which of them it is
-         *     stands in the control plane's log.
-         */
-        get: operations["getReadiness"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Check that it runs
+     * @description For a program that starts the control plane again when it hangs, such
+     *     as Kubernetes. It says nothing of what the control plane depends on.
+     */
+    get: operations['getLiveness'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/readyz': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log in
-         * @description The session ends 8 hours after its last use, and 7 days after the
-         *     login at the latest. A wrong password and an unknown email get the
-         *     same `401`. After 10 failed logins for one email, or 100 from one
-         *     network address, each more gets a `429` until 10 minutes after the
-         *     first.
-         */
-        post: operations["logIn"];
-        /**
-         * Log out of this browser
-         * @description The browser forgets the cookie. A copy of it, if somebody has one,
-         *     works for up to 10 minutes more, but no longer inside an organization. Wait for the replies of other calls
-         *     first: one that comes later can bring a new cookie.
-         */
-        delete: operations["logOut"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Check that it can take calls
+     * @description For a program that decides where calls go, such as Kubernetes. It
+     *     gives a `503` while the control plane cannot use its database, or the
+     *     database has no schema this version works with. Which of them it is
+     *     stands in the control plane's log.
+     */
+    get: operations['getReadiness'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/session': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See how users can log in */
-        get: operations["getLoginOptions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Log in
+     * @description The session ends 8 hours after its last use, and 7 days after the
+     *     login at the latest. A wrong password and an unknown email get the
+     *     same `401`. After 10 failed logins for one email, or 100 from one
+     *     network address, each more gets a `429` until 10 minutes after the
+     *     first.
+     */
+    post: operations['logIn'];
+    /**
+     * Log out of this browser
+     * @description The browser forgets the cookie. A copy of it, if somebody has one,
+     *     works for up to 10 minutes more, but no longer inside an organization. Wait for the replies of other calls
+     *     first: one that comes later can bring a new cookie.
+     */
+    delete: operations['logOut'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/google-login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start a login with Google
-         * @description Keep the secret in the browser tab, and send the browser to the address.
-         *     Google sends it back to `/login/callback` with a `state` and a `code`.
-         *     `logInWithGoogle` takes all three. It gets a `404` when nobody set up
-         *     the login with Google.
-         */
-        post: operations["startGoogleLogin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See how users can log in */
+    get: operations['getLoginOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/google-login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/google-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log in with Google
-         * @description The user has to have an account with the email of the Google account, or
-         *     the token of an invitation for that email, which they accept with this
-         *     call. A user who joins this way needs no password. After the first time the
-         *     user is known by the ID of the Google account, also when its email is another one
-         *     that Google runs.
-         *
-         *     It takes away the password that the user may have, and ends the sessions made
-         *     with it: from then on they log in with Google.
-         *
-         *     Only an email that Google runs is taken: one of gmail.com, or of a company
-         *     account at Google. Any other, one that no user has, and one of another
-         *     Google account than before get a `403`. A login that was
-         *     started elsewhere, or that Google does not confirm, gets a `400` and has to be
-         *     started again. A `409` says that the user is a member now, or was one, and has
-         *     to log in. Failures count as in `logIn`, for the network address.
-         */
-        post: operations["logInWithGoogle"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Start a login with Google
+     * @description Keep the secret in the browser tab, and send the browser to the address.
+     *     Google sends it back to `/login/callback` with a `state` and a `code`.
+     *     `logInWithGoogle` takes all three. It gets a `404` when nobody set up
+     *     the login with Google.
+     */
+    post: operations['startGoogleLogin'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/google-session': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-services/{loginName}/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start a login with an organization's own service
-         * @description Keep the secret in the browser tab, and send the browser to the address.
-         *     The service sends it back to `/login/NAME/callback` with a `state` and a
-         *     `code`. `logInWithService` takes all three. It gets a `404` when no
-         *     organization has its own login service under the short name.
-         */
-        post: operations["startServiceLogin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Log in with Google
+     * @description The user has to have an account with the email of the Google account, or
+     *     the token of an invitation for that email, which they accept with this
+     *     call. A user who joins this way needs no password. After the first time the
+     *     user is known by the ID of the Google account, also when its email is another one
+     *     that Google runs.
+     *
+     *     It takes away the password that the user may have, and ends the sessions made
+     *     with it: from then on they log in with Google.
+     *
+     *     Only an email that Google runs is taken: one of gmail.com, or of a company
+     *     account at Google. Any other, one that no user has, and one of another
+     *     Google account than before get a `403`. A login that was
+     *     started elsewhere, or that Google does not confirm, gets a `400` and has to be
+     *     started again. A `409` says that the user is a member now, or was one, and has
+     *     to log in. Failures count as in `logIn`, for the network address.
+     */
+    post: operations['logInWithGoogle'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-services/{loginName}/login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-services/{loginName}/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log in with an organization's own service
-         * @description The session opens this organization alone, whatever else the user is a member
-         *     of. The user has to be a member with the email that the service tells, or
-         *     be invited with it: this call accepts the invitation. After the first time the user
-         *     is known by the ID of their account at the service, also when its email is another one.
-         *
-         *     An email that no user or invitation has, that the service says is not
-         *     verified, or that came with another account before gets a `403`. A
-         *     login that was started elsewhere, or that the service does not
-         *     confirm, gets a `400` and has to be started again. Failures count as in
-         *     `logIn`, for the network address.
-         */
-        post: operations["logInWithService"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Start a login with an organization's own service
+     * @description Keep the secret in the browser tab, and send the browser to the address.
+     *     The service sends it back to `/login/NAME/callback` with a `state` and a
+     *     `code`. `logInWithService` takes all three. It gets a `404` when no
+     *     organization has its own login service under the short name.
+     */
+    post: operations['startServiceLogin'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-services/{loginName}/session': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-services/{loginName}/recovery-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log in with a recovery code
-         * @description For an admin whose organization's login service is broken. The code is
-         *     used up. The session opens this organization alone. A short name, email or
-         *     code that is wrong gets a `401`, and so does a user who is no admin
-         *     now. Failures count as in `logIn`, for the network address.
-         */
-        post: operations["logInWithRecoveryCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Log in with an organization's own service
+     * @description The session opens this organization alone, whatever else the user is a member
+     *     of. The user has to be a member with the email that the service tells, or
+     *     be invited with it: this call accepts the invitation. After the first time the user
+     *     is known by the ID of their account at the service, also when its email is another one.
+     *
+     *     An email that no user or invitation has, that the service says is not
+     *     verified, or that came with another account before gets a `403`. A
+     *     login that was started elsewhere, or that the service does not
+     *     confirm, gets a `400` and has to be started again. Failures count as in
+     *     `logIn`, for the network address.
+     */
+    post: operations['logInWithService'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-services/{loginName}/recovery-session': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-service": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See the login service */
-        get: operations["getLoginService"];
-        /**
-         * Save a login service to test it
-         * @description It takes the place of the one that waits for its test. Users log in as before
-         *     until `switchOnLoginService`. The service has to speak OpenID Connect
-         *     and answer on the internet. A short name that another organization has gets a
-         *     `409`, and so does another short name once users log in with it. It gets a `503` when the control plane was started
-         *     without a key for secrets.
-         */
-        put: operations["saveLoginService"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Log in with a recovery code
+     * @description For an admin whose organization's login service is broken. The code is
+     *     used up. The session opens this organization alone. A short name, email or
+     *     code that is wrong gets a `401`, and so does a user who is no admin
+     *     now. Failures count as in `logIn`, for the network address.
+     */
+    post: operations['logInWithRecoveryCode'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-service': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-service/test": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start the test of the login service
-         * @description It is a login through the service that was saved last, started as with
-         *     `startServiceLogin`. `switchOnLoginService` takes what comes back.
-         */
-        post: operations["testLoginService"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See the login service */
+    get: operations['getLoginService'];
+    /**
+     * Save a login service to test it
+     * @description It takes the place of the one that waits for its test. Users log in as before
+     *     until `switchOnLoginService`. The service has to speak OpenID Connect
+     *     and answer on the internet. A short name that another organization has gets a
+     *     `409`, and so does another short name once users log in with it. It gets a `503` when the control plane was started
+     *     without a key for secrets.
+     */
+    put: operations['saveLoginService'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-service/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/login-service/switch-on": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Switch the login service on
-         * @description It finishes the test. The service has to say that the user is the admin who
-         *     makes this call, by their email. From then on the organization opens
-         *     only with a login through the service, for this admin too, or with
-         *     a recovery code. The codes are shown only here.
-         */
-        post: operations["switchOnLoginService"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Start the test of the login service
+     * @description It is a login through the service that was saved last, started as with
+     *     `startServiceLogin`. `switchOnLoginService` takes what comes back.
+     */
+    post: operations['testLoginService'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/login-service/switch-on': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/recovery-codes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Make new recovery codes
-         * @description Those before stop working. Each lets an admin in once with
-         *     `logInWithRecoveryCode`. They are shown only here. It gets a `404` when the organization has no
-         *     login service that is on.
-         */
-        post: operations["createRecoveryCodes"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Switch the login service on
+     * @description It finishes the test. The service has to say that the user is the admin who
+     *     makes this call, by their email. From then on the organization opens
+     *     only with a login through the service, for this admin too, or with
+     *     a recovery code. The codes are shown only here.
+     */
+    post: operations['switchOnLoginService'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/recovery-codes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See who is logged in
-         * @description Tells who the user is and what they are a member of.
-         */
-        get: operations["getMe"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Make new recovery codes
+     * @description Those before stop working. Each lets an admin in once with
+     *     `logInWithRecoveryCode`. They are shown only here. It gets a `404` when the organization has no
+     *     login service that is on.
+     */
+    post: operations['createRecoveryCodes'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/organizations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List all organizations */
-        get: operations["listOrganizations"];
-        put?: never;
-        /**
-         * Make an organization
-         * @description It has no members yet: `inviteFirstAdmin` gets it an admin. A name that
-         *     another organization has gets a `409`.
-         */
-        post: operations["createOrganization"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See who is logged in
+     * @description Tells who the user is and what they are a member of.
+     */
+    get: operations['getMe'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/organizations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/organizations/{organizationId}/first-admin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Invite the first admin
-         * @description An earlier invitation to the organization stops working. From then on
-         *     the organization's own admins invite others: once it has an admin,
-         *     this gives a `409`.
-         */
-        post: operations["inviteFirstAdmin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List all organizations */
+    get: operations['listOrganizations'];
+    put?: never;
+    /**
+     * Make an organization
+     * @description It has no members yet: `inviteFirstAdmin` gets it an admin. A name that
+     *     another organization has gets a `409`.
+     */
+    post: operations['createOrganization'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/organizations/{organizationId}/first-admin': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/organizations/{organizationId}/first-admin/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Become the first admin
-         * @description For a server admin who runs the organization themselves. Any
-         *     invitation to the organization stops working. Once it has an admin,
-         *     this gives a `409`, and only its admins can let the server admin in.
-         */
-        post: operations["becomeFirstAdmin"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Invite the first admin
+     * @description An earlier invitation to the organization stops working. From then on
+     *     the organization's own admins invite others: once it has an admin,
+     *     this gives a `409`.
+     */
+    post: operations['inviteFirstAdmin'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/organizations/{organizationId}/first-admin/me': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the members */
-        get: operations["listMembers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Become the first admin
+     * @description For a server admin who runs the organization themselves. Any
+     *     invitation to the organization stops working. Once it has an admin,
+     *     this gives a `409`, and only its admins can let the server admin in.
+     */
+    post: operations['becomeFirstAdmin'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/members': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/members/{userId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Change a member's role
-         * @description They are logged out everywhere. One who is no admin any more also loses
-         *     the invitations and password links they made here. The last admin stays
-         *     one: that gives a `409`.
-         */
-        put: operations["changeRole"];
-        post?: never;
-        /**
-         * Remove a member
-         * @description They are logged out everywhere, the invitations and password links they
-         *     made here stop working, and their account stays. The last admin cannot
-         *     be removed: that gives a `409`.
-         */
-        delete: operations["removeMember"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the members */
+    get: operations['listMembers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/members/{userId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/members/{userId}/password-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Make a password link
-         * @description For a member who forgot their password.
-         *
-         *     The admin passes it on by hand: the control plane sends no email. The
-         *     member uses it with `setPassword` within 24 hours. The one before stops
-         *     working. A member who is also in another organization that a password
-         *     opens, or is the server admin, gets a `409`, as the link would open that
-         *     too: whoever runs the control plane makes their link with
-         *     `hotline-control-plane password-link`. An organization with its own
-         *     login service gets a `403`, as no password opens it.
-         */
-        post: operations["createPasswordLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Change a member's role
+     * @description They are logged out everywhere. One who is no admin any more also loses
+     *     the invitations and password links they made here. The last admin stays
+     *     one: that gives a `409`.
+     */
+    put: operations['changeRole'];
+    post?: never;
+    /**
+     * Remove a member
+     * @description They are logged out everywhere, the invitations and password links they
+     *     made here stop working, and their account stays. The last admin cannot
+     *     be removed: that gives a `409`.
+     */
+    delete: operations['removeMember'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/members/{userId}/password-link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/invitations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the open invitations */
-        get: operations["listInvitations"];
-        put?: never;
-        /**
-         * Invite someone
-         * @description The admin passes the token on by hand: the control plane sends no
-         *     email. It can be used once, within 24 hours, and is shown only now. An
-         *     earlier invitation of the same email stops working. A member gets a
-         *     `409`.
-         */
-        post: operations["inviteMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Make a password link
+     * @description For a member who forgot their password.
+     *
+     *     The admin passes it on by hand: the control plane sends no email. The
+     *     member uses it with `setPassword` within 24 hours. The one before stops
+     *     working. A member who is also in another organization that a password
+     *     opens, or is the server admin, gets a `409`, as the link would open that
+     *     too: whoever runs the control plane makes their link with
+     *     `hotline-control-plane password-link`. An organization with its own
+     *     login service gets a `403`, as no password opens it.
+     */
+    post: operations['createPasswordLink'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/invitations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/invitations/{invitationId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Withdraw an invitation */
-        delete: operations["withdrawInvitation"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the open invitations */
+    get: operations['listInvitations'];
+    put?: never;
+    /**
+     * Invite someone
+     * @description The admin passes the token on by hand: the control plane sends no
+     *     email. It can be used once, within 24 hours, and is shown only now. An
+     *     earlier invitation of the same email stops working. A member gets a
+     *     `409`.
+     */
+    post: operations['inviteMember'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/invitations/{invitationId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/apis": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the apis */
-        get: operations["listApis"];
-        put?: never;
-        /**
-         * Add an api
-         * @description An api is one API of a vendor: the vendor's host names, and the one version of a spec that
-         *     describes it. A version that is not ready gives a `422`.
-         *     All integrations that use the vendor share it. Another api of the organization with the same
-         *     name gives a `409`.
-         */
-        post: operations["createApi"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Withdraw an invitation */
+    delete: operations['withdrawInvitation'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apis': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/apis/{apiId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See an api */
-        get: operations["getApi"];
-        /**
-         * Change an api
-         * @description Gives the api this name, these hosts and this version of a spec. It changes at once for all
-         *     integrations that have it, and in the proxies that know them. When one of the integrations has
-         *     another api with one of these hosts, the reply is a `409`.
-         *
-         *     To try a new version of a spec with some proxies first, add another api with it.
-         */
-        put: operations["changeApi"];
-        post?: never;
-        /**
-         * Delete an api
-         * @description While integrations have the api, the reply is a `409`.
-         */
-        delete: operations["deleteApi"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the apis */
+    get: operations['listApis'];
+    put?: never;
+    /**
+     * Add an api
+     * @description An api is one API of a vendor: the vendor's host names, and the one version of a spec that
+     *     describes it. A version that is not ready gives a `422`.
+     *     All integrations that use the vendor share it. Another api of the organization with the same
+     *     name gives a `409`.
+     */
+    post: operations['createApi'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/apis/{apiId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/integrations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the integrations
-         * @description The integrations in the order of their names, a page at a time. The reply has `next` when
-         *     there are more: call again with it as `after`, and with the same `search` and `apiId`.
-         */
-        get: operations["listIntegrations"];
-        put?: never;
-        /**
-         * Register an integration
-         * @description An integration is one customer of the organization who uses some apis. The reply has its
-         *     `id`, the integration ID. Keep it: the app sends it in its calls through a proxy, as the user
-         *     name of the proxy, and that is how a proxy knows whose call it is.
-         *
-         *     Each name is used once in an organization. When it is taken, the reply is a `409` with the ID
-         *     of the integration that has it, as `existingId`. So a call that got no answer can be sent again. Two of your customers may
-         *     have the same name: put something of your own in it, such as your customer number, so that
-         *     one never gets the ID of the other.
-         */
-        post: operations["createIntegration"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See an api */
+    get: operations['getApi'];
+    /**
+     * Change an api
+     * @description Gives the api this name, these hosts and this version of a spec. It changes at once for all
+     *     integrations that have it, and in the proxies that know them. When one of the integrations has
+     *     another api with one of these hosts, the reply is a `409`.
+     *
+     *     To try a new version of a spec with some proxies first, add another api with it.
+     */
+    put: operations['changeApi'];
+    post?: never;
+    /**
+     * Delete an api
+     * @description While integrations have the api, the reply is a `409`.
+     */
+    delete: operations['deleteApi'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/integrations/{integrationId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See an integration */
-        get: operations["getIntegration"];
-        /**
-         * Change an integration
-         * @description Gives the integration this name, these apis and these tags. It has no tags when they are left
-         *     out. Its ID stays.
-         */
-        put: operations["changeIntegration"];
-        post?: never;
-        /** Delete an integration */
-        delete: operations["deleteIntegration"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List the integrations
+     * @description The integrations in the order of their names, a page at a time. The reply has `next` when
+     *     there are more: call again with it as `after`, and with the same `search` and `apiId`.
+     */
+    get: operations['listIntegrations'];
+    put?: never;
+    /**
+     * Register an integration
+     * @description An integration is one customer of the organization who uses some apis. The reply has its
+     *     `id`, the integration ID. Keep it: the app sends it in its calls through a proxy, as the user
+     *     name of the proxy, and that is how a proxy knows whose call it is.
+     *
+     *     Each name is used once in an organization. When it is taken, the reply is a `409` with the ID
+     *     of the integration that has it, as `existingId`. So a call that got no answer can be sent again. Two of your customers may
+     *     have the same name: put something of your own in it, such as your customer number, so that
+     *     one never gets the ID of the other.
+     */
+    post: operations['createIntegration'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/integrations/{integrationId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the proxies
-         * @description The proxies that were connected in the last 7 days, in the order of
-         *     their IDs, a page at a time. A proxy that starts again is a new one, and the one before
-         *     stays in the list, not connected, until its 7 days are over. An organization
-         *     keeps its latest 10,000. The reply has `next` when there are more: call again with it
-         *     as `after`. It counts the proxies of each view, whatever the search.
-         */
-        get: operations["listProxies"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See an integration */
+    get: operations['getIntegration'];
+    /**
+     * Change an integration
+     * @description Gives the integration this name, these apis and these tags. It has no tags when they are left
+     *     out. Its ID stays.
+     */
+    put: operations['changeIntegration'];
+    post?: never;
+    /** Delete an integration */
+    delete: operations['deleteIntegration'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/queries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Ask the observability source a question
-         * @description Asks the organization's observability source one question in our own words, and gives its
-         *     answer. It gives a series for each proxy that has points, in the order of the question, or
-         *     one for each line of a proxy when the measure is split, and a point only for a step the
-         *     source heard of: a missing point is not a zero. It is
-         *     a `409` while the organization has no observability source, once the question is right, and a `502` when the source does
-         *     not answer.
-         */
-        post: operations["runQuery"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List the proxies
+     * @description The proxies that were connected in the last 7 days, in the order of
+     *     their IDs, a page at a time. A proxy that starts again is a new one, and the one before
+     *     stays in the list, not connected, until its 7 days are over. An organization
+     *     keeps its latest 10,000. The reply has `next` when there are more: call again with it
+     *     as `after`. It counts the proxies of each view, whatever the search.
+     */
+    get: operations['listProxies'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/queries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/observability-source": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See the observability source
-         * @description Where the organization's proxies send their records, traces and metrics, and where the control
-         *     plane reads them back. The token is never shown. It is a `404` while the organization has none.
-         */
-        get: operations["getObservabilitySource"];
-        /**
-         * Save the observability source
-         * @description It takes the place of the one before. Each part first answers a small question with its user and
-         *     the token, and the source is refused with a `422` at that part's address when one does not
-         *     answer, and at the token when one refuses the user and token; an empty answer will do. The control plane reads metrics as
-         *     Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
-         *     with the user and the token as its password, otherwise with the token alone. It gets a `503`
-         *     when the control plane was started without a key for secrets.
-         */
-        put: operations["saveObservabilitySource"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Ask the observability source a question
+     * @description Asks the organization's observability source one question in our own words, and gives its
+     *     answer. It gives a series for each proxy that has points, in the order of the question, or
+     *     one for each line of a proxy when the measure is split, and a point only for a step the
+     *     source heard of: a missing point is not a zero. It is
+     *     a `409` while the organization has no observability source, once the question is right, and a `502` when the source does
+     *     not answer.
+     */
+    post: operations['runQuery'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/observability-source': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/observability-source/grafana-cloud": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Fill in the observability source from a stack of Grafana Cloud
-         * @description Grafana Cloud tells the addresses and user numbers of the stack's metrics, logs and traces, and
-         *     where its proxies push to. The answer is the source to save with the same token, and nothing is
-         *     saved yet: look at it, then save it. The token needs the scope `stacks:read` for this; to read
-         *     the stack later it needs `metrics:read`, `logs:read` and `traces:read` too. It is a `422` at the
-         *     stack when Grafana Cloud has none of that name that the token may read, at the token when
-         *     Grafana Cloud does not know it or it may not read stacks, and a `502` when Grafana Cloud does
-         *     not answer.
-         */
-        post: operations["lookUpGrafanaCloudStack"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See the observability source
+     * @description Where the organization's proxies send their records, traces and metrics, and where the control
+     *     plane reads them back. The token is never shown. It is a `404` while the organization has none.
+     */
+    get: operations['getObservabilitySource'];
+    /**
+     * Save the observability source
+     * @description It takes the place of the one before. Each part first answers a small question with its user and
+     *     the token, and the source is refused with a `422` at that part's address when one does not
+     *     answer, and at the token when one refuses the user and token; an empty answer will do. The control plane reads metrics as
+     *     Prometheus answers them, logs as Loki does and traces as Tempo does. With a user, it logs in
+     *     with the user and the token as its password, otherwise with the token alone. It gets a `503`
+     *     when the control plane was started without a key for secrets.
+     */
+    put: operations['saveObservabilitySource'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/observability-source/grafana-cloud': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-configs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the proxy configs
-         * @description The newest version of each.
-         */
-        get: operations["listProxyConfigs"];
-        put?: never;
-        /**
-         * Add a proxy config
-         * @description A proxy config says what proxies listen on, where they send their records, and which
-         *     certificates they have. It goes at once to each proxy of the organization that has all its
-         *     tags. When several do for one proxy, the one with the most tags is for it.
-         *
-         *     The control plane adds the apis that the integrations of the proxy use, so a proxy config
-         *     names none. Its settings have the names they have in a proxy's own config file, and are checked as a
-         *     proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
-         *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
-         *
-         *     One OTLP exporter sends logs, traces and metrics to the push address of the organization's
-         *     observability source, written out as its `endpoint`, with `signals` not set or naming all
-         *     three, or `null`; without it the reply is a `422`. Without a source it is a `409`: set one up
-         *     first. Without a key for secrets, to read the source with, it is a `503`.
-         *
-         *     When a proxy could have the tags of another proxy config too, and that has as many, the
-         *     reply is a `409`. So it is when another one has the name, and when the organization has 100
-         *     proxy configs already.
-         */
-        post: operations["createProxyConfig"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Fill in the observability source from a stack of Grafana Cloud
+     * @description Grafana Cloud tells the addresses and user numbers of the stack's metrics, logs and traces, and
+     *     where its proxies push to. The answer is the source to save with the same token, and nothing is
+     *     saved yet: look at it, then save it. The token needs the scope `stacks:read` for this; to read
+     *     the stack later it needs `metrics:read`, `logs:read` and `traces:read` too. It is a `422` at the
+     *     stack when Grafana Cloud has none of that name that the token may read, at the token when
+     *     Grafana Cloud does not know it or it may not read stacks, and a `502` when Grafana Cloud does
+     *     not answer.
+     */
+    post: operations['lookUpGrafanaCloudStack'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-configs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-configs/{proxyConfigId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See a proxy config */
-        get: operations["getProxyConfig"];
-        /**
-         * Save a new version of a proxy config
-         * @description Send all of it, with the `version` that you changed. It becomes the next version, and goes at
-         *     once to the proxies it is for. When somebody saved a newer one since, the reply is a `409`,
-         *     and nothing changes. To go back, send what an older version has, with the newest `version`.
-         *     A proxy that cannot use the new version goes on with the config it has. The list of proxies
-         *     says so, and why.
-         *     It needs the exporter to the observability source as a new proxy config does.
-         */
-        put: operations["changeProxyConfig"];
-        post?: never;
-        /**
-         * Delete a proxy config
-         * @description All its versions go. A proxy that has it gets the proxy config that is for it now. When there
-         *     is none it goes on with what it has, and the list of proxies shows it as `orphaned`.
-         */
-        delete: operations["deleteProxyConfig"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List the proxy configs
+     * @description The newest version of each.
+     */
+    get: operations['listProxyConfigs'];
+    put?: never;
+    /**
+     * Add a proxy config
+     * @description A proxy config says what proxies listen on, where they send their records, and which
+     *     certificates they have. It goes at once to each proxy of the organization that has all its
+     *     tags. When several do for one proxy, the one with the most tags is for it.
+     *
+     *     The control plane adds the apis that the integrations of the proxy use, so a proxy config
+     *     names none. Its settings have the names they have in a proxy's own config file, and are checked as a
+     *     proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
+     *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
+     *
+     *     One OTLP exporter sends logs, traces and metrics to the push address of the organization's
+     *     observability source, written out as its `endpoint`, with `signals` not set or naming all
+     *     three, or `null`; without it the reply is a `422`. Without a source it is a `409`: set one up
+     *     first. Without a key for secrets, to read the source with, it is a `503`.
+     *
+     *     When a proxy could have the tags of another proxy config too, and that has as many, the
+     *     reply is a `409`. So it is when another one has the name, and when the organization has 100
+     *     proxy configs already.
+     */
+    post: operations['createProxyConfig'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-configs/{proxyConfigId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-configs/{proxyConfigId}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the versions of a proxy config
-         * @description The last 100. No version ever changes.
-         */
-        get: operations["listProxyConfigVersions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See a proxy config */
+    get: operations['getProxyConfig'];
+    /**
+     * Save a new version of a proxy config
+     * @description Send all of it, with the `version` that you changed. It becomes the next version, and goes at
+     *     once to the proxies it is for. When somebody saved a newer one since, the reply is a `409`,
+     *     and nothing changes. To go back, send what an older version has, with the newest `version`.
+     *     A proxy that cannot use the new version goes on with the config it has. The list of proxies
+     *     says so, and why.
+     *     It needs the exporter to the observability source as a new proxy config does.
+     */
+    put: operations['changeProxyConfig'];
+    post?: never;
+    /**
+     * Delete a proxy config
+     * @description All its versions go. A proxy that has it gets the proxy config that is for it now. When there
+     *     is none it goes on with what it has, and the list of proxies shows it as `orphaned`.
+     */
+    delete: operations['deleteProxyConfig'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-configs/{proxyConfigId}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-configs/{proxyConfigId}/rollout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See how far the newest version of a proxy config reached its proxies
-         * @description Counts of the proxies that were sent the proxy config and were seen in the last 7 days, never a
-         *     list, as there can be thousands. Ask again to see it move.
-         */
-        get: operations["getProxyConfigRollout"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List the versions of a proxy config
+     * @description The last 100. No version ever changes.
+     */
+    get: operations['listProxyConfigVersions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-configs/{proxyConfigId}/rollout': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/certificates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the certificates
-         * @description In the order of their names.
-         */
-        get: operations["listCertificates"];
-        put?: never;
-        /**
-         * Add a certificate
-         * @description A certificate and its key, as files on each proxy's machine: an entry of `certs` in a proxy's config
-         *     file, under the certificate's id, which listeners and `ledger.signing.cert` name. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-         *     then. Its name is only for people, and no other certificate of the organization has it, or the reply
-         *     is a `409`. So it is when the organization has 100 certificates already.
-         */
-        post: operations["createCertificate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See how far the newest version of a proxy config reached its proxies
+     * @description Counts of the proxies that were sent the proxy config and were seen in the last 7 days, never a
+     *     list, as there can be thousands. Ask again to see it move.
+     */
+    get: operations['getProxyConfigRollout'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/certificates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/certificates/{certificateId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See a certificate */
-        get: operations["getCertificate"];
-        /**
-         * Change a certificate
-         * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
-         *     new version with the new copy at once, so its proxies get it under its id. When one of those
-         *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
-         *     somebody changed it since, the reply is a `409`.
-         */
-        put: operations["changeCertificate"];
-        post?: never;
-        /**
-         * Delete a certificate
-         * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
-         */
-        delete: operations["deleteCertificate"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List the certificates
+     * @description In the order of their names.
+     */
+    get: operations['listCertificates'];
+    put?: never;
+    /**
+     * Add a certificate
+     * @description A certificate and its key, as files on each proxy's machine: an entry of `certs` in a proxy's config
+     *     file, under the certificate's id, which listeners and `ledger.signing.cert` name. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
+     *     then. Its name is only for people, and no other certificate of the organization has it, or the reply
+     *     is a `409`. So it is when the organization has 100 certificates already.
+     */
+    post: operations['createCertificate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/certificates/{certificateId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the proxy tokens */
-        get: operations["listProxyTokens"];
-        put?: never;
-        /**
-         * Make a proxy token
-         * @description A proxy started with the token is one of the organization's, and many
-         *     may be started with the same. The token is shown only now. It has no
-         *     end, and goes on when the admin who made it leaves. Another proxy token
-         *     of the organization with the same name gives a `409`.
-         */
-        post: operations["createProxyToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** See a certificate */
+    get: operations['getCertificate'];
+    /**
+     * Change a certificate
+     * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
+     *     new version with the new copy at once, so its proxies get it under its id. When one of those
+     *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
+     *     somebody changed it since, the reply is a `409`.
+     */
+    put: operations['changeCertificate'];
+    post?: never;
+    /**
+     * Delete a certificate
+     * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
+     */
+    delete: operations['deleteCertificate'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-tokens': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/proxy-tokens/{proxyTokenId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a proxy token */
-        delete: operations["deleteProxyToken"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the proxy tokens */
+    get: operations['listProxyTokens'];
+    put?: never;
+    /**
+     * Make a proxy token
+     * @description A proxy started with the token is one of the organization's, and many
+     *     may be started with the same. The token is shown only now. It has no
+     *     end, and goes on when the admin who made it leaves. Another proxy token
+     *     of the organization with the same name gives a `409`.
+     */
+    post: operations['createProxyToken'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/proxy-tokens/{proxyTokenId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/api-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the API keys */
-        get: operations["listApiKeys"];
-        put?: never;
-        /**
-         * Make an API key
-         * @description A program calls this API with the key, for this organization alone, and may do what its
-         *     capabilities say. None includes another. The key is shown only now. It goes on when the admin
-         *     who made it leaves. To change what a program may do, make another key and delete the first.
-         *     Another API key of the organization with the same name gives a `409`.
-         */
-        post: operations["createApiKey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a proxy token */
+    delete: operations['deleteProxyToken'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/api-keys': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/api-keys/{apiKeyId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete an API key */
-        delete: operations["deleteApiKey"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the API keys */
+    get: operations['listApiKeys'];
+    put?: never;
+    /**
+     * Make an API key
+     * @description A program calls this API with the key, for this organization alone, and may do what its
+     *     capabilities say. None includes another. The key is shown only now. It goes on when the admin
+     *     who made it leaves. To change what a program may do, make another key and delete the first.
+     *     Another API key of the organization with the same name gives a `409`.
+     */
+    post: operations['createApiKey'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/api-keys/{apiKeyId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/opamp-server": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See where proxies connect
-         * @description The public address to start a proxy with, as its `--opamp-server`. Whoever runs the
-         *     control plane sets it with `--opamp-url`.
-         */
-        get: operations["getOpampServer"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete an API key */
+    delete: operations['deleteApiKey'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/opamp-server': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/specs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the specs */
-        get: operations["listSpecs"];
-        put?: never;
-        /**
-         * Create a spec
-         * @description Makes a spec with its version 1. Its file is imported or uploaded.
-         *
-         *     To import it, say where it is with `from`. The control plane fetches it
-         *     from there, with the other files it points to, and checks it.
-         *     `getSpecVersion` tells how that goes. The address has to be public, and
-         *     each file at an `https://` address: 1,000 files at most, of 10 MiB together.
-         *     They need to come within 90 seconds.
-         *
-         *     Without `from`, the reply has a link to upload the file to. The rest goes
-         *     in three steps:
-         *
-         *     1. `PUT` the file to `uploadUrl`, as `curl -T openapi.yaml URL` does. It
-         *        needs no login: whoever has the link can upload with it, so keep it
-         *        to yourself. It works for 15 minutes, as often as you like, and the last
-         *        file counts.
-         *     2. `checkSpecVersion` says that the file is complete, and ends the link.
-         *     3. `getSpecVersion` tells how the check went.
-         *
-         *     Use the link exactly as it is given. It is a full address, or one that
-         *     starts with `/` and belongs to this server; which of them may change.
-         *
-         *     Another spec of the organization with the same name gives a `409`.
-         */
-        post: operations["createSpec"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See where proxies connect
+     * @description The public address to start a proxy with, as its `--opamp-server`. Whoever runs the
+     *     control plane sets it with `--opamp-url`.
+     */
+    get: operations['getOpampServer'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/specs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/specs/{specId}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the versions of a spec */
-        get: operations["listSpecVersions"];
-        put?: never;
-        /**
-         * Start the next version of a spec
-         * @description Makes the next version of the spec. It is imported with `from`, and
-         *     otherwise the reply has a link to upload its file to. `createSpec` tells
-         *     how to go on.
-         *
-         *     When the latest version is not ready, because it waits for its file or
-         *     failed, this starts the same version again, and the link before ends. While
-         *     it is being fetched or checked, the reply is a `409`.
-         */
-        post: operations["startSpecVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the specs */
+    get: operations['listSpecs'];
+    put?: never;
+    /**
+     * Create a spec
+     * @description Makes a spec with its version 1. Its file is imported or uploaded.
+     *
+     *     To import it, say where it is with `from`. The control plane fetches it
+     *     from there, with the other files it points to, and checks it.
+     *     `getSpecVersion` tells how that goes. The address has to be public, and
+     *     each file at an `https://` address: 1,000 files at most, of 10 MiB together.
+     *     They need to come within 90 seconds.
+     *
+     *     Without `from`, the reply has a link to upload the file to. The rest goes
+     *     in three steps:
+     *
+     *     1. `PUT` the file to `uploadUrl`, as `curl -T openapi.yaml URL` does. It
+     *        needs no login: whoever has the link can upload with it, so keep it
+     *        to yourself. It works for 15 minutes, as often as you like, and the last
+     *        file counts.
+     *     2. `checkSpecVersion` says that the file is complete, and ends the link.
+     *     3. `getSpecVersion` tells how the check went.
+     *
+     *     Use the link exactly as it is given. It is a full address, or one that
+     *     starts with `/` and belongs to this server; which of them may change.
+     *
+     *     Another spec of the organization with the same name gives a `409`.
+     */
+    post: operations['createSpec'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/specs/{specId}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-versions/{specVersionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See a version
-         * @description Ask again every second or two while `state` is `fetching` or `checking`.
-         */
-        get: operations["getSpecVersion"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /** List the versions of a spec */
+    get: operations['listSpecVersions'];
+    put?: never;
+    /**
+     * Start the next version of a spec
+     * @description Makes the next version of the spec. It is imported with `from`, and
+     *     otherwise the reply has a link to upload its file to. `createSpec` tells
+     *     how to go on.
+     *
+     *     When the latest version is not ready, because it waits for its file or
+     *     failed, this starts the same version again, and the link before ends. While
+     *     it is being fetched or checked, the reply is a `409`.
+     */
+    post: operations['startSpecVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-versions/{specVersionId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-versions/{specVersionId}/differences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * See what changed since an older version
-         * @description Compares the files of two versions of a spec as they came, with their
-         *     descriptions, examples and messages of WebSockets. Each change is told once,
-         *     with the calls it touches, and those that may break a program come first.
-         *     OpenAPI 3.0 and 3.1 can be compared with each other.
-         *
-         *     A change is breaking when a program that was written for the older version may
-         *     stop working: what it sends may be refused now, such as without a field that is
-         *     required now, what it reads may be something it does not know, such as another
-         *     type, or what it uses is gone. A call or a field that was marked `deprecated`
-         *     before may go.
-         *
-         *     The first 2,000 differences are listed, each with up to 50 of its calls. It takes
-         *     a few seconds for a large spec, and one comparison runs at a time. When a
-         *     version is not `ready`, or when the versions are of different specs, the reply is
-         *     a `409`.
-         */
-        get: operations["listSpecDifferences"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See a version
+     * @description Ask again every second or two while `state` is `fetching` or `checking`.
+     */
+    get: operations['getSpecVersion'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-versions/{specVersionId}/differences': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-versions/{specVersionId}/check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Check a version
-         * @description Ends the upload link and has the file checked, by the rules the Hotline
-         *     proxies use. First it is converted to what they read: OpenAPI 3.2 without
-         *     comments, descriptions, examples and the like. OpenAPI 3.0 and 3.1 can be
-         *     converted, and AsyncAPI 3 with channels on WebSockets, seen from the vendor:
-         *     `send` is what the vendor sends. `changes` says what is different, and the
-         *     file that was uploaded stays. The rest of the rules: a message of a WebSocket
-         *     has a field with a fixed value, or one marked `x-hotline-match`, that tells
-         *     which message it is, every `$ref` points to a place in the same
-         *     file, every schema can be used, and every `x-hotline-` mark is one the proxy
-         *     knows. The check runs after the reply, one file after another. A version that
-         *     failed can be checked again, or started again for another file. Without a
-         *     file, during a check and once it is ready, the reply is a `409`.
-         *
-         *     A file is too large to check when it is nested more than 100 levels deep, a
-         *     schema has more than 1,000 properties with those of its `allOf`, `anyOf`,
-         *     `oneOf` and `$ref`, one list or object more than 10,000 entries, or the spec
-         *     more than 2,000 calls, each counted once for every server. The `x-hotline-`
-         *     marks times the calls may be 1,000,000.
-         */
-        post: operations["checkSpecVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * See what changed since an older version
+     * @description Compares the files of two versions of a spec as they came, with their
+     *     descriptions, examples and messages of WebSockets. Each change is told once,
+     *     with the calls it touches, and those that may break a program come first.
+     *     OpenAPI 3.0 and 3.1 can be compared with each other.
+     *
+     *     A change is breaking when a program that was written for the older version may
+     *     stop working: what it sends may be refused now, such as without a field that is
+     *     required now, what it reads may be something it does not know, such as another
+     *     type, or what it uses is gone. A call or a field that was marked `deprecated`
+     *     before may go.
+     *
+     *     The first 2,000 differences are listed, each with up to 50 of its calls. It takes
+     *     a few seconds for a large spec, and one comparison runs at a time. When a
+     *     version is not `ready`, or when the versions are of different specs, the reply is
+     *     a `409`.
+     */
+    get: operations['listSpecDifferences'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-versions/{specVersionId}/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-versions/{specVersionId}/download-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Get a link to download a version
-         * @description The link needs no login: whoever has it can download the file with it, as
-         *     `curl -fOJ URL` does, so keep it to yourself. It works for 15 minutes, as often
-         *     as you like, and cannot be taken back. It gives the file that the version has
-         *     then: one that is not ready may get another.
-         *
-         *     `original` is the file exactly as it came: as a zip archive when the spec was
-         *     imported in several files, or in one that names itself by its address. A
-         *     version without a file gives a `409`.
-         *
-         *     `converted` is the file as the proxies get it, in the place of the original: in
-         *     OpenAPI 3.2 and YAML, with only what they read. When `changes` is empty this
-         *     gives a `409`: then they use the original. A version that failed has it too, as
-         *     its `problems` are those of this file.
-         *
-         *     `joined` is the original with all that is in it, as one file: what a program
-         *     that shows the documentation of the API can read. When its files do not go
-         *     together, the link gives a `409`.
-         *
-         *     Use the link exactly as it is given. It is a full address, or one that
-         *     starts with `/` and belongs to this server; which of them may change.
-         */
-        post: operations["createSpecDownloadLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Check a version
+     * @description Ends the upload link and has the file checked, by the rules the Hotline
+     *     proxies use. First it is converted to what they read: OpenAPI 3.2 without
+     *     comments, descriptions, examples and the like. OpenAPI 3.0 and 3.1 can be
+     *     converted, and AsyncAPI 3 with channels on WebSockets, seen from the vendor:
+     *     `send` is what the vendor sends. `changes` says what is different, and the
+     *     file that was uploaded stays. The rest of the rules: a message of a WebSocket
+     *     has a field with a fixed value, or one marked `x-hotline-match`, that tells
+     *     which message it is, every `$ref` points to a place in the same
+     *     file, every schema can be used, and every `x-hotline-` mark is one the proxy
+     *     knows. The check runs after the reply, one file after another. A version that
+     *     failed can be checked again, or started again for another file. Without a
+     *     file, during a check and once it is ready, the reply is a `409`.
+     *
+     *     A file is too large to check when it is nested more than 100 levels deep, a
+     *     schema has more than 1,000 properties with those of its `allOf`, `anyOf`,
+     *     `oneOf` and `$ref`, one list or object more than 10,000 entries, or the spec
+     *     more than 2,000 calls, each counted once for every server. The `x-hotline-`
+     *     marks times the calls may be 1,000,000.
+     */
+    post: operations['checkSpecVersion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-versions/{specVersionId}/download-link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-downloads/{downloadToken}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download a file of a version
-         * @description The link that `createSpecDownloadLink` gives, which stands in for a login. The
-         *     reply names the file, such as `stripe-2.yaml`. A link that is wrong or older
-         *     than 15 minutes gets a `404`. A version that lost its file since, as it was
-         *     started again, gives a `409`. Four files at a time go to one organization: one
-         *     more waits, and gets a `503` after 5 seconds.
-         */
-        get: operations["downloadSpecFile"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Get a link to download a version
+     * @description The link needs no login: whoever has it can download the file with it, as
+     *     `curl -fOJ URL` does, so keep it to yourself. It works for 15 minutes, as often
+     *     as you like, and cannot be taken back. It gives the file that the version has
+     *     then: one that is not ready may get another.
+     *
+     *     `original` is the file exactly as it came: as a zip archive when the spec was
+     *     imported in several files, or in one that names itself by its address. A
+     *     version without a file gives a `409`.
+     *
+     *     `converted` is the file as the proxies get it, in the place of the original: in
+     *     OpenAPI 3.2 and YAML, with only what they read. When `changes` is empty this
+     *     gives a `409`: then they use the original. A version that failed has it too, as
+     *     its `problems` are those of this file.
+     *
+     *     `joined` is the original with all that is in it, as one file: what a program
+     *     that shows the documentation of the API can read. When its files do not go
+     *     together, the link gives a `409`.
+     *
+     *     Use the link exactly as it is given. It is a full address, or one that
+     *     starts with `/` and belongs to this server; which of them may change.
+     */
+    post: operations['createSpecDownloadLink'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-downloads/{downloadToken}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/spec-uploads/{uploadToken}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Upload the file of a version
-         * @description The link that `createSpec` and `startSpecVersion` give, which stands in for a login. The file
-         *     is OpenAPI 3.0, 3.1 or 3.2, or AsyncAPI 3, in YAML or JSON, of 10 MiB at most, and takes the place of the one before.
-         *     Its `Content-Type` does not matter. A link that is wrong, older than 15
-         *     minutes, or whose version is being checked gets a `404`.
-         */
-        put: operations["uploadSpecFile"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Download a file of a version
+     * @description The link that `createSpecDownloadLink` gives, which stands in for a login. The
+     *     reply names the file, such as `stripe-2.yaml`. A link that is wrong or older
+     *     than 15 minutes gets a `404`. A version that lost its file since, as it was
+     *     started again, gives a `409`. Four files at a time go to one organization: one
+     *     more waits, and gets a `503` after 5 seconds.
+     */
+    get: operations['downloadSpecFile'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/spec-uploads/{uploadToken}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/invitation": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Look at an invitation
-         * @description It changes nothing. It is a `POST` so that the token is in no URL, which
-         *     servers on the way write down. A token that is wrong, used or older than
-         *     24 hours gets a `404`.
-         */
-        post: operations["openInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Upload the file of a version
+     * @description The link that `createSpec` and `startSpecVersion` give, which stands in for a login. The file
+     *     is OpenAPI 3.0, 3.1 or 3.2, or AsyncAPI 3, in YAML or JSON, of 10 MiB at most, and takes the place of the one before.
+     *     Its `Content-Type` does not matter. A link that is wrong, older than 15
+     *     minutes, or whose version is being checked gets a `404`.
+     */
+    put: operations['uploadSpecFile'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/invitation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/invitation/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept an invitation
-         * @description Someone new chooses their password. A user who has an account gives the
-         *     one they have, and a wrong one counts as a failed login: `logIn` says how
-         *     many there can be. An organization with its own login service gets a `403`: there
-         *     `logInWithService` accepts the invitation.
-         */
-        post: operations["acceptInvitation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Look at an invitation
+     * @description It changes nothing. It is a `POST` so that the token is in no URL, which
+     *     servers on the way write down. A token that is wrong, used or older than
+     *     24 hours gets a `404`.
+     */
+    post: operations['openInvitation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/invitation/accept': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/password": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Set a new password
-         * @description The user is logged out everywhere, and logs in with the new password.
-         */
-        post: operations["setPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Accept an invitation
+     * @description Someone new chooses their password. A user who has an account gives the
+     *     one they have, and a wrong one counts as a failed login: `logIn` says how
+     *     many there can be. An organization with its own login service gets a `403`: there
+     *     `logInWithService` accepts the invitation.
+     */
+    post: operations['acceptInvitation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/password': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    get?: never;
+    put?: never;
+    /**
+     * Set a new password
+     * @description The user is logged out everywhere, and logs in with the new password.
+     */
+    post: operations['setPassword'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: {
-        /** @description The control plane is well. One that is not gives a problem, or no answer. */
-        Health: {
-            status: components["schemas"]["HealthStatus"];
-        };
-        /** @enum {string} */
-        HealthStatus: "ok";
-        Login: {
-            /** @description In any case of letters. */
-            email: string;
-            password: string;
-        };
-        LoginOptions: {
-            /** @description Whether users can log in with Google. */
-            google: boolean;
-        };
-        StartedLogin: {
-            /** @description The page to send the browser to. */
-            url: string;
-            /** @description What shows later that the same browser tab came back. */
-            secret: string;
-        };
-        GoogleLogin: {
-            /** @description The one that `startGoogleLogin` gave. */
-            secret: string;
-            state: string;
-            code: string;
-            /** @description The token of an invitation to accept, if there is one. */
-            invitation?: string;
-        };
-        /** @description What came back from the login service, and the secret of the login. */
-        FinishedLogin: {
-            /** @description The one that came when the login was started. */
-            secret: string;
-            state: string;
-            code: string;
-        };
-        RecoveryLogin: {
-            /** @description In any case of letters. */
-            email: string;
-            /** @description With or without its dashes, in any case of letters. */
-            code: string;
-        };
-        RecoveryCodes: {
-            /** @description Each works once. */
-            codes: string[];
-        };
-        NewLoginService: {
-            /** @description The short name in the address where users log in, `/login/NAME`. It has 2 to 40 small letters, digits and dashes. */
-            name: string;
-            /** @description The full address of the page `/login/NAME/callback`, as users reach this control plane. The login service has to know it. */
-            returnAddress: string;
-            /** @description The address of the login service, such as `https://accounts.google.com`. */
-            provider: string;
-            /** @description What the login service knows us by. */
-            clientId: string;
-            /** @description It is kept encrypted and never shown. */
-            clientSecret: string;
-        };
-        LoginService: {
-            /** @description The short name in the address where users log in. */
-            name: string;
-            returnAddress: string;
-            provider: string;
-            clientId: string;
-            /** Format: date-time */
-            savedAt: string;
-        };
-        LoginServiceState: {
-            /** @description Whether the control plane has a key to keep the secret of a login service with. */
-            canSave: boolean;
-            /** @description How many recovery codes still work. */
-            recoveryCodesLeft: number;
-            /** @description The one that users log in with, when there is one. */
-            current?: components["schemas"]["LoginService"];
-            /** @description The one that waits for its test, when there is one. */
-            untested?: components["schemas"]["LoginService"];
-        };
-        /** @description The user who is logged in. */
-        Me: {
-            /** Format: uuid */
-            id: string;
-            email: string;
-            /** @description Whether they are the server admin, who creates organizations. */
-            serverAdmin: boolean;
-            /** @description The organizations that this login opens, in the order of their names. */
-            memberships: components["schemas"]["Membership"][];
-            /** @description The others they are a member of, which open only with their own login service. A login through such a service does not tell of them. */
-            elsewhere: components["schemas"]["Membership"][];
-        };
-        Membership: {
-            organization: components["schemas"]["Organization"];
-            role: components["schemas"]["Role"];
-            /** @description The short name of an organization that has its own login service. Its users log in at `/login/` and this name. */
-            loginName?: string;
-        };
-        Organization: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-        };
-        /**
-         * @description A viewer sees all of the organization, and an admin also changes it.
-         * @enum {string}
-         */
-        Role: "admin" | "viewer";
-        NewOrganization: {
-            /** @description On one line. Spaces around it are dropped. */
-            name: string;
-        };
-        OrganizationList: {
-            /** @description In the order of their names. */
-            organizations: components["schemas"]["Organization"][];
-        };
-        FirstAdmin: {
-            /** @description In any case of letters. */
-            email: string;
-        };
-        /** @description A user in an organization. */
-        Member: {
-            /** Format: uuid */
-            id: string;
-            email: string;
-            role: components["schemas"]["Role"];
-        };
-        MemberList: {
-            /** @description In the order of their emails. */
-            members: components["schemas"]["Member"][];
-        };
-        MemberRole: {
-            role: components["schemas"]["Role"];
-        };
-        NewMember: {
-            /** @description In any case of letters. */
-            email: string;
-            role: components["schemas"]["Role"];
-        };
-        Invitation: {
-            /** Format: uuid */
-            id: string;
-            email: string;
-            role: components["schemas"]["Role"];
-            /** Format: date-time */
-            endsAt: string;
-        };
-        InvitationList: {
-            /** @description In the order of their emails. */
-            invitations: components["schemas"]["Invitation"][];
-        };
-        NewInvitation: {
-            invitation: components["schemas"]["Invitation"];
-            /** @description What the invited user joins with. */
-            token: string;
-        };
-        /** @description Names and values that tell proxies apart, such as `env` and `prod`. */
-        Tags: {
-            [key: string]: string;
-        };
-        NewApi: {
-            /** @description Lower-case letters, digits, dots, dashes and underscores. */
-            name: string;
-            /** @description The vendor's host names, without `https://` and without a port. */
-            hosts: string[];
-            /**
-             * Format: uuid
-             * @description The version of a spec that describes it.
-             */
-            specVersionId: string;
-        };
-        /** @description One API of a vendor. */
-        Api: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            /** @description In lower-case letters. */
-            hosts: string[];
-            /** Format: uuid */
-            specVersionId: string;
-            /**
-             * Format: uuid
-             * @description The spec that the version is of.
-             */
-            specId: string;
-            specName: string;
-            specVersionNumber: number;
-            /** @description How many integrations have it. */
-            integrationCount: number;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        ApiList: {
-            /** @description In the order of their names. */
-            apis: components["schemas"]["Api"][];
-        };
-        NewIntegration: {
-            /** @description For users to read, on one line. Spaces around it are dropped. */
-            name: string;
-            /** @description The apis it uses. No two of them have the same host. */
-            apiIds: string[];
-            /** @description Only proxies that have each of these, with this value, know the integration. Without them every proxy of the organization does. */
-            tags?: components["schemas"]["Tags"];
-        };
-        /** @description One customer of the organization who uses some apis. */
-        Integration: {
-            /**
-             * Format: uuid
-             * @description The integration ID that the app sends in its calls.
-             */
-            id: string;
-            name: string;
-            apiIds: string[];
-            tags: components["schemas"]["Tags"];
-            /** Format: date-time */
-            createdAt: string;
-        };
-        IntegrationPage: {
-            /** @description In the order of their names. */
-            integrations: components["schemas"]["Integration"][];
-            /** @description What to send as `after` to get the next page. It is left out on the last one. */
-            next?: string;
-        };
-        NewProxyToken: {
-            /** @description On one line. Spaces around it are dropped. */
-            name: string;
-            /** @description A proxy needs each of these, with this value, and may have more. Without them any proxy may use the token. A name is 1 to 100 characters without a `=`. Names and values are on one line. */
-            tags?: components["schemas"]["Tags"];
-        };
-        ProxyToken: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            tags: components["schemas"]["Tags"];
-            /** Format: date-time */
-            createdAt: string;
-        };
-        ProxyTokenList: {
-            /** @description In the order of their names. */
-            proxyTokens: components["schemas"]["ProxyToken"][];
-        };
-        /**
-         * @description One thing that a program with an API key may do.
-         * @enum {string}
-         */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
-        NewApiKey: {
-            name: string;
-            capabilities: components["schemas"]["Capability"][];
-            /**
-             * Format: date-time
-             * @description When it stops to work. Without it the key works until it is deleted.
-             */
-            endsAt?: string;
-        };
-        ApiKey: {
-            /** Format: uuid */
-            id: string;
-            name: string;
-            capabilities: components["schemas"]["Capability"][];
-            /**
-             * Format: date-time
-             * @description Left out for a key without an end.
-             */
-            endsAt?: string;
-            /** Format: date-time */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description To within a minute, and left out before the first call.
-             */
-            lastUsedAt?: string;
-        };
-        CreatedApiKey: {
-            apiKey: components["schemas"]["ApiKey"];
-            /** @description What a program calls with. It is shown only now. */
-            key: string;
-        };
-        ApiKeyList: {
-            /** @description In the order of their names. */
-            apiKeys: components["schemas"]["ApiKey"][];
-        };
-        /** @description What proxies listen on, by name, as `listeners` in a proxy's config file. */
-        ProxyListeners: {
-            [key: string]: unknown;
-        };
-        /** @description The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates. */
-        ProxyCerts: {
-            [key: string]: unknown;
-        };
-        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. */
-        ProxyExporter: {
-            [key: string]: unknown;
-        };
-        /** @description What proxies do to every record before it is signed, as `records` in a proxy's config file, such as `transform` with `labels` that every record, trace and metric carries. */
-        ProxyRecords: {
-            [key: string]: unknown;
-        };
-        /** @description How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`. */
-        ProxyLedger: {
-            [key: string]: unknown;
-        };
-        /** @description How proxies run the spec checks, as `specChecks` in a proxy's config file. */
-        ProxySpecChecks: {
-            [key: string]: unknown;
-        };
-        /** @description Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set. */
-        ProxyTelemetry: {
-            [key: string]: unknown;
-        };
-        ProxyConfigRollout: {
-            /** @description The newest version */
-            version: number;
-            /**
-             * Format: date-time
-             * @description When it was saved, and so sent: the start of its rollout.
-             */
-            savedAt: string;
-            /** @description Connected proxies that run it. */
-            onVersion: number;
-            /** @description Connected proxies that were sent it and have not answered yet, or still run an older version. */
-            taking: number;
-            /** @description Proxies not connected now, whatever they run. */
-            notConnected: number;
-            /** @description Connected proxies that could not use what they were sent, by the problem they gave, the most first. */
-            failed: components["schemas"]["RolloutProblem"][];
-            /** @description All the proxies counted, by the version of the proxy program they run, the most first. An empty version is a proxy that said none. */
-            programs: components["schemas"]["RolloutProgram"][];
-        };
-        RolloutProblem: {
-            problem: string;
-            proxies: number;
-        };
-        RolloutProgram: {
-            version: string;
-            proxies: number;
-        };
-        Certificate: {
-            /** Format: uuid */
-            id: string;
-            /** @description Only for people. */
-            name: string;
-            settings: components["schemas"]["CertificateSettings"];
-            /** @description Counts from 1. */
-            version: number;
-            /** Format: date-time */
-            changedAt: string;
-        };
-        /** @description The paths of the certificate's file and its key's file on each proxy's machine. */
-        CertificateSettings: {
-            cert: string;
-            key: string;
-        };
-        NewCertificate: {
-            /** @description For people to read, on one line. Spaces around it are dropped. */
-            name: string;
-            settings: components["schemas"]["CertificateSettings"];
-        };
-        ChangedCertificate: {
-            /** @description For people to read, on one line. Spaces around it are dropped. */
-            name: string;
-            settings: components["schemas"]["CertificateSettings"];
-            /** @description The version that was changed. It has to be the newest. */
-            version: number;
-        };
-        CertificateList: {
-            /** @description In the order of their names. */
-            certificates: components["schemas"]["Certificate"][];
-        };
-        NewProxyConfig: {
-            /** @description For users to read, on one line. Spaces around it are dropped. */
-            name: string;
-            /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
-            tags?: components["schemas"]["Tags"];
-            listeners: components["schemas"]["ProxyListeners"];
-            certs?: components["schemas"]["ProxyCerts"];
-            /** @description Where proxies send their records. */
-            exporters: components["schemas"]["ProxyExporter"][];
-            telemetry: components["schemas"]["ProxyTelemetry"];
-            records?: components["schemas"]["ProxyRecords"];
-            ledger?: components["schemas"]["ProxyLedger"];
-            specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
-            certificateIds?: string[];
-        };
-        ChangedProxyConfig: {
-            /** @description For users to read, on one line. Spaces around it are dropped. */
-            name: string;
-            /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
-            tags?: components["schemas"]["Tags"];
-            listeners: components["schemas"]["ProxyListeners"];
-            certs?: components["schemas"]["ProxyCerts"];
-            /** @description Where proxies send their records. */
-            exporters: components["schemas"]["ProxyExporter"][];
-            telemetry: components["schemas"]["ProxyTelemetry"];
-            records?: components["schemas"]["ProxyRecords"];
-            ledger?: components["schemas"]["ProxyLedger"];
-            specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
-            certificateIds?: string[];
-            /** @description The version that was changed. It has to be the newest. */
-            version: number;
-        };
-        /** @description One version of a proxy config. */
-        ProxyConfig: {
-            /**
-             * Format: uuid
-             * @description The same for all its versions.
-             */
-            id: string;
-            name: string;
-            tags: components["schemas"]["Tags"];
-            listeners: components["schemas"]["ProxyListeners"];
-            certs?: components["schemas"]["ProxyCerts"];
-            exporters: components["schemas"]["ProxyExporter"][];
-            /** @description Left out in a version saved before it was needed, whose proxies send none of their own numbers until it is changed. */
-            telemetry?: components["schemas"]["ProxyTelemetry"];
-            records?: components["schemas"]["ProxyRecords"];
-            ledger?: components["schemas"]["ProxyLedger"];
-            specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description Copies of the certificates it has, as they were when this version was saved. */
-            certificates?: components["schemas"]["Certificate"][];
-            /** @description Counts from 1. */
-            version: number;
-            /** Format: date-time */
-            savedAt: string;
-        };
-        ProxyConfigList: {
-            /** @description In the order of their names. */
-            proxyConfigs: components["schemas"]["ProxyConfig"][];
-        };
-        ProxyConfigVersionList: {
-            /** @description The newest first. */
-            versions: components["schemas"]["ProxyConfig"][];
-        };
-        /**
-         * @description What became of the config the proxy was sent.
-         *     `sent`: the proxy has not answered yet.
-         *     `applied`: it runs the config.
-         *     `idle`: it runs a config with no listeners, as no proxy config is for its tags.
-         *     `orphaned`: no proxy config is for its tags any more, and it goes on with the last one it took.
-         *     `failed`: it goes on with what it ran before, and `problem` says why.
-         *     `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
-         * @enum {string}
-         */
-        ProxyState: "sent" | "applied" | "idle" | "orphaned" | "failed" | "refused";
-        Proxy: {
-            /**
-             * Format: uuid
-             * @description The proxy chooses it when it starts.
-             */
-            id: string;
-            /**
-             * Format: uuid
-             * @description The proxy token it connected with. That may be deleted by now.
-             */
-            proxyTokenId: string;
-            tags: components["schemas"]["Tags"];
-            /** @description The version of the proxy program. */
-            version: string;
-            /** @description The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none. */
-            serviceInstanceId: string;
-            connected: boolean;
-            /**
-             * Format: date-time
-             * @description To within half a minute.
-             */
-            lastSeenAt: string;
-            state: components["schemas"]["ProxyState"];
-            /** @description Empty when there is none. */
-            problem: string;
-            /**
-             * Format: uuid
-             * @description The proxy config that `state` is about. It is left out while the proxy has none, and may be deleted by now.
-             */
-            proxyConfigId?: string;
-            /** @description Which version of it. */
-            proxyConfigVersion?: number;
-        };
-        ProxyPage: {
-            counts: components["schemas"]["ProxyCounts"];
-            /** @description In the order of their IDs. */
-            proxies: components["schemas"]["Proxy"][];
-            /**
-             * Format: uuid
-             * @description What to send as `after` to get the next page. It is left out on the last one.
-             */
-            next?: string;
-        };
-        /** @enum {string} */
-        ProxyView: "attention" | "connected" | "notConnected";
-        /** @description Where one kind of the source's data is read back. */
-        ObservabilitySourcePart: {
-            /** @description An `http` or `https` address, with no user name, password or query. */
-            address: string;
-            /** @description Who the control plane logs in as, with the token as the password. Empty logs in with the token alone. */
-            user: string;
-        };
-        GrafanaCloudStack: {
-            /** @description The name of the stack, the part before `.grafana.net`. */
-            stack: string;
-            /** @description A token of a Grafana Cloud access policy with the scope `stacks:read`. */
-            token: string;
-        };
-        /** @description The source of a stack of Grafana Cloud, to save with a token. */
-        StackSource: {
-            pushAddress: string;
-            metrics: components["schemas"]["ObservabilitySourcePart"];
-            logs: components["schemas"]["ObservabilitySourcePart"];
-            traces: components["schemas"]["ObservabilitySourcePart"];
-        };
-        NewObservabilitySource: {
-            /** @description Where the proxies' OTLP exporter sends records, traces and metrics. */
-            pushAddress: string;
-            metrics: components["schemas"]["ObservabilitySourcePart"];
-            logs: components["schemas"]["ObservabilitySourcePart"];
-            traces: components["schemas"]["ObservabilitySourcePart"];
-            /** @description What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown. */
-            token: string;
-        };
-        ObservabilitySource: {
-            pushAddress: string;
-            metrics: components["schemas"]["ObservabilitySourcePart"];
-            logs: components["schemas"]["ObservabilitySourcePart"];
-            traces: components["schemas"]["ObservabilitySourcePart"];
-            /** @description Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read. */
-            inMemory: boolean;
-            /**
-             * Format: date-time
-             * @description When an admin saved it. It is left out for the one in memory.
-             */
-            savedAt?: string;
-        };
-        /**
-         * @description What a query asks for, each read from one of the proxy's own metrics. A measure split by an attribute has a line for each of its values, named in the series' `labels`.
-         *
-         *     - `requestsPerSecond`: calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
-         *     - `callsInProgress`: the most calls apps had waiting on the proxy at once, from `http.server.active_requests`, by `hotline.ingress`.
-         *     - `slowestCallSeconds`: the time 95 percent of calls took at most, from the histogram `http.client.request.duration`, by `hotline.ingress`.
-         *     - `appTLSFailures`: TLS setups from apps that failed, from `hotline.app_tls.failures`, by `error.type`.
-         *     - `recordsLost`: records and spans an exporter let go, from `hotline.exporter.dropped`, by `hotline.exporter` and `hotline.drop.reason`.
-         *     - `oldestWaitSeconds`: the longest the oldest item in an exporter's queue had waited, from `hotline.exporter.queue.oldest.age`, by `hotline.exporter`.
-         *     - `certificateExpiry`: when a certificate expires, in seconds since 1970, from `hotline.certificate.not_after`, by `hotline.certificate.use`.
-         *     - `specChecksSkipped`: spec checks skipped because the proxy was too busy, from `hotline.spec_check.dropped`.
-         *     - `panicsCaught`: panics the proxy caught, from `hotline.panics.caught`, by `hotline.panic.place`.
-         *     - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
-         *     - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
-         *     - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
-         *     - `lastSentAt`: when the proxy last sent its own metrics, in seconds since 1970: the time of its newest `go.goroutine.count`, which comes with every send. A point may carry a send from before its step, so take the newest of all.
-         *
-         *     A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step; memory is its kinds added up at each minute, then the highest of those totals.
-         * @enum {string}
-         */
-        Measure: "requestsPerSecond" | "callsInProgress" | "slowestCallSeconds" | "appTLSFailures" | "recordsLost" | "oldestWaitSeconds" | "certificateExpiry" | "specChecksSkipped" | "panicsCaught" | "memoryUsedBytes" | "memoryLimitBytes" | "processorsInUse" | "lastSentAt";
-        /** @description A question about some proxies, a point a step, in whole minutes. A step as long as the whole time asks for one point, such as a count over it. */
-        Query: {
-            measure: components["schemas"]["Measure"];
-            /** @description The proxies, each once, by the `service.instance.id` of their metrics, as `listProxies` gives it. At most a page of the list. */
-            serviceInstanceIds: string[];
-            /**
-             * Format: date-time
-             * @description The first minute, on a whole minute.
-             */
-            from: string;
-            /**
-             * Format: date-time
-             * @description The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes. At most 11,000 steps, as Prometheus answers no more for one line: about a week a point a minute.
-             */
-            until: string;
-            /** @description How long each point is: 60, a point a minute, or a whole number of minutes from 5, which reads every send in it. */
-            stepSeconds: number;
-        };
-        QueryAnswer: {
-            series: components["schemas"]["ProxySeries"][];
-        };
-        /** @description The points of one proxy, or of one line of it when the measure is split. */
-        ProxySeries: {
-            serviceInstanceId: string;
-            /** @description The values of the attributes the measure is split by, by their OpenTelemetry names, such as `{"hotline.ingress": "connect"}`. Left out when the measure is not split. */
-            labels?: {
-                [key: string]: string;
-            };
-            /** @description In the order of their time. */
-            points: components["schemas"]["Point"][];
-        };
-        Point: {
-            /**
-             * Format: date-time
-             * @description When its step starts.
-             */
-            at: string;
-            /** Format: double */
-            value: number;
-        };
-        /** @description How many proxies each view has, of those seen in the last 7 days. */
-        ProxyCounts: {
-            all: number;
-            attention: number;
-            connected: number;
-            notConnected: number;
-        };
-        /** @description Where proxies connect. OpAMP is the protocol they speak with the control plane. */
-        OpampServer: {
-            /** @description Empty when it is not set. */
-            url: string;
-        };
-        CreatedProxyToken: {
-            proxyToken: components["schemas"]["ProxyToken"];
-            /** @description What a proxy connects with. */
-            token: string;
-        };
-        NewSpec: {
-            /** @description Lower-case letters, digits, dots, dashes and underscores. */
-            name: string;
-            from?: components["schemas"]["SpecSource"];
-        };
-        NewSpecVersion: {
-            from?: components["schemas"]["SpecSource"];
-        };
-        /** @description Where to import a spec from. */
-        SpecSource: {
-            /** @description A public `https://` address. Every member of the organization can see it, so it should hold no secret. */
-            url: string;
-        };
-        /**
-         * @description `fetching`: its file comes from its web address now or soon. `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
-         *     is checked now or soon. `ready`: the proxies can use it, and it never
-         *     changes. `failed`: they cannot, and `problems` says why.
-         * @enum {string}
-         */
-        SpecState: "fetching" | "waiting" | "checking" | "ready" | "failed";
-        /** @description One version of a spec. */
-        SpecVersion: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            specId: string;
-            specName: string;
-            /** @description Counts the versions of the spec from 1. */
-            number: number;
-            state: components["schemas"]["SpecState"];
-            /** @description The web address its file comes from. It is left out for an upload. */
-            importedFrom?: string;
-            /** @description Why a version failed: what has to change in its file, or why it was not imported. At most 100. */
-            problems: string[];
-            /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `createSpecDownloadLink` leads to the changed one. */
-            changes: string[];
-            /** @description How many bytes the file has, 0 without one. */
-            size: number;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        SpecList: {
-            specs: components["schemas"]["SpecVersion"][];
-        };
-        SpecVersionList: {
-            versions: components["schemas"]["SpecVersion"][];
-        };
-        SpecDifferenceList: {
-            /** @description How many differences there are, also those that are not listed. */
-            total: number;
-            /** @description How many of them may break a program. */
-            breaking: number;
-            differences: components["schemas"]["SpecDifference"][];
-        };
-        SpecDifference: {
-            kind: components["schemas"]["SpecDifferenceKind"];
-            breaking: boolean;
-            /** @description What changed, such as a field of a shared schema. It is left out for a call or the file as a whole. */
-            place?: string;
-            /** @description What happened to it. */
-            text: string;
-            /** @description The value before, its first 2,000 characters. It is left out when there was none. */
-            before?: string;
-            /** @description The value now, in the same way. */
-            after?: string;
-            /** @description The calls it touches, such as `GET /v1/charges`, at most 50. */
-            calls: string[];
-            /** @description How many calls it touches, 0 for something outside of all calls. */
-            callCount: number;
-        };
-        /**
-         * @description What happened to a part of a spec.
-         * @enum {string}
-         */
-        SpecDifferenceKind: "added" | "removed" | "changed";
-        /** @description A version that was started. One that is imported has no link to upload to. */
-        StartedSpecVersion: {
-            version: components["schemas"]["SpecVersion"];
-            /** @description Where to `PUT` the file, a full address or one that starts with `/`. */
-            uploadUrl?: string;
-            /** Format: date-time */
-            uploadEndsAt?: string;
-        };
-        SpecDownload: {
-            file: components["schemas"]["SpecFile"];
-        };
-        /**
-         * @description The file of a version as it came, as the proxies get it, or as it came but as
-         *     one file when it was imported in several.
-         * @enum {string}
-         */
-        SpecFile: "original" | "converted" | "joined";
-        SpecDownloadLink: {
-            /** @description Where to `GET` the file, a full address or one that starts with `/`. */
-            url: string;
-            /** Format: date-time */
-            endsAt: string;
-        };
-        PasswordLink: {
-            /** @description What the member sets a new password with. */
-            token: string;
-            /** Format: date-time */
-            endsAt: string;
-        };
-        LinkToken: {
-            token: string;
-        };
-        OpenInvitation: {
-            organization: components["schemas"]["Organization"];
-            email: string;
-            role: components["schemas"]["Role"];
-            /** @description Whether they join with the password they have. Otherwise they choose one. */
-            hasAccount: boolean;
-            /** @description The short name of an organization that has its own login service. A login at `/login/` and this name accepts the invitation, without a password. */
-            loginName?: string;
-        };
-        Acceptance: {
-            token: string;
-            password: string;
-        };
-        NewPassword: {
-            token: string;
-            password: string;
-        };
-        /** @description An error, as RFC 9457 has it. */
-        Problem: {
-            /** @description The HTTP status in words. */
-            title: string;
-            /** @description The HTTP status. */
-            status: number;
-            /** @description What went wrong this time. */
-            detail?: string;
-            /** @description The places of the request that break a rule, at most 100. */
-            errors?: components["schemas"]["BrokenRule"][];
-            /**
-             * Format: uuid
-             * @description The integration that has the name already, when a name is taken.
-             */
-            existingId?: string;
-        };
-        BrokenRule: {
-            /** @description Where in the request, such as `body.name` or `query.limit`. */
-            place: string;
-            /** @description The rule it breaks, such as `is required`. */
-            detail: string;
-        };
+  schemas: {
+    /** @description The control plane is well. One that is not gives a problem, or no answer. */
+    Health: {
+      status: components['schemas']['HealthStatus'];
     };
-    responses: {
-        /** @description What went wrong. */
-        Problem: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
+    /** @enum {string} */
+    HealthStatus: 'ok';
+    Login: {
+      /** @description In any case of letters. */
+      email: string;
+      password: string;
     };
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+    LoginOptions: {
+      /** @description Whether users can log in with Google. */
+      google: boolean;
+    };
+    StartedLogin: {
+      /** @description The page to send the browser to. */
+      url: string;
+      /** @description What shows later that the same browser tab came back. */
+      secret: string;
+    };
+    GoogleLogin: {
+      /** @description The one that `startGoogleLogin` gave. */
+      secret: string;
+      state: string;
+      code: string;
+      /** @description The token of an invitation to accept, if there is one. */
+      invitation?: string;
+    };
+    /** @description What came back from the login service, and the secret of the login. */
+    FinishedLogin: {
+      /** @description The one that came when the login was started. */
+      secret: string;
+      state: string;
+      code: string;
+    };
+    RecoveryLogin: {
+      /** @description In any case of letters. */
+      email: string;
+      /** @description With or without its dashes, in any case of letters. */
+      code: string;
+    };
+    RecoveryCodes: {
+      /** @description Each works once. */
+      codes: string[];
+    };
+    NewLoginService: {
+      /** @description The short name in the address where users log in, `/login/NAME`. It has 2 to 40 small letters, digits and dashes. */
+      name: string;
+      /** @description The full address of the page `/login/NAME/callback`, as users reach this control plane. The login service has to know it. */
+      returnAddress: string;
+      /** @description The address of the login service, such as `https://accounts.google.com`. */
+      provider: string;
+      /** @description What the login service knows us by. */
+      clientId: string;
+      /** @description It is kept encrypted and never shown. */
+      clientSecret: string;
+    };
+    LoginService: {
+      /** @description The short name in the address where users log in. */
+      name: string;
+      returnAddress: string;
+      provider: string;
+      clientId: string;
+      /** Format: date-time */
+      savedAt: string;
+    };
+    LoginServiceState: {
+      /** @description Whether the control plane has a key to keep the secret of a login service with. */
+      canSave: boolean;
+      /** @description How many recovery codes still work. */
+      recoveryCodesLeft: number;
+      /** @description The one that users log in with, when there is one. */
+      current?: components['schemas']['LoginService'];
+      /** @description The one that waits for its test, when there is one. */
+      untested?: components['schemas']['LoginService'];
+    };
+    /** @description The user who is logged in. */
+    Me: {
+      /** Format: uuid */
+      id: string;
+      email: string;
+      /** @description Whether they are the server admin, who creates organizations. */
+      serverAdmin: boolean;
+      /** @description The organizations that this login opens, in the order of their names. */
+      memberships: components['schemas']['Membership'][];
+      /** @description The others they are a member of, which open only with their own login service. A login through such a service does not tell of them. */
+      elsewhere: components['schemas']['Membership'][];
+    };
+    Membership: {
+      organization: components['schemas']['Organization'];
+      role: components['schemas']['Role'];
+      /** @description The short name of an organization that has its own login service. Its users log in at `/login/` and this name. */
+      loginName?: string;
+    };
+    Organization: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /**
+     * @description A viewer sees all of the organization, and an admin also changes it.
+     * @enum {string}
+     */
+    Role: 'admin' | 'viewer';
+    NewOrganization: {
+      /** @description On one line. Spaces around it are dropped. */
+      name: string;
+    };
+    OrganizationList: {
+      /** @description In the order of their names. */
+      organizations: components['schemas']['Organization'][];
+    };
+    FirstAdmin: {
+      /** @description In any case of letters. */
+      email: string;
+    };
+    /** @description A user in an organization. */
+    Member: {
+      /** Format: uuid */
+      id: string;
+      email: string;
+      role: components['schemas']['Role'];
+    };
+    MemberList: {
+      /** @description In the order of their emails. */
+      members: components['schemas']['Member'][];
+    };
+    MemberRole: {
+      role: components['schemas']['Role'];
+    };
+    NewMember: {
+      /** @description In any case of letters. */
+      email: string;
+      role: components['schemas']['Role'];
+    };
+    Invitation: {
+      /** Format: uuid */
+      id: string;
+      email: string;
+      role: components['schemas']['Role'];
+      /** Format: date-time */
+      endsAt: string;
+    };
+    InvitationList: {
+      /** @description In the order of their emails. */
+      invitations: components['schemas']['Invitation'][];
+    };
+    NewInvitation: {
+      invitation: components['schemas']['Invitation'];
+      /** @description What the invited user joins with. */
+      token: string;
+    };
+    /** @description Names and values that tell proxies apart, such as `env` and `prod`. */
+    Tags: {
+      [key: string]: string;
+    };
+    NewApi: {
+      /** @description Lower-case letters, digits, dots, dashes and underscores. */
+      name: string;
+      /** @description The vendor's host names, without `https://` and without a port. */
+      hosts: string[];
+      /**
+       * Format: uuid
+       * @description The version of a spec that describes it.
+       */
+      specVersionId: string;
+    };
+    /** @description One API of a vendor. */
+    Api: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description In lower-case letters. */
+      hosts: string[];
+      /** Format: uuid */
+      specVersionId: string;
+      /**
+       * Format: uuid
+       * @description The spec that the version is of.
+       */
+      specId: string;
+      specName: string;
+      specVersionNumber: number;
+      /** @description How many integrations have it. */
+      integrationCount: number;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    ApiList: {
+      /** @description In the order of their names. */
+      apis: components['schemas']['Api'][];
+    };
+    NewIntegration: {
+      /** @description For users to read, on one line. Spaces around it are dropped. */
+      name: string;
+      /** @description The apis it uses. No two of them have the same host. */
+      apiIds: string[];
+      /** @description Only proxies that have each of these, with this value, know the integration. Without them every proxy of the organization does. */
+      tags?: components['schemas']['Tags'];
+    };
+    /** @description One customer of the organization who uses some apis. */
+    Integration: {
+      /**
+       * Format: uuid
+       * @description The integration ID that the app sends in its calls.
+       */
+      id: string;
+      name: string;
+      apiIds: string[];
+      tags: components['schemas']['Tags'];
+      /** Format: date-time */
+      createdAt: string;
+    };
+    IntegrationPage: {
+      /** @description In the order of their names. */
+      integrations: components['schemas']['Integration'][];
+      /** @description What to send as `after` to get the next page. It is left out on the last one. */
+      next?: string;
+    };
+    NewProxyToken: {
+      /** @description On one line. Spaces around it are dropped. */
+      name: string;
+      /** @description A proxy needs each of these, with this value, and may have more. Without them any proxy may use the token. A name is 1 to 100 characters without a `=`. Names and values are on one line. */
+      tags?: components['schemas']['Tags'];
+    };
+    ProxyToken: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      tags: components['schemas']['Tags'];
+      /** Format: date-time */
+      createdAt: string;
+    };
+    ProxyTokenList: {
+      /** @description In the order of their names. */
+      proxyTokens: components['schemas']['ProxyToken'][];
+    };
+    /**
+     * @description One thing that a program with an API key may do.
+     * @enum {string}
+     */
+    Capability:
+      | 'integrations:read'
+      | 'integrations:write'
+      | 'integrations:delete'
+      | 'apis:read'
+      | 'apis:write'
+      | 'apis:delete'
+      | 'specs:read'
+      | 'specs:write'
+      | 'proxies:read'
+      | 'proxy-configs:read'
+      | 'proxy-configs:write'
+      | 'proxy-configs:delete'
+      | 'certificates:read'
+      | 'certificates:write'
+      | 'certificates:delete'
+      | 'metrics:read';
+    NewApiKey: {
+      name: string;
+      capabilities: components['schemas']['Capability'][];
+      /**
+       * Format: date-time
+       * @description When it stops to work. Without it the key works until it is deleted.
+       */
+      endsAt?: string;
+    };
+    ApiKey: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      capabilities: components['schemas']['Capability'][];
+      /**
+       * Format: date-time
+       * @description Left out for a key without an end.
+       */
+      endsAt?: string;
+      /** Format: date-time */
+      createdAt: string;
+      /**
+       * Format: date-time
+       * @description To within a minute, and left out before the first call.
+       */
+      lastUsedAt?: string;
+    };
+    CreatedApiKey: {
+      apiKey: components['schemas']['ApiKey'];
+      /** @description What a program calls with. It is shown only now. */
+      key: string;
+    };
+    ApiKeyList: {
+      /** @description In the order of their names. */
+      apiKeys: components['schemas']['ApiKey'][];
+    };
+    /** @description What proxies listen on, by name, as `listeners` in a proxy's config file. */
+    ProxyListeners: {
+      [key: string]: unknown;
+    };
+    /** @description The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates. */
+    ProxyCerts: {
+      [key: string]: unknown;
+    };
+    /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. */
+    ProxyExporter: {
+      [key: string]: unknown;
+    };
+    /** @description What proxies do to every record before it is signed, as `records` in a proxy's config file, such as `transform` with `labels` that every record, trace and metric carries. */
+    ProxyRecords: {
+      [key: string]: unknown;
+    };
+    /** @description How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`. */
+    ProxyLedger: {
+      [key: string]: unknown;
+    };
+    /** @description How proxies run the spec checks, as `specChecks` in a proxy's config file. */
+    ProxySpecChecks: {
+      [key: string]: unknown;
+    };
+    /** @description Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set. */
+    ProxyTelemetry: {
+      [key: string]: unknown;
+    };
+    ProxyConfigRollout: {
+      /** @description The newest version */
+      version: number;
+      /**
+       * Format: date-time
+       * @description When it was saved, and so sent: the start of its rollout.
+       */
+      savedAt: string;
+      /** @description Connected proxies that run it. */
+      onVersion: number;
+      /** @description Connected proxies that were sent it and have not answered yet, or still run an older version. */
+      taking: number;
+      /** @description Proxies not connected now, whatever they run. */
+      notConnected: number;
+      /** @description Connected proxies that could not use what they were sent, by the problem they gave, the most first. */
+      failed: components['schemas']['RolloutProblem'][];
+      /** @description All the proxies counted, by the version of the proxy program they run, the most first. An empty version is a proxy that said none. */
+      programs: components['schemas']['RolloutProgram'][];
+    };
+    RolloutProblem: {
+      problem: string;
+      proxies: number;
+    };
+    RolloutProgram: {
+      version: string;
+      proxies: number;
+    };
+    Certificate: {
+      /** Format: uuid */
+      id: string;
+      /** @description Only for people. */
+      name: string;
+      settings: components['schemas']['CertificateSettings'];
+      /** @description Counts from 1. */
+      version: number;
+      /** Format: date-time */
+      changedAt: string;
+    };
+    /** @description The paths of the certificate's file and its key's file on each proxy's machine. */
+    CertificateSettings: {
+      cert: string;
+      key: string;
+    };
+    NewCertificate: {
+      /** @description For people to read, on one line. Spaces around it are dropped. */
+      name: string;
+      settings: components['schemas']['CertificateSettings'];
+    };
+    ChangedCertificate: {
+      /** @description For people to read, on one line. Spaces around it are dropped. */
+      name: string;
+      settings: components['schemas']['CertificateSettings'];
+      /** @description The version that was changed. It has to be the newest. */
+      version: number;
+    };
+    CertificateList: {
+      /** @description In the order of their names. */
+      certificates: components['schemas']['Certificate'][];
+    };
+    NewProxyConfig: {
+      /** @description For users to read, on one line. Spaces around it are dropped. */
+      name: string;
+      /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
+      tags?: components['schemas']['Tags'];
+      listeners: components['schemas']['ProxyListeners'];
+      certs?: components['schemas']['ProxyCerts'];
+      /** @description Where proxies send their records. */
+      exporters: components['schemas']['ProxyExporter'][];
+      telemetry: components['schemas']['ProxyTelemetry'];
+      records?: components['schemas']['ProxyRecords'];
+      ledger?: components['schemas']['ProxyLedger'];
+      specChecks?: components['schemas']['ProxySpecChecks'];
+      /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
+      certificateIds?: string[];
+    };
+    ChangedProxyConfig: {
+      /** @description For users to read, on one line. Spaces around it are dropped. */
+      name: string;
+      /** @description Only proxies that have each of these, with this value, get it. Without them it is for every proxy that no other one is for. */
+      tags?: components['schemas']['Tags'];
+      listeners: components['schemas']['ProxyListeners'];
+      certs?: components['schemas']['ProxyCerts'];
+      /** @description Where proxies send their records. */
+      exporters: components['schemas']['ProxyExporter'][];
+      telemetry: components['schemas']['ProxyTelemetry'];
+      records?: components['schemas']['ProxyRecords'];
+      ledger?: components['schemas']['ProxyLedger'];
+      specChecks?: components['schemas']['ProxySpecChecks'];
+      /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
+      certificateIds?: string[];
+      /** @description The version that was changed. It has to be the newest. */
+      version: number;
+    };
+    /** @description One version of a proxy config. */
+    ProxyConfig: {
+      /**
+       * Format: uuid
+       * @description The same for all its versions.
+       */
+      id: string;
+      name: string;
+      tags: components['schemas']['Tags'];
+      listeners: components['schemas']['ProxyListeners'];
+      certs?: components['schemas']['ProxyCerts'];
+      exporters: components['schemas']['ProxyExporter'][];
+      /** @description Left out in a version saved before it was needed, whose proxies send none of their own numbers until it is changed. */
+      telemetry?: components['schemas']['ProxyTelemetry'];
+      records?: components['schemas']['ProxyRecords'];
+      ledger?: components['schemas']['ProxyLedger'];
+      specChecks?: components['schemas']['ProxySpecChecks'];
+      /** @description Copies of the certificates it has, as they were when this version was saved. */
+      certificates?: components['schemas']['Certificate'][];
+      /** @description Counts from 1. */
+      version: number;
+      /** Format: date-time */
+      savedAt: string;
+    };
+    ProxyConfigList: {
+      /** @description In the order of their names. */
+      proxyConfigs: components['schemas']['ProxyConfig'][];
+    };
+    ProxyConfigVersionList: {
+      /** @description The newest first. */
+      versions: components['schemas']['ProxyConfig'][];
+    };
+    /**
+     * @description What became of the config the proxy was sent.
+     *     `sent`: the proxy has not answered yet.
+     *     `applied`: it runs the config.
+     *     `idle`: it runs a config with no listeners, as no proxy config is for its tags.
+     *     `orphaned`: no proxy config is for its tags any more, and it goes on with the last one it took.
+     *     `failed`: it goes on with what it ran before, and `problem` says why.
+     *     `refused`: it was sent none, as its tags are not those its proxy token asks for. `problem` names the tag.
+     * @enum {string}
+     */
+    ProxyState: 'sent' | 'applied' | 'idle' | 'orphaned' | 'failed' | 'refused';
+    Proxy: {
+      /**
+       * Format: uuid
+       * @description The proxy chooses it when it starts.
+       */
+      id: string;
+      /**
+       * Format: uuid
+       * @description The proxy token it connected with. That may be deleted by now.
+       */
+      proxyTokenId: string;
+      tags: components['schemas']['Tags'];
+      /** @description The version of the proxy program. */
+      version: string;
+      /** @description The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none. */
+      serviceInstanceId: string;
+      connected: boolean;
+      /**
+       * Format: date-time
+       * @description To within half a minute.
+       */
+      lastSeenAt: string;
+      state: components['schemas']['ProxyState'];
+      /** @description Empty when there is none. */
+      problem: string;
+      /**
+       * Format: uuid
+       * @description The proxy config that `state` is about. It is left out while the proxy has none, and may be deleted by now.
+       */
+      proxyConfigId?: string;
+      /** @description Which version of it. */
+      proxyConfigVersion?: number;
+    };
+    ProxyPage: {
+      counts: components['schemas']['ProxyCounts'];
+      /** @description In the order of their IDs. */
+      proxies: components['schemas']['Proxy'][];
+      /**
+       * Format: uuid
+       * @description What to send as `after` to get the next page. It is left out on the last one.
+       */
+      next?: string;
+    };
+    /** @enum {string} */
+    ProxyView: 'attention' | 'connected' | 'notConnected';
+    /** @description Where one kind of the source's data is read back. */
+    ObservabilitySourcePart: {
+      /** @description An `http` or `https` address, with no user name, password or query. */
+      address: string;
+      /** @description Who the control plane logs in as, with the token as the password. Empty logs in with the token alone. */
+      user: string;
+    };
+    GrafanaCloudStack: {
+      /** @description The name of the stack, the part before `.grafana.net`. */
+      stack: string;
+      /** @description A token of a Grafana Cloud access policy with the scope `stacks:read`. */
+      token: string;
+    };
+    /** @description The source of a stack of Grafana Cloud, to save with a token. */
+    StackSource: {
+      pushAddress: string;
+      metrics: components['schemas']['ObservabilitySourcePart'];
+      logs: components['schemas']['ObservabilitySourcePart'];
+      traces: components['schemas']['ObservabilitySourcePart'];
+    };
+    NewObservabilitySource: {
+      /** @description Where the proxies' OTLP exporter sends records, traces and metrics. */
+      pushAddress: string;
+      metrics: components['schemas']['ObservabilitySourcePart'];
+      logs: components['schemas']['ObservabilitySourcePart'];
+      traces: components['schemas']['ObservabilitySourcePart'];
+      /** @description What the control plane reads all three with. Any token will do; what it may do is not checked. It is kept encrypted and never shown. */
+      token: string;
+    };
+    ObservabilitySource: {
+      pushAddress: string;
+      metrics: components['schemas']['ObservabilitySourcePart'];
+      logs: components['schemas']['ObservabilitySourcePart'];
+      traces: components['schemas']['ObservabilitySourcePart'];
+      /** @description Whether it is the one the control plane keeps in memory for a demo or tests, which has no parts to read. */
+      inMemory: boolean;
+      /**
+       * Format: date-time
+       * @description When an admin saved it. It is left out for the one in memory.
+       */
+      savedAt?: string;
+    };
+    /**
+     * @description What a query asks for, each read from one of the proxy's own metrics. A measure split by an attribute has a line for each of its values, named in the series' `labels`.
+     *
+     *     - `requestsPerSecond`: calls a proxy made to vendors each second, summed over every attribute of `http.client.requests`.
+     *     - `callsInProgress`: the most calls apps had waiting on the proxy at once, from `http.server.active_requests`, by `hotline.ingress`.
+     *     - `slowestCallSeconds`: the time 95 percent of calls took at most, from the histogram `http.client.request.duration`, by `hotline.ingress`.
+     *     - `appTLSFailures`: TLS setups from apps that failed, from `hotline.app_tls.failures`, by `error.type`.
+     *     - `recordsLost`: records and spans an exporter let go, from `hotline.exporter.dropped`, by `hotline.exporter` and `hotline.drop.reason`.
+     *     - `oldestWaitSeconds`: the longest the oldest item in an exporter's queue had waited, from `hotline.exporter.queue.oldest.age`, by `hotline.exporter`.
+     *     - `certificateExpiry`: when a certificate expires, in seconds since 1970, from `hotline.certificate.not_after`, by `hotline.certificate.use`.
+     *     - `specChecksSkipped`: spec checks skipped because the proxy was too busy, from `hotline.spec_check.dropped`.
+     *     - `panicsCaught`: panics the proxy caught, from `hotline.panics.caught`, by `hotline.panic.place`.
+     *     - `memoryUsedBytes`: the most memory the Go runtime held, from `go.memory.used`.
+     *     - `memoryLimitBytes`: the memory limit set with `GOMEMLIMIT`, from `go.memory.limit`; a proxy with none sends none.
+     *     - `processorsInUse`: processor time used each second, from `process.cpu.time`: 1 is one processor kept busy.
+     *     - `lastSentAt`: when the proxy last sent its own metrics, in seconds since 1970: the time of its newest `go.goroutine.count`, which comes with every send. A point may carry a send from before its step, so take the newest of all.
+     *
+     *     A counter is its growth over each step: a count, or a count each second. A gauge is its highest, or for certificates its lowest, in each step; memory is its kinds added up at each minute, then the highest of those totals.
+     * @enum {string}
+     */
+    Measure:
+      | 'requestsPerSecond'
+      | 'callsInProgress'
+      | 'slowestCallSeconds'
+      | 'appTLSFailures'
+      | 'recordsLost'
+      | 'oldestWaitSeconds'
+      | 'certificateExpiry'
+      | 'specChecksSkipped'
+      | 'panicsCaught'
+      | 'memoryUsedBytes'
+      | 'memoryLimitBytes'
+      | 'processorsInUse'
+      | 'lastSentAt';
+    /** @description A question about some proxies, a point a step, in whole minutes. A step as long as the whole time asks for one point, such as a count over it. */
+    Query: {
+      measure: components['schemas']['Measure'];
+      /** @description The proxies, each once, by the `service.instance.id` of their metrics, as `listProxies` gives it. At most a page of the list. */
+      serviceInstanceIds: string[];
+      /**
+       * Format: date-time
+       * @description The first minute, on a whole minute.
+       */
+      from: string;
+      /**
+       * Format: date-time
+       * @description The end, a whole number of steps after `from`, which is left out. At most 31 days after `from`, and at most 30,000 points in all, the proxies times the steps: an hour of 500 proxies a point a minute, or a month of one proxy a point each 15 minutes. At most 11,000 steps, as Prometheus answers no more for one line: about a week a point a minute.
+       */
+      until: string;
+      /** @description How long each point is: 60, a point a minute, or a whole number of minutes from 5, which reads every send in it. */
+      stepSeconds: number;
+    };
+    QueryAnswer: {
+      series: components['schemas']['ProxySeries'][];
+    };
+    /** @description The points of one proxy, or of one line of it when the measure is split. */
+    ProxySeries: {
+      serviceInstanceId: string;
+      /** @description The values of the attributes the measure is split by, by their OpenTelemetry names, such as `{"hotline.ingress": "connect"}`. Left out when the measure is not split. */
+      labels?: {
+        [key: string]: string;
+      };
+      /** @description In the order of their time. */
+      points: components['schemas']['Point'][];
+    };
+    Point: {
+      /**
+       * Format: date-time
+       * @description When its step starts.
+       */
+      at: string;
+      /** Format: double */
+      value: number;
+    };
+    /** @description How many proxies each view has, of those seen in the last 7 days. */
+    ProxyCounts: {
+      all: number;
+      attention: number;
+      connected: number;
+      notConnected: number;
+    };
+    /** @description Where proxies connect. OpAMP is the protocol they speak with the control plane. */
+    OpampServer: {
+      /** @description Empty when it is not set. */
+      url: string;
+    };
+    CreatedProxyToken: {
+      proxyToken: components['schemas']['ProxyToken'];
+      /** @description What a proxy connects with. */
+      token: string;
+    };
+    NewSpec: {
+      /** @description Lower-case letters, digits, dots, dashes and underscores. */
+      name: string;
+      from?: components['schemas']['SpecSource'];
+    };
+    NewSpecVersion: {
+      from?: components['schemas']['SpecSource'];
+    };
+    /** @description Where to import a spec from. */
+    SpecSource: {
+      /** @description A public `https://` address. Every member of the organization can see it, so it should hold no secret. */
+      url: string;
+    };
+    /**
+     * @description `fetching`: its file comes from its web address now or soon. `waiting` for its file, or for `checkSpecVersion`. `checking`: its file
+     *     is checked now or soon. `ready`: the proxies can use it, and it never
+     *     changes. `failed`: they cannot, and `problems` says why.
+     * @enum {string}
+     */
+    SpecState: 'fetching' | 'waiting' | 'checking' | 'ready' | 'failed';
+    /** @description One version of a spec. */
+    SpecVersion: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      specId: string;
+      specName: string;
+      /** @description Counts the versions of the spec from 1. */
+      number: number;
+      state: components['schemas']['SpecState'];
+      /** @description The web address its file comes from. It is left out for an upload. */
+      importedFrom?: string;
+      /** @description Why a version failed: what has to change in its file, or why it was not imported. At most 100. */
+      problems: string[];
+      /** @description What the control plane changed in the file to make it what the proxies read, empty when nothing. `createSpecDownloadLink` leads to the changed one. */
+      changes: string[];
+      /** @description How many bytes the file has, 0 without one. */
+      size: number;
+      /** Format: date-time */
+      createdAt: string;
+    };
+    SpecList: {
+      specs: components['schemas']['SpecVersion'][];
+    };
+    SpecVersionList: {
+      versions: components['schemas']['SpecVersion'][];
+    };
+    SpecDifferenceList: {
+      /** @description How many differences there are, also those that are not listed. */
+      total: number;
+      /** @description How many of them may break a program. */
+      breaking: number;
+      differences: components['schemas']['SpecDifference'][];
+    };
+    SpecDifference: {
+      kind: components['schemas']['SpecDifferenceKind'];
+      breaking: boolean;
+      /** @description What changed, such as a field of a shared schema. It is left out for a call or the file as a whole. */
+      place?: string;
+      /** @description What happened to it. */
+      text: string;
+      /** @description The value before, its first 2,000 characters. It is left out when there was none. */
+      before?: string;
+      /** @description The value now, in the same way. */
+      after?: string;
+      /** @description The calls it touches, such as `GET /v1/charges`, at most 50. */
+      calls: string[];
+      /** @description How many calls it touches, 0 for something outside of all calls. */
+      callCount: number;
+    };
+    /**
+     * @description What happened to a part of a spec.
+     * @enum {string}
+     */
+    SpecDifferenceKind: 'added' | 'removed' | 'changed';
+    /** @description A version that was started. One that is imported has no link to upload to. */
+    StartedSpecVersion: {
+      version: components['schemas']['SpecVersion'];
+      /** @description Where to `PUT` the file, a full address or one that starts with `/`. */
+      uploadUrl?: string;
+      /** Format: date-time */
+      uploadEndsAt?: string;
+    };
+    SpecDownload: {
+      file: components['schemas']['SpecFile'];
+    };
+    /**
+     * @description The file of a version as it came, as the proxies get it, or as it came but as
+     *     one file when it was imported in several.
+     * @enum {string}
+     */
+    SpecFile: 'original' | 'converted' | 'joined';
+    SpecDownloadLink: {
+      /** @description Where to `GET` the file, a full address or one that starts with `/`. */
+      url: string;
+      /** Format: date-time */
+      endsAt: string;
+    };
+    PasswordLink: {
+      /** @description What the member sets a new password with. */
+      token: string;
+      /** Format: date-time */
+      endsAt: string;
+    };
+    LinkToken: {
+      token: string;
+    };
+    OpenInvitation: {
+      organization: components['schemas']['Organization'];
+      email: string;
+      role: components['schemas']['Role'];
+      /** @description Whether they join with the password they have. Otherwise they choose one. */
+      hasAccount: boolean;
+      /** @description The short name of an organization that has its own login service. A login at `/login/` and this name accepts the invitation, without a password. */
+      loginName?: string;
+    };
+    Acceptance: {
+      token: string;
+      password: string;
+    };
+    NewPassword: {
+      token: string;
+      password: string;
+    };
+    /** @description An error, as RFC 9457 has it. */
+    Problem: {
+      /** @description The HTTP status in words. */
+      title: string;
+      /** @description The HTTP status. */
+      status: number;
+      /** @description What went wrong this time. */
+      detail?: string;
+      /** @description The places of the request that break a rule, at most 100. */
+      errors?: components['schemas']['BrokenRule'][];
+      /**
+       * Format: uuid
+       * @description The integration that has the name already, when a name is taken.
+       */
+      existingId?: string;
+    };
+    BrokenRule: {
+      /** @description Where in the request, such as `body.name` or `query.limit`. */
+      place: string;
+      /** @description The rule it breaks, such as `is required`. */
+      detail: string;
+    };
+  };
+  responses: {
+    /** @description What went wrong. */
+    Problem: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        'application/problem+json': components['schemas']['Problem'];
+      };
+    };
+  };
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    getLiveness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It runs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "status": "ok"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Health"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getReadiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It can. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "status": "ok"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Health"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    logIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Login"];
-            };
-        };
-        responses: {
-            /** @description The user is logged in. */
-            204: {
-                headers: {
-                    /** @description The session. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    logOut: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The session is over. */
-            204: {
-                headers: {
-                    /** @description Removes the cookie. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getLoginOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What a login page can offer besides the password. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "google": true
-                     *     }
-                     */
-                    "application/json": components["schemas"]["LoginOptions"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    startGoogleLogin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The login that was started. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=…",
-                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StartedLogin"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    logInWithGoogle: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
-                 *       "state": "the-state",
-                 *       "code": "the-code"
-                 *     }
-                 */
-                "application/json": components["schemas"]["GoogleLogin"];
-            };
-        };
-        responses: {
-            /** @description The user is logged in, as after `logIn`. */
-            204: {
-                headers: {
-                    /** @description The session. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    startServiceLogin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The short name of the organization. */
-                loginName: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The login that was started. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "url": "https://login.acme.example/authorize?client_id=…",
-                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StartedLogin"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    logInWithService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The short name of the organization. */
-                loginName: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
-                 *       "state": "the-state",
-                 *       "code": "the-code"
-                 *     }
-                 */
-                "application/json": components["schemas"]["FinishedLogin"];
-            };
-        };
-        responses: {
-            /** @description The user is logged in, as after `logIn`. */
-            204: {
-                headers: {
-                    /** @description The session. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    logInWithRecoveryCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The short name of the organization. */
-                loginName: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "email": "eva@acme.example",
-                 *       "code": "k7wq-2fnd-xr4m-tz6a"
-                 *     }
-                 */
-                "application/json": components["schemas"]["RecoveryLogin"];
-            };
-        };
-        responses: {
-            /** @description The user is logged in, as after `logIn`. */
-            204: {
-                headers: {
-                    /** @description The session. */
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getLoginService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The service that users log in with, and the one that waits for its test. No secret is ever shown. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "canSave": true,
-                     *       "recoveryCodesLeft": 9,
-                     *       "current": {
-                     *         "name": "acme",
-                     *         "returnAddress": "https://hotline.example/login/acme/callback",
-                     *         "provider": "https://login.acme.example",
-                     *         "clientId": "hotline",
-                     *         "savedAt": "2026-12-24T09:00:00Z"
-                     *       },
-                     *       "untested": {
-                     *         "name": "acme",
-                     *         "returnAddress": "https://hotline.example/login/acme/callback",
-                     *         "provider": "https://accounts.google.com",
-                     *         "clientId": "123.apps.googleusercontent.com",
-                     *         "savedAt": "2026-12-24T10:00:00Z"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["LoginServiceState"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    saveLoginService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "acme",
-                 *       "returnAddress": "https://hotline.example/login/acme/callback",
-                 *       "provider": "https://login.acme.example",
-                 *       "clientId": "hotline",
-                 *       "clientSecret": "the-secret"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewLoginService"];
-            };
-        };
-        responses: {
-            /** @description It is saved, and waits for its test. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    testLoginService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The test that was started. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "url": "https://login.acme.example/authorize?client_id=…",
-                     *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StartedLogin"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    switchOnLoginService: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
-                 *       "state": "the-state",
-                 *       "code": "the-code"
-                 *     }
-                 */
-                "application/json": components["schemas"]["FinishedLogin"];
-            };
-        };
-        responses: {
-            /** @description The service is on. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "codes": [
-                     *         "k7wq-2fnd-xr4m-tz6a",
-                     *         "5hcy-qp3v-m2kd-ue7r"
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["RecoveryCodes"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createRecoveryCodes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The new codes. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "codes": [
-                     *         "k7wq-2fnd-xr4m-tz6a",
-                     *         "5hcy-qp3v-m2kd-ue7r"
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["RecoveryCodes"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getMe: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The user. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000002",
-                     *       "email": "eva@acme.example",
-                     *       "serverAdmin": false,
-                     *       "memberships": [
-                     *         {
-                     *           "organization": {
-                     *             "id": "0197f3a0-0000-7000-8000-000000000001",
-                     *             "name": "Acme"
-                     *           },
-                     *           "role": "admin"
-                     *         }
-                     *       ],
-                     *       "elsewhere": []
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Me"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listOrganizations: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The organizations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "organizations": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000001",
-                     *           "name": "Acme"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OrganizationList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createOrganization: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Crane works"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewOrganization"];
-            };
-        };
-        responses: {
-            /** @description The organization. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000001",
-                     *       "name": "Acme"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Organization"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    inviteFirstAdmin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                organizationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "email": "jan@acme.example"
-                 *     }
-                 */
-                "application/json": components["schemas"]["FirstAdmin"];
-            };
-        };
-        responses: {
-            /** @description The invitation, with its token. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "invitation": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000003",
-                     *         "email": "jan@acme.example",
-                     *         "role": "viewer",
-                     *         "endsAt": "2027-01-02T12:00:00Z"
-                     *       },
-                     *       "token": "the-token"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["NewInvitation"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    becomeFirstAdmin: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                organizationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description You are its admin. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listMembers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The members. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "members": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000002",
-                     *           "email": "eva@acme.example",
-                     *           "role": "admin"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["MemberList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                userId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "role": "viewer"
-                 *     }
-                 */
-                "application/json": components["schemas"]["MemberRole"];
-            };
-        };
-        responses: {
-            /** @description They have the role. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    removeMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                userId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description They are no member any more. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createPasswordLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                userId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The link's token. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "token": "the-token",
-                     *       "endsAt": "2027-01-02T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PasswordLink"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listInvitations: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The invitations, without their tokens. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "invitations": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000003",
-                     *           "email": "jan@acme.example",
-                     *           "role": "viewer",
-                     *           "endsAt": "2027-01-02T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["InvitationList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    inviteMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "email": "jan@acme.example",
-                 *       "role": "viewer"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewMember"];
-            };
-        };
-        responses: {
-            /** @description The invitation, with its token. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "invitation": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000003",
-                     *         "email": "jan@acme.example",
-                     *         "role": "viewer",
-                     *         "endsAt": "2027-01-02T12:00:00Z"
-                     *       },
-                     *       "token": "the-token"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["NewInvitation"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    withdrawInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                invitationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It no longer works. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listApis: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The apis. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "apis": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000009",
-                     *           "name": "adyen-checkout",
-                     *           "hosts": [
-                     *             "checkout-live.adyenpayments.com"
-                     *           ],
-                     *           "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
-                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *           "specName": "adyen-checkout",
-                     *           "specVersionNumber": 3,
-                     *           "integrationCount": 2,
-                     *           "createdAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ApiList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createApi: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "adyen-checkout",
-                 *       "hosts": [
-                 *         "checkout-live.adyenpayments.com"
-                 *       ],
-                 *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewApi"];
-            };
-        };
-        responses: {
-            /** @description The api. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
-                     *       "name": "adyen-checkout",
-                     *       "hosts": [
-                     *         "checkout-live.adyenpayments.com"
-                     *       ],
-                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
-                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *       "specName": "adyen-checkout",
-                     *       "specVersionNumber": 3,
-                     *       "integrationCount": 0,
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Api"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getApi: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                apiId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The api. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
-                     *       "name": "adyen-checkout",
-                     *       "hosts": [
-                     *         "checkout-live.adyenpayments.com"
-                     *       ],
-                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
-                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *       "specName": "adyen-checkout",
-                     *       "specVersionNumber": 3,
-                     *       "integrationCount": 2,
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Api"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeApi: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                apiId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "adyen-checkout",
-                 *       "hosts": [
-                 *         "checkout-live.adyenpayments.com"
-                 *       ],
-                 *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewApi"];
-            };
-        };
-        responses: {
-            /** @description The api as it is now. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000009",
-                     *       "name": "adyen-checkout",
-                     *       "hosts": [
-                     *         "checkout-live.adyenpayments.com"
-                     *       ],
-                     *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
-                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *       "specName": "adyen-checkout",
-                     *       "specVersionNumber": 3,
-                     *       "integrationCount": 2,
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Api"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteApi: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                apiId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listIntegrations: {
-        parameters: {
-            query?: {
-                /** @description A part of the name, in any case of letters, or a whole integration ID. */
-                search?: string;
-                /** @description Only integrations that have this api. */
-                apiId?: string;
-                /** @description The `next` of the page before. */
-                after?: string;
-                /** @description How many to give at most, 100 when it is left out. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of integrations. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "integrations": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000a",
-                     *           "name": "Local Hobby Inc, Adyen",
-                     *           "apiIds": [
-                     *             "0197f3a0-0000-7000-8000-000000000009"
-                     *           ],
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "createdAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "next": "Local Hobby Inc, Adyen"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["IntegrationPage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createIntegration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Local Hobby Inc, Adyen",
-                 *       "apiIds": [
-                 *         "0197f3a0-0000-7000-8000-000000000009"
-                 *       ],
-                 *       "tags": {
-                 *         "env": "prod"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewIntegration"];
-            };
-        };
-        responses: {
-            /** @description The integration. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
-                     *       "name": "Local Hobby Inc, Adyen",
-                     *       "apiIds": [
-                     *         "0197f3a0-0000-7000-8000-000000000009"
-                     *       ],
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Integration"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getIntegration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                integrationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The integration. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
-                     *       "name": "Local Hobby Inc, Adyen",
-                     *       "apiIds": [
-                     *         "0197f3a0-0000-7000-8000-000000000009"
-                     *       ],
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Integration"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeIntegration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                integrationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Local Hobby Inc, Adyen",
-                 *       "apiIds": [
-                 *         "0197f3a0-0000-7000-8000-000000000009"
-                 *       ],
-                 *       "tags": {
-                 *         "env": "prod"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewIntegration"];
-            };
-        };
-        responses: {
-            /** @description The integration as it is now. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000a",
-                     *       "name": "Local Hobby Inc, Adyen",
-                     *       "apiIds": [
-                     *         "0197f3a0-0000-7000-8000-000000000009"
-                     *       ],
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Integration"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteIntegration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                integrationId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listProxies: {
-        parameters: {
-            query?: {
-                /** @description Only those connected that need attention, as they failed, were refused or are orphaned; only those connected; or only those not connected. All when it is left out. */
-                view?: components["schemas"]["ProxyView"];
-                /** @description Words that are each in the ID, its `service.instance.id` or a tag written name=value, in any case of letters. */
-                search?: string;
-                /** @description The `next` of the page before. Send the same `view` and `search` with it. */
-                after?: string;
-                /** @description How many to give at most, 50 when it is left out. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of proxies. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "proxies": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000005",
-                     *           "proxyTokenId": "0197f3a0-0000-7000-8000-000000000004",
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "version": "0.9.0",
-                     *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
-                     *           "connected": true,
-                     *           "lastSeenAt": "2027-01-01T12:00:00Z",
-                     *           "state": "applied",
-                     *           "problem": "",
-                     *           "proxyConfigId": "0197f3a0-0000-7000-8000-00000000000c",
-                     *           "proxyConfigVersion": 1
-                     *         }
-                     *       ],
-                     *       "next": "0197f3a0-0000-7000-8000-000000000005",
-                     *       "counts": {
-                     *         "all": 120,
-                     *         "attention": 0,
-                     *         "connected": 110,
-                     *         "notConnected": 10
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyPage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    runQuery: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "measure": "requestsPerSecond",
-                 *       "serviceInstanceIds": [
-                 *         "0197f3a0-0000-7000-8000-000000000006"
-                 *       ],
-                 *       "from": "2027-01-01T11:00:00Z",
-                 *       "until": "2027-01-01T12:00:00Z",
-                 *       "stepSeconds": 60
-                 *     }
-                 */
-                "application/json": components["schemas"]["Query"];
-            };
-        };
-        responses: {
-            /** @description The answer. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "series": [
-                     *         {
-                     *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
-                     *           "points": [
-                     *             {
-                     *               "at": "2027-01-01T11:00:00Z",
-                     *               "value": 2.5
-                     *             },
-                     *             {
-                     *               "at": "2027-01-01T11:01:00Z",
-                     *               "value": 3
-                     *             }
-                     *           ]
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["QueryAnswer"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getObservabilitySource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The source. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "pushAddress": "https://otlp.acme.example/otlp",
-                     *       "metrics": {
-                     *         "address": "https://prometheus.acme.example/api/prom",
-                     *         "user": "123456"
-                     *       },
-                     *       "logs": {
-                     *         "address": "https://loki.acme.example",
-                     *         "user": "234567"
-                     *       },
-                     *       "traces": {
-                     *         "address": "https://tempo.acme.example",
-                     *         "user": "345678"
-                     *       },
-                     *       "inMemory": false,
-                     *       "savedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ObservabilitySource"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    saveObservabilitySource: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "pushAddress": "https://otlp.acme.example/otlp",
-                 *       "metrics": {
-                 *         "address": "https://prometheus.acme.example/api/prom",
-                 *         "user": "123456"
-                 *       },
-                 *       "logs": {
-                 *         "address": "https://loki.acme.example",
-                 *         "user": "234567"
-                 *       },
-                 *       "traces": {
-                 *         "address": "https://tempo.acme.example",
-                 *         "user": "345678"
-                 *       },
-                 *       "token": "glc_secret"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewObservabilitySource"];
-            };
-        };
-        responses: {
-            /** @description It is saved. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    lookUpGrafanaCloudStack: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "stack": "acme",
-                 *       "token": "glc_secret"
-                 *     }
-                 */
-                "application/json": components["schemas"]["GrafanaCloudStack"];
-            };
-        };
-        responses: {
-            /** @description The source of the stack. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "pushAddress": "https://otlp-gateway-prod-eu-west-2.grafana.net/otlp",
-                     *       "metrics": {
-                     *         "address": "https://prometheus-prod-24-prod-eu-west-2.grafana.net/api/prom",
-                     *         "user": "1234567"
-                     *       },
-                     *       "logs": {
-                     *         "address": "https://logs-prod-012.grafana.net",
-                     *         "user": "765432"
-                     *       },
-                     *       "traces": {
-                     *         "address": "https://tempo-prod-10-prod-eu-west-2.grafana.net/tempo",
-                     *         "user": "345678"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StackSource"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listProxyConfigs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The proxy configs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "proxyConfigs": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *           "name": "prod",
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "listeners": {
-                     *             "apps": {
-                     *               "address": "tcp://:8443",
-                     *               "connect": {
-                     *                 "cert": "customer"
-                     *               }
-                     *             }
-                     *           },
-                     *           "certs": {
-                     *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
-                     *             }
-                     *           },
-                     *           "exporters": [
-                     *             {
-                     *               "otlp": {
-                     *                 "endpoint": "https://otlp.acme.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "OTLP_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/queue",
-                     *                 "queueDisk": "1GiB"
-                     *               }
-                     *             }
-                     *           ],
-                     *           "telemetry": {
-                     *             "otlp": {
-                     *               "endpoint": "https://otlp.acme.example/otlp",
-                     *               "headers": {
-                     *                 "Authorization": {
-                     *                   "env": "OTLP_AUTHORIZATION"
-                     *                 }
-                     *               }
-                     *             }
-                     *           },
-                     *           "records": {
-                     *             "transform": [
-                     *               {
-                     *                 "labels": {
-                     *                   "service.name": "invoices-proxy"
-                     *                 }
-                     *               }
-                     *             ]
-                     *           },
-                     *           "ledger": {
-                     *             "batch": {
-                     *               "every": "10s"
-                     *             }
-                     *           },
-                     *           "specChecks": {
-                     *             "queueMemory": "64MiB"
-                     *           },
-                     *           "certificates": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
-                     *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "version": 1,
-                     *           "savedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfigList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createProxyConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "prod",
-                 *       "tags": {
-                 *         "env": "prod"
-                 *       },
-                 *       "listeners": {
-                 *         "apps": {
-                 *           "address": "tcp://:8443",
-                 *           "connect": {
-                 *             "cert": "customer"
-                 *           }
-                 *         }
-                 *       },
-                 *       "certs": {
-                 *         "customer": {
-                 *           "cert": "/etc/hotline/ca.pem",
-                 *           "key": "/etc/hotline/ca-key.pem"
-                 *         }
-                 *       },
-                 *       "exporters": [
-                 *         {
-                 *           "otlp": {
-                 *             "endpoint": "https://otlp.acme.example/otlp",
-                 *             "headers": {
-                 *               "Authorization": {
-                 *                 "env": "OTLP_AUTHORIZATION"
-                 *               }
-                 *             },
-                 *             "queueFolder": "/var/lib/hotline/queue",
-                 *             "queueDisk": "1GiB"
-                 *           }
-                 *         }
-                 *       ],
-                 *       "telemetry": {
-                 *         "otlp": {
-                 *           "endpoint": "https://otlp.acme.example/otlp",
-                 *           "headers": {
-                 *             "Authorization": {
-                 *               "env": "OTLP_AUTHORIZATION"
-                 *             }
-                 *           }
-                 *         }
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewProxyConfig"];
-            };
-        };
-        responses: {
-            /** @description The proxy config. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *       "name": "prod",
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "listeners": {
-                     *         "apps": {
-                     *           "address": "tcp://:8443",
-                     *           "connect": {
-                     *             "cert": "customer"
-                     *           }
-                     *         }
-                     *       },
-                     *       "certs": {
-                     *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
-                     *         }
-                     *       },
-                     *       "exporters": [
-                     *         {
-                     *           "otlp": {
-                     *             "endpoint": "https://otlp.acme.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "OTLP_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/queue",
-                     *             "queueDisk": "1GiB"
-                     *           }
-                     *         }
-                     *       ],
-                     *       "telemetry": {
-                     *         "otlp": {
-                     *           "endpoint": "https://otlp.acme.example/otlp",
-                     *           "headers": {
-                     *             "Authorization": {
-                     *               "env": "OTLP_AUTHORIZATION"
-                     *             }
-                     *           }
-                     *         }
-                     *       },
-                     *       "records": {
-                     *         "transform": [
-                     *           {
-                     *             "labels": {
-                     *               "service.name": "invoices-proxy"
-                     *             }
-                     *           }
-                     *         ]
-                     *       },
-                     *       "ledger": {
-                     *         "batch": {
-                     *           "every": "10s"
-                     *         }
-                     *       },
-                     *       "specChecks": {
-                     *         "queueMemory": "64MiB"
-                     *       },
-                     *       "certificates": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
-                     *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "version": 1,
-                     *       "savedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfig"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getProxyConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyConfigId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Its newest version. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *       "name": "prod",
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "listeners": {
-                     *         "apps": {
-                     *           "address": "tcp://:8443",
-                     *           "connect": {
-                     *             "cert": "customer"
-                     *           }
-                     *         }
-                     *       },
-                     *       "certs": {
-                     *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
-                     *         }
-                     *       },
-                     *       "exporters": [
-                     *         {
-                     *           "otlp": {
-                     *             "endpoint": "https://otlp.acme.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "OTLP_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/queue",
-                     *             "queueDisk": "1GiB"
-                     *           }
-                     *         }
-                     *       ],
-                     *       "telemetry": {
-                     *         "otlp": {
-                     *           "endpoint": "https://otlp.acme.example/otlp",
-                     *           "headers": {
-                     *             "Authorization": {
-                     *               "env": "OTLP_AUTHORIZATION"
-                     *             }
-                     *           }
-                     *         }
-                     *       },
-                     *       "records": {
-                     *         "transform": [
-                     *           {
-                     *             "labels": {
-                     *               "service.name": "invoices-proxy"
-                     *             }
-                     *           }
-                     *         ]
-                     *       },
-                     *       "ledger": {
-                     *         "batch": {
-                     *           "every": "10s"
-                     *         }
-                     *       },
-                     *       "specChecks": {
-                     *         "queueMemory": "64MiB"
-                     *       },
-                     *       "certificates": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
-                     *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "version": 1,
-                     *       "savedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfig"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeProxyConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyConfigId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "prod",
-                 *       "tags": {
-                 *         "env": "prod"
-                 *       },
-                 *       "listeners": {
-                 *         "apps": {
-                 *           "address": "tcp://:8443",
-                 *           "connect": {
-                 *             "cert": "customer"
-                 *           }
-                 *         }
-                 *       },
-                 *       "certs": {
-                 *         "customer": {
-                 *           "cert": "/etc/hotline/ca.pem",
-                 *           "key": "/etc/hotline/ca-key.pem"
-                 *         }
-                 *       },
-                 *       "exporters": [
-                 *         {
-                 *           "otlp": {
-                 *             "endpoint": "https://otlp.acme.example/otlp",
-                 *             "headers": {
-                 *               "Authorization": {
-                 *                 "env": "OTLP_AUTHORIZATION"
-                 *               }
-                 *             },
-                 *             "queueFolder": "/var/lib/hotline/queue",
-                 *             "queueDisk": "1GiB"
-                 *           }
-                 *         }
-                 *       ],
-                 *       "telemetry": {
-                 *         "otlp": {
-                 *           "endpoint": "https://otlp.acme.example/otlp",
-                 *           "headers": {
-                 *             "Authorization": {
-                 *               "env": "OTLP_AUTHORIZATION"
-                 *             }
-                 *           }
-                 *         }
-                 *       },
-                 *       "records": {
-                 *         "transform": [
-                 *           {
-                 *             "labels": {
-                 *               "service.name": "invoices-proxy"
-                 *             }
-                 *           }
-                 *         ]
-                 *       },
-                 *       "ledger": {
-                 *         "batch": {
-                 *           "every": "10s"
-                 *         }
-                 *       },
-                 *       "specChecks": {
-                 *         "queueMemory": "64MiB"
-                 *       },
-                 *       "certificateIds": [
-                 *         "0197f3a0-0000-7000-8000-00000000000e"
-                 *       ],
-                 *       "version": 1
-                 *     }
-                 */
-                "application/json": components["schemas"]["ChangedProxyConfig"];
-            };
-        };
-        responses: {
-            /** @description The new version. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *       "name": "prod",
-                     *       "tags": {
-                     *         "env": "prod"
-                     *       },
-                     *       "listeners": {
-                     *         "apps": {
-                     *           "address": "tcp://:8443",
-                     *           "connect": {
-                     *             "cert": "customer"
-                     *           }
-                     *         }
-                     *       },
-                     *       "certs": {
-                     *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
-                     *         }
-                     *       },
-                     *       "exporters": [
-                     *         {
-                     *           "otlp": {
-                     *             "endpoint": "https://otlp.acme.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "OTLP_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/queue",
-                     *             "queueDisk": "1GiB"
-                     *           }
-                     *         }
-                     *       ],
-                     *       "telemetry": {
-                     *         "otlp": {
-                     *           "endpoint": "https://otlp.acme.example/otlp",
-                     *           "headers": {
-                     *             "Authorization": {
-                     *               "env": "OTLP_AUTHORIZATION"
-                     *             }
-                     *           }
-                     *         }
-                     *       },
-                     *       "records": {
-                     *         "transform": [
-                     *           {
-                     *             "labels": {
-                     *               "service.name": "invoices-proxy"
-                     *             }
-                     *           }
-                     *         ]
-                     *       },
-                     *       "ledger": {
-                     *         "batch": {
-                     *           "every": "10s"
-                     *         }
-                     *       },
-                     *       "specChecks": {
-                     *         "queueMemory": "64MiB"
-                     *       },
-                     *       "certificates": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
-                     *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "version": 2,
-                     *       "savedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfig"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteProxyConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyConfigId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listProxyConfigVersions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyConfigId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "versions": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *           "name": "prod",
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "listeners": {
-                     *             "apps": {
-                     *               "address": "tcp://:8443",
-                     *               "connect": {
-                     *                 "cert": "customer"
-                     *               }
-                     *             }
-                     *           },
-                     *           "certs": {
-                     *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
-                     *             }
-                     *           },
-                     *           "exporters": [
-                     *             {
-                     *               "otlp": {
-                     *                 "endpoint": "https://otlp.acme.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "OTLP_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/queue",
-                     *                 "queueDisk": "1GiB"
-                     *               }
-                     *             }
-                     *           ],
-                     *           "telemetry": {
-                     *             "otlp": {
-                     *               "endpoint": "https://otlp.acme.example/otlp",
-                     *               "headers": {
-                     *                 "Authorization": {
-                     *                   "env": "OTLP_AUTHORIZATION"
-                     *                 }
-                     *               }
-                     *             }
-                     *           },
-                     *           "records": {
-                     *             "transform": [
-                     *               {
-                     *                 "labels": {
-                     *                   "service.name": "invoices-proxy"
-                     *                 }
-                     *               }
-                     *             ]
-                     *           },
-                     *           "ledger": {
-                     *             "batch": {
-                     *               "every": "10s"
-                     *             }
-                     *           },
-                     *           "specChecks": {
-                     *             "queueMemory": "64MiB"
-                     *           },
-                     *           "certificates": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
-                     *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "version": 2,
-                     *           "savedAt": "2027-01-01T12:00:00Z"
-                     *         },
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000c",
-                     *           "name": "prod",
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "listeners": {
-                     *             "apps": {
-                     *               "address": "tcp://:8443",
-                     *               "connect": {
-                     *                 "cert": "customer"
-                     *               }
-                     *             }
-                     *           },
-                     *           "certs": {
-                     *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
-                     *             }
-                     *           },
-                     *           "exporters": [
-                     *             {
-                     *               "otlp": {
-                     *                 "endpoint": "https://otlp.acme.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "OTLP_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/queue",
-                     *                 "queueDisk": "1GiB"
-                     *               }
-                     *             }
-                     *           ],
-                     *           "telemetry": {
-                     *             "otlp": {
-                     *               "endpoint": "https://otlp.acme.example/otlp",
-                     *               "headers": {
-                     *                 "Authorization": {
-                     *                   "env": "OTLP_AUTHORIZATION"
-                     *                 }
-                     *               }
-                     *             }
-                     *           },
-                     *           "records": {
-                     *             "transform": [
-                     *               {
-                     *                 "labels": {
-                     *                   "service.name": "invoices-proxy"
-                     *                 }
-                     *               }
-                     *             ]
-                     *           },
-                     *           "ledger": {
-                     *             "batch": {
-                     *               "every": "10s"
-                     *             }
-                     *           },
-                     *           "specChecks": {
-                     *             "queueMemory": "64MiB"
-                     *           },
-                     *           "certificates": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
-                     *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "version": 1,
-                     *           "savedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfigVersionList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getProxyConfigRollout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyConfigId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The counts. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "version": 3,
-                     *       "savedAt": "2027-01-01T12:00:00Z",
-                     *       "onVersion": 1180,
-                     *       "taking": 42,
-                     *       "notConnected": 7,
-                     *       "failed": [
-                     *         {
-                     *           "problem": "listener apps: port 8443 is taken",
-                     *           "proxies": 2
-                     *         },
-                     *         {
-                     *           "problem": "cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there",
-                     *           "proxies": 1
-                     *         }
-                     *       ],
-                     *       "programs": [
-                     *         {
-                     *           "version": "0.9.0",
-                     *           "proxies": 1200
-                     *         },
-                     *         {
-                     *           "version": "0.8.2",
-                     *           "proxies": 32
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyConfigRollout"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listCertificates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The certificates. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "certificates": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
-                     *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["CertificateList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Shop authority",
-                 *       "settings": {
-                 *         "cert": "/etc/hotline/ca.pem",
-                 *         "key": "/etc/hotline/ca-key.pem"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewCertificate"];
-            };
-        };
-        responses: {
-            /** @description The certificate. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
-                     *       "settings": {
-                     *         "cert": "/etc/hotline/ca.pem",
-                     *         "key": "/etc/hotline/ca-key.pem"
-                     *       },
-                     *       "version": 1,
-                     *       "changedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Certificate"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                certificateId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The certificate. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
-                     *       "settings": {
-                     *         "cert": "/etc/hotline/ca.pem",
-                     *         "key": "/etc/hotline/ca-key.pem"
-                     *       },
-                     *       "version": 1,
-                     *       "changedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Certificate"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                certificateId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Shop authority",
-                 *       "settings": {
-                 *         "cert": "/etc/hotline/ca-2027.pem",
-                 *         "key": "/etc/hotline/ca-2027-key.pem"
-                 *       },
-                 *       "version": 1
-                 *     }
-                 */
-                "application/json": components["schemas"]["ChangedCertificate"];
-            };
-        };
-        responses: {
-            /** @description The new version. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
-                     *       "settings": {
-                     *         "cert": "/etc/hotline/ca-2027.pem",
-                     *         "key": "/etc/hotline/ca-2027-key.pem"
-                     *       },
-                     *       "version": 2,
-                     *       "changedAt": "2027-01-01T13:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Certificate"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                certificateId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listProxyTokens: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The proxy tokens, without what proxies connect with. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "proxyTokens": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000004",
-                     *           "name": "prod sidecars",
-                     *           "tags": {
-                     *             "env": "prod"
-                     *           },
-                     *           "createdAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ProxyTokenList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createProxyToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "prod sidecars",
-                 *       "tags": {
-                 *         "env": "prod"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewProxyToken"];
-            };
-        };
-        responses: {
-            /** @description The proxy token, with what proxies connect with. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "proxyToken": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000004",
-                     *         "name": "prod sidecars",
-                     *         "tags": {
-                     *           "env": "prod"
-                     *         },
-                     *         "createdAt": "2027-01-01T12:00:00Z"
-                     *       },
-                     *       "token": "hotline_proxy_the-token"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["CreatedProxyToken"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteProxyToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                proxyTokenId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No proxy can connect with it any more. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listApiKeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The API keys, without what programs call with. Those that have ended are there until they are deleted. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "apiKeys": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000b",
-                     *           "name": "Shop platform",
-                     *           "capabilities": [
-                     *             "integrations:read",
-                     *             "integrations:write"
-                     *           ],
-                     *           "endsAt": "2028-01-01T00:00:00Z",
-                     *           "createdAt": "2027-01-01T12:00:00Z",
-                     *           "lastUsedAt": "2027-01-02T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ApiKeyList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createApiKey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Shop platform",
-                 *       "capabilities": [
-                 *         "integrations:read",
-                 *         "integrations:write"
-                 *       ],
-                 *       "endsAt": "2028-01-01T00:00:00Z"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewApiKey"];
-            };
-        };
-        responses: {
-            /** @description The API key, with what a program calls with. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "apiKey": {
-                     *         "id": "0197f3a0-0000-7000-8000-00000000000b",
-                     *         "name": "Shop platform",
-                     *         "capabilities": [
-                     *           "integrations:read",
-                     *           "integrations:write"
-                     *         ],
-                     *         "endsAt": "2028-01-01T00:00:00Z",
-                     *         "createdAt": "2027-01-01T12:00:00Z"
-                     *       },
-                     *       "key": "hotline_api_the-key"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["CreatedApiKey"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteApiKey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                apiKeyId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No program can call with it any more. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getOpampServer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The address. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "url": "wss://hotline.acme.example/v1/opamp"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OpampServer"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSpecs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The latest version of each spec, in the order of their names. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "specs": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *           "specName": "stripe",
-                     *           "number": 2,
-                     *           "state": "ready",
-                     *           "importedFrom": "https://example.com/openapi.yaml",
-                     *           "problems": [],
-                     *           "changes": [],
-                     *           "size": 6215543,
-                     *           "createdAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createSpec: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "stripe",
-                 *       "from": {
-                 *         "url": "https://example.com/openapi.yaml"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewSpec"];
-            };
-        };
-        responses: {
-            /** @description The first version, and where to upload its file when it is not imported. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "version": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *         "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *         "specName": "stripe",
-                     *         "number": 1,
-                     *         "state": "waiting",
-                     *         "problems": [],
-                     *         "changes": [],
-                     *         "size": 0,
-                     *         "createdAt": "2027-01-01T12:00:00Z"
-                     *       },
-                     *       "uploadUrl": "/api/v1/spec-uploads/the-token",
-                     *       "uploadEndsAt": "2027-01-01T12:15:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StartedSpecVersion"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSpecVersions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                specId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions, the newest first. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "versions": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *           "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *           "specName": "stripe",
-                     *           "number": 2,
-                     *           "state": "ready",
-                     *           "importedFrom": "https://example.com/openapi.yaml",
-                     *           "problems": [],
-                     *           "changes": [],
-                     *           "size": 6215543,
-                     *           "createdAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecVersionList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    startSpecVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                specId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                /**
-                 * @example {
-                 *       "from": {
-                 *         "url": "https://example.com/openapi.yaml"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewSpecVersion"];
-            };
-        };
-        responses: {
-            /** @description The version, and where to upload its file when it is not imported. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "version": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *         "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *         "specName": "stripe",
-                     *         "number": 2,
-                     *         "state": "waiting",
-                     *         "problems": [],
-                     *         "changes": [],
-                     *         "size": 0,
-                     *         "createdAt": "2027-01-01T12:00:00Z"
-                     *       },
-                     *       "uploadUrl": "/api/v1/spec-uploads/the-token",
-                     *       "uploadEndsAt": "2027-01-01T12:15:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["StartedSpecVersion"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getSpecVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                specVersionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The version. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *       "specName": "stripe",
-                     *       "number": 2,
-                     *       "state": "ready",
-                     *       "importedFrom": "https://example.com/openapi.yaml",
-                     *       "problems": [],
-                     *       "changes": [],
-                     *       "size": 6215543,
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecVersion"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listSpecDifferences: {
-        parameters: {
-            query: {
-                /** @description The id of the older version. */
-                from: string;
-            };
-            header?: never;
-            path: {
-                specVersionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What changed. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "total": 1,
-                     *       "breaking": 1,
-                     *       "differences": [
-                     *         {
-                     *           "kind": "changed",
-                     *           "breaking": true,
-                     *           "place": "schema charge › amount",
-                     *           "text": "the type changed",
-                     *           "before": "integer",
-                     *           "after": "string",
-                     *           "calls": [
-                     *             "GET /v1/charges"
-                     *           ],
-                     *           "callCount": 1
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecDifferenceList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    checkSpecVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                specVersionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The version, whose check begins soon. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-000000000008",
-                     *       "specId": "0197f3a0-0000-7000-8000-000000000007",
-                     *       "specName": "stripe",
-                     *       "number": 2,
-                     *       "state": "checking",
-                     *       "importedFrom": "https://example.com/openapi.yaml",
-                     *       "problems": [],
-                     *       "changes": [],
-                     *       "size": 6215543,
-                     *       "createdAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecVersion"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createSpecDownloadLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                specVersionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "file": "original"
-                 *     }
-                 */
-                "application/json": components["schemas"]["SpecDownload"];
-            };
-        };
-        responses: {
-            /** @description The link. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "url": "/api/v1/spec-downloads/the-token",
-                     *       "endsAt": "2027-01-01T12:15:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["SpecDownloadLink"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    downloadSpecFile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                downloadToken: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The file. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/octet-stream": string;
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    uploadSpecFile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                uploadToken: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/octet-stream": string;
-            };
-        };
-        responses: {
-            /** @description The version has the file. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    openInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "token": "the-token"
-                 *     }
-                 */
-                "application/json": components["schemas"]["LinkToken"];
-            };
-        };
-        responses: {
-            /** @description The invitation. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "organization": {
-                     *         "id": "0197f3a0-0000-7000-8000-000000000001",
-                     *         "name": "Acme"
-                     *       },
-                     *       "email": "jan@acme.example",
-                     *       "role": "viewer",
-                     *       "hasAccount": false,
-                     *       "loginName": "acme"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OpenInvitation"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    acceptInvitation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "token": "the-token",
-                 *       "password": "correct horse battery"
-                 *     }
-                 */
-                "application/json": components["schemas"]["Acceptance"];
-            };
-        };
-        responses: {
-            /** @description They are a member, and can log in. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    setPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "token": "the-token",
-                 *       "password": "correct horse battery"
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewPassword"];
-            };
-        };
-        responses: {
-            /** @description The user has the password. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
+  getLiveness: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It runs. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "status": "ok"
+           *     }
+           */
+          'application/json': components['schemas']['Health'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getReadiness: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It can. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "status": "ok"
+           *     }
+           */
+          'application/json': components['schemas']['Health'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  logIn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Login'];
+      };
+    };
+    responses: {
+      /** @description The user is logged in. */
+      204: {
+        headers: {
+          /** @description The session. */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  logOut: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The session is over. */
+      204: {
+        headers: {
+          /** @description Removes the cookie. */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getLoginOptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What a login page can offer besides the password. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "google": true
+           *     }
+           */
+          'application/json': components['schemas']['LoginOptions'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  startGoogleLogin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The login that was started. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=…",
+           *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
+           *     }
+           */
+          'application/json': components['schemas']['StartedLogin'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  logInWithGoogle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
+         *       "state": "the-state",
+         *       "code": "the-code"
+         *     }
+         */
+        'application/json': components['schemas']['GoogleLogin'];
+      };
+    };
+    responses: {
+      /** @description The user is logged in, as after `logIn`. */
+      204: {
+        headers: {
+          /** @description The session. */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  startServiceLogin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The short name of the organization. */
+        loginName: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The login that was started. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "url": "https://login.acme.example/authorize?client_id=…",
+           *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
+           *     }
+           */
+          'application/json': components['schemas']['StartedLogin'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  logInWithService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The short name of the organization. */
+        loginName: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
+         *       "state": "the-state",
+         *       "code": "the-code"
+         *     }
+         */
+        'application/json': components['schemas']['FinishedLogin'];
+      };
+    };
+    responses: {
+      /** @description The user is logged in, as after `logIn`. */
+      204: {
+        headers: {
+          /** @description The session. */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  logInWithRecoveryCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The short name of the organization. */
+        loginName: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "email": "eva@acme.example",
+         *       "code": "k7wq-2fnd-xr4m-tz6a"
+         *     }
+         */
+        'application/json': components['schemas']['RecoveryLogin'];
+      };
+    };
+    responses: {
+      /** @description The user is logged in, as after `logIn`. */
+      204: {
+        headers: {
+          /** @description The session. */
+          'Set-Cookie'?: string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getLoginService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The service that users log in with, and the one that waits for its test. No secret is ever shown. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "canSave": true,
+           *       "recoveryCodesLeft": 9,
+           *       "current": {
+           *         "name": "acme",
+           *         "returnAddress": "https://hotline.example/login/acme/callback",
+           *         "provider": "https://login.acme.example",
+           *         "clientId": "hotline",
+           *         "savedAt": "2026-12-24T09:00:00Z"
+           *       },
+           *       "untested": {
+           *         "name": "acme",
+           *         "returnAddress": "https://hotline.example/login/acme/callback",
+           *         "provider": "https://accounts.google.com",
+           *         "clientId": "123.apps.googleusercontent.com",
+           *         "savedAt": "2026-12-24T10:00:00Z"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['LoginServiceState'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  saveLoginService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "acme",
+         *       "returnAddress": "https://hotline.example/login/acme/callback",
+         *       "provider": "https://login.acme.example",
+         *       "clientId": "hotline",
+         *       "clientSecret": "the-secret"
+         *     }
+         */
+        'application/json': components['schemas']['NewLoginService'];
+      };
+    };
+    responses: {
+      /** @description It is saved, and waits for its test. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  testLoginService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The test that was started. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "url": "https://login.acme.example/authorize?client_id=…",
+           *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs"
+           *     }
+           */
+          'application/json': components['schemas']['StartedLogin'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  switchOnLoginService: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "secret": "N8oGOfCDTpFzzqFQvV0qSYk0mFkfb1fWm3nYxKZ0rXs",
+         *       "state": "the-state",
+         *       "code": "the-code"
+         *     }
+         */
+        'application/json': components['schemas']['FinishedLogin'];
+      };
+    };
+    responses: {
+      /** @description The service is on. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "codes": [
+           *         "k7wq-2fnd-xr4m-tz6a",
+           *         "5hcy-qp3v-m2kd-ue7r"
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['RecoveryCodes'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createRecoveryCodes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The new codes. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "codes": [
+           *         "k7wq-2fnd-xr4m-tz6a",
+           *         "5hcy-qp3v-m2kd-ue7r"
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['RecoveryCodes'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getMe: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000002",
+           *       "email": "eva@acme.example",
+           *       "serverAdmin": false,
+           *       "memberships": [
+           *         {
+           *           "organization": {
+           *             "id": "0197f3a0-0000-7000-8000-000000000001",
+           *             "name": "Acme"
+           *           },
+           *           "role": "admin"
+           *         }
+           *       ],
+           *       "elsewhere": []
+           *     }
+           */
+          'application/json': components['schemas']['Me'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listOrganizations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The organizations. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "organizations": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000001",
+           *           "name": "Acme"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['OrganizationList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createOrganization: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Crane works"
+         *     }
+         */
+        'application/json': components['schemas']['NewOrganization'];
+      };
+    };
+    responses: {
+      /** @description The organization. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000001",
+           *       "name": "Acme"
+           *     }
+           */
+          'application/json': components['schemas']['Organization'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  inviteFirstAdmin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        organizationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "email": "jan@acme.example"
+         *     }
+         */
+        'application/json': components['schemas']['FirstAdmin'];
+      };
+    };
+    responses: {
+      /** @description The invitation, with its token. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "invitation": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000003",
+           *         "email": "jan@acme.example",
+           *         "role": "viewer",
+           *         "endsAt": "2027-01-02T12:00:00Z"
+           *       },
+           *       "token": "the-token"
+           *     }
+           */
+          'application/json': components['schemas']['NewInvitation'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  becomeFirstAdmin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        organizationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description You are its admin. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listMembers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The members. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "members": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000002",
+           *           "email": "eva@acme.example",
+           *           "role": "admin"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['MemberList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  changeRole: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "role": "viewer"
+         *     }
+         */
+        'application/json': components['schemas']['MemberRole'];
+      };
+    };
+    responses: {
+      /** @description They have the role. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  removeMember: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description They are no member any more. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createPasswordLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The link's token. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "token": "the-token",
+           *       "endsAt": "2027-01-02T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['PasswordLink'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listInvitations: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invitations, without their tokens. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "invitations": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000003",
+           *           "email": "jan@acme.example",
+           *           "role": "viewer",
+           *           "endsAt": "2027-01-02T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['InvitationList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  inviteMember: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "email": "jan@acme.example",
+         *       "role": "viewer"
+         *     }
+         */
+        'application/json': components['schemas']['NewMember'];
+      };
+    };
+    responses: {
+      /** @description The invitation, with its token. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "invitation": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000003",
+           *         "email": "jan@acme.example",
+           *         "role": "viewer",
+           *         "endsAt": "2027-01-02T12:00:00Z"
+           *       },
+           *       "token": "the-token"
+           *     }
+           */
+          'application/json': components['schemas']['NewInvitation'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  withdrawInvitation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        invitationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It no longer works. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listApis: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The apis. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "apis": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000009",
+           *           "name": "adyen-checkout",
+           *           "hosts": [
+           *             "checkout-live.adyenpayments.com"
+           *           ],
+           *           "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
+           *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *           "specName": "adyen-checkout",
+           *           "specVersionNumber": 3,
+           *           "integrationCount": 2,
+           *           "createdAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ApiList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createApi: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "adyen-checkout",
+         *       "hosts": [
+         *         "checkout-live.adyenpayments.com"
+         *       ],
+         *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
+         *     }
+         */
+        'application/json': components['schemas']['NewApi'];
+      };
+    };
+    responses: {
+      /** @description The api. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000009",
+           *       "name": "adyen-checkout",
+           *       "hosts": [
+           *         "checkout-live.adyenpayments.com"
+           *       ],
+           *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
+           *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *       "specName": "adyen-checkout",
+           *       "specVersionNumber": 3,
+           *       "integrationCount": 0,
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Api'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getApi: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        apiId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The api. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000009",
+           *       "name": "adyen-checkout",
+           *       "hosts": [
+           *         "checkout-live.adyenpayments.com"
+           *       ],
+           *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
+           *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *       "specName": "adyen-checkout",
+           *       "specVersionNumber": 3,
+           *       "integrationCount": 2,
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Api'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  changeApi: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        apiId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "adyen-checkout",
+         *       "hosts": [
+         *         "checkout-live.adyenpayments.com"
+         *       ],
+         *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008"
+         *     }
+         */
+        'application/json': components['schemas']['NewApi'];
+      };
+    };
+    responses: {
+      /** @description The api as it is now. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000009",
+           *       "name": "adyen-checkout",
+           *       "hosts": [
+           *         "checkout-live.adyenpayments.com"
+           *       ],
+           *       "specVersionId": "0197f3a0-0000-7000-8000-000000000008",
+           *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *       "specName": "adyen-checkout",
+           *       "specVersionNumber": 3,
+           *       "integrationCount": 2,
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Api'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteApi: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        apiId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It is gone. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listIntegrations: {
+    parameters: {
+      query?: {
+        /** @description A part of the name, in any case of letters, or a whole integration ID. */
+        search?: string;
+        /** @description Only integrations that have this api. */
+        apiId?: string;
+        /** @description The `next` of the page before. */
+        after?: string;
+        /** @description How many to give at most, 100 when it is left out. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of integrations. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "integrations": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000a",
+           *           "name": "Local Hobby Inc, Adyen",
+           *           "apiIds": [
+           *             "0197f3a0-0000-7000-8000-000000000009"
+           *           ],
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "createdAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ],
+           *       "next": "Local Hobby Inc, Adyen"
+           *     }
+           */
+          'application/json': components['schemas']['IntegrationPage'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createIntegration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Local Hobby Inc, Adyen",
+         *       "apiIds": [
+         *         "0197f3a0-0000-7000-8000-000000000009"
+         *       ],
+         *       "tags": {
+         *         "env": "prod"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewIntegration'];
+      };
+    };
+    responses: {
+      /** @description The integration. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+           *       "name": "Local Hobby Inc, Adyen",
+           *       "apiIds": [
+           *         "0197f3a0-0000-7000-8000-000000000009"
+           *       ],
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Integration'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getIntegration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        integrationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The integration. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+           *       "name": "Local Hobby Inc, Adyen",
+           *       "apiIds": [
+           *         "0197f3a0-0000-7000-8000-000000000009"
+           *       ],
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Integration'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  changeIntegration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        integrationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Local Hobby Inc, Adyen",
+         *       "apiIds": [
+         *         "0197f3a0-0000-7000-8000-000000000009"
+         *       ],
+         *       "tags": {
+         *         "env": "prod"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewIntegration'];
+      };
+    };
+    responses: {
+      /** @description The integration as it is now. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000a",
+           *       "name": "Local Hobby Inc, Adyen",
+           *       "apiIds": [
+           *         "0197f3a0-0000-7000-8000-000000000009"
+           *       ],
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Integration'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteIntegration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        integrationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It is gone. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listProxies: {
+    parameters: {
+      query?: {
+        /** @description Only those connected that need attention, as they failed, were refused or are orphaned; only those connected; or only those not connected. All when it is left out. */
+        view?: components['schemas']['ProxyView'];
+        /** @description Words that are each in the ID, its `service.instance.id` or a tag written name=value, in any case of letters. */
+        search?: string;
+        /** @description The `next` of the page before. Send the same `view` and `search` with it. */
+        after?: string;
+        /** @description How many to give at most, 50 when it is left out. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A page of proxies. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "proxies": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000005",
+           *           "proxyTokenId": "0197f3a0-0000-7000-8000-000000000004",
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "version": "0.9.0",
+           *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
+           *           "connected": true,
+           *           "lastSeenAt": "2027-01-01T12:00:00Z",
+           *           "state": "applied",
+           *           "problem": "",
+           *           "proxyConfigId": "0197f3a0-0000-7000-8000-00000000000c",
+           *           "proxyConfigVersion": 1
+           *         }
+           *       ],
+           *       "next": "0197f3a0-0000-7000-8000-000000000005",
+           *       "counts": {
+           *         "all": 120,
+           *         "attention": 0,
+           *         "connected": 110,
+           *         "notConnected": 10
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ProxyPage'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  runQuery: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "measure": "requestsPerSecond",
+         *       "serviceInstanceIds": [
+         *         "0197f3a0-0000-7000-8000-000000000006"
+         *       ],
+         *       "from": "2027-01-01T11:00:00Z",
+         *       "until": "2027-01-01T12:00:00Z",
+         *       "stepSeconds": 60
+         *     }
+         */
+        'application/json': components['schemas']['Query'];
+      };
+    };
+    responses: {
+      /** @description The answer. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "series": [
+           *         {
+           *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
+           *           "points": [
+           *             {
+           *               "at": "2027-01-01T11:00:00Z",
+           *               "value": 2.5
+           *             },
+           *             {
+           *               "at": "2027-01-01T11:01:00Z",
+           *               "value": 3
+           *             }
+           *           ]
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['QueryAnswer'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getObservabilitySource: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The source. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "pushAddress": "https://otlp.acme.example/otlp",
+           *       "metrics": {
+           *         "address": "https://prometheus.acme.example/api/prom",
+           *         "user": "123456"
+           *       },
+           *       "logs": {
+           *         "address": "https://loki.acme.example",
+           *         "user": "234567"
+           *       },
+           *       "traces": {
+           *         "address": "https://tempo.acme.example",
+           *         "user": "345678"
+           *       },
+           *       "inMemory": false,
+           *       "savedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['ObservabilitySource'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  saveObservabilitySource: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "pushAddress": "https://otlp.acme.example/otlp",
+         *       "metrics": {
+         *         "address": "https://prometheus.acme.example/api/prom",
+         *         "user": "123456"
+         *       },
+         *       "logs": {
+         *         "address": "https://loki.acme.example",
+         *         "user": "234567"
+         *       },
+         *       "traces": {
+         *         "address": "https://tempo.acme.example",
+         *         "user": "345678"
+         *       },
+         *       "token": "glc_secret"
+         *     }
+         */
+        'application/json': components['schemas']['NewObservabilitySource'];
+      };
+    };
+    responses: {
+      /** @description It is saved. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  lookUpGrafanaCloudStack: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "stack": "acme",
+         *       "token": "glc_secret"
+         *     }
+         */
+        'application/json': components['schemas']['GrafanaCloudStack'];
+      };
+    };
+    responses: {
+      /** @description The source of the stack. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "pushAddress": "https://otlp-gateway-prod-eu-west-2.grafana.net/otlp",
+           *       "metrics": {
+           *         "address": "https://prometheus-prod-24-prod-eu-west-2.grafana.net/api/prom",
+           *         "user": "1234567"
+           *       },
+           *       "logs": {
+           *         "address": "https://logs-prod-012.grafana.net",
+           *         "user": "765432"
+           *       },
+           *       "traces": {
+           *         "address": "https://tempo-prod-10-prod-eu-west-2.grafana.net/tempo",
+           *         "user": "345678"
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['StackSource'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listProxyConfigs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proxy configs. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "proxyConfigs": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *           "name": "prod",
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "listeners": {
+           *             "apps": {
+           *               "address": "tcp://:8443",
+           *               "connect": {
+           *                 "cert": "customer"
+           *               }
+           *             }
+           *           },
+           *           "certs": {
+           *             "customer": {
+           *               "cert": "/etc/hotline/ca.pem",
+           *               "key": "/etc/hotline/ca-key.pem"
+           *             }
+           *           },
+           *           "exporters": [
+           *             {
+           *               "otlp": {
+           *                 "endpoint": "https://otlp.acme.example/otlp",
+           *                 "headers": {
+           *                   "Authorization": {
+           *                     "env": "OTLP_AUTHORIZATION"
+           *                   }
+           *                 },
+           *                 "queueFolder": "/var/lib/hotline/queue",
+           *                 "queueDisk": "1GiB"
+           *               }
+           *             }
+           *           ],
+           *           "telemetry": {
+           *             "otlp": {
+           *               "endpoint": "https://otlp.acme.example/otlp",
+           *               "headers": {
+           *                 "Authorization": {
+           *                   "env": "OTLP_AUTHORIZATION"
+           *                 }
+           *               }
+           *             }
+           *           },
+           *           "records": {
+           *             "transform": [
+           *               {
+           *                 "labels": {
+           *                   "service.name": "invoices-proxy"
+           *                 }
+           *               }
+           *             ]
+           *           },
+           *           "ledger": {
+           *             "batch": {
+           *               "every": "10s"
+           *             }
+           *           },
+           *           "specChecks": {
+           *             "queueMemory": "64MiB"
+           *           },
+           *           "certificates": [
+           *             {
+           *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *               "name": "Shop authority",
+           *               "settings": {
+           *                 "cert": "/etc/hotline/ca.pem",
+           *                 "key": "/etc/hotline/ca-key.pem"
+           *               },
+           *               "version": 1,
+           *               "changedAt": "2027-01-01T12:00:00Z"
+           *             }
+           *           ],
+           *           "version": 1,
+           *           "savedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfigList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createProxyConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "prod",
+         *       "tags": {
+         *         "env": "prod"
+         *       },
+         *       "listeners": {
+         *         "apps": {
+         *           "address": "tcp://:8443",
+         *           "connect": {
+         *             "cert": "customer"
+         *           }
+         *         }
+         *       },
+         *       "certs": {
+         *         "customer": {
+         *           "cert": "/etc/hotline/ca.pem",
+         *           "key": "/etc/hotline/ca-key.pem"
+         *         }
+         *       },
+         *       "exporters": [
+         *         {
+         *           "otlp": {
+         *             "endpoint": "https://otlp.acme.example/otlp",
+         *             "headers": {
+         *               "Authorization": {
+         *                 "env": "OTLP_AUTHORIZATION"
+         *               }
+         *             },
+         *             "queueFolder": "/var/lib/hotline/queue",
+         *             "queueDisk": "1GiB"
+         *           }
+         *         }
+         *       ],
+         *       "telemetry": {
+         *         "otlp": {
+         *           "endpoint": "https://otlp.acme.example/otlp",
+         *           "headers": {
+         *             "Authorization": {
+         *               "env": "OTLP_AUTHORIZATION"
+         *             }
+         *           }
+         *         }
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewProxyConfig'];
+      };
+    };
+    responses: {
+      /** @description The proxy config. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *       "name": "prod",
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "listeners": {
+           *         "apps": {
+           *           "address": "tcp://:8443",
+           *           "connect": {
+           *             "cert": "customer"
+           *           }
+           *         }
+           *       },
+           *       "certs": {
+           *         "customer": {
+           *           "cert": "/etc/hotline/ca.pem",
+           *           "key": "/etc/hotline/ca-key.pem"
+           *         }
+           *       },
+           *       "exporters": [
+           *         {
+           *           "otlp": {
+           *             "endpoint": "https://otlp.acme.example/otlp",
+           *             "headers": {
+           *               "Authorization": {
+           *                 "env": "OTLP_AUTHORIZATION"
+           *               }
+           *             },
+           *             "queueFolder": "/var/lib/hotline/queue",
+           *             "queueDisk": "1GiB"
+           *           }
+           *         }
+           *       ],
+           *       "telemetry": {
+           *         "otlp": {
+           *           "endpoint": "https://otlp.acme.example/otlp",
+           *           "headers": {
+           *             "Authorization": {
+           *               "env": "OTLP_AUTHORIZATION"
+           *             }
+           *           }
+           *         }
+           *       },
+           *       "records": {
+           *         "transform": [
+           *           {
+           *             "labels": {
+           *               "service.name": "invoices-proxy"
+           *             }
+           *           }
+           *         ]
+           *       },
+           *       "ledger": {
+           *         "batch": {
+           *           "every": "10s"
+           *         }
+           *       },
+           *       "specChecks": {
+           *         "queueMemory": "64MiB"
+           *       },
+           *       "certificates": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *           "name": "Shop authority",
+           *           "settings": {
+           *             "cert": "/etc/hotline/ca.pem",
+           *             "key": "/etc/hotline/ca-key.pem"
+           *           },
+           *           "version": 1,
+           *           "changedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ],
+           *       "version": 1,
+           *       "savedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfig'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getProxyConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyConfigId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Its newest version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *       "name": "prod",
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "listeners": {
+           *         "apps": {
+           *           "address": "tcp://:8443",
+           *           "connect": {
+           *             "cert": "customer"
+           *           }
+           *         }
+           *       },
+           *       "certs": {
+           *         "customer": {
+           *           "cert": "/etc/hotline/ca.pem",
+           *           "key": "/etc/hotline/ca-key.pem"
+           *         }
+           *       },
+           *       "exporters": [
+           *         {
+           *           "otlp": {
+           *             "endpoint": "https://otlp.acme.example/otlp",
+           *             "headers": {
+           *               "Authorization": {
+           *                 "env": "OTLP_AUTHORIZATION"
+           *               }
+           *             },
+           *             "queueFolder": "/var/lib/hotline/queue",
+           *             "queueDisk": "1GiB"
+           *           }
+           *         }
+           *       ],
+           *       "telemetry": {
+           *         "otlp": {
+           *           "endpoint": "https://otlp.acme.example/otlp",
+           *           "headers": {
+           *             "Authorization": {
+           *               "env": "OTLP_AUTHORIZATION"
+           *             }
+           *           }
+           *         }
+           *       },
+           *       "records": {
+           *         "transform": [
+           *           {
+           *             "labels": {
+           *               "service.name": "invoices-proxy"
+           *             }
+           *           }
+           *         ]
+           *       },
+           *       "ledger": {
+           *         "batch": {
+           *           "every": "10s"
+           *         }
+           *       },
+           *       "specChecks": {
+           *         "queueMemory": "64MiB"
+           *       },
+           *       "certificates": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *           "name": "Shop authority",
+           *           "settings": {
+           *             "cert": "/etc/hotline/ca.pem",
+           *             "key": "/etc/hotline/ca-key.pem"
+           *           },
+           *           "version": 1,
+           *           "changedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ],
+           *       "version": 1,
+           *       "savedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfig'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  changeProxyConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyConfigId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "prod",
+         *       "tags": {
+         *         "env": "prod"
+         *       },
+         *       "listeners": {
+         *         "apps": {
+         *           "address": "tcp://:8443",
+         *           "connect": {
+         *             "cert": "customer"
+         *           }
+         *         }
+         *       },
+         *       "certs": {
+         *         "customer": {
+         *           "cert": "/etc/hotline/ca.pem",
+         *           "key": "/etc/hotline/ca-key.pem"
+         *         }
+         *       },
+         *       "exporters": [
+         *         {
+         *           "otlp": {
+         *             "endpoint": "https://otlp.acme.example/otlp",
+         *             "headers": {
+         *               "Authorization": {
+         *                 "env": "OTLP_AUTHORIZATION"
+         *               }
+         *             },
+         *             "queueFolder": "/var/lib/hotline/queue",
+         *             "queueDisk": "1GiB"
+         *           }
+         *         }
+         *       ],
+         *       "telemetry": {
+         *         "otlp": {
+         *           "endpoint": "https://otlp.acme.example/otlp",
+         *           "headers": {
+         *             "Authorization": {
+         *               "env": "OTLP_AUTHORIZATION"
+         *             }
+         *           }
+         *         }
+         *       },
+         *       "records": {
+         *         "transform": [
+         *           {
+         *             "labels": {
+         *               "service.name": "invoices-proxy"
+         *             }
+         *           }
+         *         ]
+         *       },
+         *       "ledger": {
+         *         "batch": {
+         *           "every": "10s"
+         *         }
+         *       },
+         *       "specChecks": {
+         *         "queueMemory": "64MiB"
+         *       },
+         *       "certificateIds": [
+         *         "0197f3a0-0000-7000-8000-00000000000e"
+         *       ],
+         *       "version": 1
+         *     }
+         */
+        'application/json': components['schemas']['ChangedProxyConfig'];
+      };
+    };
+    responses: {
+      /** @description The new version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *       "name": "prod",
+           *       "tags": {
+           *         "env": "prod"
+           *       },
+           *       "listeners": {
+           *         "apps": {
+           *           "address": "tcp://:8443",
+           *           "connect": {
+           *             "cert": "customer"
+           *           }
+           *         }
+           *       },
+           *       "certs": {
+           *         "customer": {
+           *           "cert": "/etc/hotline/ca.pem",
+           *           "key": "/etc/hotline/ca-key.pem"
+           *         }
+           *       },
+           *       "exporters": [
+           *         {
+           *           "otlp": {
+           *             "endpoint": "https://otlp.acme.example/otlp",
+           *             "headers": {
+           *               "Authorization": {
+           *                 "env": "OTLP_AUTHORIZATION"
+           *               }
+           *             },
+           *             "queueFolder": "/var/lib/hotline/queue",
+           *             "queueDisk": "1GiB"
+           *           }
+           *         }
+           *       ],
+           *       "telemetry": {
+           *         "otlp": {
+           *           "endpoint": "https://otlp.acme.example/otlp",
+           *           "headers": {
+           *             "Authorization": {
+           *               "env": "OTLP_AUTHORIZATION"
+           *             }
+           *           }
+           *         }
+           *       },
+           *       "records": {
+           *         "transform": [
+           *           {
+           *             "labels": {
+           *               "service.name": "invoices-proxy"
+           *             }
+           *           }
+           *         ]
+           *       },
+           *       "ledger": {
+           *         "batch": {
+           *           "every": "10s"
+           *         }
+           *       },
+           *       "specChecks": {
+           *         "queueMemory": "64MiB"
+           *       },
+           *       "certificates": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *           "name": "Shop authority",
+           *           "settings": {
+           *             "cert": "/etc/hotline/ca.pem",
+           *             "key": "/etc/hotline/ca-key.pem"
+           *           },
+           *           "version": 1,
+           *           "changedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ],
+           *       "version": 2,
+           *       "savedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfig'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteProxyConfig: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyConfigId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It is gone. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listProxyConfigVersions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyConfigId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The versions. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "versions": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *           "name": "prod",
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "listeners": {
+           *             "apps": {
+           *               "address": "tcp://:8443",
+           *               "connect": {
+           *                 "cert": "customer"
+           *               }
+           *             }
+           *           },
+           *           "certs": {
+           *             "customer": {
+           *               "cert": "/etc/hotline/ca.pem",
+           *               "key": "/etc/hotline/ca-key.pem"
+           *             }
+           *           },
+           *           "exporters": [
+           *             {
+           *               "otlp": {
+           *                 "endpoint": "https://otlp.acme.example/otlp",
+           *                 "headers": {
+           *                   "Authorization": {
+           *                     "env": "OTLP_AUTHORIZATION"
+           *                   }
+           *                 },
+           *                 "queueFolder": "/var/lib/hotline/queue",
+           *                 "queueDisk": "1GiB"
+           *               }
+           *             }
+           *           ],
+           *           "telemetry": {
+           *             "otlp": {
+           *               "endpoint": "https://otlp.acme.example/otlp",
+           *               "headers": {
+           *                 "Authorization": {
+           *                   "env": "OTLP_AUTHORIZATION"
+           *                 }
+           *               }
+           *             }
+           *           },
+           *           "records": {
+           *             "transform": [
+           *               {
+           *                 "labels": {
+           *                   "service.name": "invoices-proxy"
+           *                 }
+           *               }
+           *             ]
+           *           },
+           *           "ledger": {
+           *             "batch": {
+           *               "every": "10s"
+           *             }
+           *           },
+           *           "specChecks": {
+           *             "queueMemory": "64MiB"
+           *           },
+           *           "certificates": [
+           *             {
+           *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *               "name": "Shop authority",
+           *               "settings": {
+           *                 "cert": "/etc/hotline/ca.pem",
+           *                 "key": "/etc/hotline/ca-key.pem"
+           *               },
+           *               "version": 1,
+           *               "changedAt": "2027-01-01T12:00:00Z"
+           *             }
+           *           ],
+           *           "version": 2,
+           *           "savedAt": "2027-01-01T12:00:00Z"
+           *         },
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000c",
+           *           "name": "prod",
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "listeners": {
+           *             "apps": {
+           *               "address": "tcp://:8443",
+           *               "connect": {
+           *                 "cert": "customer"
+           *               }
+           *             }
+           *           },
+           *           "certs": {
+           *             "customer": {
+           *               "cert": "/etc/hotline/ca.pem",
+           *               "key": "/etc/hotline/ca-key.pem"
+           *             }
+           *           },
+           *           "exporters": [
+           *             {
+           *               "otlp": {
+           *                 "endpoint": "https://otlp.acme.example/otlp",
+           *                 "headers": {
+           *                   "Authorization": {
+           *                     "env": "OTLP_AUTHORIZATION"
+           *                   }
+           *                 },
+           *                 "queueFolder": "/var/lib/hotline/queue",
+           *                 "queueDisk": "1GiB"
+           *               }
+           *             }
+           *           ],
+           *           "telemetry": {
+           *             "otlp": {
+           *               "endpoint": "https://otlp.acme.example/otlp",
+           *               "headers": {
+           *                 "Authorization": {
+           *                   "env": "OTLP_AUTHORIZATION"
+           *                 }
+           *               }
+           *             }
+           *           },
+           *           "records": {
+           *             "transform": [
+           *               {
+           *                 "labels": {
+           *                   "service.name": "invoices-proxy"
+           *                 }
+           *               }
+           *             ]
+           *           },
+           *           "ledger": {
+           *             "batch": {
+           *               "every": "10s"
+           *             }
+           *           },
+           *           "specChecks": {
+           *             "queueMemory": "64MiB"
+           *           },
+           *           "certificates": [
+           *             {
+           *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *               "name": "Shop authority",
+           *               "settings": {
+           *                 "cert": "/etc/hotline/ca.pem",
+           *                 "key": "/etc/hotline/ca-key.pem"
+           *               },
+           *               "version": 1,
+           *               "changedAt": "2027-01-01T12:00:00Z"
+           *             }
+           *           ],
+           *           "version": 1,
+           *           "savedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfigVersionList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getProxyConfigRollout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyConfigId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The counts. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "version": 3,
+           *       "savedAt": "2027-01-01T12:00:00Z",
+           *       "onVersion": 1180,
+           *       "taking": 42,
+           *       "notConnected": 7,
+           *       "failed": [
+           *         {
+           *           "problem": "listener apps: port 8443 is taken",
+           *           "proxies": 2
+           *         },
+           *         {
+           *           "problem": "cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there",
+           *           "proxies": 1
+           *         }
+           *       ],
+           *       "programs": [
+           *         {
+           *           "version": "0.9.0",
+           *           "proxies": 1200
+           *         },
+           *         {
+           *           "version": "0.8.2",
+           *           "proxies": 32
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ProxyConfigRollout'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listCertificates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The certificates. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "certificates": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *           "name": "Shop authority",
+           *           "settings": {
+           *             "cert": "/etc/hotline/ca.pem",
+           *             "key": "/etc/hotline/ca-key.pem"
+           *           },
+           *           "version": 1,
+           *           "changedAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['CertificateList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createCertificate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Shop authority",
+         *       "settings": {
+         *         "cert": "/etc/hotline/ca.pem",
+         *         "key": "/etc/hotline/ca-key.pem"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewCertificate'];
+      };
+    };
+    responses: {
+      /** @description The certificate. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *       "name": "Shop authority",
+           *       "settings": {
+           *         "cert": "/etc/hotline/ca.pem",
+           *         "key": "/etc/hotline/ca-key.pem"
+           *       },
+           *       "version": 1,
+           *       "changedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Certificate'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getCertificate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        certificateId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The certificate. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *       "name": "Shop authority",
+           *       "settings": {
+           *         "cert": "/etc/hotline/ca.pem",
+           *         "key": "/etc/hotline/ca-key.pem"
+           *       },
+           *       "version": 1,
+           *       "changedAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Certificate'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  changeCertificate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        certificateId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Shop authority",
+         *       "settings": {
+         *         "cert": "/etc/hotline/ca-2027.pem",
+         *         "key": "/etc/hotline/ca-2027-key.pem"
+         *       },
+         *       "version": 1
+         *     }
+         */
+        'application/json': components['schemas']['ChangedCertificate'];
+      };
+    };
+    responses: {
+      /** @description The new version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+           *       "name": "Shop authority",
+           *       "settings": {
+           *         "cert": "/etc/hotline/ca-2027.pem",
+           *         "key": "/etc/hotline/ca-2027-key.pem"
+           *       },
+           *       "version": 2,
+           *       "changedAt": "2027-01-01T13:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['Certificate'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteCertificate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        certificateId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description It is gone. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listProxyTokens: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The proxy tokens, without what proxies connect with. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "proxyTokens": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000004",
+           *           "name": "prod sidecars",
+           *           "tags": {
+           *             "env": "prod"
+           *           },
+           *           "createdAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ProxyTokenList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createProxyToken: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "prod sidecars",
+         *       "tags": {
+         *         "env": "prod"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewProxyToken'];
+      };
+    };
+    responses: {
+      /** @description The proxy token, with what proxies connect with. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "proxyToken": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000004",
+           *         "name": "prod sidecars",
+           *         "tags": {
+           *           "env": "prod"
+           *         },
+           *         "createdAt": "2027-01-01T12:00:00Z"
+           *       },
+           *       "token": "hotline_proxy_the-token"
+           *     }
+           */
+          'application/json': components['schemas']['CreatedProxyToken'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteProxyToken: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proxyTokenId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No proxy can connect with it any more. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listApiKeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The API keys, without what programs call with. Those that have ended are there until they are deleted. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "apiKeys": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-00000000000b",
+           *           "name": "Shop platform",
+           *           "capabilities": [
+           *             "integrations:read",
+           *             "integrations:write"
+           *           ],
+           *           "endsAt": "2028-01-01T00:00:00Z",
+           *           "createdAt": "2027-01-01T12:00:00Z",
+           *           "lastUsedAt": "2027-01-02T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['ApiKeyList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createApiKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Shop platform",
+         *       "capabilities": [
+         *         "integrations:read",
+         *         "integrations:write"
+         *       ],
+         *       "endsAt": "2028-01-01T00:00:00Z"
+         *     }
+         */
+        'application/json': components['schemas']['NewApiKey'];
+      };
+    };
+    responses: {
+      /** @description The API key, with what a program calls with. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "apiKey": {
+           *         "id": "0197f3a0-0000-7000-8000-00000000000b",
+           *         "name": "Shop platform",
+           *         "capabilities": [
+           *           "integrations:read",
+           *           "integrations:write"
+           *         ],
+           *         "endsAt": "2028-01-01T00:00:00Z",
+           *         "createdAt": "2027-01-01T12:00:00Z"
+           *       },
+           *       "key": "hotline_api_the-key"
+           *     }
+           */
+          'application/json': components['schemas']['CreatedApiKey'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  deleteApiKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        apiKeyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No program can call with it any more. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getOpampServer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The address. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "url": "wss://hotline.acme.example/v1/opamp"
+           *     }
+           */
+          'application/json': components['schemas']['OpampServer'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listSpecs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The latest version of each spec, in the order of their names. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "specs": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000008",
+           *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *           "specName": "stripe",
+           *           "number": 2,
+           *           "state": "ready",
+           *           "importedFrom": "https://example.com/openapi.yaml",
+           *           "problems": [],
+           *           "changes": [],
+           *           "size": 6215543,
+           *           "createdAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['SpecList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createSpec: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "stripe",
+         *       "from": {
+         *         "url": "https://example.com/openapi.yaml"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewSpec'];
+      };
+    };
+    responses: {
+      /** @description The first version, and where to upload its file when it is not imported. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "version": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000008",
+           *         "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *         "specName": "stripe",
+           *         "number": 1,
+           *         "state": "waiting",
+           *         "problems": [],
+           *         "changes": [],
+           *         "size": 0,
+           *         "createdAt": "2027-01-01T12:00:00Z"
+           *       },
+           *       "uploadUrl": "/api/v1/spec-uploads/the-token",
+           *       "uploadEndsAt": "2027-01-01T12:15:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['StartedSpecVersion'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listSpecVersions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        specId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The versions, the newest first. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "versions": [
+           *         {
+           *           "id": "0197f3a0-0000-7000-8000-000000000008",
+           *           "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *           "specName": "stripe",
+           *           "number": 2,
+           *           "state": "ready",
+           *           "importedFrom": "https://example.com/openapi.yaml",
+           *           "problems": [],
+           *           "changes": [],
+           *           "size": 6215543,
+           *           "createdAt": "2027-01-01T12:00:00Z"
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['SpecVersionList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  startSpecVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        specId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        /**
+         * @example {
+         *       "from": {
+         *         "url": "https://example.com/openapi.yaml"
+         *       }
+         *     }
+         */
+        'application/json': components['schemas']['NewSpecVersion'];
+      };
+    };
+    responses: {
+      /** @description The version, and where to upload its file when it is not imported. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "version": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000008",
+           *         "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *         "specName": "stripe",
+           *         "number": 2,
+           *         "state": "waiting",
+           *         "problems": [],
+           *         "changes": [],
+           *         "size": 0,
+           *         "createdAt": "2027-01-01T12:00:00Z"
+           *       },
+           *       "uploadUrl": "/api/v1/spec-uploads/the-token",
+           *       "uploadEndsAt": "2027-01-01T12:15:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['StartedSpecVersion'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  getSpecVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        specVersionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000008",
+           *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *       "specName": "stripe",
+           *       "number": 2,
+           *       "state": "ready",
+           *       "importedFrom": "https://example.com/openapi.yaml",
+           *       "problems": [],
+           *       "changes": [],
+           *       "size": 6215543,
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['SpecVersion'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  listSpecDifferences: {
+    parameters: {
+      query: {
+        /** @description The id of the older version. */
+        from: string;
+      };
+      header?: never;
+      path: {
+        specVersionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What changed. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "total": 1,
+           *       "breaking": 1,
+           *       "differences": [
+           *         {
+           *           "kind": "changed",
+           *           "breaking": true,
+           *           "place": "schema charge › amount",
+           *           "text": "the type changed",
+           *           "before": "integer",
+           *           "after": "string",
+           *           "calls": [
+           *             "GET /v1/charges"
+           *           ],
+           *           "callCount": 1
+           *         }
+           *       ]
+           *     }
+           */
+          'application/json': components['schemas']['SpecDifferenceList'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  checkSpecVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        specVersionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version, whose check begins soon. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "id": "0197f3a0-0000-7000-8000-000000000008",
+           *       "specId": "0197f3a0-0000-7000-8000-000000000007",
+           *       "specName": "stripe",
+           *       "number": 2,
+           *       "state": "checking",
+           *       "importedFrom": "https://example.com/openapi.yaml",
+           *       "problems": [],
+           *       "changes": [],
+           *       "size": 6215543,
+           *       "createdAt": "2027-01-01T12:00:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['SpecVersion'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  createSpecDownloadLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        specVersionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "file": "original"
+         *     }
+         */
+        'application/json': components['schemas']['SpecDownload'];
+      };
+    };
+    responses: {
+      /** @description The link. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "url": "/api/v1/spec-downloads/the-token",
+           *       "endsAt": "2027-01-01T12:15:00Z"
+           *     }
+           */
+          'application/json': components['schemas']['SpecDownloadLink'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  downloadSpecFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        downloadToken: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  uploadSpecFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        uploadToken: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': string;
+      };
+    };
+    responses: {
+      /** @description The version has the file. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  openInvitation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "token": "the-token"
+         *     }
+         */
+        'application/json': components['schemas']['LinkToken'];
+      };
+    };
+    responses: {
+      /** @description The invitation. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "organization": {
+           *         "id": "0197f3a0-0000-7000-8000-000000000001",
+           *         "name": "Acme"
+           *       },
+           *       "email": "jan@acme.example",
+           *       "role": "viewer",
+           *       "hasAccount": false,
+           *       "loginName": "acme"
+           *     }
+           */
+          'application/json': components['schemas']['OpenInvitation'];
+        };
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  acceptInvitation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "token": "the-token",
+         *       "password": "correct horse battery"
+         *     }
+         */
+        'application/json': components['schemas']['Acceptance'];
+      };
+    };
+    responses: {
+      /** @description They are a member, and can log in. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
+  setPassword: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "token": "the-token",
+         *       "password": "correct horse battery"
+         *     }
+         */
+        'application/json': components['schemas']['NewPassword'];
+      };
+    };
+    responses: {
+      /** @description The user has the password. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      default: components['responses']['Problem'];
+    };
+  };
 }

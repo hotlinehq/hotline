@@ -534,9 +534,14 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
 // pairedKeys are the keys of the items of a list, named so now, next to the older keys
 // of the same list. An item keeps its name when the older list has it, so a removed or
 // moved one is told right. One whose name is new takes the older key at its place, when
-// that one is gone, so a new address is a change of one item and not a removed one and
+// that one is gone and the counts agree, so a new address is a change of one item and not a removed one and
 // another added.
 function pairedKeys(names: readonly string[], older: readonly string[]): string[] {
+  // Only when as many older names went as new ones came is the pairing sure: a removal
+  // beside a new address would otherwise blame the wrong item.
+  const gone = older.filter((name) => !names.includes(name)).length;
+  const fresh = names.filter((name) => !older.includes(name)).length;
+  if (gone !== fresh) return [...names];
   return names.map((name, at) => {
     const was = older[at];
     return older.includes(name) || was === undefined || names.includes(was) ? name : was;
