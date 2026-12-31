@@ -12,7 +12,6 @@ import (
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
-	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/specs"
 )
 
