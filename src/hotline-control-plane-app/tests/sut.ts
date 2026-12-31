@@ -312,6 +312,15 @@ export class Hotline {
     return textAt(await this.call('/api/v1/collectors', { name, settings }), 'id');
   }
 
+  // changesCollector gives a collector another name, as another admin does.
+  async changesCollector(id: string, name: string): Promise<void> {
+    const changed = await this.api.put(`/api/v1/collectors/${id}`, {
+      data: { name, settings: toSource.otlp, version: 1 },
+      headers: this.headers(),
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+  }
+
   // hasCertificate saves a certificate that proxy configs can share, and gives its id.
   async hasCertificate(name: string): Promise<string> {
     const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
@@ -547,6 +556,8 @@ export const test = base.extend<{ hotline: Hotline }>({
     const hotline = new Hotline(page, api);
     await hotline.start();
     await run(hotline);
+    // A question the page still asks as the test ends would find its answer gone.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await api.dispose();
     expect(faults, 'errors in the browser').toEqual([]);
   },

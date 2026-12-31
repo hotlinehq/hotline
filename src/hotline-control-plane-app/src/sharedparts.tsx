@@ -49,7 +49,7 @@ export function SharedParts({ place }: { place: Place }): JSX.Element {
         ))}
         {collectors.answer?.length === 0 && <li className="none">None yet.</li>}
       </ul>
-      {place.isAdmin && <AddCollector place={place} done={collectors.again} />}
+      {place.isAdmin && <AddCollector place={place} saved={collectors.answer ?? []} done={collectors.again} />}
       <h2>Certificates</h2>
       <p className="soft">
         Certificates and their keys, files on the machine of each proxy. Listeners use them to read the calls apps make
@@ -76,21 +76,23 @@ function CollectorItem({
   collector: Collector;
   done: () => void;
 }): JSX.Element {
-  const [editing, setEditing] = useState(false);
+  // editing is the version the form was opened on, so that a newer one saved
+  // meanwhile refuses the save, however often the list refreshes.
+  const [editing, setEditing] = useState<number>();
   const line = collectorLineOf(collector.settings);
-  if (editing)
+  if (editing !== undefined)
     return (
       <li className="card">
         <CollectorForm
           name={collector.name}
           line={line}
           save={async (name, settings) => {
-            await changeCollector(place.organization.id, collector.id, { name, settings, version: collector.version });
-            setEditing(false);
+            await changeCollector(place.organization.id, collector.id, { name, settings, version: editing });
+            setEditing(undefined);
             done();
           }}
           cancel={() => {
-            setEditing(false);
+            setEditing(undefined);
           }}
         />
       </li>
@@ -107,7 +109,7 @@ function CollectorItem({
             type="button"
             aria-label={`Edit ${collector.name}`}
             onClick={() => {
-              setEditing(true);
+              setEditing(collector.version);
             }}
           >
             Edit
@@ -130,7 +132,16 @@ function CollectorItem({
   );
 }
 
-function AddCollector({ place, done }: { place: Place; done: () => void }): JSX.Element {
+// freeFolder is a folder for the records that wait that no saved collector has, as two
+// collectors of one proxy may not share one.
+function freeFolder(saved: readonly Collector[]): string {
+  const taken = new Set(saved.map(({ settings }) => collectorLineOf(settings).queueFolder));
+  let at = saved.length + 1;
+  while (taken.has(`/var/lib/hotline/queue/collector-${at}`)) at++;
+  return `/var/lib/hotline/queue/collector-${at}`;
+}
+
+function AddCollector({ place, saved, done }: { place: Place; saved: Collector[]; done: () => void }): JSX.Element {
   const [adding, setAdding] = useState(false);
   if (!adding)
     return (
@@ -149,7 +160,7 @@ function AddCollector({ place, done }: { place: Place; done: () => void }): JSX.
     <div className="card">
       <CollectorForm
         name=""
-        line={collectorLineOf({ queueFolder: '/var/lib/hotline/queue/collector', queueDisk: '1GiB' })}
+        line={collectorLineOf({ queueFolder: freeFolder(saved), queueDisk: '1GiB' })}
         save={async (name, settings) => {
           await createCollector(place.organization.id, { name, settings });
           setAdding(false);
@@ -230,8 +241,10 @@ function CertificateItem({
   certificate: Certificate;
   done: () => void;
 }): JSX.Element {
-  const [editing, setEditing] = useState(false);
-  if (editing)
+  // editing is the version the form was opened on, so that a newer one saved
+  // meanwhile refuses the save, however often the list refreshes.
+  const [editing, setEditing] = useState<number>();
+  if (editing !== undefined)
     return (
       <li className="card">
         <CertificateForm
@@ -240,13 +253,13 @@ function CertificateItem({
             await changeCertificate(place.organization.id, certificate.id, {
               name,
               settings,
-              version: certificate.version,
+              version: editing,
             });
-            setEditing(false);
+            setEditing(undefined);
             done();
           }}
           cancel={() => {
-            setEditing(false);
+            setEditing(undefined);
           }}
         />
       </li>
@@ -263,7 +276,7 @@ function CertificateItem({
             type="button"
             aria-label={`Edit ${certificate.name}`}
             onClick={() => {
-              setEditing(true);
+              setEditing(certificate.version);
             }}
           >
             Edit

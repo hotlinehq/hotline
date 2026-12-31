@@ -82,10 +82,10 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   useEffect(() => {
     if (back !== undefined) return;
     const now = JSON.stringify({ name, tags, lines });
-    // A draft that came back keeps the version it was started from, and its time,
-    // until it changes.
-    if (draft !== undefined && now === JSON.stringify({ name: draft.name, tags: draft.tags, lines: draft.lines }))
-      return;
+    // A draft that came back keeps the version it was started from, and its time
+    // while it is as it came back.
+    const asItCame =
+      draft !== undefined && now === JSON.stringify({ name: draft.name, tags: draft.tags, lines: draft.lines });
     if (now === JSON.stringify(pristine)) keepDraft(key, undefined);
     else
       keepDraft(key, {
@@ -93,7 +93,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         tags,
         lines,
         version: draft?.version ?? before?.version ?? 0,
-        at: new Date().toISOString(),
+        at: asItCame ? draft.at : new Date().toISOString(),
       });
   }, [back, before?.version, draft, key, lines, name, pristine, tags]);
   const throwAway = (): void => {

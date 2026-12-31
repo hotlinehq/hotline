@@ -389,6 +389,11 @@ test('a draft stays in the browser over a reload, until it is sent or thrown awa
 
   await hotline.reads(/Your draft from .* is back/);
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9090');
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9099');
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9090');
+  await page.reload();
+  await hotline.press('Change');
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9090');
   await hotline.press('Throw the draft away');
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:8080');
   await page.getByLabel('Address', { exact: true }).fill('tcp://:9091');
@@ -453,4 +458,30 @@ test('a draft of an older build of the app is not used, and going back to a vers
   await hotline.press('Change');
   await hotline.reads(/Your draft from .* is back/);
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9093');
+});
+
+test('a collector is not saved over a version that another admin saved while it was open', async ({ hotline }) => {
+  const id = await hotline.hasCollector('Control plane');
+  await hotline.page.clock.install();
+  await hotline.as('admin');
+  await hotline.follow('Collectors and certificates');
+  await hotline.press('Edit Control plane');
+  await hotline.changesCollector(id, 'Source');
+  // The list asks again, and has the newer version.
+  await hotline.page.clock.fastForward(31_000);
+  await hotline.page.getByLabel('Name', { exact: true }).fill('Ours');
+  await hotline.press('Save');
+
+  await expect(hotline.page.getByRole('alert')).toContainText(/newer|meantime|version/);
+});
+
+test('each new collector gets a folder for its records of its own', async ({ hotline }) => {
+  await hotline.hasCollector('Control plane');
+  await hotline.as('admin');
+  await hotline.follow('Collectors and certificates');
+  await hotline.press('Add a collector');
+
+  await expect(hotline.page.getByLabel('Folder for records that wait')).toHaveValue(
+    '/var/lib/hotline/queue/collector-2',
+  );
 });

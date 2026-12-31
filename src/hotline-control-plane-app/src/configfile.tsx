@@ -81,7 +81,7 @@ function write(key: string | undefined, value: unknown, indent: number, say: Say
       ? []
       : [
           <span key="k" className="key">
-            {key}
+            {written(key)}
           </span>,
           ': ',
         ];
@@ -119,12 +119,19 @@ function writeItem(
   for (const [other, item] of rest) write(other, item, indent + 1, say, names);
 }
 
+// written is a text as YAML reads it back: as it is when nothing in it means more,
+// in quotes otherwise. A colon before a space, or a colon at the end, would start a
+// key, and a space before # a comment.
+const written = (text: string): string =>
+  /^[\w./:@-][\w ./:@-]*$/.test(text) && !/^(true|false|null|~|[\d.+-].*)$/.test(text) && !/: |:$| #/.test(text)
+    ? text
+    : JSON.stringify(text);
+
 function scalar(value: unknown): JSX.Element {
   if (typeof value === 'string') {
-    const plain = /^[\w./:@-][\w ./:@-]*$/.test(value) && !/^(true|false|null|~|[\d.+-].*)$/.test(value);
     return (
       <span key="v" className="text">
-        {plain ? value : JSON.stringify(value)}
+        {written(value)}
       </span>
     );
   }
