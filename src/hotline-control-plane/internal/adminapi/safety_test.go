@@ -256,6 +256,12 @@ func (o fileOperation) BodyWith(ids map[string]string) string {
 	if _, has := example["apiIds"]; has {
 		example["apiIds"] = []string{ids["apiId"]}
 	}
+	if _, has := example["collectorIds"]; has {
+		example["collectorIds"] = []string{ids["collectorId"]}
+	}
+	if _, has := example["certificateIds"]; has {
+		example["certificateIds"] = []string{ids["certificateId"]}
+	}
 	body, err := json.Marshal(example)
 	Expect(err).NotTo(HaveOccurred())
 	return string(body)
@@ -334,6 +340,8 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 		"readySpecVersionId": ready.String(),
+		"collectorId":        partOf(admin.call(http.MethodPost, "/api/v1/collectors", `{"name":"`+name+`","settings":{"endpoint":"https://otlp.`+domain[1:]+`","queueFolder":"/var/lib/hotline/more","queueDisk":"1GiB"}}`), "id"),
+		"certificateId":      partOf(admin.call(http.MethodPost, "/api/v1/certificates", `{"name":"`+name+`","settings":{"cert":"a.pem","key":"a.key"}}`), "id"),
 	}
 	return id, admin, viewer
 }

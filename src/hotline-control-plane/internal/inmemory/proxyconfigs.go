@@ -14,10 +14,68 @@ import (
 func (s *Store) SaveProxyConfig(_ context.Context, by uuid.UUID, config proxyconfigs.ProxyConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := cmp.Or(s.startChange(by, config.Organization), config.Check(s.newestProxyConfigs(config.Organization))); err != nil {
+	if err := cmp.Or(s.startChange(by, config.Organization), config.Check(s.newestProxyConfigs(config.Organization), s.partsOf(config.Organization))); err != nil {
 		return err
 	}
 	s.proxyConfigs = append(s.proxyConfigs, config)
+	return nil
+}
+
+func (s *Store) SavePart(_ context.Context, by uuid.UUID, part proxyconfigs.Part, configs []proxyconfigs.ProxyConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parts := s.partsOf(part.Organization)
+	if err := cmp.Or(s.startChange(by, part.Organization), part.Check(parts)); err != nil {
+		return err
+	}
+	parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
+	all := s.newestProxyConfigs(part.Organization)
+	if err := part.CheckChange(all, configs); err != nil {
+		return err
+	}
+	for _, config := range configs {
+		if err := config.Check(all, parts); err != nil {
+			return err
+		}
+	}
+	s.parts[part.ID] = part
+	s.proxyConfigs = append(s.proxyConfigs, configs...)
+	return nil
+}
+
+func (s *Store) partsOf(organization uuid.UUID) []proxyconfigs.Part {
+	var parts []proxyconfigs.Part
+	for _, part := range s.parts {
+		if part.Organization == organization {
+			parts = append(parts, part)
+		}
+	}
+	slices.SortFunc(parts, func(a, b proxyconfigs.Part) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	})
+	return parts
+}
+
+func (s *Store) Parts(_ context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.partsOf(organization), nil
+}
+
+func (s *Store) DeletePart(_ context.Context, by, organization uuid.UUID, kind proxyconfigs.Kind, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.startChange(by, organization); err != nil {
+		return err
+	}
+	part, found := s.parts[id]
+	if !found || part.Organization != organization || part.Kind != kind {
+		return proxyconfigs.ErrPartNotFound
+	}
+	if err := part.CheckDelete(s.newestProxyConfigs(organization)); err != nil {
+		return err
+	}
+	delete(s.parts, id)
 	return nil
 }
 

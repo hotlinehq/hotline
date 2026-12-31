@@ -307,6 +307,26 @@ export class Hotline {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }
 
+  // hasCollector saves a collector that proxy configs can share, and gives its id.
+  async hasCollector(name: string, settings: object = toSource.otlp): Promise<string> {
+    return textAt(await this.call('/api/v1/collectors', { name, settings }), 'id');
+  }
+
+  // changesCollector gives a collector another name, as another admin does.
+  async changesCollector(id: string, name: string): Promise<void> {
+    const changed = await this.api.put(`/api/v1/collectors/${id}`, {
+      data: { name, settings: toSource.otlp, version: 1 },
+      headers: this.headers(),
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+  }
+
+  // hasCertificate saves a certificate that proxy configs can share, and gives its id.
+  async hasCertificate(name: string): Promise<string> {
+    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
+  }
+
   // changesProxyConfig gives one another name, as another admin does.
   async changesProxyConfig(name: string, newName: string): Promise<void> {
     const path = '/api/v1/proxy-configs';
@@ -508,6 +528,11 @@ export class Hotline {
     });
   }
 
+  // rollout is the count of how far a proxy config reached its proxies.
+  rollout(): Locator {
+    return this.page.getByRole('region', { name: 'Proxies using it' });
+  }
+
   rows(): Locator {
     return this.page.locator('.list > li');
   }
@@ -531,6 +556,8 @@ export const test = base.extend<{ hotline: Hotline }>({
     const hotline = new Hotline(page, api);
     await hotline.start();
     await run(hotline);
+    // A question the page still asks as the test ends would find its answer gone.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await api.dispose();
     expect(faults, 'errors in the browser').toEqual([]);
   },

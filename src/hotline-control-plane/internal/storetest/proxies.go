@@ -181,6 +181,30 @@ func KeepsProxies(empty func() AccountsAndProxies) {
 		Expect(notConnected).To(Equal(3))
 	})
 
+	It("groups the proxies of one proxy config by all a rollout counts them by", func() {
+		sut := forProxies(empty())
+		acme, _ := sut.Company("Acme")
+		bolt, _ := sut.Company("Bolt")
+		heard, config := noon().Add(time.Minute), uuid.NewV7()
+		of := func(p *proxies.Proxy) { p.ProxyConfig, p.ProxyConfigVersion, p.Version = config, 2, "1.2.0" }
+		sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), of)
+		sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), of)
+		sut.Changed(sut.Proxy(acme, heard.Add(time.Second)), func(p *proxies.Proxy) { of(p); p.State, p.Problem = proxies.Failed, "port 8443 is taken" })
+		sut.Changed(sut.Proxy(acme, heard), of)
+		sut.Changed(sut.Proxy(acme, noon()), of)
+		sut.Proxy(acme, heard.Add(time.Second))
+		sut.Changed(sut.Proxy(bolt, heard.Add(time.Second)), of)
+
+		groups, err := sut.CountRollout(context.Background(), acme.ID, config, noon(), heard)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(groups).To(ConsistOf(
+			proxies.RolloutGroup{Connected: true, State: proxies.Sent, ConfigVersion: 2, Program: "1.2.0", Count: 2},
+			proxies.RolloutGroup{Connected: true, State: proxies.Failed, ConfigVersion: 2, Problem: "port 8443 is taken", Program: "1.2.0", Count: 1},
+			proxies.RolloutGroup{Connected: false, State: proxies.Sent, ConfigVersion: 2, Program: "1.2.0", Count: 1},
+		))
+	})
+
 	It("finds proxies by words in their search text", func() {
 		sut := forProxies(empty())
 		acme, _ := sut.Company("Acme")

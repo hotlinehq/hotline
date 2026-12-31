@@ -82,6 +82,23 @@ func (s *Store) CountOrganizationProxies(_ context.Context, organization uuid.UU
 	return connected, notConnected, nil
 }
 
+func (s *Store) CountRollout(_ context.Context, organization, proxyConfig uuid.UUID, seenAfter, heardAfter time.Time) ([]proxies.RolloutGroup, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	counts := map[proxies.RolloutGroup]int{}
+	for _, proxy := range s.proxies {
+		if proxy.Organization == organization && proxy.ProxyConfig == proxyConfig && proxy.LastSeenAt.After(seenAfter) {
+			counts[proxies.RolloutGroup{Connected: isConnected(proxy, heardAfter), State: proxy.State, ConfigVersion: proxy.ProxyConfigVersion, Problem: proxy.Problem, Program: proxy.Version}]++
+		}
+	}
+	groups := []proxies.RolloutGroup{}
+	for group, count := range counts {
+		group.Count = count
+		groups = append(groups, group)
+	}
+	return groups, nil
+}
+
 func (s *Store) CountProxies(_ context.Context, heardAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

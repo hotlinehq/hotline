@@ -1,16 +1,27 @@
 // The form of a proxy config, and the review before it goes to proxies. A new one and one
 // that changes both use it.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
-import { Refused, createProxyConfig, allProxies, listProxyConfigs, messageOf } from './api.ts';
+import {
+  Refused,
+  createProxyConfig,
+  allProxies,
+  listCertificates,
+  listCollectors,
+  listProxyConfigs,
+  messageOf,
+} from './api.ts';
 import { Link, go } from './address.tsx';
+import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
 import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { NewProxyConfig, ProxyConfig, Tags } from './read.ts';
+import type { Certificate, Collector, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
 import {
   WrongLine,
+  collectorLineOf,
   differencesOf,
+  hourlyKeyTypes,
   isAmongOthers,
   newExporter,
   newListener,
@@ -20,7 +31,7 @@ import {
   settingLinesOf,
   settingsIn,
 } from './settings.ts';
-import type { CertLine, Difference, ExporterLine, HeaderLine, ListenerLine } from './settings.ts';
+import type { CertLine, Difference, ExporterLine, HeaderLine, ListenerLine, SettingLines } from './settings.ts';
 import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 export function AddProxyConfig({ place }: { place: Place }): JSX.Element {
@@ -53,11 +64,53 @@ interface EditorProps {
 }
 
 // ProxyConfigEditor sends nothing before the user saw what changes, and where.
+// Its sections are the stages a call goes through in the proxy (Q6).
 export function ProxyConfigEditor({ place, before, back, save }: EditorProps): JSX.Element {
+  const organization = place.organization.id;
   const from = back ?? before;
-  const [name, setName] = useState(from?.name ?? '');
-  const [tags, setTags] = useState(() => linesOf(from?.tags ?? {}));
-  const [lines, setLines] = useState(() => (from === undefined ? newSettings : settingLinesOf(from)));
+  const key = draftKey(organization, before?.id);
+  // A draft comes back, unless an older version is coming back instead.
+  const [draft, setDraft] = useState(() => (back === undefined ? readDraft(key) : undefined));
+  const [pristine] = useState(() => ({
+    name: from?.name ?? '',
+    tags: linesOf(from?.tags ?? {}),
+    lines: from === undefined ? newSettings : settingLinesOf(from),
+  }));
+  const [name, setName] = useState(draft?.name ?? pristine.name);
+  const [tags, setTags] = useState(draft?.tags ?? pristine.tags);
+  const [lines, setLines] = useState(draft?.lines ?? pristine.lines);
+  useEffect(() => {
+    if (back !== undefined) return;
+    const now = JSON.stringify({ name, tags, lines });
+    // A draft that came back keeps the version it was started from, and its time
+    // while it is as it came back.
+    const asItCame =
+      draft !== undefined && now === JSON.stringify({ name: draft.name, tags: draft.tags, lines: draft.lines });
+    if (now === JSON.stringify(pristine)) keepDraft(key, undefined);
+    else
+      keepDraft(key, {
+        name,
+        tags,
+        lines,
+        version: draft?.version ?? before?.version ?? 0,
+        at: asItCame ? draft.at : new Date().toISOString(),
+      });
+  }, [back, before?.version, draft, key, lines, name, pristine, tags]);
+  const throwAway = (): void => {
+    setName(pristine.name);
+    setTags(pristine.tags);
+    setLines(pristine.lines);
+    setDraft(undefined);
+    keepDraft(key, undefined);
+  };
+  const { answer: collectors = [], error: noCollectors } = useAsked(
+    useCallback(() => listCollectors(organization), [organization]),
+    30,
+  );
+  const { answer: certificates = [], error: noCertificates } = useAsked(
+    useCallback(() => listCertificates(organization), [organization]),
+    30,
+  );
   const [reviewed, setReviewed] = useState<NewProxyConfig | undefined>(
     back === undefined ? undefined : contentOf(back),
   );
@@ -70,6 +123,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         place={place}
         before={before}
         now={reviewed}
+        collectors={collectors}
+        certificates={certificates}
         busy={busy}
         edit={() => {
           setReviewed(undefined);
@@ -78,6 +133,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           run(async () => {
             try {
               await save(contentOf(reviewed));
+              // Going back to an older version leaves a draft of the newest as it is.
+              if (back === undefined) keepDraft(key, undefined);
             } catch (failure) {
               setReviewed(undefined);
               throw failure;
@@ -89,7 +146,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   }
   const review = (): void => {
     try {
-      setReviewed({ name: name.trim(), tags: tagsIn(tags), ...settingsIn(lines) });
+      const used = { ...lines, certificates: usedCertificates(lines, certificates) };
+      setReviewed({ name: name.trim(), tags: tagsIn(tags), ...settingsIn(used) });
       setWrong('');
     } catch (failure) {
       if (!(failure instanceof WrongLine)) throw failure;
@@ -97,6 +155,10 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     }
   };
   const wrongTags = repeated(tags);
+  const certOptions = [
+    ...certificates.map(({ id, name: label }) => ({ value: id, label })),
+    ...lines.certs.map(({ name: written }) => ({ value: written.trim(), label: written.trim() })),
+  ].filter(({ value }) => value !== '');
   return (
     <form
       className="card"
@@ -106,6 +168,22 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
       }}
     >
       {error !== undefined && <Problems error={error} />}
+      {draft !== undefined && (
+        <Note kind="info">
+          <p>
+            {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
+            {before !== undefined &&
+              draft.version !== before.version &&
+              ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
+          </p>
+          <button type="button" onClick={throwAway}>
+            Throw the draft away
+          </button>
+        </Note>
+      )}
+      {(noCollectors ?? noCertificates) !== undefined && (
+        <Note kind="failed">{messageOf(noCollectors ?? noCertificates)}</Note>
+      )}
       <Field
         label="Name"
         hint="Such as prod, or prod checkout."
@@ -125,23 +203,53 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
       />
       <Listeners
         lines={lines.listeners}
-        certs={lines.certs}
+        certs={certOptions}
         setLines={(listeners) => {
           setLines({ ...lines, listeners });
         }}
       />
-      <Certs
-        lines={lines.certs}
-        setLines={(certs) => {
-          setLines({ ...lines, certs });
+      <fieldset className="stage">
+        <legend>2. Checks</legend>
+        <small className="soft">
+          Set for you. Each call is checked against the spec of its api: a proxy gets the{' '}
+          <Link to={place.of('apis')}>apis</Link> of its integrations.
+        </small>
+      </fieldset>
+      <Processing
+        lines={lines}
+        certs={certOptions}
+        change={(part) => {
+          setLines({ ...lines, ...part });
         }}
       />
-      <Exporters
-        lines={lines.exporters}
-        setLines={(exporters) => {
-          setLines({ ...lines, exporters });
+      <Collectors
+        place={place}
+        lines={lines}
+        saved={collectors}
+        change={(part) => {
+          setLines({ ...lines, ...part });
         }}
       />
+      {lines.exporters.length > 0 && (
+        <Exporters
+          lines={lines.exporters}
+          setLines={(exporters) => {
+            setLines({ ...lines, exporters });
+          }}
+        />
+      )}
+      {lines.certs.length > 0 && (
+        <Certs
+          lines={lines.certs}
+          setLines={(certs) => {
+            setLines({ ...lines, certs });
+          }}
+        />
+      )}
+      <p className="soft">
+        Certificates are shared by proxy configs: add or change them on the page{' '}
+        <Link to={place.of('collectors')}>Collectors and certificates</Link>.
+      </p>
       {wrong !== '' && <Note kind="failed">{wrong}</Note>}
       <div className="acts end">
         <button type="submit" className="go">
@@ -152,27 +260,53 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   );
 }
 
+// usedCertificates are the ids of the shared certificates that the listeners or the
+// signing name, wherever they name them.
+function usedCertificates(lines: SettingLines, certificates: readonly Certificate[]): string[] {
+  const written = JSON.stringify([lines.listeners, lines.signingCert]);
+  return certificates.filter(({ id }) => written.includes(id)).map(({ id }) => id);
+}
+
 // contentOf leaves out what only a saved version has. A version saved before
 // a telemetry section was needed has none, which the control plane refuses
 // with why.
-const contentOf = ({
+export const contentOf = ({
   name,
   tags = {},
   listeners,
   certs,
   exporters,
   telemetry = {},
-}: Omit<NewProxyConfig, 'telemetry'> & Partial<Pick<NewProxyConfig, 'telemetry'>>): NewProxyConfig => ({
-  name,
-  tags,
-  listeners,
-  ...(certs === undefined ? {} : { certs }),
-  exporters,
-  telemetry,
-});
+  records,
+  ledger,
+  specChecks,
+  collectorIds,
+  certificateIds,
+  telemetryCollectorId,
+  ...saved
+}: Omit<NewProxyConfig, 'telemetry'> &
+  Partial<Pick<NewProxyConfig, 'telemetry'>> &
+  Partial<Pick<ProxyConfig, 'collectors' | 'certificates'>>): NewProxyConfig => {
+  const collectors = collectorIds ?? saved.collectors?.map(({ id }) => id) ?? [];
+  const certificates = certificateIds ?? saved.certificates?.map(({ id }) => id) ?? [];
+  return {
+    name,
+    tags,
+    listeners,
+    ...(certs === undefined ? {} : { certs }),
+    exporters,
+    telemetry,
+    ...(records === undefined ? {} : { records }),
+    ...(ledger === undefined ? {} : { ledger }),
+    ...(specChecks === undefined ? {} : { specChecks }),
+    ...(collectors.length === 0 ? {} : { collectorIds: collectors }),
+    ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
+    ...(telemetryCollectorId === undefined ? {} : { telemetryCollectorId }),
+  };
+};
 
 // Problems are all that a proxy would say about the settings, as they may be many.
-function Problems({ error }: { error: unknown }): JSX.Element {
+export function Problems({ error }: { error: unknown }): JSX.Element {
   const problems = error instanceof Refused ? error.errors.map(({ detail }) => detail) : [];
   if (problems.length < 2) return <Note kind="failed">{messageOf(error)}</Note>;
   return (
@@ -195,11 +329,16 @@ interface LinesProps<T> {
 const changed = <T extends { key: number }>(lines: readonly T[], key: number, part: Partial<T>): T[] =>
   lines.map((line) => (line.key === key ? { ...line, ...part } : line));
 
-function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { certs: CertLine[] }): JSX.Element {
+interface CertOption {
+  value: string;
+  label: string;
+}
+
+function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { certs: CertOption[] }): JSX.Element {
   return (
     <Section
-      legend="Where do apps reach the proxy?"
-      hint="Each listener is one port or one socket file."
+      legend="1. Ingresses"
+      hint="Where apps reach the proxy. Each listener is one port or one socket file."
       add="Add a listener"
       onAdd={() => {
         setLines([...lines, newListener(nextKey(lines))]);
@@ -245,16 +384,14 @@ function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { cert
                   }}
                 >
                   <option value="">Not here</option>
-                  {[...new Set([line.authority, ...certs.map(({ name }) => name.trim())])]
-                    .filter((name) => name !== '')
-                    .map((name) => (
-                      <option key={name} value={name}>
-                        Read with “{name}”
-                      </option>
-                    ))}
+                  {withChosen(certs, line.authority).map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      Read with “{label}”
+                    </option>
+                  ))}
                 </select>
                 <small className="soft">
-                  To read them, the proxy needs a certificate authority that the apps trust. Add it below.
+                  To read them, the proxy needs a certificate authority that the apps trust.
                 </small>
               </label>
             </div>
@@ -271,11 +408,17 @@ function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { cert
   );
 }
 
+// withChosen adds what is chosen to the options, when it is none of them.
+const withChosen = (options: readonly CertOption[], chosen: string): CertOption[] =>
+  chosen === '' || options.some(({ value }) => value === chosen)
+    ? [...options]
+    : [...options, { value: chosen, label: chosen }];
+
 function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
   return (
     <Section
-      legend="Certificates"
-      hint="The files stay on the machine of the proxy. Here is only where it finds them."
+      legend="Certificates written in this config"
+      hint="From before certificates were shared. The files stay on the machine of the proxy. Here is only where it finds them."
       add="Add a certificate"
       onAdd={() => {
         setLines([...lines, { key: nextKey(lines), name: '', cert: '', keyFile: '', more: '' }]);
@@ -336,18 +479,12 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
   );
 }
 
-const kinds: readonly { kind: ExporterLine['kind']; title: string }[] = [
-  { kind: 'otlp', title: 'An OpenTelemetry collector' },
-  { kind: 'console', title: 'The output of the proxy' },
-  { kind: 'other', title: 'Another place' },
-];
-
 function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
   return (
     <Section
-      legend="Where do records go?"
-      hint="A record says what one call was. Each place gets all of them."
-      add="Add a place"
+      legend="Collectors written in this config"
+      hint="From before collectors were shared. Each gets all records too."
+      add="Add one here"
       onAdd={() => {
         setLines([...lines, newExporter(nextKey(lines))]);
       }}
@@ -359,30 +496,12 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
         return (
           <Block
             key={line.key}
-            label={`Place ${at + 1}`}
+            label={`Collector ${at + 1}`}
             remove={() => {
               setLines(lines.filter(({ key }) => key !== line.key));
             }}
           >
-            <div className="fields">
-              <label className="field">
-                Records go to
-                <select
-                  value={line.kind}
-                  onChange={(event) => {
-                    const chosen = kinds.find(({ kind }) => kind === event.target.value);
-                    if (chosen !== undefined) change({ kind: chosen.kind });
-                  }}
-                >
-                  {kinds.map(({ kind, title }) => (
-                    <option key={kind} value={kind}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {line.kind === 'otlp' && <Collector line={line} change={change} />}
-            </div>
+            <div className="fields">{line.kind === 'otlp' && <Collector line={line} change={change} />}</div>
             {line.kind === 'otlp' && (
               <Headers
                 lines={line.headers}
@@ -455,6 +574,188 @@ function TelemetryTick({
         />
       )}
     </div>
+  );
+}
+
+// CollectorFields are the settings of one OpenTelemetry collector, with its headers.
+export function CollectorFields({
+  line,
+  change,
+}: {
+  line: ExporterLine;
+  change: (part: Partial<ExporterLine>) => void;
+}): JSX.Element {
+  return (
+    <>
+      <div className="fields">
+        <Collector line={line} change={change} />
+      </div>
+      <Headers
+        lines={line.headers}
+        setLines={(headers) => {
+          change({ headers });
+        }}
+      />
+      <More
+        of={line.more}
+        example='{ "compression": "gzip" }'
+        change={(more) => {
+          change({ more });
+        }}
+      />
+    </>
+  );
+}
+
+interface StageProps {
+  lines: SettingLines;
+  change: (part: Partial<SettingLines>) => void;
+}
+
+// Processing is stage 3: labels on every record, and how batches of records are signed.
+function Processing({ lines, certs, change }: StageProps & { certs: CertOption[] }): JSX.Element {
+  return (
+    <Section
+      legend="3. Processing and signing"
+      hint="Labels go on every record, trace and metric. Records are signed in batches, so that nobody can change them unseen."
+      add="Add a label"
+      onAdd={() => {
+        change({ labels: [...lines.labels, { key: nextKey(lines.labels), name: '', value: '' }] });
+      }}
+    >
+      {lines.labels.map((label) => (
+        <div key={label.key} className="pair">
+          <input
+            aria-label="Label"
+            placeholder="service.name"
+            value={label.name}
+            required
+            onChange={(event) => {
+              change({ labels: changed(lines.labels, label.key, { name: event.target.value }) });
+            }}
+          />
+          <input
+            aria-label="Its value"
+            placeholder="invoices-proxy"
+            value={label.value}
+            onChange={(event) => {
+              change({ labels: changed(lines.labels, label.key, { value: event.target.value }) });
+            }}
+          />
+          <button
+            type="button"
+            aria-label={`Remove the label ${label.name}`}
+            onClick={() => {
+              change({ labels: lines.labels.filter(({ key }) => key !== label.key) });
+            }}
+          >
+            <Icon of="close" />
+          </button>
+        </div>
+      ))}
+      <div className="fields">
+        <label className="field">
+          Key of each hour
+          <select
+            value={lines.hourlyKeyType}
+            onChange={(event) => {
+              change({ hourlyKeyType: event.target.value });
+            }}
+          >
+            <option value="">As the proxy picks</option>
+            {hourlyKeyTypes.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Signed under
+          <select
+            value={lines.signingCert}
+            onChange={(event) => {
+              change({ signingCert: event.target.value });
+            }}
+          >
+            <option value="">Nothing: each batch signs itself</option>
+            {withChosen(certs, lines.signingCert).map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <small className="soft">A certificate authority that whoever checks the records trusts.</small>
+        </label>
+      </div>
+    </Section>
+  );
+}
+
+// Collectors is stage 4: the shared collectors that get the records, and the one that
+// gets the proxy's own health numbers.
+function Collectors({ place, lines, saved, change }: StageProps & { place: Place; saved: Collector[] }): JSX.Element {
+  const chosen = saved.filter(({ id }) => lines.collectors.includes(id));
+  return (
+    <fieldset>
+      <legend>4. Records go to</legend>
+      <small className="soft">
+        OpenTelemetry collectors. Each gets all records. Add or change them on the page{' '}
+        <Link to={place.of('collectors')}>Collectors and certificates</Link>.
+      </small>
+      {saved.map((collector) => (
+        <label key={collector.id} className="pick">
+          <input
+            type="checkbox"
+            checked={lines.collectors.includes(collector.id)}
+            onChange={(event) => {
+              const collectors = event.target.checked
+                ? [...lines.collectors, collector.id]
+                : lines.collectors.filter((id) => id !== collector.id);
+              change({ collectors, ...(collectors.includes(lines.telemetryTo) ? {} : { telemetryTo: '' }) });
+            }}
+          />
+          {collector.name} <span className="soft">{collectorLineOf(collector.settings).endpoint}</span>
+        </label>
+      ))}
+      {saved.length === 0 && <p className="soft">No collector yet.</p>}
+      <div className="fields">
+        <label className="field">
+          The proxy&apos;s own health numbers go to
+          <select
+            value={lines.telemetryTo}
+            onChange={(event) => {
+              change({ telemetryTo: event.target.value });
+            }}
+          >
+            <option value="">
+              {lines.exporters.some(({ sendsTelemetry }) => sendsTelemetry)
+                ? 'A collector written in this config'
+                : 'Pick one'}
+            </option>
+            {chosen.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <small className="soft">
+            The organization&apos;s observability source, so that each proxy&apos;s details show them.
+          </small>
+        </label>
+        {lines.telemetryTo !== '' && (
+          <Field
+            label="How often"
+            hint="Such as 30s or 2m. Every minute when empty."
+            value={lines.telemetryEvery}
+            placeholder="1m"
+            onChange={(event) => {
+              change({ telemetryEvery: event.target.value });
+            }}
+          />
+        )}
+      </div>
+    </fieldset>
   );
 }
 
@@ -634,13 +935,27 @@ interface ReviewProps {
   place: Place;
   before: ProxyConfig | undefined;
   now: NewProxyConfig;
+  collectors: readonly Collector[];
+  certificates: readonly Certificate[];
   busy: boolean;
   edit: () => void;
   send: () => void;
 }
 
-function Review({ place, before, now, busy, edit, send }: ReviewProps): JSX.Element {
-  const differences = differencesOf(before, now);
+function Review({ place, before, now, collectors, certificates, busy, edit, send }: ReviewProps): JSX.Element {
+  // The review tells the shared ones by their names, as they are now.
+  const withCopies = {
+    ...now,
+    collectors: collectors.filter(({ id }) => now.collectorIds?.includes(id) ?? false),
+    certificates: certificates.filter(({ id }) => now.certificateIds?.includes(id) ?? false),
+  };
+  // A listener and the signing name a certificate by its id: people know its name.
+  const names = new Map([...(before?.certificates ?? []), ...certificates].map(({ id, name }) => [id, name]));
+  const named = (value: string | undefined): string | undefined =>
+    value === undefined ? undefined : (names.get(value) ?? value);
+  const differences = differencesOf(before, withCopies)
+    .map(({ place: where, before: was, now: is }) => ({ place: where, before: named(was), now: named(is) }))
+    .filter((each) => each.before !== each.now);
   return (
     <div className="card" tabIndex={-1} ref={focusHere}>
       <h2>{before === undefined ? 'What proxies get' : 'What changes'}</h2>

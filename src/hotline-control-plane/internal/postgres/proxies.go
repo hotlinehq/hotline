@@ -107,6 +107,18 @@ func (s *Store) CountOrganizationProxies(ctx context.Context, organization uuid.
 	return counts, notConnected, err
 }
 
+func (s *Store) CountRollout(ctx context.Context, organization, proxyConfig uuid.UUID, seenAfter, heardAfter time.Time) ([]proxies.RolloutGroup, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT `+connected+`, state, proxy_config_version, problem, version, count(*) FROM proxies
+		WHERE organization_id = $1 AND last_seen_at > $2 AND proxy_config_id = $5 GROUP BY 1, 2, 3, 4, 5`,
+		organization, seenAfter, heardAfter, uuid.Nil(), proxyConfig)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxies.RolloutGroup, error) {
+		var group proxies.RolloutGroup
+		err := row.Scan(&group.Connected, &group.State, &group.ConfigVersion, &group.Problem, &group.Program, &group.Count)
+		return group, err
+	})
+}
+
 func (s *Store) CountProxies(ctx context.Context, heardAfter time.Time) (map[uuid.UUID]map[proxies.State]int64, error) {
 	rows, _ := s.pool.Query(ctx, `
 		SELECT organization_id, state, count(*) FROM proxies

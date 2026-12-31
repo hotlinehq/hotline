@@ -126,7 +126,10 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
           {page !== undefined && (
             <>
               {rates !== undefined && rates.why !== '' && <Note kind="failed">{rates.why}</Note>}
-              <Table of="proxies" names={{ Tags: '', ID: 'wide', 'Requests a second': 'below', State: '' }}>
+              <Table
+                of="proxies"
+                names={{ Tags: '', ID: 'wide', Version: 'wide', 'Requests a second': 'below', State: '' }}
+              >
                 {page.proxies.map((proxy) => (
                   <Row
                     key={proxy.id}
@@ -174,6 +177,10 @@ export function Proxies({ place }: { place: Place }): JSX.Element {
   );
 }
 
+function versionOf(proxy: Proxy): string {
+  return proxy.version === '' ? 'Not said' : proxy.version;
+}
+
 function tokenName(proxy: Proxy, tokens: ProxyToken[] | undefined): string {
   if (tokens === undefined) return 'Not known';
   return tokens.find((token) => token.id === proxy.proxyTokenId)?.name ?? 'Deleted';
@@ -206,6 +213,7 @@ function Row({ organization, proxy, token, tokenName: name, config, rate, isOpen
       <button type="button" className="row" aria-expanded={isOpen} onClick={turn}>
         <TagList tags={proxy.tags} none="No tags" />
         <code className="soft wide">{proxy.id.slice(-12)}</code>
+        <span className="soft wide">{versionOf(proxy)}</span>
         {rate}
         <StateOf proxy={proxy} />
         <Icon of="down" />
@@ -230,7 +238,7 @@ function Row({ organization, proxy, token, tokenName: name, config, rate, isOpen
             </div>
             <div>
               <dt>Version</dt>
-              <dd>{proxy.version === '' ? 'Not said' : proxy.version}</dd>
+              <dd>{versionOf(proxy)}</dd>
             </div>
             <div>
               <dt>In its telemetry</dt>

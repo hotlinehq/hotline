@@ -71,6 +71,10 @@ type Store interface {
 	// after a time: those connected in each state, as Filter says, leaving out
 	// what is 0, and the others.
 	CountOrganizationProxies(ctx context.Context, organization uuid.UUID, seenAfter, heardAfter time.Time) (connected map[State]int, notConnected int, err error)
+	// CountRollout groups the proxies of an organization seen after a time
+	// whose config is made of a proxy config, as RolloutGroup says, with
+	// Connected as Filter says. It leaves out what is 0.
+	CountRollout(ctx context.Context, organization, proxyConfig uuid.UUID, seenAfter, heardAfter time.Time) ([]RolloutGroup, error)
 	// CountProxies counts the proxies of each organization in each state that
 	// have a connection and were heard of after a time. It leaves out what is
 	// 0.

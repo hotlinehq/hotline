@@ -18,6 +18,11 @@ export type ProxyView = Schemas['ProxyView'];
 export type ProxyConfig = Schemas['ProxyConfig'];
 export type NewProxyConfig = Schemas['NewProxyConfig'];
 export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
+export type Collector = Schemas['Collector'];
+export type NewCollector = Schemas['NewCollector'];
+export type Certificate = Schemas['Certificate'];
+export type NewCertificate = Schemas['NewCertificate'];
+export type ProxyConfigRollout = Schemas['ProxyConfigRollout'];
 export type ApiKey = Schemas['ApiKey'];
 export type Capability = Schemas['Capability'];
 export type CreatedApiKey = Schemas['CreatedApiKey'];
@@ -217,8 +222,60 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['certs'] === undefined ? {} : { certs: record(o['certs']) }),
     exporters: each(o['exporters'], record),
     ...(o['telemetry'] === undefined ? {} : { telemetry: record(o['telemetry']) }),
+    ...(o['records'] === undefined ? {} : { records: record(o['records']) }),
+    ...(o['ledger'] === undefined ? {} : { ledger: record(o['ledger']) }),
+    ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
+    ...(o['collectors'] === undefined ? {} : { collectors: each(o['collectors'], collector) }),
+    ...(o['certificates'] === undefined ? {} : { certificates: each(o['certificates'], certificate) }),
+    ...(o['telemetryCollectorId'] === undefined ? {} : { telemetryCollectorId: text(o['telemetryCollectorId']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
+  };
+}
+
+export function collector(value: unknown): Collector {
+  const o = record(value);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    settings: record(o['settings']),
+    version: count(o['version']),
+    changedAt: text(o['changedAt']),
+  };
+}
+
+export function certificate(value: unknown): Certificate {
+  const o = record(value);
+  const settings = record(o['settings']);
+  return {
+    id: text(o['id']),
+    name: text(o['name']),
+    settings: { cert: text(settings['cert']), key: text(settings['key']) },
+    version: count(o['version']),
+    changedAt: text(o['changedAt']),
+  };
+}
+
+export const collectors: Read<Collector[]> = (value) => each(record(value)['collectors'], collector);
+
+export const certificates: Read<Certificate[]> = (value) => each(record(value)['certificates'], certificate);
+
+export function proxyConfigRollout(value: unknown): ProxyConfigRollout {
+  const o = record(value);
+  return {
+    version: count(o['version']),
+    savedAt: text(o['savedAt']),
+    onVersion: count(o['onVersion']),
+    taking: count(o['taking']),
+    notConnected: count(o['notConnected']),
+    failed: each(o['failed'], (item) => {
+      const f = record(item);
+      return { problem: text(f['problem']), proxies: count(f['proxies']) };
+    }),
+    programs: each(o['programs'], (item) => {
+      const p = record(item);
+      return { version: text(p['version']), proxies: count(p['proxies']) };
+    }),
   };
 }
 

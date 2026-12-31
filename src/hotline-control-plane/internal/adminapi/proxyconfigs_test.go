@@ -79,8 +79,10 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		const listening = `"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}}`
 
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://collector.acme.example","queueFolder":"q","queueDisk":"1GiB"}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"no otlp exporter sends logs, traces and metrics to https://otlp.acme.example/otlp"))
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
+			"exporters[0]: only otlp, as the control plane sends records only to OpenTelemetry collectors"))
 		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"q","queueDisk":"1GiB"}}],"telemetry":{}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"the telemetry section does not send the proxy's own health numbers to https://otlp.acme.example/otlp"), "the proxy's details would have none")
 		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[]}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.telemetry"`))
@@ -109,6 +111,36 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		proxy := sut.Proxies(acme)[0]
 		Expect(proxy.State).To(Equal(proxies.Sent))
 		Expect(jan.call(http.MethodGet, "/api/v1/proxies", "").Body.String()).To(ContainSubstring(`"proxyConfigId":"` + id + `","proxyConfigVersion":1`))
+	})
+})
+
+var _ = Describe("The rollout of a proxy config through the admin API", func() {
+	It("counts how far its newest version reached the proxies", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"sidecars"}`)
+		id := jan.HasProxyConfig("prod")
+		sut.ConnectProxy(acme, map[string]string{"env": "prod"})
+		version := sut.Proxies(acme)[0].Version
+
+		rollout := jan.call(http.MethodGet, proxyConfigsPath+"/"+id+"/rollout", "")
+
+		Expect(rollout.Code).To(Equal(http.StatusOK), rollout.Body.String())
+		Expect(rollout.Body).To(MatchJSON(`{"version":1,"savedAt":"2026-12-22T12:00:00Z","onVersion":0,"taking":1,"notConnected":0,"failed":[],"programs":[{"version":"` + version + `","proxies":1}]}`))
+		Expect(jan.call(http.MethodGet, proxyConfigsPath+"/0197f3a0-0000-7000-8000-00000000000c/rollout", "")).To(refuse(http.StatusNotFound, proxyconfigs.ErrNotFound.Error()))
+	})
+
+	It("says why proxies could not use it, the most first, and in the order of the words when as many", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"sidecars"}`)
+		id := jan.HasProxyConfig("prod")
+		sut.ProxyFails(acme, "port 8080 is taken")
+		sut.ProxyFails(acme, "cert ours is not there")
+
+		rollout := jan.call(http.MethodGet, proxyConfigsPath+"/"+id+"/rollout", "")
+
+		Expect(fieldOf(rollout.Body.Bytes(), "failed")).To(MatchJSON(`[{"problem":"cert ours is not there","proxies":1},{"problem":"port 8080 is taken","proxies":1}]`))
 	})
 })
 

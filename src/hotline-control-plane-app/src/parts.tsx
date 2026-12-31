@@ -20,6 +20,7 @@ const drawings = {
   organization: 'M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2M8 12h2M8 16h2',
   down: 'M6 9l6 6 6-6',
   close: 'M6 6l12 12M18 6L6 18',
+  again: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   waiting: 'M12 3a9 9 0 1 0 9 9',
   done: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8 12.5l3 3 5-6',
   applied: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM8.5 12.5l2.5 2.5 4.5-5',

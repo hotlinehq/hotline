@@ -3,12 +3,10 @@
 package main_test
 
 import (
-	"bytes"
 	"cmp"
+	"compress/gzip"
 	"encoding/json/v2"
-	"errors"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,9 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -27,6 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
 
@@ -201,6 +201,8 @@ type controlPlaneSUT struct {
 	database, session, organization string
 	// pushAddress is where the observability source of Acme takes OTLP.
 	pushAddress string
+	// records are the records of calls that proxies sent to the source.
+	records *sentRecords
 	// api is the ID of the api that HasAPIWithVendor made.
 	api string
 	// portsTried is how many ports FreePort has looked at.
@@ -320,16 +322,20 @@ func (s *controlPlaneSUT) ownToSource() string {
 // toSource is an exporter that sends all a proxy tells to the observability
 // source of Acme.
 func (s *controlPlaneSUT) toSource() string {
-	return `{"otlp":{"endpoint":"` + s.pushAddress + `","queueFolder":"` + GinkgoT().TempDir() + `","queueDisk":"64MiB"}}`
+	return `{"otlp":{"endpoint":"` + s.pushAddress + `","queueFolder":"` + GinkgoT().TempDir() + `","queueDisk":"64MiB","logInterval":"1s"}}`
 }
 
 // hasSource saves the observability source of Acme, where a backend of the
 // test takes and answers everything. The program itself only reaches sources
 // on the internet, so the test saves it in the database as the program would.
 func (s *controlPlaneSUT) hasSource() {
+	s.records = &sentRecords{}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
+		switch {
+		case r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"status":"success","data":[]}`))
+		case r.URL.Path == "/v1/logs":
+			s.records.take(r)
 		}
 	}))
 	DeferCleanup(backend.Close)
@@ -373,13 +379,16 @@ func (s *controlPlaneSUT) RegisterIntegration(name, tags string) string {
 	return s.Call(http.MethodPost, "/api/v1/integrations", `{"name":"`+name+`","apiIds":["`+s.api+`"],"tags":`+tags+`}`)["id"].(string)
 }
 
-// runningProxy is a real proxy that writes a record of each call to a file.
-type runningProxy struct{ address, folder string }
+// runningProxy is a real proxy whose records of calls go to the source.
+type runningProxy struct {
+	address string
+	records *sentRecords
+}
 
 // StartProxyWithCalls starts a real proxy that takes calls.
 func (s *controlPlaneSUT) StartProxyWithCalls() runningProxy {
-	proxy := runningProxy{address: s.FreePort(), folder: GinkgoT().TempDir()}
-	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[{"file":{"path":"` + proxy.folder + `"}},` + s.toSource() + `],` + s.ownToSource())
+	proxy := runningProxy{address: s.FreePort(), records: s.records}
+	s.CreateProxyConfig(`"listeners":{"apps":{"address":"tcp://` + proxy.address + `"}},"exporters":[` + s.toSource() + `],` + s.ownToSource())
 	s.StartProxy("ws", s.CreateToken(), "env=prod")
 	Eventually(s.Proxies).WithTimeout(20 * time.Second).Should(ConsistOf(HaveField("State", "applied")))
 	return proxy
@@ -405,27 +414,52 @@ func recorded(integration, template string) recordedCall {
 	return recordedCall{Integration: integration, Template: template}
 }
 
-// Recorded are the calls in the proxy's file, in their order, each with its
-// integration, or with what is wrong with its ID.
-func (p runningProxy) Recorded() (calls []recordedCall) {
-	file, err := os.ReadFile(filepath.Join(p.folder, "calls.jsonl"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// Recorded are the calls the proxy sent records of, in their order, each with
+// its integration, or with what is wrong with its ID.
+func (p runningProxy) Recorded() []recordedCall { return p.records.calls() }
+
+// sentRecords keeps the records of calls that came to the source over OTLP.
+type sentRecords struct {
+	mu   sync.Mutex
+	sent []recordedCall
+}
+
+// take reads one OTLP request of logs, as a proxy sends its records.
+func (r *sentRecords) take(request *http.Request) {
+	defer GinkgoRecover()
+	body := io.Reader(request.Body)
+	if request.Header.Get("Content-Encoding") == "gzip" {
+		unzipped, err := gzip.NewReader(request.Body)
+		Expect(err).NotTo(HaveOccurred())
+		body = unzipped
 	}
+	read, err := io.ReadAll(body)
 	Expect(err).NotTo(HaveOccurred())
-	for line := range bytes.Lines(file) {
-		var written struct {
-			Event      string         `json:"event"`
-			Attributes map[string]any `json:"attributes"`
-		}
-		Expect(json.Unmarshal(line, &written)).To(Succeed())
-		if written.Event == "hotline.request" {
-			template, _ := written.Attributes["url.template"].(string)
-			integration := cmp.Or(written.Attributes["hotline.integration.state"], written.Attributes["hotline.integration.id"])
-			calls = append(calls, recorded(integration.(string), template))
+	var logs logspb.LogsData
+	Expect(proto.Unmarshal(read, &logs)).To(Succeed())
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, resource := range logs.GetResourceLogs() {
+		for _, scope := range resource.GetScopeLogs() {
+			for _, record := range scope.GetLogRecords() {
+				if record.GetEventName() != "hotline.request" {
+					continue
+				}
+				about := map[string]string{}
+				for _, attribute := range record.GetAttributes() {
+					about[attribute.GetKey()] = attribute.GetValue().GetStringValue()
+				}
+				integration := cmp.Or(about["hotline.integration.state"], about["hotline.integration.id"])
+				r.sent = append(r.sent, recorded(integration, about["url.template"]))
+			}
 		}
 	}
-	return calls
+}
+
+func (r *sentRecords) calls() []recordedCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.sent)
 }
 
 func listen() net.Listener {

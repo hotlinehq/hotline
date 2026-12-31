@@ -23,6 +23,7 @@ import { Proxies } from './proxies.tsx';
 import { ProxyConfigPage } from './proxyconfig.tsx';
 import { AddProxyConfig } from './proxyconfigform.tsx';
 import { ProxyConfigs } from './proxyconfigs.tsx';
+import { SharedParts } from './sharedparts.tsx';
 import type { Me, Membership } from './read.ts';
 import { AddSpec } from './specform.tsx';
 import { Spec } from './spec.tsx';
@@ -148,6 +149,7 @@ const pages = [
   { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
   { path: 'proxy-configs', title: 'Proxy configs', icon: 'config' },
+  { path: 'collectors', title: 'Collectors and certificates', icon: 'source' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
@@ -288,6 +290,8 @@ function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
     case 'proxy-configs/add':
       if (place.isAdmin) return <AddProxyConfig key={place.organization.id} place={place} />;
       return <NoPage />;
+    case 'collectors':
+      return <SharedParts key={place.organization.id} place={place} />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
     case 'api-keys':
