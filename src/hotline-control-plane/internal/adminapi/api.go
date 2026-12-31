@@ -83,8 +83,6 @@ func refused(err error) error {
 	switch {
 	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName), errors.Is(err, integrations.ErrName), errors.Is(err, apikeys.ErrName), errors.Is(err, proxyconfigs.ErrName), errors.Is(err, proxyconfigs.ErrPartName):
 		return brokenRule("body.name", err)
-	case errors.Is(err, proxyconfigs.ErrCertificate):
-		return brokenRule("body.settings", err)
 	case errors.Is(err, specs.ErrAddress):
 		return brokenRule("body.from.url", err)
 	case errors.Is(err, accounts.ErrLoginName):

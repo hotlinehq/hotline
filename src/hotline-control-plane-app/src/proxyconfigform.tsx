@@ -7,7 +7,7 @@ import {
   createProxyConfig,
   allProxies,
   listCertificates,
-  listIntegrations,
+  allIntegrations,
   listProxyConfigs,
   messageOf,
 } from './api.ts';
@@ -119,11 +119,11 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     useCallback(() => listCertificates(organization), [organization]),
     30,
   );
-  const { answer: integrationPage } = useAsked(
-    useCallback(() => listIntegrations(organization, { search: '', apiId: '', limit: 100 }), [organization]),
+  const { answer: allOfThem = [] } = useAsked(
+    useCallback(() => allIntegrations(organization), [organization]),
     30,
   );
-  const integrations = (integrationPage?.integrations ?? []).map(({ id, name: label }) => ({ value: id, label }));
+  const integrations = allOfThem.map(({ id, name: label }) => ({ value: id, label }));
   const [reviewed, setReviewed] = useState<NewProxyConfig | undefined>(
     back === undefined ? undefined : contentOf(back),
   );
@@ -480,7 +480,7 @@ function ListenerCard({
   const ports = (
     <SettingField
       label="Ports read as calls"
-      hint="The proxy reads calls to these ports. Others it relays as they are."
+      hint="The proxy reads calls to these ports. Others it relays as they are. Left empty, it reads 80 and 443; to read none, tick Read nothing."
       expects="Expects a list of ports."
       kind={{ is: 'chips', example: 'Add a port', numbers: true, byDefault: '80, 443' }}
       value={at(part, 'ports')}

@@ -126,6 +126,18 @@ var _ = Describe("A certificate", func() {
 		Expect(err).To(MatchError(ContainSubstring("may have 65536")))
 	})
 
+	It("is not changed when a config that uses it could not take the new copy", func() {
+		sut := forAcme()
+		shown := sut.Certificate("Shown")
+		stage := sut.Using("stage", map[string]string{"env": "stage"}, shown)
+
+		// The new copy fits in 64 KiB alone, but not with the rest of the config.
+		_, err := sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Certificate, shown.ID, 1, "Shown", ofFiles(strings.Repeat("x", 32700)))
+
+		Expect(err).To(MatchError(MatchRegexp(`: proxy config “stage”: they have 6[0-9]{4} bytes, and may have 65536$`)))
+		Expect(sut.Get(context.Background(), sut.acme, stage.ID)).To(Equal(stage))
+	})
+
 	It("is not changed over a version that somebody saved in the meantime, or when it is not there", func() {
 		sut := forAcme()
 		shown := sut.Certificate("Shown")

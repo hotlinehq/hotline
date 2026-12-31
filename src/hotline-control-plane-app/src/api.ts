@@ -249,12 +249,21 @@ const integrationPath = (id: string): string => `/api/v1/integrations/${encodeUR
 // none.
 export function listIntegrations(
   organization: string,
-  { search, apiId, limit }: { search: string; apiId: string; limit: number },
+  { search, apiId, limit, after = '' }: { search: string; apiId: string; limit: number; after?: string },
 ): Promise<IntegrationPage> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (search !== '') query.set('search', search);
   if (apiId !== '') query.set('apiId', apiId);
+  if (after !== '') query.set('after', after);
   return inside(organization).get(`/api/v1/integrations?${query.toString()}`, read.integrationPage);
+}
+
+// allIntegrations are all integrations of an organization, page by page.
+export async function allIntegrations(organization: string, after = ''): Promise<Integration[]> {
+  const page = await listIntegrations(organization, { search: '', apiId: '', limit: 1000, after });
+  return page.next === undefined
+    ? page.integrations
+    : [...page.integrations, ...(await allIntegrations(organization, page.next))];
 }
 
 export const getIntegration = (organization: string, id: string): Promise<Integration> =>

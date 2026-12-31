@@ -407,7 +407,13 @@ function Chips({
       <input
         id={id}
         value={typing}
-        placeholder={items.length === 0 && kind.byDefault !== undefined ? kind.byDefault : kind.example}
+        placeholder={
+          items.length > 0 || kind.byDefault === undefined
+            ? kind.example
+            : Array.isArray(value)
+              ? `None, as written. ${kind.example}`
+              : kind.byDefault
+        }
         inputMode={kind.numbers === true ? 'numeric' : undefined}
         spellCheck={false}
         onChange={(event) => {
@@ -573,6 +579,9 @@ interface PairsProps {
 
 // Pairs are names that people pick, each with its value, as rows with a remove button.
 export function Pairs({ label, name, value, add, secret = false, rows, change }: PairsProps): JSX.Element {
+  // The value each row had typed before it was read on the machine, to give back
+  // when it is typed here again (decision 60).
+  const [typed, setTyped] = useState<Readonly<Record<number, unknown>>>({});
   const changed = (key: number, part: Partial<PairLine>): void => {
     change(rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
   };
@@ -630,8 +639,10 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
                 label={row.name === '' ? value.label : row.name}
                 reference={reference}
                 pick={(from) => {
+                  if (reference === undefined) setTyped({ ...typed, [row.key]: row.value });
                   changed(row.key, {
-                    value: from === 'here' ? '' : referenceTo({ from, where: reference?.where ?? '' }),
+                    value:
+                      from === 'here' ? (typed[row.key] ?? '') : referenceTo({ from, where: reference?.where ?? '' }),
                   });
                 }}
               />

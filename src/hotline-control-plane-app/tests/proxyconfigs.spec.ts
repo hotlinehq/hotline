@@ -718,3 +718,40 @@ test('a tag named env is a tag, and a collector with other connection settings i
 
   await expect(hotline.rows()).toHaveText('tags › envprodstaging');
 });
+
+test('a label typed before comes back after it was read on the machine, and ports written as none say so', async ({
+  hotline,
+}) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: {
+        apps: { address: 'tcp://:8080' },
+        socks: { address: 'tcp://:1080', socks5: { cert: 'ours', ports: [] } },
+      },
+      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      exporters: [toSource],
+      telemetry: ownToSource,
+      records: { transform: [{ labels: { 'service.name': 'shop' } }] },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  const source = page.getByRole('button', { name: /^Value source for service\.name/ });
+  await source.click();
+  await page.getByRole('menuitemradio', { name: /Read from a variable/ }).click();
+  await source.click();
+  await page.getByRole('menuitemradio', { name: 'Type the value here' }).click();
+  await expect(page.getByLabel('Its value', { exact: true }).first()).toHaveValue('shop');
+  const socks = page.getByRole('group', { name: /:1080/ });
+  await socks.getByText(/^More settings/).click();
+  await expect(socks.getByLabel('Ports read as calls', { exact: true })).toHaveAttribute(
+    'placeholder',
+    'None, as written. Add a port',
+  );
+  await hotline.press('Review');
+  await hotline.reads('Nothing changes.');
+});
