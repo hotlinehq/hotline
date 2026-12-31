@@ -301,7 +301,7 @@ test('keeps a name for each collector, and what the form has no fields for yet',
   await expect(hotline.page.getByLabel('Name, for people')).toHaveValue('Hotline control plane');
   await hotline.page.getByLabel('Name, for people').fill('Control plane');
   await hotline.press('Review');
-  await expect(hotline.rows()).toHaveText('exporters[0].nameHotline control planeControl plane');
+  await expect(hotline.rows()).toHaveText('exporters[1].nameHotline control planeControl plane');
   await hotline.press('Send to proxies');
   await hotline.reads('version 2');
   await hotline.press('Change');
