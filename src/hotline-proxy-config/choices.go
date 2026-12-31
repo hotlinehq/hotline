@@ -50,7 +50,6 @@ func Choices() map[string][]string {
 		"ledger.signing.hourlyKeyType": HourlyKeyTypes(),
 		"listeners.*.protocol":         protocolChoice().values,
 		"listeners.*.tls.mode":         tlsModeChoice().values,
-		"admin.tls.mode":               tlsModeChoice().values,
 		"apis.*.checks[]":              checkNames(),
 	}
 }

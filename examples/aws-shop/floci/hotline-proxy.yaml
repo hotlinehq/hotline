@@ -8,8 +8,6 @@
 # Anthropic through the CONNECT ingress, with the test certificate authority
 # up.sh makes in out/tls.
 
-admin:
-  address: tcp://:8081
 certs:
   floci-test: { cert: ./out/tls/ca.pem, key: ./out/tls/ca-key.pem }   # made by up.sh, for this run only
 

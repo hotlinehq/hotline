@@ -44,8 +44,6 @@ var ErrInvalid = errors.New("config: invalid")
 // the files rather than a setting. No setting needs a restart (Peter,
 // 2026-12-20), and the proxy's tests fail on a field without the tag.
 type Config[S any] struct {
-	// Admin is the admin port; nil means none.
-	Admin *Admin `reload:"live"`
 	// Listeners are the ports and socket files the proxy opens, by name;
 	// none, written as listeners: {}, makes the proxy idle.
 	Listeners []*Listener `reload:"live"`
@@ -354,9 +352,11 @@ type API[S any] struct {
 type file struct {
 	// Listen and Certificate authorities are the old way to write ports and certificate authorities, read
 	// only to say they are ignored.
-	Listen     yaml.Node                `yaml:"listen"`
-	Issuers    yaml.Node                `yaml:"issuers"`
-	Admin      *adminFile               `yaml:"admin"`
+	Listen  yaml.Node `yaml:"listen"`
+	Issuers yaml.Node `yaml:"issuers"`
+	// Admin is where the admin port was written until 2026-12-30, read
+	// only to say it is ignored.
+	Admin      yaml.Node                `yaml:"admin"`
 	Certs      map[string]*pairFile     `yaml:"certs"`
 	Listeners  map[string]*listenerFile `yaml:"listeners"`
 	Telemetry  *telemetryFile           `yaml:"telemetry"`
@@ -605,10 +605,14 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	if f.Issuers.Kind != 0 {
 		l.warnings = append(l.warnings, "issuers is now called certs and is ignored")
 	}
+	if f.Admin.Kind != 0 {
+		// Only the command line sets the admin port (Peter, 2026-12-30),
+		// so a config of before still loads.
+		l.warnings = append(l.warnings, "admin is ignored: start the proxy with --admin-address")
+	}
 	c.Certs = l.certs(f.Certs)
-	l.section(func() { c.Admin = l.admin(f.Admin, c.Certs) }, "admin")
 	c.Listeners = l.listeners(f.Listeners, c.Certs)
-	l.sameAddresses(c.Admin, c.Listeners)
+	l.sameAddresses(c.Listeners)
 	// Only listeners: {} makes the proxy idle. A section that is missing or
 	// has nothing after its name is more likely misspelt, or in a file still
 	// being written, and must not stop a proxy that takes calls.
@@ -1126,9 +1130,15 @@ func (l *loader) authorities(label, path string) []byte {
 
 func (l *loader) problem(format string, args ...any) {
 	if len(l.problems) <= mostProblems {
-		l.problems = append(l.problems, fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...)))
+		l.problems = append(l.problems, invalid{reason: fmt.Sprintf(format, args...)})
 	}
 }
+
+// invalid is a problem of the config: ErrInvalid, and what is wrong.
+type invalid struct{ reason string }
+
+func (e invalid) Error() string { return ErrInvalid.Error() + ": " + e.reason }
+func (invalid) Unwrap() error   { return ErrInvalid }
 
 // mostProblems is how many problems a refused config lists at most. A
 // small config can repeat one mistake millions of times, such as an api

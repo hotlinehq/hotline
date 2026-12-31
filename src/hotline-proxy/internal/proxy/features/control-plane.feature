@@ -69,21 +69,15 @@ Feature: The config from the control plane
   Scenario: A proxy that starts without the control plane waits for it
     When hotline-proxy starts while the control plane is away
     Then standard error says "waiting for a config from the OpAMP server" within 5 seconds
-    And the waiting proxy is alive but not ready on port 8081
+    And the waiting proxy is alive but not ready on the admin port
     When the control plane comes back
     Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
     And the proxy is ready
     And a new call through the proxy reaches the test vendor
-    And port 8081 is closed
 
-  Scenario: A proxy waits also when it cannot answer health checks meanwhile
-    Given something else listens on port 8081
-    When hotline-proxy starts while the control plane is away
-    Then standard error says "no health checks while waiting" within 5 seconds
-    When port 8081 is free again
-    Then within 10 seconds the waiting proxy is alive but not ready on port 8081
-    When the control plane comes back
-    Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
+  Scenario: Without --admin-address the health checks answer on port 8081
+    When hotline-proxy starts while the control plane is away, with no --admin-address
+    Then the waiting proxy is alive but not ready on port 8081
 
   Scenario Outline: A broken first config is refused, and the proxy waits for a good one
     Given the control plane holds a config <broken>
@@ -104,14 +98,14 @@ Feature: The config from the control plane
     When hotline-proxy starts with the control plane at ws
     Then the control plane is told the config failed, naming "cert.pem"
     And for 6 seconds standard error says once "the OpAMP server's config is refused"
-    And the waiting proxy is alive but not ready on port 8081
+    And the waiting proxy is alive but not ready on the admin port
     When the proxy's certificate file arrives
     Then the control plane is told the config is applied, with the hotline.config.version the proxy logged
 
   Scenario: A proxy that waits stops at once also when the control plane takes the connection and says nothing
     Given something at the control plane's address takes connections and says nothing
     When hotline-proxy starts there
-    And the waiting proxy is alive but not ready on port 8081
+    And the waiting proxy is alive but not ready on the admin port
     And the program gets SIGTERM
     Then it exits with code 0 within 2 seconds
 
@@ -125,7 +119,7 @@ Feature: The config from the control plane
   Scenario Outline: A proxy that waits stops at once when asked
     Given the control plane holds no config
     When hotline-proxy starts with the control plane at ws
-    And the waiting proxy is alive but not ready on port 8081
+    And the waiting proxy is alive but not ready on the admin port
     And the program gets <signal>
     Then it exits with code 0 within 2 seconds
 

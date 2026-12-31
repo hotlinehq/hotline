@@ -124,7 +124,7 @@ metrics:
 - name: hotline.certificate.not_after
   instrument: gauge
   unit: "s"
-  brief: "When a certificate of the proxy's own expires, in seconds since 1970, by where it is used: apps.tls is the tls certificate of the listener apps, apps.connect the certificate authority of its CONNECT tunnels, admin.tls the admin port's. Once it expires, apps stop trusting the proxy."
+  brief: "When a certificate of the proxy's own expires, in seconds since 1970, by where it is used: apps.tls is the tls certificate of the listener apps, apps.connect the certificate authority of its CONNECT tunnels, ledger.signing the ledger's certificate authority. Once it expires, apps stop trusting the proxy."
   stability: development
   attributes:
   - ref: hotline.certificate.use

@@ -82,24 +82,24 @@ func OpenListener(ctx context.Context, ports Ports, c *proxyconfig.Listener) (ne
 	return ports.Listen(ctx, "tcp", c.Address)
 }
 
-// TLSHolder is the certificate a listener or the admin port shows apps:
+// tlsHolder is the certificate a listener shows apps:
 // one shown as it is, or a certificate signed for the name the app calls.
-type TLSHolder struct {
+type tlsHolder struct {
 	shown  *certHolder
 	signer *interceptor
 }
 
-func NewTLSHolder(t *proxyconfig.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *TLSHolder {
+func newTLSHolder(t *proxyconfig.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *tlsHolder {
 	if t.Sign {
-		return &TLSHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
+		return &tlsHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
 	}
-	return &TLSHolder{shown: newAppCert(t.Cert, logger)}
+	return &tlsHolder{shown: newAppCert(t.Cert, logger)}
 }
 
 // Config is the TLS setup: TLS 1.2 and 1.3, offering HTTP/2 and HTTP/1.1.
 // A signed certificate is for the name the app asks for, or for the address
 // it called when it names none.
-func (t *TLSHolder) Config() *tls.Config {
+func (t *tlsHolder) Config() *tls.Config {
 	if t.shown != nil {
 		return t.shown.tlsConfig()
 	}
@@ -120,7 +120,7 @@ func (t *TLSHolder) Config() *tls.Config {
 }
 
 // Set puts in the certificate of a new config.
-func (t *TLSHolder) Set(c *proxyconfig.ListenerTLS) {
+func (t *tlsHolder) Set(c *proxyconfig.ListenerTLS) {
 	if t.shown != nil {
 		t.shown.Set(c.Cert)
 		return
@@ -129,7 +129,7 @@ func (t *TLSHolder) Set(c *proxyconfig.ListenerTLS) {
 }
 
 // NotAfter is when the certificate shown, or the one signing, expires.
-func (t *TLSHolder) NotAfter() time.Time {
+func (t *tlsHolder) NotAfter() time.Time {
 	if t.shown != nil {
 		return t.shown.Get().Leaf.NotAfter
 	}

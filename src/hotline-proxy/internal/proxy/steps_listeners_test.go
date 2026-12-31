@@ -1,14 +1,11 @@
 package proxy_test
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +19,7 @@ import (
 var placeholder = regexp.MustCompile(`\{(\w+)\}`)
 
 // listenersSection is the listeners the scenario wrote, with each {name}
-// read as a free local address and {admin} as the admin port's.
+// read as a free local address.
 func (sut *listenersSUT) listenersSection() string {
 	if sut.named == nil {
 		sut.named = map[string]string{}
@@ -31,12 +28,6 @@ func (sut *listenersSUT) listenersSection() string {
 		name := m[1 : len(m)-1]
 		if name == "dir" {
 			return sut.proxy.dir
-		}
-		if name == "admin" {
-			if sut.adminAddr == "" {
-				sut.adminAddr = sut.proxy.ports.take()
-			}
-			return sut.adminAddr
 		}
 		if _, picked := sut.named[name]; !picked {
 			sut.named[name] = sut.proxy.ports.take()
@@ -64,27 +55,21 @@ func (sut *listenersSUT) through(listener string, step func() error) error {
 	return step()
 }
 
-// adminTLSGet asks the admin port path over TLS, as a health check does,
-// without checking the certificate.
-func (sut *listenersSUT) adminTLSGet(path string) error {
-	if err := sut.proxy.start(); err != nil {
-		return err
-	}
-	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, //nolint:gosec // a health check does not check
-	}}
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://"+sut.adminAddr+path, nil)
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	sut.app.resp = resp
-	sut.app.tlsState = *resp.TLS
-	return nil
-}
-
 func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
+	sc.Step(`^an app breaks the HTTP/2 rules on the proxy port$`, sut.breakHTTP2)
+	sc.Step(`^the proxy's HTTP server logged a warning about "([^"]+)"$`, func(text string) error {
+		logged := func() bool {
+			return slices.ContainsFunc(strings.Split(sut.proxy.logs.String(), "\n"), func(line string) bool {
+				return strings.Contains(line, `level=WARN msg="http server"`) && strings.Contains(line, text)
+			})
+		}
+		// The server logs the broken rule once it has read it, which can
+		// be after the step that sent it has ended.
+		if eventually(waitLimit, logged) {
+			return nil
+		}
+		return failf("no warning from the proxy's HTTP server about %q in:\n%s", text, sut.proxy.logs.String())
+	})
 	sc.Step(`^the listeners are:$`, func(doc *godog.DocString) error {
 		sut.listenersRaw = doc.Content
 		// The listeners written here replace the proxy port of the config.
@@ -209,59 +194,9 @@ func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
 		sut.capture.overTCPWithNoCert(sut.proxy.dir + "/capture.sock")
 		return nil
 	})
-	sc.Step(`^the admin port has tls: (\{ .+ \})$`, func(tls string) error {
-		sut.adminAddr = sut.proxy.ports.take()
-		sut.adminTLS = "  tls: " + tls + "\n"
-		return nil
-	})
-	sc.Step(`^the admin port has the address "([^"]*)"$`, func(address string) error {
-		sut.adminRaw = address
-		return nil
-	})
-	sc.Step(`^a health check asks /readyz over TLS$`, func() error {
-		return sut.adminTLSGet("/readyz")
-	})
-	sc.Step(`^something connects to the admin port and hangs up before TLS is set up$`, func() error {
-		if err := sut.proxy.start(); err != nil {
-			return err
-		}
-		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", sut.adminAddr)
-		if err != nil {
-			return err
-		}
-		return conn.Close()
-	})
-	sc.Step(`^the proxy's HTTP server logged a warning about "([^"]+)"$`, func(text string) error {
-		logged := func() bool {
-			return slices.ContainsFunc(strings.Split(sut.proxy.logs.String(), "\n"), func(line string) bool {
-				return strings.Contains(line, `level=WARN msg="http server"`) && strings.Contains(line, text)
-			})
-		}
-		// The server logs the failed handshake once it has read the hang
-		// up, which can be after the step that hung up has ended, so the
-		// check waits for the line before it stops the proxy.
-		if eventually(waitLimit, logged) {
-			return nil
-		}
-		return failf("no warning from the proxy's HTTP server about %q in:\n%s", text, sut.proxy.logs.String())
-	})
-	sc.Step(`^it gets (\d+)$`, func(status int) error {
-		if sut.app.resp == nil || sut.app.resp.StatusCode != status {
-			return failf("the health check got %v, want %d", sut.app.resp, status)
-		}
-		return nil
-	})
-	sc.Step(`^the admin port shows the renewed certificate$`, func() error {
-		renewed, _ := x509.ParseCertificate(sut.tlsIngress.renewedCertificate().Certificate[0])
-		if got := sut.app.tlsState.PeerCertificates[0]; !got.Equal(renewed) {
-			return failf("the admin port shows the certificate valid to %s", got.NotAfter)
-		}
-		return nil
-	})
 }
 
-// listenersSUT is the listeners section as a scenario writes it, and the
-// admin port.
+// listenersSUT is the listeners section as a scenario writes it.
 type listenersSUT struct {
 	proxy      *proxySUT
 	vendors    *vendorsSUT
@@ -271,14 +206,6 @@ type listenersSUT struct {
 	connect    *connectSUT
 	telemetry  *telemetrySUT
 	capture    *captureSUT
-	// adminAddr is the admin listen address; any free port when empty.
-	// adminRaw, when set, is the admin address as written, scheme and all,
-	// and adminTLS the admin port's tls line. noAdmin leaves the admin
-	// section out.
-	adminAddr string
-	adminRaw  string
-	adminTLS  string
-	noAdmin   bool
 	// listenersRaw, when set, is the listeners section the scenario wrote,
 	// and named the address each {name} in it stands for.
 	listenersRaw string
@@ -287,7 +214,6 @@ type listenersSUT struct {
 
 func newListenersSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *appSUT, tlsIngress *tlsIngressSUT, connect *connectSUT, telemetry *telemetrySUT, capture *captureSUT) *listenersSUT {
 	sut := &listenersSUT{proxy: root, vendors: vendors, certs: certs, app: app, tlsIngress: tlsIngress, connect: connect, telemetry: telemetry, capture: capture}
-	root.addConfig(configAdmin, sut.adminSection)
 	root.addConfig(configListeners, func() string {
 		if sut.listenersRaw == "" {
 			return ""
@@ -297,29 +223,30 @@ func newListenersSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *
 	return sut
 }
 
-// AddSteps adds the steps of the listeners and the admin port.
+// breakHTTP2 opens HTTP/2 on the proxy port, then sends a data frame on
+// stream 0, which only a call's stream may carry, and reads until the
+// server hangs up.
+func (sut *listenersSUT) breakHTTP2() error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", sut.proxy.addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	preface := "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+	settings := []byte{0, 0, 0, 4, 0, 0, 0, 0, 0}
+	dataOnStreamZero := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0}
+	if _, err := conn.Write(append(append([]byte(preface), settings...), dataOnStreamZero...)); err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, conn)
+	return nil
+}
+
+// AddSteps adds the steps of the listeners.
 func (sut *listenersSUT) AddSteps(sc *godog.ScenarioContext) {
 	listenerSteps(sc, sut)
 }
-
-// adminSection is the config's admin section. The listeners the scenario
-// wrote are read first, as they may name {admin}, which picks the admin
-// port.
-func (sut *listenersSUT) adminSection() string {
-	if sut.listenersRaw != "" {
-		sut.listenersSection()
-	}
-	if sut.noAdmin {
-		return ""
-	}
-	address := cmp.Or(sut.adminAddr, "127.0.0.1:0")
-	return fmt.Sprintf("admin:\n  address: %q\n%s", cmp.Or(sut.adminRaw, "tcp://"+address), sut.adminTLS)
-}
-
-// useAdminAddress gives the admin port address, and leaveOutAdmin leaves
-// the admin section out.
-func (sut *listenersSUT) useAdminAddress(address string) { sut.adminAddr = address }
-func (sut *listenersSUT) leaveOutAdmin()                 { sut.noAdmin = true }
-
-// useAdmin puts the admin section back, at address.
-func (sut *listenersSUT) useAdmin(address string) { sut.noAdmin, sut.adminAddr = false, address }

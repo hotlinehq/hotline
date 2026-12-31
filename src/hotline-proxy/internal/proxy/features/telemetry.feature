@@ -161,9 +161,7 @@ Feature: The proxy's own telemetry
     And the certs are:
       """
       shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
-      team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
       """
-    And the admin port has tls: { cert: team }
     And the listeners are:
       """
       apps:
@@ -177,7 +175,7 @@ Feature: The proxy's own telemetry
         capture: { cert: shop }
       """
     When the proxy starts
-    Then hotline.certificate.not_after is reported for apps.tls, sidecar.transparent, mac.capture and admin.tls
+    Then hotline.certificate.not_after is reported for apps.tls, sidecar.transparent and mac.capture
 
   Scenario Outline: Failed TLS setups with apps are counted
     Given the proxy port takes TLS

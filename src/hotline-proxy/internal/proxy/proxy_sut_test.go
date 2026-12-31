@@ -124,11 +124,9 @@ type configPlace int
 
 // The places, in the order of the file.
 const (
-	// configAdmin is the admin section.
-	configAdmin configPlace = iota
 	// configCerts is the entries of the certs section; an entry may start
 	// with the section's own "certs:" line, which is written once.
-	configCerts
+	configCerts configPlace = iota
 	// configListeners is the proxy port and the listeners a scenario wrote,
 	// and configIngressListeners the capture and transparent listeners after
 	// them.
@@ -176,10 +174,8 @@ func (sut *proxySUT) section(place configPlace) string {
 // configText is the config file the scenario describes.
 func (sut *proxySUT) configText() string {
 	var b strings.Builder
-	b.WriteString(sut.section(configAdmin))
 	if sut.idle {
-		b.WriteString("listeners: {}\n")
-		return b.String()
+		return "listeners: {}\n"
 	}
 	b.WriteString(sut.certsSection())
 	b.WriteString("listeners:\n" + sut.section(configListeners) + sut.section(configIngressListeners))

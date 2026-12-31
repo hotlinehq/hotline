@@ -95,27 +95,25 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		return sut.startProgram()
 	})
 	sc.Step(`^the control plane comes back$`, sut.listen)
-	sc.Step(`^(?:within 10 seconds )?the waiting proxy is alive but not ready on port 8081$`, func() error {
+	sc.Step(`^hotline-proxy starts while the control plane is away, with no --admin-address$`, func() error {
+		sut.address = p.ports.take()
+		p.defaultAdmin = true
+		return sut.startProgram()
+	})
+	sc.Step(`^the waiting proxy is alive but not ready on (the admin port|port 8081)$`, func(port string) error {
+		address := p.adminAddr
+		if port == "port 8081" {
+			address = "127.0.0.1:8081"
+		}
 		var alive, ready int
 		if !eventually(10*time.Second, func() bool {
-			alive, ready = askWaiting("/livez"), askWaiting("/readyz")
+			alive, ready = askWaiting(address, "/livez"), askWaiting(address, "/readyz")
 			return alive == http.StatusOK && ready == http.StatusServiceUnavailable
 		}) {
 			return failf("/livez answered %d and /readyz %d, want 200 and 503; standard error:\n%s", alive, ready, p.stderr.String())
 		}
 		return nil
 	})
-	sc.Step(`^port 8081 is closed$`, func() error {
-		if status := askWaiting("/livez"); status != 0 {
-			return failf("/livez on port 8081 still answers %d", status)
-		}
-		return nil
-	})
-	sc.Step(`^something else listens on port 8081$`, func() (err error) {
-		p.taken, err = (&net.ListenConfig{}).Listen(context.Background(), "tcp", ":8081")
-		return err
-	})
-	sc.Step(`^port 8081 is free again$`, func() error { return p.taken.Close() })
 	sc.Step(`^something at the control plane's address takes connections and says nothing$`, func() (err error) {
 		sut.address, err = sut.silent()
 		return err
@@ -341,10 +339,10 @@ func (sut *controlPlaneSUT) lockAsAnotherProxy(folder string) error {
 	return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
 }
 
-// askWaiting asks the health checks of a proxy that waits for its first
-// config, and gives the status, 0 when nothing answers.
-func askWaiting(path string) int {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:8081"+path, nil)
+// askWaiting asks the health checks at address of a proxy that waits for
+// its first config, and gives the status, 0 when nothing answers.
+func askWaiting(address, path string) int {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+address+path, nil)
 	if err != nil {
 		return 0
 	}

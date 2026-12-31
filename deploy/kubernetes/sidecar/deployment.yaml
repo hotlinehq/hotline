@@ -34,7 +34,8 @@ spec:
             - { name: proxy, containerPort: 8080 }
           # Not /readyz: an idle proxy, whose config has no listeners yet,
           # says no there, and Kubernetes would restart it over and over.
-          # The admin port opens only after the listeners do.
+          # The proxy answers on 8081 unless started with --admin-address;
+          # never put that port in a Service.
           startupProbe:
             httpGet: { path: /livez, port: 8081 }
             periodSeconds: 1

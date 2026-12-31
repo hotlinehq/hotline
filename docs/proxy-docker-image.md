@@ -25,7 +25,7 @@ One hardened image, `ghcr.io/hotlinehq/hotline-proxy`, for `linux/amd64` and `li
 ## Inside the image
 
 - `/hotline-proxy`, the program; the image starts it with `run --config /etc/hotline/config/hotline-proxy.yaml`.
-- Ports `8080` (proxy) and `8081` (admin) are only the examples' choice; the config's `listen` section decides.
+- Port `8080` (proxy) is only the examples' choice; the config's `listeners` section decides. The admin port is `8081` unless the proxy is started with another `--admin-address`.
 - The program writes nothing to disk, handles SIGTERM, SIGINT and SIGHUP itself and starts no other program, so it runs as process 1 with no helper.
 
 ## Where files go

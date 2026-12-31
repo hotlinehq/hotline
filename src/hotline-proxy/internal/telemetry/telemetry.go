@@ -72,7 +72,7 @@ func (o *Own) Observe(certificates func() map[string]time.Time, checkQueue func(
 	notAfter, _ := o.meter.Int64ObservableGauge("hotline.certificate.not_after", metric.WithUnit("s"),
 		metric.WithDescription("When a certificate of the proxy's own expires, in seconds since 1970, by where it is used: "+
 			"apps.tls is the tls certificate of the listener apps, apps.connect the certificate authority of its CONNECT tunnels, "+
-			"admin.tls the admin port's. Once it expires, apps stop trusting the proxy."))
+			"ledger.signing the ledger's certificate authority. Once it expires, apps stop trusting the proxy."))
 	memory, _ := o.meter.Int64ObservableUpDownCounter("hotline.spec_check.queue.memory.usage", metric.WithUnit("By"),
 		metric.WithDescription("Memory the bodies of spec checks waiting for a worker hold now. "+
 			"It stays at most specChecks.queueMemory: beyond it, the oldest waiting checks are skipped."))

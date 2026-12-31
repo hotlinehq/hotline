@@ -24,7 +24,7 @@ Feature: Reloading the config of the running program
     may still be starting. Each file is noted just before it is read, so a
     change made after that, even during startup, is picked up.
     Given a fake OTLP receiver
-    And the hotline-proxy program runs with integration test-shop for the test vendor
+    And the hotline-proxy program has opened its proxy port, with integration test-shop for the test vendor
     When the config file changes
     Then within 8 seconds standard error says "config reloaded"
     When a new call through the proxy reaches the test vendor

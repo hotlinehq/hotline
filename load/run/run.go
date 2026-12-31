@@ -728,6 +728,14 @@ func OffersProfileAddress(proxy string) bool {
 	return strings.Contains(string(help), "-profile-address")
 }
 
+// OffersAdminAddress says whether a built proxy takes --admin-address,
+// which replaced the config's admin section on 2026-12-30.
+func OffersAdminAddress(proxy string) bool {
+	// A build that cannot be asked offers nothing, and fails later with why.
+	help, _ := exec.CommandContext(context.Background(), proxy, "run", "-h").CombinedOutput()
+	return strings.Contains(string(help), "-admin-address")
+}
+
 // KeepProxyLog copies the proxy's log (proxy.log in work) into the run
 // folder, so it is kept with the results.
 func KeepProxyLog(work, dir string) {
@@ -916,9 +924,14 @@ func startProxy(cfg Config, api, work string, vendorCert []byte, receiver *fakes
 		}
 	}
 	moreAPIs, moreNames := MoreYAML(more)
-	yaml := fmt.Sprintf(`admin:
-  address: "tcp://%s"
-listeners:
+	// A build from before --admin-address reads its admin port from the
+	// config; a later one only warns about it there.
+	adminFlag := OffersAdminAddress(cfg.Proxy)
+	adminYAML := ""
+	if !adminFlag {
+		adminYAML = fmt.Sprintf("admin:\n  address: \"tcp://%s\"\n", adminAddr)
+	}
+	yaml := fmt.Sprintf(`%slisteners:
   apps:
     address: "tcp://%s"
 exporters:
@@ -936,13 +949,17 @@ exporters:
 %sintegrations:
   - id: bench-shop
     apis: [%s%s]
-`, adminAddr, proxyAddr, receiver.Addr, DiskQueueYAML(cfg.DiskQueue, work), receiver.Addr, fakes.TelemetryPath, cfg.metricInterval(), resource, RetiredPprofYAML(profileAddr != ""), api, spec, moreAPIs, api, moreNames)
+`, adminYAML, proxyAddr, receiver.Addr, DiskQueueYAML(cfg.DiskQueue, work), receiver.Addr, fakes.TelemetryPath, cfg.metricInterval(), resource, RetiredPprofYAML(profileAddr != ""), api, spec, moreAPIs, api, moreNames)
 	for path, data := range map[string][]byte{cert: vendorCert, conf: []byte(yaml)} {
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return nil, err
 		}
 	}
-	program, programArgs := ProxyCommand(cfg.ProxyCPUs, cfg.Proxy, ProxyArgs(conf, cert, profileAddr))
+	args := ProxyArgs(conf, cert, profileAddr)
+	if adminFlag {
+		args = append(args, "--admin-address", "tcp://"+adminAddr)
+	}
+	program, programArgs := ProxyCommand(cfg.ProxyCPUs, cfg.Proxy, args)
 	cmd := exec.CommandContext(context.Background(), program, programArgs...) //nolint:gosec // the proxy the person built
 	logFile, err := os.Create(filepath.Join(work, "proxy.log"))               //nolint:gosec // in our own temporary folder
 	if err != nil {

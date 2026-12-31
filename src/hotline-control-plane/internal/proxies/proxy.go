@@ -29,10 +29,8 @@ var (
 )
 
 // IdleConfig is the config of a proxy that no other config is for: it takes
-// no calls and answers health checks, as alive and not ready.
+// no calls, so its health checks say alive and not ready.
 const IdleConfig = `# From Hotline's control plane: no config matches this proxy's tags yet.
-admin:
-  address: tcp://:8081
 listeners: {}
 `
 

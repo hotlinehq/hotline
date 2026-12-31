@@ -44,9 +44,8 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 
 	It("says which sections it leaves to the proxy", func() {
 		sut := forConfig(everyMachineSetting)
-		Expect(sut.Warnings()).To(ContainElements(
+		Expect(sut.Warnings()).To(ContainElement(
 			"exporters[0]: a setting is read on the proxy's machine, so the proxy checks this section",
-			"admin: a setting is read on the proxy's machine, so the proxy checks this section",
 		))
 	})
 
@@ -67,6 +66,15 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 		Expect(sut.Problems()).To(BeEmpty())
 		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "unix://~/s"+longest, 1))
 		Expect(sut.Problems()).To(ContainSubstring("listener proxy: the path is longer than 103 bytes"))
+	})
+
+	It("leaves a port's service name to the proxy, and still refuses a port out of range", func() {
+		sut := forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:no-such-service-here", 1))
+		Expect(sut.Problems()).To(BeEmpty())
+		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:65536", 1))
+		Expect(sut.Problems()).To(ContainSubstring("needs a port from 0 to 65535"))
+		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:99999999999999999999", 1))
+		Expect(sut.Problems()).To(ContainSubstring("needs a port from 0 to 65535"))
 	})
 
 	It("still refuses a reference written wrong", func() {
@@ -228,8 +236,8 @@ exporters: [{ console: {} }]
 	})
 
 	It("answers for a section that holds itself", func() {
-		sut := forConfig(namedConfig + "admin: &a { address: { env: A }, tls: *a }\n")
-		Expect(sut.Warnings()).To(ContainElement(HavePrefix("admin: a setting is read on the proxy's machine")))
+		sut := forConfig(namedConfig + "ledger: &a { signing: { cert: { env: A } }, x: *a }\n")
+		Expect(sut.Warnings()).To(ContainElement(HavePrefix("ledger: a setting is read on the proxy's machine")))
 	})
 })
 
@@ -241,7 +249,6 @@ const everyMachineSetting = `listeners:
 certs:
   ours: { cert: missing.crt, key: /etc/shadow }
 ledger: { signing: { cert: ours } }
-admin: { address: { file: secret.txt } }
 apis:
   a: { hosts: [a.example], spec: specs/a.yaml }
 integrations:

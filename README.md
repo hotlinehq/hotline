@@ -63,7 +63,7 @@ make image
 
    It checks every record's hash, each batch's signature and the chain of batches. `--root-authority` names a root authority to trust (the top authority, which you choose to trust); only the roots given are trusted, and `--public-root-authorities` adds the computer's own. Leave it out when the batches are self-signed. `--service` names the service the batches must come from. `--require` names the facts that must hold, so one that does not is a problem: `authority` (every batch signed under a trusted root), `clean-stop` (each run ends with its last batch), `post-quantum` (every key from the hourly key up to the root is ML-DSA) and `all-batched` (no record without a batch record). A run signed under an Ed25519, P-256 or RSA key below 3072 bits gets the note `batch_key_weak`. Details are in [docs/proxy-ledger.md](docs/proxy-ledger.md).
 
-Ctrl+C stops it after the calls in progress finish. `./hotline-proxy run --help` lists every flag; details are in [docs/proxy-program.md](docs/proxy-program.md). The proxy picks up changes to its config, specs, keys and certificates within 5 seconds, or at once on `kill -HUP` ([docs/proxy-config-reload.md](docs/proxy-config-reload.md)). Health checks for Kubernetes, `/livez` and `/readyz`, answer on the admin address ([docs/proxy-health-checks.md](docs/proxy-health-checks.md)).
+Ctrl+C stops it after the calls in progress finish. `./hotline-proxy run --help` lists every flag; details are in [docs/proxy-program.md](docs/proxy-program.md). The proxy picks up changes to its config, specs, keys and certificates within 5 seconds, or at once on `kill -HUP` ([docs/proxy-config-reload.md](docs/proxy-config-reload.md)). Health checks for Kubernetes, `/livez` and `/readyz`, answer on port 8081, or the address given with `--admin-address` ([docs/proxy-health-checks.md](docs/proxy-health-checks.md)).
 
 ## A full config
 
@@ -73,10 +73,6 @@ Every section the proxy reads, with each setting explained. Only one listener an
 # Every section of the config, with what each setting does. Paths count
 # from this file's folder. A secret may be written out, or read with
 # { file: path } or { env: NAME }.
-
-admin:                                  # health checks (/livez, /readyz), on their own port
-  address: tcp://127.0.0.1:8081
-  # tls: { cert: internal }             # optional; plain HTTP without it
 
 certs:                                  # certificate pairs, named, used by the listeners and the ledger
   shop:     { cert: ./ca/shop.pem, key: ./ca/shop-key.pem }           # a certificate authority the proxy signs with

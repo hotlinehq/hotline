@@ -26,7 +26,7 @@ type Listening struct {
 	shape    string
 	listener net.Listener
 	// tls is the certificate shown on a tls listener; nil without tls.
-	tls *TLSHolder
+	tls *tlsHolder
 	// signer signs the certificates of connect, transparent and capture.
 	signer *interceptor
 	// signs names the part signer signs for: connect, transparent,
@@ -54,7 +54,7 @@ func (h *Handler) NewListening(c *proxyconfig.Listener, l net.Listener, newServe
 	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = NewTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
+		li.tls = newTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
 	}
 	if part, authority := signing(c); authority != nil {
 		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part

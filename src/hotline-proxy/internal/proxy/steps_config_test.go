@@ -302,13 +302,6 @@ func configSteps(sc *godog.ScenarioContext, sut *configFileSUT) {
 		sut.proxy.busy = sut.proxy.addr
 		return nil
 	})
-	sc.Step(`^another program listens on the admin address$`, func() error {
-		l := listenLocal()
-		sut.proxy.opened = append(sut.proxy.opened, l)
-		sut.listeners.useAdminAddress(l.Addr().String())
-		sut.proxy.busy = l.Addr().String()
-		return nil
-	})
 	sc.Step(`^the proxy does not start, and says the address is in use$`, func() error {
 		return sut.proxy.refusedWith(sut.proxy.busy, "address already in use")
 	})
@@ -375,7 +368,7 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "the file is empty":
 		sut.proxy.configPath, sut.proxy.problem = sut.proxy.writeFile("empty.yaml", ""), noListeners
 	case "the listeners section is missing":
-		sut.proxy.rawConfig, sut.proxy.problem = "admin:\n  address: \"tcp://127.0.0.1:0\"\n"+exporters, noListeners
+		sut.proxy.rawConfig, sut.proxy.problem = exporters, noListeners
 	case "the listeners section has nothing after its name":
 		sut.proxy.rawConfig, sut.proxy.problem = "listeners:\n"+exporters, noListeners
 	case "the only listeners are in the old listen section":
@@ -517,8 +510,8 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("not-passed", sut.apis.apiFor("api.x.com", "")))
 	case "a field name has a typo, such as tlsOrigintion":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", "    tlsOrigintion: false\n")))
-	case "there is no admin address":
-		sut.proxy.rawConfig = one("")
+	case "the config still has an admin section":
+		sut.proxy.rawConfig = "admin:\n  address: \"tcp://127.0.0.1:0\"\n" + one("")
 	case "the telemetry section still has pprof turned on":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"telemetry:\n  pprof: true\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
 	case "the config still has a listen section":
