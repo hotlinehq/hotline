@@ -267,9 +267,11 @@ func (s Settings) checkCopies(all []Part) error {
 	return nil
 }
 
-// namesIn writes each problem with the names of the parts it is about,
+// namesIn writes each problem with the names of the collectors it is about,
 // where the rules of the proxy wrote their places in the config file, or the
-// endpoint of an exporter that no other exporter's endpoint begins with.
+// endpoint of an exporter that no other exporter's endpoint begins with. A
+// certificate is in no problem that the control plane can find: those need
+// its files, on the machine of the proxy.
 func (s Settings) namesIn(problems []string) []string {
 	var endpoints []string
 	for _, exporter := range s.file().Exporters {
@@ -301,9 +303,6 @@ func (s Settings) namesIn(problems []string) []string {
 			if endpoint, _ := collector.Settings["endpoint"].(string); alone(endpoint) {
 				named[i] = strings.ReplaceAll(named[i], "exporter "+endpoint, name)
 			}
-		}
-		for _, certificate := range s.Certificates {
-			named[i] = strings.ReplaceAll(named[i], "cert "+certificate.ID.String(), "certificate “"+certificate.Name+"”")
 		}
 	}
 	return named
