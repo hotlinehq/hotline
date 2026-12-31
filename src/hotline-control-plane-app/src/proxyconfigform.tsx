@@ -959,7 +959,7 @@ function Review({ place, before, now, otelStorages, certificates, busy, edit, se
   const named = (value: string | undefined): string | undefined =>
     value === undefined ? undefined : (names.get(value) ?? value);
   const differences = differencesOf(before, withCopies)
-    .map(({ place: where, before: was, now: is }) => ({ place: where, before: named(was), now: named(is) }))
+    .map(({ key, names: where, before: was, now: is }) => ({ key, names: where, before: named(was), now: named(is) }))
     .filter((each) => each.before !== each.now);
   return (
     <div className="card" tabIndex={-1} ref={focusHere}>
@@ -985,9 +985,9 @@ function Review({ place, before, now, otelStorages, certificates, busy, edit, se
 export function Differences({ of }: { of: Difference[] }): JSX.Element {
   return (
     <Table of="settings" names={{ Setting: '', Before: '', Now: '' }}>
-      {of.map(({ place, before, now }) => (
-        <li key={place} className="row">
-          <Path place={place} />
+      {of.map(({ key, names, before, now }) => (
+        <li key={key} className="row">
+          <Path names={names} />
           <span className="value">{before ?? <span className="soft">None</span>}</span>
           <span className="value">{now ?? <span className="soft">None</span>}</span>
         </li>

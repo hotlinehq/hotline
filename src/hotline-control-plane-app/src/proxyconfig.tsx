@@ -20,7 +20,7 @@ import { Field, Icon, Note, Path, Table, TagList, Title, focusHere, focusTitle }
 import type { Place } from './place.ts';
 import { Differences, ProxyConfigEditor, Problems, contentOf } from './proxyconfigform.tsx';
 import type { ProxyConfig, Tags } from './read.ts';
-import { differencesOf, itemName, pathArrow, placesOf } from './settings.ts';
+import { differencesOf, itemName, placesOf } from './settings.ts';
 import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 // Changing is the version that changes, as it was when the form opened, and the older
@@ -277,6 +277,7 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
     ].join(', '),
   ];
   const chosen = open === undefined ? undefined : stages[open];
+  const shown = places.filter(([, { names }]) => chosen?.sections.some((section) => names[0] === section) ?? false);
   return (
     <>
       <ol className="lane">
@@ -305,19 +306,13 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
             </p>
           ) : (
             <Table of="said-settings" names={{ Setting: '', Value: '' }}>
-              {places
-                .filter(([at]) =>
-                  chosen.sections.some((section) => at === section || at.startsWith(`${section}${pathArrow}`)),
-                )
-                .map(([at, value]) => (
-                  <li key={at} className="row">
-                    <Path place={at} />
-                    <span className="value">{value}</span>
-                  </li>
-                ))}
-              {!places.some(([at]) => chosen.sections.some((section) => at.startsWith(section))) && (
-                <li className="none">{chosen.none}.</li>
-              )}
+              {shown.map(([key, { names, value }]) => (
+                <li key={key} className="row">
+                  <Path names={names} />
+                  <span className="value">{value}</span>
+                </li>
+              ))}
+              {shown.length === 0 && <li className="none">{chosen.none}.</li>}
             </Table>
           )}
         </div>

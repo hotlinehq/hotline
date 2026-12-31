@@ -15,7 +15,7 @@ import {
 import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
-import { Field, Note, Table, Title } from './parts.tsx';
+import { Field, Note, RowLink, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import { Problems } from './proxyconfigform.tsx';
 import type { Certificate } from './read.ts';
@@ -78,13 +78,7 @@ function CertificateRow({ place, certificate }: { place: Place; certificate: Cer
   );
   return (
     <li>
-      {place.isAdmin ? (
-        <Link to={place.of(`certificates/${certificate.id}`)} className="row">
-          {cells}
-        </Link>
-      ) : (
-        <div className="row">{cells}</div>
-      )}
+      <RowLink to={place.isAdmin ? place.of(`certificates/${certificate.id}`) : undefined}>{cells}</RowLink>
     </li>
   );
 }
@@ -114,8 +108,6 @@ export function AddCertificate({ place }: { place: Place }): JSX.Element {
 
 export function ChangeCertificate({ place, id }: { place: Place; id: string }): JSX.Element {
   const organization = place.organization.id;
-  // It is asked once: the form keeps the version it opened on, so that a newer one
-  // saved meanwhile refuses the save.
   const { answer: certificate, error } = useAsked(
     useCallback(() => getCertificate(organization, id), [organization, id]),
     3600,
@@ -131,31 +123,48 @@ export function ChangeCertificate({ place, id }: { place: Place; id: string }): 
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
       {certificate !== undefined && (
-        <div className="card">
-          <CertificateForm
-            certificate={certificate}
-            back={back}
-            save={async (name, settings) => {
-              await changeCertificate(organization, id, { name, settings, version: certificate.version });
-              go(back);
-            }}
-          />
-        </div>
+        <OpenedCertificate organization={organization} certificate={certificate} back={back} />
       )}
-      {certificate !== undefined && (
-        <Confirm
-          label="Remove"
-          about={certificate.name}
-          question={`Remove “${certificate.name}”?`}
-          yes="Remove the certificate"
-          run={async () => {
-            await deleteCertificate(organization, id);
+    </>
+  );
+}
+
+// OpenedCertificate keeps the version the page opened on, however often the page asks
+// again, so that a newer one saved meanwhile refuses the save.
+function OpenedCertificate({
+  organization,
+  certificate,
+  back,
+}: {
+  organization: string;
+  certificate: Certificate;
+  back: string;
+}): JSX.Element {
+  const [version] = useState(certificate.version);
+  return (
+    <>
+      <div className="card">
+        <CertificateForm
+          certificate={certificate}
+          back={back}
+          save={async (name, settings) => {
+            await changeCertificate(organization, certificate.id, { name, settings, version });
             go(back);
           }}
-        >
-          Only one that no proxy config uses can go.
-        </Confirm>
-      )}
+        />
+      </div>
+      <Confirm
+        label="Remove"
+        about={certificate.name}
+        question={`Remove “${certificate.name}”?`}
+        yes="Remove the certificate"
+        run={async () => {
+          await deleteCertificate(organization, certificate.id);
+          go(back);
+        }}
+      >
+        Only one that no proxy config uses can go.
+      </Confirm>
     </>
   );
 }

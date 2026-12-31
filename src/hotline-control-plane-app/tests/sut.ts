@@ -327,6 +327,16 @@ export class Hotline {
     return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
   }
 
+  // changesCertificate gives a certificate another name, as another admin does.
+  async changesCertificate(id: string, name: string): Promise<void> {
+    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    const changed = await this.api.put(`/api/v1/certificates/${id}`, {
+      data: { name, settings, version: 1 },
+      headers: this.headers(),
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+  }
+
   // changesProxyConfig gives one another name, as another admin does.
   async changesProxyConfig(name: string, newName: string): Promise<void> {
     const path = '/api/v1/proxy-configs';

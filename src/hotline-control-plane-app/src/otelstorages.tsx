@@ -15,7 +15,7 @@ import {
 import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
-import { Field, Note, Table, Title } from './parts.tsx';
+import { Field, Note, RowLink, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import { OtelStorageFields, Problems } from './proxyconfigform.tsx';
 import type { OtelStorage } from './read.ts';
@@ -49,7 +49,7 @@ export function OtelStorages({ place }: { place: Place }): JSX.Element {
       {storages !== undefined && (
         <Table of="shared" names={{ Name: '', Address: 'below', 'Records wait in': 'below', Changed: 'below' }}>
           {storages.map((storage) => (
-            <Storage key={storage.id} place={place} storage={storage} />
+            <OtelStorageRow key={storage.id} place={place} storage={storage} />
           ))}
           {storages.length === 0 && <li className="none">No OTel storage yet.</li>}
         </Table>
@@ -58,8 +58,8 @@ export function OtelStorages({ place }: { place: Place }): JSX.Element {
   );
 }
 
-// Storage is one line of the list. For an admin it leads to the page that changes it.
-function Storage({ place, storage }: { place: Place; storage: OtelStorage }): JSX.Element {
+// OtelStorageRow is one line of the list. For an admin it leads to the page that changes it.
+function OtelStorageRow({ place, storage }: { place: Place; storage: OtelStorage }): JSX.Element {
   const line = otelStorageLineOf(storage.settings);
   const cells = (
     <>
@@ -77,13 +77,7 @@ function Storage({ place, storage }: { place: Place; storage: OtelStorage }): JS
   );
   return (
     <li>
-      {place.isAdmin ? (
-        <Link to={place.of(`otel-storages/${storage.id}`)} className="row">
-          {cells}
-        </Link>
-      ) : (
-        <div className="row">{cells}</div>
-      )}
+      <RowLink to={place.isAdmin ? place.of(`otel-storages/${storage.id}`) : undefined}>{cells}</RowLink>
     </li>
   );
 }
@@ -132,8 +126,6 @@ export function AddOtelStorage({ place }: { place: Place }): JSX.Element {
 
 export function ChangeOtelStorage({ place, id }: { place: Place; id: string }): JSX.Element {
   const organization = place.organization.id;
-  // It is asked once: the form keeps the version it opened on, so that a newer one
-  // saved meanwhile refuses the save.
   const { answer: storage, error } = useAsked(
     useCallback(() => getOtelStorage(organization, id), [organization, id]),
     3600,
@@ -148,33 +140,48 @@ export function ChangeOtelStorage({ place, id }: { place: Place; id: string }): 
         </Link>
       </div>
       {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
-      {storage !== undefined && (
-        <div className="card">
-          <OtelStorageForm
-            name={storage.name}
-            line={otelStorageLineOf(storage.settings)}
-            back={back}
-            save={async (name, settings) => {
-              await changeOtelStorage(organization, id, { name, settings, version: storage.version });
-              go(back);
-            }}
-          />
-        </div>
-      )}
-      {storage !== undefined && (
-        <Confirm
-          label="Remove"
-          about={storage.name}
-          question={`Remove “${storage.name}”?`}
-          yes="Remove the OTel storage"
-          run={async () => {
-            await deleteOtelStorage(organization, id);
+      {storage !== undefined && <OpenedOtelStorage organization={organization} storage={storage} back={back} />}
+    </>
+  );
+}
+
+// OpenedOtelStorage keeps the version the page opened on, however often the page asks
+// again, so that a newer one saved meanwhile refuses the save.
+function OpenedOtelStorage({
+  organization,
+  storage,
+  back,
+}: {
+  organization: string;
+  storage: OtelStorage;
+  back: string;
+}): JSX.Element {
+  const [version] = useState(storage.version);
+  return (
+    <>
+      <div className="card">
+        <OtelStorageForm
+          name={storage.name}
+          line={otelStorageLineOf(storage.settings)}
+          back={back}
+          save={async (name, settings) => {
+            await changeOtelStorage(organization, storage.id, { name, settings, version });
             go(back);
           }}
-        >
-          Only one that no proxy config uses can go.
-        </Confirm>
-      )}
+        />
+      </div>
+      <Confirm
+        label="Remove"
+        about={storage.name}
+        question={`Remove “${storage.name}”?`}
+        yes="Remove the OTel storage"
+        run={async () => {
+          await deleteOtelStorage(organization, storage.id);
+          go(back);
+        }}
+      >
+        Only one that no proxy config uses can go.
+      </Confirm>
     </>
   );
 }

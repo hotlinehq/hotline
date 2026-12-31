@@ -475,20 +475,17 @@ export function otelStorageIn(line: ExporterLine): Values {
 
 type Content = Settings & { name: string; tags?: Tags };
 
-// pathArrow parts the names of a place, from its section down to one setting. The app
-// shows each name as a chip, so a place reads as a path and never as code.
-export const pathArrow = ' › ';
-
 // itemNames names each item of a list by what it is, never by where it stands: an
 // exporter by the address it sends to, another item by its first setting. A name
 // that comes again gets an ordinal word, such as "console, second".
 function itemNames(items: readonly unknown[]): string[] {
-  const seen = new Map<string, number>();
+  const used = new Set<string>();
   return items.map((item) => {
     const name = itemName(item);
-    const count = (seen.get(name) ?? 0) + 1;
-    seen.set(name, count);
-    return count === 1 ? name : `${name}, ${ordinals[count] ?? `number ${count.toString()}`}`;
+    let label = name;
+    for (let count = 2; used.has(label); count++) label = `${name}, ${ordinals[count] ?? `number ${count.toString()}`}`;
+    used.add(label);
+    return label;
   });
 }
 
@@ -507,7 +504,17 @@ function addressOf(endpoint: string): string {
   return endpoint.replace(/^[a-z]+:\/\//, '').replace(/\/$/, '');
 }
 
-// placesOf gives each single setting with its place, in an order that stays the same.
+// A Setting is one single value of a config. names say where it is, as people read
+// it: from its section down, an item of a list by what it is and a shared part by its
+// name. The key of the map that holds it says it in what stays when those change: an
+// item by where it stands, a shared part by its id, so that a new address or name is
+// a change of a setting and not one removed and another added.
+export interface Setting {
+  names: string[];
+  value: string;
+}
+
+// placesOf gives each single setting by its key, in an order that stays the same.
 export function placesOf({
   name,
   tags = {},
@@ -521,18 +528,19 @@ export function placesOf({
   otelStorages = [],
   certificates = [],
   telemetryOtelStorageId,
-}: Content): Map<string, string> {
-  const places = new Map([['name', name]]);
-  const add = (place: string, value: unknown): void => {
-    const inside: readonly [string, unknown][] = Array.isArray(value)
-      ? itemNames(value).map((item, at) => [`${place}${pathArrow}${item}`, value[at]])
+}: Content): Map<string, Setting> {
+  const places = new Map<string, Setting>([[JSON.stringify(['name']), { names: ['name'], value: name }]]);
+  const add = (keys: string[], names: string[], value: unknown): void => {
+    const inside: readonly [string, string, unknown][] = Array.isArray(value)
+      ? itemNames(value).map((item, at) => [String(at), item, value[at]])
       : Object.entries(isValues(value) ? value : {})
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
-          .map(([each, item]) => [`${place}${pathArrow}${each}`, item]);
-    for (const [at, item] of inside) add(at, item);
-    if (inside.length === 0) places.set(place, typeof value === 'string' ? value : JSON.stringify(value));
+          .map(([each, item]) => [each, each, item]);
+    for (const [key, each, item] of inside) add([...keys, key], [...names, each], item);
+    if (inside.length === 0)
+      places.set(JSON.stringify(keys), { names, value: typeof value === 'string' ? value : JSON.stringify(value) });
   };
-  for (const [place, value] of Object.entries({
+  for (const [section, value] of Object.entries({
     tags,
     listeners,
     certs,
@@ -541,28 +549,32 @@ export function placesOf({
     records,
     ledger,
     specChecks,
-    // OTel storages and certificates are told by their names, as people know them.
-    otelStorages: Object.fromEntries(otelStorages.map((otelStorage) => [otelStorage.name, otelStorage.settings])),
-    certificates: Object.fromEntries(certificates.map((certificate) => [certificate.name, certificate.settings])),
-  })) {
-    if (Object.keys(value).length > 0) add(place, value);
-  }
+  }))
+    if (Object.keys(value).length > 0) add([section], [section], value);
+  // OTel storages and certificates are told by their names, as people know them.
+  for (const [section, parts] of Object.entries({ otelStorages, certificates }))
+    for (const part of parts) add([section, part.id], [section, part.name], part.settings);
   if (telemetryOtelStorageId !== undefined) {
     const to = otelStorages.find(({ id }) => id === telemetryOtelStorageId);
-    places.set(`telemetry${pathArrow}OTel storage`, to?.name ?? telemetryOtelStorageId);
+    places.set(JSON.stringify(['telemetry', 'OTel storage']), {
+      names: ['telemetry', 'OTel storage'],
+      value: to?.name ?? telemetryOtelStorageId,
+    });
   }
   return places;
 }
 
 export interface Difference {
-  place: string;
+  key: string;
+  names: string[];
   before: string | undefined;
   now: string | undefined;
 }
 
-// differencesOf compares two versions. Without an older one all is new.
+// differencesOf compares two versions. Without an older one all is new. A setting is
+// told by its names in the newer version, where it still is.
 export function differencesOf(before: Content | undefined, now: Content): Difference[] {
-  const [old, latest] = [before === undefined ? new Map<string, string>() : placesOf(before), placesOf(now)];
+  const [old, latest] = [before === undefined ? new Map<string, Setting>() : placesOf(before), placesOf(now)];
   const parts = [
     'name',
     'tags',
@@ -576,10 +588,14 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
     'telemetry',
     'specChecks',
   ];
-  const partOf = (place: string): number => parts.indexOf(/^\w+/.exec(place)?.[0] ?? '');
+  // The first name of a setting is its section.
+  const partOf = (key: string): number => parts.indexOf((latest.get(key) ?? old.get(key))?.names[0] ?? '');
   return [...new Set([...latest.keys(), ...old.keys()])]
     .toSorted((a, b) => partOf(a) - partOf(b))
-    .map((place) => ({ place, before: old.get(place), now: latest.get(place) }))
+    .map((key) => {
+      const [was, is] = [old.get(key), latest.get(key)];
+      return { key, names: is?.names ?? was?.names ?? [], before: was?.value, now: is?.value };
+    })
     .filter((each) => each.before !== each.now);
 }
 

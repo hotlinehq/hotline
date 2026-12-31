@@ -482,12 +482,45 @@ test('an OTel storage is not saved over a version that another admin saved while
   await hotline.opens('Control plane');
   await hotline.sees('Change Control plane');
   await hotline.changesOtelStorage(id, 'Source');
-  // The page may ask again meanwhile; the form keeps the version it opened on.
-  await hotline.page.clock.fastForward(31_000);
+  // The page asks again and gets the newer version; the form keeps the one it opened on.
+  const asked = hotline.page.waitForResponse((response) => response.url().endsWith(`/api/v1/otel-storages/${id}`));
+  await hotline.page.clock.fastForward(3_601_000);
+  await asked;
   await hotline.page.getByLabel('Name', { exact: true }).fill('Ours');
   await hotline.press('Save');
 
   await expect(hotline.page.getByRole('alert')).toContainText(/newer|meantime|version/);
+});
+
+test('a certificate is not saved over a version that another admin saved while it was open', async ({ hotline }) => {
+  const id = await hotline.hasCertificate('ours');
+  await hotline.page.clock.install();
+  await hotline.as('admin');
+  await hotline.follow('Certificates');
+  await hotline.opens('ours');
+  await hotline.sees('Change ours');
+  await hotline.changesCertificate(id, 'theirs');
+  const asked = hotline.page.waitForResponse((response) => response.url().endsWith(`/api/v1/certificates/${id}`));
+  await hotline.page.clock.fastForward(3_601_000);
+  await asked;
+  await hotline.page.getByLabel('Name', { exact: true }).fill('mine');
+  await hotline.press('Save');
+
+  await expect(hotline.page.getByRole('alert')).toContainText(/newer|meantime|version/);
+});
+
+test('a new address of an exporter is one change, told by the new address', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Address of the OTel storage').fill('http://127.0.0.1:4399');
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText([
+    'exporters › 127.0.0.1:4399 › otlp › endpointhttp://127.0.0.1:4322http://127.0.0.1:4399',
+    'telemetry › otlp › endpointhttp://127.0.0.1:4322http://127.0.0.1:4399',
+  ]);
 });
 
 test('each new OTel storage gets a folder for its records of its own', async ({ hotline }) => {
