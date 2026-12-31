@@ -67,7 +67,7 @@ test('the form says all that a proxy could not use', async ({ hotline }) => {
   const { page } = hotline;
   await page.getByLabel('Address', { exact: true }).fill('8080');
   await page.getByRole('button', { name: 'Add an ingress' }).click();
-  await page.getByRole('menuitem', { name: /Plain calls/ }).click();
+  await page.getByRole('button', { name: /^Plain calls/ }).click();
   await page.getByLabel('Address', { exact: true }).last().fill('8081');
   await hotline.press('Review');
   await hotline.press('Send to proxies');
@@ -90,7 +90,7 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
   await hotline.press('Change');
   const { page } = hotline;
   await page.getByRole('button', { name: 'Add an ingress' }).click();
-  await expect(page.getByRole('menuitem')).toHaveText([
+  await expect(page.locator('.menu.kinds button')).toHaveText([
     /^Plain calls/,
     /^Calls with https/,
     /^Tunnels/,
@@ -98,7 +98,7 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
     /^The Mac capture app/,
     /^SOCKS5/,
   ]);
-  await page.getByRole('menuitem', { name: /Sent by a firewall/ }).click();
+  await page.getByRole('button', { name: /^Sent by a firewall/ }).click();
   const card = page.getByRole('group', { name: 'Sent by a firewall at :15001' });
   await card.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
   await card.getByText('More settings').click();
@@ -115,7 +115,6 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
     'certificates › ours › keyNone/etc/hotline/ca-key.pem',
   ]);
   await hotline.press('Edit');
-  await card.getByText(/^More settings/).click();
   await card.getByRole('checkbox', { name: 'Read nothing, only relay the bytes' }).check();
   await expect(card.getByLabel('Certificate for signing', { exact: true })).toHaveCount(0);
   await expect(card.getByLabel('Sites relayed untouched', { exact: true })).toHaveCount(0);
@@ -241,7 +240,7 @@ test('a tick sends to the collector as it is, with none of the headers from befo
   await expect(hotline.page.getByLabel('Health numbers every', { exact: true })).toHaveValue('5');
   await hotline.press('Review');
 
-  await expect(hotline.rows()).toHaveText('telemetry › otlp › headers › A › envANone');
+  await expect(hotline.rows()).toHaveText('telemetry › otlp › headers › Avariable ANone');
 });
 
 test('a config whose header names are the same but for spaces opens, and says so on review', async ({ hotline }) => {
@@ -290,17 +289,14 @@ test('what a proxy reads on its machine shows as such, and can be typed here aga
   await page.getByRole('button', { name: /^Value source for Address, now: Read from a variable/ }).click();
   await page.getByRole('menuitemradio', { name: 'Type the value here' }).click();
   await page.getByLabel('Address', { exact: true }).fill('tcp://:8080');
-  await page.getByText('Certificates written in this config (1)').click();
   await page.getByRole('button', { name: /^Value source for File of its key, now: Type/ }).click();
   await page.getByRole('menuitemradio', { name: /Read from a file/ }).click();
   await page.getByLabel('File of its key: path of the file').fill('/etc/hotline/key-path');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText([
     'nameprodmain',
-    'listeners › apps › addressNonetcp://:8080',
-    'listeners › apps › address › envADDRESSNone',
-    'certs › ours › key › fileNone/etc/hotline/key-path',
-    'certs › ours › key/ca-key.pemNone',
+    'listeners › apps › addressvariable ADDRESStcp://:8080',
+    'certs › ours › key/ca-key.pemfile /etc/hotline/key-path',
   ]);
 });
 
@@ -602,5 +598,98 @@ test('the rare settings of each stage have fields of their kind, under More sett
     'telemetry › disable › go.goroutine.countNonego.goroutine.count',
     'telemetry › otlp › compressionNonenone',
     'specChecks › queueMemoryNone128MiB',
+  ]);
+});
+
+test('a saved config opens and reviews with nothing changed, whatever way it was written', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8443', cert: 'ours', connect: {}, tls: { mode: 'sign' } } },
+      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      exporters: [{ otlp: { ...toSource.otlp, h2c: true, headers: {} } }],
+      telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322', h2c: true, compression: 'none' } },
+      records: { transform: [{ labels: { a: '1' } }, { labels: { b: '2' } }] },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  await expect(page.getByLabel('Certificate for every part', { exact: true })).toHaveValue('ours');
+  await expect(page.getByRole('radio', { name: "Also gets the proxy's own health numbers" })).not.toBeChecked();
+  await page
+    .getByText(/^More settings, \d set/)
+    .last()
+    .click();
+  await expect(page.getByRole('checkbox', { name: 'HTTP/2 without TLS' })).toBeChecked();
+  await hotline.press('Review');
+
+  await hotline.reads('Nothing changes.');
+});
+
+test('a value typed before comes back after it was read on the machine, also after a review', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  const source = page.getByRole('button', { name: /^Value source for Address,/ });
+  await source.click();
+  await page.getByRole('menuitemradio', { name: /Read from a variable/ }).click();
+  await expect(source).toBeFocused();
+  await page.getByLabel('Address: name of the variable').fill('ADDRESS');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('listeners › apps › addresstcp://:8080variable ADDRESS');
+  await hotline.press('Edit');
+  await source.click();
+  await page.getByRole('menuitemradio', { name: 'Type the value here' }).click();
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:8080');
+  await source.click();
+  await page.keyboard.press('Escape');
+  await expect(source).toBeFocused();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+test('the last kind of record sent cannot be unticked, and read nothing keeps the integration', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.hasSpec('pay', 'openapi: 3.2.0\ninfo: { title: Pay, version: "1" }\npaths: {}\n');
+  await hotline.hasApi('pay-live', 'pay', 'pay.example');
+  const shop = await hotline.hasIntegration('Shop', 'pay-live');
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: {
+        apps: { address: 'tcp://:8080' },
+        firewall: {
+          address: 'tcp://:15001',
+          transparent: { cert: 'ours', integration: shop, passthrough: ['a.example'] },
+        },
+      },
+      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      exporters: [toSource],
+      telemetry: ownToSource,
+    },
+  );
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  const collector = page.getByRole('group', { name: '127.0.0.1:4322' });
+  await collector.getByText('More settings').click();
+  await collector.getByRole('checkbox', { name: 'Records' }).uncheck();
+  await collector.getByRole('checkbox', { name: 'Traces' }).uncheck();
+  await expect(collector.getByRole('checkbox', { name: 'Metrics' })).toBeDisabled();
+  const firewall = page.getByRole('group', { name: 'Sent by a firewall at :15001' });
+  await firewall.getByText(/^More settings/).click();
+  await firewall.getByRole('checkbox', { name: 'Read nothing, only relay the bytes' }).check();
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText([
+    'listeners › firewall › protocolNonetcp',
+    'listeners › firewall › transparent › certoursNone',
+    'listeners › firewall › transparent › passthrough › a.examplea.exampleNone',
+    'exporters › 127.0.0.1:4322 › otlp › signals › metricsNonemetrics',
   ]);
 });

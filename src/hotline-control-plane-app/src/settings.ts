@@ -68,6 +68,8 @@ export const isValues = (value: unknown): value is Values =>
 
 // Reference is a setting the proxy reads on its machine: { env: NAME } reads a
 // variable, { file: path } a file (Peter, 2026-12-20). Any setting may be one (Q3).
+// The form reads it as where it comes from and what it names, so that a field asks
+// one thing, not which of two keys a value has.
 export interface Reference {
   from: 'env' | 'file';
   where: string;
@@ -246,37 +248,44 @@ export function settingLinesOf({
   certificates = [],
 }: Settings): SettingLines {
   const lines = exporters.map((exporter, key): ExporterLine => {
-    const { headers, ...value } = isValues(exporter['otlp']) ? exporter['otlp'] : {};
+    const otlp = isValues(exporter['otlp']) ? exporter['otlp'] : {};
+    const { headers, ...value } = otlp;
+    // Headers written as nothing stay as they were written.
+    if (pairsOf(headers).length === 0) return { key, value: otlp, headers: [], sendsTelemetry: false };
     return { key, value, headers: pairsOf(headers), sendsTelemetry: false };
   });
-  const { transform, ...otherRecords } = records;
-  const steps = Array.isArray(transform) ? transform : [];
   return {
-    listeners: partsOf(listeners).map(({ key, name, value }) => ({ key, name, value: liftedCert(value) })),
+    listeners: partsOf(listeners),
     certs: partsOf(certs),
     certificates: certificates.map(({ id }) => id),
     ...telemetryLinesOf(lines, telemetry),
-    // Later labels win over earlier ones, as when the steps run one after another.
-    labels: pairsOf(Object.assign({}, ...steps.map((step) => (isValues(step) ? step['labels'] : {})))),
-    records: otherRecords,
+    labels: pairsOf(labelsOf(records)),
+    records,
     ledger,
     specChecks,
   };
 }
 
-// liftedCert writes the certificate of a whole listener inside its kind, which the
-// proxy reads the same, as the form has its field there.
-function liftedCert(listener: Values): Values {
-  const { cert, ...rest } = listener;
-  const part = partOf(ingressOf(listener));
-  if (cert === undefined || part === '') return listener;
-  const inner = isValues(rest[part]) ? rest[part] : {};
-  return 'cert' in inner ? listener : { ...rest, [part]: { ...inner, cert } };
+// labelsOf are the labels of the steps of records.transform: later labels win over
+// earlier ones, as when the steps run one after another.
+function labelsOf(records: Values): Values {
+  const steps: unknown[] = Array.isArray(records['transform']) ? records['transform'] : [];
+  const labels: Values = {};
+  for (const step of steps) if (isValues(step) && isValues(step['labels'])) Object.assign(labels, step['labels']);
+  return labels;
 }
 
-// telemetryLinesOf ticks the collector that the telemetry section sends to, at the
-// same address, a slash at the end aside, with the same headers. A section that
-// sends elsewhere stays as it is.
+// collectorOf is the otlp section of a collector, as it is sent. Two headers of one
+// name are said on review, so this never throws.
+const collectorOf = ({ value, headers }: ExporterLine): Values =>
+  headers.length === 0 ? value : { ...value, headers: Object.fromEntries(headers.map((row) => [row.name, row.value])) };
+
+// connectionOf is what the telemetry section takes from the ticked collector.
+const connectionOf = (otlp: Values): string => JSON.stringify([...connection].map((name) => otlp[name] ?? null));
+
+// telemetryLinesOf ticks the collector whose connection the telemetry section has,
+// all of it the same. A section that sends elsewhere, or in another way, stays as
+// it is, and the form shows its settings apart.
 function telemetryLinesOf(
   lines: ExporterLine[],
   telemetry: Values,
@@ -284,24 +293,19 @@ function telemetryLinesOf(
   const otlp = isValues(telemetry['otlp']) ? telemetry['otlp'] : undefined;
   if (otlp === undefined) return { exporters: lines, telemetry, resource: [] };
   const { resource, ...rest } = otlp;
-  const at = lines.findIndex(
-    ({ value, headers }) =>
-      typeof value['endpoint'] === 'string' &&
-      typeof rest['endpoint'] === 'string' &&
-      sameAddress(value['endpoint'], rest['endpoint']) &&
-      JSON.stringify(rest['headers'] ?? {}) ===
-        JSON.stringify(Object.fromEntries(headers.map(({ name, value: each }) => [name, each]))),
-  );
-  const own = at === -1 ? rest : Object.fromEntries(Object.entries(rest).filter(([name]) => !connection.has(name)));
+  const labels = pairsOf(resource);
+  // A resource written as nothing stays as it was written.
+  const own = labels.length === 0 ? otlp : rest;
+  const at = lines.findIndex((line) => connectionOf(collectorOf(line)) === connectionOf(own));
   return {
     exporters: lines.map((line, n) => (n === at ? { ...line, sendsTelemetry: true } : line)),
-    telemetry: { ...telemetry, otlp: own },
-    resource: pairsOf(resource),
+    telemetry: {
+      ...telemetry,
+      otlp: at === -1 ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !connection.has(name))),
+    },
+    resource: labels,
   };
 }
-
-// sameAddress compares two addresses as the control plane does.
-const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === b.replace(/\/$/, '');
 
 // WrongLine says what in a form cannot be sent.
 export class WrongLine extends Error {}
@@ -333,10 +337,13 @@ export function settingsIn({
   const collectors = exporters.map(({ value, headers }) => ({
     otlp: headers.length === 0 ? value : { ...value, headers: headersIn(headers) },
   }));
+  const written = named(labels, 'labels', ({ value }) => value);
+  // Steps of labels that say what the lines say stay as they were written.
+  const { transform: _transform, ...others } = records;
   const recordsNow =
-    labels.length === 0
+    JSON.stringify(written) === JSON.stringify(labelsOf(records))
       ? records
-      : { ...records, transform: [{ labels: named(labels, 'labels', ({ value }) => value) }] };
+      : { ...others, ...(labels.length === 0 ? {} : { transform: [{ labels: written }] }) };
   return {
     listeners: named(listeners, 'listeners', ({ value }) => value),
     ...(certs.length === 0 ? {} : { certs: named(certs, 'certificates', ({ value }) => value) }),
@@ -437,6 +444,15 @@ export function placesOf(
   } = content;
   const places = new Map<string, Setting>([[JSON.stringify(['name']), { names: ['name'], value: name }]]);
   const add = (keys: string[], names: string[], value: unknown): void => {
+    // What the proxy reads on its machine is one setting, as the form shows it.
+    const reference = referenceOf(value);
+    if (reference !== undefined) {
+      places.set(JSON.stringify(keys), {
+        names,
+        value: `${reference.from === 'env' ? 'variable' : 'file'} ${reference.where}`,
+      });
+      return;
+    }
     const items = Array.isArray(value) ? keysOf(keys, value) : [];
     if (Array.isArray(value)) lists?.set(JSON.stringify(keys), items);
     const inside: readonly [string, string, unknown][] = Array.isArray(value)

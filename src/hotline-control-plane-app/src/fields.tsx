@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { JSX, KeyboardEvent, ReactNode } from 'react';
 import { Icon } from './parts.tsx';
-import { referenceOf, referenceTo } from './settings.ts';
+import { nextKey, referenceOf, referenceTo } from './settings.ts';
 import type { PairLine, Reference } from './settings.ts';
 
 export interface Option {
@@ -36,9 +36,9 @@ interface SettingProps {
   change: (value: unknown) => void;
 }
 
-// Setting is one field. A small button at the end of its label says where its value
+// SettingField is one field. A small button at the end of its label says where its value
 // comes from: typed here, or read from a variable or a file on the proxy's machine.
-export function Setting({
+export function SettingField({
   label,
   hint = '',
   expects,
@@ -49,26 +49,18 @@ export function Setting({
 }: SettingProps): JSX.Element {
   const id = useId();
   const reference = referenceOf(value);
-  // typed is the value as last typed, which comes back when it is typed here again.
-  const [typed, setTyped] = useState<unknown>(reference === undefined ? value : undefined);
+  // typed is the value as it was typed when the field went to the proxy's machine,
+  // and comes back when it is typed here again, while the form stays open.
+  const [typed, setTyped] = useState<unknown>(undefined);
   const pick = (from: 'here' | Reference['from']): void => {
     if (from === 'here') change(typed);
-    else change(referenceTo({ from, where: reference?.where ?? '' }));
+    else if (reference === undefined) {
+      setTyped(value);
+      change(referenceTo({ from, where: '' }));
+    } else change(referenceTo({ from, where: reference.where }));
   };
   const isTick = kind.is === 'tick' && reference === undefined;
-  const typedField = (
-    <Typed
-      id={id}
-      label={label}
-      kind={kind}
-      value={value}
-      required={required}
-      change={(now) => {
-        setTyped(now);
-        change(now);
-      }}
-    />
-  );
+  const typedField = <Typed id={id} label={label} kind={kind} value={value} required={required} change={change} />;
   return (
     <div className={`field setting${reference === undefined ? '' : ' from'}`}>
       <div className="label">
@@ -84,21 +76,15 @@ export function Setting({
       {reference === undefined ? (
         !isTick && typedField
       ) : (
-        <div className="where">
-          <span className="tag">{reference.from === 'env' ? 'variable' : 'file'}</span>
-          <input
-            id={id}
-            aria-describedby={`${id}-more`}
-            aria-label={`${label}: ${reference.from === 'env' ? 'name of the variable' : 'path of the file'}`}
-            placeholder={reference.from === 'env' ? 'NAME' : '/etc/hotline/value'}
-            value={reference.where}
-            required
-            spellCheck={false}
-            onChange={(event) => {
-              change(referenceTo({ from: reference.from, where: event.target.value }));
-            }}
-          />
-        </div>
+        <Where
+          id={id}
+          label={label}
+          described={`${id}-more`}
+          reference={reference}
+          change={(where) => {
+            change(referenceTo({ from: reference.from, where }));
+          }}
+        />
       )}
       <small id={`${id}-more`} className="soft">
         {reference === undefined ? hint : `${expects} The proxy checks it when it reads it.`}
@@ -125,6 +111,12 @@ function Source({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // close gives the focus back to the button, so the keyboard goes on from there.
+  const close = (): void => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
   const now = reference?.from ?? 'here';
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
@@ -132,7 +124,11 @@ function Source({
   const keys = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
     const at = items.findIndex((item) => item === document.activeElement);
-    if (event.key === 'Escape') setOpen(false);
+    if (event.key === 'Tab') {
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'Escape') close();
     else if (event.key === 'ArrowDown') items[(at + 1) % items.length]?.focus();
     else if (event.key === 'ArrowUp') items[(at + items.length - 1) % items.length]?.focus();
     else return;
@@ -140,8 +136,15 @@ function Source({
   };
   const said = sources.find(({ from }) => from === now)?.says ?? '';
   return (
-    <span className="sourcing">
+    <span
+      className="sourcing"
+      onBlur={(event) => {
+        // Focus that leaves the button and its menu closes the menu.
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOpen(false);
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         className={`flat source${reference === undefined ? '' : ' on'}`}
         title="Value source"
@@ -170,7 +173,7 @@ function Source({
               role="menuitemradio"
               aria-checked={from === now}
               onClick={() => {
-                setOpen(false);
+                close();
                 if (from !== now) pick(from);
               }}
             >
@@ -257,7 +260,7 @@ function Typed({ id, label, kind, value, required, change }: TypedProps): JSX.El
         <label className="pick tick">
           <input
             type="checkbox"
-            checked={value === kind.on}
+            checked={String(value) === kind.on}
             onChange={(event) => {
               change(event.target.checked ? kind.on : undefined);
             }}
@@ -338,7 +341,7 @@ function Amount({
         value={number}
         placeholder={fallback.number}
         onChange={(event) => {
-          change(event.target.value === '' ? undefined : `${event.target.value}${unit}`);
+          change(event.target.value === '' ? undefined : `${event.target.value}${amount?.unit ?? unit}`);
         }}
       />
       <select
@@ -441,6 +444,8 @@ function Ticks({
           <input
             type="checkbox"
             checked={chosen.includes(option.value)}
+            // The last one stays: sending nothing is no setting, and none would mean all.
+            disabled={chosen.length === 1 && chosen.includes(option.value)}
             onChange={(event) => {
               const now = options
                 .map((each) => each.value)
@@ -611,19 +616,14 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
                 }}
               />
             ) : (
-              <div className="where">
-                {!secret && <span className="tag">{reference.from === 'env' ? 'variable' : 'file'}</span>}
-                <input
-                  aria-label={`${value.label}: ${reference.from === 'env' ? 'name of the variable' : 'path of the file'}`}
-                  placeholder={reference.from === 'env' ? 'NAME' : '/etc/hotline/value'}
-                  value={reference.where}
-                  required
-                  spellCheck={false}
-                  onChange={(event) => {
-                    changed(row.key, { value: referenceTo({ from: reference.from, where: event.target.value }) });
-                  }}
-                />
-              </div>
+              <Where
+                label={value.label}
+                reference={reference}
+                tagged={!secret}
+                change={(where) => {
+                  changed(row.key, { value: referenceTo({ from: reference.from, where }) });
+                }}
+              />
             )}
             {!secret && (
               <Source
@@ -653,13 +653,52 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
           type="button"
           className="flat link"
           onClick={() => {
-            const key = Math.max(-1, ...rows.map((row) => row.key)) + 1;
-            change([...rows, { key, name: '', value: secret ? referenceTo({ from: 'env', where: '' }) : '' }]);
+            change([
+              ...rows,
+              { key: nextKey(rows), name: '', value: secret ? referenceTo({ from: 'env', where: '' }) : '' },
+            ]);
           }}
         >
           {add}
         </button>
       </div>
     </fieldset>
+  );
+}
+
+// Where is the name of the variable or the path of the file that the proxy reads a
+// value from, tagged so that a glance tells it from a value typed here.
+function Where({
+  id,
+  label,
+  described,
+  reference,
+  tagged = true,
+  change,
+}: {
+  id?: string;
+  label: string;
+  described?: string;
+  reference: Reference;
+  tagged?: boolean;
+  change: (where: string) => void;
+}): JSX.Element {
+  const isVariable = reference.from === 'env';
+  return (
+    <div className="where">
+      {tagged && <span className="tag">{isVariable ? 'variable' : 'file'}</span>}
+      <input
+        id={id}
+        aria-describedby={described}
+        aria-label={`${label}: ${isVariable ? 'name of the variable' : 'path of the file'}`}
+        placeholder={isVariable ? 'NAME' : '/etc/hotline/value'}
+        value={reference.where}
+        required
+        spellCheck={false}
+        onChange={(event) => {
+          change(event.target.value);
+        }}
+      />
+    </div>
   );
 }

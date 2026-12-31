@@ -94,7 +94,7 @@ export class Hotline {
   // call makes a call of the admin API as the server admin or as an admin.
   private async call(path: string, data: object): Promise<unknown> {
     const response = await this.api.post(path, { data, headers: this.headers() });
-    expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+    expect(response.ok(), `${path}: ${response.status()} ${response.ok() ? '' : await response.text()}`).toBe(true);
     this.cookie = response.headers()['set-cookie']?.split(';')[0] ?? this.cookie;
     const text = await response.text();
     return text === '' ? undefined : JSON.parse(text);

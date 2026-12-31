@@ -14,7 +14,7 @@ import {
 import { Link, go } from './address.tsx';
 import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
-import { Card, Fold, Pairs, Setting, Stage, countSet } from './fields.tsx';
+import { Card, Fold, Pairs, SettingField, Stage, countSet } from './fields.tsx';
 import type { Option } from './fields.tsx';
 import { Field, Icon, Note, Path, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
@@ -105,7 +105,10 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         at: asItCame ? draft.at : new Date().toISOString(),
       });
   }, [back, before?.version, draft, key, lines, name, pristine, tags]);
+  // round starts the fields afresh when a draft is thrown away.
+  const [round, setRound] = useState(0);
   const throwAway = (): void => {
+    setRound(round + 1);
     setName(pristine.name);
     setTags(pristine.tags);
     setLines(pristine.lines);
@@ -127,32 +130,6 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   const [wrong, setWrong] = useState('');
   const { busy, error, run } = useAction();
 
-  if (reviewed !== undefined) {
-    return (
-      <Review
-        place={place}
-        before={before}
-        now={reviewed}
-        certificates={certificates}
-        busy={busy}
-        edit={() => {
-          setReviewed(undefined);
-        }}
-        send={() => {
-          run(async () => {
-            try {
-              await save(contentOf(reviewed));
-              // Going back to an older version leaves a draft of the newest as it is.
-              if (back === undefined) keepDraft(key, undefined);
-            } catch (failure) {
-              setReviewed(undefined);
-              throw failure;
-            }
-          });
-        }}
-      />
-    );
-  }
   const review = (): void => {
     try {
       const used = { ...lines, certificates: usedCertificates(lines, certificates) };
@@ -169,87 +146,116 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     ...lines.certs.map(({ name: written }) => ({ value: written.trim(), label: written.trim() })),
   ].filter(({ value }) => value !== '');
   return (
-    <form
-      className="card"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (wrongTags === '') review();
-      }}
-    >
-      {error !== undefined && <Problems error={error} />}
-      {draft !== undefined && (
-        <Note kind="info">
-          <p>
-            {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
-            {before !== undefined &&
-              draft.version !== before.version &&
-              ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
-          </p>
-          <button type="button" onClick={throwAway}>
-            Throw the draft away
-          </button>
-        </Note>
+    <>
+      {reviewed !== undefined && (
+        <Review
+          place={place}
+          before={before}
+          now={reviewed}
+          certificates={certificates}
+          busy={busy}
+          edit={() => {
+            setReviewed(undefined);
+          }}
+          send={() => {
+            run(async () => {
+              try {
+                await save(contentOf(reviewed));
+                // Going back to an older version leaves a draft of the newest as it is.
+                if (back === undefined) keepDraft(key, undefined);
+              } catch (failure) {
+                setReviewed(undefined);
+                throw failure;
+              }
+            });
+          }}
+        />
       )}
-      {noCertificates !== undefined && <Note kind="failed">{messageOf(noCertificates)}</Note>}
-      <Field
-        label="Name"
-        hint="Such as prod, or prod checkout."
-        value={name}
-        maxLength={100}
-        required
-        onChange={(event) => {
-          setName(event.target.value);
+      {/* The form stays while the review shows, hidden, so each field keeps what it was typed as. */}
+      <form
+        key={round}
+        hidden={reviewed !== undefined}
+        className="card"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (wrongTags === '') review();
         }}
-      />
-      <TagFields
-        legend="Which proxies get it?"
-        hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
-        wrong={wrongTags}
-        lines={tags}
-        setLines={setTags}
-      />
-      <Listeners
-        lines={lines}
-        certs={certOptions}
-        integrations={integrations}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      <Checks
-        lines={lines}
-        place={place}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      <Processing
-        lines={lines}
-        certs={certOptions}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      <Exporters
-        lines={lines}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      <Certs
-        lines={lines}
-        place={place}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      {wrong !== '' && <Note kind="failed">{wrong}</Note>}
-      <div className="acts end">
-        <button type="submit" className="go">
-          Review
-        </button>
-      </div>
-    </form>
+      >
+        {error !== undefined && <Problems error={error} />}
+        {draft !== undefined && (
+          <Note kind="info">
+            <p>
+              {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
+              {before !== undefined &&
+                draft.version !== before.version &&
+                ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
+            </p>
+            <button type="button" onClick={throwAway}>
+              Throw the draft away
+            </button>
+          </Note>
+        )}
+        {noCertificates !== undefined && <Note kind="failed">{messageOf(noCertificates)}</Note>}
+        <Field
+          label="Name"
+          hint="Such as prod, or prod checkout."
+          value={name}
+          maxLength={100}
+          required
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+        />
+        <TagFields
+          legend="Which proxies get it?"
+          hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
+          wrong={wrongTags}
+          lines={tags}
+          setLines={setTags}
+        />
+        <Listeners
+          lines={lines}
+          certs={certOptions}
+          integrations={integrations}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Checks
+          lines={lines}
+          place={place}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Processing
+          lines={lines}
+          certs={certOptions}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Exporters
+          lines={lines}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Certs
+          lines={lines}
+          place={place}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        {wrong !== '' && <Note kind="failed">{wrong}</Note>}
+        <div className="acts end">
+          <button type="submit" className="go">
+            Review
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
 
@@ -359,7 +365,7 @@ function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.
       }
     >
       {listeners.map((line) => (
-        <Ingress
+        <ListenerCard
           key={line.key}
           line={line}
           certs={certs}
@@ -383,12 +389,11 @@ function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.
           Add an ingress <Icon of="down" />
         </button>
         {adding && (
-          <div className="menu kinds" role="menu" aria-label="Kinds of ingress">
+          <div className="menu kinds" aria-label="Kinds of ingress">
             {ingresses.map(({ kind, name, says }) => (
               <button
                 key={kind}
                 type="button"
-                role="menuitem"
                 onClick={() => {
                   setAdding(false);
                   change({ listeners: [...listeners, newListener(kind, listeners)] });
@@ -407,7 +412,7 @@ function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.
 
 const signs = 'Signs a certificate for each site the apps call. Apps must trust it.';
 
-function Ingress({
+function ListenerCard({
   line,
   certs,
   integrations,
@@ -428,7 +433,7 @@ function Ingress({
   const name = ingresses.find((each) => each.kind === kind)?.name ?? '';
   const readsNothing = at('protocol') === 'tcp';
   const address = (
-    <Setting
+    <SettingField
       label="Address"
       hint={
         kind === 'capture'
@@ -443,7 +448,7 @@ function Ingress({
     />
   );
   const authority = (label: string): JSX.Element => (
-    <Setting
+    <SettingField
       label={label}
       hint={signs}
       expects="Expects the name of a certificate authority."
@@ -453,7 +458,7 @@ function Ingress({
     />
   );
   const integration = (
-    <Setting
+    <SettingField
       label="Integration for calls of no other"
       hint="Calls that name no integration are read as this one's."
       expects="Expects the id of an integration."
@@ -463,7 +468,7 @@ function Ingress({
     />
   );
   const passthrough = (
-    <Setting
+    <SettingField
       label="Sites relayed untouched"
       hint="The proxy does not read calls to these hosts, such as those of a bank."
       expects="Expects a list of host names."
@@ -473,7 +478,7 @@ function Ingress({
     />
   );
   const ports = (
-    <Setting
+    <SettingField
       label="Ports read as calls"
       hint="The proxy reads calls to these ports. Others it relays as they are."
       expects="Expects a list of ports."
@@ -483,22 +488,42 @@ function Ingress({
     />
   );
   const readNothing = (
-    <Setting
+    <SettingField
       label="Read nothing, only relay the bytes"
       hint="Then there is nothing to sign, so the certificate and the lists go."
       expects="Expects tcp or http."
       kind={{ is: 'tick', on: 'tcp' }}
       value={at('protocol')}
       change={(now) => {
-        // With protocol tcp the proxy refuses the settings that read calls.
-        const bare = now === 'tcp' ? { [part]: {} } : isValues(value[part]) ? { [part]: value[part] } : {};
-        const { protocol: _protocol, [part]: _part, ...rest } = value;
-        set({ ...rest, ...bare, ...(now === undefined ? {} : { protocol: now }) });
+        // With protocol tcp the proxy refuses the settings that read calls: the
+        // certificates, the ports and the lists. The integration and the mode stay.
+        const inner = isValues(value[part]) ? value[part] : {};
+        const kept =
+          now === 'tcp'
+            ? Object.fromEntries(Object.entries(inner).filter(([each]) => each === 'integration' || each === 'mode'))
+            : inner;
+        const { protocol: _protocol, cert: _cert, [part]: _part, ...rest } = value;
+        const listenerCert = now === 'tcp' || value['cert'] === undefined ? {} : { cert: value['cert'] };
+        set({ ...rest, ...listenerCert, [part]: kept, ...(now === undefined ? {} : { protocol: now }) });
       }}
     />
   );
+  // A certificate written for the whole listener holds for each of its parts.
+  const listenerCert = 'cert' in value && (
+    <div className="fields">
+      <SettingField
+        label="Certificate for every part"
+        hint="Written for the whole listener: each part that has none of its own uses it."
+        expects="Expects the name of a certificate."
+        kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+        value={at('cert')}
+        change={to('cert')}
+      />
+    </div>
+  );
   return (
     <Card title={`${name} at ${titleOf(at('address'))}`} remove={remove}>
+      {listenerCert}
       {kind === 'plain' && <div className="fields">{address}</div>}
       {kind === 'https' && (
         <div className="fields">
@@ -542,7 +567,7 @@ function Ingress({
             {readNothing}
             {!readsNothing && passthrough}
             {!readsNothing && (
-              <Setting
+              <SettingField
                 label="Hidden names relayed (ECH)"
                 hint="Calls that hide which site they are for behind one of these names are relayed untouched."
                 expects="Expects a list of host names."
@@ -596,7 +621,7 @@ function HttpsFields({
 }): JSX.Element {
   return (
     <>
-      <Setting
+      <SettingField
         label="Certificate for https"
         hint="The certificate apps see, or the authority that signs one for each name."
         expects="Expects the name of a certificate."
@@ -604,7 +629,7 @@ function HttpsFields({
         value={valueAt(value, ['tls', 'cert'])}
         change={to('tls', 'cert')}
       />
-      <Setting
+      <SettingField
         label="Apps are shown"
         hint=""
         expects="Expects serve or sign."
@@ -639,7 +664,7 @@ function Checks({ place, lines, change }: StageProps & { place: Place }): JSX.El
           <Link to={place.of('apis')}>apis</Link> of its integrations.
         </span>
         <Fold set={countSet(specChecks['queueMemory'], specChecks['maxRecordedErrors'])}>
-          <Setting
+          <SettingField
             label="Memory for calls waiting to be checked"
             hint="At most. Calls past it are not checked."
             expects="Expects a size such as 64MiB."
@@ -647,7 +672,7 @@ function Checks({ place, lines, change }: StageProps & { place: Place }): JSX.El
             value={specChecks['queueMemory']}
             change={to('queueMemory')}
           />
-          <Setting
+          <SettingField
             label="Problems listed in a record at most"
             hint="Of each side of a call, from 1 to 1,000."
             expects="Expects a whole number."
@@ -690,7 +715,7 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
           }}
         />
         <div className="fields">
-          <Setting
+          <SettingField
             label="A batch closes every"
             hint="Or sooner, when it is full."
             expects="Expects a duration such as 10s."
@@ -698,7 +723,7 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
             value={valueAt(ledger, ['batch', 'every'])}
             change={to('batch', 'every')}
           />
-          <Setting
+          <SettingField
             label="or at this many records"
             hint=""
             expects="Expects a whole number."
@@ -706,7 +731,7 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
             value={valueAt(ledger, ['batch', 'maxRecords'])}
             change={to('batch', 'maxRecords')}
           />
-          <Setting
+          <SettingField
             label="Key of each hour"
             hint="The strongest first."
             expects="Expects a key type such as ml-dsa-87."
@@ -718,7 +743,7 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
             value={valueAt(ledger, ['signing', 'hourlyKeyType'])}
             change={to('signing', 'hourlyKeyType')}
           />
-          <Setting
+          <SettingField
             label="Signed under"
             hint="A certificate authority that whoever checks the records trusts."
             expects="Expects the name of a certificate authority."
@@ -759,6 +784,29 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
         <Note kind="info">
           {`The proxy's own health numbers go to ${titleOf(elsewhere)}, where none of these collectors is. Tick one to send them there instead.`}
         </Note>
+      )}
+      {!ticked && Object.keys(telemetry).length > 0 && (
+        <fieldset className="item" aria-label="The proxy's own health numbers">
+          <div className="title">
+            <h3>The proxy&apos;s own health numbers</h3>
+          </div>
+          <div className="fields">
+            <SettingField
+              label="Health numbers every"
+              expects="Expects a duration such as 1m."
+              kind={{ is: 'duration', byDefault: '1m' }}
+              value={valueAt(telemetry, ['otlp', 'metricInterval'])}
+              change={put(
+                telemetry,
+                (now) => {
+                  change({ telemetry: now });
+                },
+                ['otlp', 'metricInterval'],
+              )}
+            />
+            <OwnNumbers lines={lines} change={change} />
+          </div>
+        </fieldset>
       )}
       {exporters.length === 0 && <p className="soft">Nowhere yet: add the collector of the observability source.</p>}
       {exporters.map((line) => (
@@ -841,7 +889,7 @@ function Collector({
         Also gets the proxy&apos;s own health numbers
       </label>
       <div className="fields">
-        <Setting
+        <SettingField
           label="Address of the collector"
           hint="Such as https://collector.acme.example:4318."
           expects="Expects an address such as https://collector:4318."
@@ -851,7 +899,7 @@ function Collector({
           change={to('endpoint')}
         />
         {line.sendsTelemetry && (
-          <Setting
+          <SettingField
             label="Health numbers every"
             hint=""
             expects="Expects a duration such as 1m."
@@ -873,7 +921,7 @@ function Collector({
         }}
       />
       <div className="fields">
-        <Setting
+        <SettingField
           label="Folder for records that wait"
           hint="On the machine of the proxy, one for each collector. Records wait there while the collector is away."
           expects="Expects the path of a folder."
@@ -881,7 +929,7 @@ function Collector({
           value={at('queueFolder')}
           change={to('queueFolder')}
         />
-        <Setting
+        <SettingField
           label="Size of that folder"
           hint="At most. At least 64MiB."
           expects="Expects a size such as 1GiB."
@@ -907,7 +955,7 @@ function Collector({
         )}
       >
         <h4>Sending</h4>
-        <Setting
+        <SettingField
           label="Sends"
           hint="All three when all are ticked."
           expects="Expects a list of logs, traces and metrics."
@@ -915,14 +963,14 @@ function Collector({
           value={at('signals')}
           change={to('signals')}
         />
-        <Setting
+        <SettingField
           label="Compression"
           expects="Expects gzip or none."
           kind={{ is: 'choice', options: [{ value: 'none', label: 'None' }], byDefault: 'gzip, the default' }}
           value={at('compression')}
           change={to('compression')}
         />
-        <Setting
+        <SettingField
           label="HTTP/2 without TLS"
           hint="Only for an http:// address."
           expects="Expects true or false."
@@ -930,7 +978,7 @@ function Collector({
           value={at('h2c')}
           change={to('h2c')}
         />
-        <Setting
+        <SettingField
           label="Records waiting in memory"
           hint="At most, before they wait in the folder."
           expects="Expects a whole number."
@@ -952,7 +1000,7 @@ function Collector({
         </label>
         {'tls' in value && (
           <>
-            <Setting
+            <SettingField
               label="Certificate authority file"
               hint="To trust the collector's certificate."
               expects="Expects the path of a file."
@@ -967,7 +1015,7 @@ function Collector({
                 1,
               )}
             />
-            <Setting
+            <SettingField
               label="Client certificate file"
               expects="Expects the path of a file."
               kind={{ is: 'text', example: '/etc/hotline/client.pem' }}
@@ -981,7 +1029,7 @@ function Collector({
                 1,
               )}
             />
-            <Setting
+            <SettingField
               label="Its key file"
               expects="Expects the path of a file."
               kind={{ is: 'text', example: '/etc/hotline/client-key.pem' }}
@@ -998,28 +1046,28 @@ function Collector({
           </>
         )}
         <h4>Timing</h4>
-        <Setting
+        <SettingField
           label="Records go every"
           expects="Expects a duration such as 15s."
           kind={{ is: 'duration', byDefault: '15s' }}
           value={at('logInterval')}
           change={to('logInterval')}
         />
-        <Setting
+        <SettingField
           label="Traces go every"
           expects="Expects a duration such as 15s."
           kind={{ is: 'duration', byDefault: '15s' }}
           value={at('traceInterval')}
           change={to('traceInterval')}
         />
-        <Setting
+        <SettingField
           label="Call metrics go every"
           expects="Expects a duration such as 1m."
           kind={{ is: 'duration', byDefault: '1m' }}
           value={at('metricInterval')}
           change={to('metricInterval')}
         />
-        <Setting
+        <SettingField
           label="Metrics count"
           expects="Expects cumulative or delta."
           kind={{
@@ -1030,7 +1078,7 @@ function Collector({
           value={at('temporality')}
           change={to('temporality')}
         />
-        <Setting
+        <SettingField
           label="Forget a quiet series after"
           hint="Longer than how often call metrics go."
           expects="Expects a duration such as 10m."
@@ -1038,7 +1086,7 @@ function Collector({
           value={at('dropIdleSeriesAfter')}
           change={to('dropIdleSeriesAfter')}
         />
-        <Setting
+        <SettingField
           label="Series per metric at most"
           expects="Expects a whole number."
           kind={{ is: 'number', byDefault: 2000 }}
@@ -1048,33 +1096,7 @@ function Collector({
         {line.sendsTelemetry && (
           <>
             <h4>The proxy&apos;s own health numbers</h4>
-            <Pairs
-              label="Labels of where the proxy runs"
-              name={{ label: 'Label', example: 'deployment.environment' }}
-              value={{ label: 'Its value', example: 'prod' }}
-              add="Add a label"
-              rows={lines.resource}
-              change={(resource) => {
-                change({ resource });
-              }}
-            />
-            <Setting
-              label="Numbers not sent"
-              expects="Expects a list of the names of metrics."
-              kind={{
-                is: 'checklist',
-                options: ownMetrics,
-                says: (count) => (count === 0 ? 'All are sent.' : `${count.toLocaleString()} not sent.`),
-              }}
-              value={disabled}
-              change={put(
-                lines.telemetry,
-                (telemetry) => {
-                  change({ telemetry });
-                },
-                ['disable'],
-              )}
-            />
+            <OwnNumbers lines={lines} change={change} />
           </>
         )}
       </Fold>
@@ -1124,7 +1146,7 @@ function Certs({ place, lines, change }: StageProps & { place: Place }): JSX.Ele
                   set({ name: event.target.value });
                 }}
               />
-              <Setting
+              <SettingField
                 label="File of the certificate"
                 expects="Expects the path of a file."
                 kind={{ is: 'text', example: '/etc/hotline/ca.pem' }}
@@ -1132,7 +1154,7 @@ function Certs({ place, lines, change }: StageProps & { place: Place }): JSX.Ele
                 required
                 change={to('cert')}
               />
-              <Setting
+              <SettingField
                 label="File of its key"
                 expects="Expects the path of a file."
                 kind={{ is: 'text', example: '/etc/hotline/ca-key.pem' }}
@@ -1249,5 +1271,41 @@ function Reach({ place, id, tags }: { place: Place; id: string; tags: Tags }): J
         </p>
       )}
     </Note>
+  );
+}
+
+// OwnNumbers are the settings of the proxy's own health numbers besides where they go:
+// labels of where the proxy runs, and the numbers not sent.
+function OwnNumbers({ lines, change }: StageProps): JSX.Element {
+  return (
+    <>
+      <Pairs
+        label="Labels of where the proxy runs"
+        name={{ label: 'Label', example: 'deployment.environment' }}
+        value={{ label: 'Its value', example: 'prod' }}
+        add="Add a label"
+        rows={lines.resource}
+        change={(resource) => {
+          change({ resource });
+        }}
+      />
+      <SettingField
+        label="Numbers not sent"
+        expects="Expects a list of the names of metrics."
+        kind={{
+          is: 'checklist',
+          options: ownMetrics,
+          says: (count) => (count === 0 ? 'All are sent.' : `${count.toLocaleString()} not sent.`),
+        }}
+        value={valueAt(lines.telemetry, ['disable'])}
+        change={put(
+          lines.telemetry,
+          (telemetry) => {
+            change({ telemetry });
+          },
+          ['disable'],
+        )}
+      />
+    </>
   );
 }
