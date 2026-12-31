@@ -91,6 +91,8 @@ Feature: Health checks on the admin port
     Given a fake OTLP receiver
     And the hotline-proxy program runs with "--admin-address=" and integration test-shop for the test vendor
     Then nothing listens at the admin port
+    When the program gets SIGTERM
+    Then it exits with code 0
 
   Scenario Outline: A wrong admin address stops the program at once
     Given a valid config file

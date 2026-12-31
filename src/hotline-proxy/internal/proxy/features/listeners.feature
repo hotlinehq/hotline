@@ -99,6 +99,10 @@ Feature: Listeners
         | { cert: team }              |
         | { cert: team, mode: serve } |
 
+    Scenario: What Go's HTTP server logs goes to the proxy's log as a warning
+      When an app breaks the HTTP/2 rules on the proxy port
+      Then the proxy's HTTP server logged a warning about "PROTOCOL_ERROR"
+
   Rule: Transparent and capture listeners can relay bytes untouched
 
     Scenario: A transparent listener with protocol tcp relays what it gets

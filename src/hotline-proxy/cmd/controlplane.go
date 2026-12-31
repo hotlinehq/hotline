@@ -164,8 +164,10 @@ func receive(agent *opamp.Agent) (configs <-chan sent, letGo func()) {
 // there by then. It gives no proxy, but the signal, when asked to stop
 // first.
 func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sent, o proxy.Options, signals, reloads <-chan os.Signal) (*proxy.Proxy, os.Signal) {
-	again := time.NewTicker(checkEvery)
-	defer again.Stop()
+	// retry and retryNow are set while a config waits to be tried again:
+	// every few seconds, or at once on a reload signal.
+	var retry <-chan time.Time
+	var retryNow <-chan os.Signal
 	var hash []byte
 	refused := ""
 	for {
@@ -174,18 +176,15 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 			return nil, sig
 		case s := <-configs:
 			hash, refused = s.cfg.Hash, ""
-			o.Files, o.ConfigPath = nil, s.cfg.Path
+			retry, retryNow = nil, nil
 			if s.err != nil {
 				logProblems(logger, "the OpAMP server's config is refused", s.err)
 				agent.Failed(hash, s.err)
 				continue
 			}
-			o.Files = s.cfg.Files
-		case <-reloads:
-		case <-again.C:
-		}
-		if o.Files == nil {
-			continue
+			o.Files, o.ConfigPath = s.cfg.Files, s.cfg.Path
+		case <-retryNow:
+		case <-retry:
 		}
 		o.AsksIntegrations = agent.CanAnswer()
 		p, err := proxy.Start(context.Background(), o)
@@ -193,7 +192,7 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 			agent.Applied(hash, p.ConfigVersion())
 			return p, nil
 		}
-		again.Reset(checkEvery)
+		retry, retryNow = time.After(checkEvery), reloads
 		if err.Error() != refused {
 			refused = err.Error()
 			logProblems(logger, "the OpAMP server's config is refused", err)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,20 @@ func (sut *listenersSUT) through(listener string, step func() error) error {
 }
 
 func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
+	sc.Step(`^an app breaks the HTTP/2 rules on the proxy port$`, sut.breakHTTP2)
+	sc.Step(`^the proxy's HTTP server logged a warning about "([^"]+)"$`, func(text string) error {
+		logged := func() bool {
+			return slices.ContainsFunc(strings.Split(sut.proxy.logs.String(), "\n"), func(line string) bool {
+				return strings.Contains(line, `level=WARN msg="http server"`) && strings.Contains(line, text)
+			})
+		}
+		// The server logs the broken rule once it has read it, which can
+		// be after the step that sent it has ended.
+		if eventually(waitLimit, logged) {
+			return nil
+		}
+		return failf("no warning from the proxy's HTTP server about %q in:\n%s", text, sut.proxy.logs.String())
+	})
 	sc.Step(`^the listeners are:$`, func(doc *godog.DocString) error {
 		sut.listenersRaw = doc.Content
 		// The listeners written here replace the proxy port of the config.
@@ -206,6 +221,29 @@ func newListenersSUT(root *proxySUT, vendors *vendorsSUT, certs *certsSUT, app *
 		return sut.listenersSection()
 	})
 	return sut
+}
+
+// breakHTTP2 opens HTTP/2 on the proxy port, then sends a data frame on
+// stream 0, which only a call's stream may carry, and reads until the
+// server hangs up.
+func (sut *listenersSUT) breakHTTP2() error {
+	if err := sut.proxy.start(); err != nil {
+		return err
+	}
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", sut.proxy.addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	preface := "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+	settings := []byte{0, 0, 0, 4, 0, 0, 0, 0, 0}
+	dataOnStreamZero := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0}
+	if _, err := conn.Write(append(append([]byte(preface), settings...), dataOnStreamZero...)); err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, conn)
+	return nil
 }
 
 // AddSteps adds the steps of the listeners.
