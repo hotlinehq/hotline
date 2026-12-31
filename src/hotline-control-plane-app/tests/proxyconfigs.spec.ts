@@ -468,7 +468,9 @@ test('a collector is not saved over a version that another admin saved while it 
   await hotline.press('Edit Control plane');
   await hotline.changesCollector(id, 'Source');
   // The list asks again, and has the newer version.
+  const asked = hotline.page.waitForResponse((response) => response.url().endsWith('/api/v1/collectors'));
   await hotline.page.clock.fastForward(31_000);
+  await asked;
   await hotline.page.getByLabel('Name', { exact: true }).fill('Ours');
   await hotline.press('Save');
 
