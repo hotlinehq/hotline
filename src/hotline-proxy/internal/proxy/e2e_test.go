@@ -94,8 +94,11 @@ type program struct {
 	// config still has, at that address.
 	adminAddr    string
 	defaultAdmin bool
-	configAdmin  string
-	taken        net.Listener
+	// portOnly takes the program as started once its proxy port listens,
+	// while it may still be starting.
+	portOnly    bool
+	configAdmin string
+	taken       net.Listener
 	// tls makes the program's proxy port accept only TLS, with a
 	// certificate for hotline-proxy from the test certificate authority.
 	tls bool
@@ -221,6 +224,10 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 			return failf("GET %s at the profile address says %q, want %q in it", path, body, want)
 		}
 		return nil
+	})
+	sc.Step(`^the hotline-proxy program has opened its proxy port, with integration test-shop for the test vendor$`, func() error {
+		p.portOnly = true
+		return p.run()
 	})
 	sc.Step(`^the hotline-proxy program runs with integration test-shop for the test vendor$`, func() error {
 		return p.run()
@@ -766,10 +773,18 @@ func (p *program) launch(flags ...string) error {
 	// The proxy port opens before the proxy has logged its config's
 	// warnings, which it does just before it says it started. A lower log
 	// level leaves that line out.
-	if slices.Contains(flags, "--log-level") {
+	if p.portOnly || slices.Contains(flags, "--log-level") {
 		return nil
 	}
-	if !eventually(10*time.Second, func() bool { return strings.Contains(p.stderr.String(), "hotline proxy started") }) {
+	started := func() bool {
+		select {
+		case <-p.exited:
+			return true
+		default:
+			return strings.Contains(p.stderr.String(), "hotline proxy started")
+		}
+	}
+	if !eventually(10*time.Second, started) || !strings.Contains(p.stderr.String(), "hotline proxy started") {
 		return failf("the program did not say it started:\n%s", p.stderr.String())
 	}
 	return nil

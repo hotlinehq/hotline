@@ -2,6 +2,7 @@ package proxyconfig
 
 import (
 	"cmp"
+	"context"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -243,10 +244,10 @@ func (l *loader) address(label, address string) (network, rest string) {
 		_, port, err := net.SplitHostPort(rest)
 		if err != nil || port == "" {
 			l.problem("%s: address %s must be tcp://host:port", label, address)
-		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
-			// A port no listen can open is refused here, before the proxy
-			// tries.
-			l.problem("%s: address %s needs a port from 0 to 65535", label, address)
+		} else if _, err := net.DefaultResolver.LookupPort(context.Background(), "tcp", port); err != nil {
+			// A port number out of range, or a name this machine does not
+			// know, is refused here, before the proxy tries to listen.
+			l.problem("%s: address %s needs a port from 0 to 65535, or a service name this machine knows", label, address)
 		}
 		return "tcp", rest
 	case strings.HasPrefix(address, "unix://"):
