@@ -181,18 +181,19 @@ type ChangedCollector struct {
 
 // ChangedProxyConfig defines model for ChangedProxyConfig.
 type ChangedProxyConfig struct {
-	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
-	Certs          *ProxyCerts      `json:"certs,omitzero"`
-	CollectorIds   *[]uuid.UUID     `json:"collectorIds,omitzero"`
-	Exporters      []ProxyExporter  `json:"exporters"`
-	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners      ProxyListeners   `json:"listeners"`
-	Name           string           `json:"name"`
-	Records        *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags           *Tags            `json:"tags,omitzero"`
-	Telemetry      ProxyTelemetry   `json:"telemetry"`
-	Version        int              `json:"version"`
+	CertificateIds       *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs                *ProxyCerts      `json:"certs,omitzero"`
+	CollectorIds         *[]uuid.UUID     `json:"collectorIds,omitzero"`
+	Exporters            []ProxyExporter  `json:"exporters"`
+	Ledger               *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners            ProxyListeners   `json:"listeners"`
+	Name                 string           `json:"name"`
+	Records              *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks           *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags                 *Tags            `json:"tags,omitzero"`
+	Telemetry            ProxyTelemetry   `json:"telemetry"`
+	TelemetryCollectorID *uuid.UUID       `json:"telemetryCollectorId,omitzero"`
+	Version              int              `json:"version"`
 }
 
 // Collector defines model for Collector.
@@ -447,17 +448,18 @@ type NewPassword struct {
 
 // NewProxyConfig defines model for NewProxyConfig.
 type NewProxyConfig struct {
-	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
-	Certs          *ProxyCerts      `json:"certs,omitzero"`
-	CollectorIds   *[]uuid.UUID     `json:"collectorIds,omitzero"`
-	Exporters      []ProxyExporter  `json:"exporters"`
-	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners      ProxyListeners   `json:"listeners"`
-	Name           string           `json:"name"`
-	Records        *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags           *Tags            `json:"tags,omitzero"`
-	Telemetry      ProxyTelemetry   `json:"telemetry"`
+	CertificateIds       *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs                *ProxyCerts      `json:"certs,omitzero"`
+	CollectorIds         *[]uuid.UUID     `json:"collectorIds,omitzero"`
+	Exporters            []ProxyExporter  `json:"exporters"`
+	Ledger               *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners            ProxyListeners   `json:"listeners"`
+	Name                 string           `json:"name"`
+	Records              *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks           *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags                 *Tags            `json:"tags,omitzero"`
+	Telemetry            ProxyTelemetry   `json:"telemetry"`
+	TelemetryCollectorID *uuid.UUID       `json:"telemetryCollectorId,omitzero"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -550,20 +552,21 @@ type ProxyCerts map[string]any
 
 // ProxyConfig One version of a proxy config.
 type ProxyConfig struct {
-	Certificates *[]Certificate   `json:"certificates,omitzero"`
-	Certs        *ProxyCerts      `json:"certs,omitzero"`
-	Collectors   *[]Collector     `json:"collectors,omitzero"`
-	Exporters    []ProxyExporter  `json:"exporters"`
-	ID           uuid.UUID        `json:"id"`
-	Ledger       *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners    ProxyListeners   `json:"listeners"`
-	Name         string           `json:"name"`
-	Records      *ProxyRecords    `json:"records,omitzero"`
-	SavedAt      time.Time        `json:"savedAt"`
-	SpecChecks   *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags         Tags             `json:"tags"`
-	Telemetry    *ProxyTelemetry  `json:"telemetry,omitzero"`
-	Version      int              `json:"version"`
+	Certificates         *[]Certificate   `json:"certificates,omitzero"`
+	Certs                *ProxyCerts      `json:"certs,omitzero"`
+	Collectors           *[]Collector     `json:"collectors,omitzero"`
+	Exporters            []ProxyExporter  `json:"exporters"`
+	ID                   uuid.UUID        `json:"id"`
+	Ledger               *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners            ProxyListeners   `json:"listeners"`
+	Name                 string           `json:"name"`
+	Records              *ProxyRecords    `json:"records,omitzero"`
+	SavedAt              time.Time        `json:"savedAt"`
+	SpecChecks           *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags                 Tags             `json:"tags"`
+	Telemetry            *ProxyTelemetry  `json:"telemetry,omitzero"`
+	TelemetryCollectorID *uuid.UUID       `json:"telemetryCollectorId,omitzero"`
+	Version              int              `json:"version"`
 }
 
 // ProxyConfigList defines model for ProxyConfigList.
@@ -1939,6 +1942,8 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
 			func(v *NewProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
+		operation.Optional("telemetryCollectorId", operation.UUID(),
+			func(v *NewProxyConfig, x *uuid.UUID) { v.TelemetryCollectorID = x }),
 	),
 		func(v *CreateProxyConfigRequest, x NewProxyConfig) { v.Body = x }),
 )
@@ -1982,6 +1987,8 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
 			func(v *ChangedProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
+		operation.Optional("telemetryCollectorId", operation.UUID(),
+			func(v *ChangedProxyConfig, x *uuid.UUID) { v.TelemetryCollectorID = x }),
 		operation.Required("version", operation.Integer(operation.Min(1)),
 			func(v *ChangedProxyConfig, x int) { v.Version = x }),
 	),

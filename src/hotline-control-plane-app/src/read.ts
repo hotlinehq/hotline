@@ -227,6 +227,7 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
     ...(o['collectors'] === undefined ? {} : { collectors: each(o['collectors'], collector) }),
     ...(o['certificates'] === undefined ? {} : { certificates: each(o['certificates'], certificate) }),
+    ...(o['telemetryCollectorId'] === undefined ? {} : { telemetryCollectorId: text(o['telemetryCollectorId']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
   };

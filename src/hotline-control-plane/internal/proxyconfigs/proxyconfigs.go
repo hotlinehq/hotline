@@ -83,6 +83,11 @@ type Settings struct {
 	// under its ID, which listeners and the ledger name.
 	Collectors   []Part `json:"collectors,omitempty"`
 	Certificates []Part `json:"certificates,omitempty"`
+	// TelemetryCollector is the ID of the one of Collectors that also gets
+	// the proxy's own numbers, none when Telemetry says where they go. Its
+	// endpoint and headers go into the telemetry section of the file, so a
+	// change to the collector changes them too.
+	TelemetryCollector uuid.UUID `json:"telemetryCollector,omitzero"`
 }
 
 // UsedAPI is an api that integrations have.

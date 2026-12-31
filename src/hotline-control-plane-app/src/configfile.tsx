@@ -8,11 +8,22 @@ type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// fileOf is what the control plane sends: the collectors after the exporters, and each
-// certificate in certs under its id. The apis are added for each proxy.
+// fileOf is what the control plane sends: the collectors after the exporters, each
+// certificate in certs under its id, and the endpoint and headers of the collector that
+// gets the proxy's own numbers in telemetry. The apis are added for each proxy.
 export function fileOf(config: ProxyConfig): Values {
   const certs = { ...config.certs };
   for (const { id, settings } of config.certificates ?? []) certs[id] = settings;
+  const to = config.collectors?.find(({ id }) => id === config.telemetryCollectorId);
+  let { telemetry } = config;
+  if (to !== undefined) {
+    const { headers: _headers, ...otlp } = isValues(telemetry?.['otlp']) ? telemetry['otlp'] : {};
+    const { endpoint, headers } = to.settings;
+    telemetry = {
+      ...telemetry,
+      otlp: { ...otlp, endpoint, ...(headers === undefined ? {} : { headers }) },
+    };
+  }
   return {
     listeners: config.listeners,
     ...(Object.keys(certs).length === 0 ? {} : { certs }),
@@ -20,7 +31,7 @@ export function fileOf(config: ProxyConfig): Values {
     ...(config.ledger === undefined ? {} : { ledger: config.ledger }),
     ...(config.specChecks === undefined ? {} : { specChecks: config.specChecks }),
     exporters: [...config.exporters, ...(config.collectors ?? []).map(({ settings }) => ({ otlp: settings }))],
-    ...(config.telemetry === undefined ? {} : { telemetry: config.telemetry }),
+    ...(telemetry === undefined ? {} : { telemetry }),
   };
 }
 

@@ -175,21 +175,41 @@ func (part Part) Check(all []Part) error {
 		return ErrPartOldVersion
 	case before == 0 && count >= mostParts:
 		return ErrTooManyParts
-	case slices.ContainsFunc(all, func(other Part) bool { return other.ID != part.ID && other.Kind == part.Kind && other.Name == part.Name }):
+	case slices.ContainsFunc(all, part.sameName):
 		return ErrPartNameTaken
 	}
 	return nil
 }
 
+// sameName says whether another part of the same kind has the name of this one.
+func (p Part) sameName(other Part) bool {
+	return other.ID != p.ID && other.Kind == p.Kind && other.Name == p.Name
+}
+
 // CheckDelete says why a part cannot be deleted while these are the newest
 // versions of the proxy configs of its organization.
 func (part Part) CheckDelete(configs []ProxyConfig) error {
-	for _, config := range configs {
-		if slices.ContainsFunc(config.Settings.parts(), func(used Part) bool { return used.ID == part.ID }) {
-			return ErrPartInUse
+	if slices.ContainsFunc(configs, part.usedBy) {
+		return ErrPartInUse
+	}
+	return nil
+}
+
+// CheckChange says why a change of a part cannot be saved with these next
+// versions of configs, while all are the newest versions: each config that
+// uses it gets a next version, also one that started to in the meantime.
+func (part Part) CheckChange(all, next []ProxyConfig) error {
+	for _, config := range all {
+		if part.usedBy(config) && !slices.ContainsFunc(next, func(other ProxyConfig) bool { return other.ID == config.ID }) {
+			return ErrPartChanged
 		}
 	}
 	return nil
+}
+
+// usedBy says whether a version of a config uses the part.
+func (part Part) usedBy(config ProxyConfig) bool {
+	return slices.ContainsFunc(config.Settings.parts(), func(used Part) bool { return used.ID == part.ID })
 }
 
 // withPart are the settings with the newer copy of a part, and whether they
@@ -249,20 +269,30 @@ func (s Settings) checkCopies(all []Part) error {
 
 // namesIn writes each problem with the names of the parts it is about,
 // where the rules of the proxy wrote their places in the config file, or the
-// endpoint of an exporter that no other exporter has.
+// endpoint of an exporter that no other exporter's endpoint begins with.
 func (s Settings) namesIn(problems []string) []string {
-	endpoints := map[string]int{}
+	var endpoints []string
 	for _, exporter := range s.file().Exporters {
 		otlp, _ := exporter["otlp"].(map[string]any)
 		endpoint, _ := otlp["endpoint"].(string)
-		endpoints[endpoint]++
+		endpoints = append(endpoints, endpoint)
+	}
+	// An endpoint that begins another one could be either in a problem.
+	alone := func(endpoint string) bool {
+		count := 0
+		for _, other := range endpoints {
+			if strings.HasPrefix(other, endpoint) {
+				count++
+			}
+		}
+		return endpoint != "" && count == 1
 	}
 	named := slices.Clone(problems)
 	for i := range named {
 		for at, collector := range s.Collectors {
 			name := "collector “" + collector.Name + "”"
 			named[i] = strings.ReplaceAll(named[i], fmt.Sprintf("exporters[%d]", len(s.Exporters)+at), name)
-			if endpoint, _ := collector.Settings["endpoint"].(string); endpoints[endpoint] == 1 {
+			if endpoint, _ := collector.Settings["endpoint"].(string); alone(endpoint) {
 				named[i] = strings.ReplaceAll(named[i], "exporter "+endpoint, name)
 			}
 		}

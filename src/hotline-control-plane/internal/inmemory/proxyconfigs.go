@@ -30,6 +30,9 @@ func (s *Store) SavePart(_ context.Context, by uuid.UUID, part proxyconfigs.Part
 	}
 	parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
 	all := s.newestProxyConfigs(part.Organization)
+	if err := part.CheckChange(all, configs); err != nil {
+		return err
+	}
 	for _, config := range configs {
 		if err := config.Check(all, parts); err != nil {
 			return err

@@ -21,14 +21,15 @@ var _ = Describe("The rollout of a proxy config", func() {
 		sut.Has(3, proxies.Failed, "port 8443 is taken", "1.1.0", time.Second)
 		sut.Has(3, proxies.Failed, "port 8443 is taken", "1.2.0", time.Second)
 		sut.Has(3, proxies.Failed, "cert shop is not there", "1.2.0", time.Second)
+		sut.Has(2, proxies.Failed, "a version before failed", "1.2.0", time.Second)
 		sut.Has(3, proxies.Applied, "", "", 2*time.Minute)
 		sut.Has(2, proxies.Applied, "", "1.0.0", 8*24*time.Hour)
 		sut.OfAnotherConfig()
 
 		Expect(sut.Rollout(3)).To(Equal(proxies.Rollout{
-			On: 2, Taking: 2, NotConnected: 1,
+			On: 2, Taking: 3, NotConnected: 1,
 			Failed:   map[string]int{"port 8443 is taken": 2, "cert shop is not there": 1},
-			Programs: map[string]int{"1.2.0": 5, "1.1.0": 2, "": 1},
+			Programs: map[string]int{"1.2.0": 6, "1.1.0": 2, "": 1},
 		}))
 	})
 

@@ -110,6 +110,7 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		Expect(sut.SavePart(context.Background(), acme.Admin, changed, []proxyconfigs.ProxyConfig{old})).To(MatchError(proxyconfigs.ErrOldVersion))
 		Expect(sut.Parts(context.Background(), acme.ID)).To(Equal([]proxyconfigs.Part{grafana}))
 
+		Expect(sut.SavePart(context.Background(), acme.Admin, changed, nil)).To(MatchError(proxyconfigs.ErrPartChanged), "a config that uses it started to in the meantime")
 		Expect(sut.SavePart(context.Background(), acme.Admin, changed, []proxyconfigs.ProxyConfig{next})).To(Succeed())
 
 		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{next}))

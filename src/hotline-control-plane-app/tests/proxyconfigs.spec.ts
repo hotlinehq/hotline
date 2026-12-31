@@ -23,7 +23,7 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   await expect(hotline.row('listeners.apps.connect.cert')).toContainText('ours');
   await expect(hotline.row('certificates.ours.cert')).toContainText('/etc/hotline/ca.pem');
   await expect(hotline.row('collectors.Control plane.endpoint')).toContainText('http://127.0.0.1:4322');
-  await expect(hotline.row('telemetry.otlp.endpoint')).toContainText('http://127.0.0.1:4322');
+  await expect(hotline.row('telemetry.collector')).toContainText('Control plane');
   await hotline.reads('It goes at once to 1 connected proxy.');
   await hotline.press('Send to proxies');
   await hotline.sees('prod');

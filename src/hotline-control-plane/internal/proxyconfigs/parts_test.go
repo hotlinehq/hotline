@@ -3,6 +3,7 @@ package proxyconfigs_test
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"maps"
 	"strconv"
 	"time"
@@ -103,8 +104,8 @@ var _ = Describe("A collector or a certificate", func() {
 
 		_, err := sut.Create("all", nil, uses)
 
-		settingsError, is := err.(*proxyconfigs.SettingsError)
-		Expect(is).To(BeTrue(), "%v", err)
+		var settingsError *proxyconfigs.SettingsError
+		Expect(errors.As(err, &settingsError)).To(BeTrue(), "%v", err)
 		Expect(settingsError.Problems).To(ConsistOf(HavePrefix("collector “Grafana”")))
 	})
 
@@ -124,6 +125,36 @@ var _ = Describe("A collector or a certificate", func() {
 		Expect(sut.Versions(context.Background(), sut.acme, stage.ID)).To(HaveLen(2), "the older version keeps the older copy")
 		Expect(sut.Get(context.Background(), sut.acme, prod.ID)).To(Equal(prod), "it does not use it")
 		Expect(sut.FileOf(map[string]string{"env": "stage"})["exporters"]).To(ContainElement(map[string]any{"otlp": changed.Settings}))
+	})
+
+	It("gets the proxy's own numbers when a config names it for them, and keeps them when it changes", func() {
+		sut := forAcme()
+		source := sut.Collector("Source", toSource(map[string]any{"headers": map[string]any{"X-Tenant": map[string]any{"env": "A"}}}))
+		uses := settings("tcp://:8080")
+		uses.Exporters, uses.Collectors, uses.TelemetryCollector = nil, []proxyconfigs.Part{{ID: source.ID}}, source.ID
+		uses.Telemetry = map[string]any{"otlp": map[string]any{"metricInterval": "30s", "headers": map[string]any{"Old": map[string]any{"env": "OLD"}}}}
+		_, err := sut.Create("stage", nil, uses)
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, source.ID, 1, "Source", toSource(map[string]any{"headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}}))
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.FileOf(nil)["telemetry"]).To(Equal(map[string]any{"otlp": map[string]any{
+			"endpoint": "http://127.0.0.1:4318", "headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}, "metricInterval": "30s",
+		}}))
+	})
+
+	It("sends the proxy's own numbers only to a collector that the config sends records to", func() {
+		sut := forAcme()
+		source := sut.Collector("Source", toSource(nil))
+		uses := settings("tcp://:8080")
+		uses.TelemetryCollector = source.ID
+
+		_, err := sut.Create("stage", nil, uses)
+
+		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{
+			"telemetryCollectorId: the proxy sends its own numbers only to a collector that it sends records to",
+		}}))
 	})
 
 	It("is not changed when a config that uses it could not take the change, and says which", func() {

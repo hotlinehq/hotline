@@ -44,8 +44,11 @@ func (s *Store) SavePart(ctx context.Context, by uuid.UUID, part proxyconfigs.Pa
 		}
 		parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
 		var all []proxyconfigs.ProxyConfig
-		if err == nil && len(configs) > 0 {
+		if err == nil {
 			all, err = newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, part.Organization))
+		}
+		if err == nil {
+			err = part.CheckChange(all, configs)
 		}
 		statements := []statement{{`
 			INSERT INTO config_parts (id, organization_id, kind, name, settings, version, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7)

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"hotline-control-plane/internal/observability"
 
@@ -52,8 +53,31 @@ func (s Settings) file() file {
 			s.Certs[certificate.ID.String()] = certificate.Settings
 		}
 	}
-	s.Collectors, s.Certificates = nil, nil
+	if at := slices.IndexFunc(s.Collectors, s.sendsOwn); at >= 0 {
+		s.Telemetry = maps.Clone(s.Telemetry)
+		if s.Telemetry == nil {
+			s.Telemetry = map[string]any{}
+		}
+		otlp, _ := s.Telemetry["otlp"].(map[string]any)
+		otlp = maps.Clone(otlp)
+		if otlp == nil {
+			otlp = map[string]any{}
+		}
+		delete(otlp, "headers")
+		for _, setting := range []string{"endpoint", "headers"} {
+			if value, ok := s.Collectors[at].Settings[setting]; ok {
+				otlp[setting] = value
+			}
+		}
+		s.Telemetry["otlp"] = otlp
+	}
+	s.Collectors, s.Certificates, s.TelemetryCollector = nil, nil, uuid.Nil()
 	return file{Settings: s}
+}
+
+// sendsOwn says whether a collector is the one that gets the proxy's own numbers.
+func (s Settings) sendsOwn(collector Part) bool {
+	return s.TelemetryCollector != uuid.Nil() && collector.ID == s.TelemetryCollector
 }
 
 // problems says what is wrong with the settings, with the rules of the proxy
@@ -63,6 +87,9 @@ func (s Settings) file() file {
 func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
+	}
+	if s.TelemetryCollector != uuid.Nil() && !slices.ContainsFunc(s.Collectors, s.sendsOwn) {
+		return []string{"telemetryCollectorId: the proxy sends its own numbers only to a collector that it sends records to"}
 	}
 	return s.namesIn(s.file().problems(pushAddress))
 }

@@ -112,7 +112,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   const review = (): void => {
     try {
       const used = { ...lines, certificates: usedCertificates(lines, certificates) };
-      setReviewed({ name: name.trim(), tags: tagsIn(tags), ...settingsIn(used, collectors) });
+      setReviewed({ name: name.trim(), tags: tagsIn(tags), ...settingsIn(used) });
       setWrong('');
     } catch (failure) {
       if (!(failure instanceof WrongLine)) throw failure;
@@ -234,6 +234,7 @@ export const contentOf = ({
   specChecks,
   collectorIds,
   certificateIds,
+  telemetryCollectorId,
   ...saved
 }: Omit<NewProxyConfig, 'telemetry'> &
   Partial<Pick<NewProxyConfig, 'telemetry'>> &
@@ -252,6 +253,7 @@ export const contentOf = ({
     ...(specChecks === undefined ? {} : { specChecks }),
     ...(collectors.length === 0 ? {} : { collectorIds: collectors }),
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
+    ...(telemetryCollectorId === undefined ? {} : { telemetryCollectorId }),
   };
 };
 

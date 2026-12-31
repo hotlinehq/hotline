@@ -1783,6 +1783,11 @@ export interface components {
             specChecks?: components["schemas"]["ProxySpecChecks"];
             /** @description The collectors it sends to, after its exporters. */
             collectorIds?: string[];
+            /**
+             * Format: uuid
+             * @description The collector of `collectorIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.
+             */
+            telemetryCollectorId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
         };
@@ -1801,6 +1806,11 @@ export interface components {
             specChecks?: components["schemas"]["ProxySpecChecks"];
             /** @description The collectors it sends to, after its exporters. */
             collectorIds?: string[];
+            /**
+             * Format: uuid
+             * @description The collector of `collectorIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.
+             */
+            telemetryCollectorId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
             /** @description The version that was changed. It has to be the newest. */
@@ -1825,6 +1835,11 @@ export interface components {
             specChecks?: components["schemas"]["ProxySpecChecks"];
             /** @description Copies of the collectors it sends to, as they were when this version was saved. */
             collectors?: components["schemas"]["Collector"][];
+            /**
+             * Format: uuid
+             * @description The collector of `collectors` that also gets the proxy's own numbers.
+             */
+            telemetryCollectorId?: string;
             /** @description Copies of the certificates it has, as they were when this version was saved. */
             certificates?: components["schemas"]["Certificate"][];
             /** @description Counts from 1. */
@@ -3752,6 +3767,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
+                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -3921,6 +3937,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
+                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4040,6 +4057,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
+                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4233,6 +4251,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
+                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4375,6 +4394,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
+                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4469,6 +4489,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
+                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",

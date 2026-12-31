@@ -42,7 +42,7 @@ func (p *Proxies) Rollout(ctx context.Context, organization, proxyConfig uuid.UU
 		switch {
 		case !group.Connected:
 			rollout.NotConnected += group.Count
-		case group.State == Failed:
+		case group.State == Failed && group.ConfigVersion == version:
 			rollout.Failed[group.Problem] += group.Count
 		case group.State == Applied && group.ConfigVersion == version:
 			rollout.On += group.Count
