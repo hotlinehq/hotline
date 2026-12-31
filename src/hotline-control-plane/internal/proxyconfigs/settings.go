@@ -1,6 +1,7 @@
 package proxyconfigs
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net"
@@ -78,7 +79,7 @@ func (s Settings) problems(pushAddress string) []string {
 
 // healthPort is where a proxy answers health checks unless its command
 // line says otherwise, as --admin-address does.
-const healthPort = "8081"
+const healthPort = 8081
 
 // onHealthPort names each listener on the health checks' port: the proxy
 // opens that port first, so the listener could never start.
@@ -88,8 +89,13 @@ func (s Settings) onHealthPort() []string {
 		listener, _ := s.Listeners[name].(map[string]any)
 		address, _ := listener["address"].(string)
 		hostPort, tcp := strings.CutPrefix(address, "tcp://")
-		if _, port, err := net.SplitHostPort(hostPort); tcp && err == nil && port == healthPort {
-			problems = append(problems, "listener "+name+": port "+healthPort+" is where proxies answer health checks")
+		_, port, err := net.SplitHostPort(hostPort)
+		if !tcp || err != nil {
+			continue
+		}
+		// Go opens 08081, +8081 and a service name for 8081 at 8081 too.
+		if number, err := net.DefaultResolver.LookupPort(context.Background(), "tcp", port); err == nil && number == healthPort {
+			problems = append(problems, fmt.Sprintf("listener %s: port %d is where proxies answer health checks", name, healthPort))
 		}
 	}
 	return problems

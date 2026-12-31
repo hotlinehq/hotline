@@ -230,6 +230,12 @@ var _ = Describe("A proxy config", func() {
 			"field adress is not a setting"),
 		Entry("the port of the health checks", `{"listeners":{"apps":{"address":"tcp://:8081"}},"exporters":[{"console":{}}]}`,
 			"listener apps: port 8081 is where proxies answer health checks"),
+		Entry("the port of the health checks on one address", `{"listeners":{"apps":{"address":"tcp://127.0.0.1:8081"}},"exporters":[{"console":{}}]}`,
+			"listener apps: port 8081 is where proxies answer health checks"),
+		Entry("the port of the health checks with a leading zero", `{"listeners":{"apps":{"address":"tcp://:08081"}},"exporters":[{"console":{}}]}`,
+			"listener apps: port 8081 is where proxies answer health checks"),
+		Entry("the port of the health checks with a plus", `{"listeners":{"apps":{"address":"tcp://:+8081"}},"exporters":[{"console":{}}]}`,
+			"listener apps: port 8081 is where proxies answer health checks"),
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers",

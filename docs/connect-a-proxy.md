@@ -42,7 +42,7 @@ The control plane can also send how many proxies are in each state to a collecto
 
 A proxy that starts again is a new line. The old one shows `connected: false`, and is forgotten after 7 days, or sooner once the organization has more than 10,000 proxies. A proxy may have up to 20 tags.
 
-A proxy answers health checks on port 8081, on every address of its machine, unless it is started with another `--admin-address`: `/livez` says yes, and `/readyz` says no while it is idle. So a second proxy on the same machine needs an `--admin-address` of its own, or it stops at once, as the port is taken.
+A proxy answers health checks on port 8081, on every address of its machine, unless it is started with another `--admin-address`: `/livez` says yes, and `/readyz` says no while it is idle. So a second proxy on the same machine needs an `--admin-address` of its own, or it stops at once, as the port is taken. Upgrade proxies from before 2026-12-30 before the control plane: they read the port from the config, which no longer names it.
 
 ## Asking about integrations
 
