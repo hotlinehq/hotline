@@ -843,61 +843,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/otel-storages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the OTel storages
-         * @description In the order of their names.
-         */
-        get: operations["listOtelStorages"];
-        put?: never;
-        /**
-         * Add an OTel storage
-         * @description An OTel storage, such as an OpenTelemetry collector, that proxies send their records to: the settings of an otlp exporter in a
-         *     proxy's config file, with an `endpoint`, and no secrets, as in a proxy config. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-         *     then. Its name is only for people, and no other OTel storage of the organization has it, or the reply
-         *     is a `409`. So it is when the organization has 100 OTel storages already.
-         */
-        post: operations["createOtelStorage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/otel-storages/{otelStorageId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** See an OTel storage */
-        get: operations["getOtelStorage"];
-        /**
-         * Change an OTel storage
-         * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
-         *     new version with the new copy at once, so its proxies get it after the exporters. When one of those
-         *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
-         *     somebody changed it since, the reply is a `409`.
-         */
-        put: operations["changeOtelStorage"];
-        post?: never;
-        /**
-         * Delete an OTel storage
-         * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
-         */
-        delete: operations["deleteOtelStorage"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/certificates": {
         parameters: {
             query?: never;
@@ -1613,7 +1558,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "otel-storages:read" | "otel-storages:write" | "otel-storages:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1658,7 +1603,7 @@ export interface components {
         ProxyCerts: {
             [key: string]: unknown;
         };
-        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is an OTel storage of its own, named in `otelStorageIds`. */
+        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. */
         ProxyExporter: {
             [key: string]: unknown;
         };
@@ -1705,37 +1650,6 @@ export interface components {
             version: string;
             proxies: number;
         };
-        OtelStorage: {
-            /** Format: uuid */
-            id: string;
-            /** @description Only for people. */
-            name: string;
-            settings: components["schemas"]["OtelStorageSettings"];
-            /** @description Counts from 1. */
-            version: number;
-            /** Format: date-time */
-            changedAt: string;
-        };
-        /** @description The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`. */
-        OtelStorageSettings: {
-            [key: string]: unknown;
-        };
-        NewOtelStorage: {
-            /** @description For people to read, on one line. Spaces around it are dropped. */
-            name: string;
-            settings: components["schemas"]["OtelStorageSettings"];
-        };
-        ChangedOtelStorage: {
-            /** @description For people to read, on one line. Spaces around it are dropped. */
-            name: string;
-            settings: components["schemas"]["OtelStorageSettings"];
-            /** @description The version that was changed. It has to be the newest. */
-            version: number;
-        };
-        OtelStorageList: {
-            /** @description In the order of their names. */
-            otelStorages: components["schemas"]["OtelStorage"][];
-        };
         Certificate: {
             /** Format: uuid */
             id: string;
@@ -1781,13 +1695,6 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The OTel storages it sends to, after its exporters. */
-            otelStorageIds?: string[];
-            /**
-             * Format: uuid
-             * @description The OTel storage of `otelStorageIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.
-             */
-            telemetryOtelStorageId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
         };
@@ -1804,13 +1711,6 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The OTel storages it sends to, after its exporters. */
-            otelStorageIds?: string[];
-            /**
-             * Format: uuid
-             * @description The OTel storage of `otelStorageIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.
-             */
-            telemetryOtelStorageId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
             /** @description The version that was changed. It has to be the newest. */
@@ -1833,13 +1733,6 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description Copies of the OTel storages it sends to, as they were when this version was saved. */
-            otelStorages?: components["schemas"]["OtelStorage"][];
-            /**
-             * Format: uuid
-             * @description The OTel storage of `otelStorages` that also gets the proxy's own numbers.
-             */
-            telemetryOtelStorageId?: string;
             /** @description Copies of the certificates it has, as they were when this version was saved. */
             certificates?: components["schemas"]["Certificate"][];
             /** @description Counts from 1. */
@@ -3749,25 +3642,6 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "otelStorages": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *               "name": "Grafana EU",
-                     *               "settings": {
-                     *                 "endpoint": "https://otlp.grafana.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "GRAFANA_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/grafana",
-                     *                 "queueDisk": "1GiB"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -3919,25 +3793,6 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "otelStorages": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *           "name": "Grafana EU",
-                     *           "settings": {
-                     *             "endpoint": "https://otlp.grafana.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "GRAFANA_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/grafana",
-                     *             "queueDisk": "1GiB"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4039,25 +3894,6 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "otelStorages": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *           "name": "Grafana EU",
-                     *           "settings": {
-                     *             "endpoint": "https://otlp.grafana.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "GRAFANA_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/grafana",
-                     *             "queueDisk": "1GiB"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4152,9 +3988,6 @@ export interface operations {
                  *       "specChecks": {
                  *         "queueMemory": "64MiB"
                  *       },
-                 *       "otelStorageIds": [
-                 *         "0197f3a0-0000-7000-8000-00000000000d"
-                 *       ],
                  *       "certificateIds": [
                  *         "0197f3a0-0000-7000-8000-00000000000e"
                  *       ],
@@ -4233,25 +4066,6 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "otelStorages": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *           "name": "Grafana EU",
-                     *           "settings": {
-                     *             "endpoint": "https://otlp.grafana.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "GRAFANA_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/grafana",
-                     *             "queueDisk": "1GiB"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ],
-                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4376,25 +4190,6 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "otelStorages": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *               "name": "Grafana EU",
-                     *               "settings": {
-                     *                 "endpoint": "https://otlp.grafana.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "GRAFANA_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/grafana",
-                     *                 "queueDisk": "1GiB"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4471,25 +4266,6 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "otelStorages": [
-                     *             {
-                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *               "name": "Grafana EU",
-                     *               "settings": {
-                     *                 "endpoint": "https://otlp.grafana.example/otlp",
-                     *                 "headers": {
-                     *                   "Authorization": {
-                     *                     "env": "GRAFANA_AUTHORIZATION"
-                     *                   }
-                     *                 },
-                     *                 "queueFolder": "/var/lib/hotline/grafana",
-                     *                 "queueDisk": "1GiB"
-                     *               },
-                     *               "version": 1,
-                     *               "changedAt": "2027-01-01T12:00:00Z"
-                     *             }
-                     *           ],
-                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4562,230 +4338,6 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["ProxyConfigRollout"];
                 };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listOtelStorages: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The OTel storages. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "otelStorages": [
-                     *         {
-                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *           "name": "Grafana EU",
-                     *           "settings": {
-                     *             "endpoint": "https://otlp.grafana.example/otlp",
-                     *             "headers": {
-                     *               "Authorization": {
-                     *                 "env": "GRAFANA_AUTHORIZATION"
-                     *               }
-                     *             },
-                     *             "queueFolder": "/var/lib/hotline/grafana",
-                     *             "queueDisk": "1GiB"
-                     *           },
-                     *           "version": 1,
-                     *           "changedAt": "2027-01-01T12:00:00Z"
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OtelStorageList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createOtelStorage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Grafana EU",
-                 *       "settings": {
-                 *         "endpoint": "https://otlp.grafana.example/otlp",
-                 *         "headers": {
-                 *           "Authorization": {
-                 *             "env": "GRAFANA_AUTHORIZATION"
-                 *           }
-                 *         },
-                 *         "queueFolder": "/var/lib/hotline/grafana",
-                 *         "queueDisk": "1GiB"
-                 *       }
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewOtelStorage"];
-            };
-        };
-        responses: {
-            /** @description The OTel storage. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *       "name": "Grafana EU",
-                     *       "settings": {
-                     *         "endpoint": "https://otlp.grafana.example/otlp",
-                     *         "headers": {
-                     *           "Authorization": {
-                     *             "env": "GRAFANA_AUTHORIZATION"
-                     *           }
-                     *         },
-                     *         "queueFolder": "/var/lib/hotline/grafana",
-                     *         "queueDisk": "1GiB"
-                     *       },
-                     *       "version": 1,
-                     *       "changedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OtelStorage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getOtelStorage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                otelStorageId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The OTel storage. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *       "name": "Grafana EU",
-                     *       "settings": {
-                     *         "endpoint": "https://otlp.grafana.example/otlp",
-                     *         "headers": {
-                     *           "Authorization": {
-                     *             "env": "GRAFANA_AUTHORIZATION"
-                     *           }
-                     *         },
-                     *         "queueFolder": "/var/lib/hotline/grafana",
-                     *         "queueDisk": "1GiB"
-                     *       },
-                     *       "version": 1,
-                     *       "changedAt": "2027-01-01T12:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OtelStorage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    changeOtelStorage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                otelStorageId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "name": "Grafana EU",
-                 *       "settings": {
-                 *         "endpoint": "https://otlp-eu.grafana.example/otlp",
-                 *         "headers": {
-                 *           "Authorization": {
-                 *             "env": "GRAFANA_AUTHORIZATION"
-                 *           }
-                 *         },
-                 *         "queueFolder": "/var/lib/hotline/grafana",
-                 *         "queueDisk": "1GiB"
-                 *       },
-                 *       "version": 1
-                 *     }
-                 */
-                "application/json": components["schemas"]["ChangedOtelStorage"];
-            };
-        };
-        responses: {
-            /** @description The new version. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
-                     *       "name": "Grafana EU",
-                     *       "settings": {
-                     *         "endpoint": "https://otlp-eu.grafana.example/otlp",
-                     *         "headers": {
-                     *           "Authorization": {
-                     *             "env": "GRAFANA_AUTHORIZATION"
-                     *           }
-                     *         },
-                     *         "queueFolder": "/var/lib/hotline/grafana",
-                     *         "queueDisk": "1GiB"
-                     *       },
-                     *       "version": 2,
-                     *       "changedAt": "2027-01-01T13:00:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["OtelStorage"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    deleteOtelStorage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                otelStorageId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description It is gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             default: components["responses"]["Problem"];
         };

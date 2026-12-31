@@ -260,7 +260,7 @@ const stages = [
   { title: '1. Ingresses', sections: ['listeners'], none: 'No listener' },
   { title: '2. Checks', sections: [], none: 'Set for you' },
   { title: '3. Processing and signing', sections: ['records', 'ledger', 'specChecks'], none: 'As the proxy does it' },
-  { title: '4. Records go to', sections: ['otelStorages', 'exporters', 'telemetry'], none: 'Nowhere' },
+  { title: '4. Records go to', sections: ['exporters', 'telemetry'], none: 'Nowhere' },
 ] as const;
 
 // Pipeline shows the stages side by side, and the settings of the one picked under them.
@@ -271,10 +271,7 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
     Object.keys(config.listeners).join(', '),
     'Spec of each api',
     labelsOf(config),
-    [
-      ...(config.otelStorages ?? []).map(({ name }) => name),
-      ...config.exporters.map((exporter) => `${itemName(exporter)}, written here`),
-    ].join(', '),
+    config.exporters.map(itemName).join(', '),
   ];
   const chosen = open === undefined ? undefined : stages[open];
   const shown = places.filter(([, { names }]) => chosen?.sections.some((section) => names[0] === section) ?? false);

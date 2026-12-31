@@ -8,9 +8,7 @@ import type {
   Capability,
   Certificate,
   ChangedProxyConfig,
-  OtelStorage,
   NewCertificate,
-  NewOtelStorage,
   ProxyConfigRollout,
   CreatedApiKey,
   CreatedProxyToken,
@@ -337,27 +335,8 @@ export const deleteProxyConfig = (organization: string, id: string): Promise<voi
 export const getProxyConfigRollout = (organization: string, id: string): Promise<ProxyConfigRollout> =>
   inside(organization).get(`${proxyConfigPath(id)}/rollout`, read.proxyConfigRollout);
 
-// OTel storages and certificates are shared by proxy configs, by their ids.
-const otelStoragePath = (id: string): string => `/api/v1/otel-storages/${encodeURIComponent(id)}`;
+// Certificates are shared by proxy configs, by their ids.
 const certificatePath = (id: string): string => `/api/v1/certificates/${encodeURIComponent(id)}`;
-
-export const listOtelStorages = (organization: string): Promise<OtelStorage[]> =>
-  inside(organization).get('/api/v1/otel-storages', read.otelStorages);
-
-export const getOtelStorage = (organization: string, id: string): Promise<OtelStorage> =>
-  inside(organization).get(otelStoragePath(id), read.otelStorage);
-
-export const createOtelStorage = (organization: string, otelStorage: NewOtelStorage): Promise<OtelStorage> =>
-  inside(organization).ask('/api/v1/otel-storages', otelStorage, read.otelStorage);
-
-export const changeOtelStorage = (
-  organization: string,
-  id: string,
-  otelStorage: NewOtelStorage & { version: number },
-): Promise<OtelStorage> => inside(organization).ask(otelStoragePath(id), otelStorage, read.otelStorage, 'PUT');
-
-export const deleteOtelStorage = (organization: string, id: string): Promise<void> =>
-  inside(organization).act('DELETE', otelStoragePath(id));
 
 export const listCertificates = (organization: string): Promise<Certificate[]> =>
   inside(organization).get('/api/v1/certificates', read.certificates);

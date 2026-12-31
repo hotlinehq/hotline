@@ -318,13 +318,13 @@ CREATE TABLE proxy_configs (
 
 CREATE INDEX proxy_configs_organization_id_id_version_idx ON proxy_configs (organization_id, id, version DESC);
 
--- The collectors and certificates that proxy configs of an organization use
+-- The certificates that proxy configs of an organization use
 -- (Peter, 2026-12-31). Each version of a config keeps a copy of those it used
 -- in its settings; a change is a new version of each config that uses it.
 CREATE TABLE config_parts (
     id uuid CONSTRAINT config_parts_pkey PRIMARY KEY,
     organization_id uuid NOT NULL CONSTRAINT config_parts_organization_id_fkey REFERENCES organizations ON DELETE CASCADE,
-    -- collector or certificate.
+    -- certificate, the one kind for now.
     kind text NOT NULL,
     -- Only for people, never in a proxy's config file.
     name text COLLATE "C" NOT NULL,

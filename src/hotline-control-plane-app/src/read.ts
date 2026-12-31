@@ -18,8 +18,6 @@ export type ProxyView = Schemas['ProxyView'];
 export type ProxyConfig = Schemas['ProxyConfig'];
 export type NewProxyConfig = Schemas['NewProxyConfig'];
 export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
-export type OtelStorage = Schemas['OtelStorage'];
-export type NewOtelStorage = Schemas['NewOtelStorage'];
 export type Certificate = Schemas['Certificate'];
 export type NewCertificate = Schemas['NewCertificate'];
 export type ProxyConfigRollout = Schemas['ProxyConfigRollout'];
@@ -225,22 +223,9 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['records'] === undefined ? {} : { records: record(o['records']) }),
     ...(o['ledger'] === undefined ? {} : { ledger: record(o['ledger']) }),
     ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
-    ...(o['otelStorages'] === undefined ? {} : { otelStorages: each(o['otelStorages'], otelStorage) }),
     ...(o['certificates'] === undefined ? {} : { certificates: each(o['certificates'], certificate) }),
-    ...(o['telemetryOtelStorageId'] === undefined ? {} : { telemetryOtelStorageId: text(o['telemetryOtelStorageId']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
-  };
-}
-
-export function otelStorage(value: unknown): OtelStorage {
-  const o = record(value);
-  return {
-    id: text(o['id']),
-    name: text(o['name']),
-    settings: record(o['settings']),
-    version: count(o['version']),
-    changedAt: text(o['changedAt']),
   };
 }
 
@@ -255,8 +240,6 @@ export function certificate(value: unknown): Certificate {
     changedAt: text(o['changedAt']),
   };
 }
-
-export const otelStorages: Read<OtelStorage[]> = (value) => each(record(value)['otelStorages'], otelStorage);
 
 export const certificates: Read<Certificate[]> = (value) => each(record(value)['certificates'], certificate);
 
@@ -339,9 +322,6 @@ const capabilities: Record<Capability, true> = {
   'proxy-configs:read': true,
   'proxy-configs:write': true,
   'proxy-configs:delete': true,
-  'otel-storages:read': true,
-  'otel-storages:write': true,
-  'otel-storages:delete': true,
   'certificates:read': true,
   'certificates:write': true,
   'certificates:delete': true,

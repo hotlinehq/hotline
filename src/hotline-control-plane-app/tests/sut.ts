@@ -307,18 +307,12 @@ export class Hotline {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }
 
-  // hasOtelStorage saves an OTel storage that proxy configs can share, and gives its id.
-  async hasOtelStorage(name: string, settings: object = toSource.otlp): Promise<string> {
-    return textAt(await this.call('/api/v1/otel-storages', { name, settings }), 'id');
-  }
-
-  // changesOtelStorage gives an OTel storage another name, as another admin does.
-  async changesOtelStorage(id: string, name: string): Promise<void> {
-    const changed = await this.api.put(`/api/v1/otel-storages/${id}`, {
-      data: { name, settings: toSource.otlp, version: 1 },
-      headers: this.headers(),
-    });
-    expect(changed.ok(), await changed.text()).toBe(true);
+  // addsCollector adds a collector to stage 4 of the form, that also gets the proxy's
+  // own health numbers.
+  async addsCollector(address: string): Promise<void> {
+    await this.press('Add a collector');
+    await this.page.getByLabel('Address of the collector').last().fill(address);
+    await this.page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" }).last().check();
   }
 
   // hasCertificate saves a certificate that proxy configs can share, and gives its id.
