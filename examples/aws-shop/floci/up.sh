@@ -77,9 +77,12 @@ as_root docker rm -f hotline-aimock hotline-gemini-front >/dev/null 2>&1 || true
 as_root docker network create hotline-gemini >/dev/null 2>&1 || true
 as_root docker run -d --name hotline-aimock --network hotline-gemini \
   -v "$PWD/aimock:/fixtures:ro" "$aimock_image" -f /fixtures -h 0.0.0.0 >/dev/null
+# socat offers only P-256 for the key exchange unless told otherwise, and
+# the proxy refuses a 256-bit curve on its own; P-384 is the fallback it
+# takes (docs/decisions/tls-from-apps.md, 12).
 as_root docker run -d --name hotline-gemini-front --network hotline-gemini -p 127.0.0.1:443:443 \
   -v "$PWD/$tls:/tls:ro" "$front_image" \
-  openssl-listen:443,reuseaddr,fork,cert=/tls/front-bundle.pem,verify=0 tcp:hotline-aimock:4010 >/dev/null
+  openssl-listen:443,reuseaddr,fork,cert=/tls/front-bundle.pem,verify=0,openssl-ecdhe-curve=secp384r1 tcp:hotline-aimock:4010 >/dev/null
 
 echo "Starting Floci ($image)"
 docker rm -f hotline-floci >/dev/null 2>&1 || true
