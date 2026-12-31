@@ -210,6 +210,17 @@ Feature: The CONNECT ingress, with interception
     Then the app gets the vendor's status, headers and body unchanged
     And the record says hotline.ingress connect and ID talon-shop-a
 
+  Scenario: Plain HTTP in a tunnel over a TLS proxy port names the port's key exchange
+    The call is still inside the app's TLS with the proxy (Peter,
+    2026-12-31).
+    Given a proxy certificate for the name hotline-proxy from the test certificate authority
+    And a config file whose tls part points to its cert and key files
+    And an app that trusts the test certificate authority and offers only the P-384 key exchange
+    When the app opens a tunnel to api.talon.one:80 as integration talon-shop-a
+    And sends a plain HTTP call inside it
+    Then the record says hotline.ingress connect and ID talon-shop-a
+    And the record holds hotline.app_tls.curve = secp384r1
+
   Scenario Outline: A CONNECT the proxy refuses
     When an app sends "CONNECT <target>"
     Then the proxy answers 400
