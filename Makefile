@@ -234,7 +234,7 @@ KRAKEN_SPEC = specs/kraken/spot-websocket/v2.openapi.yaml
 # measures with the same k6. Stock k6 cannot pack WebSocket messages
 # against earlier ones (see load/README.md).
 K6 ?= load/out/k6
-K6_VERSION = v1.3.0
+K6_VERSION = v1.8.3
 XK6_VERSION = v1.5.1
 #
 # It is built again only when the code it holds has changed.

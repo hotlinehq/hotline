@@ -77,7 +77,7 @@ The `kraken-plain`, `kraken-alone` and `kraken-context` shapes open sessions on 
 
 The shapes differ only in how messages are packed: `plain` not at all, `alone` each message compressed on its own (`no_context_takeover`), `context` each against the earlier ones, as most apps do.
 
-Stock k6 cannot do the last: its WebSockets use `gorilla/websocket`, which only packs each message alone. So the load test runs its own k6: `make k6` builds k6 v1.3.0 with `load/k6ws` added, by xk6 v1.5.1, into `load/out/k6`, and builds it again only when that code changes. `load/k6ws` is a separate module, kept out of `go.work` so k6's own modules never change the proxy's, and only passes the call on to `load/live`, which runs either vendor's session with `coder/websocket` and is tested in this module. The workflow builds this k6 too, instead of downloading one.
+Stock k6 cannot do the last: its WebSockets use `gorilla/websocket`, which only packs each message alone. So the load test runs its own k6: `make k6` builds k6 v1.8.3 with `load/k6ws` added, by xk6 v1.5.1, into `load/out/k6`, and builds it again only when that code changes. `load/k6ws` is a separate module, kept out of `go.work` so k6's own modules never change the proxy's, and only passes the call on to `load/live`, which runs either vendor's session with `coder/websocket` and is tested in this module. The workflow builds this k6 too, instead of downloading one.
 
 One line: `go run ./load/cmd/load -k6 load/out/k6 -proxy load/out/hotline-proxy -spec load/live/live.openapi.yaml -shape live-context -sessions 50`, or for Kraken `-spec specs/kraken/spot-websocket/v2.openapi.yaml -shape kraken-context`.
 
