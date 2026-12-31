@@ -303,7 +303,8 @@ test('keeps a name for each collector, and what the form has no fields for yet',
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText('exporters[1].nameHotline control planeControl plane');
   await hotline.press('Send to proxies');
-  await hotline.reads('version 2');
+  await hotline.reads(/^2, saved/);
+  await hotline.reads('invoices-proxy');
   await hotline.press('Change');
   await hotline.press('Review');
   await hotline.reads('Nothing changes.');

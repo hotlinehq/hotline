@@ -324,6 +324,9 @@ export function placesOf({
   certs = {},
   exporters,
   telemetry = {},
+  records = {},
+  ledger = {},
+  specChecks = {},
 }: Content): Map<string, string> {
   const places = new Map([['name', name]]);
   const add = (place: string, value: unknown): void => {
@@ -335,7 +338,16 @@ export function placesOf({
     for (const [at, item] of inside) add(at, item);
     if (inside.length === 0) places.set(place, typeof value === 'string' ? value : JSON.stringify(value));
   };
-  for (const [place, value] of Object.entries({ tags, listeners, certs, exporters, telemetry })) {
+  for (const [place, value] of Object.entries({
+    tags,
+    listeners,
+    certs,
+    exporters,
+    telemetry,
+    records,
+    ledger,
+    specChecks,
+  })) {
     if (Object.keys(value).length > 0) add(place, value);
   }
   return places;

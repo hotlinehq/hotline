@@ -217,6 +217,9 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['certs'] === undefined ? {} : { certs: record(o['certs']) }),
     exporters: each(o['exporters'], record),
     ...(o['telemetry'] === undefined ? {} : { telemetry: record(o['telemetry']) }),
+    ...(o['records'] === undefined ? {} : { records: record(o['records']) }),
+    ...(o['ledger'] === undefined ? {} : { ledger: record(o['ledger']) }),
+    ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
   };
