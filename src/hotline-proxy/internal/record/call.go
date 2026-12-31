@@ -305,7 +305,8 @@ func (f *Facts) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) [
 }
 
 // curveName is a key exchange's IANA name, as tls.curve takes it. Go names
-// the others the same way, but calls secp384r1 CurveP384.
+// the ones the proxy allows the same way, except plain P-384, which it
+// calls CurveP384.
 func curveName(c tls.CurveID) string {
 	if c == tls.CurveP384 {
 		return "secp384r1"

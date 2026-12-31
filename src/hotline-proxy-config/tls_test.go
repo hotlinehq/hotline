@@ -9,7 +9,7 @@ import (
 )
 
 var _ = Describe("The key exchanges the proxy takes", func() {
-	sut := groupsSUT{}
+	sut := curvesSUT{}
 
 	It("takes only exchanges mixed with ML-KEM on its own connections", func() {
 		Expect(sut.PostQuantum()).To(Equal([]tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}))
@@ -26,14 +26,14 @@ var _ = Describe("The key exchanges the proxy takes", func() {
 	})
 })
 
-// groupsSUT asks for the proxy's lists of key exchanges.
-type groupsSUT struct{}
+// curvesSUT asks for the proxy's lists of key exchanges.
+type curvesSUT struct{}
 
 // PostQuantum is the list for the proxy's own connections.
-func (groupsSUT) PostQuantum() []tls.CurveID { return proxyconfig.PostQuantumGroups() }
+func (curvesSUT) PostQuantum() []tls.CurveID { return proxyconfig.PostQuantumCurves() }
 
 // WithP384 is the list for apps and vendors.
-func (groupsSUT) WithP384() []tls.CurveID { return proxyconfig.GroupsWithP384() }
+func (curvesSUT) WithP384() []tls.CurveID { return proxyconfig.CurvesWithP384() }
 
 // changeOneList changes a list one caller got.
-func (groupsSUT) changeOneList() { proxyconfig.PostQuantumGroups()[0] = tls.CurveP256 }
+func (curvesSUT) changeOneList() { proxyconfig.PostQuantumCurves()[0] = tls.CurveP256 }

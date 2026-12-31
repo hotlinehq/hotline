@@ -225,7 +225,7 @@ func (o *Own) send(ctx context.Context, s *sender) error {
 func exporterTLS(e proxyconfig.Exporter, roots *x509.CertPool) *tls.Config {
 	pool := roots.Clone()
 	pool.AppendCertsFromPEM(e.CAs)
-	c := &tls.Config{RootCAs: pool, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.PostQuantumGroups()}
+	c := &tls.Config{RootCAs: pool, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.PostQuantumCurves()}
 	if e.Certificate != nil {
 		c.Certificates = []tls.Certificate{*e.Certificate}
 	}

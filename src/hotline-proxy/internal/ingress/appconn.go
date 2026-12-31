@@ -33,7 +33,8 @@ type Conn struct {
 	Secure    bool
 	Handshake [2]time.Time
 	// curve is the key exchange of the app's TLS with the proxy, kept once
-	// it is set up, as a fake ECH marker wraps Conn later.
+	// it is set up, as a fake ECH marker wraps Conn later, and plain HTTP
+	// in a tunnel carries the TLS port's.
 	curve tls.CurveID
 	// timed is set once a call has carried the handshake time.
 	timed atomic.Bool

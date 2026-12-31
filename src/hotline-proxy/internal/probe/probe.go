@@ -558,7 +558,7 @@ func (p *Probes) connect(ctx context.Context, address string, timeout time.Durat
 func (p *Probes) handshake(ctx context.Context, conn net.Conn, host string, timeout time.Duration, q *question) string {
 	ctx, timedOut, done := p.stepContext(ctx, timeout)
 	defer done()
-	client := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.roots, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.GroupsWithP384()})
+	client := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.roots, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.CurvesWithP384()})
 	q.start = p.clock.Now()
 	err := client.HandshakeContext(ctx)
 	q.end = p.clock.Now()

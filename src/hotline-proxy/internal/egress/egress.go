@@ -16,8 +16,8 @@ import (
 )
 
 // NewTransport is the HTTP client for vendor calls. It looks up with r,
-// connects with c, timed by clk, and sets up TLS with vendorTLS, which says
-// whom to trust and which versions and key exchanges to take. allowInternal lets it reach internal IPs; calls that may get
+// connects with c, timed by clk, and sets up TLS with vendorTLS, which
+// says whom to trust and which versions and key exchanges to take. allowInternal lets it reach internal IPs; calls that may get
 // their own transport, so a connection opened for them is never reused for
 // a call that may not.
 func NewTransport(r Resolver, c Connector, clk clock.Clock, vendorTLS *tls.Config, allowInternal bool) *http.Transport {

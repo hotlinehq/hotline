@@ -292,7 +292,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Relays = egress.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
 	// connection opened for them is never reused for a call that may not.
-	vendorTLS := &tls.Config{RootCAs: o.RootCAs, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.GroupsWithP384()}
+	vendorTLS := &tls.Config{RootCAs: o.RootCAs, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.CurvesWithP384()}
 	h.Transport = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, vendorTLS, false)
 	h.Internal = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, vendorTLS, true)
 	h.Tunnels = ingress.NewTunnels()

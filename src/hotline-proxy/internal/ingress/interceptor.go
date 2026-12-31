@@ -137,7 +137,7 @@ func (i *interceptor) checkLife(authority *tls.Certificate) {
 func (i *interceptor) TLSConfig(host string) *tls.Config {
 	return &tls.Config{
 		MinVersion:       proxyconfig.MinTLSVersion,
-		CurvePreferences: proxyconfig.GroupsWithP384(),
+		CurvePreferences: proxyconfig.CurvesWithP384(),
 		NextProtos:       []string{"h2", "http/1.1"},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			return i.leaf(host, hello)
