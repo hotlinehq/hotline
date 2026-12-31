@@ -13,13 +13,13 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   await page.getByLabel('Name', { exact: true }).fill('prod');
   await page.getByLabel('Tag name').fill('env');
   await page.getByLabel('Tag value').fill('prod');
-  await page.getByLabel('Calls with https').selectOption({ label: 'Read with “ours”' });
+  await page.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
   await hotline.reads('Nowhere yet: add the collector of the observability source.');
   await hotline.addsCollector('http://127.0.0.1:4322');
 
   await hotline.press('Review');
 
-  await expect(hotline.row('listeners › apps › connect › cert')).toContainText('ours');
+  await expect(hotline.row('listeners › tunnels › connect › cert')).toContainText('ours');
   await expect(hotline.row('certificates › ours › cert')).toContainText('/etc/hotline/ca.pem');
   await expect(hotline.row('exporters › 127.0.0.1:4322 › otlp › endpoint')).toContainText('http://127.0.0.1:4322');
   await expect(hotline.row('telemetry › otlp › endpoint')).toContainText('http://127.0.0.1:4322');
@@ -59,25 +59,15 @@ test('a change says what it changes, reaches the proxies, and is undone by going
   await expect(hotline.page.getByLabel('1. Ingresses')).toContainText('tcp://:8080');
 });
 
-test('the form says all that a proxy could not use, and what it cannot read itself', async ({ hotline }) => {
+test('the form says all that a proxy could not use', async ({ hotline }) => {
   await hotline.hasProxyConfig('prod', { env: 'prod' });
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
   const { page } = hotline;
-  await page.getByText('Other settings', { exact: true }).first().click();
-  const other = page.getByLabel('Other settings, as JSON').first();
-  await other.fill('{ "sock5": {}');
-  await hotline.press('Review');
-  await hotline.reads(/The other settings of the listener “apps” are not JSON/);
-  await other.fill('{ "sock5": {} }');
-  await hotline.press('Review');
-  await hotline.press('Send to proxies');
-  await expect(page.getByRole('alert')).toContainText('sock5');
-  await other.fill('');
   await page.getByLabel('Address', { exact: true }).fill('8080');
-  await hotline.press('Add a listener');
-  await page.getByLabel('Listener', { exact: true }).last().fill('web');
+  await page.getByRole('button', { name: 'Add an ingress' }).click();
+  await page.getByRole('menuitem', { name: /Plain calls/ }).click();
   await page.getByLabel('Address', { exact: true }).last().fill('8081');
   await hotline.press('Review');
   await hotline.press('Send to proxies');
@@ -85,17 +75,74 @@ test('the form says all that a proxy could not use, and what it cannot read itse
   await expect(page.getByRole('alert').getByRole('listitem')).toHaveCount(2);
 
   await page.getByLabel('Address', { exact: true }).first().fill('tcp://:8080');
-  await page.getByLabel('Listener', { exact: true }).last().fill('apps');
-  await hotline.press('Review');
-  await hotline.reads('Two listeners have the name “apps”.');
-  await hotline.press('Remove: Listener apps', 1);
+  await hotline.press('Remove: Plain calls at 8081');
   await hotline.press('Review');
   await hotline.reads('Nothing changes.');
   await hotline.press('Send again');
   await hotline.reads(/^2, saved/);
 });
 
-test('settings without a field stay when another one changes', async ({ hotline }) => {
+test('every kind of ingress has its own card, with the fields of its kind', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.hasCertificate('ours');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  await page.getByRole('button', { name: 'Add an ingress' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText([
+    /^Plain calls/,
+    /^Calls with https/,
+    /^Tunnels/,
+    /^Sent by a firewall/,
+    /^The Mac capture app/,
+    /^SOCKS5/,
+  ]);
+  await page.getByRole('menuitem', { name: /Sent by a firewall/ }).click();
+  const card = page.getByRole('group', { name: 'Sent by a firewall at :15001' });
+  await card.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
+  await card.getByText('More settings').click();
+  await card.getByLabel('Sites relayed untouched', { exact: true }).fill('*.bank.example');
+  await card.getByLabel('Sites relayed untouched', { exact: true }).press('Enter');
+  await expect(card.getByText('More settings, 1 set')).toBeVisible();
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText([
+    'listeners › firewall › addressNonetcp://:15001',
+    /^listeners › firewall › transparent › certNone/,
+    'listeners › firewall › transparent › passthrough › *.bank.exampleNone*.bank.example',
+    'certificates › ours › certNone/etc/hotline/ca.pem',
+    'certificates › ours › keyNone/etc/hotline/ca-key.pem',
+  ]);
+  await hotline.press('Edit');
+  await card.getByText(/^More settings/).click();
+  await card.getByRole('checkbox', { name: 'Read nothing, only relay the bytes' }).check();
+  await expect(card.getByLabel('Certificate for signing', { exact: true })).toHaveCount(0);
+  await expect(card.getByLabel('Sites relayed untouched', { exact: true })).toHaveCount(0);
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText([
+    'listeners › firewall › addressNonetcp://:15001',
+    'listeners › firewall › protocolNonetcp',
+    'listeners › firewall › transparentNoneon',
+  ]);
+});
+
+test('no field of the form is a box for JSON', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Proxy configs');
+  await hotline.follow('Add a proxy config');
+  await hotline.addsCollector('http://127.0.0.1:4322');
+  await hotline.page.locator('form details').evaluateAll((all) => {
+    for (const each of all) if (each instanceof HTMLDetailsElement) each.open = true;
+  });
+
+  await expect(hotline.page.locator('form textarea')).toHaveCount(0);
+  await expect(hotline.page.getByRole('main')).not.toContainText(/JSON|Other settings/);
+});
+
+test('a config saved with many settings opens with each in its field, and changes only what is changed', async ({
+  hotline,
+}) => {
   await hotline.hasProxyConfig(
     'prod',
     {},
@@ -130,7 +177,18 @@ test('settings without a field stay when another one changes', async ({ hotline 
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
-  await hotline.page.getByLabel('Size of that folder').fill('2GiB');
+  const { page } = hotline;
+  await expect(page.getByRole('group', { name: 'Tunnels at :8443' }).getByText('More settings, 1 set')).toBeVisible();
+  await page.getByText('More settings, 1 set').first().click();
+  await expect(page.getByText('a.example', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('A');
+  await expect(page.getByLabel('Health numbers every', { exact: true })).toHaveValue('30');
+  await page
+    .getByText(/^More settings, \d set/)
+    .last()
+    .click();
+  await expect(page.getByText('1 not sent.')).toBeVisible();
+  await page.getByLabel('Size of that folder', { exact: true }).fill('2');
   await hotline.press('Review');
 
   await expect(hotline.rows()).toHaveText('exporters › 127.0.0.1:4322 › otlp › queueDisk1GiB2GiB');
@@ -144,18 +202,18 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
   const { page } = hotline;
-  const ticks = page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" });
+  const ticks = page.getByRole('radio', { name: "Also gets the proxy's own health numbers" });
   await expect(ticks).toBeChecked();
-  await page.getByLabel('How often').fill('30s');
+  await page.getByLabel('Health numbers every: unit').selectOption('seconds');
+  await page.getByLabel('Health numbers every', { exact: true }).fill('30');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText('telemetry › otlp › metricIntervalNone30s');
 
   await hotline.press('Edit');
   await hotline.press('Add a collector');
-  await page.getByLabel('Address of the collector').last().fill('http://127.0.0.1:4399');
+  await page.getByLabel('Address of the collector', { exact: true }).last().fill('http://127.0.0.1:4399');
   await ticks.last().check();
   await expect(ticks.first()).not.toBeChecked();
-  await ticks.last().uncheck();
   await hotline.press('Review');
   await hotline.press('Send to proxies');
   await hotline.reads(
@@ -163,9 +221,7 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   );
 });
 
-test('a tick sends to the collector as it is, with none of the headers and how often from before', async ({
-  hotline,
-}) => {
+test('a tick sends to the collector as it is, with none of the headers from before', async ({ hotline }) => {
   await hotline.hasProxyConfig(
     'prod',
     {},
@@ -178,15 +234,14 @@ test('a tick sends to the collector as it is, with none of the headers and how o
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
-  const tick = hotline.page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" });
+  const tick = hotline.page.getByRole('radio', { name: "Also gets the proxy's own health numbers" });
   await expect(tick).not.toBeChecked();
+  await hotline.reads(/go to 127\.0\.0\.1:4322, where none of these collectors is/);
   await tick.check();
+  await expect(hotline.page.getByLabel('Health numbers every', { exact: true })).toHaveValue('5');
   await hotline.press('Review');
 
-  await expect(hotline.rows()).toHaveText([
-    'telemetry › otlp › headers › A › envANone',
-    'telemetry › otlp › metricInterval5mNone',
-  ]);
+  await expect(hotline.rows()).toHaveText('telemetry › otlp › headers › A › envANone');
 });
 
 test('a config whose header names are the same but for spaces opens, and says so on review', async ({ hotline }) => {
@@ -207,7 +262,7 @@ test('a config whose header names are the same but for spaces opens, and says so
   await expect(hotline.page.getByRole('alert')).toContainText('Two headers have the name “A”.');
 });
 
-test('what a proxy reads from a variable stays, and nothing is there twice', async ({ hotline }) => {
+test('what a proxy reads on its machine shows as such, and can be typed here again', async ({ hotline }) => {
   await hotline.hasProxyConfig(
     'prod',
     {},
@@ -221,14 +276,32 @@ test('what a proxy reads from a variable stays, and nothing is there twice', asy
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
-  await hotline.page.getByLabel('Name', { exact: true }).fill('main');
+  const { page } = hotline;
+  await expect(page.getByRole('group', { name: 'Tunnels at the address in the variable ADDRESS' })).toBeVisible();
+  await expect(page.getByLabel('Address: name of the variable')).toHaveValue('ADDRESS');
+  await expect(page.getByLabel('Address of the collector: name of the variable')).toHaveValue('COLLECTOR');
+  await page.getByText('Certificates written in this config (1)').click();
+  await expect(page.getByLabel('File of the certificate: name of the variable')).toHaveValue('CA_FILE');
+  await page.getByLabel('Name', { exact: true }).first().fill('main');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText('nameprodmain');
 
   await hotline.press('Edit');
-  await hotline.page.getByLabel('Address', { exact: true }).fill('tcp://:8080');
+  await page.getByRole('button', { name: /^Value source for Address, now: Read from a variable/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Type the value here' }).click();
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:8080');
+  await page.getByText('Certificates written in this config (1)').click();
+  await page.getByRole('button', { name: /^Value source for File of its key, now: Type/ }).click();
+  await page.getByRole('menuitemradio', { name: /Read from a file/ }).click();
+  await page.getByLabel('File of its key: path of the file').fill('/etc/hotline/key-path');
   await hotline.press('Review');
-  await hotline.reads(/The setting “address” of the listener “apps” is there twice/);
+  await expect(hotline.rows()).toHaveText([
+    'nameprodmain',
+    'listeners › apps › addressNonetcp://:8080',
+    'listeners › apps › address › envADDRESSNone',
+    'certs › ours › key › fileNone/etc/hotline/key-path',
+    'certs › ours › key/ca-key.pemNone',
+  ]);
 });
 
 test('a proxy that a proxy config is not for any more is not among its proxies', async ({ hotline }) => {
@@ -294,7 +367,7 @@ test('a shared certificate is added once, and stays while a proxy config uses it
   await hotline.follow('Proxy configs');
   await hotline.follow('Add a proxy config');
   await page.getByLabel('Name', { exact: true }).fill('prod');
-  await page.getByLabel('Calls with https').selectOption({ label: 'Read with “ours”' });
+  await page.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
   await hotline.addsCollector('http://127.0.0.1:4322');
   await hotline.press('Review');
   await hotline.press('Send to proxies');
@@ -370,7 +443,7 @@ test('a draft of an older build of the app is not used, and going back to a vers
       each.startsWith('hotline.proxy-config-draft.'),
     )) {
       const draft = window.localStorage.getItem(key) ?? '{}';
-      window.localStorage.setItem(key, draft.replace('"shape":2', '"shape":1'));
+      window.localStorage.setItem(key, draft.replace('"shape":3', '"shape":2'));
     }
   });
   await page.reload();
@@ -442,7 +515,7 @@ test('a new address of a collector is one change, told by the new address', asyn
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
-  await hotline.page.getByLabel('Address of the collector').fill('http://127.0.0.1:4399');
+  await hotline.page.getByLabel('Address of the collector', { exact: true }).fill('http://127.0.0.1:4399');
   await hotline.press('Review');
 
   await expect(hotline.rows()).toHaveText([
@@ -492,4 +565,42 @@ test('the config page names the places of settings without numbers, and its file
     .locator('.key')
     .evaluateAll((all) => all.filter((key) => key.scrollWidth > key.getBoundingClientRect().width + 1).length);
   expect(squeezed).toBe(0);
+});
+
+test('the rare settings of each stage have fields of their kind, under More settings', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  await page.getByRole('group', { name: '2. Checks' }).getByText('More settings').click();
+  await page.getByLabel('Memory for calls waiting to be checked', { exact: true }).fill('128');
+  await hotline.press('Add a label');
+  await page.getByLabel('Label', { exact: true }).fill('service.name');
+  await page.getByLabel('Its value', { exact: true }).fill('invoices-proxy');
+  await page.getByLabel('A batch closes every: unit').selectOption('minutes');
+  await page.getByLabel('A batch closes every', { exact: true }).fill('2');
+  const collector = page.getByRole('group', { name: '127.0.0.1:4322' });
+  await collector.getByText('More settings').click();
+  await collector.getByRole('checkbox', { name: 'Traces' }).uncheck();
+  await collector.getByLabel('Compression', { exact: true }).selectOption('None');
+  await collector.getByLabel('Records waiting in memory', { exact: true }).fill('500');
+  await collector.getByLabel('Metrics count', { exact: true }).selectOption('Since the last send');
+  await collector.getByText('All are sent.').click();
+  await collector.getByRole('checkbox', { name: 'go.goroutine.count' }).check();
+  await expect(collector.getByText('More settings, 5 set')).toBeVisible();
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText([
+    'records › transform › labels › labels › service.nameNoneinvoices-proxy',
+    'ledger › batch › everyNone2m',
+    'exporters › 127.0.0.1:4322 › otlp › compressionNonenone',
+    'exporters › 127.0.0.1:4322 › otlp › queueSizeNone500',
+    'exporters › 127.0.0.1:4322 › otlp › signals › logsNonelogs',
+    'exporters › 127.0.0.1:4322 › otlp › signals › metricsNonemetrics',
+    'exporters › 127.0.0.1:4322 › otlp › temporalityNonedelta',
+    'telemetry › disable › go.goroutine.countNonego.goroutine.count',
+    'telemetry › otlp › compressionNonenone',
+    'specChecks › queueMemoryNone128MiB',
+  ]);
 });

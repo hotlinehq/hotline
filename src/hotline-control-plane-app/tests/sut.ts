@@ -311,8 +311,8 @@ export class Hotline {
   // own health numbers.
   async addsCollector(address: string): Promise<void> {
     await this.press('Add a collector');
-    await this.page.getByLabel('Address of the collector').last().fill(address);
-    await this.page.getByRole('checkbox', { name: "Also send the proxy's own health numbers here" }).last().check();
+    await this.page.getByLabel('Address of the collector', { exact: true }).last().fill(address);
+    await this.page.getByRole('radio', { name: "Also gets the proxy's own health numbers" }).last().check();
   }
 
   // hasCertificate saves a certificate that proxy configs can share, and gives its id.

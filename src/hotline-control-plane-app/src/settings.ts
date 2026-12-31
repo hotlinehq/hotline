@@ -6,299 +6,305 @@ import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> &
   Partial<Pick<NewProxyConfig, 'telemetry' | 'records' | 'ledger' | 'specChecks' | 'certificateIds'>> &
   Partial<Pick<ProxyConfig, 'certificates'>>;
-type Values = Record<string, unknown>;
+export type Values = Record<string, unknown>;
 
-// key tells the lines of a form apart while their text changes. more is JSON, with the
-// settings that the form has no field for, so that none gets lost.
-export interface ListenerLine {
+// The form keeps each part of a config as the config file writes it, and each field
+// reads and writes one place in it, so no setting gets lost and none needs a field
+// of JSON (Peter, 2026-12-31, config page Q2). Only names that people pick, those of
+// listeners, certificates, headers and labels, are lines of their own, so that one
+// can be typed without the others moving. key tells the lines apart while their text
+// changes.
+
+// PairLine is a name that people pick, with its value: a text, or where the proxy
+// reads it on its machine.
+export interface PairLine {
   key: number;
   name: string;
-  address: string;
-  // authority is the name of the certificates that open the calls apps make with https.
-  authority: string;
-  more: string;
+  value: unknown;
 }
 
-export interface CertLine {
+// PartLine is a listener or a certificate, under its name.
+export interface PartLine {
   key: number;
   name: string;
-  cert: string;
-  keyFile: string;
-  more: string;
+  value: Values;
 }
 
-export interface HeaderLine {
-  key: number;
-  name: string;
-  from: 'env' | 'file';
-  where: string;
-}
-
+// ExporterLine is an OpenTelemetry collector: its otlp section, but its headers.
 export interface ExporterLine {
   key: number;
-  // kind is other for what the form has no fields for, written as JSON.
-  kind: 'otlp' | 'other';
-  endpoint: string;
-  headers: HeaderLine[];
-  queueFolder: string;
-  queueDisk: string;
-  more: string;
-  // sendsTelemetry says that the proxy's own numbers go to this collector
-  // too, as the telemetry section, each metricInterval: a minute when it is
-  // empty (Q98).
+  value: Values;
+  headers: PairLine[];
+  // sendsTelemetry says that the proxy's own numbers go to this collector too, as
+  // the telemetry section (Q98).
   sendsTelemetry: boolean;
-  metricInterval: string;
-}
-
-export interface LabelLine {
-  key: number;
-  name: string;
-  value: string;
 }
 
 export interface SettingLines {
-  listeners: ListenerLine[];
-  // certs are those written in the config itself, from before certificates
-  // were shared.
-  certs: CertLine[];
-  // exporters are the OpenTelemetry collectors that get the records, each
-  // written in the config (Peter, 2026-12-31: shared OTel storages went).
+  listeners: PartLine[];
+  // certs are those written in the config itself.
+  certs: PartLine[];
+  // exporters are the OpenTelemetry collectors that get the records, each written
+  // in the config (Peter, 2026-12-31: shared OTel storages went).
   exporters: ExporterLine[];
   // certificates are the ids of the shared ones it uses.
   certificates: string[];
-  // telemetry holds what the telemetry section says besides the collector
-  // the form sends the proxy's own numbers to, so that none of it gets lost.
+  // telemetry is the telemetry section, but the connection that the ticked
+  // collector gives it and its resource.
   telemetry: Values;
-  // labels are put on every record, trace and metric; hourlyKeyType and
-  // signingCert say how batches of records are signed (stage 3).
-  labels: LabelLine[];
-  hourlyKeyType: string;
-  signingCert: string;
-  // kept is what records, ledger and specChecks say besides, sent back as it
-  // came.
-  kept: Pick<Settings, 'records' | 'ledger' | 'specChecks'>;
+  resource: PairLine[];
+  // labels are put on every record, trace and metric: the steps of
+  // records.transform, as labels are their only kind.
+  labels: PairLine[];
+  records: Values;
+  ledger: Values;
+  specChecks: Values;
 }
 
 export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-1, ...lines.map(({ key }) => key)) + 1;
 
+export const isValues = (value: unknown): value is Values =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// Reference is a setting the proxy reads on its machine: { env: NAME } reads a
+// variable, { file: path } a file (Peter, 2026-12-20). Any setting may be one (Q3).
+export interface Reference {
+  from: 'env' | 'file';
+  where: string;
+}
+
+export function referenceOf(value: unknown): Reference | undefined {
+  if (!isValues(value)) return undefined;
+  const entries = Object.entries(value);
+  if (entries.length !== 1) return undefined;
+  const [[from, where] = ['', '']] = entries;
+  if ((from !== 'env' && from !== 'file') || typeof where !== 'string') return undefined;
+  return { from, where };
+}
+
+export const referenceTo = ({ from, where }: Reference): Values => ({ [from]: where });
+
+// valueAt is what stands at a path of keys, undefined where nothing does.
+export function valueAt(values: unknown, path: readonly string[]): unknown {
+  let here = values;
+  for (const name of path) {
+    if (!isValues(here)) return undefined;
+    here = here[name];
+  }
+  return here;
+}
+
+// withValue gives values with value at path. Undefined takes the setting out, and so
+// does an empty list; a section left empty goes too, except the first keep keys of
+// path, such as the kind of a listener.
+export function withValue(values: Values, path: readonly string[], value: unknown, keep = 0): Values {
+  const [name, ...rest] = path;
+  if (name === undefined) return values;
+  const inner =
+    rest.length === 0 ? value : withValue(isValues(values[name]) ? values[name] : {}, rest, value, keep - 1);
+  const empty =
+    inner === undefined ||
+    (Array.isArray(inner) && inner.length === 0) ||
+    (rest.length > 0 && keep <= 0 && isValues(inner) && Object.keys(inner).length === 0);
+  const { [name]: _gone, ...others } = values;
+  return empty ? others : { ...values, [name]: inner };
+}
+
+// Ingress is the kind of a listener, by the part that it has (docs/proxy-listeners.md).
+export type Ingress = 'plain' | 'https' | 'tunnels' | 'firewall' | 'capture' | 'socks5';
+
+export const ingresses: readonly { kind: Ingress; name: string; says: string; part?: string; address: string }[] = [
+  { kind: 'plain', name: 'Plain calls', says: 'Apps send http to the proxy.', address: 'tcp://:8080' },
+  {
+    kind: 'https',
+    name: 'Calls with https',
+    says: "Apps call the proxy's own address with https.",
+    part: 'tls',
+    address: 'tcp://:8443',
+  },
+  {
+    kind: 'tunnels',
+    name: 'Tunnels',
+    says: 'Apps set the proxy as their http proxy.',
+    part: 'connect',
+    address: 'tcp://:8080',
+  },
+  {
+    kind: 'firewall',
+    name: 'Sent by a firewall',
+    says: 'The firewall turns calls aside to the proxy.',
+    part: 'transparent',
+    address: 'tcp://:15001',
+  },
+  {
+    kind: 'capture',
+    name: 'The Mac capture app',
+    says: 'Hotline Capture hands over the calls of chosen apps.',
+    part: 'capture',
+    address: 'unix:///var/run/hotline/capture.sock',
+  },
+  {
+    kind: 'socks5',
+    name: 'SOCKS5',
+    says: 'Apps set the proxy as their SOCKS5 proxy.',
+    part: 'socks5',
+    address: 'tcp://:1080',
+  },
+];
+
+// ingressOf is the kind of a listener. A listener that tunnels may take calls with
+// https directly too, and is a tunnel.
+export function ingressOf(listener: Values): Ingress {
+  const order: Ingress[] = ['firewall', 'capture', 'socks5', 'tunnels', 'https'];
+  return order.find((kind) => partOf(kind) in listener) ?? 'plain';
+}
+
+// partOf is the part of a listener that makes it of a kind, none for plain calls.
+export const partOf = (kind: Ingress): string => ingresses.find((each) => each.kind === kind)?.part ?? '';
+
+// newListener is one of a kind, named by its kind as no other listener is, as the
+// name is only a key of the config file.
+export function newListener(kind: Ingress, lines: readonly PartLine[]): PartLine {
+  const part = partOf(kind);
+  const address = ingresses.find((each) => each.kind === kind)?.address ?? '';
+  const names = new Set(lines.map(({ name }) => name.trim()));
+  let name: string = kind;
+  for (let count = 2; names.has(name); count++) name = `${kind}-${count.toString()}`;
+  return { key: nextKey(lines), name, value: { address, ...(part === '' ? {} : { [part]: {} }) } };
+}
+
 export const newExporter = (key: number): ExporterLine => ({
   key,
-  kind: 'otlp',
-  endpoint: '',
+  value: { endpoint: '', queueFolder: `/var/lib/hotline/queue/${(key + 1).toString()}`, queueDisk: '1GiB' },
   headers: [],
-  queueFolder: `/var/lib/hotline/queue/${key + 1}`,
-  queueDisk: '1GiB',
-  more: '',
   sendsTelemetry: false,
-  metricInterval: '',
 });
 
-export const newListener = (key: number): ListenerLine => ({ key, name: '', address: '', authority: '', more: '' });
-
 export const newSettings: SettingLines = {
-  listeners: [{ ...newListener(0), name: 'apps', address: 'tcp://:8080' }],
+  listeners: [{ key: 0, name: 'tunnels', value: { address: 'tcp://:8080', connect: {} } }],
   certs: [],
   exporters: [],
   certificates: [],
   telemetry: {},
+  resource: [],
   labels: [],
-  hourlyKeyType: '',
-  signingCert: '',
-  kept: {},
+  records: {},
+  ledger: {},
+  specChecks: {},
 };
 
 // hourlyKeyTypes are the keys a proxy can sign batches with, the strongest first.
 export const hourlyKeyTypes = ['ml-dsa-87', 'ml-dsa-65', 'ml-dsa-44', 'ed25519'];
 
-const isValues = (value: unknown): value is Values =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const textOf = (value: unknown): string => (typeof value === 'string' ? value : '');
-const jsonOf = (values: Values): string =>
-  Object.keys(values).length === 0 ? '' : JSON.stringify(values, undefined, 2);
+// ownMetrics are the numbers the proxy sends about itself, which telemetry.disable
+// may turn off, as hotline-proxy-config's OwnMetrics names them.
+export const ownMetrics = [
+  'http.server.active_requests',
+  'hotline.app_tls.failures',
+  'hotline.exporter.queue.size',
+  'hotline.exporter.queue.oldest.age',
+  'hotline.exporter.queue.disk.usage',
+  'hotline.exporter.sent',
+  'hotline.exporter.dropped',
+  'hotline.certificate.not_after',
+  'hotline.spec_check.dropped',
+  'hotline.spec_check.queue.size',
+  'hotline.spec_check.queue.memory.usage',
+  'hotline.panics.caught',
+  'hotline.integration.waiting',
+  'hotline.integration.unknown',
+  'hotline.integration.not_confirmed',
+  'go.memory.used',
+  'go.memory.allocated',
+  'go.memory.limit',
+  'go.memory.gc.goal',
+  'go.goroutine.count',
+  'process.cpu.time',
+];
 
-// taken gives the settings that are texts, which have a field, and the others.
-function taken(from: unknown, names: readonly string[]): { texts: Values; rest: Values } {
-  const values = Object.entries(isValues(from) ? from : {});
-  const has = ([name, value]: [string, unknown]): boolean => names.includes(name) && typeof value === 'string';
-  return {
-    texts: Object.fromEntries(values.filter(has)),
-    rest: Object.fromEntries(values.filter((entry) => !has(entry))),
-  };
-}
+const pairsOf = (values: unknown): PairLine[] =>
+  Object.entries(isValues(values) ? values : {}).map(([name, value], key) => ({ key, name, value }));
+
+const partsOf = (values: unknown): PartLine[] =>
+  Object.entries(isValues(values) ? values : {}).map(([name, value], key) => ({
+    key,
+    name,
+    value: isValues(value) ? value : {},
+  }));
+
+// connection is what the telemetry section takes from the ticked collector.
+const connection = new Set(['endpoint', 'headers', 'tls', 'compression', 'h2c']);
 
 export function settingLinesOf({
   listeners,
   certs = {},
   exporters,
   telemetry = {},
-  records,
-  ledger,
-  specChecks,
+  records = {},
+  ledger = {},
+  specChecks = {},
   certificates = [],
 }: Settings): SettingLines {
-  const lines = exporters.map(exporterLineOf);
-  const processing = processingLinesOf(records, ledger);
+  const lines = exporters.map((exporter, key): ExporterLine => {
+    const { headers, ...value } = isValues(exporter['otlp']) ? exporter['otlp'] : {};
+    return { key, value, headers: pairsOf(headers), sendsTelemetry: false };
+  });
+  const { transform, ...otherRecords } = records;
+  const steps = Array.isArray(transform) ? transform : [];
   return {
-    listeners: Object.entries(listeners).map(([name, listener], key) => {
-      const { texts, rest } = taken(listener, ['address']);
-      const connect = taken(rest['connect'], ['cert']);
-      const authority = textOf(connect.texts['cert']);
-      if (authority !== '') {
-        delete rest['connect'];
-        if (Object.keys(connect.rest).length > 0) rest['connect'] = connect.rest;
-      }
-      return { key, name, address: textOf(texts['address']), authority, more: jsonOf(rest) };
-    }),
-    certs: Object.entries(certs).map(([name, pair], key) => {
-      const { texts, rest } = taken(pair, ['cert', 'key']);
-      return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
-    }),
+    listeners: partsOf(listeners).map(({ key, name, value }) => ({ key, name, value: liftedCert(value) })),
+    certs: partsOf(certs),
     certificates: certificates.map(({ id }) => id),
     ...telemetryLinesOf(lines, telemetry),
-    ...processing,
-    kept: { ...processing.kept, ...(specChecks === undefined ? {} : { specChecks }) },
+    // Later labels win over earlier ones, as when the steps run one after another.
+    labels: pairsOf(Object.assign({}, ...steps.map((step) => (isValues(step) ? step['labels'] : {})))),
+    records: otherRecords,
+    ledger,
+    specChecks,
   };
 }
 
-// processingLinesOf takes the labels of the first labels step and how batches
-// are signed out of records and ledger, and keeps the rest as it is.
-function processingLinesOf(
-  records: Values | undefined,
-  ledger: Values | undefined,
-): Pick<SettingLines, 'labels' | 'hourlyKeyType' | 'signingCert' | 'kept'> {
-  const kept: SettingLines['kept'] = {};
-  const steps = Array.isArray(records?.['transform']) ? [...(records['transform'] as unknown[])] : [];
-  const at = steps.findIndex((step) => isValues(step) && Object.keys(step).length === 1 && isValues(step['labels']));
-  const labels: LabelLine[] = [];
-  const step: unknown = steps[at];
-  const written = isValues(step) && isValues(step['labels']) ? Object.entries(step['labels']) : [];
-  if (written.length > 0 && written.every(([, value]) => typeof value === 'string')) {
-    labels.push(...written.map(([label, value], key) => ({ key, name: label, value: textOf(value) })));
-    steps.splice(at, 1);
-  }
-  if (records !== undefined) {
-    const { transform: _transform, ...rest } = records;
-    const others = steps.length === 0 ? rest : { ...rest, transform: steps };
-    if (Object.keys(others).length > 0 || labels.length === 0) kept.records = others;
-  }
-  const signing = taken(ledger?.['signing'], ['hourlyKeyType', 'cert']);
-  if (ledger !== undefined) {
-    const { signing: _signing, ...rest } = ledger;
-    const others = Object.keys(signing.rest).length === 0 ? rest : { ...rest, signing: signing.rest };
-    if (Object.keys(others).length > 0) kept.ledger = others;
-  }
-  return {
-    labels,
-    hourlyKeyType: textOf(signing.texts['hourlyKeyType']),
-    signingCert: textOf(signing.texts['cert']),
-    kept,
-  };
+// liftedCert writes the certificate of a whole listener inside its kind, which the
+// proxy reads the same, as the form has its field there.
+function liftedCert(listener: Values): Values {
+  const { cert, ...rest } = listener;
+  const part = partOf(ingressOf(listener));
+  if (cert === undefined || part === '') return listener;
+  const inner = isValues(rest[part]) ? rest[part] : {};
+  return 'cert' in inner ? listener : { ...rest, [part]: { ...inner, cert } };
 }
 
-// telemetryLinesOf ticks the collector that the telemetry section sends to, at the same
-// address, a slash at the end aside, with the same headers. A section that sends
-// elsewhere stays as it is.
-function telemetryLinesOf(lines: ExporterLine[], telemetry: Values): Pick<SettingLines, 'exporters' | 'telemetry'> {
-  const { otlp, ...others } = telemetry;
-  const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
-  const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
-  delete rest['headers'];
-  const sameHeaders = (line: ExporterLine): boolean =>
-    headers !== undefined && writtenAs(line.headers) === writtenAs(headers);
+// telemetryLinesOf ticks the collector that the telemetry section sends to, at the
+// same address, a slash at the end aside, with the same headers. A section that
+// sends elsewhere stays as it is.
+function telemetryLinesOf(
+  lines: ExporterLine[],
+  telemetry: Values,
+): Pick<SettingLines, 'exporters' | 'telemetry' | 'resource'> {
+  const otlp = isValues(telemetry['otlp']) ? telemetry['otlp'] : undefined;
+  if (otlp === undefined) return { exporters: lines, telemetry, resource: [] };
+  const { resource, ...rest } = otlp;
   const at = lines.findIndex(
-    (line) =>
-      line.kind === 'otlp' &&
-      line.endpoint !== '' &&
-      sameAddress(line.endpoint, textOf(texts['endpoint'])) &&
-      sameHeaders(line),
+    ({ value, headers }) =>
+      typeof value['endpoint'] === 'string' &&
+      typeof rest['endpoint'] === 'string' &&
+      sameAddress(value['endpoint'], rest['endpoint']) &&
+      JSON.stringify(rest['headers'] ?? {}) ===
+        JSON.stringify(Object.fromEntries(headers.map(({ name, value: each }) => [name, each]))),
   );
-  const left = Object.keys(rest).length === 0 ? others : { ...others, otlp: rest };
-  if (at !== -1)
-    return {
-      exporters: lines.map((line, n) =>
-        n === at ? { ...line, sendsTelemetry: true, metricInterval: textOf(texts['metricInterval']) } : line,
-      ),
-      telemetry: left,
-    };
-  return { exporters: lines, telemetry };
+  const own = at === -1 ? rest : Object.fromEntries(Object.entries(rest).filter(([name]) => !connection.has(name)));
+  return {
+    exporters: lines.map((line, n) => (n === at ? { ...line, sendsTelemetry: true } : line)),
+    telemetry: { ...telemetry, otlp: own },
+    resource: pairsOf(resource),
+  };
 }
-
-// writtenAs is how headers are written, to compare them: headers named
-// twice are said only on review, so this never throws.
-const writtenAs = (headers: HeaderLine[]): string =>
-  JSON.stringify(headers.map(({ name, from, where }) => [name.trim(), from, where.trim()]));
 
 // sameAddress compares two addresses as the control plane does.
 const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === b.replace(/\/$/, '');
 
-// headersIn are the headers of lines, each with where the proxy finds its value.
-const headersIn = (headers: HeaderLine[]): Values =>
-  named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
-
-export function exporterLineOf(exporter: Values, key: number): ExporterLine {
-  const [kind, ...others] = Object.keys(exporter);
-  if (others.length > 0 || kind !== 'otlp') return { ...newExporter(key), kind: 'other', more: jsonOf(exporter) };
-  const { texts, rest } = taken(exporter[kind], ['endpoint', 'queueFolder', 'queueDisk']);
-  const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : undefined;
-  if (headers !== undefined) delete rest['headers'];
-  return {
-    key,
-    kind,
-    endpoint: textOf(texts['endpoint']),
-    headers: headers ?? [],
-    queueFolder: textOf(texts['queueFolder']),
-    queueDisk: textOf(texts['queueDisk']),
-    more: jsonOf(rest),
-    sendsTelemetry: false,
-    metricInterval: '',
-  };
-}
-
-function headerLinesOf(headers: Values): HeaderLine[] | undefined {
-  const lines = Object.entries(headers).map(([name, value], key): HeaderLine | undefined => {
-    const { env, file } = isValues(value) ? value : {};
-    if (typeof env === 'string') return { key, name, from: 'env', where: env };
-    return typeof file === 'string' ? { key, name, from: 'file', where: file } : undefined;
-  });
-  const known = lines.filter((line) => line !== undefined);
-  return known.length === lines.length ? known : undefined;
-}
-
 // WrongLine says what in a form cannot be sent.
 export class WrongLine extends Error {}
-
-// valuesIn reads what somebody typed as JSON.
-function valuesIn(more: string, of: string): Values {
-  if (more.trim() === '') return {};
-  let values: unknown;
-  try {
-    values = JSON.parse(more);
-  } catch (error) {
-    throw new WrongLine(`The other settings of ${of} are not JSON: ${error instanceof Error ? error.message : ''}`);
-  }
-  if (!isValues(values)) throw new WrongLine(`The other settings of ${of} have to stand between { and }.`);
-  return values;
-}
-
-// isAmongOthers says whether a setting that has a field is among the other settings, as
-// one that the proxy reads from a variable is.
-export function isAmongOthers(name: string, more: string): boolean {
-  try {
-    return name in valuesIn(more, '');
-  } catch {
-    return false;
-  }
-}
-
-// joined adds what has a field to the other settings, and refuses a setting that stands in
-// both, as one of the two would be lost.
-function joined(rest: Values, fields: Values, of: string): Values {
-  const typed = Object.entries(fields).filter(([, value]) => value !== '');
-  const twice = typed.find(([name]) => name in rest);
-  if (twice !== undefined)
-    throw new WrongLine(`The setting “${twice[0]}” of ${of} is there twice: in its field and in the other settings.`);
-  return { ...rest, ...Object.fromEntries(typed) };
-}
 
 // named gives an object with each line under its name, and refuses a name that is there
 // twice, as one of the two would be lost.
@@ -309,6 +315,8 @@ function named<T extends { name: string }>(lines: readonly T[], what: string, re
   return Object.fromEntries(lines.map((line) => [line.name.trim(), read(line)]));
 }
 
+const headersIn = (headers: readonly PairLine[]): Values => named(headers, 'headers', ({ value }) => value);
+
 // settingsIn gives what the lines say, or throws a WrongLine.
 export function settingsIn({
   listeners,
@@ -316,91 +324,52 @@ export function settingsIn({
   exporters,
   certificates,
   telemetry,
+  resource,
   labels,
-  hourlyKeyType,
-  signingCert,
-  kept,
+  records,
+  ledger,
+  specChecks,
 }: SettingLines): Required<Pick<Settings, 'telemetry'>> & Settings {
-  const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
-    const of = `the certificate “${name}”`;
-    return joined(valuesIn(more, of), { cert: cert.trim(), key: keyFile.trim() }, of);
-  });
+  const collectors = exporters.map(({ value, headers }) => ({
+    otlp: headers.length === 0 ? value : { ...value, headers: headersIn(headers) },
+  }));
+  const recordsNow =
+    labels.length === 0
+      ? records
+      : { ...records, transform: [{ labels: named(labels, 'labels', ({ value }) => value) }] };
   return {
-    listeners: named(listeners, 'listeners', ({ name, address, authority, more }) => {
-      const of = `the listener “${name}”`;
-      const others = joined(valuesIn(more, of), { address: address.trim() }, of);
-      if (authority === '') return others;
-      return {
-        ...others,
-        connect: joined(isValues(others['connect']) ? others['connect'] : {}, { cert: authority }, of),
-      };
-    }),
-    ...(certs.length === 0 ? {} : { certs: pairs }),
-    exporters: exporters.map((line) => exporterIn(line, `the collector at “${line.endpoint.trim()}”`)),
+    listeners: named(listeners, 'listeners', ({ value }) => value),
+    ...(certs.length === 0 ? {} : { certs: named(certs, 'certificates', ({ value }) => value) }),
+    exporters: collectors,
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
-    ...telemetryIn(exporters, telemetry),
-    ...processingIn(labels, hourlyKeyType, signingCert, kept),
+    telemetry: telemetryIn(exporters, collectors, telemetry, resource),
+    ...(Object.keys(recordsNow).length === 0 ? {} : { records: recordsNow }),
+    ...(Object.keys(ledger).length === 0 ? {} : { ledger }),
+    ...(Object.keys(specChecks).length === 0 ? {} : { specChecks }),
   };
 }
 
-// processingIn puts the labels first among the steps of records, and how batches
-// are signed into ledger, next to what they said besides.
-function processingIn(
-  labels: readonly LabelLine[],
-  hourlyKeyType: string,
-  signingCert: string,
-  { records, ledger, specChecks }: SettingLines['kept'],
-): Pick<Settings, 'records' | 'ledger' | 'specChecks'> {
-  const steps = Array.isArray(records?.['transform']) ? (records['transform'] as unknown[]) : [];
-  const written = labels.length === 0 ? {} : { labels: named(labels, 'labels', ({ value }) => value) };
-  const transform = labels.length === 0 ? steps : [written, ...steps];
-  const recordsNow = { ...records, ...(transform.length === 0 ? {} : { transform }) };
-  if (transform.length === 0) delete recordsNow['transform'];
-  const signing = {
-    ...(isValues(ledger?.['signing']) ? ledger['signing'] : {}),
-    ...(hourlyKeyType === '' ? {} : { hourlyKeyType }),
-    ...(signingCert === '' ? {} : { cert: signingCert }),
-  };
-  const ledgerNow = { ...ledger, ...(Object.keys(signing).length === 0 ? {} : { signing }) };
-  return {
-    ...(Object.keys(recordsNow).length === 0 && records === undefined ? {} : { records: recordsNow }),
-    ...(Object.keys(ledgerNow).length === 0 ? {} : { ledger: ledgerNow }),
-    ...(specChecks === undefined ? {} : { specChecks }),
-  };
-}
-
-// telemetryIn is the telemetry section: the ticked collector's address and
-// headers, how often, and the settings with no field. The tick owns the
-// address, the headers and how often, so none of an earlier section stays.
-function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<NewProxyConfig, 'telemetry'> {
-  const ticked = exporters.filter(({ kind, sendsTelemetry }) => kind === 'otlp' && sendsTelemetry);
+// telemetryIn is the telemetry section: the ticked collector's connection, and the
+// settings of the proxy's own numbers. Without a tick it is what it was, maybe
+// nothing, which the control plane refuses with why.
+function telemetryIn(
+  exporters: readonly ExporterLine[],
+  collectors: readonly { otlp: Values }[],
+  telemetry: Values,
+  resource: readonly PairLine[],
+): Values {
+  const ticked = exporters.flatMap(({ sendsTelemetry }, at) => (sendsTelemetry ? [collectors[at]?.otlp ?? {}] : []));
   if (ticked.length > 1) throw new WrongLine('The proxy can send its own health numbers to one place only.');
-  const [line] = ticked;
-  // Without a tick it is what it was, maybe nothing, which the control
-  // plane refuses with why.
-  if (line === undefined) return { telemetry };
-  const {
-    endpoint: _endpoint,
-    headers: _headers,
-    metricInterval: _interval,
-    ...kept
-  } = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
-  const every = line.metricInterval.trim();
-  const otlp = {
-    ...kept,
-    endpoint: line.endpoint.trim(),
-    ...(line.headers.length === 0 ? {} : { headers: headersIn(line.headers) }),
-    ...(every === '' ? {} : { metricInterval: every }),
-  };
-  return { telemetry: { ...telemetry, otlp } };
-}
-
-function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: ExporterLine, of: string): Values {
-  const rest = valuesIn(more, of);
-  if (kind === 'other') return rest;
-  const typed = { endpoint: endpoint.trim(), queueFolder: queueFolder.trim(), queueDisk: queueDisk.trim() };
-  const otlp = joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: headersIn(headers) }) }, of);
-  return { otlp };
+  const [from] = ticked;
+  const own = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
+  const written =
+    resource.length === 0 ? {} : { resource: named(resource, 'labels of where the proxy runs', ({ value }) => value) };
+  if (from === undefined)
+    return Object.keys(written).length === 0 ? telemetry : { ...telemetry, otlp: { ...own, ...written } };
+  // The tick owns the connection: none of an earlier one stays.
+  const kept = Object.entries(own).filter(([name]) => !connection.has(name));
+  const given = Object.entries(from).filter(([name]) => connection.has(name));
+  return { ...telemetry, otlp: { ...Object.fromEntries([...kept, ...given]), ...written } };
 }
 
 type Content = Settings & { name: string; tags?: Tags };
@@ -476,8 +445,7 @@ export function placesOf(
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
           .map(([each, item]) => [each, each, item]);
     for (const [key, each, item] of inside) add([...keys, key], [...names, each], item);
-    if (inside.length === 0)
-      places.set(JSON.stringify(keys), { names, value: typeof value === 'string' ? value : JSON.stringify(value) });
+    if (inside.length === 0) places.set(JSON.stringify(keys), { names, value: written(value) });
   };
   for (const [section, value] of Object.entries({
     tags,
@@ -494,6 +462,11 @@ export function placesOf(
   for (const part of certificates) add(['certificates', part.id], ['certificates', part.name], part.settings);
   return places;
 }
+
+// written is a single value as people read it: a part with no settings, such as the
+// kind of a listener, is on.
+const written = (value: unknown): string =>
+  typeof value === 'string' ? value : isValues(value) ? 'on' : JSON.stringify(value);
 
 export interface Difference {
   key: string;
@@ -521,9 +494,9 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
     'specChecks',
   ];
   // The first name of a setting is its section.
-  const partOf = (key: string): number => parts.indexOf((latest.get(key) ?? old.get(key))?.names[0] ?? '');
+  const sectionOf = (key: string): number => parts.indexOf((latest.get(key) ?? old.get(key))?.names[0] ?? '');
   return [...new Set([...latest.keys(), ...old.keys()])]
-    .toSorted((a, b) => partOf(a) - partOf(b))
+    .toSorted((a, b) => sectionOf(a) - sectionOf(b))
     .map((key) => {
       const [was, is] = [old.get(key), latest.get(key)];
       return { key, names: is?.names ?? was?.names ?? [], before: was?.value, now: is?.value };

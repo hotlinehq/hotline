@@ -983,6 +983,313 @@ dd {
   }
 }
 
+/* The proxy config form: four stages, a card for each item of a list, and fields
+   that say where their value comes from (config page Q2 and Q3). */
+.stage-of {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.stage-of > legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  width: 100%;
+  font-size: 16px;
+}
+
+.stage-of > legend .done {
+  color: var(--fine);
+  font-size: 13px;
+}
+
+.stage-of > legend .needs {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.item {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.item.line {
+  gap: 6px;
+}
+
+.item > .title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.item h3 {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.item > .title button {
+  color: var(--main);
+}
+
+.setting > .label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.sourcing {
+  position: relative;
+}
+
+button.source {
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  color: var(--soft);
+  opacity: 0;
+}
+
+button.source svg,
+.chip button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.setting:hover button.source,
+.setting:focus-within button.source,
+.pair:hover button.source,
+.pair:focus-within button.source,
+button.source.on,
+button.source[aria-expanded='true'] {
+  opacity: 1;
+}
+
+button.source.on {
+  border-color: var(--pick-line);
+  background: var(--pick);
+  color: var(--main);
+}
+
+.menu {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  min-width: 340px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+  font-weight: 400;
+}
+
+.sourcing .menu {
+  top: 30px;
+  right: 0;
+}
+
+.menu button {
+  justify-content: start;
+  gap: 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--pick);
+}
+
+.menu button > span {
+  width: 14px;
+}
+
+.adding {
+  position: relative;
+}
+
+.adding > button svg {
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.menu.kinds {
+  top: 36px;
+  left: 0;
+  max-width: 420px;
+}
+
+.menu.kinds button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 6px;
+  border: 1px solid var(--pick-line);
+  border-radius: 4px;
+  background: var(--pick);
+}
+
+.where input {
+  border: 0;
+  background: none;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.tag {
+  flex: none;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid var(--pick-line);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--main);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px;
+  gap: 6px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  padding: 3px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.chips input:not([type='radio'], [type='checkbox']) {
+  flex: 1;
+  width: auto;
+  min-width: 140px;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0 0 8px;
+  border: 1px solid var(--pick-line);
+  border-radius: 12px;
+  background: var(--pick);
+  font-weight: 400;
+}
+
+.chip button {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control);
+  font-weight: 400;
+}
+
+.ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+label.sends-own {
+  padding: 0 8px;
+  border-radius: 4px;
+}
+
+.fold > summary,
+.written > summary {
+  min-height: var(--control);
+  align-content: center;
+  color: var(--main);
+}
+
+.fold > .fields {
+  padding-top: 8px;
+}
+
+.fold h4 {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fold .pairs {
+  grid-column: 1 / -1;
+}
+
+.checklist > summary {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.checklist .link {
+  margin-left: 6px;
+  color: var(--main);
+}
+
+.checklist fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0 12px;
+}
+
+.pair.valued {
+  grid-template-columns: 1fr 1fr 28px var(--control);
+  align-items: center;
+}
+
+.written {
+  display: grid;
+  gap: 10px;
+}
+
+button.link {
+  padding: 0;
+  color: var(--main);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .turn {
     animation: none;
