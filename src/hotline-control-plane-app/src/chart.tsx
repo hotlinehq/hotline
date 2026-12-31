@@ -169,7 +169,7 @@ function Plot(props: ChartProps & { width: number }): JSX.Element {
           <b>{whenOf(pointed, until - from)}</b>
           {lines.map((line, n) => (
             <span key={line.name}>
-              <i className={`key s${(n % 8) + 1}`} />
+              <i className={`swatch s${(n % 8) + 1}`} />
               {single ? '' : `${line.name} `}
               <b>{atPointer[n] === undefined ? 'no data' : format(atPointer[n])}</b>
             </span>
@@ -180,7 +180,7 @@ function Plot(props: ChartProps & { width: number }): JSX.Element {
         <ul className="legend">
           {lines.map((line, n) => (
             <li key={line.name}>
-              <i className={`key s${(n % 8) + 1}`} />
+              <i className={`swatch s${(n % 8) + 1}`} />
               {line.name}
               <span className="soft">{format(line.points.at(-1)?.value ?? 0)}</span>
             </li>

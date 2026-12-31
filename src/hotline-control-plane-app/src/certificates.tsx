@@ -1,150 +1,173 @@
 // The certificates that the proxy configs of an organization share: files with
 // a certificate and its key, on the machine of each proxy. A change goes at once
-// into each proxy config that uses it.
+// into each proxy config that uses it. The list, the page to add one and the page
+// to change one look as those of the other things.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { changeCertificate, createCertificate, deleteCertificate, listCertificates, messageOf } from './api.ts';
-import { Link } from './address.tsx';
+import {
+  changeCertificate,
+  createCertificate,
+  deleteCertificate,
+  getCertificate,
+  listCertificates,
+  messageOf,
+} from './api.ts';
+import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
-import { Field, Note, Title } from './parts.tsx';
+import { Field, Note, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import { Problems } from './proxyconfigform.tsx';
 import type { Certificate } from './read.ts';
 
+const changedOn = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
 export function Certificates({ place }: { place: Place }): JSX.Element {
   const organization = place.organization.id;
-  const certificates = useAsked(
+  const { answer: certificates, error } = useAsked(
     useCallback(() => listCertificates(organization), [organization]),
     30,
   );
   return (
     <>
-      <Title>Certificates</Title>
+      <div className="head">
+        <Title>Certificates</Title>
+        {place.isAdmin && (
+          <Link to={place.of('certificates/add')} className="button go">
+            Add a certificate
+          </Link>
+        )}
+      </div>
       <p className="soft">
         Certificates and their keys, files on the machine of each proxy. Listeners use them to read the calls apps make
         with https, and the ledger to sign batches of records. They are shared by{' '}
         <Link to={place.of('proxy-configs')}>proxy configs</Link>. A change goes at once into each proxy config that
         uses it, as a new version, and so to its proxies.
       </p>
-      {certificates.error !== undefined && <Note kind="failed">{messageOf(certificates.error)}</Note>}
-      <ul className="parts">
-        {(certificates.answer ?? []).map((certificate) => (
-          <CertificateItem key={certificate.id} place={place} certificate={certificate} done={certificates.again} />
-        ))}
-        {certificates.answer?.length === 0 && <li className="none">None yet.</li>}
-      </ul>
-      {place.isAdmin && <AddCertificate place={place} done={certificates.again} />}
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {certificates !== undefined && (
+        <Table
+          of="shared"
+          names={{ Name: '', 'File of the certificate': 'below', 'File of its key': 'below', Changed: 'below' }}
+        >
+          {certificates.map((certificate) => (
+            <CertificateRow key={certificate.id} place={place} certificate={certificate} />
+          ))}
+          {certificates.length === 0 && <li className="none">No certificates yet.</li>}
+        </Table>
+      )}
     </>
   );
 }
 
-function CertificateItem({
-  place,
-  certificate,
-  done,
-}: {
-  place: Place;
-  certificate: Certificate;
-  done: () => void;
-}): JSX.Element {
-  // editing is the version the form was opened on, so that a newer one saved
-  // meanwhile refuses the save, however often the list refreshes.
-  const [editing, setEditing] = useState<number>();
-  if (editing !== undefined)
-    return (
-      <li className="card">
-        <CertificateForm
-          certificate={certificate}
-          save={async (name, settings) => {
-            await changeCertificate(place.organization.id, certificate.id, {
-              name,
-              settings,
-              version: editing,
-            });
-            setEditing(undefined);
-            done();
-          }}
-          cancel={() => {
-            setEditing(undefined);
-          }}
-        />
-      </li>
-    );
+// CertificateRow is one line of the list. For an admin it leads to the page that changes it.
+function CertificateRow({ place, certificate }: { place: Place; certificate: Certificate }): JSX.Element {
+  const cells = (
+    <>
+      <b>{certificate.name}</b>
+      <span className="below value" data-name="File of the certificate">
+        {certificate.settings.cert}
+      </span>
+      <span className="below value" data-name="File of its key">
+        {certificate.settings.key}
+      </span>
+      <span className="below" data-name="Changed">
+        {changedOn(certificate.changedAt)}
+      </span>
+    </>
+  );
   return (
-    <li className="part">
-      <div>
-        <b>{certificate.name}</b>
-        <span className="soft">{certificate.settings.cert}</span>
-      </div>
-      {place.isAdmin && (
-        <div className="acts">
-          <button
-            type="button"
-            aria-label={`Edit ${certificate.name}`}
-            onClick={() => {
-              setEditing(certificate.version);
-            }}
-          >
-            Edit
-          </button>
-          <Confirm
-            label="Remove"
-            about={certificate.name}
-            question={`Remove “${certificate.name}”?`}
-            yes="Remove the certificate"
-            run={async () => {
-              await deleteCertificate(place.organization.id, certificate.id);
-              done();
-            }}
-          >
-            Only one that no proxy config uses can go.
-          </Confirm>
-        </div>
+    <li>
+      {place.isAdmin ? (
+        <Link to={place.of(`certificates/${certificate.id}`)} className="row">
+          {cells}
+        </Link>
+      ) : (
+        <div className="row">{cells}</div>
       )}
     </li>
   );
 }
 
-function AddCertificate({ place, done }: { place: Place; done: () => void }): JSX.Element {
-  const [adding, setAdding] = useState(false);
-  if (!adding)
-    return (
-      <div>
-        <button
-          type="button"
-          onClick={() => {
-            setAdding(true);
+export function AddCertificate({ place }: { place: Place }): JSX.Element {
+  const back = place.of('certificates');
+  return (
+    <>
+      <div className="head">
+        <Title>Add a certificate</Title>
+        <Link to={back} className="button flat">
+          Close
+        </Link>
+      </div>
+      <div className="card">
+        <CertificateForm
+          back={back}
+          save={async (name, settings) => {
+            await createCertificate(place.organization.id, { name, settings });
+            go(back);
+          }}
+        />
+      </div>
+    </>
+  );
+}
+
+export function ChangeCertificate({ place, id }: { place: Place; id: string }): JSX.Element {
+  const organization = place.organization.id;
+  // It is asked once: the form keeps the version it opened on, so that a newer one
+  // saved meanwhile refuses the save.
+  const { answer: certificate, error } = useAsked(
+    useCallback(() => getCertificate(organization, id), [organization, id]),
+    3600,
+  );
+  const back = place.of('certificates');
+  return (
+    <>
+      <div className="head">
+        <Title>{certificate === undefined ? 'Certificate' : `Change ${certificate.name}`}</Title>
+        <Link to={back} className="button flat">
+          Close
+        </Link>
+      </div>
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {certificate !== undefined && (
+        <div className="card">
+          <CertificateForm
+            certificate={certificate}
+            back={back}
+            save={async (name, settings) => {
+              await changeCertificate(organization, id, { name, settings, version: certificate.version });
+              go(back);
+            }}
+          />
+        </div>
+      )}
+      {certificate !== undefined && (
+        <Confirm
+          label="Remove"
+          about={certificate.name}
+          question={`Remove “${certificate.name}”?`}
+          yes="Remove the certificate"
+          run={async () => {
+            await deleteCertificate(organization, id);
+            go(back);
           }}
         >
-          Add a certificate
-        </button>
-      </div>
-    );
-  return (
-    <div className="card">
-      <CertificateForm
-        save={async (name, settings) => {
-          await createCertificate(place.organization.id, { name, settings });
-          setAdding(false);
-          done();
-        }}
-        cancel={() => {
-          setAdding(false);
-        }}
-      />
-    </div>
+          Only one that no proxy config uses can go.
+        </Confirm>
+      )}
+    </>
   );
 }
 
 interface CertificateFormProps {
   certificate?: Certificate;
   save: (name: string, settings: { cert: string; key: string }) => Promise<void>;
-  cancel: () => void;
+  back: string;
 }
 
 // CertificateForm is the name of a certificate and where each proxy finds its files.
-function CertificateForm({ certificate, save, cancel }: CertificateFormProps): JSX.Element {
+function CertificateForm({ certificate, save, back }: CertificateFormProps): JSX.Element {
   const [name, setName] = useState(certificate?.name ?? '');
   const [cert, setCert] = useState(certificate?.settings.cert ?? '');
   const [key, setKey] = useState(certificate?.settings.key ?? '');
@@ -188,9 +211,9 @@ function CertificateForm({ certificate, save, cancel }: CertificateFormProps): J
         }}
       />
       <div className="acts end">
-        <button type="button" className="flat" onClick={cancel}>
+        <Link to={back} className="button flat">
           Cancel
-        </button>
+        </Link>
         <button type="submit" className="go" disabled={busy}>
           Save
         </button>

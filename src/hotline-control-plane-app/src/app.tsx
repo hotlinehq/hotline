@@ -7,7 +7,7 @@ import { AddProxy } from './addproxy.tsx';
 import { AddApi } from './apiform.tsx';
 import { ApiPage } from './apipage.tsx';
 import { Apis } from './apis.tsx';
-import { Certificates } from './certificates.tsx';
+import { AddCertificate, Certificates, ChangeCertificate } from './certificates.tsx';
 import { Integration } from './integration.tsx';
 import { AddIntegration } from './integrationform.tsx';
 import { Integrations } from './integrations.tsx';
@@ -17,7 +17,7 @@ import { LoginServicePage, NewCodes } from './loginservice.tsx';
 import { ObservabilitySourcePage } from './observabilitysource.tsx';
 import type { SwitchedOn } from './loginservice.tsx';
 import { NoPage } from './nopage.tsx';
-import { OtelStorages } from './otelstorages.tsx';
+import { AddOtelStorage, ChangeOtelStorage, OtelStorages } from './otelstorages.tsx';
 import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
 import type { Place } from './place.ts';
@@ -294,8 +294,14 @@ function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
       return <NoPage />;
     case 'otel-storages':
       return <OtelStorages key={place.organization.id} place={place} />;
+    case 'otel-storages/add':
+      if (place.isAdmin) return <AddOtelStorage key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'certificates':
       return <Certificates key={place.organization.id} place={place} />;
+    case 'certificates/add':
+      if (place.isAdmin) return <AddCertificate key={place.organization.id} place={place} />;
+      return <NoPage />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
     case 'api-keys':
@@ -322,6 +328,11 @@ function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
       if (integration !== undefined) return <Integration key={integration} place={place} id={integration} />;
       const [, api] = /^apis\/([^/]+)$/.exec(page) ?? [];
       if (api !== undefined) return <ApiPage key={api} place={place} id={api} />;
+      const [, storage] = /^otel-storages\/([^/]+)$/.exec(page) ?? [];
+      if (storage !== undefined && place.isAdmin) return <ChangeOtelStorage key={storage} place={place} id={storage} />;
+      const [, certificate] = /^certificates\/([^/]+)$/.exec(page) ?? [];
+      if (certificate !== undefined && place.isAdmin)
+        return <ChangeCertificate key={certificate} place={place} id={certificate} />;
       const [, config] = /^proxy-configs\/([^/]+)$/.exec(page) ?? [];
       if (config !== undefined) return <ProxyConfigPage key={config} place={place} id={config} />;
       const [, changed, newer, older] = /^specs\/([^/]+)\/changes\/([^/]+)(?:\/([^/]+))?$/.exec(page) ?? [];

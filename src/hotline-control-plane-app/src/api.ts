@@ -344,6 +344,9 @@ const certificatePath = (id: string): string => `/api/v1/certificates/${encodeUR
 export const listOtelStorages = (organization: string): Promise<OtelStorage[]> =>
   inside(organization).get('/api/v1/otel-storages', read.otelStorages);
 
+export const getOtelStorage = (organization: string, id: string): Promise<OtelStorage> =>
+  inside(organization).get(otelStoragePath(id), read.otelStorage);
+
 export const createOtelStorage = (organization: string, otelStorage: NewOtelStorage): Promise<OtelStorage> =>
   inside(organization).ask('/api/v1/otel-storages', otelStorage, read.otelStorage);
 
@@ -358,6 +361,9 @@ export const deleteOtelStorage = (organization: string, id: string): Promise<voi
 
 export const listCertificates = (organization: string): Promise<Certificate[]> =>
   inside(organization).get('/api/v1/certificates', read.certificates);
+
+export const getCertificate = (organization: string, id: string): Promise<Certificate> =>
+  inside(organization).get(certificatePath(id), read.certificate);
 
 export const createCertificate = (organization: string, certificate: NewCertificate): Promise<Certificate> =>
   inside(organization).ask('/api/v1/certificates', certificate, read.certificate);

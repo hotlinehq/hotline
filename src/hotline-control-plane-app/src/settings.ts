@@ -475,6 +475,38 @@ export function otelStorageIn(line: ExporterLine): Values {
 
 type Content = Settings & { name: string; tags?: Tags };
 
+// pathArrow parts the names of a place, from its section down to one setting. The app
+// shows each name as a chip, so a place reads as a path and never as code.
+export const pathArrow = ' › ';
+
+// itemNames names each item of a list by what it is, never by where it stands: an
+// exporter by the address it sends to, another item by its first setting. A name
+// that comes again gets an ordinal word, such as "console, second".
+function itemNames(items: readonly unknown[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const name = itemName(item);
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    return count === 1 ? name : `${name}, ${ordinals[count] ?? `number ${count.toString()}`}`;
+  });
+}
+
+const ordinals: Record<number, string> = { 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth' };
+
+export function itemName(item: unknown): string {
+  if (typeof item === 'string') return item;
+  if (!isValues(item)) return JSON.stringify(item);
+  const otlp = item['otlp'];
+  if (isValues(otlp) && typeof otlp['endpoint'] === 'string') return addressOf(otlp['endpoint']);
+  return Object.keys(item)[0] ?? 'empty';
+}
+
+// addressOf is an endpoint without its scheme, as people say it: 127.0.0.1:4318.
+function addressOf(endpoint: string): string {
+  return endpoint.replace(/^[a-z]+:\/\//, '').replace(/\/$/, '');
+}
+
 // placesOf gives each single setting with its place, in an order that stays the same.
 export function placesOf({
   name,
@@ -493,10 +525,10 @@ export function placesOf({
   const places = new Map([['name', name]]);
   const add = (place: string, value: unknown): void => {
     const inside: readonly [string, unknown][] = Array.isArray(value)
-      ? value.map((item: unknown, at) => [`${place}[${at + 1}]`, item])
+      ? itemNames(value).map((item, at) => [`${place}${pathArrow}${item}`, value[at]])
       : Object.entries(isValues(value) ? value : {})
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
-          .map(([each, item]) => [`${place}.${each}`, item]);
+          .map(([each, item]) => [`${place}${pathArrow}${each}`, item]);
     for (const [at, item] of inside) add(at, item);
     if (inside.length === 0) places.set(place, typeof value === 'string' ? value : JSON.stringify(value));
   };
@@ -517,7 +549,7 @@ export function placesOf({
   }
   if (telemetryOtelStorageId !== undefined) {
     const to = otelStorages.find(({ id }) => id === telemetryOtelStorageId);
-    places.set('telemetry.otelStorage', to?.name ?? telemetryOtelStorageId);
+    places.set(`telemetry${pathArrow}OTel storage`, to?.name ?? telemetryOtelStorageId);
   }
   return places;
 }

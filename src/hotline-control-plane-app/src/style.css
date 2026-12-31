@@ -586,6 +586,10 @@ svg.rate .seen {
   --columns: minmax(0, 1fr) minmax(0, 1.6fr) 130px 160px 100px 90px;
 }
 
+.shared {
+  --columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr) 110px 90px;
+}
+
 .capabilities {
   --columns: minmax(0, 1fr) 60px 60px 60px;
 }
@@ -1033,7 +1037,8 @@ dd {
   }
 
   .tokens,
-  .keys {
+  .keys,
+  .shared {
     --columns: minmax(0, 1fr) 90px;
   }
 
@@ -1415,7 +1420,7 @@ categorical colours of the data-viz palette, each stepped for the dark page. */
   fill: var(--series);
 }
 
-.key {
+.swatch {
   display: inline-block;
   width: 10px;
   height: 3px;
@@ -1617,6 +1622,22 @@ fieldset.stage {
 
 .file .key {
   color: var(--main);
+}
+
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-weight: normal;
+}
+
+.path .crumb {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  white-space: nowrap;
 }
 
 .file .text {

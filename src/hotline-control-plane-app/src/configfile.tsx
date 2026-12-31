@@ -60,8 +60,16 @@ export function ConfigFile({ config }: { config: ProxyConfig }): JSX.Element {
       </span>,
     );
   };
-  say(0, <span className="comment"># 2. Checks are set for you: each proxy gets the apis of its integrations.</span>);
+  // Checks, stage 2, have no section: they come after the ingresses and their certificates.
+  let checksSaid = false;
   for (const [section, value] of Object.entries(file)) {
+    if (!checksSaid && section !== 'listeners' && section !== 'certs') {
+      say(
+        0,
+        <span className="comment"># 2. Checks are set for you: each proxy gets the apis of its integrations.</span>,
+      );
+      checksSaid = true;
+    }
     const comment = comments[section];
     if (comment !== undefined) say(0, <span className="comment"># {comment}</span>);
     write(section, value, 0, say, names);

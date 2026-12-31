@@ -16,11 +16,11 @@ import { useAction, useAsked } from './asking.ts';
 import { ConfigFile } from './configfile.tsx';
 import { Confirm } from './confirm.tsx';
 import { NoPage } from './nopage.tsx';
-import { Field, Icon, Note, Table, TagList, Title, focusHere, focusTitle } from './parts.tsx';
+import { Field, Icon, Note, Path, Table, TagList, Title, focusHere, focusTitle } from './parts.tsx';
 import type { Place } from './place.ts';
 import { Differences, ProxyConfigEditor, Problems, contentOf } from './proxyconfigform.tsx';
 import type { ProxyConfig, Tags } from './read.ts';
-import { differencesOf, placesOf } from './settings.ts';
+import { differencesOf, itemName, pathArrow, placesOf } from './settings.ts';
 import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 // Changing is the version that changes, as it was when the form opened, and the older
@@ -273,7 +273,7 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
     labelsOf(config),
     [
       ...(config.otelStorages ?? []).map(({ name }) => name),
-      ...config.exporters.map((_, at) => `OTel storage ${at + 1} written here`),
+      ...config.exporters.map((exporter) => `${itemName(exporter)}, written here`),
     ].join(', '),
   ];
   const chosen = open === undefined ? undefined : stages[open];
@@ -307,13 +307,11 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
             <Table of="said-settings" names={{ Setting: '', Value: '' }}>
               {places
                 .filter(([at]) =>
-                  chosen.sections.some(
-                    (section) => at === section || at.startsWith(`${section}.`) || at.startsWith(`${section}[`),
-                  ),
+                  chosen.sections.some((section) => at === section || at.startsWith(`${section}${pathArrow}`)),
                 )
                 .map(([at, value]) => (
                   <li key={at} className="row">
-                    <b>{at}</b>
+                    <Path place={at} />
                     <span className="value">{value}</span>
                   </li>
                 ))}

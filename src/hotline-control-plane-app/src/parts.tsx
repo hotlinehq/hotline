@@ -2,6 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { ComponentProps, JSX, ReactNode } from 'react';
 import type { Proxy, Tags } from './read.ts';
+import { pathArrow } from './settings.ts';
 
 const drawings = {
   hotline: 'M3 12h4l3-7 4 14 3-7h4',
@@ -40,6 +41,23 @@ export function Icon({ of, className }: { of: keyof typeof drawings; className?:
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
       <path d={drawings[of]} />
     </svg>
+  );
+}
+
+// Path shows the place of a setting as chips, from its section down to the
+// setting, so that no place reads as code. The arrows between them are text too,
+// so that the row reads as one line.
+export function Path({ place }: { place: string }): JSX.Element {
+  const names = place.split(pathArrow);
+  return (
+    <b className="path">
+      {names.map((name, at) => (
+        <span key={names.slice(0, at + 1).join(pathArrow)}>
+          {at > 0 && <span className="soft">{pathArrow}</span>}
+          <span className="crumb">{name}</span>
+        </span>
+      ))}
+    </b>
   );
 }
 

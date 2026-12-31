@@ -14,7 +14,7 @@ import {
 import { Link, go } from './address.tsx';
 import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
-import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
+import { Field, Icon, Note, Path, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { Certificate, OtelStorage, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
 import {
@@ -987,7 +987,7 @@ export function Differences({ of }: { of: Difference[] }): JSX.Element {
     <Table of="settings" names={{ Setting: '', Before: '', Now: '' }}>
       {of.map(({ place, before, now }) => (
         <li key={place} className="row">
-          <b>{place}</b>
+          <Path place={place} />
           <span className="value">{before ?? <span className="soft">None</span>}</span>
           <span className="value">{now ?? <span className="soft">None</span>}</span>
         </li>

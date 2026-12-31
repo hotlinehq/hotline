@@ -1,105 +1,88 @@
 // The OTel storages that the proxy configs of an organization share: the
 // places, such as OpenTelemetry collectors, that proxies send their records to.
-// A change goes at once into each proxy config that uses it.
+// A change goes at once into each proxy config that uses it. The list, the page
+// to add one and the page to change one look as those of the other things.
 import { useCallback, useState } from 'react';
 import type { JSX } from 'react';
-import { changeOtelStorage, createOtelStorage, deleteOtelStorage, listOtelStorages, messageOf } from './api.ts';
-import { Link } from './address.tsx';
+import {
+  changeOtelStorage,
+  createOtelStorage,
+  deleteOtelStorage,
+  getOtelStorage,
+  listOtelStorages,
+  messageOf,
+} from './api.ts';
+import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
 import { Confirm } from './confirm.tsx';
-import { Field, Note, Title } from './parts.tsx';
+import { Field, Note, Table, Title } from './parts.tsx';
 import type { Place } from './place.ts';
 import { OtelStorageFields, Problems } from './proxyconfigform.tsx';
 import type { OtelStorage } from './read.ts';
 import { WrongLine, otelStorageIn, otelStorageLineOf } from './settings.ts';
 import type { ExporterLine } from './settings.ts';
 
+const changedOn = (at: string): string => new Date(at).toLocaleDateString(undefined, { dateStyle: 'medium' });
+
 export function OtelStorages({ place }: { place: Place }): JSX.Element {
   const organization = place.organization.id;
-  const storages = useAsked(
+  const { answer: storages, error } = useAsked(
     useCallback(() => listOtelStorages(organization), [organization]),
     30,
   );
   return (
     <>
-      <Title>OTel storage</Title>
+      <div className="head">
+        <Title>OTel storage</Title>
+        {place.isAdmin && (
+          <Link to={place.of('otel-storages/add')} className="button go">
+            Add an OTel storage
+          </Link>
+        )}
+      </div>
       <p className="soft">
         Places that proxies send their records to over OpenTelemetry, such as an OpenTelemetry collector. They are
         shared by <Link to={place.of('proxy-configs')}>proxy configs</Link>. A change goes at once into each proxy
         config that uses it, as a new version, and so to its proxies.
       </p>
-      {storages.error !== undefined && <Note kind="failed">{messageOf(storages.error)}</Note>}
-      <ul className="parts">
-        {(storages.answer ?? []).map((storage) => (
-          <OtelStorageItem key={storage.id} place={place} storage={storage} done={storages.again} />
-        ))}
-        {storages.answer?.length === 0 && <li className="none">None yet.</li>}
-      </ul>
-      {place.isAdmin && <AddOtelStorage place={place} saved={storages.answer ?? []} done={storages.again} />}
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {storages !== undefined && (
+        <Table of="shared" names={{ Name: '', Address: 'below', 'Records wait in': 'below', Changed: 'below' }}>
+          {storages.map((storage) => (
+            <Storage key={storage.id} place={place} storage={storage} />
+          ))}
+          {storages.length === 0 && <li className="none">No OTel storage yet.</li>}
+        </Table>
+      )}
     </>
   );
 }
 
-function OtelStorageItem({
-  place,
-  storage,
-  done,
-}: {
-  place: Place;
-  storage: OtelStorage;
-  done: () => void;
-}): JSX.Element {
-  // editing is the version the form was opened on, so that a newer one saved
-  // meanwhile refuses the save, however often the list refreshes.
-  const [editing, setEditing] = useState<number>();
+// Storage is one line of the list. For an admin it leads to the page that changes it.
+function Storage({ place, storage }: { place: Place; storage: OtelStorage }): JSX.Element {
   const line = otelStorageLineOf(storage.settings);
-  if (editing !== undefined)
-    return (
-      <li className="card">
-        <OtelStorageForm
-          name={storage.name}
-          line={line}
-          save={async (name, settings) => {
-            await changeOtelStorage(place.organization.id, storage.id, { name, settings, version: editing });
-            setEditing(undefined);
-            done();
-          }}
-          cancel={() => {
-            setEditing(undefined);
-          }}
-        />
-      </li>
-    );
+  const cells = (
+    <>
+      <b>{storage.name}</b>
+      <span className="below value" data-name="Address">
+        {line.endpoint}
+      </span>
+      <span className="below value" data-name="Records wait in">
+        {line.queueFolder}
+      </span>
+      <span className="below" data-name="Changed">
+        {changedOn(storage.changedAt)}
+      </span>
+    </>
+  );
   return (
-    <li className="part">
-      <div>
-        <b>{storage.name}</b>
-        <span className="soft">{line.endpoint}</span>
-      </div>
-      {place.isAdmin && (
-        <div className="acts">
-          <button
-            type="button"
-            aria-label={`Edit ${storage.name}`}
-            onClick={() => {
-              setEditing(storage.version);
-            }}
-          >
-            Edit
-          </button>
-          <Confirm
-            label="Remove"
-            about={storage.name}
-            question={`Remove “${storage.name}”?`}
-            yes="Remove the OTel storage"
-            run={async () => {
-              await deleteOtelStorage(place.organization.id, storage.id);
-              done();
-            }}
-          >
-            Only one that no proxy config uses can go.
-          </Confirm>
-        </div>
+    <li>
+      {place.isAdmin ? (
+        <Link to={place.of(`otel-storages/${storage.id}`)} className="row">
+          {cells}
+        </Link>
+      ) : (
+        <div className="row">{cells}</div>
       )}
     </li>
   );
@@ -114,36 +97,85 @@ function freeFolder(saved: readonly OtelStorage[]): string {
   return `/var/lib/hotline/queue/otel-storage-${at}`;
 }
 
-function AddOtelStorage({ place, saved, done }: { place: Place; saved: OtelStorage[]; done: () => void }): JSX.Element {
-  const [adding, setAdding] = useState(false);
-  if (!adding)
-    return (
-      <div>
-        <button
-          type="button"
-          onClick={() => {
-            setAdding(true);
+export function AddOtelStorage({ place }: { place: Place }): JSX.Element {
+  const organization = place.organization.id;
+  const { answer: saved, error } = useAsked(
+    useCallback(() => listOtelStorages(organization), [organization]),
+    30,
+  );
+  const back = place.of('otel-storages');
+  return (
+    <>
+      <div className="head">
+        <Title>Add an OTel storage</Title>
+        <Link to={back} className="button flat">
+          Close
+        </Link>
+      </div>
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {saved !== undefined && (
+        <div className="card">
+          <OtelStorageForm
+            name=""
+            line={otelStorageLineOf({ queueFolder: freeFolder(saved), queueDisk: '1GiB' })}
+            back={back}
+            save={async (name, settings) => {
+              await createOtelStorage(organization, { name, settings });
+              go(back);
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+export function ChangeOtelStorage({ place, id }: { place: Place; id: string }): JSX.Element {
+  const organization = place.organization.id;
+  // It is asked once: the form keeps the version it opened on, so that a newer one
+  // saved meanwhile refuses the save.
+  const { answer: storage, error } = useAsked(
+    useCallback(() => getOtelStorage(organization, id), [organization, id]),
+    3600,
+  );
+  const back = place.of('otel-storages');
+  return (
+    <>
+      <div className="head">
+        <Title>{storage === undefined ? 'OTel storage' : `Change ${storage.name}`}</Title>
+        <Link to={back} className="button flat">
+          Close
+        </Link>
+      </div>
+      {error !== undefined && <Note kind="failed">{messageOf(error)}</Note>}
+      {storage !== undefined && (
+        <div className="card">
+          <OtelStorageForm
+            name={storage.name}
+            line={otelStorageLineOf(storage.settings)}
+            back={back}
+            save={async (name, settings) => {
+              await changeOtelStorage(organization, id, { name, settings, version: storage.version });
+              go(back);
+            }}
+          />
+        </div>
+      )}
+      {storage !== undefined && (
+        <Confirm
+          label="Remove"
+          about={storage.name}
+          question={`Remove “${storage.name}”?`}
+          yes="Remove the OTel storage"
+          run={async () => {
+            await deleteOtelStorage(organization, id);
+            go(back);
           }}
         >
-          Add an OTel storage
-        </button>
-      </div>
-    );
-  return (
-    <div className="card">
-      <OtelStorageForm
-        name=""
-        line={otelStorageLineOf({ queueFolder: freeFolder(saved), queueDisk: '1GiB' })}
-        save={async (name, settings) => {
-          await createOtelStorage(place.organization.id, { name, settings });
-          setAdding(false);
-          done();
-        }}
-        cancel={() => {
-          setAdding(false);
-        }}
-      />
-    </div>
+          Only one that no proxy config uses can go.
+        </Confirm>
+      )}
+    </>
   );
 }
 
@@ -151,11 +183,11 @@ interface OtelStorageFormProps {
   name: string;
   line: ExporterLine;
   save: (name: string, settings: Record<string, unknown>) => Promise<void>;
-  cancel: () => void;
+  back: string;
 }
 
 // OtelStorageForm is the name of an OTel storage and the settings of its otlp exporter.
-function OtelStorageForm({ name: first, line: start, save, cancel }: OtelStorageFormProps): JSX.Element {
+function OtelStorageForm({ name: first, line: start, save, back }: OtelStorageFormProps): JSX.Element {
   const [name, setName] = useState(first);
   const [line, setLine] = useState(start);
   const [wrong, setWrong] = useState('');
@@ -194,9 +226,9 @@ function OtelStorageForm({ name: first, line: start, save, cancel }: OtelStorage
       />
       {wrong !== '' && <Note kind="failed">{wrong}</Note>}
       <div className="acts end">
-        <button type="button" className="flat" onClick={cancel}>
+        <Link to={back} className="button flat">
           Cancel
-        </button>
+        </Link>
         <button type="submit" className="go" disabled={busy}>
           Save
         </button>

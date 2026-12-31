@@ -338,6 +338,11 @@ export class Hotline {
   }
 
   // opensProxyConfig opens the page of one.
+  // opens follows the line of a list that has a name, to the page of what it names.
+  async opens(name: string): Promise<void> {
+    await this.row(name).getByRole('link').click();
+  }
+
   async opensProxyConfig(name: string): Promise<void> {
     await this.follow('Proxy configs');
     await this.page.getByRole('link', { name: new RegExp(`^${name}`) }).click();
