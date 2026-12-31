@@ -31,6 +31,18 @@ test('an admin makes an API key, and a program calls with it', async ({ hotline,
   await expect(hotline.page.getByText(key)).toHaveCount(0);
 });
 
+test('a key for OTel storages and certificates is listed with what it may do', async ({ hotline, request }) => {
+  await hotline.as('admin');
+  const { key, address } = await hotline.hasApiKey('Records', 'Write OTel storages', 'Read certificates');
+  await expect(hotline.page.getByLabel('the command', { exact: true })).toContainText(`${address}certificates`);
+  expect((await request.get(`${address}certificates`, { headers: { Authorization: `Bearer ${key}` } })).status()).toBe(
+    200,
+  );
+  await hotline.follow('I saved it');
+
+  await expect(hotline.row('Records')).toContainText(/certificates:read\s*otel-storages:write/);
+});
+
 test('an admin deletes an API key, and it works no more', async ({ hotline, request }) => {
   await hotline.as('admin');
   const { key, address } = await hotline.hasApiKey('Old program', 'Write specs');

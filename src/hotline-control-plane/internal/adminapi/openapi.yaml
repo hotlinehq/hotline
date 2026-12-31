@@ -946,7 +946,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigList' }
-              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createProxyConfig
@@ -983,7 +983,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}:
     get:
@@ -999,7 +999,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeProxyConfig
@@ -1020,14 +1020,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ChangedProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectorIds: [0197f3a0-0000-7000-8000-00000000000d], certificateIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorageIds: [0197f3a0-0000-7000-8000-00000000000d], certificateIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteProxyConfig
@@ -1058,7 +1058,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
-              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryCollectorId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], telemetryOtelStorageId: 0197f3a0-0000-7000-8000-00000000000d, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}/rollout:
     get:
@@ -1079,95 +1079,95 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyConfigRollout' }
               example: { version: 3, savedAt: '2027-01-01T12:00:00Z', onVersion: 1180, taking: 42, notConnected: 7, failed: [{ problem: 'listener apps: port 8443 is taken', proxies: 2 }, { problem: 'cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there', proxies: 1 }], programs: [{ version: 0.9.0, proxies: 1200 }, { version: 0.8.2, proxies: 32 }] }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/collectors:
+  /api/v1/otel-storages:
     get:
-      operationId: listCollectors
+      operationId: listOtelStorages
       tags: [Proxies]
-      summary: List the collectors
+      summary: List the OTel storages
       description: In the order of their names.
-      security: [{ session: [viewer], organization: [] }, { apiKey: ['collectors:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['otel-storages:read'] }]
       responses:
         '200':
-          description: The collectors.
+          description: The OTel storages.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CollectorList' }
-              example: { collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
+              schema: { $ref: '#/components/schemas/OtelStorageList' }
+              example: { otelStorages: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
-      operationId: createCollector
+      operationId: createOtelStorage
       tags: [Proxies]
-      summary: Add a collector
+      summary: Add an OTel storage
       description: |-
-        An OpenTelemetry collector that proxies send their records to: the settings of an otlp exporter in a
+        An OTel storage, such as an OpenTelemetry collector, that proxies send their records to: the settings of an otlp exporter in a
         proxy's config file, with an `endpoint`, and no secrets, as in a proxy config. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-        then. Its name is only for people, and no other collector of the organization has it, or the reply
-        is a `409`. So it is when the organization has 100 collectors already.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['collectors:write'] }]
+        then. Its name is only for people, and no other OTel storage of the organization has it, or the reply
+        is a `409`. So it is when the organization has 100 OTel storages already.
+      security: [{ session: [admin], organization: [] }, { apiKey: ['otel-storages:write'] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NewCollector' }
+            schema: { $ref: '#/components/schemas/NewOtelStorage' }
             example: { name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB } }
       responses:
         '201':
-          description: The collector.
+          description: The OTel storage.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Collector' }
+              schema: { $ref: '#/components/schemas/OtelStorage' }
               example: { id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/collectors/{collectorId}:
+  /api/v1/otel-storages/{otelStorageId}:
     get:
-      operationId: getCollector
+      operationId: getOtelStorage
       tags: [Proxies]
-      summary: See a collector
-      security: [{ session: [viewer], organization: [] }, { apiKey: ['collectors:read'] }]
+      summary: See an OTel storage
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['otel-storages:read'] }]
       parameters:
-        - { name: collectorId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: otelStorageId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
-          description: The collector.
+          description: The OTel storage.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Collector' }
+              schema: { $ref: '#/components/schemas/OtelStorage' }
               example: { id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
-      operationId: changeCollector
+      operationId: changeOtelStorage
       tags: [Proxies]
-      summary: Change a collector
+      summary: Change an OTel storage
       description: |-
         Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
         new version with the new copy at once, so its proxies get it after the exporters. When one of those
         configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
         somebody changed it since, the reply is a `409`.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['collectors:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['otel-storages:write'] }]
       parameters:
-        - { name: collectorId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: otelStorageId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ChangedCollector' }
+            schema: { $ref: '#/components/schemas/ChangedOtelStorage' }
             example: { name: Grafana EU, settings: { endpoint: 'https://otlp-eu.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Collector' }
+              schema: { $ref: '#/components/schemas/OtelStorage' }
               example: { id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp-eu.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 2, changedAt: '2027-01-01T13:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
-      operationId: deleteCollector
+      operationId: deleteOtelStorage
       tags: [Proxies]
-      summary: Delete a collector
+      summary: Delete an OTel storage
       description: Only one that the newest version of no proxy config uses, or the reply is a `409`.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['collectors:delete'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['otel-storages:delete'] }]
       parameters:
-        - { name: collectorId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: otelStorageId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: It is gone.
@@ -2025,7 +2025,7 @@ components:
     Capability:
       type: string
       description: One thing that a program with an API key may do.
-      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete', 'collectors:read', 'collectors:write', 'collectors:delete', 'certificates:read', 'certificates:write', 'certificates:delete', 'metrics:read']
+      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete', 'otel-storages:read', 'otel-storages:write', 'otel-storages:delete', 'certificates:read', 'certificates:write', 'certificates:delete', 'metrics:read']
     NewApiKey:
       type: object
       required: [name, capabilities]
@@ -2068,7 +2068,7 @@ components:
     ProxyExporter:
       type: object
       description: |-
-        One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is a collector of its own, named in `collectorIds`.
+        One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is an OTel storage of its own, named in `otelStorageIds`.
       additionalProperties: true
     ProxyRecords:
       type: object
@@ -2115,37 +2115,37 @@ components:
       properties:
         version: { type: string }
         proxies: { type: integer }
-    Collector:
+    OtelStorage:
       type: object
       required: [id, name, settings, version, changedAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: Only for people. }
-        settings: { $ref: '#/components/schemas/CollectorSettings' }
+        settings: { $ref: '#/components/schemas/OtelStorageSettings' }
         version: { type: integer, description: Counts from 1. }
         changedAt: { type: string, format: date-time }
-    CollectorSettings:
+    OtelStorageSettings:
       type: object
       description: The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`.
       additionalProperties: true
-    NewCollector:
+    NewOtelStorage:
       type: object
       required: [name, settings]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For people to read, on one line. Spaces around it are dropped.' }
-        settings: { $ref: '#/components/schemas/CollectorSettings' }
-    ChangedCollector:
+        settings: { $ref: '#/components/schemas/OtelStorageSettings' }
+    ChangedOtelStorage:
       type: object
       required: [name, settings, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For people to read, on one line. Spaces around it are dropped.' }
-        settings: { $ref: '#/components/schemas/CollectorSettings' }
+        settings: { $ref: '#/components/schemas/OtelStorageSettings' }
         version: { type: integer, minimum: 1, description: The version that was changed. It has to be the newest. }
-    CollectorList:
+    OtelStorageList:
       type: object
-      required: [collectors]
+      required: [otelStorages]
       properties:
-        collectors: { type: array, description: In the order of their names., items: { $ref: '#/components/schemas/Collector' } }
+        otelStorages: { type: array, description: In the order of their names., items: { $ref: '#/components/schemas/OtelStorage' } }
     Certificate:
       type: object
       required: [id, name, settings, version, changedAt]
@@ -2195,8 +2195,8 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        collectorIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The collectors it sends to, after its exporters.' }
-        telemetryCollectorId: { type: string, format: uuid, description: 'The collector of `collectorIds` that also gets the proxy''s own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.' }
+        otelStorageIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The OTel storages it sends to, after its exporters.' }
+        telemetryOtelStorageId: { type: string, format: uuid, description: 'The OTel storage of `otelStorageIds` that also gets the proxy''s own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.' }
         certificateIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name.' }
     ChangedProxyConfig:
       type: object
@@ -2213,8 +2213,8 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        collectorIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The collectors it sends to, after its exporters.' }
-        telemetryCollectorId: { type: string, format: uuid, description: 'The collector of `collectorIds` that also gets the proxy''s own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.' }
+        otelStorageIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The OTel storages it sends to, after its exporters.' }
+        telemetryOtelStorageId: { type: string, format: uuid, description: 'The OTel storage of `otelStorageIds` that also gets the proxy''s own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.' }
         certificateIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name.' }
         version: { type: integer, minimum: 1, description: The version that was changed. It has to be the newest. }
     ProxyConfig:
@@ -2234,8 +2234,8 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        collectors: { type: array, items: { $ref: '#/components/schemas/Collector' }, description: 'Copies of the collectors it sends to, as they were when this version was saved.' }
-        telemetryCollectorId: { type: string, format: uuid, description: 'The collector of `collectors` that also gets the proxy''s own numbers.' }
+        otelStorages: { type: array, items: { $ref: '#/components/schemas/OtelStorage' }, description: 'Copies of the OTel storages it sends to, as they were when this version was saved.' }
+        telemetryOtelStorageId: { type: string, format: uuid, description: 'The OTel storage of `otelStorages` that also gets the proxy''s own numbers.' }
         certificates: { type: array, items: { $ref: '#/components/schemas/Certificate' }, description: 'Copies of the certificates it has, as they were when this version was saved.' }
         version: { type: integer, description: Counts from 1. }
         savedAt: { type: string, format: date-time }

@@ -31,10 +31,10 @@ const things: readonly { name: string; thing: string; can: readonly Capability[]
     can: ['proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete'],
   },
   {
-    name: 'Collectors',
-    thing: 'collectors',
-    readAt: 'collectors',
-    can: ['collectors:read', 'collectors:write', 'collectors:delete'],
+    name: 'OTel storages',
+    thing: 'OTel storages',
+    readAt: 'otel-storages',
+    can: ['otel-storages:read', 'otel-storages:write', 'otel-storages:delete'],
   },
   {
     name: 'Certificates',

@@ -8,9 +8,9 @@ import type {
   Capability,
   Certificate,
   ChangedProxyConfig,
-  Collector,
+  OtelStorage,
   NewCertificate,
-  NewCollector,
+  NewOtelStorage,
   ProxyConfigRollout,
   CreatedApiKey,
   CreatedProxyToken,
@@ -337,24 +337,24 @@ export const deleteProxyConfig = (organization: string, id: string): Promise<voi
 export const getProxyConfigRollout = (organization: string, id: string): Promise<ProxyConfigRollout> =>
   inside(organization).get(`${proxyConfigPath(id)}/rollout`, read.proxyConfigRollout);
 
-// Collectors and certificates are shared by proxy configs, by their ids.
-const collectorPath = (id: string): string => `/api/v1/collectors/${encodeURIComponent(id)}`;
+// OTel storages and certificates are shared by proxy configs, by their ids.
+const otelStoragePath = (id: string): string => `/api/v1/otel-storages/${encodeURIComponent(id)}`;
 const certificatePath = (id: string): string => `/api/v1/certificates/${encodeURIComponent(id)}`;
 
-export const listCollectors = (organization: string): Promise<Collector[]> =>
-  inside(organization).get('/api/v1/collectors', read.collectors);
+export const listOtelStorages = (organization: string): Promise<OtelStorage[]> =>
+  inside(organization).get('/api/v1/otel-storages', read.otelStorages);
 
-export const createCollector = (organization: string, collector: NewCollector): Promise<Collector> =>
-  inside(organization).ask('/api/v1/collectors', collector, read.collector);
+export const createOtelStorage = (organization: string, otelStorage: NewOtelStorage): Promise<OtelStorage> =>
+  inside(organization).ask('/api/v1/otel-storages', otelStorage, read.otelStorage);
 
-export const changeCollector = (
+export const changeOtelStorage = (
   organization: string,
   id: string,
-  collector: NewCollector & { version: number },
-): Promise<Collector> => inside(organization).ask(collectorPath(id), collector, read.collector, 'PUT');
+  otelStorage: NewOtelStorage & { version: number },
+): Promise<OtelStorage> => inside(organization).ask(otelStoragePath(id), otelStorage, read.otelStorage, 'PUT');
 
-export const deleteCollector = (organization: string, id: string): Promise<void> =>
-  inside(organization).act('DELETE', collectorPath(id));
+export const deleteOtelStorage = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', otelStoragePath(id));
 
 export const listCertificates = (organization: string): Promise<Certificate[]> =>
   inside(organization).get('/api/v1/certificates', read.certificates);

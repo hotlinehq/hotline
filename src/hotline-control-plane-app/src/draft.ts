@@ -7,7 +7,7 @@ import type { TagLine } from './tagfields.tsx';
 
 // shape is the shape of the lines a draft keeps. Raise it whenever a line of the form
 // gains or loses a field, so that a draft of an older build is dropped, not misread.
-const shape = 1;
+const shape = 2;
 
 export interface Draft {
   shape?: number;

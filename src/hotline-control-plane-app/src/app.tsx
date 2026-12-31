@@ -7,6 +7,7 @@ import { AddProxy } from './addproxy.tsx';
 import { AddApi } from './apiform.tsx';
 import { ApiPage } from './apipage.tsx';
 import { Apis } from './apis.tsx';
+import { Certificates } from './certificates.tsx';
 import { Integration } from './integration.tsx';
 import { AddIntegration } from './integrationform.tsx';
 import { Integrations } from './integrations.tsx';
@@ -16,6 +17,7 @@ import { LoginServicePage, NewCodes } from './loginservice.tsx';
 import { ObservabilitySourcePage } from './observabilitysource.tsx';
 import type { SwitchedOn } from './loginservice.tsx';
 import { NoPage } from './nopage.tsx';
+import { OtelStorages } from './otelstorages.tsx';
 import { Icon, Note, Title } from './parts.tsx';
 import { placeOf } from './place.ts';
 import type { Place } from './place.ts';
@@ -23,7 +25,6 @@ import { Proxies } from './proxies.tsx';
 import { ProxyConfigPage } from './proxyconfig.tsx';
 import { AddProxyConfig } from './proxyconfigform.tsx';
 import { ProxyConfigs } from './proxyconfigs.tsx';
-import { SharedParts } from './sharedparts.tsx';
 import type { Me, Membership } from './read.ts';
 import { AddSpec } from './specform.tsx';
 import { Spec } from './spec.tsx';
@@ -149,7 +150,8 @@ const pages = [
   { path: 'specs', title: 'Specs', icon: 'spec' },
   { path: 'proxies', title: 'Proxies', icon: 'proxy' },
   { path: 'proxy-configs', title: 'Proxy configs', icon: 'config' },
-  { path: 'collectors', title: 'Collectors and certificates', icon: 'source' },
+  { path: 'otel-storages', title: 'OTel storage', icon: 'storage' },
+  { path: 'certificates', title: 'Certificates', icon: 'certificate' },
   { path: 'tokens', title: 'Tokens', icon: 'token' },
   { path: 'users', title: 'Users', icon: 'user' },
   { path: 'invitations', title: 'Invitations', icon: 'invitation' },
@@ -290,8 +292,10 @@ function Page({ me, place, page, switchedOn }: PageProps): JSX.Element | null {
     case 'proxy-configs/add':
       if (place.isAdmin) return <AddProxyConfig key={place.organization.id} place={place} />;
       return <NoPage />;
-    case 'collectors':
-      return <SharedParts key={place.organization.id} place={place} />;
+    case 'otel-storages':
+      return <OtelStorages key={place.organization.id} place={place} />;
+    case 'certificates':
+      return <Certificates key={place.organization.id} place={place} />;
     case 'tokens':
       return <Tokens key={place.organization.id} place={place} />;
     case 'api-keys':

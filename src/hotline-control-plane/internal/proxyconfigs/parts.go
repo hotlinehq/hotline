@@ -12,17 +12,18 @@ import (
 	"hotline-control-plane/internal/naming"
 )
 
-// What collectors and certificates refuse.
+// What OTel storages and certificates refuse. The messages reach API
+// clients, so they say "OTel storage", the API's word for a collector.
 var (
-	ErrPartName       = errors.New("the name of a collector or certificate is 1 to 100 characters on one line")
+	ErrPartName       = errors.New("the name of an OTel storage or certificate is 1 to 100 characters on one line")
 	ErrPartNameTaken  = errors.New("another one of the organization has this name")
-	ErrPartNotFound   = errors.New("no such collector or certificate")
+	ErrPartNotFound   = errors.New("no such OTel storage or certificate")
 	ErrNoPart         = errors.New("the organization has no such one to use")
 	ErrPartInUse      = errors.New("a proxy config uses it: take it out of that config first")
 	ErrPartOldVersion = errors.New("somebody changed it in the meantime: look at it, and change that one")
-	ErrPartChanged    = errors.New("a collector or certificate it uses changed in the meantime: save it again")
-	ErrTooManyParts   = errors.New("an organization has at most 100 collectors and 100 certificates: delete one that no config uses")
-	ErrCollector      = errors.New("a collector is the otlp section of an exporter, an object with an endpoint")
+	ErrPartChanged    = errors.New("an OTel storage or certificate it uses changed in the meantime: save it again")
+	ErrTooManyParts   = errors.New("an organization has at most 100 OTel storages and 100 certificates: delete one that no config uses")
+	ErrCollector      = errors.New("an OTel storage is the otlp section of an exporter, an object with an endpoint")
 	ErrCertificate    = errors.New("a certificate is the cert and key files a proxy reads on its machine, as cert and key")
 )
 
@@ -37,6 +38,15 @@ const (
 	// machine: an entry of the certs section.
 	Certificate Kind = "certificate"
 )
+
+// word is what people who use the API call a kind: a collector is an OTel
+// storage there (decision 57).
+func (k Kind) word() string {
+	if k == Collector {
+		return "OTel storage"
+	}
+	return string(k)
+}
 
 // Part is a collector or a certificate that many proxy configs of an
 // organization use (Peter, 2026-12-31, config page Q7). Each version of a
@@ -239,10 +249,10 @@ func (s Settings) withCopies(all []Part) (Settings, error) {
 		for _, name := range named {
 			at := slices.IndexFunc(all, func(part Part) bool { return part.ID == name.ID && part.Kind == kind })
 			if at < 0 {
-				return nil, fmt.Errorf("%w: %s %s", ErrNoPart, kind, name.ID)
+				return nil, fmt.Errorf("%w: %s %s", ErrNoPart, kind.word(), name.ID)
 			}
 			if slices.ContainsFunc(copies, func(part Part) bool { return part.ID == name.ID }) {
-				return nil, &SettingsError{[]string{fmt.Sprintf("%s “%s” is named twice", kind, all[at].Name)}}
+				return nil, &SettingsError{[]string{fmt.Sprintf("%s “%s” is named twice", kind.word(), all[at].Name)}}
 			}
 			copies = append(copies, all[at])
 		}
@@ -298,7 +308,7 @@ func (s Settings) namesIn(problems []string) []string {
 	named := slices.Clone(problems)
 	for i := range named {
 		for at, collector := range s.Collectors {
-			name := "collector “" + collector.Name + "”"
+			name := "OTel storage “" + collector.Name + "”"
 			named[i] = strings.ReplaceAll(named[i], fmt.Sprintf("exporters[%d]", len(s.Exporters)+at), name)
 			if endpoint, _ := collector.Settings["endpoint"].(string); alone(endpoint) {
 				named[i] = strings.ReplaceAll(named[i], "exporter "+endpoint, name)

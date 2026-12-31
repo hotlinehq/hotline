@@ -307,14 +307,14 @@ export class Hotline {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }
 
-  // hasCollector saves a collector that proxy configs can share, and gives its id.
-  async hasCollector(name: string, settings: object = toSource.otlp): Promise<string> {
-    return textAt(await this.call('/api/v1/collectors', { name, settings }), 'id');
+  // hasOtelStorage saves an OTel storage that proxy configs can share, and gives its id.
+  async hasOtelStorage(name: string, settings: object = toSource.otlp): Promise<string> {
+    return textAt(await this.call('/api/v1/otel-storages', { name, settings }), 'id');
   }
 
-  // changesCollector gives a collector another name, as another admin does.
-  async changesCollector(id: string, name: string): Promise<void> {
-    const changed = await this.api.put(`/api/v1/collectors/${id}`, {
+  // changesOtelStorage gives an OTel storage another name, as another admin does.
+  async changesOtelStorage(id: string, name: string): Promise<void> {
+    const changed = await this.api.put(`/api/v1/otel-storages/${id}`, {
       data: { name, settings: toSource.otlp, version: 1 },
       headers: this.headers(),
     });
@@ -389,12 +389,16 @@ export class Hotline {
     return (await this.page.getByLabel('the integration ID', { exact: true }).textContent()) ?? '';
   }
 
-  // hasApiKey makes an API key that may do one thing, and stays where it is shown.
-  async hasApiKey(name: string, may: string): Promise<{ key: string; address: string }> {
+  // hasApiKey makes an API key that may do the things named, and stays where it is shown.
+  async hasApiKey(name: string, ...may: string[]): Promise<{ key: string; address: string }> {
     await this.follow('API keys');
     await this.follow('Add an API key');
     await this.page.getByLabel('Name').fill(name);
-    await this.page.getByLabel(may).check();
+    // One after another, as each tick changes what the form has chosen.
+    await may.reduce(async (before, each) => {
+      await before;
+      await this.page.getByLabel(each).check();
+    }, Promise.resolve());
     await this.press('Make the API key');
     return {
       key: (await this.page.getByLabel('the key', { exact: true }).textContent()) ?? '',

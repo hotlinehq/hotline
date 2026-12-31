@@ -260,7 +260,7 @@ const stages = [
   { title: '1. Ingresses', sections: ['listeners'], none: 'No listener' },
   { title: '2. Checks', sections: [], none: 'Set for you' },
   { title: '3. Processing and signing', sections: ['records', 'ledger', 'specChecks'], none: 'As the proxy does it' },
-  { title: '4. Records go to', sections: ['collectors', 'exporters', 'telemetry'], none: 'Nowhere' },
+  { title: '4. Records go to', sections: ['otelStorages', 'exporters', 'telemetry'], none: 'Nowhere' },
 ] as const;
 
 // Pipeline shows the stages side by side, and the settings of the one picked under them.
@@ -272,8 +272,8 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
     'Spec of each api',
     labelsOf(config),
     [
-      ...(config.collectors ?? []).map(({ name }) => name),
-      ...config.exporters.map((_, at) => `collector ${at + 1} written here`),
+      ...(config.otelStorages ?? []).map(({ name }) => name),
+      ...config.exporters.map((_, at) => `OTel storage ${at + 1} written here`),
     ].join(', '),
   ];
   const chosen = open === undefined ? undefined : stages[open];
@@ -376,7 +376,7 @@ function Certificates({ place, config }: { place: Place; config: ProxyConfig }):
         ))}
       </ul>
       <p className="soft">
-        Change them on the page <Link to={place.of('collectors')}>Collectors and certificates</Link>.
+        Change them on the page <Link to={place.of('certificates')}>Certificates</Link>.
       </p>
     </section>
   );

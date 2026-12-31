@@ -7,7 +7,7 @@ import {
   createProxyConfig,
   allProxies,
   listCertificates,
-  listCollectors,
+  listOtelStorages,
   listProxyConfigs,
   messageOf,
 } from './api.ts';
@@ -16,10 +16,10 @@ import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
 import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { Certificate, Collector, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
+import type { Certificate, OtelStorage, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
 import {
   WrongLine,
-  collectorLineOf,
+  otelStorageLineOf,
   differencesOf,
   hourlyKeyTypes,
   isAmongOthers,
@@ -103,8 +103,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     setDraft(undefined);
     keepDraft(key, undefined);
   };
-  const { answer: collectors = [], error: noCollectors } = useAsked(
-    useCallback(() => listCollectors(organization), [organization]),
+  const { answer: otelStorages = [], error: noOtelStorages } = useAsked(
+    useCallback(() => listOtelStorages(organization), [organization]),
     30,
   );
   const { answer: certificates = [], error: noCertificates } = useAsked(
@@ -123,7 +123,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         place={place}
         before={before}
         now={reviewed}
-        collectors={collectors}
+        otelStorages={otelStorages}
         certificates={certificates}
         busy={busy}
         edit={() => {
@@ -181,8 +181,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           </button>
         </Note>
       )}
-      {(noCollectors ?? noCertificates) !== undefined && (
-        <Note kind="failed">{messageOf(noCollectors ?? noCertificates)}</Note>
+      {(noOtelStorages ?? noCertificates) !== undefined && (
+        <Note kind="failed">{messageOf(noOtelStorages ?? noCertificates)}</Note>
       )}
       <Field
         label="Name"
@@ -222,10 +222,10 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           setLines({ ...lines, ...part });
         }}
       />
-      <Collectors
+      <OtelStorages
         place={place}
         lines={lines}
-        saved={collectors}
+        saved={otelStorages}
         change={(part) => {
           setLines({ ...lines, ...part });
         }}
@@ -248,7 +248,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
       )}
       <p className="soft">
         Certificates are shared by proxy configs: add or change them on the page{' '}
-        <Link to={place.of('collectors')}>Collectors and certificates</Link>.
+        <Link to={place.of('certificates')}>Certificates</Link>.
       </p>
       {wrong !== '' && <Note kind="failed">{wrong}</Note>}
       <div className="acts end">
@@ -280,14 +280,14 @@ export const contentOf = ({
   records,
   ledger,
   specChecks,
-  collectorIds,
+  otelStorageIds,
   certificateIds,
-  telemetryCollectorId,
+  telemetryOtelStorageId,
   ...saved
 }: Omit<NewProxyConfig, 'telemetry'> &
   Partial<Pick<NewProxyConfig, 'telemetry'>> &
-  Partial<Pick<ProxyConfig, 'collectors' | 'certificates'>>): NewProxyConfig => {
-  const collectors = collectorIds ?? saved.collectors?.map(({ id }) => id) ?? [];
+  Partial<Pick<ProxyConfig, 'otelStorages' | 'certificates'>>): NewProxyConfig => {
+  const otelStorages = otelStorageIds ?? saved.otelStorages?.map(({ id }) => id) ?? [];
   const certificates = certificateIds ?? saved.certificates?.map(({ id }) => id) ?? [];
   return {
     name,
@@ -299,9 +299,9 @@ export const contentOf = ({
     ...(records === undefined ? {} : { records }),
     ...(ledger === undefined ? {} : { ledger }),
     ...(specChecks === undefined ? {} : { specChecks }),
-    ...(collectors.length === 0 ? {} : { collectorIds: collectors }),
+    ...(otelStorages.length === 0 ? {} : { otelStorageIds: otelStorages }),
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
-    ...(telemetryCollectorId === undefined ? {} : { telemetryCollectorId }),
+    ...(telemetryOtelStorageId === undefined ? {} : { telemetryOtelStorageId }),
   };
 };
 
@@ -482,8 +482,8 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
 function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
   return (
     <Section
-      legend="Collectors written in this config"
-      hint="From before collectors were shared. Each gets all records too."
+      legend="OTel storages written in this config"
+      hint="From before OTel storages were shared. Each gets all records too."
       add="Add one here"
       onAdd={() => {
         setLines([...lines, newExporter(nextKey(lines))]);
@@ -496,12 +496,12 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
         return (
           <Block
             key={line.key}
-            label={`Collector ${at + 1}`}
+            label={`OTel storage ${at + 1}`}
             remove={() => {
               setLines(lines.filter(({ key }) => key !== line.key));
             }}
           >
-            <div className="fields">{line.kind === 'otlp' && <Collector line={line} change={change} />}</div>
+            <div className="fields">{line.kind === 'otlp' && <OtelStorage line={line} change={change} />}</div>
             {line.kind === 'otlp' && (
               <Headers
                 lines={line.headers}
@@ -541,7 +541,7 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
   );
 }
 
-// TelemetryTick sends the proxy's own numbers to the collector too, so its
+// TelemetryTick sends the proxy's own numbers to the OTel storage too, so its
 // details can show them (Q79, Q98).
 function TelemetryTick({
   line,
@@ -577,8 +577,8 @@ function TelemetryTick({
   );
 }
 
-// CollectorFields are the settings of one OpenTelemetry collector, with its headers.
-export function CollectorFields({
+// OtelStorageFields are the settings of one OpenTelemetry collector, with its headers.
+export function OtelStorageFields({
   line,
   change,
 }: {
@@ -588,7 +588,7 @@ export function CollectorFields({
   return (
     <>
       <div className="fields">
-        <Collector line={line} change={change} />
+        <OtelStorage line={line} change={change} />
       </div>
       <Headers
         lines={line.headers}
@@ -692,33 +692,38 @@ function Processing({ lines, certs, change }: StageProps & { certs: CertOption[]
   );
 }
 
-// Collectors is stage 4: the shared collectors that get the records, and the one that
+// OtelStorages is stage 4: the shared OTel storages that get the records, and the one that
 // gets the proxy's own health numbers.
-function Collectors({ place, lines, saved, change }: StageProps & { place: Place; saved: Collector[] }): JSX.Element {
-  const chosen = saved.filter(({ id }) => lines.collectors.includes(id));
+function OtelStorages({
+  place,
+  lines,
+  saved,
+  change,
+}: StageProps & { place: Place; saved: OtelStorage[] }): JSX.Element {
+  const chosen = saved.filter(({ id }) => lines.otelStorages.includes(id));
   return (
     <fieldset>
       <legend>4. Records go to</legend>
       <small className="soft">
-        OpenTelemetry collectors. Each gets all records. Add or change them on the page{' '}
-        <Link to={place.of('collectors')}>Collectors and certificates</Link>.
+        OTel storages, such as OpenTelemetry collectors. Each gets all records. Add or change them on the page{' '}
+        <Link to={place.of('otel-storages')}>OTel storage</Link>.
       </small>
-      {saved.map((collector) => (
-        <label key={collector.id} className="pick">
+      {saved.map((otelStorage) => (
+        <label key={otelStorage.id} className="pick">
           <input
             type="checkbox"
-            checked={lines.collectors.includes(collector.id)}
+            checked={lines.otelStorages.includes(otelStorage.id)}
             onChange={(event) => {
-              const collectors = event.target.checked
-                ? [...lines.collectors, collector.id]
-                : lines.collectors.filter((id) => id !== collector.id);
-              change({ collectors, ...(collectors.includes(lines.telemetryTo) ? {} : { telemetryTo: '' }) });
+              const otelStorages = event.target.checked
+                ? [...lines.otelStorages, otelStorage.id]
+                : lines.otelStorages.filter((id) => id !== otelStorage.id);
+              change({ otelStorages, ...(otelStorages.includes(lines.telemetryTo) ? {} : { telemetryTo: '' }) });
             }}
           />
-          {collector.name} <span className="soft">{collectorLineOf(collector.settings).endpoint}</span>
+          {otelStorage.name} <span className="soft">{otelStorageLineOf(otelStorage.settings).endpoint}</span>
         </label>
       ))}
-      {saved.length === 0 && <p className="soft">No collector yet.</p>}
+      {saved.length === 0 && <p className="soft">No OTel storage yet.</p>}
       <div className="fields">
         <label className="field">
           The proxy&apos;s own health numbers go to
@@ -730,7 +735,7 @@ function Collectors({ place, lines, saved, change }: StageProps & { place: Place
           >
             <option value="">
               {lines.exporters.some(({ sendsTelemetry }) => sendsTelemetry)
-                ? 'A collector written in this config'
+                ? 'An OTel storage written in this config'
                 : 'Pick one'}
             </option>
             {chosen.map(({ id, name }) => (
@@ -759,7 +764,7 @@ function Collectors({ place, lines, saved, change }: StageProps & { place: Place
   );
 }
 
-function Collector({
+function OtelStorage({
   line,
   change,
 }: {
@@ -769,7 +774,7 @@ function Collector({
   return (
     <>
       <Field
-        label="Address of the collector"
+        label="Address of the OTel storage"
         value={line.endpoint}
         placeholder="https://collector.acme.example:4318"
         required={!isAmongOthers('endpoint', line.more)}
@@ -779,7 +784,7 @@ function Collector({
       />
       <Field
         label="Folder for records that wait"
-        hint="On the machine of the proxy, one for each place. Records wait there while the collector is away."
+        hint="On the machine of the proxy, one for each place. Records wait there while the OTel storage is away."
         value={line.queueFolder}
         onChange={(event) => {
           change({ queueFolder: event.target.value });
@@ -935,18 +940,18 @@ interface ReviewProps {
   place: Place;
   before: ProxyConfig | undefined;
   now: NewProxyConfig;
-  collectors: readonly Collector[];
+  otelStorages: readonly OtelStorage[];
   certificates: readonly Certificate[];
   busy: boolean;
   edit: () => void;
   send: () => void;
 }
 
-function Review({ place, before, now, collectors, certificates, busy, edit, send }: ReviewProps): JSX.Element {
+function Review({ place, before, now, otelStorages, certificates, busy, edit, send }: ReviewProps): JSX.Element {
   // The review tells the shared ones by their names, as they are now.
   const withCopies = {
     ...now,
-    collectors: collectors.filter(({ id }) => now.collectorIds?.includes(id) ?? false),
+    otelStorages: otelStorages.filter(({ id }) => now.otelStorageIds?.includes(id) ?? false),
     certificates: certificates.filter(({ id }) => now.certificateIds?.includes(id) ?? false),
   };
   // A listener and the signing name a certificate by its id: people know its name.

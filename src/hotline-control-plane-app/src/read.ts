@@ -18,8 +18,8 @@ export type ProxyView = Schemas['ProxyView'];
 export type ProxyConfig = Schemas['ProxyConfig'];
 export type NewProxyConfig = Schemas['NewProxyConfig'];
 export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
-export type Collector = Schemas['Collector'];
-export type NewCollector = Schemas['NewCollector'];
+export type OtelStorage = Schemas['OtelStorage'];
+export type NewOtelStorage = Schemas['NewOtelStorage'];
 export type Certificate = Schemas['Certificate'];
 export type NewCertificate = Schemas['NewCertificate'];
 export type ProxyConfigRollout = Schemas['ProxyConfigRollout'];
@@ -225,15 +225,15 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['records'] === undefined ? {} : { records: record(o['records']) }),
     ...(o['ledger'] === undefined ? {} : { ledger: record(o['ledger']) }),
     ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
-    ...(o['collectors'] === undefined ? {} : { collectors: each(o['collectors'], collector) }),
+    ...(o['otelStorages'] === undefined ? {} : { otelStorages: each(o['otelStorages'], otelStorage) }),
     ...(o['certificates'] === undefined ? {} : { certificates: each(o['certificates'], certificate) }),
-    ...(o['telemetryCollectorId'] === undefined ? {} : { telemetryCollectorId: text(o['telemetryCollectorId']) }),
+    ...(o['telemetryOtelStorageId'] === undefined ? {} : { telemetryOtelStorageId: text(o['telemetryOtelStorageId']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
   };
 }
 
-export function collector(value: unknown): Collector {
+export function otelStorage(value: unknown): OtelStorage {
   const o = record(value);
   return {
     id: text(o['id']),
@@ -256,7 +256,7 @@ export function certificate(value: unknown): Certificate {
   };
 }
 
-export const collectors: Read<Collector[]> = (value) => each(record(value)['collectors'], collector);
+export const otelStorages: Read<OtelStorage[]> = (value) => each(record(value)['otelStorages'], otelStorage);
 
 export const certificates: Read<Certificate[]> = (value) => each(record(value)['certificates'], certificate);
 
@@ -324,22 +324,36 @@ export function createdProxyToken(value: unknown): CreatedProxyToken {
   return { proxyToken: proxyToken(o['proxyToken']), token: text(o['token']) };
 }
 
+// capabilities has every capability of the API as a key, so the type check fails
+// when one is left out, as the API keys page did once with a new kind.
+const capabilities: Record<Capability, true> = {
+  'integrations:read': true,
+  'integrations:write': true,
+  'integrations:delete': true,
+  'apis:read': true,
+  'apis:write': true,
+  'apis:delete': true,
+  'specs:read': true,
+  'specs:write': true,
+  'proxies:read': true,
+  'proxy-configs:read': true,
+  'proxy-configs:write': true,
+  'proxy-configs:delete': true,
+  'otel-storages:read': true,
+  'otel-storages:write': true,
+  'otel-storages:delete': true,
+  'certificates:read': true,
+  'certificates:write': true,
+  'certificates:delete': true,
+  'metrics:read': true,
+};
+
+const isCapability = (value: unknown): value is Capability =>
+  typeof value === 'string' && Object.hasOwn(capabilities, value);
+
 function capability(value: unknown): Capability {
-  return oneOf(value, [
-    'integrations:read',
-    'integrations:write',
-    'integrations:delete',
-    'apis:read',
-    'apis:write',
-    'apis:delete',
-    'specs:read',
-    'specs:write',
-    'proxies:read',
-    'proxy-configs:read',
-    'proxy-configs:write',
-    'proxy-configs:delete',
-    'metrics:read',
-  ]);
+  if (isCapability(value)) return value;
+  throw wrong(Object.keys(capabilities).join(' or '), value);
 }
 
 function apiKey(value: unknown): ApiKey {
