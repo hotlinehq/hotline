@@ -307,6 +307,17 @@ export class Hotline {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }
 
+  // hasCollector saves a collector that proxy configs can share, and gives its id.
+  async hasCollector(name: string, settings: object = toSource.otlp): Promise<string> {
+    return textAt(await this.call('/api/v1/collectors', { name, settings }), 'id');
+  }
+
+  // hasCertificate saves a certificate that proxy configs can share, and gives its id.
+  async hasCertificate(name: string): Promise<string> {
+    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
+  }
+
   // changesProxyConfig gives one another name, as another admin does.
   async changesProxyConfig(name: string, newName: string): Promise<void> {
     const path = '/api/v1/proxy-configs';
@@ -506,6 +517,11 @@ export class Hotline {
         return Math.abs(off) < 1 ? [name.textContent] : [`${name.textContent} is not above its column`];
       });
     });
+  }
+
+  // rollout is the count of how far a proxy config reached its proxies.
+  rollout(): Locator {
+    return this.page.getByRole('region', { name: 'Proxies using it' });
   }
 
   rows(): Locator {

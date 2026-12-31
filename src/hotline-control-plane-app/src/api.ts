@@ -6,7 +6,12 @@ import type {
   ApiKey,
   BrokenRule,
   Capability,
+  Certificate,
   ChangedProxyConfig,
+  Collector,
+  NewCertificate,
+  NewCollector,
+  ProxyConfigRollout,
   CreatedApiKey,
   CreatedProxyToken,
   FinishedLogin,
@@ -327,6 +332,44 @@ export const changeProxyConfig = (organization: string, id: string, config: Chan
 
 export const deleteProxyConfig = (organization: string, id: string): Promise<void> =>
   inside(organization).act('DELETE', proxyConfigPath(id));
+
+// getProxyConfigRollout counts how far the newest version reached its proxies.
+export const getProxyConfigRollout = (organization: string, id: string): Promise<ProxyConfigRollout> =>
+  inside(organization).get(`${proxyConfigPath(id)}/rollout`, read.proxyConfigRollout);
+
+// Collectors and certificates are shared by proxy configs, by their ids.
+const collectorPath = (id: string): string => `/api/v1/collectors/${encodeURIComponent(id)}`;
+const certificatePath = (id: string): string => `/api/v1/certificates/${encodeURIComponent(id)}`;
+
+export const listCollectors = (organization: string): Promise<Collector[]> =>
+  inside(organization).get('/api/v1/collectors', read.collectors);
+
+export const createCollector = (organization: string, collector: NewCollector): Promise<Collector> =>
+  inside(organization).ask('/api/v1/collectors', collector, read.collector);
+
+export const changeCollector = (
+  organization: string,
+  id: string,
+  collector: NewCollector & { version: number },
+): Promise<Collector> => inside(organization).ask(collectorPath(id), collector, read.collector, 'PUT');
+
+export const deleteCollector = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', collectorPath(id));
+
+export const listCertificates = (organization: string): Promise<Certificate[]> =>
+  inside(organization).get('/api/v1/certificates', read.certificates);
+
+export const createCertificate = (organization: string, certificate: NewCertificate): Promise<Certificate> =>
+  inside(organization).ask('/api/v1/certificates', certificate, read.certificate);
+
+export const changeCertificate = (
+  organization: string,
+  id: string,
+  certificate: NewCertificate & { version: number },
+): Promise<Certificate> => inside(organization).ask(certificatePath(id), certificate, read.certificate, 'PUT');
+
+export const deleteCertificate = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', certificatePath(id));
 
 export const listApiKeys = (organization: string): Promise<ApiKey[]> =>
   inside(organization).get('/api/v1/api-keys', read.apiKeys);

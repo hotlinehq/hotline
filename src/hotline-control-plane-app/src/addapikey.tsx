@@ -30,6 +30,18 @@ const things: readonly { name: string; thing: string; can: readonly Capability[]
     readAt: 'proxy-configs',
     can: ['proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete'],
   },
+  {
+    name: 'Collectors',
+    thing: 'collectors',
+    readAt: 'collectors',
+    can: ['collectors:read', 'collectors:write', 'collectors:delete'],
+  },
+  {
+    name: 'Certificates',
+    thing: 'certificates',
+    readAt: 'certificates',
+    can: ['certificates:read', 'certificates:write', 'certificates:delete'],
+  },
   { name: 'Metrics', thing: 'metrics', can: ['metrics:read'] },
 ];
 

@@ -4,6 +4,8 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   const token = await hotline.token('all');
   await hotline.proxyConnects(token, { env: 'prod' });
   await hotline.proxyConnects(token, { env: 'dev' });
+  await hotline.hasCollector('Control plane');
+  await hotline.hasCertificate('ours');
   await hotline.as('admin');
   await hotline.follow('Proxy configs');
   await hotline.reads('No proxy configs yet.');
@@ -12,26 +14,20 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   await page.getByLabel('Name', { exact: true }).fill('prod');
   await page.getByLabel('Tag name').fill('env');
   await page.getByLabel('Tag value').fill('prod');
-  await hotline.press('Add a certificate');
-  await page.getByLabel('Certificate', { exact: true }).last().fill('ours');
-  await page.getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
-  await page.getByLabel('File of its key').fill('/etc/hotline/ca-key.pem');
-  await page.getByLabel('Calls with https').selectOption('ours');
-  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
-  await hotline.press('Add a header, such as a login');
-  await page.getByLabel('Header', { exact: true }).fill('Authorization');
-  await page.getByLabel('Name of the variable or the file').fill('OTLP_AUTHORIZATION');
+  await page.getByLabel('Calls with https').selectOption({ label: 'Read with “ours”' });
+  await page.getByRole('checkbox', { name: /Control plane/ }).check();
+  await page.getByLabel("The proxy's own health numbers go to").selectOption({ label: 'Control plane' });
 
   await hotline.press('Review');
 
   await expect(hotline.row('listeners.apps.connect.cert')).toContainText('ours');
-  await expect(hotline.row('exporters[1].otlp.headers.Authorization.env')).toContainText('OTLP_AUTHORIZATION');
+  await expect(hotline.row('certificates.ours.cert')).toContainText('/etc/hotline/ca.pem');
+  await expect(hotline.row('collectors.Control plane.endpoint')).toContainText('http://127.0.0.1:4322');
   await expect(hotline.row('telemetry.otlp.endpoint')).toContainText('http://127.0.0.1:4322');
-  await expect(hotline.row('telemetry.otlp.headers.Authorization.env')).toContainText('OTLP_AUTHORIZATION');
   await hotline.reads('It goes at once to 1 connected proxy.');
   await hotline.press('Send to proxies');
   await hotline.sees('prod');
-  await expect(hotline.row('env=prod')).toContainText('Running', { timeout: 15_000 });
+  await expect(hotline.rollout()).toContainText('1On version 1', { timeout: 15_000 });
   await hotline.follow('Proxy configs');
   await expect(hotline.row('prod')).toContainText('1 of 1 run it');
 });
@@ -52,7 +48,7 @@ test('a change says what it changes, reaches the proxies, and is undone by going
 
   await hotline.sees('prod');
   await hotline.reads(/^2, saved/);
-  await expect(hotline.row('env=prod')).toContainText(/2Running/, { timeout: 15_000 });
+  await expect(hotline.rollout()).toContainText('1On version 2', { timeout: 15_000 });
   await hotline.page.getByRole('button', { name: /The first one/ }).click();
   await hotline.press('Go back to version 1');
   await hotline.sees('Go back to version 1');
@@ -60,7 +56,8 @@ test('a change says what it changes, reaches the proxies, and is undone by going
   await hotline.press('Send to proxies');
 
   await hotline.reads(/^3, saved/);
-  await expect(hotline.row('listeners.apps.address').first()).toContainText('tcp://:8080');
+  await hotline.page.getByRole('button', { name: /1. Ingresses/ }).click();
+  await expect(hotline.page.getByLabel('1. Ingresses')).toContainText('tcp://:8080');
 });
 
 test('the form says all that a proxy could not use, and what it cannot read itself', async ({ hotline }) => {
@@ -155,7 +152,7 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   await expect(hotline.rows()).toHaveText('telemetry.otlp.metricIntervalNone30s');
 
   await hotline.press('Edit');
-  await hotline.press('Add a collector');
+  await hotline.press('Add one here');
   await page.getByLabel('Address of the collector').last().fill('http://127.0.0.1:4399');
   await ticks.last().check();
   await expect(ticks.first()).not.toBeChecked();
@@ -237,14 +234,14 @@ test('a proxy that a proxy config is not for any more is not among its proxies',
   await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
-  await expect(hotline.row('env=prod')).toContainText('Running', { timeout: 15_000 });
+  await expect(hotline.rollout()).toContainText('1On version 1', { timeout: 15_000 });
   await hotline.press('Change');
   await hotline.page.getByLabel('Tag value').fill('live');
   await hotline.press('Review');
   await hotline.reads(/1 connected proxy will not get it any more/);
   await hotline.press('Send to proxies');
 
-  await expect(hotline.page.locator('.followers')).toContainText('None now.', { timeout: 15_000 });
+  await expect(hotline.rollout()).toContainText('0On version 2', { timeout: 15_000 });
 });
 
 test('nobody saves over a version they have not seen', async ({ hotline }) => {
@@ -272,42 +269,62 @@ test('a proxy that cannot use its config is first, and says why', async ({ hotli
 
   await hotline.opensProxyConfig('prod');
 
-  await expect(hotline.page.locator('.followers .list > li').first()).toContainText(
-    /app=billing.*Config failed.*already in use/,
+  await expect(hotline.rollout()).toContainText('1 proxy could not use version 1, for 1 reason.');
+  await expect(hotline.page.getByLabel('Why they could not use it')).toContainText(
+    '1 proxy: listen tcp :8080: bind: address already in use',
   );
   await expect(hotline.page.getByRole('button', { name: 'Change' })).toHaveCount(0);
 });
 
-test('keeps a name for each collector, and what the form has no fields for yet', async ({ hotline }) => {
-  await hotline.hasProxyConfig(
-    'prod',
-    {},
-    {
-      listeners: { apps: { address: 'tcp://:8080' } },
-      exporters: [
-        {
-          name: 'Hotline control plane',
-          otlp: { endpoint: 'http://127.0.0.1:4322', queueFolder: '/queue', queueDisk: '1GiB' },
-        },
-      ],
-      telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322' } },
-      records: { transform: [{ labels: { 'service.name': 'invoices-proxy' } }] },
-      ledger: { batch: { every: '10s' } },
-    },
-  );
+test('a change to a shared collector goes at once into each proxy config that uses it', async ({ hotline }) => {
+  await hotline.as('admin');
+  await hotline.follow('Collectors and certificates');
+  await hotline.reads('None yet.');
+  await hotline.press('Add a collector');
+  const { page } = hotline;
+  await page.getByLabel('Name', { exact: true }).fill('Control plane');
+  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
+  await hotline.press('Save');
+  await hotline.reads('http://127.0.0.1:4322');
+  await hotline.follow('Proxy configs');
+  await hotline.follow('Add a proxy config');
+  await page.getByLabel('Name', { exact: true }).fill('prod');
+  await page.getByRole('checkbox', { name: /Control plane/ }).check();
+  await page.getByLabel("The proxy's own health numbers go to").selectOption({ label: 'Control plane' });
+  await hotline.press('Review');
+  await hotline.press('Send to proxies');
+  await hotline.sees('prod');
+
+  await hotline.follow('Collectors and certificates');
+  await hotline.press('Edit Control plane');
+  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4323');
+  await hotline.press('Save');
+  await expect(page.getByRole('alert')).toContainText('Proxy config “prod”: no otlp exporter sends');
+  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
+  await page.getByLabel('Size of that folder').fill('2GiB');
+  await hotline.press('Save');
+  await expect(page.getByRole('button', { name: 'Edit Control plane' })).toBeVisible();
+  await hotline.opensProxyConfig('prod');
+
+  await hotline.reads(/^2, saved/);
+  await page.getByText('As the config file').click();
+  await expect(page.locator('.file')).toContainText('2GiB');
+});
+
+test('a clone is for other tags, never the same as one there is', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod', { env: 'prod' });
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
-  await hotline.press('Change');
-  await expect(hotline.page.getByLabel('Name, for people')).toHaveValue('Hotline control plane');
-  await hotline.page.getByLabel('Name, for people').fill('Control plane');
-  await hotline.press('Review');
-  await expect(hotline.rows()).toHaveText('exporters[1].nameHotline control planeControl plane');
-  await hotline.press('Send to proxies');
-  await hotline.reads(/^2, saved/);
-  await hotline.reads('invoices-proxy');
-  await hotline.press('Change');
-  await hotline.press('Review');
-  await hotline.reads('Nothing changes.');
+  await hotline.press('Clone');
+  const { page } = hotline;
+  const clone = page.getByRole('button', { name: 'Clone', exact: true }).last();
+  await expect(clone).toBeDisabled();
+  await page.getByLabel('Name', { exact: true }).fill('staging');
+  await page.getByLabel('Tag value').fill('staging');
+  await clone.click();
+
+  await hotline.sees('staging');
+  await expect(page.getByText('env=staging')).toBeVisible();
 });
 
 test('fits the screen, with its form', async ({ hotline }) => {
@@ -319,9 +336,43 @@ test('fits the screen, with its form', async ({ hotline }) => {
   await hotline.opensProxyConfig(long);
   expect(await tooWide()).toBeLessThanOrEqual(0);
 
+  await hotline.page.getByRole('button', { name: /4. Records go to/ }).click();
+  await hotline.page.getByText('As the config file').click();
+  expect(await tooWide()).toBeLessThanOrEqual(0);
+
   await hotline.press('Change');
-  await hotline.press('Add a certificate');
   await hotline.press('Add a header, such as a login');
 
   expect(await tooWide()).toBeLessThanOrEqual(0);
+});
+
+test('a shared certificate is added once, and stays while a proxy config uses it', async ({ hotline }) => {
+  await hotline.hasCollector('Control plane');
+  await hotline.as('admin');
+  await hotline.follow('Collectors and certificates');
+  await hotline.press('Add a certificate');
+  const { page } = hotline;
+  const form = page.getByRole('form', { name: 'Certificate' });
+  await form.getByLabel('Name', { exact: true }).fill('ours');
+  await form.getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
+  await form.getByLabel('File of its key').fill('/etc/hotline/ca-key.pem');
+  await hotline.press('Save');
+  await hotline.reads('/etc/hotline/ca.pem');
+  await hotline.follow('Proxy configs');
+  await hotline.follow('Add a proxy config');
+  await page.getByLabel('Name', { exact: true }).fill('prod');
+  await page.getByLabel('Calls with https').selectOption({ label: 'Read with “ours”' });
+  await page.getByRole('checkbox', { name: /Control plane/ }).check();
+  await page.getByLabel("The proxy's own health numbers go to").selectOption({ label: 'Control plane' });
+  await hotline.press('Review');
+  await hotline.press('Send to proxies');
+  await hotline.sees('prod');
+  await expect(page.getByLabel('Certificates')).toContainText('ours');
+
+  await page.getByLabel('Pages').getByRole('link', { name: 'Collectors and certificates' }).click();
+  await hotline.press('Remove ours');
+  await hotline.press('Remove the certificate');
+
+  await expect(page.getByRole('alert')).toContainText('A proxy config uses it');
+  await hotline.reads('/etc/hotline/ca.pem');
 });

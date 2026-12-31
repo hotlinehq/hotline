@@ -822,6 +822,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/proxy-configs/{proxyConfigId}/rollout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See how far the newest version of a proxy config reached its proxies
+         * @description Counts of the proxies that were sent the proxy config and were seen in the last 7 days, never a
+         *     list, as there can be thousands. Ask again to see it move.
+         */
+        get: operations["getProxyConfigRollout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collectors": {
         parameters: {
             query?: never;
@@ -1656,6 +1677,33 @@ export interface components {
         /** @description Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set. */
         ProxyTelemetry: {
             [key: string]: unknown;
+        };
+        ProxyConfigRollout: {
+            /** @description The newest version */
+            version: number;
+            /**
+             * Format: date-time
+             * @description When it was saved, and so sent: the start of its rollout.
+             */
+            savedAt: string;
+            /** @description Connected proxies that run it. */
+            onVersion: number;
+            /** @description Connected proxies that were sent it and have not answered yet, or still run an older version. */
+            taking: number;
+            /** @description Proxies not connected now, whatever they run. */
+            notConnected: number;
+            /** @description Connected proxies that could not use what they were sent, by the problem they gave, the most first. */
+            failed: components["schemas"]["RolloutProblem"][];
+            /** @description All the proxies counted, by the version of the proxy program they run, the most first. An empty version is a proxy that said none. */
+            programs: components["schemas"]["RolloutProgram"][];
+        };
+        RolloutProblem: {
+            problem: string;
+            proxies: number;
+        };
+        RolloutProgram: {
+            version: string;
+            proxies: number;
         };
         Collector: {
             /** Format: uuid */
@@ -4440,6 +4488,58 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ProxyConfigVersionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProxyConfigRollout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxyConfigId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "savedAt": "2027-01-01T12:00:00Z",
+                     *       "onVersion": 1180,
+                     *       "taking": 42,
+                     *       "notConnected": 7,
+                     *       "failed": [
+                     *         {
+                     *           "problem": "listener apps: port 8443 is taken",
+                     *           "proxies": 2
+                     *         },
+                     *         {
+                     *           "problem": "cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there",
+                     *           "proxies": 1
+                     *         }
+                     *       ],
+                     *       "programs": [
+                     *         {
+                     *           "version": "0.9.0",
+                     *           "proxies": 1200
+                     *         },
+                     *         {
+                     *           "version": "0.8.2",
+                     *           "proxies": 32
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProxyConfigRollout"];
                 };
             };
             default: components["responses"]["Problem"];
