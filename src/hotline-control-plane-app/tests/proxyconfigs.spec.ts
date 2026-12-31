@@ -119,7 +119,6 @@ test('settings without a field stay when another one changes', async ({ hotline 
             headers: { A: { file: '/a' } },
           },
         },
-        { console: {} },
       ],
       telemetry: {
         otlp: {
@@ -156,7 +155,7 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   await expect(hotline.rows()).toHaveText('telemetry.otlp.metricIntervalNone30s');
 
   await hotline.press('Edit');
-  await hotline.press('Add a place');
+  await hotline.press('Add a collector');
   await page.getByLabel('Address of the collector').last().fill('http://127.0.0.1:4399');
   await ticks.last().check();
   await expect(ticks.first()).not.toBeChecked();
@@ -279,6 +278,37 @@ test('a proxy that cannot use its config is first, and says why', async ({ hotli
   await expect(hotline.page.getByRole('button', { name: 'Change' })).toHaveCount(0);
 });
 
+test('keeps a name for each collector, and what the form has no fields for yet', async ({ hotline }) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [
+        {
+          name: 'Hotline control plane',
+          otlp: { endpoint: 'http://127.0.0.1:4322', queueFolder: '/queue', queueDisk: '1GiB' },
+        },
+      ],
+      telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322' } },
+      records: { transform: [{ labels: { 'service.name': 'invoices-proxy' } }] },
+      ledger: { batch: { every: '10s' } },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await expect(hotline.page.getByLabel('Name, for people')).toHaveValue('Hotline control plane');
+  await hotline.page.getByLabel('Name, for people').fill('Control plane');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('exporters[0].nameHotline control planeControl plane');
+  await hotline.press('Send to proxies');
+  await hotline.reads('version 2');
+  await hotline.press('Change');
+  await hotline.press('Review');
+  await hotline.reads('Nothing changes.');
+});
+
 test('fits the screen, with its form', async ({ hotline }) => {
   const long = `a${'long'.repeat(20)}name`;
   await hotline.hasProxyConfig(long, { [long]: 'value'.repeat(30) });
@@ -290,7 +320,6 @@ test('fits the screen, with its form', async ({ hotline }) => {
 
   await hotline.press('Change');
   await hotline.press('Add a certificate');
-  await hotline.page.getByLabel('Records go to').selectOption('An OpenTelemetry collector');
   await hotline.press('Add a header, such as a login');
 
   expect(await tooWide()).toBeLessThanOrEqual(0);

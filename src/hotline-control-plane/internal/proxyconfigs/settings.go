@@ -33,7 +33,17 @@ type fileAPI struct {
 	Spec  string   `json:"spec"`
 }
 
+// file is what a proxy gets: the settings without the names of the
+// collectors, which are for people and only the control plane keeps (Peter,
+// 2026-12-30, config page Q3).
 func (s Settings) file() file {
+	s.Exporters = slices.Clone(s.Exporters)
+	for i, exporter := range s.Exporters {
+		if _, named := exporter["name"]; named {
+			s.Exporters[i] = maps.Clone(exporter)
+			delete(s.Exporters[i], "name")
+		}
+	}
 	return file{Settings: s}
 }
 
@@ -46,6 +56,7 @@ func (s Settings) problems(pushAddress string) []string {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
+	problems = append(problems, s.onlyCollectors()...)
 	problems = append(problems, s.detailsTurnedOff()...)
 	problems = append(problems, s.onHealthPort()...)
 	if _, ok := s.Telemetry["pprof"]; ok {
@@ -73,6 +84,40 @@ func (s Settings) problems(pushAddress string) []string {
 	}
 	if len(problems) == 0 && !s.sendsOwnTo(pushAddress) {
 		problems = append(problems, "the telemetry section does not send the proxy's own health numbers to "+pushAddress+", where the organization's observability source takes them")
+	}
+	return problems
+}
+
+// mostNameLength is how long a collector's name may be.
+const mostNameLength = 100
+
+// onlyCollectors names each exporter that is not one OpenTelemetry
+// collector, as the control plane sends records nowhere else, and each name
+// of a collector that cannot be told from the others (Peter, 2026-12-30,
+// config page Q3).
+func (s Settings) onlyCollectors() []string {
+	var problems []string
+	named := map[string]int{}
+	for i, exporter := range s.Exporters {
+		at := fmt.Sprintf("exporters[%d]", i)
+		_, otlp := exporter["otlp"]
+		name, hasName := exporter["name"]
+		if !otlp || len(exporter) > 1 && !(len(exporter) == 2 && hasName) {
+			problems = append(problems, at+": only otlp, as the control plane sends records only to OpenTelemetry collectors")
+		}
+		if !hasName {
+			continue
+		}
+		text, isText := name.(string)
+		if !isText || text == "" || len([]rune(text)) > mostNameLength || strings.ContainsAny(text, "\r\n") {
+			problems = append(problems, at+".name: a name is text on one line, of 1 to 100 characters")
+			continue
+		}
+		if first, seen := named[text]; seen {
+			problems = append(problems, fmt.Sprintf("%s.name: %s is the name of exporters[%d] too", at, text, first))
+			continue
+		}
+		named[text] = i
 	}
 	return problems
 }

@@ -79,8 +79,10 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
 		const listening = `"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}}`
 
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://collector.acme.example","queueFolder":"q","queueDisk":"1GiB"}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"no otlp exporter sends logs, traces and metrics to https://otlp.acme.example/otlp"))
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"console":{}}],"telemetry":{"otlp":{"endpoint":"https://otlp.acme.example/otlp"}}}`)).To(refuse(http.StatusUnprocessableEntity,
+			"exporters[0]: only otlp, as the control plane sends records only to OpenTelemetry collectors"))
 		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[{"otlp":{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"q","queueDisk":"1GiB"}}],"telemetry":{}}`)).To(refuse(http.StatusUnprocessableEntity,
 			"the telemetry section does not send the proxy's own health numbers to https://otlp.acme.example/otlp"), "the proxy's details would have none")
 		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{`+listening+`,"exporters":[]}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.telemetry"`))

@@ -141,13 +141,16 @@ type Capability string
 
 // ChangedProxyConfig defines model for ChangedProxyConfig.
 type ChangedProxyConfig struct {
-	Certs     *ProxyCerts     `json:"certs,omitzero"`
-	Exporters []ProxyExporter `json:"exporters"`
-	Listeners ProxyListeners  `json:"listeners"`
-	Name      string          `json:"name"`
-	Tags      *Tags           `json:"tags,omitzero"`
-	Telemetry ProxyTelemetry  `json:"telemetry"`
-	Version   int             `json:"version"`
+	Certs      *ProxyCerts      `json:"certs,omitzero"`
+	Exporters  []ProxyExporter  `json:"exporters"`
+	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners  ProxyListeners   `json:"listeners"`
+	Name       string           `json:"name"`
+	Records    *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags       *Tags            `json:"tags,omitzero"`
+	Telemetry  ProxyTelemetry   `json:"telemetry"`
+	Version    int              `json:"version"`
 }
 
 // CreatedAPIKey defines model for CreatedApiKey.
@@ -373,12 +376,15 @@ type NewPassword struct {
 
 // NewProxyConfig defines model for NewProxyConfig.
 type NewProxyConfig struct {
-	Certs     *ProxyCerts     `json:"certs,omitzero"`
-	Exporters []ProxyExporter `json:"exporters"`
-	Listeners ProxyListeners  `json:"listeners"`
-	Name      string          `json:"name"`
-	Tags      *Tags           `json:"tags,omitzero"`
-	Telemetry ProxyTelemetry  `json:"telemetry"`
+	Certs      *ProxyCerts      `json:"certs,omitzero"`
+	Exporters  []ProxyExporter  `json:"exporters"`
+	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners  ProxyListeners   `json:"listeners"`
+	Name       string           `json:"name"`
+	Records    *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags       *Tags            `json:"tags,omitzero"`
+	Telemetry  ProxyTelemetry   `json:"telemetry"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -471,15 +477,18 @@ type ProxyCerts map[string]any
 
 // ProxyConfig One version of a proxy config.
 type ProxyConfig struct {
-	Certs     *ProxyCerts     `json:"certs,omitzero"`
-	Exporters []ProxyExporter `json:"exporters"`
-	ID        uuid.UUID       `json:"id"`
-	Listeners ProxyListeners  `json:"listeners"`
-	Name      string          `json:"name"`
-	SavedAt   time.Time       `json:"savedAt"`
-	Tags      Tags            `json:"tags"`
-	Telemetry *ProxyTelemetry `json:"telemetry,omitzero"`
-	Version   int             `json:"version"`
+	Certs      *ProxyCerts      `json:"certs,omitzero"`
+	Exporters  []ProxyExporter  `json:"exporters"`
+	ID         uuid.UUID        `json:"id"`
+	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners  ProxyListeners   `json:"listeners"`
+	Name       string           `json:"name"`
+	Records    *ProxyRecords    `json:"records,omitzero"`
+	SavedAt    time.Time        `json:"savedAt"`
+	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags       Tags             `json:"tags"`
+	Telemetry  *ProxyTelemetry  `json:"telemetry,omitzero"`
+	Version    int              `json:"version"`
 }
 
 // ProxyConfigList defines model for ProxyConfigList.
@@ -500,8 +509,11 @@ type ProxyCounts struct {
 	NotConnected int `json:"notConnected"`
 }
 
-// ProxyExporter One place for records, as an item of `exporters` in a proxy's config file.
+// ProxyExporter One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. `name`, optional, is for people: text on one line, of 1 to 100 characters, another for each collector of the proxy config. The control plane keeps it and never sends it to a proxy.
 type ProxyExporter map[string]any
+
+// ProxyLedger How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`.
+type ProxyLedger map[string]any
 
 // ProxyListeners What proxies listen on, by name, as `listeners` in a proxy's config file.
 type ProxyListeners map[string]any
@@ -513,12 +525,18 @@ type ProxyPage struct {
 	Proxies []Proxy     `json:"proxies"`
 }
 
+// ProxyRecords What proxies do to every record before it is signed, as `records` in a proxy's config file, such as `transform` with `labels` that every record, trace and metric carries.
+type ProxyRecords map[string]any
+
 // ProxySeries The points of one proxy, or of one line of it when the measure is split.
 type ProxySeries struct {
 	Labels            *map[string]string `json:"labels,omitzero"`
 	Points            []Point            `json:"points"`
 	ServiceInstanceID string             `json:"serviceInstanceId"`
 }
+
+// ProxySpecChecks How proxies run the spec checks, as `specChecks` in a proxy's config file.
+type ProxySpecChecks map[string]any
 
 // ProxyState What became of the config the proxy was sent.
 // `sent`: the proxy has not answered yet.
@@ -1625,10 +1643,16 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x *ProxyCerts) { v.Certs = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
 			func(v *NewProxyConfig, x []ProxyExporter) { v.Exporters = x }),
+		operation.Optional("ledger", operation.AnyObject[ProxyLedger](),
+			func(v *NewProxyConfig, x *ProxyLedger) { v.Ledger = x }),
 		operation.Required("listeners", operation.AnyObject[ProxyListeners](),
 			func(v *NewProxyConfig, x ProxyListeners) { v.Listeners = x }),
 		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
 			func(v *NewProxyConfig, x string) { v.Name = x }),
+		operation.Optional("records", operation.AnyObject[ProxyRecords](),
+			func(v *NewProxyConfig, x *ProxyRecords) { v.Records = x }),
+		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
+			func(v *NewProxyConfig, x *ProxySpecChecks) { v.SpecChecks = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
@@ -1658,10 +1682,16 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x *ProxyCerts) { v.Certs = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
 			func(v *ChangedProxyConfig, x []ProxyExporter) { v.Exporters = x }),
+		operation.Optional("ledger", operation.AnyObject[ProxyLedger](),
+			func(v *ChangedProxyConfig, x *ProxyLedger) { v.Ledger = x }),
 		operation.Required("listeners", operation.AnyObject[ProxyListeners](),
 			func(v *ChangedProxyConfig, x ProxyListeners) { v.Listeners = x }),
 		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
 			func(v *ChangedProxyConfig, x string) { v.Name = x }),
+		operation.Optional("records", operation.AnyObject[ProxyRecords](),
+			func(v *ChangedProxyConfig, x *ProxyRecords) { v.Records = x }),
+		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
+			func(v *ChangedProxyConfig, x *ProxySpecChecks) { v.SpecChecks = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
 			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),

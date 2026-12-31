@@ -336,18 +336,12 @@ function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
   );
 }
 
-const kinds: readonly { kind: ExporterLine['kind']; title: string }[] = [
-  { kind: 'otlp', title: 'An OpenTelemetry collector' },
-  { kind: 'console', title: 'The output of the proxy' },
-  { kind: 'other', title: 'Another place' },
-];
-
 function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
   return (
     <Section
       legend="Where do records go?"
       hint="A record says what one call was. Each place gets all of them."
-      add="Add a place"
+      add="Add a collector"
       onAdd={() => {
         setLines([...lines, newExporter(nextKey(lines))]);
       }}
@@ -359,28 +353,23 @@ function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
         return (
           <Block
             key={line.key}
-            label={`Place ${at + 1}`}
+            label={line.name.trim() === '' ? `Collector ${at + 1}` : line.name.trim()}
             remove={() => {
               setLines(lines.filter(({ key }) => key !== line.key));
             }}
           >
             <div className="fields">
-              <label className="field">
-                Records go to
-                <select
-                  value={line.kind}
+              {line.kind === 'otlp' && (
+                <Field
+                  label="Name, for people"
+                  value={line.name}
+                  placeholder="Grafana EU"
+                  maxLength={100}
                   onChange={(event) => {
-                    const chosen = kinds.find(({ kind }) => kind === event.target.value);
-                    if (chosen !== undefined) change({ kind: chosen.kind });
+                    change({ name: event.target.value });
                   }}
-                >
-                  {kinds.map(({ kind, title }) => (
-                    <option key={kind} value={kind}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              )}
               {line.kind === 'otlp' && <Collector line={line} change={change} />}
             </div>
             {line.kind === 'otlp' && (

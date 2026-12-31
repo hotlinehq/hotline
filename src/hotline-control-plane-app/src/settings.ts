@@ -2,7 +2,8 @@
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
 // A version saved before a telemetry section was needed has none.
-type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> & Partial<Pick<NewProxyConfig, 'telemetry'>>;
+type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> &
+  Partial<Pick<NewProxyConfig, 'telemetry' | 'records' | 'ledger' | 'specChecks'>>;
 type Values = Record<string, unknown>;
 
 // key tells the lines of a form apart while their text changes. more is JSON, with the
@@ -33,7 +34,10 @@ export interface HeaderLine {
 
 export interface ExporterLine {
   key: number;
-  kind: 'otlp' | 'console' | 'other';
+  // kind is other for what the form has no fields for, written as JSON.
+  kind: 'otlp' | 'other';
+  // name is for people only: the control plane never sends it to a proxy.
+  name: string;
   endpoint: string;
   headers: HeaderLine[];
   queueFolder: string;
@@ -53,6 +57,9 @@ export interface SettingLines {
   // telemetry holds what the telemetry section says besides the collector
   // the form sends the proxy's own numbers to, so that none of it gets lost.
   telemetry: Values;
+  // kept are the sections the form has no fields for yet, sent back as they
+  // came: records, ledger and specChecks.
+  kept: Pick<Settings, 'records' | 'ledger' | 'specChecks'>;
 }
 
 export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-1, ...lines.map(({ key }) => key)) + 1;
@@ -60,6 +67,7 @@ export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-
 export const newExporter = (key: number): ExporterLine => ({
   key,
   kind: 'otlp',
+  name: '',
   endpoint: '',
   headers: [],
   queueFolder: `/var/lib/hotline/queue/${key + 1}`,
@@ -76,6 +84,7 @@ export const newSettings: SettingLines = {
   certs: [],
   exporters: [{ ...newExporter(0), sendsTelemetry: true }],
   telemetry: {},
+  kept: {},
 };
 
 const isValues = (value: unknown): value is Values =>
@@ -94,7 +103,15 @@ function taken(from: unknown, names: readonly string[]): { texts: Values; rest: 
   };
 }
 
-export function settingLinesOf({ listeners, certs = {}, exporters, telemetry = {} }: Settings): SettingLines {
+export function settingLinesOf({
+  listeners,
+  certs = {},
+  exporters,
+  telemetry = {},
+  records,
+  ledger,
+  specChecks,
+}: Settings): SettingLines {
   const lines = exporters.map(exporterLineOf);
   return {
     listeners: Object.entries(listeners).map(([name, listener], key) => {
@@ -112,6 +129,11 @@ export function settingLinesOf({ listeners, certs = {}, exporters, telemetry = {
       return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
     }),
     ...telemetryLinesOf(lines, telemetry),
+    kept: {
+      ...(records === undefined ? {} : { records }),
+      ...(ledger === undefined ? {} : { ledger }),
+      ...(specChecks === undefined ? {} : { specChecks }),
+    },
   };
 }
 
@@ -153,18 +175,17 @@ const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === 
 const headersIn = (headers: HeaderLine[]): Values =>
   named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
 
-function exporterLineOf(exporter: Values, key: number): ExporterLine {
+function exporterLineOf({ name, ...exporter }: Values, key: number): ExporterLine {
   const [kind, ...others] = Object.keys(exporter);
-  if (others.length > 0 || (kind !== 'otlp' && kind !== 'console'))
-    return { ...newExporter(key), kind: 'other', more: jsonOf(exporter) };
-  if (kind === 'console')
-    return { ...newExporter(key), kind, more: isValues(exporter[kind]) ? jsonOf(exporter[kind]) : '' };
+  if ((name !== undefined && typeof name !== 'string') || others.length > 0 || kind !== 'otlp')
+    return { ...newExporter(key), kind: 'other', more: jsonOf(name === undefined ? exporter : { name, ...exporter }) };
   const { texts, rest } = taken(exporter[kind], ['endpoint', 'queueFolder', 'queueDisk']);
   const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : undefined;
   if (headers !== undefined) delete rest['headers'];
   return {
     key,
     kind,
+    name: textOf(name),
     endpoint: textOf(texts['endpoint']),
     headers: headers ?? [],
     queueFolder: textOf(texts['queueFolder']),
@@ -236,6 +257,7 @@ export function settingsIn({
   certs,
   exporters,
   telemetry,
+  kept,
 }: SettingLines): Required<Pick<Settings, 'telemetry'>> & Settings {
   const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
     const of = `the certificate “${name}”`;
@@ -254,6 +276,7 @@ export function settingsIn({
     ...(certs.length === 0 ? {} : { certs: pairs }),
     exporters: exporters.map((line, at) => exporterIn(line, `the place for records ${at + 1}`)),
     ...telemetryIn(exporters, telemetry),
+    ...kept,
   };
 }
 
@@ -283,12 +306,12 @@ function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<NewProx
   return { telemetry: { ...telemetry, otlp } };
 }
 
-function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: ExporterLine, of: string): Values {
+function exporterIn({ kind, name, endpoint, headers, queueFolder, queueDisk, more }: ExporterLine, of: string): Values {
   const rest = valuesIn(more, of);
   if (kind === 'other') return rest;
-  if (kind === 'console') return { console: rest };
   const typed = { endpoint: endpoint.trim(), queueFolder: queueFolder.trim(), queueDisk: queueDisk.trim() };
-  return { otlp: joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: headersIn(headers) }) }, of) };
+  const otlp = joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: headersIn(headers) }) }, of);
+  return { ...(name.trim() === '' ? {} : { name: name.trim() }), otlp };
 }
 
 type Content = Settings & { name: string; tags?: Tags };

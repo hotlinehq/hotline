@@ -70,6 +70,12 @@ type Settings struct {
 	// Telemetry is where proxies send their own numbers, as `telemetry` in a
 	// proxy's config file. A config saved before it was needed has none.
 	Telemetry map[string]any `json:"telemetry,omitempty"`
+	// Records, Ledger and SpecChecks are the proxy's records, ledger and
+	// specChecks sections: labels on every record, how records are signed,
+	// and how spec checks are run. Each may be left out.
+	Records    map[string]any `json:"records,omitempty"`
+	Ledger     map[string]any `json:"ledger,omitempty"`
+	SpecChecks map[string]any `json:"specChecks,omitempty"`
 }
 
 // UsedAPI is an api that integrations have.

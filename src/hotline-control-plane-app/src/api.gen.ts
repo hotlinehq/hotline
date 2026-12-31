@@ -1527,8 +1527,20 @@ export interface components {
         ProxyCerts: {
             [key: string]: unknown;
         };
-        /** @description One place for records, as an item of `exporters` in a proxy's config file. */
+        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. `name`, optional, is for people: text on one line, of 1 to 100 characters, another for each collector of the proxy config. The control plane keeps it and never sends it to a proxy. */
         ProxyExporter: {
+            [key: string]: unknown;
+        };
+        /** @description What proxies do to every record before it is signed, as `records` in a proxy's config file, such as `transform` with `labels` that every record, trace and metric carries. */
+        ProxyRecords: {
+            [key: string]: unknown;
+        };
+        /** @description How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`. */
+        ProxyLedger: {
+            [key: string]: unknown;
+        };
+        /** @description How proxies run the spec checks, as `specChecks` in a proxy's config file. */
+        ProxySpecChecks: {
             [key: string]: unknown;
         };
         /** @description Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set. */
@@ -1545,6 +1557,9 @@ export interface components {
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
             telemetry: components["schemas"]["ProxyTelemetry"];
+            records?: components["schemas"]["ProxyRecords"];
+            ledger?: components["schemas"]["ProxyLedger"];
+            specChecks?: components["schemas"]["ProxySpecChecks"];
         };
         ChangedProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1556,6 +1571,9 @@ export interface components {
             /** @description Where proxies send their records. */
             exporters: components["schemas"]["ProxyExporter"][];
             telemetry: components["schemas"]["ProxyTelemetry"];
+            records?: components["schemas"]["ProxyRecords"];
+            ledger?: components["schemas"]["ProxyLedger"];
+            specChecks?: components["schemas"]["ProxySpecChecks"];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
@@ -1573,6 +1591,9 @@ export interface components {
             exporters: components["schemas"]["ProxyExporter"][];
             /** @description Left out in a version saved before it was needed, whose proxies send none of their own numbers until it is changed. */
             telemetry?: components["schemas"]["ProxyTelemetry"];
+            records?: components["schemas"]["ProxyRecords"];
+            ledger?: components["schemas"]["ProxyLedger"];
+            specChecks?: components["schemas"]["ProxySpecChecks"];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
@@ -3463,6 +3484,23 @@ export interface operations {
                      *               }
                      *             }
                      *           },
+                     *           "records": {
+                     *             "transform": [
+                     *               {
+                     *                 "labels": {
+                     *                   "service.name": "invoices-proxy"
+                     *                 }
+                     *               }
+                     *             ]
+                     *           },
+                     *           "ledger": {
+                     *             "batch": {
+                     *               "every": "10s"
+                     *             }
+                     *           },
+                     *           "specChecks": {
+                     *             "queueMemory": "64MiB"
+                     *           },
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -3585,6 +3623,23 @@ export interface operations {
                      *           }
                      *         }
                      *       },
+                     *       "records": {
+                     *         "transform": [
+                     *           {
+                     *             "labels": {
+                     *               "service.name": "invoices-proxy"
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "ledger": {
+                     *         "batch": {
+                     *           "every": "10s"
+                     *         }
+                     *       },
+                     *       "specChecks": {
+                     *         "queueMemory": "64MiB"
+                     *       },
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3657,6 +3712,23 @@ export interface operations {
                      *           }
                      *         }
                      *       },
+                     *       "records": {
+                     *         "transform": [
+                     *           {
+                     *             "labels": {
+                     *               "service.name": "invoices-proxy"
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "ledger": {
+                     *         "batch": {
+                     *           "every": "10s"
+                     *         }
+                     *       },
+                     *       "specChecks": {
+                     *         "queueMemory": "64MiB"
+                     *       },
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3722,6 +3794,23 @@ export interface operations {
                  *           }
                  *         }
                  *       },
+                 *       "records": {
+                 *         "transform": [
+                 *           {
+                 *             "labels": {
+                 *               "service.name": "invoices-proxy"
+                 *             }
+                 *           }
+                 *         ]
+                 *       },
+                 *       "ledger": {
+                 *         "batch": {
+                 *           "every": "10s"
+                 *         }
+                 *       },
+                 *       "specChecks": {
+                 *         "queueMemory": "64MiB"
+                 *       },
                  *       "version": 1
                  *     }
                  */
@@ -3779,6 +3868,23 @@ export interface operations {
                      *             }
                      *           }
                      *         }
+                     *       },
+                     *       "records": {
+                     *         "transform": [
+                     *           {
+                     *             "labels": {
+                     *               "service.name": "invoices-proxy"
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "ledger": {
+                     *         "batch": {
+                     *           "every": "10s"
+                     *         }
+                     *       },
+                     *       "specChecks": {
+                     *         "queueMemory": "64MiB"
                      *       },
                      *       "version": 2,
                      *       "savedAt": "2027-01-01T12:00:00Z"
@@ -3875,6 +3981,23 @@ export interface operations {
                      *               }
                      *             }
                      *           },
+                     *           "records": {
+                     *             "transform": [
+                     *               {
+                     *                 "labels": {
+                     *                   "service.name": "invoices-proxy"
+                     *                 }
+                     *               }
+                     *             ]
+                     *           },
+                     *           "ledger": {
+                     *             "batch": {
+                     *               "every": "10s"
+                     *             }
+                     *           },
+                     *           "specChecks": {
+                     *             "queueMemory": "64MiB"
+                     *           },
                      *           "version": 2,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         },
@@ -3921,6 +4044,23 @@ export interface operations {
                      *                 }
                      *               }
                      *             }
+                     *           },
+                     *           "records": {
+                     *             "transform": [
+                     *               {
+                     *                 "labels": {
+                     *                   "service.name": "invoices-proxy"
+                     *                 }
+                     *               }
+                     *             ]
+                     *           },
+                     *           "ledger": {
+                     *             "batch": {
+                     *               "every": "10s"
+                     *             }
+                     *           },
+                     *           "specChecks": {
+                     *             "queueMemory": "64MiB"
                      *           },
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"

@@ -119,7 +119,8 @@ var _ = Describe("A proxy config", func() {
 		func(exporter map[string]any, sends bool) {
 			sut := forAcme()
 			config := settings("tcp://:8080")
-			config.Exporters = []map[string]any{{"console": map[string]any{}}, {"otlp": exporter}}
+			elsewhere := toSource(map[string]any{"endpoint": "http://collector.acme.example:4318", "queueFolder": "/var/lib/hotline/elsewhere"})
+			config.Exporters = []map[string]any{{"otlp": elsewhere}, {"otlp": exporter}}
 
 			_, err := sut.Create("stage", nil, config)
 
@@ -222,20 +223,48 @@ var _ = Describe("A proxy config", func() {
 			Expect(refused.Problems).To(Equal(problems))
 			Expect(err).To(MatchError("a proxy could not use these settings: " + strings.Join(problems, "; ")))
 		},
-		Entry("no listener", `{"listeners":{},"exporters":[{"console":{}}]}`, "there are no listeners, so the proxy takes no calls"),
+		Entry("no listener", `{"listeners":{},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`, "there are no listeners, so the proxy takes no calls"),
 		Entry("no exporter", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[]}`, "there are no exporters"),
-		Entry("a certificate that is not there", `{"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},"exporters":[{"console":{}}]}`,
+		Entry("a certificate that is not there", `{"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"listener apps: tls names the cert site, which is not in certs"),
-		Entry("a misspelt setting", `{"listeners":{"apps":{"adress":"tcp://:9090","address":"tcp://:8080"}},"exporters":[{"console":{}}]}`,
+		Entry("a misspelt setting", `{"listeners":{"apps":{"adress":"tcp://:9090","address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"field adress is not a setting"),
-		Entry("the port of the health checks", `{"listeners":{"apps":{"address":"tcp://:8081"}},"exporters":[{"console":{}}]}`,
+		Entry("the port of the health checks", `{"listeners":{"apps":{"address":"tcp://:8081"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"listener apps: port 8081 is where proxies answer health checks"),
-		Entry("the port of the health checks on one address", `{"listeners":{"apps":{"address":"tcp://127.0.0.1:8081"}},"exporters":[{"console":{}}]}`,
+		Entry("the port of the health checks on one address", `{"listeners":{"apps":{"address":"tcp://127.0.0.1:8081"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"listener apps: port 8081 is where proxies answer health checks"),
-		Entry("the port of the health checks with a leading zero", `{"listeners":{"apps":{"address":"tcp://:08081"}},"exporters":[{"console":{}}]}`,
+		Entry("the port of the health checks with a leading zero", `{"listeners":{"apps":{"address":"tcp://:08081"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"listener apps: port 8081 is where proxies answer health checks"),
-		Entry("the port of the health checks with a plus", `{"listeners":{"apps":{"address":"tcp://:+8081"}},"exporters":[{"console":{}}]}`,
+		Entry("the port of the health checks with a plus", `{"listeners":{"apps":{"address":"tcp://:+8081"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"listener apps: port 8081 is where proxies answer health checks"),
+		Entry("a console exporter, as records go only to OpenTelemetry collectors", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"console":{}}]}`,
+			"exporters[0]: only otlp, as the control plane sends records only to OpenTelemetry collectors"),
+		Entry("a file exporter beside a collector", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}},{"file":{"path":"/var/log/hotline"}}]}`,
+			"exporters[1]: only otlp, as the control plane sends records only to OpenTelemetry collectors"),
+		Entry("a file exporter in the same entry as a collector", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"},"file":{"path":"/var/log/hotline"}}]}`,
+			"exporters[0]: only otlp, as the control plane sends records only to OpenTelemetry collectors",
+			"an exporter is only one of otlp, file or console"),
+		Entry("a collector's name that is not text", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"name":7,"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
+		Entry("a collector's name on two lines", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"name":"grafana\neu","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
+		Entry("a collector's name that is too long", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"name":"`+strings.Repeat("a", 101)+`","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
+			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
+		Entry("two collectors with one name", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
+			{"name":"grafana","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}},
+			{"name":"grafana","otlp":{"endpoint":"http://127.0.0.1:4319","queueFolder":"r","queueDisk":"1GiB"}}]}`,
+			"exporters[1].name: grafana is the name of exporters[0] too"),
+		Entry("a label the proxy sets itself", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}],
+			"records":{"transform":[{"labels":{"service.version":"1"}}]}}`,
+			"records.transform labels: service.version is the proxy's own and cannot be set"),
+		Entry("batches signed with a key type the proxy does not know", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}],
+			"ledger":{"signing":{"hourlyKeyType":"rsa"}}}`,
+			"ledger.signing: hourlyKeyType rsa is not one of ml-dsa-87, ml-dsa-65, ml-dsa-44, ed25519"),
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers",
@@ -259,6 +288,37 @@ var _ = Describe("A proxy config", func() {
 		_, err := forAcme().Create("stage", nil, found)
 
 		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("keeps a collector's name for people, and never sends it to the proxy", func() {
+		sut := forAcme()
+		named := settings("tcp://:8080")
+		named.Exporters[0]["name"] = "Hotline control plane"
+
+		saved, err := sut.Create("all", nil, named)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(saved.Settings.Exporters[0]).To(HaveKeyWithValue("name", "Hotline control plane"))
+		Expect(string(sut.ConfigOf(nil).Text)).NotTo(ContainSubstring("Hotline control plane"))
+	})
+
+	It("may set labels on every record and how records are signed, and sends them to the proxy", func() {
+		sut := forAcme()
+		processed := settings("tcp://:8080")
+		processed.Records = map[string]any{"transform": []any{map[string]any{"labels": map[string]any{
+			"service.name": "invoices-proxy", "service.instance.id": map[string]any{"env": "POD_NAME"},
+		}}}}
+		processed.Ledger = map[string]any{"batch": map[string]any{"every": "10s", "maxRecords": 65536}}
+		processed.SpecChecks = map[string]any{"queueMemory": "64MiB"}
+
+		saved, err := sut.Create("all", nil, processed)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(saved.Settings.Records).To(Equal(processed.Records))
+		Expect(string(sut.ConfigOf(nil).Text)).To(And(
+			ContainSubstring(`"records":{"transform":[{"labels":{"service.instance.id":{"env":"POD_NAME"},"service.name":"invoices-proxy"}}]}`),
+			ContainSubstring(`"ledger":{"batch":{"every":"10s","maxRecords":65536}}`),
+			ContainSubstring(`"specChecks":{"queueMemory":"64MiB"}`)))
 	})
 
 	It("has 64 KiB of settings at most", func() {
