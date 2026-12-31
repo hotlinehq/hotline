@@ -76,6 +76,13 @@ type Settings struct {
 	Records    map[string]any `json:"records,omitempty"`
 	Ledger     map[string]any `json:"ledger,omitempty"`
 	SpecChecks map[string]any `json:"specChecks,omitempty"`
+	// Collectors and Certificates are the shared ones it uses, each named by
+	// its ID. A save fills each with a copy of it as it is then, so that a
+	// version says what proxies got. The collectors come after the
+	// exporters in a proxy's config file, and each certificate is in certs
+	// under its ID, which listeners and the ledger name.
+	Collectors   []Part `json:"collectors,omitempty"`
+	Certificates []Part `json:"certificates,omitempty"`
 }
 
 // UsedAPI is an api that integrations have.
@@ -95,8 +102,8 @@ type UsedAPI struct {
 // they may have been removed since their call began.
 type Store interface {
 	// SaveProxyConfig adds a version of a proxy config, when Check finds
-	// nothing wrong next to the newest versions of all proxy configs of the
-	// organization. Nothing else changes them in the meantime.
+	// nothing wrong next to the newest versions of all proxy configs and all
+	// parts of the organization. Nothing else changes them in the meantime.
 	SaveProxyConfig(ctx context.Context, by uuid.UUID, config ProxyConfig) error
 	// ProxyConfigs are the newest versions of those of one organization, in the
 	// order of their names.
@@ -114,6 +121,18 @@ type Store interface {
 	// UsedAPIs are the apis that integrations of the organization have, in the
 	// order of their names.
 	UsedAPIs(ctx context.Context, organization uuid.UUID) ([]UsedAPI, error)
+	// SavePart adds a part, or its next version, when Check finds nothing
+	// wrong next to all parts of the organization, together with new
+	// versions of the configs that use it, each checked as SaveProxyConfig
+	// does next to the part's new version.
+	SavePart(ctx context.Context, by uuid.UUID, part Part, configs []ProxyConfig) error
+	// Parts are all collectors and certificates of an organization, by kind
+	// and then in the order of their names.
+	Parts(ctx context.Context, organization uuid.UUID) ([]Part, error)
+	// DeletePart deletes a part of a kind when CheckDelete finds nothing
+	// wrong, or gives ErrPartNotFound.
+	DeletePart(ctx context.Context, by, organization uuid.UUID, kind Kind, id uuid.UUID) error
+
 	// ReadySpecFile is the file of a ready version of a spec: the converted one
 	// when there is one, and else the file as it came.
 	ReadySpecFile(ctx context.Context, organization, version uuid.UUID) ([]byte, error)
@@ -166,12 +185,16 @@ func (p *ProxyConfigs) save(ctx context.Context, by uuid.UUID, config ProxyConfi
 	if !naming.FitTags(config.Tags) {
 		return ProxyConfig{}, ErrTags
 	}
-	address, err := p.pushAddress(ctx, config.Organization)
+	address, err := p.sourceAddress(ctx, config.Organization)
 	if err != nil {
 		return ProxyConfig{}, err
 	}
-	if address == "" {
-		return ProxyConfig{}, ErrNoSource
+	parts, err := p.store.Parts(ctx, config.Organization)
+	if err != nil {
+		return ProxyConfig{}, err
+	}
+	if config.Settings, err = config.Settings.withCopies(parts); err != nil {
+		return ProxyConfig{}, err
 	}
 	if problems := config.Settings.problems(address); len(problems) > 0 {
 		return ProxyConfig{}, &SettingsError{problems}
@@ -188,13 +211,26 @@ func (p *ProxyConfigs) save(ctx context.Context, by uuid.UUID, config ProxyConfi
 	return config, nil
 }
 
+// sourceAddress is where the observability source of an organization takes
+// what proxies send, or ErrNoSource.
+func (p *ProxyConfigs) sourceAddress(ctx context.Context, organization uuid.UUID) (string, error) {
+	address, err := p.pushAddress(ctx, organization)
+	if err == nil && address == "" {
+		err = ErrNoSource
+	}
+	return address, err
+}
+
 // mostConfigs is how many proxy configs an organization has. All of them are
 // read when one of them changes.
 const mostConfigs = 100
 
 // Check says why a version cannot be saved next to the newest versions of all
-// proxy configs of its organization.
-func (c ProxyConfig) Check(all []ProxyConfig) error {
+// proxy configs of its organization, and all its collectors and certificates.
+func (c ProxyConfig) Check(all []ProxyConfig, parts []Part) error {
+	if err := c.Settings.checkCopies(parts); err != nil {
+		return err
+	}
 	before := 0
 	for _, other := range all {
 		if other.ID == c.ID {

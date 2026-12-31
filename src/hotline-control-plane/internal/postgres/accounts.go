@@ -12,6 +12,7 @@ import (
 	"hotline-control-plane/internal/apikeys"
 	"hotline-control-plane/internal/integrations"
 	"hotline-control-plane/internal/proxies"
+	"hotline-control-plane/internal/proxyconfigs"
 	"hotline-control-plane/internal/specs"
 )
 
@@ -138,6 +139,8 @@ func inOurWords(err error) error {
 		return accounts.ErrOtherGoogle
 	case "users_server_admin_key":
 		return accounts.ErrServerAdminExists
+	case "config_parts_organization_id_kind_name_key":
+		return proxyconfigs.ErrPartNameTaken
 	case "proxy_tokens_organization_id_name_key":
 		return proxies.ErrNameTaken
 	case "api_keys_organization_id_name_key":

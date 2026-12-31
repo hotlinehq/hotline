@@ -65,6 +65,75 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 9)).To(BeEmpty())
 	})
 
+	It("keeps the collectors and certificates of an organization, by kind and in the order of their names", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		grafana, tempo := sut.Part(acme, proxyconfigs.Collector, "Grafana"), sut.Part(acme, proxyconfigs.Collector, "Alloy")
+		shown := sut.Part(acme, proxyconfigs.Certificate, "Grafana")
+		sut.Part(bolt, proxyconfigs.Collector, "Grafana")
+
+		changed := grafana
+		changed.Name, changed.Version, changed.Settings = "Grafana EU", 2, map[string]any{"endpoint": "https://eu.grafana.example", "odd": "a\x00b ž"}
+		Expect(sut.SavePart(context.Background(), acme.Admin, changed, nil)).To(Succeed())
+
+		Expect(sut.Parts(context.Background(), acme.ID)).To(Equal([]proxyconfigs.Part{shown, tempo, changed}))
+	})
+
+	It("saves no version of a part that does not fit the others", func() {
+		sut := forProxyConfigs(empty())
+		acme := sut.Shops("Acme")
+		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
+
+		Expect(sut.SavePart(context.Background(), acme.Admin, grafana, nil)).To(MatchError(proxyconfigs.ErrPartOldVersion))
+		Expect(sut.SavePart(context.Background(), acme.Admin, newPart(acme, proxyconfigs.Collector, "Grafana"), nil)).To(MatchError(proxyconfigs.ErrPartNameTaken))
+		other := grafana
+		other.Kind, other.Version = proxyconfigs.Certificate, 2
+		Expect(sut.SavePart(context.Background(), acme.Admin, other, nil)).To(MatchError(proxyconfigs.ErrPartNotFound))
+
+		Expect(sut.Parts(context.Background(), acme.ID)).To(Equal([]proxyconfigs.Part{grafana}))
+	})
+
+	It("saves a change of a part with new versions of the configs that use it, or none of them", func() {
+		sut := forProxyConfigs(empty())
+		acme := sut.Shops("Acme")
+		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
+		stage := newProxyConfig(acme, "stage", "env", "stage")
+		stage.Settings.Collectors = []proxyconfigs.Part{grafana}
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, stage)).To(Succeed())
+
+		changed := grafana
+		changed.Version, changed.Settings = 2, map[string]any{"endpoint": "https://eu.grafana.example"}
+		next := stage
+		next.Version, next.Settings.Collectors = 2, []proxyconfigs.Part{changed}
+		old := next
+		old.Version = 1
+		Expect(sut.SavePart(context.Background(), acme.Admin, changed, []proxyconfigs.ProxyConfig{old})).To(MatchError(proxyconfigs.ErrOldVersion))
+		Expect(sut.Parts(context.Background(), acme.ID)).To(Equal([]proxyconfigs.Part{grafana}))
+
+		Expect(sut.SavePart(context.Background(), acme.Admin, changed, []proxyconfigs.ProxyConfig{next})).To(Succeed())
+
+		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{next}))
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, withVersion(stage, 3))).To(MatchError(proxyconfigs.ErrPartChanged), "a copy of the older version")
+	})
+
+	It("deletes a part that no newest version of a config uses", func() {
+		sut := forProxyConfigs(empty())
+		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
+		grafana, shown := sut.Part(acme, proxyconfigs.Collector, "Grafana"), sut.Part(acme, proxyconfigs.Certificate, "Shown")
+		stage := newProxyConfig(acme, "stage", "env", "stage")
+		stage.Settings.Certificates = []proxyconfigs.Part{shown}
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, stage)).To(Succeed())
+
+		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, shown.ID)).To(MatchError(proxyconfigs.ErrPartInUse))
+		Expect(sut.DeletePart(context.Background(), bolt.Admin, bolt.ID, proxyconfigs.Collector, grafana.ID)).To(MatchError(proxyconfigs.ErrPartNotFound))
+		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, grafana.ID)).To(MatchError(proxyconfigs.ErrPartNotFound), "of another kind")
+		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Collector, grafana.ID)).To(Succeed())
+
+		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, withVersion(stage, 2, func(s *proxyconfigs.Settings) { s.Certificates = nil }))).To(Succeed())
+		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, shown.ID)).To(Succeed(), "an older version of a config may use it")
+		Expect(sut.Parts(context.Background(), acme.ID)).To(BeEmpty())
+	})
+
 	It("tells which integrations of an organization a proxy with some tags knows, and the names of their apis", func() {
 		sut := forProxyConfigs(empty())
 		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
@@ -130,13 +199,17 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		viewer := sut.User("zoe@acme.example")
 		sut.Join(acme.Organization, viewer, accounts.Viewer)
 		stage := sut.ProxyConfig(acme, "stage", "env", "stage")
+		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, bolt.Admin: accounts.ErrNotFound} {
 			Expect(sut.SaveProxyConfig(context.Background(), by, newProxyConfig(acme, "more", "env", "more"))).To(MatchError(why))
 			Expect(sut.DeleteProxyConfig(context.Background(), by, acme.ID, stage.ID)).To(MatchError(why))
+			Expect(sut.SavePart(context.Background(), by, newPart(acme, proxyconfigs.Collector, "more"), nil)).To(MatchError(why))
+			Expect(sut.DeletePart(context.Background(), by, acme.ID, proxyconfigs.Collector, grafana.ID)).To(MatchError(why))
 		}
 
 		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{stage}))
+		Expect(sut.Parts(context.Background(), acme.ID)).To(Equal([]proxyconfigs.Part{grafana}))
 	})
 
 	It("gives an organization another revision with each change of what its proxies get", func() {
@@ -256,4 +329,27 @@ func (s proxyConfigsSUT) RevisionOf(organization shops) int64 {
 	revision, err := s.Revision(context.Background(), organization.ID)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return revision
+}
+
+func newPart(of shops, kind proxyconfigs.Kind, name string) proxyconfigs.Part {
+	return proxyconfigs.Part{
+		ID: uuid.NewV7(), Organization: of.ID, Kind: kind, Name: name, Version: 1, ChangedAt: noon(),
+		Settings: map[string]any{"endpoint": "https://collector.example", "n": 1.5},
+	}
+}
+
+// Part stores one the test only needs to be there.
+func (s proxyConfigsSUT) Part(of shops, kind proxyconfigs.Kind, name string) proxyconfigs.Part {
+	part := newPart(of, kind, name)
+	Expect(s.SavePart(context.Background(), of.Admin, part, nil)).WithOffset(1).To(Succeed())
+	return part
+}
+
+// withVersion is another version of a config, with its settings changed.
+func withVersion(config proxyconfigs.ProxyConfig, version int, changes ...func(*proxyconfigs.Settings)) proxyconfigs.ProxyConfig {
+	config.Version = version
+	for _, change := range changes {
+		change(&config.Settings)
+	}
+	return config
 }

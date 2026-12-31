@@ -53,7 +53,9 @@ type Store struct {
 	integrations map[uuid.UUID]integrations.Integration
 	// proxyConfigs has all versions of all of them, the oldest first.
 	proxyConfigs []proxyconfigs.ProxyConfig
-	revisions    map[uuid.UUID]int64
+	// parts are the collectors and certificates of all of them, by ID.
+	parts     map[uuid.UUID]proxyconfigs.Part
+	revisions map[uuid.UUID]int64
 	// changes are those of integrations, the oldest first.
 	changes []change
 }
@@ -104,6 +106,7 @@ func New() *Store {
 		serviceAccounts: map[serviceAccount]uuid.UUID{},
 		recoveryCodes:   map[uuid.UUID][]accounts.Hash{},
 		apis:            map[uuid.UUID]integrations.API{},
+		parts:           map[uuid.UUID]proxyconfigs.Part{},
 		integrations:    map[uuid.UUID]integrations.Integration{},
 		revisions:       map[uuid.UUID]int64{},
 	}

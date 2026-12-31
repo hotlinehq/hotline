@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -15,13 +16,83 @@ func (s *Store) SaveProxyConfig(ctx context.Context, by uuid.UUID, config proxyc
 	settings, _ := json.Marshal(config.Settings)
 	return s.asEditor(ctx, by, config.Organization, func(tx pgx.Tx) error {
 		all, err := newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, config.Organization))
+		var parts []proxyconfigs.Part
 		if err == nil {
-			err = config.Check(all)
+			parts, err = partsOf(tx.Query(ctx, selectParts, config.Organization))
 		}
-		return do(ctx, tx, err, statement{
-			"INSERT INTO proxy_configs (id, organization_id, version, name, tags, settings, saved_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-			[]any{config.ID, config.Organization, config.Version, config.Name, config.Tags, string(settings), config.SavedAt},
-		})
+		if err == nil {
+			err = config.Check(all, parts)
+		}
+		return do(ctx, tx, err, insertProxyConfig(config, settings))
+	})
+}
+
+func insertProxyConfig(config proxyconfigs.ProxyConfig, settings []byte) statement {
+	return statement{
+		"INSERT INTO proxy_configs (id, organization_id, version, name, tags, settings, saved_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+		[]any{config.ID, config.Organization, config.Version, config.Name, config.Tags, string(settings), config.SavedAt},
+	}
+}
+
+func (s *Store) SavePart(ctx context.Context, by uuid.UUID, part proxyconfigs.Part, configs []proxyconfigs.ProxyConfig) error {
+	// They came as JSON, so they can be written as it.
+	settings, _ := json.Marshal(part.Settings)
+	return s.asEditor(ctx, by, part.Organization, func(tx pgx.Tx) error {
+		parts, err := partsOf(tx.Query(ctx, selectParts, part.Organization))
+		if err == nil {
+			err = part.Check(parts)
+		}
+		parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
+		var all []proxyconfigs.ProxyConfig
+		if err == nil && len(configs) > 0 {
+			all, err = newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, part.Organization))
+		}
+		statements := []statement{{`
+			INSERT INTO config_parts (id, organization_id, kind, name, settings, version, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (id) DO UPDATE SET name = excluded.name, settings = excluded.settings, version = excluded.version, changed_at = excluded.changed_at`,
+			[]any{part.ID, part.Organization, part.Kind, part.Name, string(settings), part.Version, part.ChangedAt},
+		}}
+		for _, config := range configs {
+			if err == nil {
+				err = config.Check(all, parts)
+			}
+			written, _ := json.Marshal(config.Settings)
+			statements = append(statements, insertProxyConfig(config, written))
+		}
+		return do(ctx, tx, err, statements...)
+	})
+}
+
+const selectParts = "SELECT id, organization_id, kind, name, settings, version, changed_at FROM config_parts WHERE organization_id = $1 ORDER BY kind, name"
+
+// partsOf takes what a query gives as it is.
+func partsOf(rows pgx.Rows, _ error) ([]proxyconfigs.Part, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxyconfigs.Part, error) {
+		var part proxyconfigs.Part
+		var settings string
+		err := row.Scan(&part.ID, &part.Organization, &part.Kind, &part.Name, &settings, &part.Version, &part.ChangedAt)
+		part.ChangedAt = part.ChangedAt.UTC()
+		if err == nil {
+			err = json.Unmarshal([]byte(settings), &part.Settings)
+		}
+		return part, err
+	})
+}
+
+func (s *Store) Parts(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
+	return partsOf(s.pool.Query(ctx, selectParts, organization))
+}
+
+func (s *Store) DeletePart(ctx context.Context, by, organization uuid.UUID, kind proxyconfigs.Kind, id uuid.UUID) error {
+	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
+		all, err := newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, organization))
+		if err == nil {
+			err = proxyconfigs.Part{ID: id}.CheckDelete(all)
+		}
+		if err != nil {
+			return err
+		}
+		return changeOne(ctx, tx, proxyconfigs.ErrPartNotFound, "DELETE FROM config_parts WHERE organization_id = $1 AND kind = $2 AND id = $3", organization, kind, id)
 	})
 }
 

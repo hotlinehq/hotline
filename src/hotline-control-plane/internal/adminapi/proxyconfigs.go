@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"context"
+	"uuid"
 
 	"hotline-control-plane/internal/proxyconfigs"
 )
@@ -13,7 +14,7 @@ func (a api) ListProxyConfigs(ctx context.Context, _ ListProxyConfigsRequest) (P
 
 func (a api) CreateProxyConfig(ctx context.Context, request CreateProxyConfigRequest) (ProxyConfig, error) {
 	body := request.Body
-	created, err := a.configs.Create(ctx, byOf(ctx), organizationIn(ctx), body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry, body.Records, body.Ledger, body.SpecChecks))
+	created, err := a.configs.Create(ctx, byOf(ctx), organizationIn(ctx), body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry, body.Records, body.Ledger, body.SpecChecks, body.CollectorIds, body.CertificateIds))
 	return a.savedProxyConfig(ctx, created, err)
 }
 
@@ -24,7 +25,7 @@ func (a api) GetProxyConfig(ctx context.Context, request GetProxyConfigRequest) 
 
 func (a api) ChangeProxyConfig(ctx context.Context, request ChangeProxyConfigRequest) (ProxyConfig, error) {
 	body := request.Body
-	changed, err := a.configs.Change(ctx, byOf(ctx), organizationIn(ctx), request.ProxyConfigID, body.Version, body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry, body.Records, body.Ledger, body.SpecChecks))
+	changed, err := a.configs.Change(ctx, byOf(ctx), organizationIn(ctx), request.ProxyConfigID, body.Version, body.Name, orZero(body.Tags), settingsOf(body.Listeners, body.Certs, body.Exporters, body.Telemetry, body.Records, body.Ledger, body.SpecChecks, body.CollectorIds, body.CertificateIds))
 	return a.savedProxyConfig(ctx, changed, err)
 }
 
@@ -49,12 +50,13 @@ func (a api) ListProxyConfigVersions(ctx context.Context, request ListProxyConfi
 	return ProxyConfigVersionList{Versions: each(versions, proxyConfigOf)}, refused(err)
 }
 
-func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter, telemetry ProxyTelemetry, records *ProxyRecords, ledger *ProxyLedger, specChecks *ProxySpecChecks) proxyconfigs.Settings {
+func settingsOf(listeners ProxyListeners, certs *ProxyCerts, exporters []ProxyExporter, telemetry ProxyTelemetry, records *ProxyRecords, ledger *ProxyLedger, specChecks *ProxySpecChecks, collectors, certificates *[]uuid.UUID) proxyconfigs.Settings {
 	return proxyconfigs.Settings{
 		Listeners: listeners, Certs: orZero(certs),
 		Exporters: each(exporters, func(e ProxyExporter) map[string]any { return e }),
 		Telemetry: telemetry,
 		Records:   orZero(records), Ledger: orZero(ledger), SpecChecks: orZero(specChecks),
+		Collectors: named(collectors), Certificates: named(certificates),
 	}
 }
 
@@ -78,6 +80,12 @@ func proxyConfigOf(c proxyconfigs.ProxyConfig) ProxyConfig {
 	}
 	if specChecks := ProxySpecChecks(c.Settings.SpecChecks); len(specChecks) > 0 {
 		reply.SpecChecks = &specChecks
+	}
+	if collectors := each(c.Settings.Collectors, collectorOf); len(collectors) > 0 {
+		reply.Collectors = &collectors
+	}
+	if certificates := each(c.Settings.Certificates, certificateOf); len(certificates) > 0 {
+		reply.Certificates = &certificates
 	}
 	return reply
 }

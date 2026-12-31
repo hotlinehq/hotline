@@ -246,19 +246,6 @@ var _ = Describe("A proxy config", func() {
 			{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"},"file":{"path":"/var/log/hotline"}}]}`,
 			"exporters[0]: only otlp, as the control plane sends records only to OpenTelemetry collectors",
 			"an exporter is only one of otlp, file or console"),
-		Entry("a collector's name that is not text", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
-			{"name":7,"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
-			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
-		Entry("a collector's name on two lines", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
-			{"name":"grafana\neu","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
-			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
-		Entry("a collector's name that is too long", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
-			{"name":"`+strings.Repeat("a", 101)+`","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}]}`,
-			"exporters[0].name: a name is text on one line, of 1 to 100 characters"),
-		Entry("two collectors with one name", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
-			{"name":"grafana","otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}},
-			{"name":"grafana","otlp":{"endpoint":"http://127.0.0.1:4319","queueFolder":"r","queueDisk":"1GiB"}}]}`,
-			"exporters[1].name: grafana is the name of exporters[0] too"),
 		Entry("a label the proxy sets itself", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"q","queueDisk":"1GiB"}}],
 			"records":{"transform":[{"labels":{"service.version":"1"}}]}}`,
 			"records.transform labels: service.version is the proxy's own and cannot be set"),
@@ -288,18 +275,6 @@ var _ = Describe("A proxy config", func() {
 		_, err := forAcme().Create("stage", nil, found)
 
 		Expect(err).NotTo(HaveOccurred())
-	})
-
-	It("keeps a collector's name for people, and never sends it to the proxy", func() {
-		sut := forAcme()
-		named := settings("tcp://:8080")
-		named.Exporters[0]["name"] = "Hotline control plane"
-
-		saved, err := sut.Create("all", nil, named)
-
-		Expect(err).NotTo(HaveOccurred())
-		Expect(saved.Settings.Exporters[0]).To(HaveKeyWithValue("name", "Hotline control plane"))
-		Expect(string(sut.ConfigOf(nil).Text)).NotTo(ContainSubstring("Hotline control plane"))
 	})
 
 	It("may set labels on every record and how records are signed, and sends them to the proxy", func() {

@@ -33,17 +33,26 @@ type fileAPI struct {
 	Spec  string   `json:"spec"`
 }
 
-// file is what a proxy gets: the settings without the names of the
-// collectors, which are for people and only the control plane keeps (Peter,
-// 2026-12-30, config page Q3).
+// file is what a proxy gets: the settings with a copy of each collector after
+// the exporters, and each certificate in certs under its ID. Their names are
+// for people only (Peter, 2026-12-31).
 func (s Settings) file() file {
-	s.Exporters = slices.Clone(s.Exporters)
-	for i, exporter := range s.Exporters {
-		if _, named := exporter["name"]; named {
-			s.Exporters[i] = maps.Clone(exporter)
-			delete(s.Exporters[i], "name")
+	if len(s.Collectors) > 0 {
+		s.Exporters = slices.Clone(s.Exporters)
+		for _, collector := range s.Collectors {
+			s.Exporters = append(s.Exporters, map[string]any{"otlp": collector.Settings})
 		}
 	}
+	if len(s.Certificates) > 0 {
+		s.Certs = maps.Clone(s.Certs)
+		if s.Certs == nil {
+			s.Certs = map[string]any{}
+		}
+		for _, certificate := range s.Certificates {
+			s.Certs[certificate.ID.String()] = certificate.Settings
+		}
+	}
+	s.Collectors, s.Certificates = nil, nil
 	return file{Settings: s}
 }
 
@@ -55,6 +64,13 @@ func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
+	return s.namesIn(s.file().problems(pushAddress))
+}
+
+// problems says what is wrong with the settings of a file, with the rules of
+// the proxy itself.
+func (f file) problems(pushAddress string) []string {
+	s := f.Settings
 	problems := append(secretsIn("exporters", listOf(s.Exporters)), secretsIn("telemetry", s.Telemetry)...)
 	problems = append(problems, s.onlyCollectors()...)
 	problems = append(problems, s.detailsTurnedOff()...)
@@ -66,7 +82,7 @@ func (s Settings) problems(pushAddress string) []string {
 		// proxy runs (Peter, 2026-12-29, proxy health Q101).
 		problems = append(problems, "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting")
 	}
-	files := proxyconfig.Named(map[string][]byte{fileName: text(s.file())})
+	files := proxyconfig.Named(map[string][]byte{fileName: text(f)})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
 	if err != nil {
@@ -88,36 +104,15 @@ func (s Settings) problems(pushAddress string) []string {
 	return problems
 }
 
-// mostNameLength is how long a collector's name may be.
-const mostNameLength = 100
-
 // onlyCollectors names each exporter that is not one OpenTelemetry
-// collector, as the control plane sends records nowhere else, and each name
-// of a collector that cannot be told from the others (Peter, 2026-12-30,
-// config page Q3).
+// collector, as the control plane sends records nowhere else (Peter,
+// 2026-12-30, config page).
 func (s Settings) onlyCollectors() []string {
 	var problems []string
-	named := map[string]int{}
 	for i, exporter := range s.Exporters {
-		at := fmt.Sprintf("exporters[%d]", i)
-		_, otlp := exporter["otlp"]
-		name, hasName := exporter["name"]
-		if !otlp || len(exporter) > 1 && !(len(exporter) == 2 && hasName) {
-			problems = append(problems, at+": only otlp, as the control plane sends records only to OpenTelemetry collectors")
+		if _, otlp := exporter["otlp"]; !otlp || len(exporter) > 1 {
+			problems = append(problems, fmt.Sprintf("exporters[%d]: only otlp, as the control plane sends records only to OpenTelemetry collectors", i))
 		}
-		if !hasName {
-			continue
-		}
-		text, isText := name.(string)
-		if !isText || text == "" || len([]rune(text)) > mostNameLength || strings.ContainsAny(text, "\r\n") {
-			problems = append(problems, at+".name: a name is text on one line, of 1 to 100 characters")
-			continue
-		}
-		if first, seen := named[text]; seen {
-			problems = append(problems, fmt.Sprintf("%s.name: %s is the name of exporters[%d] too", at, text, first))
-			continue
-		}
-		named[text] = i
 	}
 	return problems
 }

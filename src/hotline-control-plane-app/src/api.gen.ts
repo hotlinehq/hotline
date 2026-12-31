@@ -822,6 +822,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/collectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the collectors
+         * @description In the order of their names.
+         */
+        get: operations["listCollectors"];
+        put?: never;
+        /**
+         * Add a collector
+         * @description An OpenTelemetry collector that proxies send their records to: the settings of an otlp exporter in a
+         *     proxy's config file, with an `endpoint`, and no secrets, as in a proxy config. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
+         *     then. Its name is only for people, and no other collector of the organization has it, or the reply
+         *     is a `409`. So it is when the organization has 100 collectors already.
+         */
+        post: operations["createCollector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/collectors/{collectorId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See a collector */
+        get: operations["getCollector"];
+        /**
+         * Change a collector
+         * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
+         *     new version with the new copy at once, so its proxies get it after the exporters. When one of those
+         *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
+         *     somebody changed it since, the reply is a `409`.
+         */
+        put: operations["changeCollector"];
+        post?: never;
+        /**
+         * Delete a collector
+         * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
+         */
+        delete: operations["deleteCollector"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the certificates
+         * @description In the order of their names.
+         */
+        get: operations["listCertificates"];
+        put?: never;
+        /**
+         * Add a certificate
+         * @description A certificate and its key, as files on each proxy's machine: an entry of `certs` in a proxy's config
+         *     file, under the certificate's id, which listeners and `ledger.signing.cert` name. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
+         *     then. Its name is only for people, and no other certificate of the organization has it, or the reply
+         *     is a `409`. So it is when the organization has 100 certificates already.
+         */
+        post: operations["createCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/certificates/{certificateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** See a certificate */
+        get: operations["getCertificate"];
+        /**
+         * Change a certificate
+         * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
+         *     new version with the new copy at once, so its proxies get it under its id. When one of those
+         *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
+         *     somebody changed it since, the reply is a `409`.
+         */
+        put: operations["changeCertificate"];
+        post?: never;
+        /**
+         * Delete a certificate
+         * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
+         */
+        delete: operations["deleteCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/proxy-tokens": {
         parameters: {
             query?: never;
@@ -1482,7 +1592,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "metrics:read";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "collectors:read" | "collectors:write" | "collectors:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1527,7 +1637,7 @@ export interface components {
         ProxyCerts: {
             [key: string]: unknown;
         };
-        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. `name`, optional, is for people: text on one line, of 1 to 100 characters, another for each collector of the proxy config. The control plane keeps it and never sends it to a proxy. */
+        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is a collector of its own, named in `collectorIds`. */
         ProxyExporter: {
             [key: string]: unknown;
         };
@@ -1547,6 +1657,69 @@ export interface components {
         ProxyTelemetry: {
             [key: string]: unknown;
         };
+        Collector: {
+            /** Format: uuid */
+            id: string;
+            /** @description Only for people. */
+            name: string;
+            settings: components["schemas"]["CollectorSettings"];
+            /** @description Counts from 1. */
+            version: number;
+            /** Format: date-time */
+            changedAt: string;
+        };
+        /** @description The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`. */
+        CollectorSettings: {
+            [key: string]: unknown;
+        };
+        NewCollector: {
+            /** @description For people to read, on one line. Spaces around it are dropped. */
+            name: string;
+            settings: components["schemas"]["CollectorSettings"];
+        };
+        ChangedCollector: {
+            /** @description For people to read, on one line. Spaces around it are dropped. */
+            name: string;
+            settings: components["schemas"]["CollectorSettings"];
+            /** @description The version that was changed. It has to be the newest. */
+            version: number;
+        };
+        CollectorList: {
+            /** @description In the order of their names. */
+            collectors: components["schemas"]["Collector"][];
+        };
+        Certificate: {
+            /** Format: uuid */
+            id: string;
+            /** @description Only for people. */
+            name: string;
+            settings: components["schemas"]["CertificateSettings"];
+            /** @description Counts from 1. */
+            version: number;
+            /** Format: date-time */
+            changedAt: string;
+        };
+        /** @description The paths of the certificate's file and its key's file on each proxy's machine. */
+        CertificateSettings: {
+            cert: string;
+            key: string;
+        };
+        NewCertificate: {
+            /** @description For people to read, on one line. Spaces around it are dropped. */
+            name: string;
+            settings: components["schemas"]["CertificateSettings"];
+        };
+        ChangedCertificate: {
+            /** @description For people to read, on one line. Spaces around it are dropped. */
+            name: string;
+            settings: components["schemas"]["CertificateSettings"];
+            /** @description The version that was changed. It has to be the newest. */
+            version: number;
+        };
+        CertificateList: {
+            /** @description In the order of their names. */
+            certificates: components["schemas"]["Certificate"][];
+        };
         NewProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
             name: string;
@@ -1560,6 +1733,10 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
+            /** @description The collectors it sends to, after its exporters. */
+            collectorIds?: string[];
+            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
+            certificateIds?: string[];
         };
         ChangedProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1574,6 +1751,10 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
+            /** @description The collectors it sends to, after its exporters. */
+            collectorIds?: string[];
+            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
+            certificateIds?: string[];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
@@ -1594,6 +1775,10 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
+            /** @description Copies of the collectors it sends to, as they were when this version was saved. */
+            collectors?: components["schemas"]["Collector"][];
+            /** @description Copies of the certificates it has, as they were when this version was saved. */
+            certificates?: components["schemas"]["Certificate"][];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
@@ -3501,6 +3686,36 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
+                     *           "collectors": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *               "name": "Grafana EU",
+                     *               "settings": {
+                     *                 "endpoint": "https://otlp.grafana.example/otlp",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "GRAFANA_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/grafana",
+                     *                 "queueDisk": "1GiB"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
+                     *           "certificates": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *               "name": "Shop authority",
+                     *               "settings": {
+                     *                 "cert": "/etc/hotline/ca.pem",
+                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -3640,6 +3855,36 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
+                     *       "collectors": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "name": "Grafana EU",
+                     *           "settings": {
+                     *             "endpoint": "https://otlp.grafana.example/otlp",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "GRAFANA_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/grafana",
+                     *             "queueDisk": "1GiB"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
+                     *       "certificates": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *           "name": "Shop authority",
+                     *           "settings": {
+                     *             "cert": "/etc/hotline/ca.pem",
+                     *             "key": "/etc/hotline/ca-key.pem"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3729,6 +3974,36 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
+                     *       "collectors": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "name": "Grafana EU",
+                     *           "settings": {
+                     *             "endpoint": "https://otlp.grafana.example/otlp",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "GRAFANA_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/grafana",
+                     *             "queueDisk": "1GiB"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
+                     *       "certificates": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *           "name": "Shop authority",
+                     *           "settings": {
+                     *             "cert": "/etc/hotline/ca.pem",
+                     *             "key": "/etc/hotline/ca-key.pem"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
                      *       "version": 1,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3811,6 +4086,12 @@ export interface operations {
                  *       "specChecks": {
                  *         "queueMemory": "64MiB"
                  *       },
+                 *       "collectorIds": [
+                 *         "0197f3a0-0000-7000-8000-00000000000d"
+                 *       ],
+                 *       "certificateIds": [
+                 *         "0197f3a0-0000-7000-8000-00000000000e"
+                 *       ],
                  *       "version": 1
                  *     }
                  */
@@ -3886,6 +4167,36 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
+                     *       "collectors": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "name": "Grafana EU",
+                     *           "settings": {
+                     *             "endpoint": "https://otlp.grafana.example/otlp",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "GRAFANA_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/grafana",
+                     *             "queueDisk": "1GiB"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
+                     *       "certificates": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *           "name": "Shop authority",
+                     *           "settings": {
+                     *             "cert": "/etc/hotline/ca.pem",
+                     *             "key": "/etc/hotline/ca-key.pem"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ],
                      *       "version": 2,
                      *       "savedAt": "2027-01-01T12:00:00Z"
                      *     }
@@ -3998,6 +4309,36 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
+                     *           "collectors": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *               "name": "Grafana EU",
+                     *               "settings": {
+                     *                 "endpoint": "https://otlp.grafana.example/otlp",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "GRAFANA_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/grafana",
+                     *                 "queueDisk": "1GiB"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
+                     *           "certificates": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *               "name": "Shop authority",
+                     *               "settings": {
+                     *                 "cert": "/etc/hotline/ca.pem",
+                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
                      *           "version": 2,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         },
@@ -4062,6 +4403,36 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
+                     *           "collectors": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *               "name": "Grafana EU",
+                     *               "settings": {
+                     *                 "endpoint": "https://otlp.grafana.example/otlp",
+                     *                 "headers": {
+                     *                   "Authorization": {
+                     *                     "env": "GRAFANA_AUTHORIZATION"
+                     *                   }
+                     *                 },
+                     *                 "queueFolder": "/var/lib/hotline/grafana",
+                     *                 "queueDisk": "1GiB"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
+                     *           "certificates": [
+                     *             {
+                     *               "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *               "name": "Shop authority",
+                     *               "settings": {
+                     *                 "cert": "/etc/hotline/ca.pem",
+                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *               },
+                     *               "version": 1,
+                     *               "changedAt": "2027-01-01T12:00:00Z"
+                     *             }
+                     *           ],
                      *           "version": 1,
                      *           "savedAt": "2027-01-01T12:00:00Z"
                      *         }
@@ -4070,6 +4441,418 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["ProxyConfigVersionList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCollectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The collectors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "collectors": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "name": "Grafana EU",
+                     *           "settings": {
+                     *             "endpoint": "https://otlp.grafana.example/otlp",
+                     *             "headers": {
+                     *               "Authorization": {
+                     *                 "env": "GRAFANA_AUTHORIZATION"
+                     *               }
+                     *             },
+                     *             "queueFolder": "/var/lib/hotline/grafana",
+                     *             "queueDisk": "1GiB"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CollectorList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCollector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Grafana EU",
+                 *       "settings": {
+                 *         "endpoint": "https://otlp.grafana.example/otlp",
+                 *         "headers": {
+                 *           "Authorization": {
+                 *             "env": "GRAFANA_AUTHORIZATION"
+                 *           }
+                 *         },
+                 *         "queueFolder": "/var/lib/hotline/grafana",
+                 *         "queueDisk": "1GiB"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewCollector"];
+            };
+        };
+        responses: {
+            /** @description The collector. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "name": "Grafana EU",
+                     *       "settings": {
+                     *         "endpoint": "https://otlp.grafana.example/otlp",
+                     *         "headers": {
+                     *           "Authorization": {
+                     *             "env": "GRAFANA_AUTHORIZATION"
+                     *           }
+                     *         },
+                     *         "queueFolder": "/var/lib/hotline/grafana",
+                     *         "queueDisk": "1GiB"
+                     *       },
+                     *       "version": 1,
+                     *       "changedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Collector"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCollector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The collector. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "name": "Grafana EU",
+                     *       "settings": {
+                     *         "endpoint": "https://otlp.grafana.example/otlp",
+                     *         "headers": {
+                     *           "Authorization": {
+                     *             "env": "GRAFANA_AUTHORIZATION"
+                     *           }
+                     *         },
+                     *         "queueFolder": "/var/lib/hotline/grafana",
+                     *         "queueDisk": "1GiB"
+                     *       },
+                     *       "version": 1,
+                     *       "changedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Collector"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCollector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Grafana EU",
+                 *       "settings": {
+                 *         "endpoint": "https://otlp-eu.grafana.example/otlp",
+                 *         "headers": {
+                 *           "Authorization": {
+                 *             "env": "GRAFANA_AUTHORIZATION"
+                 *           }
+                 *         },
+                 *         "queueFolder": "/var/lib/hotline/grafana",
+                 *         "queueDisk": "1GiB"
+                 *       },
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChangedCollector"];
+            };
+        };
+        responses: {
+            /** @description The new version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "name": "Grafana EU",
+                     *       "settings": {
+                     *         "endpoint": "https://otlp-eu.grafana.example/otlp",
+                     *         "headers": {
+                     *           "Authorization": {
+                     *             "env": "GRAFANA_AUTHORIZATION"
+                     *           }
+                     *         },
+                     *         "queueFolder": "/var/lib/hotline/grafana",
+                     *         "queueDisk": "1GiB"
+                     *       },
+                     *       "version": 2,
+                     *       "changedAt": "2027-01-01T13:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Collector"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCollector: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The certificates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "certificates": [
+                     *         {
+                     *           "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *           "name": "Shop authority",
+                     *           "settings": {
+                     *             "cert": "/etc/hotline/ca.pem",
+                     *             "key": "/etc/hotline/ca-key.pem"
+                     *           },
+                     *           "version": 1,
+                     *           "changedAt": "2027-01-01T12:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CertificateList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Shop authority",
+                 *       "settings": {
+                 *         "cert": "/etc/hotline/ca.pem",
+                 *         "key": "/etc/hotline/ca-key.pem"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewCertificate"];
+            };
+        };
+        responses: {
+            /** @description The certificate. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *       "name": "Shop authority",
+                     *       "settings": {
+                     *         "cert": "/etc/hotline/ca.pem",
+                     *         "key": "/etc/hotline/ca-key.pem"
+                     *       },
+                     *       "version": 1,
+                     *       "changedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Certificate"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                certificateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The certificate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *       "name": "Shop authority",
+                     *       "settings": {
+                     *         "cert": "/etc/hotline/ca.pem",
+                     *         "key": "/etc/hotline/ca-key.pem"
+                     *       },
+                     *       "version": 1,
+                     *       "changedAt": "2027-01-01T12:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Certificate"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                certificateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Shop authority",
+                 *       "settings": {
+                 *         "cert": "/etc/hotline/ca-2027.pem",
+                 *         "key": "/etc/hotline/ca-2027-key.pem"
+                 *       },
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChangedCertificate"];
+            };
+        };
+        responses: {
+            /** @description The new version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0197f3a0-0000-7000-8000-00000000000e",
+                     *       "name": "Shop authority",
+                     *       "settings": {
+                     *         "cert": "/etc/hotline/ca-2027.pem",
+                     *         "key": "/etc/hotline/ca-2027-key.pem"
+                     *       },
+                     *       "version": 2,
+                     *       "changedAt": "2027-01-01T13:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Certificate"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                certificateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

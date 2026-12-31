@@ -17,6 +17,12 @@ const (
 	ApisDelete         Capability = "apis:delete"
 	ApisRead           Capability = "apis:read"
 	ApisWrite          Capability = "apis:write"
+	CertificatesDelete Capability = "certificates:delete"
+	CertificatesRead   Capability = "certificates:read"
+	CertificatesWrite  Capability = "certificates:write"
+	CollectorsDelete   Capability = "collectors:delete"
+	CollectorsRead     Capability = "collectors:read"
+	CollectorsWrite    Capability = "collectors:write"
 	IntegrationsDelete Capability = "integrations:delete"
 	IntegrationsRead   Capability = "integrations:read"
 	IntegrationsWrite  Capability = "integrations:write"
@@ -139,19 +145,72 @@ type APIList struct {
 // Capability One thing that a program with an API key may do.
 type Capability string
 
+// Certificate defines model for Certificate.
+type Certificate struct {
+	ChangedAt time.Time           `json:"changedAt"`
+	ID        uuid.UUID           `json:"id"`
+	Name      string              `json:"name"`
+	Settings  CertificateSettings `json:"settings"`
+	Version   int                 `json:"version"`
+}
+
+// CertificateList defines model for CertificateList.
+type CertificateList struct {
+	Certificates []Certificate `json:"certificates"`
+}
+
+// CertificateSettings The paths of the certificate's file and its key's file on each proxy's machine.
+type CertificateSettings struct {
+	Cert string `json:"cert"`
+	Key  string `json:"key"`
+}
+
+// ChangedCertificate defines model for ChangedCertificate.
+type ChangedCertificate struct {
+	Name     string              `json:"name"`
+	Settings CertificateSettings `json:"settings"`
+	Version  int                 `json:"version"`
+}
+
+// ChangedCollector defines model for ChangedCollector.
+type ChangedCollector struct {
+	Name     string            `json:"name"`
+	Settings CollectorSettings `json:"settings"`
+	Version  int               `json:"version"`
+}
+
 // ChangedProxyConfig defines model for ChangedProxyConfig.
 type ChangedProxyConfig struct {
-	Certs      *ProxyCerts      `json:"certs,omitzero"`
-	Exporters  []ProxyExporter  `json:"exporters"`
-	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners  ProxyListeners   `json:"listeners"`
-	Name       string           `json:"name"`
-	Records    *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags       *Tags            `json:"tags,omitzero"`
-	Telemetry  ProxyTelemetry   `json:"telemetry"`
-	Version    int              `json:"version"`
+	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs          *ProxyCerts      `json:"certs,omitzero"`
+	CollectorIds   *[]uuid.UUID     `json:"collectorIds,omitzero"`
+	Exporters      []ProxyExporter  `json:"exporters"`
+	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners      ProxyListeners   `json:"listeners"`
+	Name           string           `json:"name"`
+	Records        *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags           *Tags            `json:"tags,omitzero"`
+	Telemetry      ProxyTelemetry   `json:"telemetry"`
+	Version        int              `json:"version"`
 }
+
+// Collector defines model for Collector.
+type Collector struct {
+	ChangedAt time.Time         `json:"changedAt"`
+	ID        uuid.UUID         `json:"id"`
+	Name      string            `json:"name"`
+	Settings  CollectorSettings `json:"settings"`
+	Version   int               `json:"version"`
+}
+
+// CollectorList defines model for CollectorList.
+type CollectorList struct {
+	Collectors []Collector `json:"collectors"`
+}
+
+// CollectorSettings The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`.
+type CollectorSettings map[string]any
 
 // CreatedAPIKey defines model for CreatedApiKey.
 type CreatedAPIKey struct {
@@ -326,6 +385,18 @@ type NewAPIKey struct {
 	Name         string       `json:"name"`
 }
 
+// NewCertificate defines model for NewCertificate.
+type NewCertificate struct {
+	Name     string              `json:"name"`
+	Settings CertificateSettings `json:"settings"`
+}
+
+// NewCollector defines model for NewCollector.
+type NewCollector struct {
+	Name     string            `json:"name"`
+	Settings CollectorSettings `json:"settings"`
+}
+
 // NewIntegration defines model for NewIntegration.
 type NewIntegration struct {
 	APIIds []uuid.UUID `json:"apiIds"`
@@ -376,15 +447,17 @@ type NewPassword struct {
 
 // NewProxyConfig defines model for NewProxyConfig.
 type NewProxyConfig struct {
-	Certs      *ProxyCerts      `json:"certs,omitzero"`
-	Exporters  []ProxyExporter  `json:"exporters"`
-	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners  ProxyListeners   `json:"listeners"`
-	Name       string           `json:"name"`
-	Records    *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags       *Tags            `json:"tags,omitzero"`
-	Telemetry  ProxyTelemetry   `json:"telemetry"`
+	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs          *ProxyCerts      `json:"certs,omitzero"`
+	CollectorIds   *[]uuid.UUID     `json:"collectorIds,omitzero"`
+	Exporters      []ProxyExporter  `json:"exporters"`
+	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners      ProxyListeners   `json:"listeners"`
+	Name           string           `json:"name"`
+	Records        *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags           *Tags            `json:"tags,omitzero"`
+	Telemetry      ProxyTelemetry   `json:"telemetry"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -477,18 +550,20 @@ type ProxyCerts map[string]any
 
 // ProxyConfig One version of a proxy config.
 type ProxyConfig struct {
-	Certs      *ProxyCerts      `json:"certs,omitzero"`
-	Exporters  []ProxyExporter  `json:"exporters"`
-	ID         uuid.UUID        `json:"id"`
-	Ledger     *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners  ProxyListeners   `json:"listeners"`
-	Name       string           `json:"name"`
-	Records    *ProxyRecords    `json:"records,omitzero"`
-	SavedAt    time.Time        `json:"savedAt"`
-	SpecChecks *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags       Tags             `json:"tags"`
-	Telemetry  *ProxyTelemetry  `json:"telemetry,omitzero"`
-	Version    int              `json:"version"`
+	Certificates *[]Certificate   `json:"certificates,omitzero"`
+	Certs        *ProxyCerts      `json:"certs,omitzero"`
+	Collectors   *[]Collector     `json:"collectors,omitzero"`
+	Exporters    []ProxyExporter  `json:"exporters"`
+	ID           uuid.UUID        `json:"id"`
+	Ledger       *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners    ProxyListeners   `json:"listeners"`
+	Name         string           `json:"name"`
+	Records      *ProxyRecords    `json:"records,omitzero"`
+	SavedAt      time.Time        `json:"savedAt"`
+	SpecChecks   *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags         Tags             `json:"tags"`
+	Telemetry    *ProxyTelemetry  `json:"telemetry,omitzero"`
+	Version      int              `json:"version"`
 }
 
 // ProxyConfigList defines model for ProxyConfigList.
@@ -509,7 +584,7 @@ type ProxyCounts struct {
 	NotConnected int `json:"notConnected"`
 }
 
-// ProxyExporter One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. `name`, optional, is for people: text on one line, of 1 to 100 characters, another for each collector of the proxy config. The control plane keeps it and never sends it to a proxy.
+// ProxyExporter One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is a collector of its own, named in `collectorIds`.
 type ProxyExporter map[string]any
 
 // ProxyLedger How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`.
@@ -707,6 +782,26 @@ type Operations interface {
 	GetAPI(ctx context.Context, request GetAPIRequest) (API, error)
 	// ChangeAPI answers PUT /api/v1/apis/{apiId}: Change an api
 	ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error)
+	// ListCertificates answers GET /api/v1/certificates: List the certificates
+	ListCertificates(ctx context.Context, request ListCertificatesRequest) (CertificateList, error)
+	// CreateCertificate answers POST /api/v1/certificates: Add a certificate
+	CreateCertificate(ctx context.Context, request CreateCertificateRequest) (Certificate, error)
+	// DeleteCertificate answers DELETE /api/v1/certificates/{certificateId}: Delete a certificate
+	DeleteCertificate(ctx context.Context, request DeleteCertificateRequest) error
+	// GetCertificate answers GET /api/v1/certificates/{certificateId}: See a certificate
+	GetCertificate(ctx context.Context, request GetCertificateRequest) (Certificate, error)
+	// ChangeCertificate answers PUT /api/v1/certificates/{certificateId}: Change a certificate
+	ChangeCertificate(ctx context.Context, request ChangeCertificateRequest) (Certificate, error)
+	// ListCollectors answers GET /api/v1/collectors: List the collectors
+	ListCollectors(ctx context.Context, request ListCollectorsRequest) (CollectorList, error)
+	// CreateCollector answers POST /api/v1/collectors: Add a collector
+	CreateCollector(ctx context.Context, request CreateCollectorRequest) (Collector, error)
+	// DeleteCollector answers DELETE /api/v1/collectors/{collectorId}: Delete a collector
+	DeleteCollector(ctx context.Context, request DeleteCollectorRequest) error
+	// GetCollector answers GET /api/v1/collectors/{collectorId}: See a collector
+	GetCollector(ctx context.Context, request GetCollectorRequest) (Collector, error)
+	// ChangeCollector answers PUT /api/v1/collectors/{collectorId}: Change a collector
+	ChangeCollector(ctx context.Context, request ChangeCollectorRequest) (Collector, error)
 	// StartGoogleLogin answers POST /api/v1/google-login: Start a login with Google
 	StartGoogleLogin(ctx context.Context, request StartGoogleLoginRequest) (StartedLogin, error)
 	// LogInWithGoogle answers POST /api/v1/google-session: Log in with Google
@@ -880,6 +975,56 @@ type GetAPIRequest struct {
 type ChangeAPIRequest struct {
 	APIID uuid.UUID
 	Body  NewAPI
+}
+
+// ListCertificatesRequest is what a call of GET /api/v1/certificates holds.
+type ListCertificatesRequest struct {
+}
+
+// CreateCertificateRequest is what a call of POST /api/v1/certificates holds.
+type CreateCertificateRequest struct {
+	Body NewCertificate
+}
+
+// DeleteCertificateRequest is what a call of DELETE /api/v1/certificates/{certificateId} holds.
+type DeleteCertificateRequest struct {
+	CertificateID uuid.UUID
+}
+
+// GetCertificateRequest is what a call of GET /api/v1/certificates/{certificateId} holds.
+type GetCertificateRequest struct {
+	CertificateID uuid.UUID
+}
+
+// ChangeCertificateRequest is what a call of PUT /api/v1/certificates/{certificateId} holds.
+type ChangeCertificateRequest struct {
+	CertificateID uuid.UUID
+	Body          ChangedCertificate
+}
+
+// ListCollectorsRequest is what a call of GET /api/v1/collectors holds.
+type ListCollectorsRequest struct {
+}
+
+// CreateCollectorRequest is what a call of POST /api/v1/collectors holds.
+type CreateCollectorRequest struct {
+	Body NewCollector
+}
+
+// DeleteCollectorRequest is what a call of DELETE /api/v1/collectors/{collectorId} holds.
+type DeleteCollectorRequest struct {
+	CollectorID uuid.UUID
+}
+
+// GetCollectorRequest is what a call of GET /api/v1/collectors/{collectorId} holds.
+type GetCollectorRequest struct {
+	CollectorID uuid.UUID
+}
+
+// ChangeCollectorRequest is what a call of PUT /api/v1/collectors/{collectorId} holds.
+type ChangeCollectorRequest struct {
+	CollectorID uuid.UUID
+	Body        ChangedCollector
 }
 
 // StartGoogleLoginRequest is what a call of POST /api/v1/google-login holds.
@@ -1192,6 +1337,16 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSessionOrKey(api.APIKey, "apis:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:read", api.Member, "viewer", operation.Reply("GET /api/v1/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:write", api.Member, "admin", operation.Reply("PUT /api/v1/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
+		operation.WithSessionOrKey(api.APIKey, "certificates:read", api.Member, "viewer", operation.Reply("GET /api/v1/certificates", 200, readListCertificates, api.ListCertificates)),
+		operation.WithSessionOrKey(api.APIKey, "certificates:write", api.Member, "admin", operation.Reply("POST /api/v1/certificates", 201, readCreateCertificate, api.CreateCertificate)),
+		operation.WithSessionOrKey(api.APIKey, "certificates:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/certificates/{certificateId}", readDeleteCertificate, api.DeleteCertificate)),
+		operation.WithSessionOrKey(api.APIKey, "certificates:read", api.Member, "viewer", operation.Reply("GET /api/v1/certificates/{certificateId}", 200, readGetCertificate, api.GetCertificate)),
+		operation.WithSessionOrKey(api.APIKey, "certificates:write", api.Member, "admin", operation.Reply("PUT /api/v1/certificates/{certificateId}", 200, readChangeCertificate, api.ChangeCertificate)),
+		operation.WithSessionOrKey(api.APIKey, "collectors:read", api.Member, "viewer", operation.Reply("GET /api/v1/collectors", 200, readListCollectors, api.ListCollectors)),
+		operation.WithSessionOrKey(api.APIKey, "collectors:write", api.Member, "admin", operation.Reply("POST /api/v1/collectors", 201, readCreateCollector, api.CreateCollector)),
+		operation.WithSessionOrKey(api.APIKey, "collectors:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/collectors/{collectorId}", readDeleteCollector, api.DeleteCollector)),
+		operation.WithSessionOrKey(api.APIKey, "collectors:read", api.Member, "viewer", operation.Reply("GET /api/v1/collectors/{collectorId}", 200, readGetCollector, api.GetCollector)),
+		operation.WithSessionOrKey(api.APIKey, "collectors:write", api.Member, "admin", operation.Reply("PUT /api/v1/collectors/{collectorId}", 200, readChangeCollector, api.ChangeCollector)),
 		operation.Reply("POST /api/v1/google-login", 200, readStartGoogleLogin, api.StartGoogleLogin),
 		operation.Cookie("POST /api/v1/google-session", readLogInWithGoogle, api.LogInWithGoogle),
 		operation.WithSessionOrKey(api.APIKey, "integrations:read", api.Member, "viewer", operation.Reply("GET /api/v1/integrations", 200, readListIntegrations, api.ListIntegrations)),
@@ -1261,7 +1416,7 @@ var readListAPIKeys = operation.Request[ListAPIKeysRequest]()
 // readCreateAPIKey reads and checks a call of POST /api/v1/api-keys.
 var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
 	operation.Body(operation.Object(
-		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "collectors:read", "collectors:write", "collectors:delete", "certificates:read", "certificates:write", "certificates:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
 			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
 		operation.Optional("endsAt", operation.DateTime(),
 			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
@@ -1318,6 +1473,98 @@ var readChangeAPI = operation.Request[ChangeAPIRequest](
 			func(v *NewAPI, x uuid.UUID) { v.SpecVersionID = x }),
 	),
 		func(v *ChangeAPIRequest, x NewAPI) { v.Body = x }),
+)
+
+// readListCertificates reads and checks a call of GET /api/v1/certificates.
+var readListCertificates = operation.Request[ListCertificatesRequest]()
+
+// readCreateCertificate reads and checks a call of POST /api/v1/certificates.
+var readCreateCertificate = operation.Request[CreateCertificateRequest](
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewCertificate, x string) { v.Name = x }),
+		operation.Required("settings", operation.Object(
+			operation.Required("cert", operation.Text(operation.MinLength(1)),
+				func(v *CertificateSettings, x string) { v.Cert = x }),
+			operation.Required("key", operation.Text(operation.MinLength(1)),
+				func(v *CertificateSettings, x string) { v.Key = x }),
+		),
+			func(v *NewCertificate, x CertificateSettings) { v.Settings = x }),
+	),
+		func(v *CreateCertificateRequest, x NewCertificate) { v.Body = x }),
+)
+
+// readDeleteCertificate reads and checks a call of DELETE /api/v1/certificates/{certificateId}.
+var readDeleteCertificate = operation.Request[DeleteCertificateRequest](
+	operation.RequiredPath("certificateId", operation.UUID(),
+		func(v *DeleteCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
+)
+
+// readGetCertificate reads and checks a call of GET /api/v1/certificates/{certificateId}.
+var readGetCertificate = operation.Request[GetCertificateRequest](
+	operation.RequiredPath("certificateId", operation.UUID(),
+		func(v *GetCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
+)
+
+// readChangeCertificate reads and checks a call of PUT /api/v1/certificates/{certificateId}.
+var readChangeCertificate = operation.Request[ChangeCertificateRequest](
+	operation.RequiredPath("certificateId", operation.UUID(),
+		func(v *ChangeCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *ChangedCertificate, x string) { v.Name = x }),
+		operation.Required("settings", operation.Object(
+			operation.Required("cert", operation.Text(operation.MinLength(1)),
+				func(v *CertificateSettings, x string) { v.Cert = x }),
+			operation.Required("key", operation.Text(operation.MinLength(1)),
+				func(v *CertificateSettings, x string) { v.Key = x }),
+		),
+			func(v *ChangedCertificate, x CertificateSettings) { v.Settings = x }),
+		operation.Required("version", operation.Integer(operation.Min(1)),
+			func(v *ChangedCertificate, x int) { v.Version = x }),
+	),
+		func(v *ChangeCertificateRequest, x ChangedCertificate) { v.Body = x }),
+)
+
+// readListCollectors reads and checks a call of GET /api/v1/collectors.
+var readListCollectors = operation.Request[ListCollectorsRequest]()
+
+// readCreateCollector reads and checks a call of POST /api/v1/collectors.
+var readCreateCollector = operation.Request[CreateCollectorRequest](
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewCollector, x string) { v.Name = x }),
+		operation.Required("settings", operation.AnyObject[CollectorSettings](),
+			func(v *NewCollector, x CollectorSettings) { v.Settings = x }),
+	),
+		func(v *CreateCollectorRequest, x NewCollector) { v.Body = x }),
+)
+
+// readDeleteCollector reads and checks a call of DELETE /api/v1/collectors/{collectorId}.
+var readDeleteCollector = operation.Request[DeleteCollectorRequest](
+	operation.RequiredPath("collectorId", operation.UUID(),
+		func(v *DeleteCollectorRequest, x uuid.UUID) { v.CollectorID = x }),
+)
+
+// readGetCollector reads and checks a call of GET /api/v1/collectors/{collectorId}.
+var readGetCollector = operation.Request[GetCollectorRequest](
+	operation.RequiredPath("collectorId", operation.UUID(),
+		func(v *GetCollectorRequest, x uuid.UUID) { v.CollectorID = x }),
+)
+
+// readChangeCollector reads and checks a call of PUT /api/v1/collectors/{collectorId}.
+var readChangeCollector = operation.Request[ChangeCollectorRequest](
+	operation.RequiredPath("collectorId", operation.UUID(),
+		func(v *ChangeCollectorRequest, x uuid.UUID) { v.CollectorID = x }),
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *ChangedCollector, x string) { v.Name = x }),
+		operation.Required("settings", operation.AnyObject[CollectorSettings](),
+			func(v *ChangedCollector, x CollectorSettings) { v.Settings = x }),
+		operation.Required("version", operation.Integer(operation.Min(1)),
+			func(v *ChangedCollector, x int) { v.Version = x }),
+	),
+		func(v *ChangeCollectorRequest, x ChangedCollector) { v.Body = x }),
 )
 
 // readStartGoogleLogin reads and checks a call of POST /api/v1/google-login.
@@ -1639,8 +1886,12 @@ var readListProxyConfigs = operation.Request[ListProxyConfigsRequest]()
 // readCreateProxyConfig reads and checks a call of POST /api/v1/proxy-configs.
 var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 	operation.Body(operation.Object(
+		operation.Optional("certificateIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *NewProxyConfig, x *[]uuid.UUID) { v.CertificateIds = x }),
 		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
 			func(v *NewProxyConfig, x *ProxyCerts) { v.Certs = x }),
+		operation.Optional("collectorIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *NewProxyConfig, x *[]uuid.UUID) { v.CollectorIds = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
 			func(v *NewProxyConfig, x []ProxyExporter) { v.Exporters = x }),
 		operation.Optional("ledger", operation.AnyObject[ProxyLedger](),
@@ -1678,8 +1929,12 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 	operation.RequiredPath("proxyConfigId", operation.UUID(),
 		func(v *ChangeProxyConfigRequest, x uuid.UUID) { v.ProxyConfigID = x }),
 	operation.Body(operation.Object(
+		operation.Optional("certificateIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *ChangedProxyConfig, x *[]uuid.UUID) { v.CertificateIds = x }),
 		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
 			func(v *ChangedProxyConfig, x *ProxyCerts) { v.Certs = x }),
+		operation.Optional("collectorIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *ChangedProxyConfig, x *[]uuid.UUID) { v.CollectorIds = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
 			func(v *ChangedProxyConfig, x []ProxyExporter) { v.Exporters = x }),
 		operation.Optional("ledger", operation.AnyObject[ProxyLedger](),
