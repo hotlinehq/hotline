@@ -412,4 +412,45 @@ test('a draft says when a newer version was saved since it was started', async (
   await hotline.press('Change');
 
   await hotline.reads(/It was started on version 1, and version 2 was saved since/);
+  await hotline.page.reload();
+  await hotline.press('Change');
+  await hotline.reads(/It was started on version 1, and version 2 was saved since/);
+});
+
+test('a draft of an older build of the app is not used, and going back to a version keeps a draft', async ({
+  hotline,
+}) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9090');
+  await page.evaluate(() => {
+    for (const key of Object.keys(window.localStorage).filter((each) =>
+      each.startsWith('hotline.proxy-config-draft.'),
+    )) {
+      const draft = window.localStorage.getItem(key) ?? '{}';
+      window.localStorage.setItem(key, draft.replace('"shape":1', '"shape":0'));
+    }
+  });
+  await page.reload();
+  await hotline.press('Change');
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:8080');
+  await expect(page.getByText(/Your draft from/)).toHaveCount(0);
+
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9092');
+  await hotline.press('Review');
+  await hotline.press('Send to proxies');
+  await hotline.reads(/^2, saved/);
+  await hotline.press('Change');
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9093');
+  await hotline.press('Close');
+  await hotline.page.getByRole('button', { name: /The first one/ }).click();
+  await hotline.press('Go back to version 1');
+  await hotline.press('Send to proxies');
+  await hotline.reads(/^3, saved/);
+  await hotline.press('Change');
+  await hotline.reads(/Your draft from .* is back/);
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9093');
 });

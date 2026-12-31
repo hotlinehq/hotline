@@ -5,7 +5,12 @@ import { newSettings } from './settings.ts';
 import type { SettingLines } from './settings.ts';
 import type { TagLine } from './tagfields.tsx';
 
+// shape is the shape of the lines a draft keeps. Raise it whenever a line of the form
+// gains or loses a field, so that a draft of an older build is dropped, not misread.
+const shape = 1;
+
 export interface Draft {
+  shape?: number;
   name: string;
   tags: TagLine[];
   lines: SettingLines;
@@ -40,6 +45,7 @@ export function readDraft(key: string): Draft | undefined {
   }
   if (!isObject(kept) || !isObject(kept['lines']) || !Array.isArray(kept['tags'])) return undefined;
   const { name, version, at } = kept;
+  if (kept['shape'] !== shape) return undefined;
   if (typeof name !== 'string' || typeof version !== 'number' || typeof at !== 'string') return undefined;
   const lines = { ...newSettings, ...kept['lines'] };
   const shaped = Object.entries(newSettings).every(
@@ -57,7 +63,7 @@ export function readDraft(key: string): Draft | undefined {
 export function keepDraft(key: string, draft: Draft | undefined): void {
   try {
     if (draft === undefined) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, JSON.stringify(draft));
+    else window.localStorage.setItem(key, JSON.stringify({ ...draft, shape }));
   } catch {
     // The form still works without it.
   }

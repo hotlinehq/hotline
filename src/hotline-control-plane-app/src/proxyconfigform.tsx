@@ -81,15 +81,27 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
   const [lines, setLines] = useState(draft?.lines ?? pristine.lines);
   useEffect(() => {
     if (back !== undefined) return;
-    const now = { name, tags, lines };
-    const same = JSON.stringify(now) === JSON.stringify(pristine);
-    keepDraft(key, same ? undefined : { ...now, version: before?.version ?? 0, at: new Date().toISOString() });
-  }, [back, before?.version, key, lines, name, pristine, tags]);
+    const now = JSON.stringify({ name, tags, lines });
+    // A draft that came back keeps the version it was started from, and its time,
+    // until it changes.
+    if (draft !== undefined && now === JSON.stringify({ name: draft.name, tags: draft.tags, lines: draft.lines }))
+      return;
+    if (now === JSON.stringify(pristine)) keepDraft(key, undefined);
+    else
+      keepDraft(key, {
+        name,
+        tags,
+        lines,
+        version: draft?.version ?? before?.version ?? 0,
+        at: new Date().toISOString(),
+      });
+  }, [back, before?.version, draft, key, lines, name, pristine, tags]);
   const throwAway = (): void => {
     setName(pristine.name);
     setTags(pristine.tags);
     setLines(pristine.lines);
     setDraft(undefined);
+    keepDraft(key, undefined);
   };
   const { answer: collectors = [], error: noCollectors } = useAsked(
     useCallback(() => listCollectors(organization), [organization]),
@@ -121,7 +133,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           run(async () => {
             try {
               await save(contentOf(reviewed));
-              keepDraft(key, undefined);
+              // Going back to an older version leaves a draft of the newest as it is.
+              if (back === undefined) keepDraft(key, undefined);
             } catch (failure) {
               setReviewed(undefined);
               throw failure;
