@@ -1,6 +1,6 @@
 // The form of a proxy config, and the review before it goes to proxies. A new one and one
 // that changes both use it.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { JSX, ReactNode } from 'react';
 import {
   Refused,
@@ -12,6 +12,7 @@ import {
   messageOf,
 } from './api.ts';
 import { Link, go } from './address.tsx';
+import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
 import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
@@ -67,9 +68,29 @@ interface EditorProps {
 export function ProxyConfigEditor({ place, before, back, save }: EditorProps): JSX.Element {
   const organization = place.organization.id;
   const from = back ?? before;
-  const [name, setName] = useState(from?.name ?? '');
-  const [tags, setTags] = useState(() => linesOf(from?.tags ?? {}));
-  const [lines, setLines] = useState(() => (from === undefined ? newSettings : settingLinesOf(from)));
+  const key = draftKey(organization, before?.id);
+  // A draft comes back, unless an older version is coming back instead.
+  const [draft, setDraft] = useState(() => (back === undefined ? readDraft(key) : undefined));
+  const [pristine] = useState(() => ({
+    name: from?.name ?? '',
+    tags: linesOf(from?.tags ?? {}),
+    lines: from === undefined ? newSettings : settingLinesOf(from),
+  }));
+  const [name, setName] = useState(draft?.name ?? pristine.name);
+  const [tags, setTags] = useState(draft?.tags ?? pristine.tags);
+  const [lines, setLines] = useState(draft?.lines ?? pristine.lines);
+  useEffect(() => {
+    if (back !== undefined) return;
+    const now = { name, tags, lines };
+    const same = JSON.stringify(now) === JSON.stringify(pristine);
+    keepDraft(key, same ? undefined : { ...now, version: before?.version ?? 0, at: new Date().toISOString() });
+  }, [back, before?.version, key, lines, name, pristine, tags]);
+  const throwAway = (): void => {
+    setName(pristine.name);
+    setTags(pristine.tags);
+    setLines(pristine.lines);
+    setDraft(undefined);
+  };
   const { answer: collectors = [], error: noCollectors } = useAsked(
     useCallback(() => listCollectors(organization), [organization]),
     30,
@@ -100,6 +121,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           run(async () => {
             try {
               await save(contentOf(reviewed));
+              keepDraft(key, undefined);
             } catch (failure) {
               setReviewed(undefined);
               throw failure;
@@ -133,6 +155,19 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
       }}
     >
       {error !== undefined && <Problems error={error} />}
+      {draft !== undefined && (
+        <Note kind="info">
+          <p>
+            {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
+            {before !== undefined &&
+              draft.version !== before.version &&
+              ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
+          </p>
+          <button type="button" onClick={throwAway}>
+            Throw the draft away
+          </button>
+        </Note>
+      )}
       {(noCollectors ?? noCertificates) !== undefined && (
         <Note kind="failed">{messageOf(noCollectors ?? noCertificates)}</Note>
       )}

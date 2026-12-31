@@ -376,3 +376,40 @@ test('a shared certificate is added once, and stays while a proxy config uses it
   await expect(page.getByRole('alert')).toContainText('A proxy config uses it');
   await hotline.reads('/etc/hotline/ca.pem');
 });
+
+test('a draft stays in the browser over a reload, until it is sent or thrown away', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const { page } = hotline;
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9090');
+  await page.reload();
+  await hotline.press('Change');
+
+  await hotline.reads(/Your draft from .* is back/);
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9090');
+  await hotline.press('Throw the draft away');
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:8080');
+  await page.getByLabel('Address', { exact: true }).fill('tcp://:9091');
+  await hotline.press('Review');
+  await hotline.press('Send to proxies');
+  await hotline.reads(/^2, saved/);
+  await hotline.press('Change');
+
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9091');
+  await expect(page.getByText(/Your draft from/)).toHaveCount(0);
+});
+
+test('a draft says when a newer version was saved since it was started', async ({ hotline }) => {
+  await hotline.hasProxyConfig('prod');
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.page.getByLabel('Address', { exact: true }).fill('tcp://:9090');
+  await hotline.changesProxyConfig('prod', 'production');
+  await hotline.page.reload();
+  await hotline.press('Change');
+
+  await hotline.reads(/It was started on version 1, and version 2 was saved since/);
+});
