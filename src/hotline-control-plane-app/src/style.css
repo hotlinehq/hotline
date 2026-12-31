@@ -540,7 +540,7 @@ a.row:hover {
 
 /* A list with the names of its columns above it. */
 .proxies {
-  --columns: minmax(0, 1.4fr) minmax(0, 0.8fr) 210px 150px 18px;
+  --columns: minmax(0, 1.4fr) minmax(0, 0.8fr) 90px 210px 150px 18px;
 }
 
 /* The requests a second of a proxy: a small chart and the amount beside it. */

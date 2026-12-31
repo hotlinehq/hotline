@@ -66,6 +66,15 @@ test('take a search of at most 200 letters', async ({ hotline }) => {
   await hotline.reads('No proxy fits.');
 });
 
+test('say in the list which version each one runs', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+
+  await expect(hotline.page.locator('.proxies .names')).toContainText('Version');
+  await expect(hotline.rows().getByRole('button')).toContainText('0.9.0');
+});
+
 test('say how their telemetry names them', async ({ hotline }) => {
   await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
   await hotline.as('viewer');
