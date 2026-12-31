@@ -748,10 +748,16 @@ test('a label typed before comes back after it was read on the machine, and port
   await expect(page.getByLabel('Its value', { exact: true }).first()).toHaveValue('shop');
   const socks = page.getByRole('group', { name: /:1080/ });
   await socks.getByText(/^More settings/).click();
-  await expect(socks.getByLabel('Ports read as calls', { exact: true })).toHaveAttribute(
-    'placeholder',
-    'None, as written. Add a port',
-  );
+  const ports = socks.getByLabel('Ports read as calls', { exact: true });
+  await expect(ports).toHaveAttribute('placeholder', 'None. Add a port');
+  await ports.fill('8080');
+  await ports.press('Enter');
+  await socks.getByRole('button', { name: 'Remove 8080 from Ports read as calls' }).click();
   await hotline.press('Review');
   await hotline.reads('Nothing changes.');
+  await hotline.press('Edit');
+  await socks.getByRole('button', { name: 'Use 80, 443' }).click();
+  await expect(ports).toHaveAttribute('placeholder', '80, 443');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('listeners › socks › socks5 › portsnoneNone');
 });

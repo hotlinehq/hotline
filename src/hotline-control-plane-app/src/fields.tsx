@@ -411,7 +411,7 @@ function Chips({
           items.length > 0 || kind.byDefault === undefined
             ? kind.example
             : Array.isArray(value)
-              ? `None, as written. ${kind.example}`
+              ? `None. ${kind.example}`
               : kind.byDefault
         }
         inputMode={kind.numbers === true ? 'numeric' : undefined}
@@ -426,6 +426,17 @@ function Chips({
         }}
         onBlur={add}
       />
+      {kind.byDefault !== undefined && Array.isArray(value) && items.length === 0 && (
+        <button
+          type="button"
+          className="flat link"
+          onClick={() => {
+            change(undefined);
+          }}
+        >
+          {`Use ${kind.byDefault}`}
+        </button>
+      )}
     </div>
   );
 }

@@ -480,11 +480,18 @@ function ListenerCard({
   const ports = (
     <SettingField
       label="Ports read as calls"
-      hint="The proxy reads calls to these ports. Others it relays as they are. Left empty, it reads 80 and 443; to read none, tick Read nothing."
+      hint="The proxy reads calls to these ports. Others it relays as they are. Without a list it reads 80 and 443."
       expects="Expects a list of ports."
       kind={{ is: 'chips', example: 'Add a port', numbers: true, byDefault: '80, 443' }}
       value={at(part, 'ports')}
-      change={to(part, 'ports')}
+      change={(now) => {
+        // An empty list reads no port, unlike no list, which reads 80 and 443: so it stays.
+        if (Array.isArray(now) && now.length === 0) {
+          set({ ...value, [part]: { ...(isValues(value[part]) ? value[part] : {}), ports: [] } });
+        } else {
+          to(part, 'ports')(now);
+        }
+      }}
     />
   );
   const readNothing = (

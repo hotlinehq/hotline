@@ -506,7 +506,13 @@ export function placesOf(
 // written is a single value as people read it: a part with no settings, such as the
 // kind of a listener, is on.
 const written = (value: unknown): string =>
-  typeof value === 'string' ? value : isValues(value) ? 'on' : JSON.stringify(value);
+  typeof value === 'string'
+    ? value
+    : isValues(value)
+      ? 'on'
+      : Array.isArray(value) && value.length === 0
+        ? 'none'
+        : JSON.stringify(value);
 
 export interface Difference {
   key: string;
