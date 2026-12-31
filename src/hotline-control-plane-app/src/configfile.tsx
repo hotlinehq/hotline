@@ -8,17 +8,17 @@ type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// connection are the settings of a collector that say how to reach it, which the
-// telemetry section takes from the collector that gets the proxy's own numbers.
+// connection are the settings of an OTel storage that say how to reach it, which the
+// telemetry section takes from the OTel storage that gets the proxy's own numbers.
 const connection = ['endpoint', 'headers', 'tls', 'compression', 'h2c'];
 
-// fileOf is what the control plane sends: the collectors after the exporters, each
-// certificate in certs under its id, and the endpoint and headers of the collector that
+// fileOf is what the control plane sends: the OTel storages after the exporters, each
+// certificate in certs under its id, and the endpoint and headers of the OTel storage that
 // gets the proxy's own numbers in telemetry. The apis are added for each proxy.
 export function fileOf(config: ProxyConfig): Values {
   const certs = { ...config.certs };
   for (const { id, settings } of config.certificates ?? []) certs[id] = settings;
-  const to = config.collectors?.find(({ id }) => id === config.telemetryCollectorId);
+  const to = config.otelStorages?.find(({ id }) => id === config.telemetryOtelStorageId);
   let { telemetry } = config;
   if (to !== undefined) {
     const own = isValues(telemetry?.['otlp']) ? telemetry['otlp'] : {};
@@ -32,7 +32,7 @@ export function fileOf(config: ProxyConfig): Values {
     ...(config.records === undefined ? {} : { records: config.records }),
     ...(config.ledger === undefined ? {} : { ledger: config.ledger }),
     ...(config.specChecks === undefined ? {} : { specChecks: config.specChecks }),
-    exporters: [...config.exporters, ...(config.collectors ?? []).map(({ settings }) => ({ otlp: settings }))],
+    exporters: [...config.exporters, ...(config.otelStorages ?? []).map(({ settings }) => ({ otlp: settings }))],
     ...(telemetry === undefined ? {} : { telemetry }),
   };
 }
@@ -42,7 +42,7 @@ const comments: Record<string, string> = {
   certs: 'Certificates, each shared one under its id',
   records: '3. Processing and signing: labels on every record',
   ledger: '3. Processing and signing: how batches of records are signed',
-  exporters: '4. Records go to: OpenTelemetry collectors',
+  exporters: '4. Records go to: OTel storages',
   telemetry: "The proxy's own health numbers",
 };
 

@@ -4,7 +4,7 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   const token = await hotline.token('all');
   await hotline.proxyConnects(token, { env: 'prod' });
   await hotline.proxyConnects(token, { env: 'dev' });
-  await hotline.hasCollector('Control plane');
+  await hotline.hasOtelStorage('Control plane');
   await hotline.hasCertificate('ours');
   await hotline.as('admin');
   await hotline.follow('Proxy configs');
@@ -22,8 +22,8 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
 
   await expect(hotline.row('listeners.apps.connect.cert')).toContainText('ours');
   await expect(hotline.row('certificates.ours.cert')).toContainText('/etc/hotline/ca.pem');
-  await expect(hotline.row('collectors.Control plane.endpoint')).toContainText('http://127.0.0.1:4322');
-  await expect(hotline.row('telemetry.collector')).toContainText('Control plane');
+  await expect(hotline.row('otelStorages.Control plane.endpoint')).toContainText('http://127.0.0.1:4322');
+  await expect(hotline.row('telemetry.otelStorage')).toContainText('Control plane');
   await hotline.reads('It goes at once to 1 connected proxy.');
   await hotline.press('Send to proxies');
   await hotline.sees('prod');
@@ -137,7 +137,7 @@ test('settings without a field stay when another one changes', async ({ hotline 
   await expect(hotline.rows()).toHaveText('exporters[1].otlp.queueDisk1GiB2GiB');
 });
 
-test('the proxy sends its own health numbers to the collector ticked, so often, and to one only', async ({
+test('the proxy sends its own health numbers to the OTel storage ticked, so often, and to one only', async ({
   hotline,
 }) => {
   await hotline.hasProxyConfig('prod');
@@ -153,7 +153,7 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
 
   await hotline.press('Edit');
   await hotline.press('Add one here');
-  await page.getByLabel('Address of the collector').last().fill('http://127.0.0.1:4399');
+  await page.getByLabel('Address of the OTel storage').last().fill('http://127.0.0.1:4399');
   await ticks.last().check();
   await expect(ticks.first()).not.toBeChecked();
   await ticks.last().uncheck();
@@ -164,7 +164,7 @@ test('the proxy sends its own health numbers to the collector ticked, so often, 
   );
 });
 
-test('a tick sends to the collector as it is, with none of the headers and how often from before', async ({
+test('a tick sends to the OTel storage as it is, with none of the headers and how often from before', async ({
   hotline,
 }) => {
   await hotline.hasProxyConfig(
@@ -276,14 +276,16 @@ test('a proxy that cannot use its config is first, and says why', async ({ hotli
   await expect(hotline.page.getByRole('button', { name: 'Change' })).toHaveCount(0);
 });
 
-test('a change to a shared collector goes at once into each proxy config that uses it', async ({ hotline }) => {
+test('a change to a shared OTel storage goes at once into each proxy config that uses it', async ({ hotline }) => {
   await hotline.as('admin');
-  await hotline.follow('Collectors and certificates');
+  await hotline.follow('OTel storage');
+  await hotline.sees('OTel storage');
   await hotline.reads('None yet.');
-  await hotline.press('Add a collector');
   const { page } = hotline;
+  await expect(page.getByRole('button', { name: 'Add a certificate' })).toHaveCount(0);
+  await hotline.press('Add an OTel storage');
   await page.getByLabel('Name', { exact: true }).fill('Control plane');
-  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
+  await page.getByLabel('Address of the OTel storage').fill('http://127.0.0.1:4322');
   await hotline.press('Save');
   await hotline.reads('http://127.0.0.1:4322');
   await hotline.follow('Proxy configs');
@@ -295,12 +297,12 @@ test('a change to a shared collector goes at once into each proxy config that us
   await hotline.press('Send to proxies');
   await hotline.sees('prod');
 
-  await hotline.follow('Collectors and certificates');
+  await hotline.follow('OTel storage');
   await hotline.press('Edit Control plane');
-  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4323');
+  await page.getByLabel('Address of the OTel storage').fill('http://127.0.0.1:4323');
   await hotline.press('Save');
   await expect(page.getByRole('alert')).toContainText('Proxy config “prod”: no otlp exporter sends');
-  await page.getByLabel('Address of the collector').fill('http://127.0.0.1:4322');
+  await page.getByLabel('Address of the OTel storage').fill('http://127.0.0.1:4322');
   await page.getByLabel('Size of that folder').fill('2GiB');
   await hotline.press('Save');
   await expect(page.getByRole('button', { name: 'Edit Control plane' })).toBeVisible();
@@ -347,11 +349,13 @@ test('fits the screen, with its form', async ({ hotline }) => {
 });
 
 test('a shared certificate is added once, and stays while a proxy config uses it', async ({ hotline }) => {
-  await hotline.hasCollector('Control plane');
+  await hotline.hasOtelStorage('Control plane');
   await hotline.as('admin');
-  await hotline.follow('Collectors and certificates');
-  await hotline.press('Add a certificate');
+  await hotline.follow('Certificates');
+  await hotline.sees('Certificates');
   const { page } = hotline;
+  await expect(page.getByRole('button', { name: 'Add an OTel storage' })).toHaveCount(0);
+  await hotline.press('Add a certificate');
   const form = page.getByRole('form', { name: 'Certificate' });
   await form.getByLabel('Name', { exact: true }).fill('ours');
   await form.getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
@@ -369,7 +373,7 @@ test('a shared certificate is added once, and stays while a proxy config uses it
   await hotline.sees('prod');
   await expect(page.getByLabel('Certificates')).toContainText('ours');
 
-  await page.getByLabel('Pages').getByRole('link', { name: 'Collectors and certificates' }).click();
+  await page.getByLabel('Pages').getByRole('link', { name: 'Certificates' }).click();
   await hotline.press('Remove ours');
   await hotline.press('Remove the certificate');
 
@@ -436,7 +440,7 @@ test('a draft of an older build of the app is not used, and going back to a vers
       each.startsWith('hotline.proxy-config-draft.'),
     )) {
       const draft = window.localStorage.getItem(key) ?? '{}';
-      window.localStorage.setItem(key, draft.replace('"shape":1', '"shape":0'));
+      window.localStorage.setItem(key, draft.replace('"shape":2', '"shape":1'));
     }
   });
   await page.reload();
@@ -460,15 +464,15 @@ test('a draft of an older build of the app is not used, and going back to a vers
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9093');
 });
 
-test('a collector is not saved over a version that another admin saved while it was open', async ({ hotline }) => {
-  const id = await hotline.hasCollector('Control plane');
+test('an OTel storage is not saved over a version that another admin saved while it was open', async ({ hotline }) => {
+  const id = await hotline.hasOtelStorage('Control plane');
   await hotline.page.clock.install();
   await hotline.as('admin');
-  await hotline.follow('Collectors and certificates');
+  await hotline.follow('OTel storage');
   await hotline.press('Edit Control plane');
-  await hotline.changesCollector(id, 'Source');
+  await hotline.changesOtelStorage(id, 'Source');
   // The list asks again, and has the newer version.
-  const asked = hotline.page.waitForResponse((response) => response.url().endsWith('/api/v1/collectors'));
+  const asked = hotline.page.waitForResponse((response) => response.url().endsWith('/api/v1/otel-storages'));
   await hotline.page.clock.fastForward(31_000);
   await asked;
   await hotline.page.getByLabel('Name', { exact: true }).fill('Ours');
@@ -477,13 +481,13 @@ test('a collector is not saved over a version that another admin saved while it 
   await expect(hotline.page.getByRole('alert')).toContainText(/newer|meantime|version/);
 });
 
-test('each new collector gets a folder for its records of its own', async ({ hotline }) => {
-  await hotline.hasCollector('Control plane');
+test('each new OTel storage gets a folder for its records of its own', async ({ hotline }) => {
+  await hotline.hasOtelStorage('Control plane');
   await hotline.as('admin');
-  await hotline.follow('Collectors and certificates');
-  await hotline.press('Add a collector');
+  await hotline.follow('OTel storage');
+  await hotline.press('Add an OTel storage');
 
   await expect(hotline.page.getByLabel('Folder for records that wait')).toHaveValue(
-    '/var/lib/hotline/queue/collector-2',
+    '/var/lib/hotline/queue/otel-storage-2',
   );
 });

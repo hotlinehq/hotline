@@ -18,8 +18,8 @@ export type ProxyView = Schemas['ProxyView'];
 export type ProxyConfig = Schemas['ProxyConfig'];
 export type NewProxyConfig = Schemas['NewProxyConfig'];
 export type ChangedProxyConfig = Schemas['ChangedProxyConfig'];
-export type Collector = Schemas['Collector'];
-export type NewCollector = Schemas['NewCollector'];
+export type OtelStorage = Schemas['OtelStorage'];
+export type NewOtelStorage = Schemas['NewOtelStorage'];
 export type Certificate = Schemas['Certificate'];
 export type NewCertificate = Schemas['NewCertificate'];
 export type ProxyConfigRollout = Schemas['ProxyConfigRollout'];
@@ -225,15 +225,15 @@ export function proxyConfig(value: unknown): ProxyConfig {
     ...(o['records'] === undefined ? {} : { records: record(o['records']) }),
     ...(o['ledger'] === undefined ? {} : { ledger: record(o['ledger']) }),
     ...(o['specChecks'] === undefined ? {} : { specChecks: record(o['specChecks']) }),
-    ...(o['collectors'] === undefined ? {} : { collectors: each(o['collectors'], collector) }),
+    ...(o['otelStorages'] === undefined ? {} : { otelStorages: each(o['otelStorages'], otelStorage) }),
     ...(o['certificates'] === undefined ? {} : { certificates: each(o['certificates'], certificate) }),
-    ...(o['telemetryCollectorId'] === undefined ? {} : { telemetryCollectorId: text(o['telemetryCollectorId']) }),
+    ...(o['telemetryOtelStorageId'] === undefined ? {} : { telemetryOtelStorageId: text(o['telemetryOtelStorageId']) }),
     version: count(o['version']),
     savedAt: text(o['savedAt']),
   };
 }
 
-export function collector(value: unknown): Collector {
+export function otelStorage(value: unknown): OtelStorage {
   const o = record(value);
   return {
     id: text(o['id']),
@@ -256,7 +256,7 @@ export function certificate(value: unknown): Certificate {
   };
 }
 
-export const collectors: Read<Collector[]> = (value) => each(record(value)['collectors'], collector);
+export const otelStorages: Read<OtelStorage[]> = (value) => each(record(value)['otelStorages'], otelStorage);
 
 export const certificates: Read<Certificate[]> = (value) => each(record(value)['certificates'], certificate);
 
@@ -338,6 +338,12 @@ function capability(value: unknown): Capability {
     'proxy-configs:read',
     'proxy-configs:write',
     'proxy-configs:delete',
+    'otel-storages:read',
+    'otel-storages:write',
+    'otel-storages:delete',
+    'certificates:read',
+    'certificates:write',
+    'certificates:delete',
     'metrics:read',
   ]);
 }

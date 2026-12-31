@@ -2,16 +2,16 @@
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
 // A version saved before a telemetry section was needed has none. A saved one
-// has copies of the collectors and certificates it uses; one to save names
+// has copies of the OTel storages and certificates it uses; one to save names
 // them by their ids.
 type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> &
   Partial<
     Pick<
       NewProxyConfig,
-      'telemetry' | 'records' | 'ledger' | 'specChecks' | 'collectorIds' | 'certificateIds' | 'telemetryCollectorId'
+      'telemetry' | 'records' | 'ledger' | 'specChecks' | 'otelStorageIds' | 'certificateIds' | 'telemetryOtelStorageId'
     >
   > &
-  Partial<Pick<ProxyConfig, 'collectors' | 'certificates'>>;
+  Partial<Pick<ProxyConfig, 'otelStorages' | 'certificates'>>;
 type Values = Record<string, unknown>;
 
 // key tells the lines of a form apart while their text changes. more is JSON, with the
@@ -49,7 +49,7 @@ export interface ExporterLine {
   queueFolder: string;
   queueDisk: string;
   more: string;
-  // sendsTelemetry says that the proxy's own numbers go to this collector
+  // sendsTelemetry says that the proxy's own numbers go to this OTel storage
   // too, as the telemetry section, each metricInterval: a minute when it is
   // empty (Q98).
   sendsTelemetry: boolean;
@@ -65,17 +65,17 @@ export interface LabelLine {
 export interface SettingLines {
   listeners: ListenerLine[];
   // certs and exporters are those written in the config itself, from before
-  // collectors and certificates were shared.
+  // OTel storages and certificates were shared.
   certs: CertLine[];
   exporters: ExporterLine[];
-  // collectors and certificates are the ids of the shared ones it uses.
-  collectors: string[];
+  // OTel storages and certificates are the ids of the shared ones it uses.
+  otelStorages: string[];
   certificates: string[];
-  // telemetryTo is the id of the collector the proxy's own numbers go to,
+  // telemetryTo is the id of the OTel storage the proxy's own numbers go to,
   // each telemetryEvery, when no exporter line is ticked for it.
   telemetryTo: string;
   telemetryEvery: string;
-  // telemetry holds what the telemetry section says besides the collector
+  // telemetry holds what the telemetry section says besides the OTel storage
   // the form sends the proxy's own numbers to, so that none of it gets lost.
   telemetry: Values;
   // labels are put on every record, trace and metric; hourlyKeyType and
@@ -108,7 +108,7 @@ export const newSettings: SettingLines = {
   listeners: [{ ...newListener(0), name: 'apps', address: 'tcp://:8080' }],
   certs: [],
   exporters: [],
-  collectors: [],
+  otelStorages: [],
   certificates: [],
   telemetryTo: '',
   telemetryEvery: '',
@@ -146,9 +146,9 @@ export function settingLinesOf({
   records,
   ledger,
   specChecks,
-  collectors = [],
+  otelStorages = [],
   certificates = [],
-  telemetryCollectorId = '',
+  telemetryOtelStorageId = '',
 }: Settings): SettingLines {
   const lines = exporters.map(exporterLineOf);
   const processing = processingLinesOf(records, ledger);
@@ -167,9 +167,9 @@ export function settingLinesOf({
       const { texts, rest } = taken(pair, ['cert', 'key']);
       return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
     }),
-    collectors: collectors.map(({ id }) => id),
+    otelStorages: otelStorages.map(({ id }) => id),
     certificates: certificates.map(({ id }) => id),
-    ...telemetryLinesOf(lines, telemetry, telemetryCollectorId),
+    ...telemetryLinesOf(lines, telemetry, telemetryOtelStorageId),
     ...processing,
     kept: { ...processing.kept, ...(specChecks === undefined ? {} : { specChecks }) },
   };
@@ -210,8 +210,8 @@ function processingLinesOf(
   };
 }
 
-// telemetryLinesOf is the shared collector that gets the proxy's own numbers, by its
-// id, or else ticks the collector written in the config that the telemetry section
+// telemetryLinesOf is the shared OTel storage that gets the proxy's own numbers, by its
+// id, or else ticks the OTel storage written in the config that the telemetry section
 // sends to, at the same address, a slash at the end aside, with the same headers. A
 // section that sends elsewhere stays as it is.
 function telemetryLinesOf(
@@ -341,7 +341,7 @@ export function settingsIn({
   listeners,
   certs,
   exporters,
-  collectors,
+  otelStorages,
   certificates,
   telemetryTo,
   telemetryEvery,
@@ -367,27 +367,27 @@ export function settingsIn({
     }),
     ...(certs.length === 0 ? {} : { certs: pairs }),
     exporters: exporters.map((line, at) => exporterIn(line, `the place for records ${at + 1}`)),
-    ...(collectors.length === 0 ? {} : { collectorIds: collectors }),
+    ...(otelStorages.length === 0 ? {} : { otelStorageIds: otelStorages }),
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
     ...(telemetryTo === ''
       ? telemetryIn(exporters, telemetry)
-      : telemetryOfCollector(exporters, telemetry, telemetryTo, telemetryEvery, collectors)),
+      : telemetryOfOtelStorage(exporters, telemetry, telemetryTo, telemetryEvery, otelStorages)),
     ...processingIn(labels, hourlyKeyType, signingCert, kept),
   };
 }
 
-// telemetryOfCollector sends the proxy's own numbers to a shared collector, named by
+// telemetryOfOtelStorage sends the proxy's own numbers to a shared OTel storage, named by
 // its id: the control plane puts its endpoint and headers into the telemetry section,
 // so they follow a change to it.
-function telemetryOfCollector(
+function telemetryOfOtelStorage(
   exporters: readonly ExporterLine[],
   telemetry: Values,
   to: string,
   every: string,
-  collectors: readonly string[],
-): Pick<NewProxyConfig, 'telemetry' | 'telemetryCollectorId'> {
-  if (!collectors.includes(to))
-    throw new WrongLine('The proxy can send its own health numbers only to a collector that it sends records to.');
+  otelStorages: readonly string[],
+): Pick<NewProxyConfig, 'telemetry' | 'telemetryOtelStorageId'> {
+  if (!otelStorages.includes(to))
+    throw new WrongLine('The proxy can send its own health numbers only to an OTel storage that it sends records to.');
   if (exporters.some(({ kind, sendsTelemetry }) => kind === 'otlp' && sendsTelemetry))
     throw new WrongLine('The proxy can send its own health numbers to one place only.');
   const {
@@ -400,7 +400,7 @@ function telemetryOfCollector(
   const otlp = { ...kept, ...(every.trim() === '' ? {} : { metricInterval: every.trim() }) };
   return {
     telemetry: Object.keys(otlp).length === 0 ? others : { ...others, otlp },
-    telemetryCollectorId: to,
+    telemetryOtelStorageId: to,
   };
 }
 
@@ -430,7 +430,7 @@ function processingIn(
   };
 }
 
-// telemetryIn is the telemetry section: the ticked collector's address and
+// telemetryIn is the telemetry section: the ticked OTel storage's address and
 // headers, how often, and the settings with no field. The tick owns the
 // address, the headers and how often, so none of an earlier section stays.
 function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<NewProxyConfig, 'telemetry'> {
@@ -464,12 +464,12 @@ function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: E
   return { otlp };
 }
 
-// collectorLineOf and collectorIn are the form of a shared collector: the
+// otelStorageLineOf and otelStorageIn are the form of a shared OTel storage: the
 // settings of an otlp exporter.
-export const collectorLineOf = (settings: Values): ExporterLine => exporterLineOf({ otlp: settings }, 0);
+export const otelStorageLineOf = (settings: Values): ExporterLine => exporterLineOf({ otlp: settings }, 0);
 
-export function collectorIn(line: ExporterLine): Values {
-  const { otlp } = exporterIn({ ...line, kind: 'otlp' }, 'the collector');
+export function otelStorageIn(line: ExporterLine): Values {
+  const { otlp } = exporterIn({ ...line, kind: 'otlp' }, 'the OTel storage');
   return isValues(otlp) ? otlp : {};
 }
 
@@ -486,9 +486,9 @@ export function placesOf({
   records = {},
   ledger = {},
   specChecks = {},
-  collectors = [],
+  otelStorages = [],
   certificates = [],
-  telemetryCollectorId,
+  telemetryOtelStorageId,
 }: Content): Map<string, string> {
   const places = new Map([['name', name]]);
   const add = (place: string, value: unknown): void => {
@@ -509,15 +509,15 @@ export function placesOf({
     records,
     ledger,
     specChecks,
-    // Collectors and certificates are told by their names, as people know them.
-    collectors: Object.fromEntries(collectors.map((collector) => [collector.name, collector.settings])),
+    // OTel storages and certificates are told by their names, as people know them.
+    otelStorages: Object.fromEntries(otelStorages.map((otelStorage) => [otelStorage.name, otelStorage.settings])),
     certificates: Object.fromEntries(certificates.map((certificate) => [certificate.name, certificate.settings])),
   })) {
     if (Object.keys(value).length > 0) add(place, value);
   }
-  if (telemetryCollectorId !== undefined) {
-    const to = collectors.find(({ id }) => id === telemetryCollectorId);
-    places.set('telemetry.collector', to?.name ?? telemetryCollectorId);
+  if (telemetryOtelStorageId !== undefined) {
+    const to = otelStorages.find(({ id }) => id === telemetryOtelStorageId);
+    places.set('telemetry.otelStorage', to?.name ?? telemetryOtelStorageId);
   }
   return places;
 }
@@ -539,7 +539,7 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
     'certs',
     'records',
     'ledger',
-    'collectors',
+    'otelStorages',
     'exporters',
     'telemetry',
     'specChecks',

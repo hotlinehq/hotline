@@ -843,7 +843,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collectors": {
+    "/api/v1/otel-storages": {
         parameters: {
             query?: never;
             header?: never;
@@ -851,48 +851,48 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the collectors
+         * List the OTel storages
          * @description In the order of their names.
          */
-        get: operations["listCollectors"];
+        get: operations["listOtelStorages"];
         put?: never;
         /**
-         * Add a collector
-         * @description An OpenTelemetry collector that proxies send their records to: the settings of an otlp exporter in a
+         * Add an OTel storage
+         * @description An OTel storage, such as an OpenTelemetry collector, that proxies send their records to: the settings of an otlp exporter in a
          *     proxy's config file, with an `endpoint`, and no secrets, as in a proxy config. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-         *     then. Its name is only for people, and no other collector of the organization has it, or the reply
-         *     is a `409`. So it is when the organization has 100 collectors already.
+         *     then. Its name is only for people, and no other OTel storage of the organization has it, or the reply
+         *     is a `409`. So it is when the organization has 100 OTel storages already.
          */
-        post: operations["createCollector"];
+        post: operations["createOtelStorage"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/collectors/{collectorId}": {
+    "/api/v1/otel-storages/{otelStorageId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** See a collector */
-        get: operations["getCollector"];
+        /** See an OTel storage */
+        get: operations["getOtelStorage"];
         /**
-         * Change a collector
+         * Change an OTel storage
          * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
          *     new version with the new copy at once, so its proxies get it after the exporters. When one of those
          *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
          *     somebody changed it since, the reply is a `409`.
          */
-        put: operations["changeCollector"];
+        put: operations["changeOtelStorage"];
         post?: never;
         /**
-         * Delete a collector
+         * Delete an OTel storage
          * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
          */
-        delete: operations["deleteCollector"];
+        delete: operations["deleteOtelStorage"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1613,7 +1613,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "collectors:read" | "collectors:write" | "collectors:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "otel-storages:read" | "otel-storages:write" | "otel-storages:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1658,7 +1658,7 @@ export interface components {
         ProxyCerts: {
             [key: string]: unknown;
         };
-        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is a collector of its own, named in `collectorIds`. */
+        /** @description One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is an OTel storage of its own, named in `otelStorageIds`. */
         ProxyExporter: {
             [key: string]: unknown;
         };
@@ -1705,36 +1705,36 @@ export interface components {
             version: string;
             proxies: number;
         };
-        Collector: {
+        OtelStorage: {
             /** Format: uuid */
             id: string;
             /** @description Only for people. */
             name: string;
-            settings: components["schemas"]["CollectorSettings"];
+            settings: components["schemas"]["OtelStorageSettings"];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
             changedAt: string;
         };
         /** @description The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`. */
-        CollectorSettings: {
+        OtelStorageSettings: {
             [key: string]: unknown;
         };
-        NewCollector: {
+        NewOtelStorage: {
             /** @description For people to read, on one line. Spaces around it are dropped. */
             name: string;
-            settings: components["schemas"]["CollectorSettings"];
+            settings: components["schemas"]["OtelStorageSettings"];
         };
-        ChangedCollector: {
+        ChangedOtelStorage: {
             /** @description For people to read, on one line. Spaces around it are dropped. */
             name: string;
-            settings: components["schemas"]["CollectorSettings"];
+            settings: components["schemas"]["OtelStorageSettings"];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
-        CollectorList: {
+        OtelStorageList: {
             /** @description In the order of their names. */
-            collectors: components["schemas"]["Collector"][];
+            otelStorages: components["schemas"]["OtelStorage"][];
         };
         Certificate: {
             /** Format: uuid */
@@ -1781,13 +1781,13 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The collectors it sends to, after its exporters. */
-            collectorIds?: string[];
+            /** @description The OTel storages it sends to, after its exporters. */
+            otelStorageIds?: string[];
             /**
              * Format: uuid
-             * @description The collector of `collectorIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.
+             * @description The OTel storage of `otelStorageIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.
              */
-            telemetryCollectorId?: string;
+            telemetryOtelStorageId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
         };
@@ -1804,13 +1804,13 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The collectors it sends to, after its exporters. */
-            collectorIds?: string[];
+            /** @description The OTel storages it sends to, after its exporters. */
+            otelStorageIds?: string[];
             /**
              * Format: uuid
-             * @description The collector of `collectorIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the collector changes them too.
+             * @description The OTel storage of `otelStorageIds` that also gets the proxy's own numbers: its endpoint and headers go into `telemetry.otlp`, so a change to the OTel storage changes them too.
              */
-            telemetryCollectorId?: string;
+            telemetryOtelStorageId?: string;
             /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
             certificateIds?: string[];
             /** @description The version that was changed. It has to be the newest. */
@@ -1833,13 +1833,13 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description Copies of the collectors it sends to, as they were when this version was saved. */
-            collectors?: components["schemas"]["Collector"][];
+            /** @description Copies of the OTel storages it sends to, as they were when this version was saved. */
+            otelStorages?: components["schemas"]["OtelStorage"][];
             /**
              * Format: uuid
-             * @description The collector of `collectors` that also gets the proxy's own numbers.
+             * @description The OTel storage of `otelStorages` that also gets the proxy's own numbers.
              */
-            telemetryCollectorId?: string;
+            telemetryOtelStorageId?: string;
             /** @description Copies of the certificates it has, as they were when this version was saved. */
             certificates?: components["schemas"]["Certificate"][];
             /** @description Counts from 1. */
@@ -3749,7 +3749,7 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "collectors": [
+                     *           "otelStorages": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *               "name": "Grafana EU",
@@ -3767,7 +3767,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
-                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -3919,7 +3919,7 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "collectors": [
+                     *       "otelStorages": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "name": "Grafana EU",
@@ -3937,7 +3937,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
-                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4039,7 +4039,7 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "collectors": [
+                     *       "otelStorages": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "name": "Grafana EU",
@@ -4057,7 +4057,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
-                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4152,7 +4152,7 @@ export interface operations {
                  *       "specChecks": {
                  *         "queueMemory": "64MiB"
                  *       },
-                 *       "collectorIds": [
+                 *       "otelStorageIds": [
                  *         "0197f3a0-0000-7000-8000-00000000000d"
                  *       ],
                  *       "certificateIds": [
@@ -4233,7 +4233,7 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "collectors": [
+                     *       "otelStorages": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "name": "Grafana EU",
@@ -4251,7 +4251,7 @@ export interface operations {
                      *           "changedAt": "2027-01-01T12:00:00Z"
                      *         }
                      *       ],
-                     *       "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *       "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *       "certificates": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4376,7 +4376,7 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "collectors": [
+                     *           "otelStorages": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *               "name": "Grafana EU",
@@ -4394,7 +4394,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
-                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4471,7 +4471,7 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "collectors": [
+                     *           "otelStorages": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *               "name": "Grafana EU",
@@ -4489,7 +4489,7 @@ export interface operations {
                      *               "changedAt": "2027-01-01T12:00:00Z"
                      *             }
                      *           ],
-                     *           "telemetryCollectorId": "0197f3a0-0000-7000-8000-00000000000d",
+                     *           "telemetryOtelStorageId": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "certificates": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
@@ -4566,7 +4566,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listCollectors: {
+    listOtelStorages: {
         parameters: {
             query?: never;
             header?: never;
@@ -4575,7 +4575,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The collectors. */
+            /** @description The OTel storages. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4583,7 +4583,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "collectors": [
+                     *       "otelStorages": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000d",
                      *           "name": "Grafana EU",
@@ -4603,13 +4603,13 @@ export interface operations {
                      *       ]
                      *     }
                      */
-                    "application/json": components["schemas"]["CollectorList"];
+                    "application/json": components["schemas"]["OtelStorageList"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    createCollector: {
+    createOtelStorage: {
         parameters: {
             query?: never;
             header?: never;
@@ -4633,11 +4633,11 @@ export interface operations {
                  *       }
                  *     }
                  */
-                "application/json": components["schemas"]["NewCollector"];
+                "application/json": components["schemas"]["NewOtelStorage"];
             };
         };
         responses: {
-            /** @description The collector. */
+            /** @description The OTel storage. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4661,24 +4661,24 @@ export interface operations {
                      *       "changedAt": "2027-01-01T12:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Collector"];
+                    "application/json": components["schemas"]["OtelStorage"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    getCollector: {
+    getOtelStorage: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collectorId: string;
+                otelStorageId: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The collector. */
+            /** @description The OTel storage. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4702,18 +4702,18 @@ export interface operations {
                      *       "changedAt": "2027-01-01T12:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Collector"];
+                    "application/json": components["schemas"]["OtelStorage"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    changeCollector: {
+    changeOtelStorage: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collectorId: string;
+                otelStorageId: string;
             };
             cookie?: never;
         };
@@ -4735,7 +4735,7 @@ export interface operations {
                  *       "version": 1
                  *     }
                  */
-                "application/json": components["schemas"]["ChangedCollector"];
+                "application/json": components["schemas"]["ChangedOtelStorage"];
             };
         };
         responses: {
@@ -4763,18 +4763,18 @@ export interface operations {
                      *       "changedAt": "2027-01-01T13:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Collector"];
+                    "application/json": components["schemas"]["OtelStorage"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    deleteCollector: {
+    deleteOtelStorage: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                collectorId: string;
+                otelStorageId: string;
             };
             cookie?: never;
         };
