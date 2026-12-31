@@ -278,8 +278,9 @@ var ErrWrongAddress = errors.New("wrong address")
 // 65535, or a service name, which only the proxy's machine can look up.
 // Away from it, a name is left to the proxy.
 func (l *loader) portOpens(port string) bool {
-	if n, err := strconv.Atoi(port); err == nil {
-		return n >= 0 && n <= 65535
+	// A number too long for an int is still a number, and out of range.
+	if n, err := strconv.Atoi(port); err == nil || errors.Is(err, strconv.ErrRange) {
+		return err == nil && n >= 0 && n <= 65535
 	}
 	if l.machine == nil {
 		return true

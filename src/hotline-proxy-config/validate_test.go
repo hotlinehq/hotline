@@ -73,6 +73,8 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 		Expect(sut.Problems()).To(BeEmpty())
 		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:65536", 1))
 		Expect(sut.Problems()).To(ContainSubstring("needs a port from 0 to 65535"))
+		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:99999999999999999999", 1))
+		Expect(sut.Problems()).To(ContainSubstring("needs a port from 0 to 65535"))
 	})
 
 	It("still refuses a reference written wrong", func() {
