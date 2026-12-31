@@ -759,5 +759,5 @@ test('a label typed before comes back after it was read on the machine, and port
   await socks.getByRole('button', { name: 'Use 80, 443' }).click();
   await expect(ports).toHaveAttribute('placeholder', '80, 443');
   await hotline.press('Review');
-  await expect(hotline.rows()).toHaveText('listeners › socks › socks5 › portsnoneNone');
+  await expect(hotline.rows()).toHaveText('listeners › socks › socks5 › portsan empty listNone');
 });

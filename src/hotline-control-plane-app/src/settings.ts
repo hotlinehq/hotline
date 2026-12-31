@@ -511,7 +511,7 @@ const written = (value: unknown): string =>
     : isValues(value)
       ? 'on'
       : Array.isArray(value) && value.length === 0
-        ? 'none'
+        ? 'an empty list'
         : JSON.stringify(value);
 
 export interface Difference {
