@@ -20,6 +20,7 @@ Feature: The CONNECT ingress, with interception
     And the record says hotline.ingress connect and ID talon-shop-a
     And the record has url.template /v2/customer_sessions/{customerSessionId}
     And client.address is the app's IP address
+    And the record holds hotline.app_tls.curve = X25519MLKEM768
 
   Scenario: A signed call stays valid
     Signed calls, such as AWS calls, are checked by the vendor against the
@@ -49,7 +50,6 @@ Feature: The CONNECT ingress, with interception
       | authority                                | versions     | leaf        |
       | ML-DSA-87 key                            | TLS 1.3      | ML-DSA-87   |
       | ML-DSA-44 key                            | TLS 1.3      | ML-DSA-87   |
-      | ML-DSA-87 key                            | only TLS 1.2 | ECDSA P-384 |
       | ECDSA P-256 key                          | TLS 1.3      | ECDSA P-384 |
       | ML-DSA-87 key, below an ECDSA P-256 root | TLS 1.3      | ECDSA P-384 |
 
@@ -59,15 +59,28 @@ Feature: The CONNECT ingress, with interception
     When the app opens a tunnel to api.stripe.com:443
     Then the tunnel used X25519MLKEM768
 
-  Scenario: A host gets one certificate of each kind, each made once
+  Scenario: A tunnel falls back to P-384 and nothing weaker
+    See tls-from-apps.feature (Peter, 2026-12-31).
+    Given the app offers only the P-384 key exchange in a tunnel
+    When the app opens a tunnel to api.stripe.com:443
+    Then the tunnel used P-384
+
+  Scenario Outline: TLS inside a tunnel that the proxy refuses
+    Given <app>
+    When the app opens a tunnel to api.stripe.com:443
+    Then TLS inside the tunnel fails to set up
+
+    Examples:
+      | app                                                     |
+      | the app offers only the X25519 key exchange in a tunnel |
+      | the app speaks only TLS 1.2                             |
+
+  Scenario: A host's certificate is made once
     Given an interception certificate authority with an ML-DSA-87 key
     And an app that trusts the interception certificate authority
     When the app opens a tunnel to api.stripe.com:443
-    And the app speaks only TLS 1.2
     And the app opens a tunnel to api.stripe.com:443
-    And the app speaks TLS 1.3
-    And the app opens a tunnel to api.stripe.com:443
-    Then the first and the third tunnel show the same certificate, and the second another
+    Then the two tunnels show the same certificate
 
   Scenario Outline: Every host's certificate of one kind uses the same key
     The proxy makes one key of each kind when it starts using a
@@ -77,17 +90,16 @@ Feature: The CONNECT ingress, with interception
     invents host names makes the proxy sign a certificate, not also make a
     key, and a kept ML-DSA-87 certificate takes about 14 KB of memory in place
     of 112 KB (Peter, 2026-12-06).
-    Given an interception certificate authority with an ML-DSA-87 key
+    Given an interception certificate authority with an <authority>
     And an app that trusts the interception certificate authority
-    And the app speaks <versions>
     When the app opens a tunnel to api.stripe.com:443
     And the app opens a tunnel to api.talon.one:443
     Then the two tunnels show certificates for their own hosts with the same <leaf> key
 
     Examples:
-      | versions     | leaf        |
-      | TLS 1.3      | ML-DSA-87   |
-      | only TLS 1.2 | ECDSA P-384 |
+      | authority       | leaf        |
+      | ML-DSA-87 key   | ML-DSA-87   |
+      | ECDSA P-256 key | ECDSA P-384 |
 
   Scenario: A host pushed out of its space gets a new certificate
     The proxy keeps up to 4,096 certificates of each kind, one per space,
@@ -197,6 +209,17 @@ Feature: The CONNECT ingress, with interception
     When the app calls https://api.talon.one through an https proxy address as integration talon-shop-a
     Then the app gets the vendor's status, headers and body unchanged
     And the record says hotline.ingress connect and ID talon-shop-a
+
+  Scenario: Plain HTTP in a tunnel over a TLS proxy port names the port's key exchange
+    The call is still inside the app's TLS with the proxy (Peter,
+    2026-12-31).
+    Given a proxy certificate for the name hotline-proxy from the test certificate authority
+    And a config file whose tls part points to its cert and key files
+    And an app that trusts the test certificate authority and offers only the P-384 key exchange
+    When the app opens a tunnel to api.talon.one:80 as integration talon-shop-a
+    And sends a plain HTTP call inside it
+    Then the record says hotline.ingress connect and ID talon-shop-a
+    And the record holds hotline.app_tls.curve = secp384r1
 
   Scenario Outline: A CONNECT the proxy refuses
     When an app sends "CONNECT <target>"

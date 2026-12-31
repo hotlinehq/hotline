@@ -5,6 +5,7 @@ package proxy
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	proxyconfig "hotline-proxy-config"
@@ -291,8 +292,9 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	h.Relays = egress.NewDialer(o.Resolver, o.Dialer, o.Clock, false)
 	// Calls that may reach internal IPs get their own connections, so a
 	// connection opened for them is never reused for a call that may not.
-	h.Transport = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, o.RootCAs, false)
-	h.Internal = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, o.RootCAs, true)
+	vendorTLS := &tls.Config{RootCAs: o.RootCAs, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.CurvesWithP384()}
+	h.Transport = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, vendorTLS, false)
+	h.Internal = egress.NewTransport(o.Resolver, o.Dialer, o.Clock, vendorTLS, true)
 	h.Tunnels = ingress.NewTunnels()
 	newServer := func(handler http.Handler) *http.Server { return ingress.NewHTTPServer(handler, o.Logger) }
 	p := &Proxy{

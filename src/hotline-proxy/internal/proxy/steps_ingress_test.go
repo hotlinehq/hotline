@@ -194,6 +194,8 @@ func (sut *forwardSUT) minimalWith(fields string) error {
 		"hotline.integration.id": true, "hotline.integration.state": true, "hotline.ingress": true, "client.address": true, "server.address": true,
 		"http.request.method": true, "http.response.status_code": true, "error.type": true,
 		"http.request.body.size": true, "http.response.body.size": true,
+		// Every record names its key exchanges (Peter, 2026-12-31, Q6).
+		"tls.curve": true, "hotline.app_tls.curve": true,
 	}
 	for key := range record {
 		if !allowed[key] && key != "hotline.timing.total_us" && !ledgerField(key) {

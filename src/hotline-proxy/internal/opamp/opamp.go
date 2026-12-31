@@ -186,7 +186,7 @@ func (a *Agent) start() {
 		c = client.NewWebSocket(logger{a.settings.Logger})
 	}
 	if address.Scheme == "wss" || address.Scheme == "https" {
-		settings.TLSConfig = &tls.Config{RootCAs: a.settings.RootCAs, MinVersion: tls.VersionTLS12}
+		settings.TLSConfig = &tls.Config{RootCAs: a.settings.RootCAs, MinVersion: proxyconfig.MinTLSVersion, CurvePreferences: proxyconfig.PostQuantumCurves()}
 	}
 	// The proxy reports how it is and what it applied, takes configs, and
 	// nothing more: no telemetry destinations, no connection settings.

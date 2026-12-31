@@ -39,10 +39,11 @@ Feature: The code still follows the decision log
     Scenario: otlp-encoder. No gRPC
       Then no proxy code imports "google.golang.org/grpc"
 
-    Scenario: tls-from-apps. TLS 1.2 at least, and no chosen ciphers
+    Scenario: tls-from-apps. TLS 1.3 at least, and no chosen ciphers
       Then no proxy code holds "CipherSuites"
       And no proxy code holds "tls.VersionTLS10"
       And no proxy code holds "tls.VersionTLS11"
+      And no proxy code holds "tls.VersionTLS12"
 
     Scenario: probe. Probes run on 2 workers
       Then the proxy code in internal/probe/probe.go matches "probeWorkers = 2"

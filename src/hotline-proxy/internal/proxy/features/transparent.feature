@@ -23,6 +23,7 @@ Feature: The transparent ingress
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
       And the record says hotline.ingress transparent and ID ci-lint, not known
+      And the record holds hotline.app_tls.curve = X25519MLKEM768
 
     Scenario: The certificate names the site in the handshake
       When the app connects to the listener naming api.stripe.com in the handshake
@@ -110,6 +111,7 @@ Feature: The transparent ingress
       And the app sends its call
       Then the test vendor got the call over https with its Host, path, query, headers and body unchanged
       And the record says hotline.ingress transparent and ID ci-lint, not known
+      And the record holds hotline.app_tls.curve = X25519MLKEM768
 
     Scenario: A fake ECH marker with no site name uses the address the program called
       Real ECH always shows a site name, so a marker without one is fake.

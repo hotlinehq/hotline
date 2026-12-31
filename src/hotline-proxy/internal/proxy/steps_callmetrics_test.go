@@ -190,6 +190,9 @@ func (sut *callMetricsSUT) Record() map[string]any {
 // HasOnePointLikeTheRecord checks that the metric has one series, of value
 // calls for a counter, whose attributes are exactly the record's names.
 func (sut *callMetricsSUT) HasOnePointLikeTheRecord(name string, names []string, calls float64) error {
+	if err := sut.otlp.waitForRecords(1); err != nil {
+		return err
+	}
 	points := sut.LastSend(name)
 	record := sut.Record()
 	if len(points) != 1 {

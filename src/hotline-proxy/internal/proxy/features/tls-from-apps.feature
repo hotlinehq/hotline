@@ -2,8 +2,8 @@ Feature: TLS from apps to the proxy
   With the tls part set, the app opens TLS to the proxy and sends the same
   request inside it, with the full vendor address in the request line. The
   proxy shows its own certificate, read from the cert and key files; it
-  never makes one of its own. The proxy port then accepts only TLS, versions
-  1.2 and 1.3, over HTTP/1.1 or HTTP/2 (see host-header.feature). Client certificates (mutual TLS) come later
+  never makes one of its own. The proxy port then accepts only TLS, version
+  1.3 or higher, over HTTP/1.1 or HTTP/2 (see host-header.feature). Client certificates (mutual TLS) come later
   (Peter, 2026-10-28).
 
   Background:
@@ -58,17 +58,81 @@ Feature: TLS from apps to the proxy
       | app                                                       |
       | an app that does not trust the test certificate authority |
       | an app that allows only TLS 1.1                           |
+      | an app that allows only TLS 1.2                           |
 
-  Scenario Outline: TLS versions the proxy accepts
-    Given an app that trusts the test certificate authority and allows only <version>
+  Scenario: The proxy accepts TLS 1.3 and nothing older
+    TLS 1.2 cannot use a post-quantum key exchange, so traffic recorded
+    today could be read later. Every TLS connection of the proxy needs TLS
+    1.3 or higher (Peter, 2026-12-31).
+    Given an app that trusts the test certificate authority and allows only TLS 1.3
     When the app sends its call over TLS to the proxy
     Then the app gets the vendor's status, headers and body unchanged
-    And the connection used <version>
+    And the connection used TLS 1.3
+
+  Scenario Outline: Key exchanges the proxy accepts from an app
+    The mixed ML-KEM exchanges come first, then plain P-384 as the only
+    fallback, since 256-bit elliptic curves are in doubt (Peter, 2026-12-31).
+    The record names it in hotline.app_tls.curve, by its IANA name, so a
+    fallback to P-384 can be counted (Peter, 2026-12-31).
+    Given an app that trusts the test certificate authority and offers only the <exchange> key exchange
+    When the app sends its call over TLS to the proxy
+    Then the vendor gets the call over https
+    And the app's connection to the proxy used <exchange>
+    And the record holds hotline.app_tls.curve = <name>
 
     Examples:
-      | version |
-      | TLS 1.2 |
-      | TLS 1.3 |
+      | exchange           | name               |
+      | X25519MLKEM768     | X25519MLKEM768     |
+      | SecP256r1MLKEM768  | SecP256r1MLKEM768  |
+      | SecP384r1MLKEM1024 | SecP384r1MLKEM1024 |
+      | P-384              | secp384r1          |
+
+  Scenario Outline: Key exchanges the proxy refuses from an app
+    Given an app that trusts the test certificate authority and offers only the <exchange> key exchange
+    When the app sends its call over TLS to the proxy
+    Then the TLS setup fails
+    And nothing is sent to any vendor
+
+    Examples:
+      | exchange |
+      | X25519   |
+      | P-256    |
+
+  Scenario Outline: Key exchanges the proxy accepts from a vendor
+    The record names it in the standard tls.curve.
+    Given an app that trusts the test certificate authority
+    And a vendor that accepts only the <exchange> key exchange
+    When the app sends its call over TLS to the proxy
+    Then the vendor gets the call over https
+    And the record holds tls.curve = <name>
+
+    Examples:
+      | exchange           | name               |
+      | X25519MLKEM768     | X25519MLKEM768     |
+      | SecP256r1MLKEM768  | SecP256r1MLKEM768  |
+      | SecP384r1MLKEM1024 | SecP384r1MLKEM1024 |
+      | P-384              | secp384r1          |
+
+  Scenario: A minimal record names both key exchanges too
+    Given an app that trusts the test certificate authority and offers only the P-384 key exchange
+    And a vendor that accepts only the P-384 key exchange
+    And a not-passed call with the built-in settings
+    When the app sends its call over TLS to the proxy
+    Then the record holds hotline.app_tls.curve = secp384r1
+    And the record holds tls.curve = secp384r1
+
+  Scenario Outline: A vendor the proxy refuses
+    Given an app that trusts the test certificate authority
+    And <vendor>
+    When the app sends its call over TLS to the proxy
+    Then the app gets 502 with "Proxy-Status: hotline; error=tls_protocol_error"
+    And the record's error.type is tls_protocol_error
+
+    Examples:
+      | vendor                                             |
+      | a vendor that accepts only the X25519 key exchange |
+      | a vendor that accepts only the P-256 key exchange  |
+      | a vendor that speaks only TLS 1.2                  |
 
   Scenario Outline: A bad certificate stops the proxy at start
     Given <problem>

@@ -20,8 +20,9 @@ import (
 
 // recordRoom is the room made for a full record's attributes: the call's own,
 // what the spec check found, the record's id, the ledger's hashes and place,
-// and the hash of the record that keeps its vendor's certificate.
-const recordRoom = 47
+// the hash of the record that keeps its vendor's certificate, and both key
+// exchanges.
+const recordRoom = 49
 
 // Failure is what went wrong with a call, if anything: the RFC 9209 error
 // name, and the step it went wrong in.
@@ -66,6 +67,14 @@ func Call(f *Facts, h Hashes) evidence.Call {
 		// Every record names the certificate the vendor showed, minimal
 		// ones and failed calls too (Peter, 2026-12-02, Q13).
 		attrs = append(attrs, semconv.TLSServerHashSha256(f.Vendor.Fingerprint))
+	}
+	// Every record names both key exchanges, so a fallback to P-384 can
+	// be counted per integration and vendor (Peter, 2026-12-31, Q6).
+	if f.VendorCurve != 0 {
+		attrs = append(attrs, semconv.TLSCurve(curveName(f.VendorCurve)))
+	}
+	if f.AppCurve != 0 {
+		attrs = append(attrs, attribute.String("hotline.app_tls.curve", curveName(f.AppCurve)))
 	}
 	opened := f.opened()
 	attrs = append(attrs, attribute.Int64("hotline.timing.total_us", micros(opened, f.End)))
@@ -293,4 +302,14 @@ func (f *Facts) full(attrs []attribute.KeyValue, found spec.Checked, ran bool) [
 		attrs = append(attrs, filesAttr(files))
 	}
 	return checked(attrs, found, ran, f.Config.MaxRecordedErrors)
+}
+
+// curveName is a key exchange's IANA name, as tls.curve takes it. Go names
+// the ones the proxy allows the same way, except plain P-384, which it
+// calls CurveP384.
+func curveName(c tls.CurveID) string {
+	if c == tls.CurveP384 {
+		return "secp384r1"
+	}
+	return c.String()
 }

@@ -58,7 +58,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.recordRefused(r, start, cfg, ingress, id, target, status)
 		return
 	}
-	in := arrival{Start: start, Config: cfg, Ingress: ingress, ID: id, Target: target}
+	in := arrival{Start: start, Config: cfg, Ingress: ingress, ID: id, Target: target, AppCurve: a.Curve()}
 	if a != nil && a.Tunnel != nil {
 		in.Process = a.Tunnel.Process.Attributes()
 	}

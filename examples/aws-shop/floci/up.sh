@@ -33,7 +33,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 image="${FLOCI_IMAGE:-floci/floci:2.4.0}"
 aimock_image="${AIMOCK_IMAGE:-ghcr.io/copilotkit/aimock:1.48.0@sha256:51d8e426ff99f42fa8050bb06548ff541adef2d759e5f83a33bdbf1b47a5f29d}"
-front_image="${FRONT_IMAGE:-alpine/socat:1.8.1.1@sha256:7f9a06753033f2b7de18edc2353f2c15153413d95a039163c6db270fc7a6c3b0}"
+front_image="${FRONT_IMAGE:-nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de}"
 gemini=generativelanguage.googleapis.com
 anthropic=api.anthropic.com
 region=eu-west-1
@@ -77,9 +77,9 @@ as_root docker rm -f hotline-aimock hotline-gemini-front >/dev/null 2>&1 || true
 as_root docker network create hotline-gemini >/dev/null 2>&1 || true
 as_root docker run -d --name hotline-aimock --network hotline-gemini \
   -v "$PWD/aimock:/fixtures:ro" "$aimock_image" -f /fixtures -h 0.0.0.0 >/dev/null
+# The TLS front is nginx, set up in front.conf.
 as_root docker run -d --name hotline-gemini-front --network hotline-gemini -p 127.0.0.1:443:443 \
-  -v "$PWD/$tls:/tls:ro" "$front_image" \
-  openssl-listen:443,reuseaddr,fork,cert=/tls/front-bundle.pem,verify=0 tcp:hotline-aimock:4010 >/dev/null
+  -v "$PWD/$tls:/tls:ro" -v "$PWD/front.conf:/etc/nginx/nginx.conf:ro" "$front_image" >/dev/null
 
 echo "Starting Floci ($image)"
 docker rm -f hotline-floci >/dev/null 2>&1 || true
@@ -98,7 +98,7 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 curl -s -o /dev/null -m 2 --cacert "$tls/ca.pem" "https://${gemini}/" ||
-  { echo "The fake Gemini Live did not answer on port 443"; docker logs hotline-aimock | tail -20; exit 1; }
+  { echo "The fake Gemini Live did not answer on port 443"; docker logs hotline-aimock | tail -20; docker logs hotline-gemini-front | tail -20; exit 1; }
 
 tf="$(command -v terraform || command -v tofu || true)"
 [[ -n "$tf" ]] || { echo "Install Terraform or OpenTofu first"; exit 1; }

@@ -54,6 +54,10 @@ _Avoid_: reply, answer
 A way an app reaches the proxy. There are six: forward proxy, vendor URL in path, Host header, CONNECT, transparent, and capture.
 _Avoid_: door, entry point, mode
 
+**Key exchange**:
+How the two ends of a TLS connection agree on a secret key. The proxy takes the ones mixed with ML-KEM (built to stay safe against a quantum computer), and plain P-384 only as a fallback with apps and vendors. In code it is a `curve`, as Go (`tls.CurveID`) and the standard attribute `tls.curve` name it.
+_Avoid_: group
+
 **Forward proxy ingress**:
 The app puts the full vendor address in the request line, as with a classic HTTP proxy.
 _Avoid_: HTTP proxy mode, plain proxy

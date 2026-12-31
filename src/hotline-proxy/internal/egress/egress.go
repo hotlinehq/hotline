@@ -9,7 +9,6 @@ package egress
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"net/http"
 	"time"
 
@@ -17,15 +16,15 @@ import (
 )
 
 // NewTransport is the HTTP client for vendor calls. It looks up with r,
-// connects with c, timed by clk, and trusts the vendor certificates roots
-// signed. allowInternal lets it reach internal IPs; calls that may get
+// connects with c, timed by clk, and sets up TLS with vendorTLS, which
+// says whom to trust and which versions and key exchanges to take. allowInternal lets it reach internal IPs; calls that may get
 // their own transport, so a connection opened for them is never reused for
 // a call that may not.
-func NewTransport(r Resolver, c Connector, clk clock.Clock, roots *x509.CertPool, allowInternal bool) *http.Transport {
+func NewTransport(r Resolver, c Connector, clk clock.Clock, vendorTLS *tls.Config, allowInternal bool) *http.Transport {
 	d := NewDialer(r, c, clk, allowInternal)
 	return &http.Transport{
 		DialContext:         d.Dial,
-		TLSClientConfig:     &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:     vendorTLS.Clone(),
 		ForceAttemptHTTP2:   true,
 		DisableCompression:  true,
 		MaxIdleConnsPerHost: 64,

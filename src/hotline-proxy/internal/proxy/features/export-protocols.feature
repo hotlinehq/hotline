@@ -31,6 +31,19 @@ Feature: How OpenTelemetry data is sent
     Then the receiver gets no record
     And the record waits in the exporter's disk queue
 
+  Scenario Outline: A collector without a post-quantum key exchange gets nothing
+    The proxy's own connections accept only the mixed ML-KEM exchanges, on
+    TLS 1.3 or higher, as the customer runs the collector (Peter,
+    2026-12-31).
+    Given a receiver over TLS that <limit>
+    When a call ends
+    Then the receiver gets no record
+
+    Examples:
+      | limit                               |
+      | accepts only the P-384 key exchange |
+      | speaks only TLS 1.2                 |
+
   Scenario: Mutual TLS
     In mutual TLS the proxy also shows a certificate of its own, from
     tls.cert and tls.key.
