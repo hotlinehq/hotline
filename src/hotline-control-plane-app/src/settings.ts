@@ -280,8 +280,31 @@ function labelsOf(records: Values): Values {
 const collectorOf = ({ value, headers }: ExporterLine): Values =>
   headers.length === 0 ? value : { ...value, headers: Object.fromEntries(headers.map((row) => [row.name, row.value])) };
 
-// connectionOf is what the telemetry section takes from the ticked collector.
-const connectionOf = (otlp: Values): string => JSON.stringify([...connection].map((name) => otlp[name] ?? null));
+// freeNames are the keys under which people pick the names, as the proxy reads them.
+const freeNames = new Set(['tags', 'labels', 'resource', 'headers']);
+
+// sorted is a value with the keys of each object in one order, so that two written
+// in another order compare the same.
+const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : isValues(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1))
+            .map(([name, each]) => [name, sorted(each)]),
+        )
+      : value;
+
+// connectionOf is what the telemetry section takes from the ticked collector. No
+// headers and headers written as nothing are the same.
+const connectionOf = (otlp: Values): string =>
+  JSON.stringify(
+    [...connection].map((name) => {
+      const value = otlp[name];
+      return name === 'headers' && isValues(value) && Object.keys(value).length === 0 ? null : sorted(value ?? null);
+    }),
+  );
 
 // telemetryLinesOf ticks the collector whose connection the telemetry section has,
 // all of it the same. A section that sends elsewhere, or in another way, stays as
@@ -445,7 +468,8 @@ export function placesOf(
   const places = new Map<string, Setting>([[JSON.stringify(['name']), { names: ['name'], value: name }]]);
   const add = (keys: string[], names: string[], value: unknown): void => {
     // What the proxy reads on its machine is one setting, as the form shows it.
-    const reference = referenceOf(value);
+    // A map whose keys people pick, such as tags, is never one: a tag may be named env.
+    const reference = freeNames.has(keys.at(-1) ?? '') ? undefined : referenceOf(value);
     if (reference !== undefined) {
       places.set(JSON.stringify(keys), {
         names,

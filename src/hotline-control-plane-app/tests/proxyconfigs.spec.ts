@@ -235,7 +235,7 @@ test('a tick sends to the collector as it is, with none of the headers from befo
   await hotline.press('Change');
   const tick = hotline.page.getByRole('radio', { name: "Also gets the proxy's own health numbers" });
   await expect(tick).not.toBeChecked();
-  await hotline.reads(/go to 127\.0\.0\.1:4322, where none of these collectors is/);
+  await hotline.reads(/go to 127\.0\.0\.1:4322 with other connection settings than its collector here/);
   await tick.check();
   await expect(hotline.page.getByLabel('Health numbers every', { exact: true })).toHaveValue('5');
   await hotline.press('Review');
@@ -692,4 +692,29 @@ test('the last kind of record sent cannot be unticked, and read nothing keeps th
     'listeners › firewall › transparent › passthrough › a.examplea.exampleNone',
     'exporters › 127.0.0.1:4322 › otlp › signals › metricsNonemetrics',
   ]);
+});
+
+test('a tag named env is a tag, and a collector with other connection settings is named as such', async ({
+  hotline,
+}) => {
+  await hotline.hasProxyConfig(
+    'prod',
+    { env: 'prod' },
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [{ otlp: { ...toSource.otlp, compression: 'none', headers: {} } }],
+      telemetry: ownToSource,
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.reads(/go to 127\.0\.0\.1:4322 with other connection settings than its collector here/);
+  await hotline.press('Review');
+  await hotline.reads('Nothing changes.');
+  await hotline.press('Edit');
+  await hotline.page.getByLabel('Tag value').fill('staging');
+  await hotline.press('Review');
+
+  await expect(hotline.rows()).toHaveText('tags › envprodstaging');
 });

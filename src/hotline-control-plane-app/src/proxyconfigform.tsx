@@ -782,10 +782,12 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
     >
       {!ticked && elsewhere !== undefined && (
         <Note kind="info">
-          {`The proxy's own health numbers go to ${titleOf(elsewhere)}, where none of these collectors is. Tick one to send them there instead.`}
+          {exporters.some(({ value }) => JSON.stringify(value['endpoint']) === JSON.stringify(elsewhere))
+            ? `The proxy's own health numbers go to ${titleOf(elsewhere)} with other connection settings than its collector here. Tick that collector to use its settings.`
+            : `The proxy's own health numbers go to ${titleOf(elsewhere)}, where none of these collectors is. Tick one to send them there instead.`}
         </Note>
       )}
-      {!ticked && Object.keys(telemetry).length > 0 && (
+      {!ticked && (Object.keys(telemetry).length > 0 || lines.resource.length > 0) && (
         <fieldset className="item" aria-label="The proxy's own health numbers">
           <div className="title">
             <h3>The proxy&apos;s own health numbers</h3>
