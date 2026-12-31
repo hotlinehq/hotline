@@ -18,6 +18,22 @@ const (
 )
 
 var _ = Describe("Collectors and certificates through the admin API", func() {
+	It("give the proxy's own numbers to the collector a proxy config names for them, next to its other sections", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		const source = `{"endpoint":"https://otlp.acme.example/otlp","queueFolder":"/var/lib/hotline/queue","queueDisk":"1GiB"}`
+		collector := partOf(jan.call(http.MethodPost, collectorsPath, `{"name":"Source","settings":`+source+`}`), "id")
+		sections := `"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[],"telemetry":{"otlp":{"metricInterval":"30s"}},"records":{"transform":[{"labels":{"service.name":"shop"}}]},"ledger":{"batch":{"every":"10s"}},"specChecks":{"queueMemory":"64MiB"},"collectorIds":["` + collector + `"],"telemetryCollectorId":"` + collector + `"`
+
+		added := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod",`+sections+`}`)
+
+		Expect(added.Code).To(Equal(http.StatusCreated), added.Body.String())
+		Expect(fieldOf(added.Body.Bytes(), "telemetryCollectorId")).To(MatchJSON(`"` + collector + `"`))
+		changed := jan.call(http.MethodPut, proxyConfigsPath+"/"+partOf(added, "id"), `{"name":"live","version":1,`+sections+`}`)
+		Expect(changed.Code).To(Equal(http.StatusOK), changed.Body.String())
+		Expect(fieldOf(changed.Body.Bytes(), "telemetryCollectorId")).To(MatchJSON(`"` + collector + `"`))
+	})
+
 	It("are saved, changed into every proxy config that uses them, and deleted when none does", func() {
 		sut := forCompany()
 		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")

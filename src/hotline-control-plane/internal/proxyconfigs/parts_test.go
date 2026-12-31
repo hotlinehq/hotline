@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 	"uuid"
 
@@ -144,6 +145,18 @@ var _ = Describe("A collector or a certificate", func() {
 		}}))
 	})
 
+	It("gets the proxy's own numbers also when the config has no telemetry section of its own", func() {
+		sut := forAcme()
+		source := sut.Collector("Source", toSource(nil))
+		uses := settings("tcp://:8080")
+		uses.Exporters, uses.Collectors, uses.TelemetryCollector, uses.Telemetry = nil, []proxyconfigs.Part{{ID: source.ID}}, source.ID, nil
+
+		_, err := sut.Create("stage", nil, uses)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(sut.FileOf(nil)["telemetry"]).To(Equal(map[string]any{"otlp": map[string]any{"endpoint": "http://127.0.0.1:4318"}}))
+	})
+
 	It("does not blame the collector for what is wrong in the config's own telemetry settings", func() {
 		sut := forAcme()
 		source := sut.Collector("Source", toSource(nil))
@@ -169,6 +182,30 @@ var _ = Describe("A collector or a certificate", func() {
 		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{
 			"telemetryCollectorId: the proxy sends its own numbers only to a collector that it sends records to",
 		}}))
+	})
+
+	It("is not changed, read or used while the store fails", func() {
+		sut := forAcme()
+		grafana := sut.Collector("Grafana", toGrafana(nil))
+
+		sut.store.broken = "configs"
+		_, err := sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, grafana.ID, 1, "Grafana", toGrafana(nil))
+		Expect(err).To(MatchError(errBroken))
+		sut.store.broken = "parts"
+		_, err = sut.GetPart(context.Background(), sut.acme, proxyconfigs.Collector, grafana.ID)
+		Expect(err).To(MatchError(errBroken))
+		_, err = sut.Create("stage", nil, settings("tcp://:8080"))
+		Expect(err).To(MatchError(errBroken))
+	})
+
+	It("is not changed to a name or settings it cannot have", func() {
+		sut := forAcme()
+		grafana := sut.Collector("Grafana", toGrafana(nil))
+
+		_, err := sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, grafana.ID, 1, " ", toGrafana(nil))
+		Expect(err).To(MatchError(proxyconfigs.ErrPartName))
+		_, err = sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, grafana.ID, 1, "Grafana", toGrafana(map[string]any{"queueFolder": "/" + strings.Repeat("x", 70<<10)}))
+		Expect(err).To(MatchError(ContainSubstring("may have 65536")))
 	})
 
 	It("is not changed when a config that uses it could not take the change, and says which", func() {

@@ -133,6 +133,18 @@ func (s browserSUT) ConnectProxy(organization string, tags map[string]string) st
 	return id.String()
 }
 
+// ProxyFails has a proxy connect, and say that it cannot use the config it
+// was sent.
+func (s browserSUT) ProxyFails(organization, problem string) {
+	id := uuid.NewV7()
+	report := proxies.Report{Proxy: id, Connection: uuid.NewV7(), Tags: map[string]string{}, Version: "0.9.0", ServiceInstanceID: "run-" + id.String()}
+	sent, _, err := s.proxies.Report(context.Background(), s.ProxyTokens(organization)[0], report)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	report.Config, report.Problem = sent.Config, problem
+	_, _, err = s.proxies.Report(context.Background(), s.ProxyTokens(organization)[0], report)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+}
+
 // Proxies are those of an organization.
 func (s browserSUT) Proxies(organization string) []proxies.Proxy {
 	list, _, err := s.proxies.List(context.Background(), idFrom(organization), proxies.Query{Limit: 20_000})

@@ -557,6 +557,11 @@ func (s *frailStore) ProxyConfigs(ctx context.Context, organization uuid.UUID) (
 	return configs, errors.Join(err, s.fails("configs"))
 }
 
+func (s *frailStore) Parts(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
+	parts, err := s.Store.Parts(ctx, organization)
+	return parts, errors.Join(err, s.fails("parts"))
+}
+
 func (s *frailStore) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.UsedAPI, error) {
 	s.apisRead.Add(1)
 	if s.slow != nil {

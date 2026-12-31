@@ -303,7 +303,6 @@ func (s Settings) namesIn(problems []string) []string {
 			}
 		}
 		for _, certificate := range s.Certificates {
-			named[i] = strings.ReplaceAll(named[i], "certs."+certificate.ID.String(), "certificate “"+certificate.Name+"”")
 			named[i] = strings.ReplaceAll(named[i], "cert "+certificate.ID.String(), "certificate “"+certificate.Name+"”")
 		}
 	}

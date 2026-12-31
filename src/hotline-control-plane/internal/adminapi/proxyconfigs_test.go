@@ -129,6 +129,19 @@ var _ = Describe("The rollout of a proxy config through the admin API", func() {
 		Expect(rollout.Body).To(MatchJSON(`{"version":1,"savedAt":"2026-12-22T12:00:00Z","onVersion":0,"taking":1,"notConnected":0,"failed":[],"programs":[{"version":"` + version + `","proxies":1}]}`))
 		Expect(jan.call(http.MethodGet, proxyConfigsPath+"/0197f3a0-0000-7000-8000-00000000000c/rollout", "")).To(refuse(http.StatusNotFound, proxyconfigs.ErrNotFound.Error()))
 	})
+
+	It("says why proxies could not use it, the most first, and in the order of the words when as many", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"sidecars"}`)
+		id := jan.HasProxyConfig("prod")
+		sut.ProxyFails(acme, "port 8080 is taken")
+		sut.ProxyFails(acme, "cert ours is not there")
+
+		rollout := jan.call(http.MethodGet, proxyConfigsPath+"/"+id+"/rollout", "")
+
+		Expect(fieldOf(rollout.Body.Bytes(), "failed")).To(MatchJSON(`[{"problem":"cert ours is not there","proxies":1},{"problem":"port 8080 is taken","proxies":1}]`))
+	})
 })
 
 // HasProxyConfig adds a proxy config that is for every proxy, and gives its ID.
