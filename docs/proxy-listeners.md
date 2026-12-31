@@ -72,11 +72,11 @@ A part written with nothing after it, such as `connect:`, is on with its default
 
 ## Records and numbers
 
-Calls on a transparent listener say `hotline.ingress=transparent`. A connection relayed because of `protocol: tcp`, or a capture port that is not read, says `hotline.intercept.mode=passthrough` and `hotline.intercept.reason=tcp`. The metric `hotline.certificate.not_after` names each certificate by listener and part, such as `laptop.tls`, `team.connect`, `sidecar.transparent`, `mac-calls.capture`, or `admin.tls`.
+Calls on a transparent listener say `hotline.ingress=transparent`. A connection relayed because of `protocol: tcp`, or a capture port that is not read, says `hotline.intercept.mode=passthrough` and `hotline.intercept.reason=tcp`. The metric `hotline.certificate.not_after` names each certificate by listener and part, such as `laptop.tls`, `team.connect`, `sidecar.transparent`, or `mac-calls.capture`.
 
 ## Reload
 
-A reload changes a listener's certs, passthrough lists, ports and integration for new connections. Adding, removing or moving a listener, or changing its protocol or which parts it has, takes effect on a reload too (2026-12-20): a new listener starts, and the one it replaces finishes its calls in the background. The same holds for the admin port.
+A reload changes a listener's certs, passthrough lists, ports and integration for new connections. Adding, removing or moving a listener, or changing its protocol or which parts it has, takes effect on a reload too (2026-12-20): a new listener starts, and the one it replaces finishes its calls in the background. The admin port is not in the config, so a reload never moves it.
 
 ## The old layout
 

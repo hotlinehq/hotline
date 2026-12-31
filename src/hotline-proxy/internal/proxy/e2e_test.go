@@ -760,7 +760,19 @@ func (p *program) pickPorts() {
 // launch starts the program with the config already written, trusting the
 // test certificate authority, and waits until its proxy port listens.
 func (p *program) launch(flags ...string) error {
-	return p.launchUntil(p.proxyAddr, flags...)
+	if err := p.launchUntil(p.proxyAddr, flags...); err != nil {
+		return err
+	}
+	// The proxy port opens before the proxy has logged its config's
+	// warnings, which it does just before it says it started. A lower log
+	// level leaves that line out.
+	if slices.Contains(flags, "--log-level") {
+		return nil
+	}
+	if !eventually(10*time.Second, func() bool { return strings.Contains(p.stderr.String(), "hotline proxy started") }) {
+		return failf("the program did not say it started:\n%s", p.stderr.String())
+	}
+	return nil
 }
 
 // idleConfig is a config with no listeners.

@@ -240,8 +240,13 @@ func (l *loader) address(label, address string) (network, rest string) {
 		l.problem("%s needs an address, as tcp://host:port or unix://path", label)
 	case strings.HasPrefix(address, "tcp://"):
 		rest = strings.TrimPrefix(address, "tcp://")
-		if _, port, err := net.SplitHostPort(rest); err != nil || port == "" {
+		_, port, err := net.SplitHostPort(rest)
+		if err != nil || port == "" {
 			l.problem("%s: address %s must be tcp://host:port", label, address)
+		} else if n, err := strconv.Atoi(port); err != nil || n < 0 || n > 65535 {
+			// A port no listen can open is refused here, before the proxy
+			// tries.
+			l.problem("%s: address %s needs a port from 0 to 65535", label, address)
 		}
 		return "tcp", rest
 	case strings.HasPrefix(address, "unix://"):

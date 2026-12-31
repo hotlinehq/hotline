@@ -104,6 +104,7 @@ Feature: Health checks on the admin port
       | address          | problem                                  |
       | 8081             | must start with tcp:// or unix://        |
       | tcp://127.0.0.1  | must be tcp://host:port                  |
+      | tcp://:65536     | needs a port from 0 to 65535             |
       | unix://admin.sock | a socket file must be an absolute path   |
 
   Scenario: A busy admin address stops the program at once
