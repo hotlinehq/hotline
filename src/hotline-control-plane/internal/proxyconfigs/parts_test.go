@@ -132,16 +132,30 @@ var _ = Describe("A collector or a certificate", func() {
 		source := sut.Collector("Source", toSource(map[string]any{"headers": map[string]any{"X-Tenant": map[string]any{"env": "A"}}}))
 		uses := settings("tcp://:8080")
 		uses.Exporters, uses.Collectors, uses.TelemetryCollector = nil, []proxyconfigs.Part{{ID: source.ID}}, source.ID
-		uses.Telemetry = map[string]any{"otlp": map[string]any{"metricInterval": "30s", "headers": map[string]any{"Old": map[string]any{"env": "OLD"}}}}
+		uses.Telemetry = map[string]any{"otlp": map[string]any{"metricInterval": "30s", "headers": map[string]any{"Old": map[string]any{"env": "OLD"}}, "compression": "gzip"}}
 		_, err := sut.Create("stage", nil, uses)
 		Expect(err).NotTo(HaveOccurred())
 
-		_, err = sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, source.ID, 1, "Source", toSource(map[string]any{"headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}}))
+		_, err = sut.ChangePart(context.Background(), sut.eva, sut.acme, proxyconfigs.Collector, source.ID, 1, "Source", toSource(map[string]any{"headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}, "compression": "none"}))
 
 		Expect(err).NotTo(HaveOccurred())
 		Expect(sut.FileOf(nil)["telemetry"]).To(Equal(map[string]any{"otlp": map[string]any{
-			"endpoint": "http://127.0.0.1:4318", "headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}, "metricInterval": "30s",
+			"endpoint": "http://127.0.0.1:4318", "headers": map[string]any{"X-Tenant": map[string]any{"env": "B"}}, "compression": "none", "metricInterval": "30s",
 		}}))
+	})
+
+	It("does not blame the collector for what is wrong in the config's own telemetry settings", func() {
+		sut := forAcme()
+		source := sut.Collector("Source", toSource(nil))
+		uses := settings("tcp://:8080")
+		uses.Exporters, uses.Collectors, uses.TelemetryCollector = nil, []proxyconfigs.Part{{ID: source.ID}}, source.ID
+		uses.Telemetry = map[string]any{"otlp": map[string]any{"resource": map[string]any{"": "x"}}}
+
+		_, err := sut.Create("stage", nil, uses)
+
+		var settingsError *proxyconfigs.SettingsError
+		Expect(errors.As(err, &settingsError)).To(BeTrue(), "%v", err)
+		Expect(settingsError.Problems).NotTo(ContainElement(ContainSubstring("Source")))
 	})
 
 	It("sends the proxy's own numbers only to a collector that the config sends records to", func() {

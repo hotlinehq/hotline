@@ -322,7 +322,7 @@ func (s *controlPlaneSUT) ownToSource() string {
 // toSource is an exporter that sends all a proxy tells to the observability
 // source of Acme.
 func (s *controlPlaneSUT) toSource() string {
-	return `{"otlp":{"endpoint":"` + s.pushAddress + `","queueFolder":"` + GinkgoT().TempDir() + `","queueDisk":"64MiB"}}`
+	return `{"otlp":{"endpoint":"` + s.pushAddress + `","queueFolder":"` + GinkgoT().TempDir() + `","queueDisk":"64MiB","logInterval":"1s"}}`
 }
 
 // hasSource saves the observability source of Acme, where a backend of the

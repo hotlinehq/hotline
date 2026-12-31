@@ -63,8 +63,10 @@ func (s Settings) file() file {
 		if otlp == nil {
 			otlp = map[string]any{}
 		}
-		delete(otlp, "headers")
-		for _, setting := range []string{"endpoint", "headers"} {
+		for _, setting := range connection {
+			delete(otlp, setting)
+		}
+		for _, setting := range connection {
 			if value, ok := s.Collectors[at].Settings[setting]; ok {
 				otlp[setting] = value
 			}
@@ -74,6 +76,11 @@ func (s Settings) file() file {
 	s.Collectors, s.Certificates, s.TelemetryCollector = nil, nil, uuid.Nil()
 	return file{Settings: s}
 }
+
+// connection are the settings of a collector that say how to reach it, which
+// the telemetry section takes from the collector that gets the proxy's own
+// numbers. Its queue is for records only.
+var connection = []string{"endpoint", "headers", "tls", "compression", "h2c"}
 
 // sendsOwn says whether a collector is the one that gets the proxy's own numbers.
 func (s Settings) sendsOwn(collector Part) bool {

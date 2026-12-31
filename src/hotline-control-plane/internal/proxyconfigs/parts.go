@@ -277,6 +277,12 @@ func (s Settings) namesIn(problems []string) []string {
 		endpoint, _ := otlp["endpoint"].(string)
 		endpoints = append(endpoints, endpoint)
 	}
+	// The telemetry section's problems name its endpoint too, and they are
+	// not the collector's.
+	otlp, _ := s.file().Telemetry["otlp"].(map[string]any)
+	if endpoint, _ := otlp["endpoint"].(string); endpoint != "" {
+		endpoints = append(endpoints, endpoint)
+	}
 	// An endpoint that begins another one could be either in a problem.
 	alone := func(endpoint string) bool {
 		count := 0

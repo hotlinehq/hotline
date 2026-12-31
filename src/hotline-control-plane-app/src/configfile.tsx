@@ -8,6 +8,10 @@ type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// connection are the settings of a collector that say how to reach it, which the
+// telemetry section takes from the collector that gets the proxy's own numbers.
+const connection = ['endpoint', 'headers', 'tls', 'compression', 'h2c'];
+
 // fileOf is what the control plane sends: the collectors after the exporters, each
 // certificate in certs under its id, and the endpoint and headers of the collector that
 // gets the proxy's own numbers in telemetry. The apis are added for each proxy.
@@ -17,12 +21,10 @@ export function fileOf(config: ProxyConfig): Values {
   const to = config.collectors?.find(({ id }) => id === config.telemetryCollectorId);
   let { telemetry } = config;
   if (to !== undefined) {
-    const { headers: _headers, ...otlp } = isValues(telemetry?.['otlp']) ? telemetry['otlp'] : {};
-    const { endpoint, headers } = to.settings;
-    telemetry = {
-      ...telemetry,
-      otlp: { ...otlp, endpoint, ...(headers === undefined ? {} : { headers }) },
-    };
+    const own = isValues(telemetry?.['otlp']) ? telemetry['otlp'] : {};
+    const otlp = Object.fromEntries(Object.entries(own).filter(([name]) => !connection.includes(name)));
+    for (const name of connection) if (to.settings[name] !== undefined) otlp[name] = to.settings[name];
+    telemetry = { ...telemetry, otlp };
   }
   return {
     listeners: config.listeners,
