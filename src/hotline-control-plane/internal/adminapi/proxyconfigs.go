@@ -1,7 +1,10 @@
 package adminapi
 
 import (
+	"cmp"
 	"context"
+	"maps"
+	"slices"
 	"uuid"
 
 	"hotline-control-plane/internal/proxyconfigs"
@@ -88,4 +91,33 @@ func proxyConfigOf(c proxyconfigs.ProxyConfig) ProxyConfig {
 		reply.Certificates = &certificates
 	}
 	return reply
+}
+
+func (a api) GetProxyConfigRollout(ctx context.Context, request GetProxyConfigRolloutRequest) (ProxyConfigRollout, error) {
+	newest, err := a.configs.Get(ctx, organizationIn(ctx), request.ProxyConfigID)
+	if err != nil {
+		return ProxyConfigRollout{}, refused(err)
+	}
+	rollout, err := a.proxies.Rollout(ctx, newest.Organization, newest.ID, newest.Version)
+	return ProxyConfigRollout{
+		Version: newest.Version, SavedAt: newest.SavedAt,
+		OnVersion: rollout.On, Taking: rollout.Taking, NotConnected: rollout.NotConnected,
+		Failed: mostFirst(rollout.Failed, func(problem string, count int) RolloutProblem {
+			return RolloutProblem{Problem: problem, Proxies: count}
+		}),
+		Programs: mostFirst(rollout.Programs, func(version string, count int) RolloutProgram {
+			return RolloutProgram{Version: version, Proxies: count}
+		}),
+	}, err
+}
+
+// mostFirst lists counts by what they count, the most first, and those with
+// as many in the order of what they count.
+func mostFirst[T any](counts map[string]int, of func(string, int) T) []T {
+	names := slices.SortedFunc(maps.Keys(counts), func(a, b string) int { return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b)) })
+	list := make([]T, len(names))
+	for i, name := range names {
+		list[i] = of(name, counts[name])
+	}
+	return list
 }

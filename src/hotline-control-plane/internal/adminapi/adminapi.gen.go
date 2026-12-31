@@ -571,6 +571,17 @@ type ProxyConfigList struct {
 	ProxyConfigs []ProxyConfig `json:"proxyConfigs"`
 }
 
+// ProxyConfigRollout defines model for ProxyConfigRollout.
+type ProxyConfigRollout struct {
+	Failed       []RolloutProblem `json:"failed"`
+	NotConnected int              `json:"notConnected"`
+	OnVersion    int              `json:"onVersion"`
+	Programs     []RolloutProgram `json:"programs"`
+	SavedAt      time.Time        `json:"savedAt"`
+	Taking       int              `json:"taking"`
+	Version      int              `json:"version"`
+}
+
 // ProxyConfigVersionList defines model for ProxyConfigVersionList.
 type ProxyConfigVersionList struct {
 	Versions []ProxyConfig `json:"versions"`
@@ -668,6 +679,18 @@ type RecoveryLogin struct {
 
 // Role A viewer sees all of the organization, and an admin also changes it.
 type Role string
+
+// RolloutProblem defines model for RolloutProblem.
+type RolloutProblem struct {
+	Problem string `json:"problem"`
+	Proxies int    `json:"proxies"`
+}
+
+// RolloutProgram defines model for RolloutProgram.
+type RolloutProgram struct {
+	Proxies int    `json:"proxies"`
+	Version string `json:"version"`
+}
 
 // SpecDifference defines model for SpecDifference.
 type SpecDifference struct {
@@ -882,6 +905,8 @@ type Operations interface {
 	GetProxyConfig(ctx context.Context, request GetProxyConfigRequest) (ProxyConfig, error)
 	// ChangeProxyConfig answers PUT /api/v1/proxy-configs/{proxyConfigId}: Save a new version of a proxy config
 	ChangeProxyConfig(ctx context.Context, request ChangeProxyConfigRequest) (ProxyConfig, error)
+	// GetProxyConfigRollout answers GET /api/v1/proxy-configs/{proxyConfigId}/rollout: See how far the newest version of a proxy config reached its proxies
+	GetProxyConfigRollout(ctx context.Context, request GetProxyConfigRolloutRequest) (ProxyConfigRollout, error)
 	// ListProxyConfigVersions answers GET /api/v1/proxy-configs/{proxyConfigId}/versions: List the versions of a proxy config
 	ListProxyConfigVersions(ctx context.Context, request ListProxyConfigVersionsRequest) (ProxyConfigVersionList, error)
 	// ListProxyTokens answers GET /api/v1/proxy-tokens: List the proxy tokens
@@ -1228,6 +1253,11 @@ type ChangeProxyConfigRequest struct {
 	Body          ChangedProxyConfig
 }
 
+// GetProxyConfigRolloutRequest is what a call of GET /api/v1/proxy-configs/{proxyConfigId}/rollout holds.
+type GetProxyConfigRolloutRequest struct {
+	ProxyConfigID uuid.UUID
+}
+
 // ListProxyConfigVersionsRequest is what a call of GET /api/v1/proxy-configs/{proxyConfigId}/versions holds.
 type ListProxyConfigVersionsRequest struct {
 	ProxyConfigID uuid.UUID
@@ -1387,6 +1417,7 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSessionOrKey(api.APIKey, "proxy-configs:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-configs/{proxyConfigId}", readDeleteProxyConfig, api.DeleteProxyConfig)),
 		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs/{proxyConfigId}", 200, readGetProxyConfig, api.GetProxyConfig)),
 		operation.WithSessionOrKey(api.APIKey, "proxy-configs:write", api.Member, "admin", operation.Reply("PUT /api/v1/proxy-configs/{proxyConfigId}", 200, readChangeProxyConfig, api.ChangeProxyConfig)),
+		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs/{proxyConfigId}/rollout", 200, readGetProxyConfigRollout, api.GetProxyConfigRollout)),
 		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs/{proxyConfigId}/versions", 200, readListProxyConfigVersions, api.ListProxyConfigVersions)),
 		operation.WithSession(api.Member, "viewer", operation.Reply("GET /api/v1/proxy-tokens", 200, readListProxyTokens, api.ListProxyTokens)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/proxy-tokens", 201, readCreateProxyToken, api.CreateProxyToken)),
@@ -1955,6 +1986,12 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x int) { v.Version = x }),
 	),
 		func(v *ChangeProxyConfigRequest, x ChangedProxyConfig) { v.Body = x }),
+)
+
+// readGetProxyConfigRollout reads and checks a call of GET /api/v1/proxy-configs/{proxyConfigId}/rollout.
+var readGetProxyConfigRollout = operation.Request[GetProxyConfigRolloutRequest](
+	operation.RequiredPath("proxyConfigId", operation.UUID(),
+		func(v *GetProxyConfigRolloutRequest, x uuid.UUID) { v.ProxyConfigID = x }),
 )
 
 // readListProxyConfigVersions reads and checks a call of GET /api/v1/proxy-configs/{proxyConfigId}/versions.

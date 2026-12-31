@@ -1060,6 +1060,25 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
               example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, collectors: [{ id: 0197f3a0-0000-7000-8000-00000000000d, name: Grafana EU, settings: { endpoint: 'https://otlp.grafana.example/otlp', headers: { Authorization: { env: GRAFANA_AUTHORIZATION } }, queueFolder: /var/lib/hotline/grafana, queueDisk: 1GiB }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
+  /api/v1/proxy-configs/{proxyConfigId}/rollout:
+    get:
+      operationId: getProxyConfigRollout
+      tags: [Proxies]
+      summary: See how far the newest version of a proxy config reached its proxies
+      description: |-
+        Counts of the proxies that were sent the proxy config and were seen in the last 7 days, never a
+        list, as there can be thousands. Ask again to see it move.
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['proxy-configs:read'] }]
+      parameters:
+        - { name: proxyConfigId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The counts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProxyConfigRollout' }
+              example: { version: 3, savedAt: '2027-01-01T12:00:00Z', onVersion: 1180, taking: 42, notConnected: 7, failed: [{ problem: 'listener apps: port 8443 is taken', proxies: 2 }, { problem: 'cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there', proxies: 1 }], programs: [{ version: 0.9.0, proxies: 1200 }, { version: 0.8.2, proxies: 32 }] }
+        default: { $ref: '#/components/responses/Problem' }
   /api/v1/collectors:
     get:
       operationId: listCollectors
@@ -2067,6 +2086,35 @@ components:
       type: object
       description: Where proxies send their own numbers, such as their memory and calls in progress, as `telemetry` in a proxy's config file. Its `otlp.endpoint` has to be the push address of the organization's observability source, so a proxy's details can show them; `otlp.metricInterval` is how often they are sent, a minute when not set.
       additionalProperties: true
+    ProxyConfigRollout:
+      type: object
+      required: [version, savedAt, onVersion, taking, notConnected, failed, programs]
+      properties:
+        version: { type: integer, description: The newest version, which the counts are about. }
+        savedAt: { type: string, format: date-time, description: 'When it was saved, and so sent: the start of its rollout.' }
+        onVersion: { type: integer, description: Connected proxies that run it. }
+        taking: { type: integer, description: 'Connected proxies that were sent it and have not answered yet, or still run an older version.' }
+        notConnected: { type: integer, description: 'Proxies not connected now, whatever they run.' }
+        failed:
+          type: array
+          description: Connected proxies that could not use what they were sent, by the problem they gave, the most first.
+          items: { $ref: '#/components/schemas/RolloutProblem' }
+        programs:
+          type: array
+          description: All the proxies counted, by the version of the proxy program they run, the most first. An empty version is a proxy that said none.
+          items: { $ref: '#/components/schemas/RolloutProgram' }
+    RolloutProblem:
+      type: object
+      required: [problem, proxies]
+      properties:
+        problem: { type: string }
+        proxies: { type: integer }
+    RolloutProgram:
+      type: object
+      required: [version, proxies]
+      properties:
+        version: { type: string }
+        proxies: { type: integer }
     Collector:
       type: object
       required: [id, name, settings, version, changedAt]

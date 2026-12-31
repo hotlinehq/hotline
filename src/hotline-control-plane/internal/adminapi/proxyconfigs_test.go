@@ -114,6 +114,23 @@ var _ = Describe("Proxy configs through the admin API", func() {
 	})
 })
 
+var _ = Describe("The rollout of a proxy config through the admin API", func() {
+	It("counts how far its newest version reached the proxies", func() {
+		sut := forCompany()
+		acme, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		jan.call(http.MethodPost, "/api/v1/proxy-tokens", `{"name":"sidecars"}`)
+		id := jan.HasProxyConfig("prod")
+		sut.ConnectProxy(acme, map[string]string{"env": "prod"})
+		version := sut.Proxies(acme)[0].Version
+
+		rollout := jan.call(http.MethodGet, proxyConfigsPath+"/"+id+"/rollout", "")
+
+		Expect(rollout.Code).To(Equal(http.StatusOK), rollout.Body.String())
+		Expect(rollout.Body).To(MatchJSON(`{"version":1,"savedAt":"2026-12-22T12:00:00Z","onVersion":0,"taking":1,"notConnected":0,"failed":[],"programs":[{"version":"` + version + `","proxies":1}]}`))
+		Expect(jan.call(http.MethodGet, proxyConfigsPath+"/0197f3a0-0000-7000-8000-00000000000c/rollout", "")).To(refuse(http.StatusNotFound, proxyconfigs.ErrNotFound.Error()))
+	})
+})
+
 // HasProxyConfig adds a proxy config that is for every proxy, and gives its ID.
 func (s browserSUT) HasProxyConfig(name string) string {
 	added := s.call(http.MethodPost, proxyConfigsPath, `{"name":"`+name+`","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`}`)
