@@ -705,7 +705,7 @@ function OtelStorages({
     <fieldset>
       <legend>4. Records go to</legend>
       <small className="soft">
-        OTel storages, such as OpenTelemetry otelStorages. Each gets all records. Add or change them on the page{' '}
+        OTel storages, such as OpenTelemetry collectors. Each gets all records. Add or change them on the page{' '}
         <Link to={place.of('otel-storages')}>OTel storage</Link>.
       </small>
       {saved.map((otelStorage) => (

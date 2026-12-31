@@ -96,7 +96,7 @@ func (s Settings) problems(pushAddress string) []string {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
 	if s.TelemetryCollector != uuid.Nil() && !slices.ContainsFunc(s.Collectors, s.sendsOwn) {
-		return []string{"telemetryCollectorId: the proxy sends its own numbers only to a collector that it sends records to"}
+		return []string{"telemetryOtelStorageId: the proxy sends its own numbers only to an OTel storage that it sends records to"}
 	}
 	return s.namesIn(s.file().problems(pushAddress))
 }

@@ -290,6 +290,7 @@ test('a change to a shared OTel storage goes at once into each proxy config that
   await hotline.reads('http://127.0.0.1:4322');
   await hotline.follow('Proxy configs');
   await hotline.follow('Add a proxy config');
+  await hotline.reads(/OTel storages, such as OpenTelemetry collectors\./);
   await page.getByLabel('Name', { exact: true }).fill('prod');
   await page.getByRole('checkbox', { name: /Control plane/ }).check();
   await page.getByLabel("The proxy's own health numbers go to").selectOption({ label: 'Control plane' });

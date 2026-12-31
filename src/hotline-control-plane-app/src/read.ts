@@ -324,28 +324,36 @@ export function createdProxyToken(value: unknown): CreatedProxyToken {
   return { proxyToken: proxyToken(o['proxyToken']), token: text(o['token']) };
 }
 
+// capabilities has every capability of the API as a key, so the type check fails
+// when one is left out, as the API keys page did once with a new kind.
+const capabilities: Record<Capability, true> = {
+  'integrations:read': true,
+  'integrations:write': true,
+  'integrations:delete': true,
+  'apis:read': true,
+  'apis:write': true,
+  'apis:delete': true,
+  'specs:read': true,
+  'specs:write': true,
+  'proxies:read': true,
+  'proxy-configs:read': true,
+  'proxy-configs:write': true,
+  'proxy-configs:delete': true,
+  'otel-storages:read': true,
+  'otel-storages:write': true,
+  'otel-storages:delete': true,
+  'certificates:read': true,
+  'certificates:write': true,
+  'certificates:delete': true,
+  'metrics:read': true,
+};
+
+const isCapability = (value: unknown): value is Capability =>
+  typeof value === 'string' && Object.hasOwn(capabilities, value);
+
 function capability(value: unknown): Capability {
-  return oneOf(value, [
-    'integrations:read',
-    'integrations:write',
-    'integrations:delete',
-    'apis:read',
-    'apis:write',
-    'apis:delete',
-    'specs:read',
-    'specs:write',
-    'proxies:read',
-    'proxy-configs:read',
-    'proxy-configs:write',
-    'proxy-configs:delete',
-    'otel-storages:read',
-    'otel-storages:write',
-    'otel-storages:delete',
-    'certificates:read',
-    'certificates:write',
-    'certificates:delete',
-    'metrics:read',
-  ]);
+  if (isCapability(value)) return value;
+  throw wrong(Object.keys(capabilities).join(' or '), value);
 }
 
 function apiKey(value: unknown): ApiKey {

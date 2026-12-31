@@ -94,7 +94,7 @@ var _ = Describe("A collector or a certificate", func() {
 		uses := settings("tcp://:8080")
 		uses.Collectors = []proxyconfigs.Part{{ID: grafana.ID}, {ID: grafana.ID}}
 		_, err := sut.Create("all", nil, uses)
-		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{"collector “Grafana” is named twice"}}))
+		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{"OTel storage “Grafana” is named twice"}}))
 	})
 
 	It("is named in what a proxy could not use", func() {
@@ -107,7 +107,7 @@ var _ = Describe("A collector or a certificate", func() {
 
 		var settingsError *proxyconfigs.SettingsError
 		Expect(errors.As(err, &settingsError)).To(BeTrue(), "%v", err)
-		Expect(settingsError.Problems).To(ConsistOf(HavePrefix("collector “Grafana”")))
+		Expect(settingsError.Problems).To(ConsistOf(HavePrefix("OTel storage “Grafana”")))
 	})
 
 	It("goes at once to every config that uses it, as a new version of each, when it changes", func() {
@@ -180,7 +180,7 @@ var _ = Describe("A collector or a certificate", func() {
 		_, err := sut.Create("stage", nil, uses)
 
 		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{
-			"telemetryCollectorId: the proxy sends its own numbers only to a collector that it sends records to",
+			"telemetryOtelStorageId: the proxy sends its own numbers only to an OTel storage that it sends records to",
 		}}))
 	})
 
