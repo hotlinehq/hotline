@@ -520,7 +520,8 @@ var _ = Describe("The shop's four apps", func() {
 			result := toolResult(requests[1])
 			Expect(result["tool_use_id"]).To(Equal("toolu_1"))
 			Expect(fmt.Sprint(result["content"])).To(ContainSubstring(`"paidAt":"2026-11-01T10:00:00Z"`))
-			Expect(result["is_error"]).To(BeFalse())
+			// The SDK leaves is_error out when it is false, which the API reads as false.
+			Expect(result["is_error"]).To(Or(BeNil(), BeFalse()))
 			Expect(claude.Keys()).To(Equal([]string{"Bearer test-key", "Bearer test-key"}))
 			Expect(aws.Targets()[len(aws.Targets())-1]).To(Equal("DynamoDB_20120810.GetItem"))
 		})

@@ -17,6 +17,8 @@ The plan and the look of other docs it was compared with: `github-pages/spike.md
 9. **The control plane's API is on the site** (Peter, 2026-12-21 and 2026-12-22), under Reference: a page for each operation, with its fields, the role it needs and an example call. `starlight-openapi` makes them at each build from `openapi.yaml`, the file the program's own code is made from, so they cannot fall behind it. A change of that file builds and publishes the site too. The first page says that the control plane has no release yet.
    - The price: 75 more packages in the site's build, none in the control plane. The code colours moved to `site/ec.config.mjs`, the only place the plugin reads them. `form-data`, which it brings in, is held at a version without a known hole by `overrides` in `package.json`.
    - Revisit if several versions of the control plane are in use at once: then the site needs a reference for each.
+10. **svgo gets css-select 7.0.0 and css-what 8.1.0 through `overrides`** (Peter, 2026-12-31). svgo, which Astro uses to shrink SVG files, still asks for css-select 6 and css-what 7, which have Dependabot alerts (slowdowns and crashes on deeply nested input). No Astro release fixes it yet, so `site/package.json` forces the fixed versions for svgo only, not for the whole site. `site/test/svgo.test.mjs`, run by `npm test` in the site's workflow, checks that svgo still puts each rule of a style block on the elements it selects.
+   - Revisit if svgo's own dependencies accept css-select 7 and css-what 8, or `npm audit` in `site/` is clean without the override: then remove it.
 
 ## Tripwires
 
