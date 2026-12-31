@@ -89,7 +89,7 @@ var _ = Describe("OTel storages and certificates through the admin API", func() 
 		Expect(jan.call(http.MethodPost, otelStoragesPath, `{"name":"Alloy","settings":{"queueFolder":"q"}}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.settings"`))
 		Expect(jan.call(http.MethodPost, certificatesPath, `{"name":"Shop","settings":{"cert":"/etc/hotline/shop.pem"}}`)).To(refuse(http.StatusUnprocessableEntity, `"place":"body.settings.key"`))
 		Expect(jan.call(http.MethodPut, otelStoragesPath+"/0197f3a0-0000-7000-8000-00000000000d", `{"name":"Grafana","version":1,"settings":{"endpoint":"https://otlp.grafana.example"}}`)).To(refuse(http.StatusNotFound, proxyconfigs.ErrPartNotFound.Error()))
-		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`,"otelStorageIds":["0197f3a0-0000-7000-8000-00000000000d"]}`)).To(refuse(http.StatusNotFound, proxyconfigs.ErrNoPart.Error()))
+		Expect(jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`,"otelStorageIds":["0197f3a0-0000-7000-8000-00000000000d"]}`)).To(refuse(http.StatusNotFound, proxyconfigs.ErrNoPart.Error()+": OTel storage 0197f3a0-0000-7000-8000-00000000000d"))
 	})
 })
 
