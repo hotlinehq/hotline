@@ -136,8 +136,9 @@ func (i *interceptor) checkLife(authority *tls.Certificate) {
 // and HTTP versions as the proxy port, with a certificate for host.
 func (i *interceptor) TLSConfig(host string) *tls.Config {
 	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
+		MinVersion:       proxyconfig.MinTLSVersion,
+		CurvePreferences: proxyconfig.GroupsWithP384(),
+		NextProtos:       []string{"h2", "http/1.1"},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			return i.leaf(host, hello)
 		},

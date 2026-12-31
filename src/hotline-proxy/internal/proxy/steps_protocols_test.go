@@ -114,6 +114,16 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		}
 		return failf("the disk queue holds no record: %v", files)
 	})
+	sc.Step(`^a receiver over TLS that accepts only the P-384 key exchange$`, func() error {
+		overTLS(sut.vendors.authority, func(cfg *tls.Config) { cfg.CurvePreferences = []tls.CurveID{tls.CurveP384} })
+		sut.exportTimeout = 300 * time.Millisecond
+		return nil
+	})
+	sc.Step(`^a receiver over TLS that speaks only TLS 1.2$`, func() error {
+		overTLS(sut.vendors.authority, func(cfg *tls.Config) { cfg.MaxVersion = tls.VersionTLS12 })
+		sut.exportTimeout = 300 * time.Millisecond
+		return nil
+	})
 	sc.Step(`^a receiver over TLS that asks for a client certificate$`, func() error {
 		overTLS(sut.vendors.authority, func(cfg *tls.Config) {
 			cfg.ClientAuth = tls.RequireAndVerifyClientCert

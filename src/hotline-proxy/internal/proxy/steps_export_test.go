@@ -110,13 +110,13 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		standard := []string{"http.request.method", "url.full", "url.scheme", "url.template", "client.address", "server.address",
 			"server.port", "network.peer.address", "network.protocol.version", "http.response.status_code",
 			"error.type", "http.request.body.size", "http.response.body.size", "tls.protocol.version",
-			"tls.server.hash.sha256"}
+			"tls.server.hash.sha256", "tls.curve"}
 		hotline := []string{"hotline.integration.id", "hotline.integration.state", "hotline.ingress", "hotline.timing.total_us",
 			"hotline.client.cancelled", "hotline.config.version", "hotline.trace.hash", "hotline.schema.request.errors",
 			"hotline.schema.response.errors", "hotline.schema.request.errors_total", "hotline.schema.response.errors_total",
 			"hotline.schema.request.errors_cut", "hotline.schema.response.errors_cut",
 			"hotline.schema.skipped", "hotline.schema.status", "hotline.record.hash", "hotline.batch.id",
-			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash", "log.record.uid"}
+			"hotline.batch.index", "hotline.request.body.hash", "hotline.response.body.hash", "hotline.vendor_certificate.record_hash", "log.record.uid", "hotline.app_tls.curve"}
 		known := map[string]bool{}
 		for _, k := range append(standard, hotline...) {
 			known[k] = true

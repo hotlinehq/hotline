@@ -62,6 +62,9 @@
      "_schemaURL": "https://openlineage.io/spec/facets/1-1-1/SchemaDatasetFacet.json#/$defs/SchemaDatasetFacet",
      "fields": [
       {
+       "name": "crypto/tls.CurveID.String"
+      },
+      {
        "name": "crypto/tls.VersionName"
       },
       {
@@ -507,6 +510,9 @@
       },
       {
        "name": "constant \"schema\""
+      },
+      {
+       "name": "constant \"secp384r1\""
       },
       {
        "name": "constant \"send call\""
@@ -3610,6 +3616,32 @@
         }
        ]
       },
+      "hotline.app_tls.curve": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "crypto/tls.CurveID.String",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant \"secp384r1\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "hotline.batch.id": {
        "inputFields": [
         {
@@ -5429,6 +5461,32 @@
         }
        ]
       },
+      "tls.curve": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
+         "field": "crypto/tls.CurveID.String",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant \"secp384r1\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/record"
+          }
+         ]
+        }
+       ]
+      },
       "tls.protocol.version": {
        "inputFields": [
         {
@@ -5611,6 +5669,10 @@
        "name": "error.type",
        "type": "string",
        "description": "one of \"\", \"connection_refused\", \"connection_timeout\", \"destination_ip_prohibited\", \"destination_unavailable\", \"dns_error\", \"dns_timeout\", \"ech_rejected\", \"http_request_error\", \"http_response_incomplete\", \"http_response_timeout\", \"no_sni\", \"not_http\", \"not_socks5\", \"not_tls\", \"socks5_command_unsupported\", \"socks5_method_unsupported\", \"tls_certificate_error\", \"tls_handshake_failed\", \"tls_protocol_error\", \"tls_untrusted_by_app\""
+      },
+      {
+       "name": "hotline.app_tls.curve",
+       "type": "string"
       },
       {
        "name": "hotline.batch.id",
@@ -5832,6 +5894,10 @@
        "name": "time",
        "type": "time.Time",
        "description": "for example \"2026-11-27T14:10:24.000000Z\""
+      },
+      {
+       "name": "tls.curve",
+       "type": "string"
       },
       {
        "name": "tls.protocol.version",
@@ -11914,6 +11980,17 @@
         {
          "namespace": "hotline-proxy",
          "name": "Connections",
+         "field": "crypto/tls.CurveID.String",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export, internal/notary"
+          }
+         ]
+        },
+        {
+         "namespace": "hotline-proxy",
+         "name": "Connections",
          "field": "crypto/tls.VersionName",
          "transformations": [
           {
@@ -14873,7 +14950,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "86f991ce-82f7-507a-8c41-2152c83f4477"
+  "runId": "981e9f14-e6c6-572f-90c9-e27fe868e259"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

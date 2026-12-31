@@ -47,26 +47,31 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 		sut.app.appTLS.MinVersion, sut.app.appTLS.MaxVersion = tls.VersionTLS10, tls.VersionTLS11
 		return nil
 	})
-	sc.Step(`^an app that trusts the test certificate authority and allows only TLS 1.(2|3)$`, func(minor int) error {
+	sc.Step(`^an app that allows only TLS 1.2$`, func() error {
 		sut.app.appTLS = sut.appTLSConfig()
-		sut.app.appTLS.MinVersion = tls.VersionTLS12
-		if minor == 3 {
-			sut.app.appTLS.MinVersion = tls.VersionTLS13
-		}
-		sut.app.appTLS.MaxVersion = sut.app.appTLS.MinVersion
+		sut.app.appTLS.MinVersion, sut.app.appTLS.MaxVersion = tls.VersionTLS12, tls.VersionTLS12
 		return nil
 	})
-	sc.Step(`^an app that trusts the test certificate authority and offers only the X25519MLKEM768 key exchange$`, func() error {
+	sc.Step(`^an app that trusts the test certificate authority and allows only TLS 1.3$`, func() error {
 		sut.app.appTLS = sut.appTLSConfig()
-		sut.app.appTLS.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+		sut.app.appTLS.MinVersion, sut.app.appTLS.MaxVersion = tls.VersionTLS13, tls.VersionTLS13
 		return nil
 	})
-	sc.Step(`^a vendor that accepts only the X25519MLKEM768 key exchange$`, func() error {
-		sut.vendors.acceptOnly("api.talon.one", tls.X25519MLKEM768)
+	sc.Step(`^an app that trusts the test certificate authority and offers only the `+keyExchangeWords+` key exchange$`, func(name string) error {
+		sut.app.appTLS = sut.appTLSConfig()
+		sut.app.appTLS.CurvePreferences = []tls.CurveID{keyExchange(name)}
 		return nil
 	})
-	sc.Step(`^the app's connection to the proxy used X25519MLKEM768$`, func() error {
-		if got := sut.app.tlsState.CurveID; got != tls.X25519MLKEM768 {
+	sc.Step(`^a vendor that accepts only the `+keyExchangeWords+` key exchange$`, func(name string) error {
+		sut.vendors.acceptOnly("api.talon.one", keyExchange(name))
+		return nil
+	})
+	sc.Step(`^a vendor that speaks only TLS 1.2$`, func() error {
+		sut.vendors.speaksOnlyTLS12("api.talon.one")
+		return nil
+	})
+	sc.Step(`^the app's connection to the proxy used `+keyExchangeWords+`$`, func(name string) error {
+		if got := sut.app.tlsState.CurveID; got != keyExchange(name) {
 			return failf("the app's connection used %v", got)
 		}
 		return nil
@@ -123,12 +128,8 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the connection used TLS 1.(2|3)$`, func(minor int) error {
-		want := uint16(tls.VersionTLS12)
-		if minor == 3 {
-			want = tls.VersionTLS13
-		}
-		if sut.app.tlsState.Version != want {
+	sc.Step(`^the connection used TLS 1.3$`, func() error {
+		if sut.app.tlsState.Version != tls.VersionTLS13 {
 			return failf("the connection used version %x", sut.app.tlsState.Version)
 		}
 		return nil
@@ -342,3 +343,18 @@ func (sut *tlsIngressSUT) renewCertificateValidFor(valid time.Duration) {
 // renewedCertificate what replaced it.
 func (sut *tlsIngressSUT) certificate() tls.Certificate        { return sut.proxyCert }
 func (sut *tlsIngressSUT) renewedCertificate() tls.Certificate { return *sut.renewed }
+
+// keyExchange is the key exchange a scenario names, by the words it uses.
+func keyExchange(name string) tls.CurveID {
+	return map[string]tls.CurveID{
+		"X25519MLKEM768":     tls.X25519MLKEM768,
+		"SecP256r1MLKEM768":  tls.SecP256r1MLKEM768,
+		"SecP384r1MLKEM1024": tls.SecP384r1MLKEM1024,
+		"P-384":              tls.CurveP384,
+		"X25519":             tls.X25519,
+		"P-256":              tls.CurveP256,
+	}[name]
+}
+
+// keyExchangeWords matches a name keyExchange knows.
+const keyExchangeWords = `(X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|P-384|X25519|P-256)`

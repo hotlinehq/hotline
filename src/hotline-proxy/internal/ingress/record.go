@@ -97,7 +97,7 @@ func (c *call) facts(o *owner, end time.Time) record.Facts {
 		Who: c.who(o), API: o.api, Route: c.specRoute(o), Parent: c.parent, VendorSpan: c.vendorSpan,
 		Start: c.start, End: end, Target: c.target, Scheme: c.scheme, Port: c.port,
 		Method: c.in.Method, Header: c.in.Header, Status: c.status, ErrorType: c.errorType, FailedStep: c.failedStep,
-		Peer: c.peer, Vendor: c.vendor, AppFailed: c.appFailed(),
+		Peer: c.peer, Vendor: c.vendor, VendorCurve: c.vendorCurve, AppCurve: c.appCurve, AppFailed: c.appFailed(),
 		Timing: record.Timing{
 			AppTimed: c.appTimed, AppStart: c.appStart, AppEnd: c.appEnd, VendorIn: c.vendorIn, VendorOut: c.vendorOut,
 			Looked: c.looked, GotAt: c.gotAt, Wrote: c.wrote, FirstByte: c.firstByte, Connected: c.connected, Reused: c.reused,

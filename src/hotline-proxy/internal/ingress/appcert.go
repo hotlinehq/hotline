@@ -41,14 +41,16 @@ func newCertHolder(t *proxyconfig.TLS, logger *slog.Logger, taken string) *certH
 	return c
 }
 
-// tlsConfig is the TLS setup of the proxy port: TLS 1.2 and 1.3 with Go's
-// default ciphers, offering HTTP/2 and HTTP/1.1, with the same certificate
-// whatever name the app asks for.
+// tlsConfig is the TLS setup of the proxy port: TLS 1.3 or higher with Go's
+// default ciphers and the key exchanges of proxyconfig.GroupsWithP384,
+// offering HTTP/2 and HTTP/1.1, with the same certificate whatever name the
+// app asks for.
 func (c *certHolder) tlsConfig() *tls.Config {
 	return &tls.Config{
-		MinVersion:     tls.VersionTLS12,
-		NextProtos:     []string{"h2", "http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.Get(), nil },
+		MinVersion:       proxyconfig.MinTLSVersion,
+		CurvePreferences: proxyconfig.GroupsWithP384(),
+		NextProtos:       []string{"h2", "http/1.1"},
+		GetCertificate:   func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.Get(), nil },
 	}
 }
 

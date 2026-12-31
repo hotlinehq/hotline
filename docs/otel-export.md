@@ -122,6 +122,8 @@ There are two sizes of record:
 | `http.response.status_code` | whole number | The status the app got, also when the proxy made it up (`502`, `504`, `403`). |
 | `error.type` | text | Only when the call failed. Values are listed below. |
 | `network.peer.address` | text | The vendor IP the proxy connected to, after DNS. Only when a connection was made. |
+| `tls.curve` | text | The key exchange of TLS with the vendor, by its IANA name: `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, or `secp384r1` when the vendor fell back to plain P-384. Only over TLS, once the connection was set up (Peter, 2026-12-31). |
+| `hotline.app_tls.curve` | text | The same for the app's TLS with the proxy, on every call of the connection. Only when the app reached the proxy over TLS. |
 | `hotline.timing.total_us` | whole number, microseconds | From the call reaching the proxy until its last byte went back to the app; on the first call of an app's TLS connection, from the start of the handshake. The same length as the trace's `hotline call` span. Every other timing is in the trace (Peter, 2026-10-31). |
 
 ### Fields only in a full record
@@ -323,7 +325,7 @@ Two metrics of the calls, sent to `/v1/metrics` of every OTLP exporter whose `si
 
 | Metric | Kind | Attributes |
 |---|---|---|
-| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type` |
+| `http.client.requests` | counter, unit `{request}` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `http.response.status_code`, `error.type`, `tls.curve`, `hotline.app_tls.curve` |
 | `http.client.request.duration` | exponential histogram, unit `s` | `hotline.integration.id`, or `hotline.integration.state` in its place when there is one, `server.address`, `url.template`, `http.request.method`, `hotline.ingress` |
 
 - Every call is counted, minimal records too. An attribute the record does not have is left out: a minimal record has no `url.template`, and `error.type` is only on a failed call, as the convention says.

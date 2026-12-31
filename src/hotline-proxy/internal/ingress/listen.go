@@ -96,7 +96,8 @@ func newTLSHolder(t *proxyconfig.ListenerTLS, slots uint64, clock clock.Clock, l
 	return &tlsHolder{shown: newAppCert(t.Cert, logger)}
 }
 
-// Config is the TLS setup: TLS 1.2 and 1.3, offering HTTP/2 and HTTP/1.1.
+// Config is the TLS setup: TLS 1.3 or higher, the key exchanges of
+// proxyconfig.GroupsWithP384, offering HTTP/2 and HTTP/1.1.
 // A signed certificate is for the name the app asks for, or for the address
 // it called when it names none.
 func (t *tlsHolder) Config() *tls.Config {
@@ -104,8 +105,9 @@ func (t *tlsHolder) Config() *tls.Config {
 		return t.shown.tlsConfig()
 	}
 	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
+		MinVersion:       proxyconfig.MinTLSVersion,
+		CurvePreferences: proxyconfig.GroupsWithP384(),
+		NextProtos:       []string{"h2", "http/1.1"},
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			name := hello.ServerName
 			if name == "" {

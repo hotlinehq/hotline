@@ -12,7 +12,7 @@ Feature: Call metrics
 
   Scenario: A call is counted with its integration, host, route, method and status
     When a call ends
-    Then the receiver gets http.client.requests 1 with the record's hotline.integration.id, server.address, url.template, http.request.method and http.response.status_code
+    Then the receiver gets http.client.requests 1 with the record's hotline.integration.id, server.address, url.template, http.request.method, http.response.status_code and tls.curve
     And the count has the unit {request} and no error.type
 
   Scenario: A failed call's count has its error.type
@@ -23,7 +23,16 @@ Feature: Call metrics
   Scenario: A minimal record is counted with its host and no route
     Given a not-passed call with the built-in settings
     When an app sends "GET /a" with "Host: api.x.com"
-    Then the receiver gets http.client.requests 1 with the record's hotline.integration.state, server.address, http.request.method and http.response.status_code
+    Then the receiver gets http.client.requests 1 with the record's hotline.integration.state, server.address, http.request.method, http.response.status_code and tls.curve
+
+  Scenario: A call over TLS is counted with both key exchanges
+    So the control plane can count who falls back to P-384, per
+    integration and vendor (Peter, 2026-12-31).
+    Given a proxy certificate for the name hotline-proxy from the test certificate authority
+    And a config file whose tls part points to its cert and key files
+    And an app that trusts the test certificate authority
+    When the app sends its call over TLS to the proxy
+    Then the receiver gets http.client.requests 1 with the record's hotline.integration.id, server.address, url.template, http.request.method, http.response.status_code, tls.curve and hotline.app_tls.curve
 
   Scenario: The duration is an exponential histogram in seconds
     The histogram has no status and no error.type, and has the ingress,

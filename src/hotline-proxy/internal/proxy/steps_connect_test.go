@@ -45,15 +45,15 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		sut.useInterceptionAuthority(authority)
 		return nil
 	})
-	sc.Step(`^the app offers only the X25519MLKEM768 key exchange in a tunnel$`, func() error {
-		sut.app.tunnelCurves = []tls.CurveID{tls.X25519MLKEM768}
+	sc.Step(`^the app offers only the `+keyExchangeWords+` key exchange in a tunnel$`, func(name string) error {
+		sut.app.tunnelCurves = []tls.CurveID{keyExchange(name)}
 		return nil
 	})
-	sc.Step(`^the tunnel used X25519MLKEM768$`, func() error {
+	sc.Step(`^the tunnel used `+keyExchangeWords+`$`, func(name string) error {
 		if sut.app.tunnelErr != nil {
 			return failf("TLS inside the tunnel failed: %v", sut.app.tunnelErr)
 		}
-		if got := sut.app.tunnelCurve; got != tls.X25519MLKEM768 {
+		if got := sut.app.tunnelCurve; got != keyExchange(name) {
 			return failf("the tunnel used %v", got)
 		}
 		return nil
@@ -69,10 +69,10 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		}
 		return nil
 	})
-	sc.Step(`^the first and the third tunnel show the same certificate, and the second another$`, func() error {
+	sc.Step(`^the two tunnels show the same certificate$`, func() error {
 		certs := sut.app.tunnelCerts
-		if len(certs) != 3 || !certs[0].Equal(certs[2]) || certs[0].Equal(certs[1]) {
-			return failf("the tunnels showed %d certificates, the first and third the same: %v", len(certs), len(certs) == 3 && certs[0].Equal(certs[2]))
+		if len(certs) != 2 || !certs[0].Equal(certs[1]) {
+			return failf("the tunnels showed %d certificates, the same: %v", len(certs), len(certs) == 2 && certs[0].Equal(certs[1]))
 		}
 		return nil
 	})

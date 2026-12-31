@@ -151,6 +151,9 @@ type arrival struct {
 	// AppTLS is when setting up TLS with the app started and ended, for
 	// the first call on an app's TLS connection; nil for any other.
 	AppTLS *[2]time.Time
+	// AppCurve is the key exchange of the app's TLS, on every call of the
+	// connection; 0 without TLS.
+	AppCurve tls.CurveID
 }
 
 // serveCall runs a call the ingress let in: it passes it on to the vendor,
@@ -206,6 +209,7 @@ func (h *Services) serveCall(w http.ResponseWriter, r *http.Request, in arrival)
 	if in.AppTLS != nil {
 		c.appStart, c.appEnd, c.appTimed = in.AppTLS[0], in.AppTLS[1], true
 	}
+	c.appCurve = in.AppCurve
 	r.Body = c.reqBody
 	// The call's context, made once: it ignores the app leaving, ends on
 	// cancel or when a stop cuts what is still open, and carries the
@@ -455,6 +459,8 @@ type call struct {
 	appStart time.Time
 	appEnd   time.Time
 	appTimed bool
+	// appCurve is the key exchange of the app's TLS; 0 without TLS.
+	appCurve tls.CurveID
 	// transport makes the vendor call.
 	transport *http.Transport
 	cancel    context.CancelFunc
@@ -496,11 +502,14 @@ type call struct {
 	// vendor is the certificate the vendor showed, known once the
 	// connection is set up, so a call that fails before its response still
 	// names it (Peter, 2026-12-02, Q13).
-	vendor    *evidence.CertificateChain
-	looked    string
-	resp      *http.Response
-	status    int
-	errorType string
+	vendor *evidence.CertificateChain
+	// vendorCurve is the key exchange of TLS with the vendor, known with
+	// vendor.
+	vendorCurve tls.CurveID
+	looked      string
+	resp        *http.Response
+	status      int
+	errorType   string
 	// failedStep is the step the call failed in, if one did.
 	failedStep string
 }
@@ -685,8 +694,10 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 	// first call on a certificate builds it. A client's handshake always
 	// has a certificate.
 	var vendor *evidence.CertificateChain
+	var curve tls.CurveID
 	if secure, ok := info.Conn.(*tls.Conn); ok {
-		vendor = c.h.Chains.Of(secure.ConnectionState().PeerCertificates)
+		state := secure.ConnectionState()
+		vendor, curve = c.h.Chains.Of(state.PeerCertificates), state.CurveID
 	}
 	c.mark(func() {
 		c.phase = phaseResponse
@@ -700,7 +711,7 @@ func (c *call) gotConn(info httptrace.GotConnInfo) {
 			c.looked = ""
 		}
 		c.peer, _, _ = net.SplitHostPort(info.Conn.RemoteAddr().String())
-		c.vendor = vendor
+		c.vendor, c.vendorCurve = vendor, curve
 	})
 }
 

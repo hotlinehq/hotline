@@ -15,6 +15,10 @@ attributes:
   type: string
   brief: ""
   stability: development
+- key: hotline.app_tls.curve
+  type: string
+  brief: ""
+  stability: development
 - key: hotline.certificate.use
   type: string
   brief: ""
@@ -60,6 +64,10 @@ attributes:
   brief: ""
   stability: development
 - key: server.address
+  type: string
+  brief: ""
+  stability: development
+- key: tls.curve
   type: string
   brief: ""
   stability: development
@@ -303,6 +311,8 @@ metrics:
   attributes:
   - ref: error.type
     requirement_level: recommended
+  - ref: hotline.app_tls.curve
+    requirement_level: recommended
   - ref: hotline.integration.id
     requirement_level: recommended
   - ref: hotline.integration.state
@@ -314,6 +324,8 @@ metrics:
   - ref: otel.metric.overflow
     requirement_level: recommended
   - ref: server.address
+    requirement_level: recommended
+  - ref: tls.curve
     requirement_level: recommended
   - ref: url.template
     requirement_level: recommended

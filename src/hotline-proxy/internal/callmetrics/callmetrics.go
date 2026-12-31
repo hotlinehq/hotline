@@ -95,7 +95,8 @@ func New(settings Settings, now time.Time) *Table {
 // Record counts one call from its record's attributes, its trace and the
 // time it ended. Its duration is the record's hotline.timing.total_us.
 func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now time.Time) {
-	var requestAttrs, durationAttrs [6]attribute.KeyValue
+	var requestAttrs [8]attribute.KeyValue
+	var durationAttrs [6]attribute.KeyValue
 	requestLabels, durationLabels := requestAttrs[:0], durationAttrs[:0]
 	var micros int64
 	// An app may send any ID, and made-up ones must not take the series of real
@@ -112,6 +113,10 @@ func (t *Table) Record(attrs []attribute.KeyValue, sc trace.SpanContext, now tim
 			requestLabels = append(requestLabels, kv)
 			durationLabels = append(durationLabels, kv)
 		case semconv.HTTPResponseStatusCodeKey, semconv.ErrorTypeKey:
+			requestLabels = append(requestLabels, kv)
+		case semconv.TLSCurveKey, "hotline.app_tls.curve":
+			// The count says who falls back to P-384, per integration and
+			// vendor (Peter, 2026-12-31, Q6).
 			requestLabels = append(requestLabels, kv)
 		case "hotline.ingress":
 			// The ingress splits one proxy's durations, so a chart of its

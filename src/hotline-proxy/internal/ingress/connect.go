@@ -51,11 +51,14 @@ func (h *Handler) connect(w http.ResponseWriter, r *http.Request, start time.Tim
 	stop := h.Tunnels.Closed.AfterFire(func() { _ = conn.SetReadDeadline(time.Now()) })
 	first, _ := reader.Peek(1)
 	stop()
-	a := &Conn{Conn: inner, Tunnel: t}
+	// Plain HTTP in the tunnel is still inside the app's TLS with the proxy,
+	// when the tunnel came over the TLS port.
+	a := &Conn{Conn: inner, Tunnel: t, curve: connOf(r).Curve()}
 	if len(first) == 1 && first[0] == 0x16 {
 		secure := tls.Server(inner, li.signer.TLSConfig(t.Host))
 		a.Conn, a.Secure = secure, true
 		a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
+		a.curve = secure.ConnectionState().CurveID
 		if err != nil {
 			h.tunnelFailed(r, start, cfg, t, a, err)
 			_ = conn.Close()

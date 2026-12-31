@@ -9,6 +9,7 @@ package record
 
 import (
 	"crypto/sha256"
+	"crypto/tls"
 	"net/http"
 	"net/url"
 	"time"
@@ -99,6 +100,10 @@ type Facts struct {
 	// Vendor is the certificate the vendor showed, once the connection was
 	// set up.
 	Vendor *evidence.CertificateChain
+	// VendorCurve is the key exchange of TLS with the vendor, and AppCurve
+	// that of the app's TLS with the proxy; 0 without TLS.
+	VendorCurve tls.CurveID
+	AppCurve    tls.CurveID
 	// AppFailed says the app did not get the whole response.
 	AppFailed bool
 	Timing    Timing

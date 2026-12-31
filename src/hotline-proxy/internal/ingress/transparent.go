@@ -261,6 +261,7 @@ func (h *Handler) serveSource(ctx context.Context, conn net.Conn, reader *bufio.
 	secure := tls.Server(inner, src.certificate.TLSConfig(host))
 	a := &Conn{Conn: secure, Tunnel: t, Secure: true}
 	a.Handshake, err = h.Tunnels.Handshake(secure, h.Clock)
+	a.curve = secure.ConnectionState().CurveID
 	if err != nil {
 		// A real ECH client may hang up before its handshake ends, or
 		// after, which watchECH sees.

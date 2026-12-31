@@ -32,6 +32,9 @@ type Conn struct {
 	// included.
 	Secure    bool
 	Handshake [2]time.Time
+	// curve is the key exchange of the app's TLS with the proxy, kept once
+	// it is set up, as a fake ECH marker wraps Conn later.
+	curve tls.CurveID
 	// timed is set once a call has carried the handshake time.
 	timed atomic.Bool
 }
@@ -52,6 +55,15 @@ func (a *Conn) HandshakeTime() (time.Time, time.Time, bool) {
 	return a.Handshake[0], a.Handshake[1], true
 }
 
+// Curve is the key exchange of the app's TLS with the proxy; 0 for a plain
+// connection or none.
+func (a *Conn) Curve() tls.CurveID {
+	if a == nil {
+		return 0
+	}
+	return a.curve
+}
+
 // secureAppConn sets up TLS with an app on the proxy's TLS port, timed,
 // on its first read. A failed setup never becomes a call: it is only
 // counted (Peter, 2026-12-08, Q35). closed ends a setup still running.
@@ -66,6 +78,7 @@ func secureAppConn(raw net.Conn, config *tls.Config, clock clock.Clock, own Coun
 		if err != nil {
 			own.TLSFailed(tlsFailure(err))
 		}
+		a.curve = conn.ConnectionState().CurveID
 	}
 	return a
 }
