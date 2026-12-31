@@ -68,6 +68,13 @@ var _ = Describe("Validating a config away from the proxy's machine", func() {
 		Expect(sut.Problems()).To(ContainSubstring("listener proxy: the path is longer than 103 bytes"))
 	})
 
+	It("leaves a port's service name to the proxy, and still refuses a port out of range", func() {
+		sut := forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:no-such-service-here", 1))
+		Expect(sut.Problems()).To(BeEmpty())
+		sut = forConfig(strings.Replace(namedConfig, "tcp://127.0.0.1:0", "tcp://127.0.0.1:65536", 1))
+		Expect(sut.Problems()).To(ContainSubstring("needs a port from 0 to 65535"))
+	})
+
 	It("still refuses a reference written wrong", func() {
 		sut := forConfig(namedConfig + "records: { transform: [{ labels: { zone: { env: A, file: b } } }] }\n")
 		Expect(sut.Problems()).To(ContainSubstring("records.transform[0].labels.zone: line 13: a value is written out"))

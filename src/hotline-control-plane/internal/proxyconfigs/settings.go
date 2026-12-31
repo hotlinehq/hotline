@@ -1,12 +1,12 @@
 package proxyconfigs
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"net"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"hotline-control-plane/internal/observability"
@@ -93,8 +93,9 @@ func (s Settings) onHealthPort() []string {
 		if !tcp || err != nil {
 			continue
 		}
-		// Go opens 08081, +8081 and a service name for 8081 at 8081 too.
-		if number, err := net.DefaultResolver.LookupPort(context.Background(), "tcp", port); err == nil && number == healthPort {
+		// Go opens 08081 and +8081 at 8081 too. A service name is the
+		// proxy's machine's to read, so it is not looked up here.
+		if number, err := strconv.Atoi(port); err == nil && number == healthPort {
 			problems = append(problems, fmt.Sprintf("listener %s: port %d is where proxies answer health checks", name, healthPort))
 		}
 	}

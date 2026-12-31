@@ -244,9 +244,7 @@ func (l *loader) address(label, address string) (network, rest string) {
 		_, port, err := net.SplitHostPort(rest)
 		if err != nil || port == "" {
 			l.problem("%s: address %s must be tcp://host:port", label, address)
-		} else if _, err := net.DefaultResolver.LookupPort(context.Background(), "tcp", port); err != nil {
-			// A port number out of range, or a name this machine does not
-			// know, is refused here, before the proxy tries to listen.
+		} else if !l.portOpens(port) {
 			l.problem("%s: address %s needs a port from 0 to 65535, or a service name this machine knows", label, address)
 		}
 		return "tcp", rest
@@ -275,6 +273,20 @@ func ListenAddress(label, address string, lookupEnv func(string) (string, bool))
 
 // ErrWrongAddress is an address on the command line that cannot be used.
 var ErrWrongAddress = errors.New("wrong address")
+
+// portOpens says whether a listen can open port: a number from 0 to
+// 65535, or a service name, which only the proxy's machine can look up.
+// Away from it, a name is left to the proxy.
+func (l *loader) portOpens(port string) bool {
+	if n, err := strconv.Atoi(port); err == nil {
+		return n >= 0 && n <= 65535
+	}
+	if l.machine == nil {
+		return true
+	}
+	_, err := net.DefaultResolver.LookupPort(context.Background(), "tcp", port)
+	return err == nil
+}
 
 // socketPath checks a socket file's path: absolute, or in the home folder,
 // and short enough for a socket file.
