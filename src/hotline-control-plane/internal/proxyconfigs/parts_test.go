@@ -95,6 +95,10 @@ var _ = Describe("A collector or a certificate", func() {
 		uses.Collectors = []proxyconfigs.Part{{ID: grafana.ID}, {ID: grafana.ID}}
 		_, err := sut.Create("all", nil, uses)
 		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{"OTel storage “Grafana” is named twice"}}))
+		uses = settings("tcp://:8080")
+		uses.Certificates = []proxyconfigs.Part{{ID: shown.ID}, {ID: shown.ID}}
+		_, err = sut.Create("all", nil, uses)
+		Expect(err).To(MatchError(&proxyconfigs.SettingsError{Problems: []string{"certificate “Shown” is named twice"}}))
 	})
 
 	It("is named in what a proxy could not use", func() {
